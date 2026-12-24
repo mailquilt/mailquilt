@@ -1,6 +1,6 @@
 import { ProviderConnections } from "@repo/core";
 import type { ProviderConnectionId } from "@repo/domain";
-import { DateTime, Duration, Effect, Layer, Option, Schema } from "effect";
+import { DateTime, Duration, Effect, Layer, Option, Predicate } from "effect";
 
 import {
   OptionalRedisClient,
@@ -28,15 +28,19 @@ redis.call('SET', KEYS[1], string.format('%.3f', newNextAtMs), 'PX', string.form
 return string.format('%.3f', firstSlotMs)
 `;
 
-const FirstSlotReplySchema = Schema.Union([
-  Schema.Finite,
-  Schema.FiniteFromString,
-]);
+const parseFirstSlotMs = (reply: RedisEvalReply) => {
+  if (Predicate.isNumber(reply)) {
+    return Number.isFinite(reply) ? reply : null;
+  }
 
-const decodeFirstSlotReply = Schema.decodeUnknownOption(FirstSlotReplySchema);
+  if (Predicate.isString(reply) && reply.trim() !== "") {
+    const parsed = Number(reply);
 
-const parseFirstSlotMs = (reply: RedisEvalReply) =>
-  Option.getOrNull(decodeFirstSlotReply(reply));
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  return null;
+};
 
 type SendSlotPort = Pick<
   typeof ProviderConnections.Service,
@@ -70,7 +74,7 @@ export const wrapProviderConnectionsWithRedisSendSlots = <
     return Effect.tryPromise({
       catch: (cause) => cause,
       try: (signal) =>
-        connection.eval(
+        connection.evalSha(
           SEND_SLOT_LUA,
           {
             arguments: [String(nowMs), String(safeStepMs)],

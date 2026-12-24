@@ -1,6 +1,7 @@
 import { assert, describe, it, layer } from "@effect/vitest";
 import { SesProvider, sesSetupConfigLayer } from "@repo/core";
 import type { OutgoingEmail, SesSettings } from "@repo/core";
+import { AwsV4Signer } from "aws4fetch";
 import {
   Context,
   Deferred,
@@ -1568,6 +1569,273 @@ describe("SES Provider caching and single-flight deduplication", () => {
             recordedTokens.slice(6),
             Array.from({ length: 3 }, () => "session-ASIA-REFRESHED")
           );
+        }).pipe(Effect.provide(sesLayer));
+      })
+  );
+
+  it.effect(
+    "produces byte-for-byte identical SigV4 Authorization headers to aws4fetch across SES and STS requests",
+    () =>
+      Effect.gen(function* verifySigV4ParityWithAws4Fetch() {
+        const captured: {
+          readonly body: string | undefined;
+          readonly headers: Record<string, string>;
+          readonly method: string;
+          readonly url: string;
+        }[] = [];
+
+        const http = HttpClient.make((request) =>
+          Effect.sync(() => {
+            captured.push({
+              body:
+                request.body._tag === "Uint8Array"
+                  ? request.body.text
+                  : undefined,
+              headers: { ...request.headers },
+              method: request.method,
+              url: request.url,
+            });
+
+            if (request.url.startsWith("https://sts.")) {
+              return HttpClientResponse.fromWeb(
+                request,
+                new Response(STS_ASSUME_ROLE_XML, {
+                  headers: { "content-type": "text/xml" },
+                  status: 200,
+                })
+              );
+            }
+
+            if (request.url.includes("/v2/email/email-identities?PageSize=")) {
+              return HttpClientResponse.fromWeb(
+                request,
+                Response.json(
+                  {
+                    EmailIdentities: [
+                      {
+                        IdentityName: "user@example.com",
+                        IdentityType: "EMAIL_ADDRESS",
+                      },
+                    ],
+                  },
+                  { status: 200 }
+                )
+              );
+            }
+
+            if (request.url.includes("/v2/email/email-identities/")) {
+              return HttpClientResponse.fromWeb(
+                request,
+                Response.json(
+                  {
+                    IdentityType: "EMAIL_ADDRESS",
+                    VerifiedForSendingStatus: true,
+                  },
+                  { status: 200 }
+                )
+              );
+            }
+
+            if (request.url.endsWith("/v2/email/account")) {
+              return HttpClientResponse.fromWeb(
+                request,
+                new Response(ACCOUNT.body, {
+                  headers: { "content-type": "application/json" },
+                  status: 200,
+                })
+              );
+            }
+
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(SENT.body, {
+                headers: { "content-type": "application/json" },
+                status: 200,
+              })
+            );
+          })
+        );
+
+        const sesLayer = sesProviderLayer.pipe(
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+          Layer.provide(
+            sesSetupConfigLayer({
+              hostedAwsAccountId: Option.some(HOSTED_ACCOUNT_ID),
+              hostedAwsCredentials: Option.some(HOSTED_CREDENTIALS),
+            })
+          )
+        );
+
+        yield* Effect.gen(function* runParityRequests() {
+          const ses = yield* SesProvider;
+
+          yield* ses.send(SETTINGS, EMAIL);
+          yield* ses.inspect(SETTINGS);
+          yield* ses.send(roleSettings(CUSTOMER_ROLE_ARN), EMAIL);
+        }).pipe(Effect.provide(sesLayer));
+
+        assert.strictEqual(captured.length, 6);
+
+        for (const entry of captured) {
+          const isSts = entry.url.startsWith("https://sts.");
+
+          const hasSession =
+            entry.headers["x-amz-security-token"] !== undefined;
+
+          const datetime = entry.headers["x-amz-date"];
+
+          assert.isDefined(datetime);
+
+          let accessKeyId: string;
+          let secretAccessKey: string;
+          let service: string;
+          let sessionToken: string | undefined;
+
+          if (isSts) {
+            accessKeyId = Redacted.value(HOSTED_CREDENTIALS.accessKeyId);
+            secretAccessKey = Redacted.value(
+              HOSTED_CREDENTIALS.secretAccessKey
+            );
+            service = "sts";
+          } else if (hasSession) {
+            accessKeyId = "test-assumed-access-key";
+            secretAccessKey = "test-assumed-secret-key";
+            service = "ses";
+            sessionToken = "test-assumed-session-token";
+          } else {
+            accessKeyId = Redacted.value(SETTINGS.credentials.accessKeyId);
+            secretAccessKey = Redacted.value(
+              SETTINGS.credentials.secretAccessKey
+            );
+            service = "ses";
+          }
+
+          const signerOptions: ConstructorParameters<typeof AwsV4Signer>[0] = {
+            accessKeyId,
+            body: entry.body ?? null,
+            datetime,
+            headers:
+              entry.headers["content-type"] === undefined
+                ? {}
+                : { "content-type": entry.headers["content-type"] },
+            method: entry.method,
+            region: SETTINGS.account.region,
+            secretAccessKey,
+            service,
+            url: entry.url,
+          };
+
+          if (sessionToken !== undefined) {
+            signerOptions.sessionToken = sessionToken;
+          }
+
+          const expected = yield* Effect.promise(() =>
+            new AwsV4Signer(signerOptions).sign()
+          );
+
+          assert.strictEqual(
+            entry.headers.authorization,
+            expected.headers.get("authorization"),
+            `SigV4 mismatch on ${entry.method} ${entry.url}`
+          );
+          assert.strictEqual(
+            entry.headers["x-amz-security-token"] ?? null,
+            expected.headers.get("x-amz-security-token")
+          );
+        }
+      })
+  );
+
+  it.effect(
+    "skips stream allocation on content-length: 0 and drains multi-chunk error responses completely under 64 KiB",
+    () =>
+      Effect.gen(function* verifyDrainResponseBehavior() {
+        let zeroLengthPulled = false;
+        let multiChunkCount = 0;
+
+        let mode: "zero-length" | "multi-chunk" = "zero-length";
+
+        const http = HttpClient.make((request) =>
+          Effect.sync(() => {
+            if (mode === "zero-length") {
+              const stream = new ReadableStream<Uint8Array>({
+                pull: (controller) => {
+                  zeroLengthPulled = true;
+                  controller.close();
+                },
+              });
+
+              return HttpClientResponse.fromWeb(
+                request,
+                new Response(stream, {
+                  headers: { "content-length": "0" },
+                  status: 403,
+                })
+              );
+            }
+
+            const chunks = ["chunk-1-", "chunk-2-", "chunk-3"];
+            let index = 0;
+
+            const stream = new ReadableStream<Uint8Array>({
+              pull: (controller) => {
+                const next = chunks[index];
+
+                if (next === undefined) {
+                  controller.close();
+
+                  return;
+                }
+
+                index += 1;
+                multiChunkCount += 1;
+                controller.enqueue(new TextEncoder().encode(next));
+              },
+            });
+
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(stream, { status: 403 })
+            );
+          })
+        );
+
+        const sesLayer = sesProviderLayer.pipe(
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, http))
+        );
+
+        yield* Effect.gen(function* runDrainChecks() {
+          const ses = yield* SesProvider;
+
+          assert.isDefined(ses.productionAccessEnabled);
+
+          mode = "zero-length";
+          assert.isTrue(
+            Option.isNone(
+              yield* ses.productionAccessEnabled({
+                ...SETTINGS,
+                credentials: {
+                  accessKeyId: Redacted.make("AKIAZERODRAINEXAMPLE"),
+                  secretAccessKey: Redacted.make("zero-secret-1"),
+                },
+              })
+            )
+          );
+          assert.isFalse(zeroLengthPulled);
+
+          mode = "multi-chunk";
+          assert.isTrue(
+            Option.isNone(
+              yield* ses.productionAccessEnabled({
+                ...SETTINGS,
+                credentials: {
+                  accessKeyId: Redacted.make("AKIAMULTICASEEXAMPLE"),
+                  secretAccessKey: Redacted.make("multi-secret-2"),
+                },
+              })
+            )
+          );
+          assert.strictEqual(multiChunkCount, 3);
         }).pipe(Effect.provide(sesLayer));
       })
   );

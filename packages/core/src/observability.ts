@@ -55,13 +55,14 @@ const extractQuietCandidatePathname = (rawUrl: string) => {
       return null;
     }
 
-    const pathStart = path.indexOf("/", schemeIndex + 3);
+    const afterScheme = path.slice(schemeIndex + 3);
+    const firstDelimiter = afterScheme.search(/[/?#]/u);
 
-    if (pathStart === -1) {
+    if (firstDelimiter === -1 || afterScheme[firstDelimiter] !== "/") {
       return null;
     }
 
-    path = path.slice(pathStart);
+    path = afterScheme.slice(firstDelimiter);
   }
 
   const queryIndex = path.indexOf("?");
@@ -81,11 +82,23 @@ const hasDotSegment = (pathname: string) => {
   return false;
 };
 
+const QUIET_EXACT_PATHS = new Set([
+  "/health",
+  "/t/o",
+  "/t/c",
+  "/favicon.svg",
+  "/mailquilt-logo-dark.png",
+  "/api/internal/tls-allow",
+]);
+
 /**
- * Returns `true` for normalized, non-traversal health probes (`/health`) and
- * immutable static dashboard assets (`/assets/*`) that should be excluded from
- * noisy access logs and OTLP trace spans while keeping metrics and security
- * headers intact.
+ * Returns `true` for normalized, non-traversal health probes (`/health`),
+ * immutable static assets (`/assets/*`, `/public-pages.*`, `/favicon.svg`,
+ * `/mailquilt-logo-dark.png`), high-burst tracking/image endpoints (`/t/o`,
+ * `/t/c`, `/images/*`), and internal TLS checks (`/api/internal/tls-allow`)
+ * that should be excluded from noisy access logs and OTLP trace spans when
+ * healthy while keeping metrics, security headers, and `>= 400` / defect logs
+ * intact.
  */
 export const isQuietObservabilityPath = (urlOrPath: string) => {
   const pathname = extractQuietCandidatePathname(urlOrPath);
@@ -98,9 +111,15 @@ export const isQuietObservabilityPath = (urlOrPath: string) => {
     return false;
   }
 
+  if (QUIET_EXACT_PATHS.has(pathname)) {
+    return true;
+  }
+
   return (
-    pathname === "/health" ||
-    (pathname.startsWith("/assets/") && pathname.length > "/assets/".length)
+    (pathname.startsWith("/assets/") && pathname.length > "/assets/".length) ||
+    (pathname.startsWith("/images/") && pathname.length > "/images/".length) ||
+    (pathname.startsWith("/public-pages.") &&
+      pathname.length > "/public-pages.".length)
   );
 };
 
@@ -313,9 +332,48 @@ const signalUrl = (baseUrl: string, signal: "logs" | "metrics" | "traces") =>
   HttpClientRequest.appendUrl(HttpClientRequest.get(baseUrl), `/v1/${signal}`)
     .url;
 
+const MAX_SCRUBBED_SQL_CACHE_ENTRIES = 1024;
+
+const MAX_SCRUBBED_SQL_CACHE_LENGTH = 8192;
+
+const scrubbedSqlCache = new Map<string, string>();
+
+const scrubSqlQueryText = (text: string) => {
+  if (text.length > MAX_SCRUBBED_SQL_CACHE_LENGTH) {
+    return scrubLogText(text);
+  }
+
+  const cached = scrubbedSqlCache.get(text);
+
+  if (cached !== undefined) {
+    scrubbedSqlCache.delete(text);
+    scrubbedSqlCache.set(text, cached);
+
+    return cached;
+  }
+
+  const scrubbed = scrubLogText(text);
+
+  if (scrubbedSqlCache.size >= MAX_SCRUBBED_SQL_CACHE_ENTRIES) {
+    const oldest = scrubbedSqlCache.keys().next().value;
+
+    if (oldest !== undefined) {
+      scrubbedSqlCache.delete(oldest);
+    }
+  }
+
+  scrubbedSqlCache.set(text, scrubbed);
+
+  return scrubbed;
+};
+
 const scrubSpanAttributeValue = <T>(key: string, value: T) => {
   if (!Predicate.isString(value) || SAFE_SPAN_ATTRIBUTE_KEYS.has(key)) {
     return value;
+  }
+
+  if (key === "db.query.text") {
+    return scrubSqlQueryText(value);
   }
 
   return key === "url.full" || key === "url.path"
@@ -529,17 +587,47 @@ const wrapSpan = (span: Tracer.Span) =>
     },
   }) satisfies Tracer.Span;
 
-const scrubTracer = (tracer: Tracer.Tracer) =>
+const isDefinitelyUnsampled = (
+  options: Parameters<Tracer.Tracer["span"]>[0],
+  sampler: OtlpTracesSamplerConfig | undefined
+) => {
+  if (!options.sampled) {
+    return true;
+  }
+
+  if (sampler === undefined) {
+    return false;
+  }
+
+  if (sampler.parentBased && Option.isSome(options.parent)) {
+    return !options.parent.value.sampled;
+  }
+
+  return sampler.ratio <= 0;
+};
+
+const scrubTracer = (
+  tracer: Tracer.Tracer,
+  sampler: OtlpTracesSamplerConfig | undefined
+) =>
   Tracer.make({
     context: tracer.context,
-    span: (options) =>
-      wrapSpan(
-        tracer.span({
-          ...options,
-          links: scrubSpanLinks(options.links),
-          name: scrubLogText(options.name),
-        })
-      ),
+    span: (options) => {
+      if (isDefinitelyUnsampled(options, sampler)) {
+        return tracer.span(options);
+      }
+
+      const span = tracer.span({
+        ...options,
+        links:
+          options.links.length === 0
+            ? options.links
+            : scrubSpanLinks(options.links),
+        name: scrubLogText(options.name),
+      });
+
+      return span.sampled ? wrapSpan(span) : span;
+    },
   });
 
 const BaseObservabilityLive = Layer.mergeAll(
@@ -634,7 +722,7 @@ export const ObservabilityFromEnv = Layer.unwrap(
       sampler,
       url: signalUrl(endpoint.value, "traces"),
     }).pipe(
-      Effect.map(scrubTracer),
+      Effect.map((tracer) => scrubTracer(tracer, sampler)),
       Layer.effect(Tracer.Tracer),
       Layer.provideMerge(OtlpExporter.layerFlusher)
     );

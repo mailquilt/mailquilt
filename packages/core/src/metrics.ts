@@ -200,6 +200,86 @@ const processMemoryExternalBytes = Metric.gauge(
   }
 );
 
+const MAX_DYNAMIC_METRIC_HANDLES = 128;
+
+const httpRequestsCounters = new Map<string, typeof httpRequestsTotal>();
+
+const httpRequestDurationHistograms = new Map<
+  HttpRouteGroup,
+  typeof httpRequestDurationMs
+>();
+
+const emailSendsCounters = new Map<string, typeof emailSendsTotal>();
+
+const providerSendDurationHistograms = new Map<
+  string,
+  typeof providerSendDurationMs
+>();
+
+const queueJobsCounters = new Map<string, typeof queueJobsTotal>();
+
+const queueJobDurationHistograms = new Map<string, typeof queueJobDurationMs>();
+
+const getOrCreateBounded = <K, V>(
+  cache: Map<K, V>,
+  key: K,
+  maxEntries: number,
+  create: () => V
+) => {
+  const existing = cache.get(key);
+
+  if (existing !== undefined) {
+    return existing;
+  }
+
+  const value = create();
+
+  if (cache.size < maxEntries) {
+    cache.set(key, value);
+  }
+
+  return value;
+};
+
+const getHttpRequestsCounter = (
+  method: string,
+  routeGroup: HttpRouteGroup,
+  statusClass: ReturnType<typeof classifyHttpStatusClass>
+) => {
+  const key = `${method}\0${routeGroup}\0${statusClass}`;
+  const existing = httpRequestsCounters.get(key);
+
+  if (existing !== undefined) {
+    return existing;
+  }
+
+  const counter = Metric.withAttributes(httpRequestsTotal, {
+    method,
+    route_group: routeGroup,
+    status_class: statusClass,
+  });
+
+  httpRequestsCounters.set(key, counter);
+
+  return counter;
+};
+
+const getHttpRequestDurationHistogram = (routeGroup: HttpRouteGroup) => {
+  const existing = httpRequestDurationHistograms.get(routeGroup);
+
+  if (existing !== undefined) {
+    return existing;
+  }
+
+  const histogram = Metric.withAttributes(httpRequestDurationMs, {
+    route_group: routeGroup,
+  });
+
+  httpRequestDurationHistograms.set(routeGroup, histogram);
+
+  return histogram;
+};
+
 /** Records HTTP request count and duration with low-cardinality labels. */
 export const recordHttpRequestMetrics = (input: {
   readonly durationMs: number;
@@ -211,25 +291,15 @@ export const recordHttpRequestMetrics = (input: {
   const statusClass = classifyHttpStatusClass(input.status);
   const duration = Math.max(0, input.durationMs);
 
-  return Effect.all(
-    [
-      Metric.update(
-        Metric.withAttributes(httpRequestsTotal, {
-          method,
-          route_group: input.routeGroup,
-          status_class: statusClass,
-        }),
-        1
-      ),
-      Metric.update(
-        Metric.withAttributes(httpRequestDurationMs, {
-          route_group: input.routeGroup,
-        }),
-        duration
-      ),
-    ],
-    { discard: true }
-  );
+  const counter = getHttpRequestsCounter(method, input.routeGroup, statusClass);
+  const histogram = getHttpRequestDurationHistogram(input.routeGroup);
+
+  return Effect.withFiber((fiber) => {
+    counter.updateUnsafe(1, fiber.context);
+    histogram.updateUnsafe(duration, fiber.context);
+
+    return Effect.void;
+  });
 };
 
 /** Records one provider email send attempt and its duration. */
@@ -240,24 +310,33 @@ export const recordEmailSendMetrics = (input: {
 }) => {
   const duration = Math.max(0, input.durationMs);
 
-  return Effect.all(
-    [
-      Metric.update(
-        Metric.withAttributes(emailSendsTotal, {
-          outcome: input.outcome,
-          provider: input.provider,
-        }),
-        1
-      ),
-      Metric.update(
-        Metric.withAttributes(providerSendDurationMs, {
-          provider: input.provider,
-        }),
-        duration
-      ),
-    ],
-    { discard: true }
+  const counter = getOrCreateBounded(
+    emailSendsCounters,
+    `${input.provider}\0${input.outcome}`,
+    MAX_DYNAMIC_METRIC_HANDLES,
+    () =>
+      Metric.withAttributes(emailSendsTotal, {
+        outcome: input.outcome,
+        provider: input.provider,
+      })
   );
+
+  const histogram = getOrCreateBounded(
+    providerSendDurationHistograms,
+    input.provider,
+    MAX_DYNAMIC_METRIC_HANDLES,
+    () =>
+      Metric.withAttributes(providerSendDurationMs, {
+        provider: input.provider,
+      })
+  );
+
+  return Effect.withFiber((fiber) => {
+    counter.updateUnsafe(1, fiber.context);
+    histogram.updateUnsafe(duration, fiber.context);
+
+    return Effect.void;
+  });
 };
 
 /** Records one queue job execution outcome and duration. */
@@ -268,24 +347,33 @@ export const recordQueueJobMetrics = (input: {
 }) => {
   const duration = Math.max(0, input.durationMs);
 
-  return Effect.all(
-    [
-      Metric.update(
-        Metric.withAttributes(queueJobsTotal, {
-          outcome: input.outcome,
-          queue: input.queue,
-        }),
-        1
-      ),
-      Metric.update(
-        Metric.withAttributes(queueJobDurationMs, {
-          queue: input.queue,
-        }),
-        duration
-      ),
-    ],
-    { discard: true }
+  const counter = getOrCreateBounded(
+    queueJobsCounters,
+    `${input.queue}\0${input.outcome}`,
+    MAX_DYNAMIC_METRIC_HANDLES,
+    () =>
+      Metric.withAttributes(queueJobsTotal, {
+        outcome: input.outcome,
+        queue: input.queue,
+      })
   );
+
+  const histogram = getOrCreateBounded(
+    queueJobDurationHistograms,
+    input.queue,
+    MAX_DYNAMIC_METRIC_HANDLES,
+    () =>
+      Metric.withAttributes(queueJobDurationMs, {
+        queue: input.queue,
+      })
+  );
+
+  return Effect.withFiber((fiber) => {
+    counter.updateUnsafe(1, fiber.context);
+    histogram.updateUnsafe(duration, fiber.context);
+
+    return Effect.void;
+  });
 };
 
 /** Synchronously updates event-loop lag and process memory gauges in a context. */

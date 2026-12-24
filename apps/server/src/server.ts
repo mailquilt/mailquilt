@@ -42,6 +42,7 @@ const PUBLIC_PAGES_CSS_FILE = "public-pages.css";
 const DEFAULT_PUBLIC_PAGES_CSS_PATH = "/public-pages.css";
 const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 const PUBLIC_CSS_CACHE_CONTROL = "public, max-age=300";
+const SHARED_BRAND_ASSET_CACHE_CONTROL = "public, max-age=3600";
 
 const MIME_TYPES = new Map<string, string>([
   ["avif", "image/avif"],
@@ -256,8 +257,12 @@ interface CachedMemoryAsset {
 
 interface StaticDiskEntry {
   readonly absolutePath: string;
+  readonly baseEtag: string;
+  readonly brPath: string | undefined;
+  readonly brSize: number | undefined;
   readonly contentType: string;
-  readonly etag: string;
+  readonly gzPath: string | undefined;
+  readonly gzSize: number | undefined;
   readonly lastModified: string;
   readonly size: number;
 }
@@ -489,6 +494,16 @@ const respondMemoryAsset = (
   });
 };
 
+const statOptionalFileSize = (filePath: string) => {
+  try {
+    const stat = statSync(filePath);
+
+    return stat.isFile() ? stat.size : null;
+  } catch {
+    return null;
+  }
+};
+
 const indexDirectoryFiles = (root: string) => {
   const resolvedRoot = nodePath.resolve(root);
   const files = new Map<string, StaticDiskEntry>();
@@ -511,17 +526,32 @@ const indexDirectoryFiles = (root: string) => {
         continue;
       }
 
-      if (!entry.isFile()) {
+      if (
+        !entry.isFile() ||
+        entry.name.endsWith(".br") ||
+        entry.name.endsWith(".gz")
+      ) {
         continue;
       }
 
       try {
         const stat = statSync(fullPath);
 
+        const baseEtag = `${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}`;
+
+        const brCandidate = `${fullPath}.br`;
+        const brSize = statOptionalFileSize(brCandidate);
+        const gzCandidate = `${fullPath}.gz`;
+        const gzSize = statOptionalFileSize(gzCandidate);
+
         files.set(webPath, {
           absolutePath: fullPath,
+          baseEtag,
+          brPath: brSize === null ? undefined : brCandidate,
+          brSize: brSize ?? undefined,
           contentType: mimeTypeFor(fullPath),
-          etag: `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`,
+          gzPath: gzSize === null ? undefined : gzCandidate,
+          gzSize: gzSize ?? undefined,
           lastModified: stat.mtime.toUTCString(),
           size: stat.size,
         });
@@ -562,25 +592,77 @@ const respondDiskEntry = (
   cacheControl: string,
   headOnly: boolean
 ) => {
-  const headers = {
-    "accept-ranges": "bytes",
-    "cache-control": cacheControl,
-    "content-length": String(entry.size),
-    "content-type": entry.contentType,
-    etag: entry.etag,
-    "last-modified": entry.lastModified,
-  };
+  const hasPrecompressed =
+    entry.brPath !== undefined || entry.gzPath !== undefined;
 
-  if (matchesIfNoneMatch(request.headers["if-none-match"], entry.etag)) {
-    return HttpServerResponse.empty({
-      headers: {
+  const encoding = hasPrecompressed
+    ? negotiatePrecompressedEncoding(
+        request.headers["accept-encoding"],
+        entry.brPath !== undefined,
+        entry.gzPath !== undefined
+      )
+    : undefined;
+
+  let selectedPath = entry.absolutePath;
+  let selectedSize = entry.size;
+  let contentEncoding: "br" | "gzip" | undefined;
+  let etag = `W/"${entry.baseEtag}"`;
+
+  if (
+    encoding === "br" &&
+    entry.brPath !== undefined &&
+    entry.brSize !== undefined
+  ) {
+    selectedPath = entry.brPath;
+    selectedSize = entry.brSize;
+    contentEncoding = "br";
+    etag = `W/"${entry.baseEtag}-br"`;
+  } else if (
+    encoding === "gzip" &&
+    entry.gzPath !== undefined &&
+    entry.gzSize !== undefined
+  ) {
+    selectedPath = entry.gzPath;
+    selectedSize = entry.gzSize;
+    contentEncoding = "gzip";
+    etag = `W/"${entry.baseEtag}-gzip"`;
+  }
+
+  const conditionalHeaders = hasPrecompressed
+    ? {
         "cache-control": cacheControl,
-        etag: entry.etag,
+        etag,
         "last-modified": entry.lastModified,
-      },
+        vary: "Accept-Encoding",
+      }
+    : {
+        "cache-control": cacheControl,
+        etag,
+        "last-modified": entry.lastModified,
+      };
+
+  if (matchesIfNoneMatch(request.headers["if-none-match"], etag)) {
+    return HttpServerResponse.empty({
+      headers: conditionalHeaders,
       status: 304,
     });
   }
+
+  const headers =
+    contentEncoding === undefined
+      ? {
+          ...conditionalHeaders,
+          "accept-ranges": "bytes",
+          "content-length": String(selectedSize),
+          "content-type": entry.contentType,
+        }
+      : {
+          ...conditionalHeaders,
+          "accept-ranges": "bytes",
+          "content-encoding": contentEncoding,
+          "content-length": String(selectedSize),
+          "content-type": entry.contentType,
+        };
 
   if (headOnly) {
     return HttpServerResponse.empty({
@@ -589,7 +671,7 @@ const respondDiskEntry = (
     });
   }
 
-  return HttpServerResponse.raw(Bun.file(entry.absolutePath), {
+  return HttpServerResponse.raw(Bun.file(selectedPath), {
     headers,
     status: 200,
   });
@@ -604,14 +686,14 @@ const SHARED_PUBLIC_STATIC_ASSETS = [
     routePath: DEFAULT_PUBLIC_PAGES_CSS_PATH,
   },
   {
-    cacheControl: "no-cache",
+    cacheControl: SHARED_BRAND_ASSET_CACHE_CONTROL,
     compressible: true,
     contentType: "image/svg+xml; charset=utf-8",
     fileName: "favicon.svg",
     routePath: "/favicon.svg",
   },
   {
-    cacheControl: "no-cache",
+    cacheControl: SHARED_BRAND_ASSET_CACHE_CONTROL,
     compressible: false,
     contentType: "image/png",
     fileName: "mailquilt-logo-dark.png",

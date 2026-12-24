@@ -405,6 +405,8 @@ export {
   credentialCipherLayer,
 } from "./credential-cipher.ts";
 
+export { CredentialsUnreadable } from "./credentials-unreadable.ts";
+
 export { InvalidToken } from "./invalid-token.ts";
 
 export {

@@ -2,6 +2,8 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { PgClient } from "@effect/sql-pg";
 import { assert, describe, it as vitestIt, layer } from "@effect/vitest";
+import { createClient } from "@redis/client";
+import type { RedisClientType } from "@redis/client";
 import {
   ImageCache,
   imageCacheLayer,
@@ -38,8 +40,6 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
-import { createClient } from "redis";
-import type { RedisClientType } from "redis";
 import { GenericContainer, Wait } from "testcontainers";
 
 import {
@@ -79,7 +79,9 @@ const CONN_A = ProviderConnectionIdSchema.make(
 
 const withRawRedis = <T>(
   url: string,
-  run: (client: Pick<RedisClientType, "get" | "pTTL" | "set">) => Promise<T>
+  run: (
+    client: Pick<RedisClientType, "get" | "pTTL" | "scriptFlush" | "set">
+  ) => Promise<T>
 ) =>
   Effect.promise(async () => {
     const client = createClient({ url });
@@ -251,6 +253,12 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
                 "Connection lost to rediss://default:secret_rl_pw@valkey.internal:6380"
               )
             ),
+          evalSha: () =>
+            Promise.reject(
+              new Error(
+                "Connection lost to rediss://default:secret_rl_pw@valkey.internal:6380"
+              )
+            ),
           openSubscriber: () => Effect.fail(new Error("unused")),
           publish: () => Promise.reject(new Error("unused")),
         };
@@ -283,6 +291,12 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
 
             return [1, 1000];
           },
+          evalSha: async (_script, _options, signal) => {
+            capturedSignal = signal;
+            await delay(5000, undefined, { signal });
+
+            return [1, 1000];
+          },
           openSubscriber: () => Effect.fail(new Error("unused")),
           publish: () => Promise.reject(new Error("unused")),
         };
@@ -300,6 +314,7 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
 
         const badReplyConnection: RedisConnection = {
           eval: () => Promise.resolve(["not-a-number", 1000]),
+          evalSha: () => Promise.resolve(["not-a-number", 1000]),
           openSubscriber: () => Effect.fail(new Error("unused")),
           publish: () => Promise.reject(new Error("unused")),
         };
@@ -354,6 +369,12 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
 
         const failingConnection: RedisConnection = {
           eval: () =>
+            Promise.reject(
+              new Error(
+                "ECONNRESET redis://default:slot_secret@valkey.internal:6379"
+              )
+            ),
+          evalSha: () =>
             Promise.reject(
               new Error(
                 "ECONNRESET redis://default:slot_secret@valkey.internal:6379"
@@ -448,6 +469,7 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
 
         const failingPublishConnection: RedisConnection = {
           eval: () => Promise.reject(new Error("unused")),
+          evalSha: () => Promise.reject(new Error("unused")),
           openSubscriber: () => Effect.succeed(subscriberHandle),
           publish: () =>
             Promise.reject(
@@ -538,6 +560,7 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
 
         const failingSubscribeConnection: RedisConnection = {
           eval: () => Promise.reject(new Error("unused")),
+          evalSha: () => Promise.reject(new Error("unused")),
           openSubscriber: () =>
             Effect.fail(
               new Error("ECONNREFUSED redis://default:sub_secret@valkey:6379")
@@ -672,6 +695,16 @@ layer(IntegrationDepsLive, { timeout: "2 minutes" })(
 
             assert.isAbove(healedTtl, 0);
             assert.isAtMost(healedTtl, 30_000);
+
+            yield* withRawRedis(redisUrl, (raw) => raw.scriptFlush());
+
+            const afterScriptFlush = yield* limiter.consume(
+              `noscript:${Date.now()}`,
+              { max: 2, window: Duration.seconds(30) }
+            );
+
+            assert.isTrue(afterScriptFlush.allowed);
+            assert.strictEqual(afterScriptFlush.remaining, 1);
 
             assert.strictEqual(yield* pruneExpiredRateLimits, 0);
           }).pipe(Effect.provide(rateLimiterLayer));

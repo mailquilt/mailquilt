@@ -678,14 +678,79 @@ describe("observability", () => {
         assert.isTrue(isQuietObservabilityPath("/health"));
         assert.isTrue(isQuietObservabilityPath("/health?check=1"));
         assert.isTrue(isQuietObservabilityPath("/assets/app-123.js"));
+        assert.isTrue(isQuietObservabilityPath("/t/o"));
+        assert.isTrue(isQuietObservabilityPath("/t/o?token=1.abc.def"));
+        assert.isTrue(isQuietObservabilityPath("/t/c?token=1.abc.def"));
+        assert.isTrue(isQuietObservabilityPath("/images/org_1/img_1"));
+        assert.isTrue(isQuietObservabilityPath("/public-pages.css"));
+        assert.isTrue(
+          isQuietObservabilityPath("/public-pages.abc123def456.css")
+        );
+        assert.isTrue(isQuietObservabilityPath("/favicon.svg"));
+        assert.isTrue(isQuietObservabilityPath("/mailquilt-logo-dark.png"));
+        assert.isTrue(
+          isQuietObservabilityPath("/api/internal/tls-allow?domain=a.example")
+        );
         assert.isFalse(isQuietObservabilityPath("/assets/"));
+        assert.isFalse(isQuietObservabilityPath("/images/"));
+        assert.isFalse(isQuietObservabilityPath("/public-pages."));
+        assert.isFalse(isQuietObservabilityPath("/t/other"));
+        assert.isFalse(isQuietObservabilityPath("/api/internal/metrics"));
         assert.isFalse(isQuietObservabilityPath("/assets/../api/contacts"));
+        assert.isFalse(isQuietObservabilityPath("/images/../api/contacts"));
         assert.isFalse(
           isQuietObservabilityPath("/assets/%2e%2e/api/auth/sign-in/email")
         );
         assert.isFalse(isQuietObservabilityPath("/assets/..\\api\\contacts"));
         assert.isFalse(isQuietObservabilityPath("/health;../etc/passwd"));
         assert.isFalse(isQuietObservabilityPath("/health#frag"));
+        assert.isFalse(isQuietObservabilityPath("/t/o;token=1"));
+        assert.isFalse(isQuietObservabilityPath("/t/c#frag"));
+      })
+  );
+
+  it.effect(
+    "memoizes db.query.text scrubbing while preserving secret redaction across repeated spans",
+    () =>
+      Effect.gen(function* testMemoizedSqlScrubbing() {
+        const { client, requests } = makeRecordingHttpClient();
+
+        const sqlWithSecret =
+          "SELECT * FROM contacts WHERE email = 'alice@example.com' AND id = $1";
+
+        yield* Effect.forEach([1, 2, 3], () =>
+          Effect.void.pipe(
+            Effect.withSpan("sql.query", {
+              attributes: {
+                "db.query.text": sqlWithSecret,
+              },
+            })
+          )
+        ).pipe(
+          Effect.provide(
+            ObservabilityFromEnv.pipe(
+              Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env: {
+                      OTEL_EXPORTER_OTLP_ENDPOINT: "https://otlp.example.test",
+                    },
+                  })
+                )
+              )
+            )
+          ),
+          Effect.provide(TestConsole.layer)
+        );
+
+        const traceBody = requests
+          .filter((request) => request.url.endsWith("/v1/traces"))
+          .map((request) => request.body)
+          .join("\n");
+
+        assert.include(traceBody, "[redacted-email]");
+        assert.notInclude(traceBody, "alice@example.com");
       })
   );
 

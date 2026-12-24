@@ -1,7 +1,12 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { brotliDecompressSync, gunzipSync } from "node:zlib";
+import {
+  brotliCompressSync,
+  brotliDecompressSync,
+  gunzipSync,
+  gzipSync,
+} from "node:zlib";
 
 import { BunHttpPlatform, BunServices } from "@effect/platform-bun";
 import { assert, describe, it } from "@effect/vitest";
@@ -369,6 +374,41 @@ describe(scrubbedHttpLogger, () => {
           "/assets/*",
           HttpServerResponse.text("console.log(1)", { status: 200 })
         ),
+        HttpRouter.add(
+          "GET",
+          "/t/o",
+          respondOrForce500(HttpServerResponse.empty({ status: 200 }))
+        ),
+        HttpRouter.add(
+          "GET",
+          "/t/c",
+          respondOrForce500(HttpServerResponse.empty({ status: 302 }))
+        ),
+        HttpRouter.add(
+          "GET",
+          "/images/*",
+          respondOrForce500(HttpServerResponse.empty({ status: 200 }))
+        ),
+        HttpRouter.add(
+          "GET",
+          "/public-pages.abc123.css",
+          respondOrForce500(HttpServerResponse.text("body{}", { status: 200 }))
+        ),
+        HttpRouter.add(
+          "GET",
+          "/favicon.svg",
+          respondOrForce500(HttpServerResponse.text("<svg/>", { status: 200 }))
+        ),
+        HttpRouter.add(
+          "GET",
+          "/mailquilt-logo-dark.png",
+          respondOrForce500(HttpServerResponse.empty({ status: 200 }))
+        ),
+        HttpRouter.add(
+          "GET",
+          "/api/internal/tls-allow",
+          respondOrForce500(HttpServerResponse.empty({ status: 200 }))
+        ),
         SecurityHeadersMiddleware,
         loggerLayer
       ).pipe(Layer.provide(HttpServer.layerServices)),
@@ -392,6 +432,23 @@ describe(scrubbedHttpLogger, () => {
         assetOk.headers.get("x-content-type-options"),
         "nosniff"
       );
+
+      const quietResponses = await Promise.all(
+        [
+          "https://mail.example.com/t/o?token=secret",
+          "https://mail.example.com/t/c?token=secret",
+          "https://mail.example.com/images/org_1/img_1",
+          "https://mail.example.com/public-pages.abc123.css",
+          "https://mail.example.com/favicon.svg",
+          "https://mail.example.com/mailquilt-logo-dark.png",
+          "https://mail.example.com/api/internal/tls-allow?domain=track.example.com",
+        ].map((quietUrl) => app.handler(new Request(quietUrl)))
+      );
+
+      for (const res of quietResponses) {
+        assert.isBelow(res.status, 400);
+      }
+
       assert.strictEqual(lines.length, 0);
 
       const healthFail = await app.handler(
@@ -401,8 +458,18 @@ describe(scrubbedHttpLogger, () => {
       );
 
       assert.strictEqual(healthFail.status, 500);
-      assert.strictEqual(lines.length, 1);
+
+      const openFail = await app.handler(
+        new Request("https://mail.example.com/t/o?token=secret", {
+          headers: { "x-force-500": "1" },
+        })
+      );
+
+      assert.strictEqual(openFail.status, 500);
+      assert.strictEqual(lines.length, 2);
       assert.include(lines[0] ?? "", "/health");
+      assert.include(lines[1] ?? "", "/t/o");
+      assert.notInclude(lines[1] ?? "", "secret");
     } finally {
       await app.dispose();
     }
@@ -1026,7 +1093,7 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
       );
       assert.strictEqual(
         logoOnAppHost.headers.get("cache-control"),
-        "no-cache"
+        "public, max-age=3600"
       );
       assert.strictEqual(await logoOnAppHost.text(), "png-bytes");
 
@@ -1168,7 +1235,7 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
       );
       assert.strictEqual(
         faviconOnPublicHost.headers.get("cache-control"),
-        "no-cache"
+        "public, max-age=3600"
       );
       assert.strictEqual(await faviconOnPublicHost.text(), "<svg/>");
 
@@ -1183,7 +1250,7 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
       );
       assert.strictEqual(
         logoOnPublicHost.headers.get("cache-control"),
-        "no-cache"
+        "public, max-age=3600"
       );
       assert.strictEqual(
         logoOnPublicHost.headers.get("content-security-policy"),
@@ -1393,6 +1460,138 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
       );
 
       assert.strictEqual(malformedOnAppHost.status, 404);
+    } finally {
+      await app.dispose();
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+
+  it("serves build-time precompressed .br/.gz sidecars for /assets/* with variant-aware ETags and blocks direct .br/.gz requests", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "mailquilt-precompressed-"));
+    const bundleJs = `export const msg = "${"mailquilt-".repeat(250)}";`;
+    const bundleBytes = Buffer.from(bundleJs, "utf-8");
+    const bundleBr = brotliCompressSync(bundleBytes);
+    const bundleGz = gzipSync(bundleBytes);
+
+    writeFileSync(path.join(dir, "index.html"), "<html>dashboard</html>");
+    mkdirSync(path.join(dir, "assets"));
+    writeFileSync(path.join(dir, "assets", "bundle-123.js"), bundleBytes);
+    writeFileSync(path.join(dir, "assets", "bundle-123.js.br"), bundleBr);
+    writeFileSync(path.join(dir, "assets", "bundle-123.js.gz"), bundleGz);
+
+    const origins = Layer.mergeAll(
+      Layer.succeed(PublicUrl, { origin: "https://app.mailquilt.test" }),
+      Layer.succeed(PublicPagesUrl, {
+        origin: "https://pages.mailquilt.test",
+        separateDomain: false,
+      })
+    );
+
+    const app = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        makeDashboardLive(dir).pipe(Layer.provide(origins)),
+        HttpCompressionMiddleware,
+        SecurityHeadersMiddleware
+      ).pipe(
+        Layer.provide(Layer.mergeAll(BunHttpPlatform.layer, BunServices.layer))
+      ),
+      {
+        disableLogger: true,
+        middleware: scrubbedHttpLogger,
+        routerConfig: API_ROUTER_CONFIG,
+      }
+    );
+
+    try {
+      const brRes = await app.handler(
+        new Request("https://app.mailquilt.test/assets/bundle-123.js", {
+          headers: { "accept-encoding": "br, gzip" },
+        })
+      );
+
+      assert.strictEqual(brRes.status, 200);
+      assert.strictEqual(brRes.headers.get("content-encoding"), "br");
+      assert.strictEqual(brRes.headers.get("vary"), "Accept-Encoding");
+      assert.strictEqual(
+        brRes.headers.get("content-length"),
+        String(bundleBr.byteLength)
+      );
+      assert.strictEqual(
+        brRes.headers.get("cache-control"),
+        "public, max-age=31536000, immutable"
+      );
+
+      const brEtag = brRes.headers.get("etag") ?? "";
+
+      assert.include(brEtag, "-br");
+      assert.strictEqual(
+        brotliDecompressSync(
+          new Uint8Array(await brRes.arrayBuffer())
+        ).toString("utf-8"),
+        bundleJs
+      );
+
+      const gzRes = await app.handler(
+        new Request("https://app.mailquilt.test/assets/bundle-123.js", {
+          headers: { "accept-encoding": "gzip" },
+        })
+      );
+
+      assert.strictEqual(gzRes.status, 200);
+      assert.strictEqual(gzRes.headers.get("content-encoding"), "gzip");
+      assert.strictEqual(gzRes.headers.get("vary"), "Accept-Encoding");
+      assert.strictEqual(
+        gzRes.headers.get("content-length"),
+        String(bundleGz.byteLength)
+      );
+
+      const gzEtag = gzRes.headers.get("etag") ?? "";
+
+      assert.include(gzEtag, "-gzip");
+      assert.notStrictEqual(brEtag, gzEtag);
+      assert.strictEqual(
+        gunzipSync(new Uint8Array(await gzRes.arrayBuffer())).toString("utf-8"),
+        bundleJs
+      );
+
+      const br304 = await app.handler(
+        new Request("https://app.mailquilt.test/assets/bundle-123.js", {
+          headers: {
+            "accept-encoding": "br",
+            "if-none-match": brEtag,
+          },
+        })
+      );
+
+      assert.strictEqual(br304.status, 304);
+      assert.strictEqual(br304.headers.get("vary"), "Accept-Encoding");
+      assert.strictEqual(br304.headers.get("etag"), brEtag);
+
+      const crossVariant200 = await app.handler(
+        new Request("https://app.mailquilt.test/assets/bundle-123.js", {
+          headers: {
+            "accept-encoding": "gzip",
+            "if-none-match": brEtag,
+          },
+        })
+      );
+
+      assert.strictEqual(crossVariant200.status, 200);
+      assert.strictEqual(
+        crossVariant200.headers.get("content-encoding"),
+        "gzip"
+      );
+
+      const directBr = await app.handler(
+        new Request("https://app.mailquilt.test/assets/bundle-123.js.br")
+      );
+
+      const directGz = await app.handler(
+        new Request("https://app.mailquilt.test/assets/bundle-123.js.gz")
+      );
+
+      assert.strictEqual(directBr.status, 404);
+      assert.strictEqual(directGz.status, 404);
     } finally {
       await app.dispose();
       rmSync(dir, { force: true, recursive: true });

@@ -1534,6 +1534,11 @@ layer(TestApp, { timeout: "2 minutes" })(
             response.headers.get("content-type") ?? "",
             "application/json"
           );
+          assert.strictEqual(response.headers.get("vary"), "Accept-Encoding");
+
+          const rawEtag = response.headers.get("etag");
+
+          assert.isNotNull(rawEtag);
 
           const body = yield* Effect.promise(() => response.json());
           const spec = decodeOpenApi(body);
@@ -1557,6 +1562,37 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.isDefined(
             spec.paths["/api/organizations/{organizationId}/campaigns"]
           );
+
+          const brResponse = yield* Effect.promise(() =>
+            fetch(`${APP_URL}/api/openapi.json`, {
+              headers: { "accept-encoding": "br, gzip" },
+            })
+          );
+
+          assert.strictEqual(brResponse.status, 200);
+          assert.strictEqual(brResponse.headers.get("content-encoding"), "br");
+          assert.strictEqual(brResponse.headers.get("vary"), "Accept-Encoding");
+
+          const brEtag = brResponse.headers.get("etag") ?? "";
+
+          assert.include(brEtag, "-br");
+          assert.notStrictEqual(brEtag, rawEtag);
+
+          const notModified = yield* Effect.promise(() =>
+            fetch(`${APP_URL}/api/openapi.json`, {
+              headers: {
+                "accept-encoding": "br",
+                "if-none-match": brEtag,
+              },
+            })
+          );
+
+          assert.strictEqual(notModified.status, 304);
+          assert.strictEqual(
+            notModified.headers.get("vary"),
+            "Accept-Encoding"
+          );
+          assert.strictEqual(notModified.headers.get("etag"), brEtag);
         })
     );
   }
