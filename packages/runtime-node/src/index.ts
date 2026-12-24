@@ -14,7 +14,11 @@ export { MailgunProviderLive } from "./mailgun.ts";
 
 export { migrateOnBoot } from "./migrate.ts";
 
-export { DatabasePoolConfigFromEnv, PostgresPortsLive } from "./postgres.ts";
+export {
+  DatabasePoolConfigFromEnv,
+  makePostgresPortsLive,
+  PostgresPortsLive,
+} from "./postgres.ts";
 
 export { PostmarkProviderLive } from "./postmark.ts";
 

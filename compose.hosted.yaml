@@ -83,8 +83,13 @@
 #                 broadcast; defaults to transactional).
 #     SendGrid:   SYSTEM_MAILER_SENDGRID_API_KEY.
 #
-# Database and queue pool tuning (optional):
+# Database, queue, and runtime process tuning (optional):
 #
+#   MAILQUILT_RUNTIME_MODE  process split role: all (default, full HTTP + queue
+#                           workers), api (full HTTP + enqueue-only pg-boss, no
+#                           workers or rate-limit pruner), or worker (queue
+#                           workers + rate-limit pruner + minimal /health and
+#                           /api/internal/metrics probe server on PORT).
 #   DATABASE_POOL_MAX       maximum connections in the application Postgres pool
 #                           (2 to 200; 25 by default).
 #   DATABASE_POOL_MIN       minimum warm connections in the application Postgres
@@ -97,6 +102,11 @@
 #   RATE_LIMITER_BACKEND    rate limiter storage backend: postgres (default) or
 #                           memory (opt-in bounded single-replica in-memory
 #                           counters with zero database writes).
+#   IMAGE_CACHE_MAX_BYTES   maximum in-memory public image cache size in bytes
+#                           (0 to 536870912; 33554432 = 32 MiB by default; 0
+#                           disables caching).
+#   IMAGE_CACHE_TTL_MS      public image cache entry TTL in milliseconds
+#                           (1000 to 86400000; 300000 = 5 minutes by default).
 #
 # OpenTelemetry OTLP export (optional; structured JSON logs always go to stdout):
 #
@@ -164,6 +174,9 @@ services:
       SYSTEM_MAILER_SENDGRID_API_KEY: ${SYSTEM_MAILER_SENDGRID_API_KEY:-}
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-}
       DATABASE_POOL_MIN: ${DATABASE_POOL_MIN:-}
+      IMAGE_CACHE_MAX_BYTES: ${IMAGE_CACHE_MAX_BYTES:-}
+      IMAGE_CACHE_TTL_MS: ${IMAGE_CACHE_TTL_MS:-}
+      MAILQUILT_RUNTIME_MODE: ${MAILQUILT_RUNTIME_MODE:-}
       QUEUE_POOL_MAX: ${QUEUE_POOL_MAX:-}
       QUEUE_LISTEN_NOTIFY: ${QUEUE_LISTEN_NOTIFY:-}
       RATE_LIMITER_BACKEND: ${RATE_LIMITER_BACKEND:-}

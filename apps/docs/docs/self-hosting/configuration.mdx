@@ -36,6 +36,7 @@ Mailquilt validates every environment variable on startup before running databas
 | `AUTH_SECRET` | Yes | — | At least 32 random characters (`openssl rand -base64 32`) used by Better Auth to sign sessions and encrypt 2FA secrets. |
 | `ENCRYPTION_KEYS` | Yes | — | Comma-separated `<version>:<32-byte-base64-key>` list, such as `1:$(openssl rand -base64 32)`. Seals Provider Connection credentials (AES-256-GCM, row-bound) and derives HMAC-SHA-256 keys for signed email and webhook links. Add a higher version (`2:<new>,1:<old>`) to rotate keys without breaking existing secrets or links. |
 | `PORT` | No | `3000` | TCP port the HTTP server listens on inside the container (in `compose.yaml`, sets only the `127.0.0.1` host port mapped to container port `3000`). |
+| `MAILQUILT_RUNTIME_MODE` | No | `all` | Process role for horizontal scaling: `all` (default: full HTTP server plus `pg-boss` queue workers and rate-limit pruner), `api` (full HTTP server and enqueue-only `pg-boss` without queue workers, `LISTEN` connections, supervision, cron scheduling, or rate-limit pruner), or `worker` (`pg-boss` queue workers and rate-limit pruner plus a minimal HTTP probe server on `PORT` serving only `GET /health` and `GET /api/internal/metrics`). |
 | `MAILQUILT_VERSION` | No | `latest` | Docker image tag used by `compose.yaml` and `compose.coolify.yaml`. Pin a release tag such as `0.7.0` in production (or `0.7.0-aot` for the experimental low-RAM Bun AOT image). |
 
 ## Networking, DNS, and security
@@ -88,6 +89,8 @@ Image uploads in the visual Template editor (`POST /api/organizations/:organizat
 | `S3_REGION` | No | `us-east-1` | Signing region (use `auto` for Cloudflare R2, or your bucket's region on AWS S3). |
 | `S3_ACCESS_KEY_ID` | Yes | — | S3 access key ID. |
 | `S3_SECRET_ACCESS_KEY` | Yes | — | S3 secret access key. |
+| `IMAGE_CACHE_MAX_BYTES` | No | `33554432` (32 MiB) | Maximum in-memory LRU cache size in bytes for public email-embeddable image reads (`0`–`536870912`). Set to `0` to bypass in-memory image caching completely. |
+| `IMAGE_CACHE_TTL_MS` | No | `300000` (5 minutes) | Fixed TTL in milliseconds (`1000`–`86400000`) for entries stored in the in-memory public image cache so deletions propagate across multi-replica deployments. |
 
 ## OAuth sign-in and CAPTCHA
 

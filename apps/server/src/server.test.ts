@@ -10,9 +10,26 @@ import {
   API_ROUTER_CONFIG,
   DASHBOARD_CSP,
   SecurityHeadersMiddleware,
+  WorkerProbeLive,
 } from "@repo/api";
-import { ObservabilityFromEnv, PublicPagesUrl, PublicUrl } from "@repo/core";
-import { ConfigProvider, Effect, Exit, Layer, Logger, Schema } from "effect";
+import {
+  DatabaseHealth,
+  ImageCacheConfigFromEnv,
+  MetricsConfig,
+  ObservabilityFromEnv,
+  PublicPagesUrl,
+  PublicUrl,
+} from "@repo/core";
+import {
+  ConfigProvider,
+  Effect,
+  Exit,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
 import {
   HttpClient,
   HttpClientResponse,
@@ -27,8 +44,11 @@ import { OtlpSerialization, OtlpTracer } from "effect/observability";
 import { TestConsole } from "effect/testing";
 
 import {
+  DEFAULT_RUNTIME_MODE,
   HttpCompressionMiddleware,
   makeDashboardLive,
+  parseRuntimeMode,
+  readRuntimeMode,
   resolvePublicPagesStylesheetPath,
   runBootSequence,
   scrubbedHttpLogger,
@@ -1564,6 +1584,11 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
   );
 });
 
+const readModeWith = (env: Record<string, string>) =>
+  readRuntimeMode.pipe(
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
+  );
+
 describe("runBootSequence ordering and shutdown finalization", () => {
   it.effect(
     "validates config before migrating, binds server before starting workers, and stops workers before server and ports on shutdown",
@@ -1653,4 +1678,238 @@ describe("runBootSequence ordering and shutdown finalization", () => {
         assert.deepStrictEqual(bindFailEvents, ["migrate", "ports"]);
       })
   );
+
+  it.effect(
+    "parses MAILQUILT_RUNTIME_MODE case-insensitively and fails fast before migrations on invalid runtime mode or image cache env config",
+    () =>
+      Effect.gen(function* testRuntimeModeAndPreMigrationFailFast() {
+        assert.strictEqual(yield* readModeWith({}), DEFAULT_RUNTIME_MODE);
+        assert.strictEqual(
+          yield* readModeWith({ MAILQUILT_RUNTIME_MODE: "   " }),
+          "all"
+        );
+        assert.strictEqual(
+          yield* readModeWith({ MAILQUILT_RUNTIME_MODE: "ALL" }),
+          "all"
+        );
+        assert.strictEqual(
+          yield* readModeWith({ MAILQUILT_RUNTIME_MODE: " Api " }),
+          "api"
+        );
+        assert.strictEqual(
+          yield* readModeWith({ MAILQUILT_RUNTIME_MODE: "\tWORKER\n" }),
+          "worker"
+        );
+
+        for (const invalid of ["web", "both", "workers", "1", "true"]) {
+          const exit = yield* parseRuntimeMode(invalid).pipe(Effect.exit);
+
+          assert.isTrue(
+            Exit.isFailure(exit),
+            `Expected MAILQUILT_RUNTIME_MODE=${invalid} to fail`
+          );
+        }
+
+        let migratedOnBadMode = false;
+
+        const badModeExit = yield* readModeWith({
+          MAILQUILT_RUNTIME_MODE: "invalid",
+        }).pipe(
+          Effect.flatMap(() =>
+            runBootSequence({
+              buildPorts: Layer.empty,
+              migrate: Effect.sync(() => {
+                migratedOnBadMode = true;
+              }),
+              run: Effect.void,
+              startServer: Layer.empty,
+              startWorkers: Layer.empty,
+              validateConfig: Layer.empty,
+            })
+          ),
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isFailure(badModeExit));
+        assert.isFalse(migratedOnBadMode);
+
+        let migratedOnBadImageCache = false;
+
+        const badImageCacheExit = yield* runBootSequence({
+          buildPorts: Layer.empty,
+          migrate: Effect.sync(() => {
+            migratedOnBadImageCache = true;
+          }),
+          run: Effect.void,
+          startServer: Layer.empty,
+          startWorkers: Layer.empty,
+          validateConfig: ImageCacheConfigFromEnv.pipe(
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: { IMAGE_CACHE_MAX_BYTES: "-5" },
+                })
+              )
+            )
+          ),
+        }).pipe(Effect.exit);
+
+        assert.isTrue(Exit.isFailure(badImageCacheExit));
+        assert.isFalse(migratedOnBadImageCache);
+      })
+  );
+});
+
+const makeProbeHandler = (secret: Option.Option<Redacted.Redacted<string>>) =>
+  HttpRouter.toWebHandler(
+    WorkerProbeLive.pipe(
+      HttpRouter.provideRequest(
+        Layer.mergeAll(
+          Layer.succeed(DatabaseHealth, {
+            check: Effect.void,
+          }),
+          Layer.succeed(MetricsConfig, { secret })
+        )
+      ),
+      Layer.provide(HttpServer.layerServices)
+    ),
+    {
+      disableLogger: true,
+      middleware: scrubbedHttpLogger,
+      routerConfig: API_ROUTER_CONFIG,
+    }
+  );
+
+describe("WorkerProbeLive minimal HTTP probe server", () => {
+  it("exposes only GET /health and GET /api/internal/metrics and returns 404 on every other route", async () => {
+    const metricsSecret = "worker-probe-secret-32-characters";
+
+    const disabledMetricsApp = makeProbeHandler(Option.none());
+
+    try {
+      const disabledMetrics = await disabledMetricsApp.handler(
+        new Request("http://127.0.0.1:3000/api/internal/metrics", {
+          headers: { authorization: `Bearer ${metricsSecret}` },
+        })
+      );
+
+      assert.strictEqual(disabledMetrics.status, 404);
+      assert.strictEqual(
+        disabledMetrics.headers.get("content-security-policy"),
+        API_CSP
+      );
+      assert.strictEqual(
+        disabledMetrics.headers.get("cache-control"),
+        "no-store"
+      );
+    } finally {
+      await disabledMetricsApp.dispose();
+    }
+
+    const app = makeProbeHandler(Option.some(Redacted.make(metricsSecret)));
+
+    try {
+      const healthyRes = await app.handler(
+        new Request("http://127.0.0.1:3000/health")
+      );
+
+      assert.strictEqual(healthyRes.status, 200);
+      assert.strictEqual(
+        healthyRes.headers.get("content-type"),
+        "application/json"
+      );
+      assert.strictEqual(healthyRes.headers.get("x-frame-options"), "DENY");
+      assert.strictEqual(
+        healthyRes.headers.get("x-content-type-options"),
+        "nosniff"
+      );
+      assert.strictEqual(
+        healthyRes.headers.get("content-security-policy"),
+        API_CSP
+      );
+      assert.deepStrictEqual(await healthyRes.json(), {
+        database: "connected",
+      });
+
+      const unauthenticatedMetrics = await app.handler(
+        new Request("http://127.0.0.1:3000/api/internal/metrics")
+      );
+
+      assert.strictEqual(unauthenticatedMetrics.status, 401);
+      assert.strictEqual(
+        unauthenticatedMetrics.headers.get("www-authenticate"),
+        "Bearer"
+      );
+
+      const wrongSecretMetrics = await app.handler(
+        new Request("http://127.0.0.1:3000/api/internal/metrics", {
+          headers: { authorization: "Bearer wrong-secret" },
+        })
+      );
+
+      assert.strictEqual(wrongSecretMetrics.status, 401);
+
+      const okMetrics = await app.handler(
+        new Request("http://127.0.0.1:3000/api/internal/metrics", {
+          headers: { authorization: `Bearer ${metricsSecret}` },
+        })
+      );
+
+      assert.strictEqual(okMetrics.status, 200);
+      assert.strictEqual(
+        okMetrics.headers.get("content-type"),
+        "text/plain; version=0.0.4; charset=utf-8"
+      );
+      assert.strictEqual(okMetrics.headers.get("cache-control"), "no-store");
+      assert.strictEqual(okMetrics.headers.get("x-frame-options"), "DENY");
+      assert.strictEqual(
+        okMetrics.headers.get("content-security-policy"),
+        API_CSP
+      );
+      const metricsBody = await okMetrics.text();
+
+      assert.include(metricsBody, "mailquilt_http_requests_total");
+      assert.notInclude(metricsBody, metricsSecret);
+
+      const blockedRequests = [
+        new Request("http://127.0.0.1:3000/"),
+        new Request("http://127.0.0.1:3000/sign-in"),
+        new Request("http://127.0.0.1:3000/api/organizations"),
+        new Request("http://127.0.0.1:3000/api/auth/get-session"),
+        new Request(
+          "http://127.0.0.1:3000/api/internal/tls-allow?domain=a.test"
+        ),
+        new Request("http://127.0.0.1:3000/t/o?token=abc"),
+        new Request("http://127.0.0.1:3000/t/c?token=abc"),
+        new Request("http://127.0.0.1:3000/unsubscribe?token=abc"),
+        new Request("http://127.0.0.1:3000/images/org_1/img_1"),
+        new Request("http://127.0.0.1:3000/api/webhooks/ses", {
+          method: "POST",
+        }),
+        new Request("http://127.0.0.1:3000/health", { method: "POST" }),
+      ];
+
+      const blockedResponses = await Promise.all(
+        blockedRequests.map(async (request) => ({
+          method: request.method,
+          res: await app.handler(request),
+          url: request.url,
+        }))
+      );
+
+      assert.strictEqual(blockedResponses.length, blockedRequests.length);
+
+      for (const { method, res, url } of blockedResponses) {
+        assert.strictEqual(
+          res.status,
+          404,
+          `expected 404 on worker probe for ${method} ${url}`
+        );
+        assert.strictEqual(res.headers.get("content-security-policy"), API_CSP);
+        assert.strictEqual(res.headers.get("x-frame-options"), "DENY");
+      }
+    } finally {
+      await app.dispose();
+    }
+  });
 });

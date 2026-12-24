@@ -5,10 +5,12 @@ import {
   OrganizationIdSchema,
 } from "@repo/domain";
 import {
+  ConfigProvider,
   DateTime,
   Deferred,
   Duration,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Logger,
@@ -18,7 +20,17 @@ import {
 import { TestClock } from "effect/testing";
 
 import { CurrentOrganization } from "./current-organization.ts";
-import { imageCacheLayer } from "./image-cache.ts";
+import {
+  DEFAULT_IMAGE_CACHE_MAX_BYTES,
+  DEFAULT_IMAGE_CACHE_TTL_MS,
+  ImageCacheConfigFromEnv,
+  MAX_IMAGE_CACHE_MAX_BYTES,
+  MAX_IMAGE_CACHE_TTL_MS,
+  MIN_IMAGE_CACHE_MAX_BYTES,
+  MIN_IMAGE_CACHE_TTL_MS,
+  readImageCacheConfig,
+} from "./image-cache-config.ts";
+import { imageCacheLayer, ImageCacheLive } from "./image-cache.ts";
 import {
   deleteImage,
   getCachedPublicImage,
@@ -393,6 +405,11 @@ const ORG_B_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02r");
 const IMAGE_B_ID = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02r");
 const IMAGE_C_ID = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02s");
 
+const readImageCacheConfigWith = (env: Record<string, string>) =>
+  readImageCacheConfig.pipe(
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
+  );
+
 describe("image byte-budget LRU cache, single-flight coalescing, and streaming fallback", () => {
   it.effect(
     "caches repeat reads with zero DB/S3 calls, isolates cache keys by Organization, evicts LRU by byte budget, and invalidates on deleteImage",
@@ -726,6 +743,286 @@ describe("image byte-budget LRU cache, single-flight coalescing, and streaming f
             Option.isNone(yield* getCachedPublicImage(ORG_ID, IMAGE_ID))
           );
         }).pipe(Effect.provide(ports));
+      })
+  );
+
+  it.effect(
+    "expires cached images after ttlMs using TestClock and reloads fresh bytes from origin",
+    () =>
+      Effect.gen(function* testImageTtlExpiry() {
+        let dbGets = 0;
+        let storageGets = 0;
+        let currentBody = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+
+        const ports = Layer.mergeAll(
+          imageCacheLayer({ maxBytes: 1024, maxItemBytes: 1024, ttlMs: 5000 }),
+          Layer.mock(Images, {
+            get: () =>
+              Effect.sync(() => {
+                dbGets += 1;
+
+                return {
+                  ...RECORD,
+                  byteSize: currentBody.byteLength,
+                };
+              }),
+          }),
+          Layer.succeed(Storage, {
+            configured: true,
+            delete: () => Effect.void,
+            get: () =>
+              Effect.sync(() => {
+                storageGets += 1;
+
+                return Option.some({
+                  body: currentBody,
+                  contentType: "image/png",
+                });
+              }),
+            put: () => Effect.void,
+          })
+        );
+
+        yield* Effect.gen(function* runTtlChecks() {
+          const first = yield* serveImageStream(ORG_ID, IMAGE_ID);
+
+          assert.strictEqual(first.kind, "buffered");
+          assert.strictEqual(dbGets, 1);
+          assert.strictEqual(storageGets, 1);
+
+          yield* TestClock.adjust(Duration.millis(4999));
+
+          const beforeExpiry = yield* getCachedPublicImage(ORG_ID, IMAGE_ID);
+
+          assert.isTrue(Option.isSome(beforeExpiry));
+
+          const warmRepeat = yield* serveImageStream(ORG_ID, IMAGE_ID);
+
+          assert.strictEqual(warmRepeat.kind, "buffered");
+          assert.strictEqual(dbGets, 1);
+          assert.strictEqual(storageGets, 1);
+
+          currentBody = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9, 9, 9, 9]);
+          yield* TestClock.adjust(Duration.millis(1));
+
+          assert.isTrue(
+            Option.isNone(yield* getCachedPublicImage(ORG_ID, IMAGE_ID))
+          );
+
+          const reloaded = yield* serveImageStream(ORG_ID, IMAGE_ID);
+
+          assert.strictEqual(reloaded.kind, "buffered");
+          assert.strictEqual(dbGets, 2);
+          assert.strictEqual(storageGets, 2);
+
+          if (reloaded.kind === "buffered") {
+            assert.deepStrictEqual([...reloaded.body], [...currentBody]);
+          }
+        }).pipe(Effect.provide(ports));
+      })
+  );
+
+  it.effect(
+    "bypasses caching cleanly when maxBytes is 0 without storing entries while preserving single-flight coalescing",
+    () =>
+      Effect.gen(function* testMaxBytesZeroBypass() {
+        let dbGets = 0;
+        let storageGets = 0;
+        const enteredStorage = yield* Deferred.make<undefined>();
+        const releaseStorage = yield* Deferred.make<undefined>();
+
+        const ports = Layer.mergeAll(
+          imageCacheLayer({ maxBytes: 0, maxItemBytes: 1024, ttlMs: 300_000 }),
+          Layer.mock(Images, {
+            get: () =>
+              Effect.sync(() => {
+                dbGets += 1;
+
+                return RECORD;
+              }),
+          }),
+          Layer.succeed(Storage, {
+            configured: true,
+            delete: () => Effect.void,
+            get: () =>
+              Effect.gen(function* controlledGet() {
+                storageGets += 1;
+
+                if (storageGets === 1) {
+                  yield* Deferred.succeed(enteredStorage, undefined);
+                  yield* Deferred.await(releaseStorage);
+                }
+
+                return Option.some({
+                  body: PNG_BYTES,
+                  contentType: "image/png",
+                });
+              }),
+            put: () => Effect.void,
+          })
+        );
+
+        yield* Effect.gen(function* runBypassChecks() {
+          const fibers = yield* Effect.all(
+            Array.from({ length: 4 }, () =>
+              serveImageStream(ORG_ID, IMAGE_ID).pipe(Effect.forkChild)
+            )
+          );
+
+          yield* Deferred.await(enteredStorage);
+          yield* Effect.yieldNow;
+          yield* Deferred.succeed(releaseStorage, undefined);
+
+          const results = yield* Effect.all(fibers.map(Fiber.join));
+
+          assert.strictEqual(results.length, 4);
+
+          for (const result of results) {
+            assert.strictEqual(result.kind, "buffered");
+          }
+
+          assert.strictEqual(dbGets, 1);
+          assert.strictEqual(storageGets, 1);
+          assert.isTrue(
+            Option.isNone(yield* getCachedPublicImage(ORG_ID, IMAGE_ID))
+          );
+
+          const second = yield* serveImageStream(ORG_ID, IMAGE_ID);
+
+          assert.strictEqual(second.kind, "buffered");
+          assert.strictEqual(dbGets, 2);
+          assert.strictEqual(storageGets, 2);
+        }).pipe(Effect.provide(ports));
+      })
+  );
+
+  it.effect(
+    "validates IMAGE_CACHE_MAX_BYTES and IMAGE_CACHE_TTL_MS with fail-fast errors and wires ImageCacheLive",
+    () =>
+      Effect.gen(function* testImageCacheEnvConfig() {
+        assert.deepStrictEqual(yield* readImageCacheConfigWith({}), {
+          maxBytes: DEFAULT_IMAGE_CACHE_MAX_BYTES,
+          ttlMs: DEFAULT_IMAGE_CACHE_TTL_MS,
+        });
+
+        assert.deepStrictEqual(
+          yield* readImageCacheConfigWith({
+            IMAGE_CACHE_MAX_BYTES: "  ",
+            IMAGE_CACHE_TTL_MS: "",
+          }),
+          {
+            maxBytes: DEFAULT_IMAGE_CACHE_MAX_BYTES,
+            ttlMs: DEFAULT_IMAGE_CACHE_TTL_MS,
+          }
+        );
+
+        assert.deepStrictEqual(
+          yield* readImageCacheConfigWith({
+            IMAGE_CACHE_MAX_BYTES: String(MIN_IMAGE_CACHE_MAX_BYTES),
+            IMAGE_CACHE_TTL_MS: String(MIN_IMAGE_CACHE_TTL_MS),
+          }),
+          {
+            maxBytes: MIN_IMAGE_CACHE_MAX_BYTES,
+            ttlMs: MIN_IMAGE_CACHE_TTL_MS,
+          }
+        );
+
+        assert.deepStrictEqual(
+          yield* readImageCacheConfigWith({
+            IMAGE_CACHE_MAX_BYTES: String(MAX_IMAGE_CACHE_MAX_BYTES),
+            IMAGE_CACHE_TTL_MS: String(MAX_IMAGE_CACHE_TTL_MS),
+          }),
+          {
+            maxBytes: MAX_IMAGE_CACHE_MAX_BYTES,
+            ttlMs: MAX_IMAGE_CACHE_TTL_MS,
+          }
+        );
+
+        for (const badMaxBytes of ["-1", "536870913", "10.5", "05", "abc"]) {
+          const exit = yield* readImageCacheConfigWith({
+            IMAGE_CACHE_MAX_BYTES: badMaxBytes,
+          }).pipe(Effect.exit);
+
+          assert.isTrue(
+            Exit.isFailure(exit),
+            `Expected IMAGE_CACHE_MAX_BYTES=${badMaxBytes} to fail`
+          );
+        }
+
+        for (const badTtlMs of [
+          "0",
+          "999",
+          "86400001",
+          "-100",
+          "1000.5",
+          "01000",
+          "abc",
+        ]) {
+          const exit = yield* readImageCacheConfigWith({
+            IMAGE_CACHE_TTL_MS: badTtlMs,
+          }).pipe(Effect.exit);
+
+          assert.isTrue(
+            Exit.isFailure(exit),
+            `Expected IMAGE_CACHE_TTL_MS=${badTtlMs} to fail`
+          );
+        }
+
+        const layerFailExit = yield* Layer.build(
+          ImageCacheLive.pipe(
+            Layer.provide(ImageCacheConfigFromEnv),
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: { IMAGE_CACHE_TTL_MS: "500" },
+                })
+              )
+            )
+          )
+        ).pipe(Effect.scoped, Effect.exit);
+
+        assert.isTrue(Exit.isFailure(layerFailExit));
+
+        let storageGets = 0;
+
+        const disabledCachePorts = Layer.mergeAll(
+          ImageCacheLive.pipe(
+            Layer.provide(ImageCacheConfigFromEnv),
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: {
+                    IMAGE_CACHE_MAX_BYTES: "0",
+                    IMAGE_CACHE_TTL_MS: "1000",
+                  },
+                })
+              )
+            )
+          ),
+          Layer.mock(Images, {
+            get: () => Effect.succeed(RECORD),
+          }),
+          Layer.succeed(Storage, {
+            configured: true,
+            delete: () => Effect.void,
+            get: () =>
+              Effect.sync(() => {
+                storageGets += 1;
+
+                return Option.some({
+                  body: PNG_BYTES,
+                  contentType: "image/png",
+                });
+              }),
+            put: () => Effect.void,
+          })
+        );
+
+        yield* Effect.gen(function* verifyConfiguredBypass() {
+          yield* serveImageStream(ORG_ID, IMAGE_ID);
+          yield* serveImageStream(ORG_ID, IMAGE_ID);
+          assert.strictEqual(storageGets, 2);
+        }).pipe(Effect.provide(disabledCachePorts));
       })
   );
 });

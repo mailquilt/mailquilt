@@ -20,7 +20,7 @@ import {
   scrubLogText,
   scrubUrl,
 } from "@repo/core";
-import { Cause, Duration, Effect, Exit, Layer, Option } from "effect";
+import { Cause, Config, Duration, Effect, Exit, Layer, Option } from "effect";
 import {
   HttpMiddleware,
   HttpPlatform,
@@ -812,6 +812,45 @@ export const withBootFailureLogging = <A, E, R, EO, RO>(
     ),
     Effect.provide(fallbackLogging)
   );
+
+/** Process split role selected by `MAILQUILT_RUNTIME_MODE`. */
+export type RuntimeMode = "all" | "api" | "worker";
+
+/** Default `MAILQUILT_RUNTIME_MODE` preserving single-container behavior. */
+export const DEFAULT_RUNTIME_MODE: RuntimeMode = "all";
+
+/**
+ * Parses and validates `MAILQUILT_RUNTIME_MODE` (`"all"`, `"api"`, or
+ * `"worker"`, case-insensitive and trimmed; unset or blank defaults to
+ * `"all"`). Dies with a descriptive `Error` on invalid values.
+ */
+export const parseRuntimeMode = (raw: string | undefined) => {
+  const normalized = raw?.trim().toLowerCase() ?? "";
+
+  if (normalized === "" || normalized === "all") {
+    return Effect.succeed<RuntimeMode>("all");
+  }
+
+  if (normalized === "api" || normalized === "worker") {
+    return Effect.succeed<RuntimeMode>(normalized);
+  }
+
+  return Effect.die(
+    new Error('MAILQUILT_RUNTIME_MODE must be "all", "api", or "worker".')
+  );
+};
+
+/**
+ * Reads and validates `MAILQUILT_RUNTIME_MODE` from the environment, failing
+ * fast on invalid values before migrations run.
+ */
+export const readRuntimeMode = Effect.gen(function* readRuntimeModeFromEnv() {
+  const raw = yield* Config.option(
+    Config.String("MAILQUILT_RUNTIME_MODE")
+  ).pipe(Effect.orDie);
+
+  return yield* parseRuntimeMode(Option.getOrUndefined(raw));
+});
 
 /**
  * Orchestrates server startup and shutdown in strict order:

@@ -22,6 +22,8 @@ export { AuthConfigFromEnv, authConfigLayer } from "./auth/config.ts";
 
 export { RuntimeMetricsSamplerLive } from "./metrics.ts";
 
+export { WorkerProbeLive } from "./worker-probe.ts";
+
 export { PublicPagesStylesheet } from "./public-pages/shell.ts";
 
 export type { SocialProvidersConfig } from "./auth/config.ts";

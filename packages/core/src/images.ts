@@ -341,7 +341,9 @@ export const getCachedPublicImage = (
       return Option.none<CachedImage>();
     }
 
-    return Option.fromUndefinedOr(cache.value.get(organizationId, imageId));
+    return Option.fromUndefinedOr(
+      yield* cache.value.get(organizationId, imageId)
+    );
   });
 
 /**

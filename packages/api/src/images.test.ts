@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { imageCacheLayer, Images, Storage } from "@repo/core";
+import { ImageCacheConfig, imageCacheLayer, Images, Storage } from "@repo/core";
 import {
   ImageIdSchema,
   ImageNotFound,
@@ -248,6 +248,69 @@ describe("public image serving cache, ETag, HEAD, and streaming", () => {
       );
       assert.strictEqual(app.getStorageGetCalls(), 0);
       assert.strictEqual(app.getStorageStreamCalls(), 1);
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it("honors ImageCacheConfig maxBytes: 0 through DefaultImageCacheMiddleware without storing entries", async () => {
+    let storageGetCalls = 0;
+
+    const requestPorts = Layer.mergeAll(
+      Layer.succeed(Images, {
+        create: () => Effect.die("unused"),
+        get: (id) =>
+          Effect.succeed({
+            byteSize: PNG_BYTES.byteLength,
+            contentType: "image/png" as const,
+            createdAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
+            filename: "logo.png",
+            id,
+            organizationId: ORG_ID,
+            storageKey: STORAGE_KEY,
+            uploadedByUserId: null,
+          }),
+        page: () => Effect.die("unused"),
+        remove: () => Effect.die("unused"),
+      }),
+      Layer.succeed(Storage, {
+        configured: true,
+        delete: () => Effect.void,
+        get: () =>
+          Effect.sync(() => {
+            storageGetCalls += 1;
+
+            return Option.some({
+              body: PNG_BYTES,
+              contentType: "image/png",
+            });
+          }),
+        put: () => Effect.void,
+      })
+    );
+
+    const app = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        ImageServeRoutes.pipe(
+          Layer.provide(
+            Layer.succeed(ImageCacheConfig, { maxBytes: 0, ttlMs: 300_000 })
+          ),
+          HttpRouter.provideRequest(requestPorts)
+        ),
+        SecurityHeadersMiddleware
+      ),
+      { disableLogger: true }
+    );
+
+    const url = `https://mailquilt.test${imagePublicPath(ORG_ID, IMAGE_ID)}`;
+
+    try {
+      const first = await app.handler(new Request(url));
+      const second = await app.handler(new Request(url));
+
+      assert.strictEqual(first.status, 200);
+      assert.strictEqual(second.status, 200);
+      assert.strictEqual(storageGetCalls, 2);
     } finally {
       await app.dispose();
     }

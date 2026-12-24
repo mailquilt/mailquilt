@@ -771,7 +771,17 @@ export type {
   StoredIncomingWebhook,
 } from "./incoming-webhooks.ts";
 
-export { ImageCache, imageCacheLayer, makeImageCache } from "./image-cache.ts";
+export {
+  ImageCacheConfig,
+  ImageCacheConfigFromEnv,
+} from "./image-cache-config.ts";
+
+export {
+  ImageCache,
+  imageCacheLayer,
+  ImageCacheLive,
+  makeImageCache,
+} from "./image-cache.ts";
 
 export {
   deleteImage,
