@@ -468,7 +468,6 @@ export const deleteOrganizationRows = (
           select id
           from contact_consent_events
           where organization_id = ${organizationId}
-          order by id asc
           limit ${ORGANIZATION_DELETE_BATCH_SIZE}
         ),
         removed as (

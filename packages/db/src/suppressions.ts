@@ -16,7 +16,10 @@ import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
-import { newestFirstPage } from "./newest-first-page.ts";
+import {
+  newestFirstPage,
+  withRepeatableReadReadOnly,
+} from "./newest-first-page.ts";
 import { suppressions } from "./schema.ts";
 
 const decodePage = Schema.decodeUnknownEffect(SuppressionPage);
@@ -105,41 +108,37 @@ export const SuppressionsLive = Layer.effect(
         }).pipe(Effect.orDie),
 
       page: (filter) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* suppressionPage() {
-                const organization = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* suppressionPage() {
+            const organization = yield* currentOrganizationId;
 
-                const { items, ...page } = yield* newestFirstPage(db, {
-                  cursor: filter,
-                  id: suppressions.id,
-                  matching: and(
-                    searchPredicate(filter.search),
-                    reasonPredicate(filter.reason)
-                  ),
-                  scope: eq(suppressions.organizationId, organization),
-                  rows: (where, order, limit) =>
-                    db
-                      .select(suppressionColumns)
-                      .from(suppressions)
-                      .where(where)
-                      .orderBy(order)
-                      .limit(limit),
-                  table: suppressions,
-                });
+            const { items, ...page } = yield* newestFirstPage(db, {
+              cursor: filter,
+              id: suppressions.id,
+              matching: and(
+                searchPredicate(filter.search),
+                reasonPredicate(filter.reason)
+              ),
+              scope: eq(suppressions.organizationId, organization),
+              rows: (where, order, limit) =>
+                db
+                  .select(suppressionColumns)
+                  .from(suppressions)
+                  .where(where)
+                  .orderBy(order)
+                  .limit(limit),
+              table: suppressions,
+            });
 
-                return yield* decodePage({
-                  ...page,
-                  suppressions: items.map((row) => ({
-                    ...row,
-                    createdAt: DateTime.fromDateUnsafe(row.createdAt),
-                  })),
-                }).pipe(Effect.orDie);
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* decodePage({
+              ...page,
+              suppressions: items.map((row) => ({
+                ...row,
+                createdAt: DateTime.fromDateUnsafe(row.createdAt),
+              })),
+            }).pipe(Effect.orDie);
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       remove: (id) =>
         Effect.gen(function* removeSuppression() {

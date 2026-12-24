@@ -10,7 +10,10 @@ import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
-import { newestFirstPage } from "./newest-first-page.ts";
+import {
+  newestFirstPage,
+  withRepeatableReadReadOnly,
+} from "./newest-first-page.ts";
 import { templates } from "./schema.ts";
 
 const decodeTemplate = Schema.decodeUnknownEffect(Template);
@@ -134,39 +137,35 @@ export const TemplatesLive = Layer.effect(
         }),
 
       page: (filter) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* templatePage() {
-                const organizationId = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* templatePage() {
+            const organizationId = yield* currentOrganizationId;
 
-                const { items, next, previous, start, total, totalCapped } =
-                  yield* newestFirstPage(db, {
-                    cursor: filter,
-                    id: templates.id,
-                    rows: (where, order, limit) =>
-                      db
-                        .select(summaryColumns)
-                        .from(templates)
-                        .where(where)
-                        .orderBy(order)
-                        .limit(limit),
-                    scope: eq(templates.organizationId, organizationId),
-                    table: templates,
-                  });
+            const { items, next, previous, start, total, totalCapped } =
+              yield* newestFirstPage(db, {
+                cursor: filter,
+                id: templates.id,
+                rows: (where, order, limit) =>
+                  db
+                    .select(summaryColumns)
+                    .from(templates)
+                    .where(where)
+                    .orderBy(order)
+                    .limit(limit),
+                scope: eq(templates.organizationId, organizationId),
+                table: templates,
+              });
 
-                return yield* decodePage({
-                  next,
-                  previous,
-                  start,
-                  templates: items.map((row) => toSummary(row)),
-                  total,
-                  totalCapped,
-                }).pipe(Effect.orDie);
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* decodePage({
+              next,
+              previous,
+              start,
+              templates: items.map((row) => toSummary(row)),
+              total,
+              totalCapped,
+            }).pipe(Effect.orDie);
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       remove: (id) =>
         Effect.gen(function* removeTemplateRow() {

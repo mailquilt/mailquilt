@@ -28,6 +28,7 @@ import { PreferencesLive } from "./preferences.ts";
 import { ProviderConnectionsLive } from "./provider-connections.ts";
 import { ProviderSetupSessionsLive } from "./provider-setup-sessions.ts";
 import { RateLimiterLive } from "./rate-limiter.ts";
+import { OperationalRetentionLive } from "./retention.ts";
 import { SecurityEventsLive } from "./security-events.ts";
 import { SegmentsLive } from "./segments.ts";
 import { SendingDomainsLive } from "./sending-domains.ts";
@@ -48,6 +49,8 @@ export { ContactEventPartitionsLive } from "./contact-event-partitions.ts";
 export { DatabaseLive } from "./database.ts";
 
 export { DeliveryEventPartitionsLive } from "./delivery-event-partitions.ts";
+
+export { OperationalRetentionLive } from "./retention.ts";
 
 /**
  * Every port backed by Postgres. Needs a `PgClient` and the
@@ -76,6 +79,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   ListsLive,
   MembersLive,
   OnboardingEmailsLive,
+  OperationalRetentionLive,
   OrganizationsLive,
   PreferencesLive,
   ProviderConnectionsLive,

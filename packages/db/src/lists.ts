@@ -72,6 +72,15 @@ const decodeSavedLists = Schema.decodeUnknownEffect(
   Schema.Array(SavedListSchema)
 );
 
+const decodeListNames = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      id: ListIdSchema,
+      name: ListName,
+    })
+  )
+);
+
 const decodeAddedToList = Schema.decodeUnknownEffect(AddedToList);
 
 const decodeBlockingCampaigns = Schema.decodeUnknownEffect(
@@ -87,7 +96,7 @@ const decodeBlockingAutomations = Schema.decodeUnknownEffect(
 );
 
 const countWithStatus = (status: string) =>
-  sql<number>`(count(${subscriptions.id}) filter (where ${subscriptions.status} = ${status}))::int`;
+  sql<number>`(count(${subscriptions.status}) filter (where ${subscriptions.status} = ${status}))::int`;
 
 const listColumns = {
   confirmationBody: lists.confirmationBody,
@@ -493,6 +502,18 @@ export const ListsLive = Layer.effect(
         const rows = yield* listsWithCounts(organization);
 
         return yield* decodeSavedLists(rows.map(toSavedList));
+      }).pipe(Effect.orDie),
+
+      names: Effect.gen(function* listNamesOnly() {
+        const organization = yield* currentOrganizationId;
+
+        const rows = yield* db
+          .select({ id: lists.id, name: lists.name })
+          .from(lists)
+          .where(eq(lists.organizationId, organization))
+          .orderBy(asc(lists.createdAt), asc(lists.id));
+
+        return yield* decodeListNames(rows);
       }).pipe(Effect.orDie),
 
       create: (input) =>

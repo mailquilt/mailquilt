@@ -68,7 +68,10 @@ export const sessions = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
   },
-  (table) => [index("sessions_user_id_idx").on(table.userId)]
+  (table) => [
+    index("sessions_user_id_idx").on(table.userId),
+    index("sessions_expires_at_idx").on(table.expiresAt),
+  ]
 );
 
 export const accounts = pgTable(
@@ -384,7 +387,11 @@ export const organizations = pgTable(
     updatedAt: updatedAt(),
   },
   (table) => [
-    index("organizations_billing_account_id_idx").on(table.billingAccountId),
+    index("organizations_billing_account_created_id_idx").on(
+      table.billingAccountId,
+      table.createdAt,
+      table.id
+    ),
     check(
       "organizations_address_check_settings_check",
       sql`jsonb_typeof(${table.addressCheckSettings}) = 'object' and (${table.addressCheckSettings}->>'mx') in ('block', 'flag', 'off') and (${table.addressCheckSettings}->>'disposableSignup') in ('block', 'flag', 'off') and (${table.addressCheckSettings}->>'disposableImport') in ('block', 'flag', 'off') and (${table.addressCheckSettings}->>'role') in ('block', 'flag', 'off')`
@@ -563,21 +570,14 @@ export const contacts = pgTable(
       table.organizationId,
       sql`lower(${table.email})`
     ),
-    index("contacts_email_trgm_idx").using(
-      "gin",
-      sql`lower(${table.email}) gin_trgm_ops`
-    ),
     index("contacts_org_email_trgm_idx").using(
       "gin",
       table.organizationId,
       sql`lower(${table.email}) gin_trgm_ops`
     ),
-    index("contacts_address_flags_gin_idx").using("gin", table.addressFlags),
-    index("contacts_org_address_flags_gin_idx").using(
-      "gin",
-      table.organizationId,
-      table.addressFlags
-    ),
+    index("contacts_org_address_flags_gin_idx")
+      .using("gin", table.organizationId, table.addressFlags)
+      .where(sql`cardinality(${table.addressFlags}) > 0`),
     index("contacts_org_id_flagged_idx")
       .on(table.organizationId, table.id)
       .where(sql`cardinality(${table.addressFlags}) > 0`),
@@ -661,9 +661,10 @@ export const contactFieldValues = pgTable(
       table.organizationId,
       table.contactId
     ),
-    index("contact_field_values_organization_id_field_id_idx").on(
+    index("contact_field_values_org_field_contact_idx").on(
       table.organizationId,
-      table.fieldId
+      table.fieldId,
+      table.contactId
     ),
     index("contact_field_values_text_idx")
       .on(
@@ -673,8 +674,13 @@ export const contactFieldValues = pgTable(
         table.contactId
       )
       .where(sql`${table.valueText} is not null`),
-    index("contact_field_values_text_trgm_idx")
-      .using("gin", sql`lower(${table.valueText}) gin_trgm_ops`)
+    index("contact_field_values_org_field_text_trgm_idx")
+      .using(
+        "gin",
+        table.organizationId,
+        table.fieldId,
+        sql`lower(${table.valueText}) gin_trgm_ops`
+      )
       .where(sql`${table.valueText} is not null`),
     index("contact_field_values_number_idx")
       .on(
@@ -933,6 +939,11 @@ export const confirmationDeliveries = pgTable(
     index("confirmation_deliveries_soft_bounces_idx")
       .on(table.organizationId, sql`lower(${table.email})`, table.softBouncedAt)
       .where(sql`${table.softBouncedAt} is not null`),
+    index("confirmation_deliveries_created_at_idx").on(
+      table.createdAt,
+      table.organizationId,
+      table.providerMessageId
+    ),
     foreignKey({
       columns: [table.organizationId, table.contactId],
       foreignColumns: [contacts.organizationId, contacts.id],
@@ -965,6 +976,16 @@ export const suppressions = pgTable(
     index("suppressions_organization_id_id_idx").on(
       table.organizationId,
       table.id
+    ),
+    index("suppressions_org_reason_id_idx").on(
+      table.organizationId,
+      table.reason,
+      table.id
+    ),
+    index("suppressions_org_email_trgm_idx").using(
+      "gin",
+      table.organizationId,
+      sql`lower(${table.email}) gin_trgm_ops`
     ),
     uniqueIndex("suppressions_organization_id_email_key").on(
       table.organizationId,
@@ -1273,6 +1294,12 @@ export const campaigns = pgTable(
     scheduleMissed: text("schedule_missed"),
     sendingStartedAt: timestamp("sending_started_at", { withTimezone: true }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
+    recipientsPrunedAt: timestamp("recipients_pruned_at", {
+      withTimezone: true,
+    }),
+    linkClicksPrunedAt: timestamp("link_clicks_pruned_at", {
+      withTimezone: true,
+    }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1287,7 +1314,14 @@ export const campaigns = pgTable(
     ),
     index("campaigns_terminal_retention_idx")
       .on(sql`coalesce(${table.sentAt}, ${table.updatedAt})`, table.id)
-      .where(sql`${table.status} in ('sent', 'cancelled')`),
+      .where(
+        sql`${table.status} in ('sent', 'cancelled') and ${table.recipientsPrunedAt} is null`
+      ),
+    index("campaigns_link_clicks_retention_idx")
+      .on(sql`coalesce(${table.sentAt}, ${table.updatedAt})`, table.id)
+      .where(
+        sql`${table.status} in ('sent', 'cancelled') and ${table.linkClicksPrunedAt} is null`
+      ),
     // WARNING: the migration narrows this to `on delete set null (provider_connection_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
     foreignKey({
       columns: [table.organizationId, table.providerConnectionId],
@@ -1334,6 +1368,14 @@ export const campaigns = pgTable(
     check(
       "campaigns_sample_state_check",
       sql`(${table.sampleSize} is null or ${table.sampleFirst}) and (${table.sampleEvaluateAt} is null or ${table.sampleSize} is not null) and (${table.sampleEvaluatedAt} is null or ${table.sampleSize} is not null)`
+    ),
+    check(
+      "campaigns_recipients_pruned_at_check",
+      sql`${table.recipientsPrunedAt} is null or ${table.status} in ('sent', 'cancelled')`
+    ),
+    check(
+      "campaigns_link_clicks_pruned_at_check",
+      sql`${table.linkClicksPrunedAt} is null or ${table.status} in ('sent', 'cancelled')`
     ),
   ]
 );
@@ -1475,10 +1517,6 @@ export const campaignRecipients = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.campaignId, table.contactId] }),
-    index("campaign_recipients_campaign_id_batch_idx").on(
-      table.campaignId,
-      table.batch
-    ),
     index("campaign_recipients_organization_id_contact_id_idx").on(
       table.organizationId,
       table.contactId
@@ -1500,6 +1538,9 @@ export const campaignRecipients = pgTable(
     index("campaign_recipients_org_campaign_hard_bounced_idx")
       .on(table.organizationId, table.campaignId, table.contactId)
       .where(sql`${table.hardBouncedAt} is not null`),
+    index("campaign_recipients_org_campaign_soft_bounced_idx")
+      .on(table.organizationId, table.campaignId, table.contactId)
+      .where(sql`${table.softBouncedAt} is not null`),
     index("campaign_recipients_org_campaign_complained_idx")
       .on(table.organizationId, table.campaignId, table.contactId)
       .where(sql`${table.complainedAt} is not null`),
@@ -1681,6 +1722,15 @@ export const contactEngagement = pgTable(
       table.organizationId,
       table.contactId
     ),
+    index("contact_engagement_org_last_sent_at_idx")
+      .on(table.organizationId, table.lastSentAt, table.contactId)
+      .where(sql`${table.lastSentAt} is not null`),
+    index("contact_engagement_org_last_opened_at_idx")
+      .on(table.organizationId, table.lastOpenedAt, table.contactId)
+      .where(sql`${table.lastOpenedAt} is not null`),
+    index("contact_engagement_org_last_clicked_at_idx")
+      .on(table.organizationId, table.lastClickedAt, table.contactId)
+      .where(sql`${table.lastClickedAt} is not null`),
     foreignKey({
       columns: [table.organizationId, table.contactId],
       foreignColumns: [contacts.organizationId, contacts.id],
@@ -1731,19 +1781,14 @@ export const deliveryEvents = pgTable(
       table.contactId,
       table.occurredAt
     ),
-    index("delivery_events_org_automation_run_step_idx").on(
-      table.organizationId,
-      table.automationRunId,
-      table.automationStepId
-    ),
+    index("delivery_events_org_automation_run_step_idx")
+      .on(table.organizationId, table.automationRunId, table.automationStepId)
+      .where(sql`${table.automationRunId} is not null`),
     foreignKey({
       columns: [table.organizationId, table.campaignId],
       foreignColumns: [campaigns.organizationId, campaigns.id],
       name: "delivery_events_campaign_fkey",
     }).onDelete("cascade"),
-    index("delivery_events_soft_bounces_idx")
-      .on(table.organizationId, table.occurredAt)
-      .where(sql`${table.kind} = 'soft-bounced'`),
     check(
       "delivery_events_kind_check",
       sql`${table.kind} in ('sent', 'bounced', 'soft-bounced', 'complained', 'unsubscribed', 'opened', 'clicked')`
@@ -1775,10 +1820,6 @@ export const snsMessages = pgTable(
       columns: [table.organizationId, table.messageId],
       name: "sns_messages_pkey",
     }),
-    index("sns_messages_organization_id_expires_at_idx").on(
-      table.organizationId,
-      table.expiresAt
-    ),
     index("sns_messages_expires_at_org_message_idx").on(
       table.expiresAt,
       table.organizationId,
@@ -1838,6 +1879,9 @@ export const contactImports = pgTable(
     createdAt: createdAt(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    skippedRowsPrunedAt: timestamp("skipped_rows_pruned_at", {
+      withTimezone: true,
+    }),
     updatedAt: updatedAt(),
   },
   (table) => [
@@ -1853,6 +1897,11 @@ export const contactImports = pgTable(
       table.status,
       table.updatedAt
     ),
+    index("contact_imports_skipped_rows_retention_idx")
+      .on(table.completedAt, table.organizationId, table.id)
+      .where(
+        sql`${table.status} in ('completed', 'failed') and ${table.skippedRowsPrunedAt} is null`
+      ),
     check(
       "contact_imports_status_check",
       sql`${table.status} in ('pending_mapping', 'queued', 'processing', 'completed', 'failed')`
@@ -1884,6 +1933,10 @@ export const contactImports = pgTable(
     check(
       "contact_imports_error_message_check",
       sql`(${table.status} = 'failed') = (${table.errorMessage} is not null)`
+    ),
+    check(
+      "contact_imports_skipped_rows_pruned_at_check",
+      sql`${table.skippedRowsPrunedAt} is null or ${table.status} in ('completed', 'failed')`
     ),
   ]
 );
@@ -2113,9 +2166,10 @@ export const contactTags = pgTable(
       table.organizationId,
       table.contactId
     ),
-    index("contact_tags_organization_id_tag_id_idx").on(
+    index("contact_tags_org_tag_contact_idx").on(
       table.organizationId,
-      table.tagId
+      table.tagId,
+      table.contactId
     ),
     foreignKey({
       columns: [table.organizationId, table.contactId],
@@ -2268,10 +2322,31 @@ export const transactionalMessages = pgTable(
       table.organizationId,
       table.id
     ),
+    index("transactional_messages_org_status_id_idx").on(
+      table.organizationId,
+      table.status,
+      table.id
+    ),
     index("transactional_messages_template_idx").on(
       table.organizationId,
       table.templateId
     ),
+    index("transactional_messages_org_template_id_idx")
+      .on(table.organizationId, table.templateId, table.id)
+      .where(sql`${table.templateId} is not null`),
+    index("transactional_messages_org_to_email_trgm_idx").using(
+      "gin",
+      table.organizationId,
+      sql`lower(${table.toEmail}) gin_trgm_ops`
+    ),
+    index("transactional_messages_org_subject_trgm_idx").using(
+      "gin",
+      table.organizationId,
+      sql`lower(${table.subject}) gin_trgm_ops`
+    ),
+    index("transactional_messages_terminal_retention_idx")
+      .on(table.createdAt, table.id)
+      .where(sql`${table.status} in ('sent', 'failed')`),
     index("transactional_messages_provider_connection_idx").on(
       table.organizationId,
       table.providerConnectionId
@@ -2369,10 +2444,6 @@ export const contactEvents = pgTable(
       table.contactId,
       table.name,
       table.occurredAt
-    ),
-    index("contact_events_organization_id_id_idx").on(
-      table.organizationId,
-      table.id
     ),
     index("contact_events_org_name_occurred_at_contact_id_idx").on(
       table.organizationId,
@@ -2692,6 +2763,7 @@ export const automationRuns = pgTable(
       .notNull()
       .defaultNow(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    historyPrunedAt: timestamp("history_pruned_at", { withTimezone: true }),
     updatedAt: updatedAt(),
   },
   (table) => [
@@ -2724,6 +2796,14 @@ export const automationRuns = pgTable(
       table.status,
       table.wakeAt
     ),
+    index("automation_runs_org_active_idx")
+      .on(table.organizationId, table.automationId, table.status, table.id)
+      .where(sql`${table.status} in ('running', 'waiting', 'paused')`),
+    index("automation_runs_terminal_completed_at_idx")
+      .on(table.completedAt, table.organizationId, table.id)
+      .where(
+        sql`${table.status} in ('completed', 'exited', 'failed') and ${table.historyPrunedAt} is null`
+      ),
     foreignKey({
       columns: [table.organizationId, table.automationId],
       foreignColumns: [automations.organizationId, automations.id],
@@ -2754,6 +2834,10 @@ export const automationRuns = pgTable(
     check(
       "automation_runs_trigger_context_object_check",
       sql`jsonb_typeof(${table.triggerContext}) = 'object'`
+    ),
+    check(
+      "automation_runs_history_pruned_at_check",
+      sql`${table.historyPrunedAt} is null or ${table.status} in ('completed', 'exited', 'failed')`
     ),
   ]
 );
@@ -2860,6 +2944,7 @@ export const automationStepCounts = pgTable(
     entered: integer("entered").notNull().default(0),
     waiting: integer("waiting").notNull().default(0),
     sent: integer("sent").notNull().default(0),
+    failed: integer("failed").notNull().default(0),
     exited: integer("exited").notNull().default(0),
     updatedAt: updatedAt(),
   },
@@ -2887,7 +2972,7 @@ export const automationStepCounts = pgTable(
     }).onDelete("cascade"),
     check(
       "automation_step_counts_non_negative_check",
-      sql`${table.entered} >= 0 and ${table.waiting} >= 0 and ${table.sent} >= 0 and ${table.exited} >= 0`
+      sql`${table.entered} >= 0 and ${table.waiting} >= 0 and ${table.sent} >= 0 and ${table.failed} >= 0 and ${table.exited} >= 0`
     ),
   ]
 );

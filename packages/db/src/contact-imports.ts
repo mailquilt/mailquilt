@@ -78,7 +78,6 @@ import {
   isNotNull,
   isNull,
   lt,
-  ne,
   sql,
 } from "drizzle-orm";
 import { DateTime, Effect, Exit, Layer, Result, Schema, Stream } from "effect";
@@ -91,12 +90,14 @@ import {
   stageMailchimpZipBuffer,
 } from "./contact-import-staging.ts";
 import { Database } from "./database.ts";
-import { newestFirstPage } from "./newest-first-page.ts";
+import {
+  newestFirstPage,
+  withRepeatableReadReadOnly,
+} from "./newest-first-page.ts";
 import { requireLists } from "./require-lists.ts";
 import {
   contactConsentEvents,
   contactFields,
-  contactFieldValues,
   contactImportRows,
   contactImports,
   contactImportSkippedRows,
@@ -105,8 +106,6 @@ import {
   integrations,
   lists,
   organizations,
-  subscriptions,
-  suppressions,
   tags,
 } from "./schema.ts";
 import { looksLikeZipArchive } from "./zip-reader.ts";
@@ -1332,26 +1331,24 @@ export const ContactImportsLive = Layer.effect(
             .where(
               and(
                 eq(contacts.organizationId, organization),
-                inArray(contacts.id, group.ids)
+                inArray(contacts.id, group.ids),
+                sql`${contacts.addressFlags} is distinct from ${sql.param([...group.flags])}::text[]`
               )
             )
             .pipe(Effect.orDie);
         }
 
         if (verificationUpdates.length > 0) {
-          const valuesSql = sql.join(
-            verificationUpdates.map((item) => {
-              const flagsSql =
-                item.flags.length === 0
-                  ? sql`'{}'::text[]`
-                  : sql`array[${sql.join(
-                      item.flags.map((flag) => sql`${flag}`),
-                      sql`, `
-                    )}]::text[]`;
+          const ids = verificationUpdates.map((item) => item.id);
 
-              return sql`(${item.id}, ${flagsSql}, ${item.status}, ${item.verifiedAt.toISOString()}::timestamptz)`;
-            }),
-            sql`, `
+          const flagsJson = verificationUpdates.map((item) =>
+            JSON.stringify(item.flags)
+          );
+
+          const statuses = verificationUpdates.map((item) => item.status);
+
+          const verifiedAts = verificationUpdates.map((item) =>
+            item.verifiedAt.toISOString()
           );
 
           yield* db
@@ -1361,9 +1358,26 @@ export const ContactImportsLive = Layer.effect(
                   address_verification_status = v.status,
                   address_verified_at = v.verified_at,
                   updated_at = now()
-              from (values ${valuesSql}) as v(id, flags, status, verified_at)
+              from (
+                select
+                  u.id,
+                  array(select jsonb_array_elements_text(u.flags_json)) as flags,
+                  u.status,
+                  u.verified_at
+                from unnest(
+                  ${sql.param(ids)}::text[],
+                  ${sql.param(flagsJson)}::jsonb[],
+                  ${sql.param(statuses)}::text[],
+                  ${sql.param(verifiedAts)}::timestamptz[]
+                ) as u(id, flags_json, status, verified_at)
+              ) as v
               where c.organization_id = ${organization}
                 and c.id = v.id
+                and (
+                  c.address_flags is distinct from v.flags
+                  or c.address_verification_status is distinct from v.status
+                  or c.address_verified_at is distinct from v.verified_at
+                )
             `)
             .pipe(Effect.orDie);
         }
@@ -1400,26 +1414,49 @@ export const ContactImportsLive = Layer.effect(
           toInsert.map(() => withRandom(newContactId))
         );
 
-        const inserted = yield* db
-          .insert(contacts)
-          .values(
-            toInsert.map((entry, index) => ({
-              addressFlags: [...entry.addressFlags],
-              addressVerificationStatus: entry.verification?.status ?? null,
-              addressVerifiedAt:
-                entry.verification === undefined
-                  ? null
-                  : DateTime.toDateUtc(entry.verification.verifiedAt),
-              email: entry.email,
-              id: newIds[index] ?? "",
-              organizationId: organization,
-            }))
-          )
-          .onConflictDoNothing()
-          .returning({
-            id: contacts.id,
-            lowerEmail: sql<string>`lower(${contacts.email})`,
-          })
+        const insertEmails = toInsert.map((entry) => entry.email);
+
+        const insertFlagsJson = toInsert.map((entry) =>
+          JSON.stringify(entry.addressFlags)
+        );
+
+        const insertStatuses = toInsert.map(
+          (entry) => entry.verification?.status ?? null
+        );
+
+        const insertVerifiedAts = toInsert.map((entry) =>
+          entry.verification === undefined
+            ? null
+            : DateTime.formatIso(entry.verification.verifiedAt)
+        );
+
+        const { rows: inserted } = yield* db
+          .execute<{ readonly id: string; readonly lowerEmail: string }>(sql`
+            insert into contacts (
+              id,
+              organization_id,
+              email,
+              address_flags,
+              address_verification_status,
+              address_verified_at
+            )
+            select
+              u.id,
+              ${organization},
+              u.email,
+              array(select jsonb_array_elements_text(u.flags_json)),
+              u.status,
+              u.verified_at
+            from unnest(
+              ${sql.param(newIds)}::text[],
+              ${sql.param(insertEmails)}::text[],
+              ${sql.param(insertFlagsJson)}::jsonb[],
+              ${sql.param(insertStatuses)}::text[],
+              ${sql.param(insertVerifiedAts)}::timestamptz[]
+            ) as u(id, email, flags_json, status, verified_at)
+            on conflict do nothing
+            returning id, lower(email) as "lowerEmail"
+          `)
           .pipe(Effect.orDie);
 
         for (const row of inserted) {
@@ -1529,22 +1566,58 @@ export const ContactImportsLive = Layer.effect(
           fieldValuesToUpsert,
           FIELD_UPSERT_CHUNK_SIZE
         )) {
+          const contactIds = chunk.map((row) => row.contactId);
+          const fieldIds = chunk.map((row) => row.fieldId);
+          const textValues = chunk.map((row) => row.valueText);
+
+          const numberValues = chunk.map((row) =>
+            row.valueNumber === null ? null : String(row.valueNumber)
+          );
+
+          const dateValues = chunk.map((row) => row.valueDate);
+
+          const booleanValues = chunk.map((row) =>
+            row.valueBoolean === null ? null : String(row.valueBoolean)
+          );
+
           yield* db
-            .insert(contactFieldValues)
-            .values(chunk)
-            .onConflictDoUpdate({
-              set: {
-                updatedAt: sql`now()`,
-                valueBoolean: sql`excluded.value_boolean`,
-                valueDate: sql`excluded.value_date`,
-                valueNumber: sql`excluded.value_number`,
-                valueText: sql`excluded.value_text`,
-              },
-              target: [
-                contactFieldValues.contactId,
-                contactFieldValues.fieldId,
-              ],
-            })
+            .execute(sql`
+              insert into contact_field_values (
+                organization_id,
+                contact_id,
+                field_id,
+                value_text,
+                value_number,
+                value_date,
+                value_boolean
+              )
+              select
+                ${organization},
+                u.contact_id,
+                u.field_id,
+                u.value_text,
+                u.value_number,
+                u.value_date,
+                u.value_boolean
+              from unnest(
+                ${sql.param(contactIds)}::text[],
+                ${sql.param(fieldIds)}::text[],
+                ${sql.param(textValues)}::text[],
+                ${sql.param(numberValues)}::double precision[],
+                ${sql.param(dateValues)}::date[],
+                ${sql.param(booleanValues)}::boolean[]
+              ) as u(contact_id, field_id, value_text, value_number, value_date, value_boolean)
+              on conflict (contact_id, field_id) do update
+                set value_text = excluded.value_text,
+                    value_number = excluded.value_number,
+                    value_date = excluded.value_date,
+                    value_boolean = excluded.value_boolean,
+                    updated_at = now()
+                where contact_field_values.value_text is distinct from excluded.value_text
+                   or contact_field_values.value_number is distinct from excluded.value_number
+                   or contact_field_values.value_date is distinct from excluded.value_date
+                   or contact_field_values.value_boolean is distinct from excluded.value_boolean
+            `)
             .pipe(Effect.orDie);
         }
       });
@@ -1582,18 +1655,25 @@ export const ContactImportsLive = Layer.effect(
             chunk.map(() => withRandom(newSuppressionId))
           );
 
-          const inserted = yield* db
-            .insert(suppressions)
-            .values(
-              chunk.map((entry, index) => ({
-                email: entry.email,
-                id: ids[index] ?? "",
-                organizationId: organization,
-                reason: entry.reason,
-              }))
-            )
-            .onConflictDoNothing()
-            .returning({ id: suppressions.id })
+          const emails = chunk.map((entry) => entry.email);
+          const reasons = chunk.map((entry) => entry.reason);
+
+          const { rows: inserted } = yield* db
+            .execute<{ readonly id: string }>(sql`
+              insert into suppressions (id, organization_id, email, reason)
+              select
+                u.id,
+                ${organization},
+                u.email,
+                u.reason
+              from unnest(
+                ${sql.param(ids)}::text[],
+                ${sql.param(emails)}::text[],
+                ${sql.param(reasons)}::text[]
+              ) as u(id, email, reason)
+              on conflict do nothing
+              returning id
+            `)
             .pipe(Effect.orDie);
 
           insertedCount += inserted.length;
@@ -1831,13 +1911,23 @@ export const ContactImportsLive = Layer.effect(
         const taggedContactIds = new Set<string>();
 
         for (const chunk of sliceIntoChunks(pairs, TAG_ATTACH_CHUNK_SIZE)) {
-          const inserted = yield* db
-            .insert(contactTags)
-            .values(chunk)
-            .onConflictDoNothing({
-              target: [contactTags.contactId, contactTags.tagId],
-            })
-            .returning({ contactId: contactTags.contactId })
+          const contactIds = chunk.map((pair) => pair.contactId);
+          const tagIds = chunk.map((pair) => pair.tagId);
+
+          const { rows: inserted } = yield* db
+            .execute<{ readonly contactId: string }>(sql`
+              insert into contact_tags (organization_id, contact_id, tag_id)
+              select
+                ${organization},
+                u.contact_id,
+                u.tag_id
+              from unnest(
+                ${sql.param(contactIds)}::text[],
+                ${sql.param(tagIds)}::text[]
+              ) as u(contact_id, tag_id)
+              on conflict (contact_id, tag_id) do nothing
+              returning contact_id as "contactId"
+            `)
             .pipe(Effect.orDie);
 
           for (const row of inserted) {
@@ -1992,47 +2082,71 @@ export const ContactImportsLive = Layer.effect(
             chunk.map(() => withRandom(newSubscriptionId))
           );
 
-          const changed = yield* db
-            .insert(subscriptions)
-            .values(
-              chunk.map((pair, index) => ({
-                consentSource: null,
-                consentedAt: null,
-                contactId: pair.contactId,
-                id: subIds[index] ?? "",
-                listId: pair.listId,
-                organizationId: organization,
-                status: "unsubscribed",
-              }))
+          const listIds = chunk.map((pair) => pair.listId);
+          const contactIds = chunk.map((pair) => pair.contactId);
+
+          const { rows: changed } = yield* db
+            .execute<{ readonly contactId: string; readonly listId: string }>(
+              sql`
+                insert into subscriptions (
+                  id,
+                  organization_id,
+                  list_id,
+                  contact_id,
+                  status,
+                  consent_source,
+                  consented_at
+                )
+                select
+                  u.id,
+                  ${organization},
+                  u.list_id,
+                  u.contact_id,
+                  'unsubscribed',
+                  null,
+                  null
+                from unnest(
+                  ${sql.param(subIds)}::text[],
+                  ${sql.param(listIds)}::text[],
+                  ${sql.param(contactIds)}::text[]
+                ) as u(id, list_id, contact_id)
+                on conflict (list_id, contact_id) do update
+                  set status = 'unsubscribed',
+                      updated_at = now()
+                  where subscriptions.status is distinct from 'unsubscribed'
+                returning contact_id as "contactId", list_id as "listId"
+              `
             )
-            .onConflictDoUpdate({
-              set: {
-                status: "unsubscribed",
-                updatedAt: sql`now()`,
-              },
-              target: [subscriptions.listId, subscriptions.contactId],
-              setWhere: ne(subscriptions.status, "unsubscribed"),
-            })
-            .returning({
-              contactId: subscriptions.contactId,
-              listId: subscriptions.listId,
-            })
             .pipe(Effect.orDie);
 
           if (changed.length > 0) {
+            const changedContactIds = changed.map((row) => row.contactId);
+            const changedListIds = changed.map((row) => row.listId);
+
             yield* db
-              .insert(contactConsentEvents)
-              .values(
-                changed.map((row) => ({
-                  action: "unsubscribed",
-                  contactId: row.contactId,
-                  ipAddress: null,
-                  listId: row.listId,
-                  organizationId: organization,
-                  source: "import",
-                  userAgent: null,
-                }))
-              )
+              .execute(sql`
+                insert into contact_consent_events (
+                  organization_id,
+                  contact_id,
+                  list_id,
+                  action,
+                  source,
+                  ip_address,
+                  user_agent
+                )
+                select
+                  ${organization},
+                  u.contact_id,
+                  u.list_id,
+                  'unsubscribed',
+                  'import',
+                  null,
+                  null
+                from unnest(
+                  ${sql.param(changedContactIds)}::text[],
+                  ${sql.param(changedListIds)}::text[]
+                ) as u(contact_id, list_id)
+              `)
               .pipe(Effect.orDie);
 
             for (const row of changed) {
@@ -2133,42 +2247,83 @@ export const ContactImportsLive = Layer.effect(
             chunk.map(() => withRandom(newSubscriptionId))
           );
 
-          const insertedSubs = yield* db
-            .insert(subscriptions)
-            .values(
-              chunk.map((pair, index) => ({
-                consentSource: pair.doubleOptIn ? null : "import",
-                consentedAt: pair.doubleOptIn ? null : sql`now()`,
-                contactId: pair.contactId,
-                id: subIds[index] ?? "",
-                listId: pair.listId,
-                organizationId: organization,
-                status: pair.doubleOptIn ? "pending" : "subscribed",
-              }))
+          const listIds = chunk.map((pair) => pair.listId);
+          const contactIds = chunk.map((pair) => pair.contactId);
+
+          const statuses = chunk.map((pair) =>
+            pair.doubleOptIn ? "pending" : "subscribed"
+          );
+
+          const consentSources = chunk.map((pair) =>
+            pair.doubleOptIn ? null : "import"
+          );
+
+          const hasConsents = chunk.map((pair) =>
+            pair.doubleOptIn ? "false" : "true"
+          );
+
+          const { rows: insertedSubs } = yield* db
+            .execute<{ readonly contactId: string; readonly listId: string }>(
+              sql`
+                insert into subscriptions (
+                  id,
+                  organization_id,
+                  list_id,
+                  contact_id,
+                  status,
+                  consent_source,
+                  consented_at
+                )
+                select
+                  u.id,
+                  ${organization},
+                  u.list_id,
+                  u.contact_id,
+                  u.status,
+                  u.consent_source,
+                  case when u.has_consent then now() else null end
+                from unnest(
+                  ${sql.param(subIds)}::text[],
+                  ${sql.param(listIds)}::text[],
+                  ${sql.param(contactIds)}::text[],
+                  ${sql.param(statuses)}::text[],
+                  ${sql.param(consentSources)}::text[],
+                  ${sql.param(hasConsents)}::boolean[]
+                ) as u(id, list_id, contact_id, status, consent_source, has_consent)
+                on conflict (list_id, contact_id) do nothing
+                returning contact_id as "contactId", list_id as "listId"
+              `
             )
-            .onConflictDoNothing({
-              target: [subscriptions.listId, subscriptions.contactId],
-            })
-            .returning({
-              contactId: subscriptions.contactId,
-              listId: subscriptions.listId,
-            })
             .pipe(Effect.orDie);
 
           if (insertedSubs.length > 0) {
+            const insertedContactIds = insertedSubs.map((row) => row.contactId);
+            const insertedListIds = insertedSubs.map((row) => row.listId);
+
             yield* db
-              .insert(contactConsentEvents)
-              .values(
-                insertedSubs.map((row) => ({
-                  action: "subscribed",
-                  contactId: row.contactId,
-                  ipAddress: null,
-                  listId: row.listId,
-                  organizationId: organization,
-                  source: "import",
-                  userAgent: null,
-                }))
-              )
+              .execute(sql`
+                insert into contact_consent_events (
+                  organization_id,
+                  contact_id,
+                  list_id,
+                  action,
+                  source,
+                  ip_address,
+                  user_agent
+                )
+                select
+                  ${organization},
+                  u.contact_id,
+                  u.list_id,
+                  'subscribed',
+                  'import',
+                  null,
+                  null
+                from unnest(
+                  ${sql.param(insertedContactIds)}::text[],
+                  ${sql.param(insertedListIds)}::text[]
+                ) as u(contact_id, list_id)
+              `)
               .pipe(Effect.orDie);
           }
 
@@ -2316,19 +2471,37 @@ export const ContactImportsLive = Layer.effect(
                 (timedStream) =>
                   streamPlatformUpload(timedStream, {
                     filename,
-                    onBatch: (batch) =>
-                      db
-                        .insert(contactImportRows)
-                        .values(
-                          batch.map((row) => ({
-                            disposition: row.disposition,
-                            importId,
-                            organizationId: organization,
-                            rowNumber: row.rowNumber,
-                            values: row.values,
-                          }))
-                        )
-                        .pipe(Effect.orDie),
+                    onBatch: (batch) => {
+                      const rowNumbers = batch.map((row) => row.rowNumber);
+                      const dispositions = batch.map((row) => row.disposition);
+
+                      const valuesJson = batch.map((row) =>
+                        JSON.stringify(row.values)
+                      );
+
+                      return db
+                        .execute(sql`
+                          insert into contact_import_rows (
+                            organization_id,
+                            import_id,
+                            row_number,
+                            disposition,
+                            values
+                          )
+                          select
+                            ${organization},
+                            ${importId},
+                            u.row_number,
+                            u.disposition,
+                            u.values
+                          from unnest(
+                            ${sql.param(rowNumbers)}::int[],
+                            ${sql.param(dispositions)}::text[],
+                            ${sql.param(valuesJson)}::jsonb[]
+                          ) as u(row_number, disposition, values)
+                        `)
+                        .pipe(Effect.asVoid, Effect.orDie);
+                    },
                     onHeaders: (headers) =>
                       Effect.suspend(() => {
                         uploadRowAttempted = true;
@@ -2584,39 +2757,35 @@ export const ContactImportsLive = Layer.effect(
         }),
 
       page: (filter) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* pageImports() {
-                const organization = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* pageImports() {
+            const organization = yield* currentOrganizationId;
 
-                const page = yield* newestFirstPage(db, {
-                  cursor: filter,
-                  id: contactImports.id,
-                  matching: isNotNull(contactImports.stagedAt),
-                  rows: (where, order, limit) =>
-                    db
-                      .select(importSummaryColumns)
-                      .from(contactImports)
-                      .where(where)
-                      .orderBy(order)
-                      .limit(limit),
-                  scope: eq(contactImports.organizationId, organization),
-                  table: contactImports,
-                });
+            const page = yield* newestFirstPage(db, {
+              cursor: filter,
+              id: contactImports.id,
+              matching: isNotNull(contactImports.stagedAt),
+              rows: (where, order, limit) =>
+                db
+                  .select(importSummaryColumns)
+                  .from(contactImports)
+                  .where(where)
+                  .orderBy(order)
+                  .limit(limit),
+              scope: eq(contactImports.organizationId, organization),
+              table: contactImports,
+            });
 
-                return yield* decodeContactImportPage({
-                  imports: page.items.map(toContactImportSummary),
-                  next: page.next,
-                  previous: page.previous,
-                  start: page.start,
-                  total: page.total,
-                  totalCapped: page.totalCapped,
-                }).pipe(Effect.orDie);
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* decodeContactImportPage({
+              imports: page.items.map(toContactImportSummary),
+              next: page.next,
+              previous: page.previous,
+              start: page.start,
+              total: page.total,
+              totalCapped: page.totalCapped,
+            }).pipe(Effect.orDie);
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       markFailed: (id, errorMessage) =>
         Effect.gen(function* failImport() {
@@ -3019,7 +3188,7 @@ export const ContactImportsLive = Layer.effect(
                             )
                           )
                           .orderBy(asc(lists.id))
-                          .for("no key update")
+                          .for("key share")
                           .pipe(Effect.orDie);
 
                   const {
@@ -3100,23 +3269,35 @@ export const ContactImportsLive = Layer.effect(
                   }
 
                   if (skipped.length > 0) {
+                    const skippedRowNumbers = skipped.map(
+                      (entry) => entry.rowNumber
+                    );
+
+                    const skippedEmails = skipped.map((entry) => entry.email);
+                    const skippedReasons = skipped.map((entry) => entry.reason);
+
                     yield* db
-                      .insert(contactImportSkippedRows)
-                      .values(
-                        skipped.map((entry) => ({
-                          email: entry.email,
-                          importId: id,
-                          organizationId: organization,
-                          reason: entry.reason,
-                          rowNumber: entry.rowNumber,
-                        }))
-                      )
-                      .onConflictDoNothing({
-                        target: [
-                          contactImportSkippedRows.importId,
-                          contactImportSkippedRows.rowNumber,
-                        ],
-                      })
+                      .execute(sql`
+                        insert into contact_import_skipped_rows (
+                          organization_id,
+                          import_id,
+                          row_number,
+                          email,
+                          reason
+                        )
+                        select
+                          ${organization},
+                          ${id},
+                          u.row_number,
+                          u.email,
+                          u.reason
+                        from unnest(
+                          ${sql.param(skippedRowNumbers)}::int[],
+                          ${sql.param(skippedEmails)}::text[],
+                          ${sql.param(skippedReasons)}::text[]
+                        ) as u(row_number, email, reason)
+                        on conflict (import_id, row_number) do nothing
+                      `)
                       .pipe(Effect.orDie);
                   }
 
@@ -3205,136 +3386,149 @@ export const ContactImportsLive = Layer.effect(
         }),
 
       skippedRows: (id, filter) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* pageSkippedRows() {
-                const organization = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* pageSkippedRows() {
+            const organization = yield* currentOrganizationId;
 
-                const [foundImport] = yield* db
-                  .select({ id: contactImports.id })
-                  .from(contactImports)
-                  .where(
-                    and(
-                      eq(contactImports.organizationId, organization),
-                      eq(contactImports.id, id),
-                      isNotNull(contactImports.stagedAt)
-                    )
-                  )
-                  .pipe(Effect.orDie);
+            const [foundImport] = yield* db
+              .select({ id: contactImports.id })
+              .from(contactImports)
+              .where(
+                and(
+                  eq(contactImports.organizationId, organization),
+                  eq(contactImports.id, id),
+                  isNotNull(contactImports.stagedAt)
+                )
+              )
+              .pipe(Effect.orDie);
 
-                if (foundImport === undefined) {
-                  return yield* new ContactImportNotFound();
-                }
+            if (foundImport === undefined) {
+              return yield* new ContactImportNotFound();
+            }
 
-                const scope = and(
-                  eq(contactImportSkippedRows.organizationId, organization),
-                  eq(contactImportSkippedRows.importId, id)
+            const scope = and(
+              eq(contactImportSkippedRows.organizationId, organization),
+              eq(contactImportSkippedRows.importId, id)
+            );
+
+            const pageProbe = PAGE_SIZE + 1;
+            const probeCap = PAGE_TOTAL_CAP + 1;
+
+            const selectRows = (
+              where: ReturnType<typeof and>,
+              order: ReturnType<typeof asc>
+            ) =>
+              db
+                .select({
+                  email: contactImportSkippedRows.email,
+                  reason: contactImportSkippedRows.reason,
+                  rowNumber: contactImportSkippedRows.rowNumber,
+                })
+                .from(contactImportSkippedRows)
+                .where(where)
+                .orderBy(order)
+                .limit(pageProbe)
+                .pipe(Effect.orDie);
+
+            const hasCursor =
+              filter.after !== undefined || filter.before !== undefined;
+
+            const isBackward = filter.before !== undefined;
+
+            const inWindow = isBackward
+              ? yield* selectRows(
+                  and(
+                    scope,
+                    lt(contactImportSkippedRows.rowNumber, filter.before)
+                  ),
+                  desc(contactImportSkippedRows.rowNumber)
+                )
+              : yield* selectRows(
+                  and(
+                    scope,
+                    filter.after === undefined
+                      ? undefined
+                      : gt(contactImportSkippedRows.rowNumber, filter.after)
+                  ),
+                  asc(contactImportSkippedRows.rowNumber)
                 );
 
-                const pageProbe = PAGE_SIZE + 1;
-                const probeCap = PAGE_TOTAL_CAP + 1;
+            const fellBack = inWindow.length === 0 && hasCursor;
+            const onFirstPage = !hasCursor || fellBack;
 
-                const selectRows = (
-                  where: ReturnType<typeof and>,
-                  order: ReturnType<typeof asc>
-                ) =>
-                  db
-                    .select({
-                      email: contactImportSkippedRows.email,
-                      reason: contactImportSkippedRows.reason,
-                      rowNumber: contactImportSkippedRows.rowNumber,
-                    })
-                    .from(contactImportSkippedRows)
-                    .where(where)
-                    .orderBy(order)
-                    .limit(pageProbe)
-                    .pipe(Effect.orDie);
+            const rawWindow = fellBack
+              ? yield* selectRows(
+                  scope,
+                  asc(contactImportSkippedRows.rowNumber)
+                )
+              : inWindow;
 
-                const hasCursor =
-                  filter.after !== undefined || filter.before !== undefined;
+            const windowOverflow = rawWindow.length > PAGE_SIZE;
 
-                const isBackward = filter.before !== undefined;
+            const slicedWindow = windowOverflow
+              ? rawWindow.slice(0, PAGE_SIZE)
+              : rawWindow;
 
-                const inWindow = isBackward
-                  ? yield* selectRows(
-                      and(
-                        scope,
-                        lt(contactImportSkippedRows.rowNumber, filter.before)
-                      ),
-                      desc(contactImportSkippedRows.rowNumber)
-                    )
-                  : yield* selectRows(
-                      and(
-                        scope,
-                        filter.after === undefined
-                          ? undefined
-                          : gt(contactImportSkippedRows.rowNumber, filter.after)
-                      ),
-                      asc(contactImportSkippedRows.rowNumber)
-                    );
+            const items =
+              !onFirstPage && isBackward
+                ? slicedWindow.toReversed()
+                : slicedWindow;
 
-                const fellBack = inWindow.length === 0 && hasCursor;
-                const onFirstPage = !hasCursor || fellBack;
+            const needStart = items.length > 0 && !onFirstPage;
+            const needHasNextCheck = needStart && isBackward;
 
-                const rawWindow = fellBack
-                  ? yield* selectRows(
-                      scope,
-                      asc(contactImportSkippedRows.rowNumber)
-                    )
-                  : inWindow;
+            const queryCounts = () => {
+              const firstRowNumber = items[0]?.rowNumber ?? 0;
+              const lastRowNumber = items.at(-1)?.rowNumber ?? 0;
 
-                const windowOverflow = rawWindow.length > PAGE_SIZE;
+              const startSubquery = needStart
+                ? sql`(select count(*)::int from (select 1 from ${contactImportSkippedRows} where ${and(scope, lt(contactImportSkippedRows.rowNumber, firstRowNumber))} limit ${probeCap}) as _bs)`
+                : sql`0::int`;
 
-                const slicedWindow = windowOverflow
-                  ? rawWindow.slice(0, PAGE_SIZE)
-                  : rawWindow;
+              const hasNextSubquery = needHasNextCheck
+                ? sql`exists (select 1 from ${contactImportSkippedRows} where ${and(scope, gt(contactImportSkippedRows.rowNumber, lastRowNumber))})`
+                : sql`false`;
 
-                const items =
-                  !onFirstPage && isBackward
-                    ? slicedWindow.toReversed()
-                    : slicedWindow;
+              return db
+                .execute<{
+                  readonly has_next: boolean;
+                  readonly raw_start: number;
+                  readonly raw_total: number;
+                }>(sql`
+                  select
+                    (select count(*)::int from (
+                      select 1 from ${contactImportSkippedRows} where ${scope} limit ${probeCap}
+                    ) as _bt) as raw_total,
+                    ${startSubquery} as raw_start,
+                    ${hasNextSubquery} as has_next
+                `)
+                .pipe(
+                  Effect.map(({ rows }) => rows[0]),
+                  Effect.orDie
+                );
+            };
 
-                const needStart = items.length > 0 && !onFirstPage;
-                const needHasNextCheck = needStart && isBackward;
+            const counted =
+              onFirstPage && !windowOverflow
+                ? {
+                    has_next: false,
+                    raw_start: 0,
+                    raw_total: items.length,
+                  }
+                : yield* queryCounts();
 
-                const startSubquery = needStart
-                  ? sql`(select count(*)::int from (select 1 from ${contactImportSkippedRows} where ${and(scope, lt(contactImportSkippedRows.rowNumber, items[0]?.rowNumber ?? 0))} limit ${probeCap}) as _bs)`
-                  : sql`0::int`;
-
-                const hasNextSubquery = needHasNextCheck
-                  ? sql`exists (select 1 from ${contactImportSkippedRows} where ${and(scope, gt(contactImportSkippedRows.rowNumber, items.at(-1)?.rowNumber ?? 0))})`
-                  : sql`false`;
-
-                const { rows: countRows } = yield* db
-                  .execute<{
-                    readonly has_next: boolean;
-                    readonly raw_start: number;
-                    readonly raw_total: number;
-                  }>(sql`
-                    select
-                      (select count(*)::int from (
-                        select 1 from ${contactImportSkippedRows} where ${scope} limit ${probeCap}
-                      ) as _bt) as raw_total,
-                      ${startSubquery} as raw_start,
-                      ${hasNextSubquery} as has_next
-                  `)
-                  .pipe(Effect.orDie);
-
-                return yield* decodeSkippedRowPage(
-                  buildSkippedRowPagePayload({
-                    counted: countRows[0],
-                    isBackward,
-                    items,
-                    needHasNextCheck,
-                    onFirstPage,
-                    windowOverflow,
-                  })
-                ).pipe(Effect.orDie);
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* decodeSkippedRowPage(
+              buildSkippedRowPagePayload({
+                counted,
+                isBackward,
+                items,
+                needHasNextCheck,
+                onFirstPage,
+                windowOverflow,
+              })
+            ).pipe(Effect.orDie);
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       discard: (id) =>
         Effect.gen(function* discardImport() {

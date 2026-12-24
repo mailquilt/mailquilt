@@ -71,7 +71,10 @@ import { SecureRandom } from "effect/crypto";
 
 import { groupContactFieldValuesByContact } from "./contact-field-values.ts";
 import { Database } from "./database.ts";
-import { newestFirstPage } from "./newest-first-page.ts";
+import {
+  newestFirstPage,
+  withRepeatableReadReadOnly,
+} from "./newest-first-page.ts";
 import { requireLists } from "./require-lists.ts";
 import {
   campaignLinkClicks,
@@ -150,13 +153,8 @@ const findExpiredTerminalCampaignWindow = (
         c.id,
         coalesce(c.sent_at, c.updated_at)::text as terminal_at
       from campaigns as c
-      cross join lateral (
-        select 1
-        from campaign_recipients as r
-        where r.campaign_id = c.id
-        limit 1
-      ) as has_recipients
       where c.status in ('sent', 'cancelled')
+        and c.recipients_pruned_at is null
         and coalesce(c.sent_at, c.updated_at) < ${cutoff}::timestamptz
         ${cursorClause}
       order by coalesce(c.sent_at, c.updated_at) asc, c.id asc
@@ -167,6 +165,27 @@ const findExpiredTerminalCampaignWindow = (
       Effect.orDie
     );
 };
+
+const markPrunedCampaigns = (
+  db: EffectPgDatabase,
+  campaignIds: readonly string[]
+) =>
+  campaignIds.length === 0
+    ? Effect.void
+    : db
+        .execute(sql`
+          update campaigns as c
+          set recipients_pruned_at = now()
+          where c.id = any(${sqlTextArray(campaignIds)})
+            and c.status in ('sent', 'cancelled')
+            and c.recipients_pruned_at is null
+            and not exists (
+              select 1
+              from campaign_recipients as r
+              where r.campaign_id = c.id
+            )
+        `)
+        .pipe(Effect.asVoid, Effect.orDie);
 
 const deleteExpiredRecipientChunk = (
   db: EffectPgDatabase,
@@ -2296,81 +2315,77 @@ export const CampaignsLive = Layer.effect(
         }),
 
       deliveryIssues: (id, filter) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* campaignDeliveryIssues() {
-                const organization = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* campaignDeliveryIssues() {
+            const organization = yield* currentOrganizationId;
 
-                const [found] = yield* db
-                  .select({ id: campaigns.id })
-                  .from(campaigns)
-                  .where(inOrganization(organization, id))
-                  .pipe(Effect.orDie);
+            const [found] = yield* db
+              .select({ id: campaigns.id })
+              .from(campaigns)
+              .where(inOrganization(organization, id))
+              .pipe(Effect.orDie);
 
-                if (found === undefined) {
-                  return yield* new CampaignNotFound();
-                }
+            if (found === undefined) {
+              return yield* new CampaignNotFound();
+            }
 
-                const { items, ...page } = yield* newestFirstPage(db, {
-                  cursor: filter,
-                  id: campaignRecipients.contactId,
-                  matching: and(
-                    eq(campaignRecipients.campaignId, id),
-                    issuePredicateFor(filter.type)
-                  ),
-                  rows: (where, order, limit) =>
-                    db
-                      .select({
-                        complainedAt: campaignRecipients.complainedAt,
-                        email: sql<
-                          string | null
-                        >`coalesce(${campaignRecipients.email}, ${contacts.email})`,
-                        failureDetail: campaignRecipients.failureDetail,
-                        failureReason: campaignRecipients.failureReason,
-                        hardBouncedAt: campaignRecipients.hardBouncedAt,
-                        id: campaignRecipients.contactId,
-                        processedAt: campaignRecipients.processedAt,
-                        softBouncedAt: campaignRecipients.softBouncedAt,
-                        suppressed: sql<boolean>`exists (
+            const { items, ...page } = yield* newestFirstPage(db, {
+              cursor: filter,
+              id: campaignRecipients.contactId,
+              matching: and(
+                eq(campaignRecipients.campaignId, id),
+                issuePredicateFor(filter.type)
+              ),
+              rows: (where, order, limit) =>
+                db
+                  .select({
+                    complainedAt: campaignRecipients.complainedAt,
+                    email: sql<
+                      string | null
+                    >`coalesce(${campaignRecipients.email}, ${contacts.email})`,
+                    failureDetail: campaignRecipients.failureDetail,
+                    failureReason: campaignRecipients.failureReason,
+                    hardBouncedAt: campaignRecipients.hardBouncedAt,
+                    id: campaignRecipients.contactId,
+                    processedAt: campaignRecipients.processedAt,
+                    softBouncedAt: campaignRecipients.softBouncedAt,
+                    suppressed: sql<boolean>`exists (
                           select 1 from ${suppressions}
                           where ${suppressions.organizationId} = ${campaignRecipients.organizationId}
                             and lower(${suppressions.email}) = lower(coalesce(${campaignRecipients.email}, ${contacts.email}))
                         )`,
-                      })
-                      .from(campaignRecipients)
-                      .leftJoin(
-                        contacts,
-                        and(
-                          eq(
-                            contacts.organizationId,
-                            campaignRecipients.organizationId
-                          ),
-                          eq(contacts.id, campaignRecipients.contactId)
-                        )
-                      )
-                      .where(where)
-                      .orderBy(order)
-                      .limit(limit),
-                  scope: eq(campaignRecipients.organizationId, organization),
-                  table: campaignRecipients,
-                });
+                  })
+                  .from(campaignRecipients)
+                  .leftJoin(
+                    contacts,
+                    and(
+                      eq(
+                        contacts.organizationId,
+                        campaignRecipients.organizationId
+                      ),
+                      eq(contacts.id, campaignRecipients.contactId)
+                    )
+                  )
+                  .where(where)
+                  .orderBy(order)
+                  .limit(limit),
+              scope: eq(campaignRecipients.organizationId, organization),
+              table: campaignRecipients,
+            });
 
-                return yield* decodeDeliveryIssuePage({
-                  ...page,
-                  issues: items.map((item) => ({
-                    contactId: item.id,
-                    email: item.email,
-                    reason: issueReason(filter.type, item),
-                    recordedAt: issueRecordedAt(filter.type, item),
-                    suppressed: item.suppressed,
-                    type: filter.type,
-                  })),
-                }).pipe(Effect.orDie);
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* decodeDeliveryIssuePage({
+              ...page,
+              issues: items.map((item) => ({
+                contactId: item.id,
+                email: item.email,
+                reason: issueReason(filter.type, item),
+                recordedAt: issueRecordedAt(filter.type, item),
+                suppressed: item.suppressed,
+                type: filter.type,
+              })),
+            }).pipe(Effect.orDie);
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       overview: () =>
         Effect.gen(function* campaignOverview() {
@@ -2465,34 +2480,30 @@ export const CampaignsLive = Layer.effect(
         }),
 
       page: (filter) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* campaignPage() {
-                const organization = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* campaignPage() {
+            const organization = yield* currentOrganizationId;
 
-                const { items, ...page } = yield* newestFirstPage(db, {
-                  cursor: filter,
-                  id: campaigns.id,
-                  scope: eq(campaigns.organizationId, organization),
-                  rows: (where, order, limit) =>
-                    db
-                      .select(summaryColumns)
-                      .from(campaigns)
-                      .where(where)
-                      .orderBy(order)
-                      .limit(limit),
-                  table: campaigns,
-                });
+            const { items, ...page } = yield* newestFirstPage(db, {
+              cursor: filter,
+              id: campaigns.id,
+              scope: eq(campaigns.organizationId, organization),
+              rows: (where, order, limit) =>
+                db
+                  .select(summaryColumns)
+                  .from(campaigns)
+                  .where(where)
+                  .orderBy(order)
+                  .limit(limit),
+              table: campaigns,
+            });
 
-                return yield* decodePage({
-                  ...page,
-                  campaigns: items.map(toSummary),
-                }).pipe(Effect.orDie);
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* decodePage({
+              ...page,
+              campaigns: items.map(toSummary),
+            }).pipe(Effect.orDie);
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       pause: (id) =>
         Effect.gen(function* pause() {
@@ -3566,6 +3577,8 @@ export const CampaignsLive = Layer.effect(
 
             for (;;) {
               if (chunksExecuted >= maxChunks) {
+                yield* markPrunedCampaigns(db, windowCampaignIds);
+
                 return { deleted: totalDeleted, reachedLimit: true };
               }
 
@@ -3581,7 +3594,10 @@ export const CampaignsLive = Layer.effect(
               const lastCampaignId = rows[0]?.last_campaign_id ?? null;
 
               totalDeleted += deleted;
-              chunksExecuted += 1;
+
+              if (deleted > 0) {
+                chunksExecuted += 1;
+              }
 
               if (deleted < chunkSize || lastCampaignId === null) {
                 break;
@@ -3589,6 +3605,8 @@ export const CampaignsLive = Layer.effect(
 
               minCampaignId = lastCampaignId;
             }
+
+            yield* markPrunedCampaigns(db, windowCampaignIds);
 
             if (
               campaignRows.length < EXPIRED_CAMPAIGN_WINDOW_SIZE ||

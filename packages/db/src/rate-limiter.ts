@@ -7,6 +7,8 @@ import { rateLimits } from "./schema.ts";
 
 const EXPIRED_ROWS_DELETED_PER_SWEEP = 5000;
 
+const MAX_PRUNE_CHUNKS_PER_RUN = 200;
+
 /**
  * Fixed windows in Postgres on the `UNLOGGED` `rate_limits` table. One atomic
  * upsert counts the request, resetting expired windows in place without any
@@ -68,24 +70,33 @@ export const RateLimiterLive = Layer.effect(
         }).pipe(Effect.orDie),
 
       pruneExpired: Effect.gen(function* pruneExpiredRateLimitRows() {
-        const now = yield* Clock.currentTimeMillis;
+        const cutoff = new Date(yield* Clock.currentTimeMillis);
+        let totalDeleted = 0;
 
-        const deleted = yield* db
-          .delete(rateLimits)
-          .where(
-            inArray(
-              rateLimits.key,
-              db
-                .select({ key: rateLimits.key })
-                .from(rateLimits)
-                .where(lte(rateLimits.resetAt, new Date(now)))
-                .limit(EXPIRED_ROWS_DELETED_PER_SWEEP)
-                .for("update", { skipLocked: true })
+        for (let chunk = 0; chunk < MAX_PRUNE_CHUNKS_PER_RUN; chunk += 1) {
+          const deleted = yield* db
+            .delete(rateLimits)
+            .where(
+              inArray(
+                rateLimits.key,
+                db
+                  .select({ key: rateLimits.key })
+                  .from(rateLimits)
+                  .where(lte(rateLimits.resetAt, cutoff))
+                  .limit(EXPIRED_ROWS_DELETED_PER_SWEEP)
+                  .for("update", { skipLocked: true })
+              )
             )
-          )
-          .returning({ key: rateLimits.key });
+            .returning({ key: rateLimits.key });
 
-        return deleted.length;
+          totalDeleted += deleted.length;
+
+          if (deleted.length < EXPIRED_ROWS_DELETED_PER_SWEEP) {
+            break;
+          }
+        }
+
+        return totalDeleted;
       }).pipe(Effect.orDie),
     };
   })

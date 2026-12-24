@@ -43,7 +43,7 @@ import { SendConfirmationEmail } from "./send-confirmation-email.ts";
 import { bucketCount, captureTelemetry, Telemetry } from "./telemetry-port.ts";
 
 /** How many Contacts are read per cursor-paged database batch during CSV export. */
-export const CONTACT_EXPORT_BATCH_SIZE = 500;
+export const CONTACT_EXPORT_BATCH_SIZE = 2000;
 
 /** Which Contacts to list, and from where (ADR 0008). */
 export interface ContactFilter {
@@ -418,7 +418,7 @@ export const exportContacts = (filter: ContactExportFilter) =>
 
     const [fieldDefinitions, allLists] = yield* Effect.all([
       contactFields.list(),
-      lists.all,
+      lists.names,
     ]);
 
     const fieldColumns = fieldDefinitions.map((field) => ({ key: field.key }));

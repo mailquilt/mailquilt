@@ -44,7 +44,10 @@ const basePorts = (
   Layer.mergeAll(
     contactsLayer,
     Layer.mock(ContactFields, { list: () => Effect.succeed([]) }),
-    Layer.mock(Lists, { all: Effect.succeed([]) }),
+    Layer.mock(Lists, {
+      all: Effect.succeed([]),
+      names: Effect.succeed([]),
+    }),
     Layer.succeed(CurrentOrganization, { id: ORG_ID }),
     Layer.succeed(CurrentUser, {
       email: "member@example.com",

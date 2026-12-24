@@ -3,8 +3,30 @@ import { and, asc, desc, gt, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 
 import type { Database } from "./database.ts";
+
+const BEGIN_REPEATABLE_READ_READ_ONLY =
+  "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
+
+/**
+ * Runs `body` inside a `REPEATABLE READ READ ONLY` transaction using one
+ * `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY` round-trip instead of
+ * separate `BEGIN` and `SET TRANSACTION` statements.
+ */
+export const withRepeatableReadReadOnly = <A, E, R>(
+  db: typeof Database.Service,
+  body: () => Effect.Effect<A, E, R>
+) =>
+  db
+    .transaction(body)
+    .pipe(
+      Effect.provideService(
+        SqlClient.BeginTransaction,
+        BEGIN_REPEATABLE_READ_READ_ONLY
+      )
+    );
 
 /** Which page to read: the one after a cursor, the one before it, or, with neither, the first. */
 export interface PageCursor {
@@ -224,19 +246,23 @@ export const newestFirstPage = <Row extends { readonly id: string }, E>(
     const needStart = items.length > 0 && !onFirstPage;
     const needHasNextCheck = needStart && isBackward;
 
-    const { hasNextFromDb, rawStart, rawTotal } = yield* readBoundedPageCounts(
-      db,
-      {
-        first: items[0]?.id ?? "",
-        id,
-        inScope,
-        last: items.at(-1)?.id ?? "",
-        needHasNextCheck,
-        needStart,
-        probeCap,
-        table,
-      }
-    );
+    const { hasNextFromDb, rawStart, rawTotal } =
+      onFirstPage && !windowOverflow
+        ? {
+            hasNextFromDb: false,
+            rawStart: 0,
+            rawTotal: items.length,
+          }
+        : yield* readBoundedPageCounts(db, {
+            first: items[0]?.id ?? "",
+            id,
+            inScope,
+            last: items.at(-1)?.id ?? "",
+            needHasNextCheck,
+            needStart,
+            probeCap,
+            table,
+          });
 
     return buildNewestFirstPage({
       hasNextFromDb,

@@ -11,7 +11,10 @@ import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 
 import { Database } from "./database.ts";
-import { newestFirstPage } from "./newest-first-page.ts";
+import {
+  newestFirstPage,
+  withRepeatableReadReadOnly,
+} from "./newest-first-page.ts";
 import { images } from "./schema.ts";
 
 const decodeImageId = Schema.decodeUnknownEffect(ImageIdSchema);
@@ -118,53 +121,49 @@ export const ImagesLive = Layer.effect(
         }),
 
       page: (filter) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* imagePage() {
-                const organizationId = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* imagePage() {
+            const organizationId = yield* currentOrganizationId;
 
-                const { items, next, previous, start, total, totalCapped } =
-                  yield* newestFirstPage(db, {
-                    cursor: filter,
-                    id: images.id,
-                    rows: (where, order, limit) =>
-                      db
-                        .select(imageColumns)
-                        .from(images)
-                        .where(where)
-                        .orderBy(order)
-                        .limit(limit),
-                    scope: eq(images.organizationId, organizationId),
-                    table: images,
-                  });
+            const { items, next, previous, start, total, totalCapped } =
+              yield* newestFirstPage(db, {
+                cursor: filter,
+                id: images.id,
+                rows: (where, order, limit) =>
+                  db
+                    .select(imageColumns)
+                    .from(images)
+                    .where(where)
+                    .orderBy(order)
+                    .limit(limit),
+                scope: eq(images.organizationId, organizationId),
+                table: images,
+              });
 
-                const decodedItems = yield* Effect.all(
-                  items.map((row) => decodeRow(row))
-                );
+            const decodedItems = yield* Effect.all(
+              items.map((row) => decodeRow(row))
+            );
 
-                const decodedNext =
-                  next === null
-                    ? null
-                    : yield* decodeImageId(next).pipe(Effect.orDie);
+            const decodedNext =
+              next === null
+                ? null
+                : yield* decodeImageId(next).pipe(Effect.orDie);
 
-                const decodedPrevious =
-                  previous === null
-                    ? null
-                    : yield* decodeImageId(previous).pipe(Effect.orDie);
+            const decodedPrevious =
+              previous === null
+                ? null
+                : yield* decodeImageId(previous).pipe(Effect.orDie);
 
-                return {
-                  items: decodedItems,
-                  next: decodedNext,
-                  previous: decodedPrevious,
-                  start,
-                  total,
-                  totalCapped,
-                };
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return {
+              items: decodedItems,
+              next: decodedNext,
+              previous: decodedPrevious,
+              start,
+              total,
+              totalCapped,
+            };
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       remove: (id) =>
         Effect.gen(function* removeImageRow() {
