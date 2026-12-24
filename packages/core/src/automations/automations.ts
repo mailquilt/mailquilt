@@ -1,0 +1,1387 @@
+import { loadBlocksDocument } from "@mailquilt/core";
+import type {
+  AutomationDraft,
+  AutomationId,
+  AutomationRunId,
+  AutomationSendStep,
+  AutomationSimulationRequest,
+  AutomationStep,
+  AutomationTestSendRequest,
+  AutomationVersionId,
+  ProviderConnectionId,
+  SmtpConnection,
+} from "@repo/domain";
+import {
+  AutomationArchived,
+  AutomationInvalidDefinition,
+  AutomationNotPublishable,
+  MAX_AUTOMATION_STEPS,
+  MAX_TEMPLATE_CONTENT_BYTES,
+  postalAddressLine,
+  ProviderConnectionNotFound,
+  renderMergeTagsHtml,
+  renderMergeTagsSubject,
+  SendFailed,
+  TemplateDocument,
+  templateContentBytes,
+  TEST_EMAIL_LIMIT,
+  TestEmailSent,
+  TrackingDomainRequired,
+  validateAutomationDefinition,
+  withFooterHtml,
+  withFooterText,
+} from "@repo/domain";
+import { DateTime, Duration, Effect, Option, Schema } from "effect";
+import type { Types } from "effect";
+
+import { CurrentUser } from "../account/current-user.ts";
+import {
+  isOrganizationBillingReadOnly,
+  recordHostedAcceptedSend,
+  requireSoftBufferVolumeAvailable,
+} from "../billing/billing.ts";
+import { BatchDeferred } from "../campaigns/batch-deferred.ts";
+import {
+  compileAutomationStepTemplate,
+  renderCompiledAutomationEmail,
+} from "../campaigns/campaign-render.ts";
+import {
+  unsubscribeHeaders,
+  unsubscribeUrl,
+} from "../campaigns/unsubscribe.ts";
+import { DeploymentMode } from "../instance/deployment-mode.ts";
+import { preferencesUrl } from "../lists/preferences-link.ts";
+import { captureTelemetry } from "../observability/telemetry-port.ts";
+import { currentOrganizationId } from "../organizations/current-organization.ts";
+import {
+  Organizations,
+  requireOrganizationNotSuspended,
+} from "../organizations/organizations.ts";
+import { ProviderConnections } from "../providers/provider-connections.ts";
+import type { OutgoingEmail } from "../providers/provider-port.ts";
+import {
+  CREDENTIAL_RELOAD_WAIT_THRESHOLD,
+  sendingRateOf,
+  sendThrough,
+} from "../providers/provider.ts";
+import {
+  signSmtpFeedbackToken,
+  SMTP_FEEDBACK_HEADER,
+} from "../providers/smtp/smtp-feedback-token.ts";
+import { buildSmtpBounceEnvelope } from "../providers/smtp/smtp-verp.ts";
+import { asQueuedFor, Queue, QUEUE_RETRIES } from "../queue/queue.ts";
+import { Scheduler } from "../queue/scheduler.ts";
+import { consumeRateLimit } from "../security/rate-limiter.ts";
+import {
+  requireReadySendingDomain,
+  requireReadySendingDomainCached,
+} from "../sending-domains/sending-domains.ts";
+import { plainTextOf } from "../shared/plain-text.ts";
+import { AdvanceAutomationRun } from "./advance-automation-run.ts";
+import { emitAutomationTrigger } from "./automation-triggers.ts";
+import { Automations } from "./automations-port.ts";
+import type {
+  AutomationRunFilter,
+  LoadedAutomationRun,
+  SendStepClaimResult,
+} from "./automations-port.ts";
+
+export { Automations } from "./automations-port.ts";
+
+export type {
+  AutomationRunFilter,
+  AutomationTriggerSignal,
+  EnrolledAutomationRun,
+  LoadedAutomationRun,
+  MutationStepOutcome,
+  PublishAutomationResult,
+  ResumedAutomationRun,
+  SendStepClaimResult,
+} from "./automations-port.ts";
+
+const MINUTE_MILLIS = 60_000;
+
+const AUTOMATION_TEST_EMAIL_RULE = {
+  max: TEST_EMAIL_LIMIT.max,
+  window: Duration.minutes(TEST_EMAIL_LIMIT.minutes),
+};
+
+const AUTOMATION_UNREADABLE_CREDENTIALS = new SendFailed({
+  detail:
+    "The provider connection's credentials couldn't be read. Enter them again.",
+  reason: "auth",
+});
+
+const requireValidDraftDefinition = (
+  definition: AutomationDraft["definition"]
+) => {
+  const result = validateAutomationDefinition(definition);
+
+  if (!result.ok) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({ message: result.message })
+    );
+  }
+
+  return Effect.void;
+};
+
+const requireValidPublishDefinition = (
+  definition: AutomationDraft["definition"]
+) => {
+  const result = validateAutomationDefinition(definition, {
+    requireSteps: true,
+  });
+
+  if (!result.ok) {
+    return definition.steps.length === 0
+      ? Effect.fail(new AutomationNotPublishable({ message: result.message }))
+      : Effect.fail(
+          new AutomationInvalidDefinition({ message: result.message })
+        );
+  }
+
+  return Effect.void;
+};
+
+const sendStepsOf = (steps: readonly AutomationStep[]) =>
+  steps.filter((step): step is AutomationSendStep => step.kind === "send");
+
+/** Lists every Automation in the Organization. */
+export const listAutomations = Effect.gen(function* listOrgAutomations() {
+  const automations = yield* Automations;
+
+  return yield* automations.list();
+});
+
+/** Returns one Automation with its editable draft and latest published version. */
+export const getAutomation = (id: AutomationId) =>
+  Effect.gen(function* getOrgAutomation() {
+    const automations = yield* Automations;
+
+    return yield* automations.get(id);
+  });
+
+const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
+
+const normalizeAutomationDraft = (draft: AutomationDraft) =>
+  Effect.gen(function* normalizeDraftSteps() {
+    yield* requireValidDraftDefinition(draft.definition);
+
+    const normalizedSteps: AutomationStep[] = [];
+
+    for (const step of draft.definition.steps) {
+      if (step.kind !== "send") {
+        normalizedSteps.push(step);
+        continue;
+      }
+
+      if (step.document === undefined || step.document === null) {
+        normalizedSteps.push({ ...step, document: null });
+        continue;
+      }
+
+      const loaded = loadBlocksDocument(step.document);
+
+      if (!loaded.ok) {
+        return yield* new AutomationInvalidDefinition({
+          message: `Send step "${step.id}" has an invalid Mailquilt editor document: ${loaded.reason}`,
+        });
+      }
+
+      const decoded = decodeTemplateDocument(loaded.document);
+
+      if (Option.isNone(decoded)) {
+        return yield* new AutomationInvalidDefinition({
+          message: `Send step "${step.id}" has an invalid Mailquilt editor document.`,
+        });
+      }
+
+      if (
+        templateContentBytes({
+          document: decoded.value,
+          html: step.html,
+          text: step.text,
+        }) > MAX_TEMPLATE_CONTENT_BYTES
+      ) {
+        return yield* new AutomationInvalidDefinition({
+          message: `Send step "${step.id}" email content is too large to save. Keep the combined document, HTML, and plain text under 60 KB.`,
+        });
+      }
+
+      normalizedSteps.push({ ...step, document: decoded.value });
+    }
+
+    return {
+      ...draft,
+      definition: {
+        ...draft.definition,
+        steps: normalizedSteps,
+      },
+    } satisfies AutomationDraft;
+  });
+
+/** Creates a new draft Automation after validating its acyclic DAG and references. */
+export const createAutomation = (draft: AutomationDraft) =>
+  Effect.gen(function* createOrgAutomation() {
+    const normalized = yield* normalizeAutomationDraft(draft);
+    const automations = yield* Automations;
+
+    return yield* automations.create(normalized);
+  });
+
+/**
+ * Updates an Automation's editable draft without mutating any published
+ * version. In-flight Runs stay pinned to the version they started on (ADR 0026).
+ */
+export const updateAutomation = (id: AutomationId, draft: AutomationDraft) =>
+  Effect.gen(function* updateOrgAutomation() {
+    const normalized = yield* normalizeAutomationDraft(draft);
+    const automations = yield* Automations;
+
+    return yield* automations.update(id, normalized);
+  });
+
+/** Deletes a draft Automation that has never been published. */
+export const deleteAutomation = (id: AutomationId) =>
+  Effect.gen(function* deleteOrgAutomation() {
+    const automations = yield* Automations;
+
+    return yield* automations.remove(id);
+  });
+
+const MAX_PUBLISH_ATTEMPTS = 3;
+
+/**
+ * Publishes an Automation: validates its DAG, checks Sending Domain DNS
+ * (15-min cache per ADR 0025/0026) and Organization postal address / tracking
+ * domain requirements when Send Steps exist, freezes a new immutable
+ * `automation_versions` row, and sets `status = 'active'`.
+ */
+export const publishAutomation = (id: AutomationId) =>
+  Effect.gen(function* publishOrgAutomation() {
+    const automations = yield* Automations;
+    const organizations = yield* Organizations;
+    const { hosted } = yield* DeploymentMode;
+
+    for (let attempt = 0; attempt < MAX_PUBLISH_ATTEMPTS; attempt += 1) {
+      const existing = yield* automations.get(id);
+
+      if (existing.status === "archived") {
+        return yield* new AutomationArchived();
+      }
+
+      yield* requireValidPublishDefinition(existing.draftDefinition);
+
+      const sends = sendStepsOf(existing.draftDefinition.steps);
+      const checkedDomains = new Set<string>();
+
+      if (sends.length > 0) {
+        const anyTracking = sends.some(
+          (step) => step.trackOpens || step.trackClicks
+        );
+
+        if (hosted && anyTracking) {
+          const trackingState = yield* organizations.trackingDomain;
+
+          if (
+            Option.isNone(trackingState) ||
+            trackingState.value.domain === null ||
+            trackingState.value.verifiedAt === null
+          ) {
+            return yield* new TrackingDomainRequired();
+          }
+        }
+
+        for (const step of sends) {
+          const domain = step.fromEmail
+            .slice(step.fromEmail.lastIndexOf("@") + 1)
+            .toLowerCase();
+
+          if (!checkedDomains.has(domain)) {
+            checkedDomains.add(domain);
+            yield* requireReadySendingDomainCached(step.fromEmail);
+          }
+        }
+      }
+
+      const published = yield* automations.publish(id, {
+        checkedDraftUpdatedAt: existing.updatedAt,
+        checkedFromDomains: [...checkedDomains],
+        hosted,
+      });
+
+      if (published._tag === "published") {
+        if (existing.status !== "active") {
+          const organizationId = yield* currentOrganizationId;
+          const user = yield* Effect.serviceOption(CurrentUser);
+
+          yield* captureTelemetry({
+            event: "automation_activated",
+            organizationId,
+            properties: { via: "publish" },
+            userId: hosted && Option.isSome(user) ? user.value.id : undefined,
+          });
+        }
+
+        return published.automation;
+      }
+    }
+
+    return yield* new AutomationNotPublishable({
+      message:
+        "This automation was edited while publishing. Review your changes and publish again.",
+    });
+  });
+
+/** Pauses an active Automation: halts new Triggers and freezes waiting Runs. */
+export const pauseAutomation = (id: AutomationId) =>
+  Effect.gen(function* pauseOrgAutomation() {
+    const automations = yield* Automations;
+
+    return yield* automations.pause(id);
+  });
+
+/** Resumes a paused Automation: re-activates Triggers and reschedules or catches up paused Runs. */
+export const resumeAutomation = (id: AutomationId) =>
+  Effect.gen(function* resumeOrgAutomation() {
+    const automations = yield* Automations;
+    const queue = yield* Queue;
+    const scheduler = yield* Scheduler;
+    const organizationId = yield* currentOrganizationId;
+    const now = yield* DateTime.now;
+
+    const resumed = yield* automations.resume(id, now, (resumedRuns) =>
+      Effect.gen(function* scheduleResumedRuns() {
+        const immediate: AdvanceAutomationRun[] = [];
+
+        const scheduled: {
+          readonly at: DateTime.Utc;
+          readonly message: AdvanceAutomationRun;
+        }[] = [];
+
+        for (const run of resumedRuns) {
+          const msg = new AdvanceAutomationRun({
+            expectedStepId: run.currentStepId,
+            expectedWakeAt: run.wakeAt,
+            organizationId,
+            runId: run.runId,
+          });
+
+          if (run.wakeAt !== null && DateTime.isGreaterThan(run.wakeAt, now)) {
+            scheduled.push({ at: run.wakeAt, message: msg });
+          } else {
+            immediate.push(msg);
+          }
+        }
+
+        if (scheduled.length > 0) {
+          if (
+            Object.hasOwn(scheduler, "scheduleMany") &&
+            scheduler.scheduleMany !== undefined
+          ) {
+            yield* scheduler.scheduleMany(scheduled);
+          } else {
+            for (const entry of scheduled) {
+              yield* scheduler.schedule(entry.message, entry.at);
+            }
+          }
+        }
+
+        if (immediate.length > 0) {
+          yield* queue.enqueue(immediate);
+        }
+      })
+    );
+
+    if (resumed.transitioned) {
+      const deployment = yield* Effect.serviceOption(DeploymentMode);
+      const user = yield* Effect.serviceOption(CurrentUser);
+
+      yield* captureTelemetry({
+        event: "automation_activated",
+        organizationId,
+        properties: { via: "resume" },
+        userId:
+          Option.isSome(deployment) &&
+          deployment.value.hosted &&
+          Option.isSome(user)
+            ? user.value.id
+            : undefined,
+      });
+    }
+
+    return resumed.automation;
+  });
+
+/** Archives an Automation: stops Triggers permanently and exits waiting/paused Runs cleanly. */
+export const archiveAutomation = (id: AutomationId) =>
+  Effect.gen(function* archiveOrgAutomation() {
+    const automations = yield* Automations;
+
+    return yield* automations.archive(id);
+  });
+
+/** Returns one cursor-paged page of Runs for an Automation, newest first (ADR 0008). */
+export const listAutomationRuns = (
+  automationId: AutomationId,
+  filter: AutomationRunFilter
+) =>
+  Effect.gen(function* listOrgAutomationRuns() {
+    const automations = yield* Automations;
+
+    return yield* automations.listRuns(automationId, filter);
+  });
+
+/** Returns the executed Step history of one Automation Run. */
+export const getAutomationRunSteps = (
+  automationId: AutomationId,
+  runId: AutomationRunId
+) =>
+  Effect.gen(function* getOrgAutomationRunSteps() {
+    const automations = yield* Automations;
+
+    return yield* automations.getRunSteps(automationId, runId);
+  });
+
+/** Returns per-step aggregate counts for one published version of an Automation. */
+export const getAutomationStepCounts = (
+  automationId: AutomationId,
+  versionId?: AutomationVersionId
+) =>
+  Effect.gen(function* getOrgAutomationStepCounts() {
+    const automations = yield* Automations;
+
+    return yield* automations.getStepCounts(automationId, versionId);
+  });
+
+/** Runs a read-only dry-run trace of an Automation for one Contact. */
+export const simulateAutomation = (
+  automationId: AutomationId,
+  request: typeof AutomationSimulationRequest.Type
+) =>
+  Effect.gen(function* simulateOrgAutomation() {
+    const automations = yield* Automations;
+
+    return yield* automations.simulate(automationId, request);
+  });
+
+const pickOptionalField = <T>(
+  override: T | null | undefined,
+  saved: T | null | undefined
+) => (override === undefined ? (saved ?? null) : override);
+
+const resolveTestSendInput = (
+  steps: readonly AutomationStep[],
+  request: typeof AutomationTestSendRequest.Type
+) => {
+  const step = steps.find((candidate) => candidate.id === request.stepId);
+
+  if (step !== undefined && step.kind !== "send") {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message: "Select a Send email step to send a test.",
+      })
+    );
+  }
+
+  const fromEmail = request.fromEmail ?? step?.fromEmail;
+  const rawSubject = request.subject ?? step?.subject;
+  const rawHtml = request.html ?? step?.html;
+
+  if (
+    fromEmail === undefined ||
+    rawSubject === undefined ||
+    rawHtml === undefined
+  ) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message:
+          "Save this Send email step or provide fromEmail, subject, and html to send a test.",
+      })
+    );
+  }
+
+  return Effect.succeed({
+    fromEmail,
+    fromName: pickOptionalField(request.fromName, step?.fromName),
+    rawHtml,
+    rawSubject,
+    rawText: pickOptionalField(request.text, step?.text),
+    replyTo: pickOptionalField(request.replyTo, step?.replyTo),
+    requestedConnectionId: pickOptionalField(
+      request.providerConnectionId,
+      step?.providerConnectionId
+    ),
+  });
+};
+
+/**
+ * Sends a test copy of an Automation `send` step through its configured
+ * Provider Connection (or the Organization's default for Campaigns). Defaults
+ * the recipient to the signed-in user's email when called over a session, and
+ * allows optional content/sender overrides for unsaved builder edits.
+ */
+export const sendAutomationStepTest = (
+  automationId: AutomationId,
+  request: typeof AutomationTestSendRequest.Type
+) =>
+  Effect.gen(function* sendTestForAutomationStep() {
+    yield* requireOrganizationNotSuspended;
+
+    const organizations = yield* Organizations;
+    const organization = yield* organizations.current;
+    const userOption = yield* Effect.serviceOption(CurrentUser);
+
+    const rateKey = Option.isSome(userOption)
+      ? `test-email:user:${userOption.value.id}`
+      : `test-email:org:${organization.id}`;
+
+    yield* consumeRateLimit(rateKey, AUTOMATION_TEST_EMAIL_RULE);
+
+    const recipient =
+      request.to ?? (Option.isSome(userOption) ? userOption.value.email : null);
+
+    if (recipient === null) {
+      return yield* new AutomationInvalidDefinition({
+        message: "Provide a recipient email address to send a test email.",
+      });
+    }
+
+    const automations = yield* Automations;
+    const connections = yield* ProviderConnections;
+    const automation = yield* automations.get(automationId);
+
+    const {
+      fromEmail,
+      fromName,
+      rawHtml,
+      rawSubject,
+      rawText,
+      replyTo,
+      requestedConnectionId,
+    } = yield* resolveTestSendInput(automation.draftDefinition.steps, request);
+
+    yield* requireReadySendingDomain(fromEmail);
+
+    const connectionId = yield* resolveProviderConnectionId(
+      requestedConnectionId,
+      automation.providerConnectionId
+    );
+
+    if (connectionId === null) {
+      return yield* new ProviderConnectionNotFound();
+    }
+
+    const opened = yield* connections
+      .withCredentials(connectionId)
+      .pipe(
+        Effect.catchTag("CredentialsUnreadable", () =>
+          Effect.fail(AUTOMATION_UNREADABLE_CREDENTIALS)
+        )
+      );
+
+    const mergeContext = {
+      email: recipient,
+      fields: {},
+    };
+
+    const renderedBody = rawHtml.includes("{{")
+      ? renderMergeTagsHtml(rawHtml, mergeContext)
+      : rawHtml;
+
+    const renderedSubject = renderMergeTagsSubject(rawSubject, mergeContext);
+
+    const subject = renderedSubject.startsWith("[Test]")
+      ? renderedSubject
+      : `[Test] ${renderedSubject}`;
+
+    const footer = {
+      addressLine:
+        organization.postalAddress === null
+          ? null
+          : postalAddressLine(organization.name, organization.postalAddress),
+      preferencesUrl: "#preferences-preview",
+      unsubscribeUrl: "#unsubscribe-preview",
+    };
+
+    const plainBody = rawText ?? plainTextOf(renderedBody);
+
+    const email: Types.Mutable<OutgoingEmail> = {
+      from: {
+        email: fromEmail,
+        name: fromName,
+      },
+      html: withFooterHtml(renderedBody, footer),
+      subject,
+      text: withFooterText(plainBody, footer),
+      to: recipient,
+    };
+
+    if (replyTo !== null) {
+      email.replyTo = replyTo;
+    }
+
+    const sent = yield* sendThrough(opened, email).pipe(
+      Effect.catchTags({
+        SendBounced: ({ failed }) => Effect.fail(failed),
+        SendDeferred: ({ failed }) => Effect.fail(failed),
+      })
+    );
+
+    return new TestEmailSent({ messageId: sent.messageId });
+  });
+
+const computeWakeAt = (
+  now: DateTime.Utc,
+  schedule: Extract<AutomationStep, { readonly kind: "wait" }>["schedule"]
+) => {
+  if (schedule.kind === "until") {
+    return schedule.until;
+  }
+
+  if (schedule.unit === "minutes") {
+    return DateTime.addDuration(now, Duration.minutes(schedule.amount));
+  }
+
+  if (schedule.unit === "hours") {
+    return DateTime.addDuration(now, Duration.hours(schedule.amount));
+  }
+
+  return DateTime.addDuration(now, Duration.days(schedule.amount));
+};
+
+const resolveProviderConnectionId = (
+  stepConnectionId: ProviderConnectionId | null,
+  automationConnectionId: ProviderConnectionId | null
+) =>
+  Effect.gen(function* resolveConnection() {
+    const preferred = stepConnectionId ?? automationConnectionId;
+
+    if (preferred !== null) {
+      return preferred;
+    }
+
+    const connections = yield* ProviderConnections;
+    const all = yield* connections.all;
+    const campaignDefault = all.find((item) => item.defaultForCampaigns);
+
+    return campaignDefault?.id ?? null;
+  });
+
+const verifySendingDomainForStep = (
+  run: LoadedAutomationRun,
+  step: AutomationSendStep,
+  attempt: number
+) =>
+  Effect.gen(function* checkStepDomain() {
+    const automations = yield* Automations;
+
+    const domainCheck = yield* requireReadySendingDomainCached(
+      step.fromEmail
+    ).pipe(
+      Effect.as({ _tag: "ok" as const }),
+      Effect.catchTags({
+        DnsLookupFailed: () =>
+          Effect.succeed({
+            _tag: "dns_error" as const,
+            detail: "DNS lookup failed.",
+          }),
+        SendingDomainNotReady: (error) =>
+          Effect.succeed({
+            _tag: "domain_blocked" as const,
+            detail: `Sending domain "${error.domain}" failed DKIM or DMARC verification.`,
+          }),
+        SendingDomainRequired: (error) =>
+          Effect.succeed({
+            _tag: "domain_blocked" as const,
+            detail: `Sending domain "${error.domain}" is not configured for this organization.`,
+          }),
+      })
+    );
+
+    if (domainCheck._tag === "dns_error") {
+      if (attempt <= QUEUE_RETRIES) {
+        return yield* new BatchDeferred();
+      }
+
+      yield* automations.recordSendStepFailed({
+        automationId: run.automationId,
+        detail: `Sending domain DNS lookup failed: ${domainCheck.detail}`,
+        runId: run.runId,
+        stepId: step.id,
+        versionId: run.versionId,
+      });
+
+      return false;
+    }
+
+    if (domainCheck._tag === "domain_blocked") {
+      yield* automations.recordSendStepFailed({
+        automationId: run.automationId,
+        detail: domainCheck.detail,
+        runId: run.runId,
+        stepId: step.id,
+        versionId: run.versionId,
+      });
+
+      return false;
+    }
+
+    return true;
+  });
+
+const buildAutomationStepEmail = (
+  run: LoadedAutomationRun,
+  step: AutomationSendStep,
+  claim: Extract<SendStepClaimResult, { readonly _tag: "claimed" }>,
+  hosted: boolean,
+  smtpConnection: SmtpConnection | null
+) =>
+  Effect.gen(function* renderAutomationStepEmail() {
+    const organizationId = yield* currentOrganizationId;
+
+    const unsubscribe = yield* unsubscribeUrl({
+      automationRunId: run.runId,
+      automationStepId: step.id,
+      contactId: run.contactId,
+      organizationId,
+    });
+
+    const preferences = yield* preferencesUrl({
+      contactId: run.contactId,
+      organizationId,
+    });
+
+    const addressLine =
+      claim.postalAddress === null
+        ? null
+        : postalAddressLine(claim.organizationName, claim.postalAddress);
+
+    const canTrack =
+      !hosted ||
+      (claim.trackingDomain !== null &&
+        claim.trackingDomainVerifiedAt !== null);
+
+    const compiledTemplate = yield* compileAutomationStepTemplate({
+      cacheKey: `${organizationId}:${run.versionId}:${step.id}`,
+      canTrack,
+      html: step.html,
+      subject: step.subject,
+      text: step.text,
+      trackClicks: step.trackClicks,
+      trackingDomain: claim.trackingDomain,
+      trackOpens: step.trackOpens,
+    });
+
+    const rendered = yield* renderCompiledAutomationEmail(compiledTemplate, {
+      addressLine,
+      automationRunId: run.runId,
+      automationStepId: step.id,
+      contactId: run.contactId,
+      email: claim.contactEmail,
+      fields: claim.contactFields,
+      organizationId,
+      preferencesUrl: preferences,
+      unsubscribeUrl: unsubscribe,
+    });
+
+    const baseHeaders = unsubscribeHeaders(unsubscribe);
+
+    const target = {
+      automationRunId: run.runId,
+      automationStepId: step.id,
+      contactId: run.contactId,
+      kind: "automation" as const,
+    };
+
+    const headers =
+      smtpConnection === null
+        ? baseHeaders
+        : {
+            ...baseHeaders,
+            [SMTP_FEEDBACK_HEADER]: yield* signSmtpFeedbackToken(
+              organizationId,
+              target
+            ),
+          };
+
+    const email: Types.Mutable<OutgoingEmail> = {
+      from: {
+        email: step.fromEmail,
+        name: step.fromName,
+      },
+      headers,
+      html: rendered.html,
+      subject: rendered.subject,
+      text: rendered.text,
+      to: claim.contactEmail,
+    };
+
+    if (smtpConnection !== null) {
+      const envelopeFrom = yield* buildSmtpBounceEnvelope(
+        organizationId,
+        smtpConnection,
+        target
+      );
+
+      if (envelopeFrom !== undefined) {
+        email.envelopeFrom = envelopeFrom;
+      }
+    }
+
+    if (step.replyTo !== null) {
+      email.replyTo = step.replyTo;
+    }
+
+    return email;
+  });
+
+const executeSendStep = (
+  run: LoadedAutomationRun,
+  step: AutomationSendStep,
+  attempt: number
+) =>
+  Effect.gen(function* runSendStep() {
+    const automations = yield* Automations;
+    const connections = yield* ProviderConnections;
+    const { hosted } = yield* DeploymentMode;
+
+    const domainReady = yield* verifySendingDomainForStep(run, step, attempt);
+
+    if (!domainReady) {
+      return false;
+    }
+
+    const volumeAllowed = yield* requireSoftBufferVolumeAvailable.pipe(
+      Effect.as(true),
+      Effect.catchTag("PlanVolumeLimitReached", () =>
+        automations
+          .recordSendStepFailed({
+            automationId: run.automationId,
+            detail:
+              "Monthly plan send volume soft buffer (110%) reached. Upgrade your plan or wait for the next billing period.",
+            runId: run.runId,
+            stepId: step.id,
+            versionId: run.versionId,
+          })
+          .pipe(Effect.as(false))
+      )
+    );
+
+    if (!volumeAllowed) {
+      return false;
+    }
+
+    const connectionId = yield* resolveProviderConnectionId(
+      step.providerConnectionId,
+      run.automationProviderConnectionId
+    );
+
+    if (connectionId === null) {
+      yield* automations.recordSendStepFailed({
+        automationId: run.automationId,
+        detail: "No provider connection is configured for this send step.",
+        runId: run.runId,
+        stepId: step.id,
+        versionId: run.versionId,
+      });
+
+      return false;
+    }
+
+    const loadConnection = (id: ProviderConnectionId) =>
+      connections.withCredentials(id).pipe(
+        Effect.map((opened) => ({ _tag: "ready" as const, opened })),
+        Effect.catchTags({
+          CredentialsUnreadable: () =>
+            Effect.succeed({
+              _tag: "unavailable" as const,
+              detail: "The provider connection's credentials couldn't be read.",
+            }),
+          ProviderConnectionNotFound: () =>
+            Effect.succeed({
+              _tag: "unavailable" as const,
+              detail: "The provider connection was removed.",
+            }),
+        })
+      );
+
+    const initial = yield* loadConnection(connectionId);
+
+    if (initial._tag === "unavailable") {
+      yield* automations.recordSendStepFailed({
+        automationId: run.automationId,
+        detail: initial.detail,
+        runId: run.runId,
+        stepId: step.id,
+        versionId: run.versionId,
+      });
+
+      return false;
+    }
+
+    const rate = yield* sendingRateOf(initial.opened);
+    let shouldReloadCredentials = false;
+
+    if (Option.isSome(rate)) {
+      const interval = Duration.millis(MINUTE_MILLIS / rate.value);
+      const now = yield* DateTime.now;
+
+      const slot = yield* connections.takeSendSlot(
+        initial.opened.connection.id,
+        interval,
+        now
+      );
+
+      if (Option.isNone(slot)) {
+        yield* automations.recordSendStepFailed({
+          automationId: run.automationId,
+          detail: "The provider connection was removed.",
+          runId: run.runId,
+          stepId: step.id,
+          versionId: run.versionId,
+        });
+
+        return false;
+      }
+
+      const reserved = yield* DateTime.now;
+
+      if (DateTime.isGreaterThan(slot.value, reserved)) {
+        const waitDuration = DateTime.distance(reserved, slot.value);
+
+        yield* Effect.sleep(waitDuration);
+        shouldReloadCredentials = Duration.isGreaterThanOrEqualTo(
+          waitDuration,
+          CREDENTIAL_RELOAD_WAIT_THRESHOLD
+        );
+      }
+    }
+
+    const claim = yield* automations.claimSendStep({
+      automationId: run.automationId,
+      contactId: run.contactId,
+      loadContactFields:
+        step.html.includes("{{") || step.subject.includes("{{"),
+      runId: run.runId,
+      stepId: step.id,
+      trigger: run.trigger,
+      versionId: run.versionId,
+    });
+
+    if (claim._tag === "already_executed") {
+      yield* automations.advancePastExecutedStep({
+        nextStepId: step.nextStepId,
+        runId: run.runId,
+        stepId: step.id,
+      });
+
+      return step.nextStepId !== null;
+    }
+
+    if (claim._tag !== "claimed") {
+      return false;
+    }
+
+    let active = initial.opened;
+
+    if (shouldReloadCredentials) {
+      const reloaded = yield* loadConnection(connectionId);
+
+      if (reloaded._tag === "unavailable") {
+        yield* automations.recordSendStepFailed({
+          automationId: run.automationId,
+          detail: reloaded.detail,
+          runId: run.runId,
+          stepId: step.id,
+          versionId: run.versionId,
+        });
+
+        return false;
+      }
+
+      active = reloaded.opened;
+    }
+
+    const email = yield* buildAutomationStepEmail(
+      run,
+      step,
+      claim,
+      hosted,
+      active.provider === "smtp" ? active.connection : null
+    );
+
+    const sentOutcome = yield* sendThrough(active, email).pipe(
+      Effect.matchEffect({
+        onFailure: (error) => {
+          if (error._tag === "SendDeferred") {
+            if (attempt <= QUEUE_RETRIES) {
+              return automations
+                .releaseSendStepClaim({
+                  runId: run.runId,
+                  stepId: step.id,
+                })
+                .pipe(Effect.andThen(Effect.fail(new BatchDeferred())));
+            }
+
+            return automations
+              .recordSendStepFailed({
+                automationId: run.automationId,
+                detail: error.failed.detail,
+                runId: run.runId,
+                stepId: step.id,
+                versionId: run.versionId,
+              })
+              .pipe(Effect.as(false));
+          }
+
+          if (error._tag === "SendBounced") {
+            return automations
+              .recordSendStepFailed({
+                automationId: run.automationId,
+                detail: error.failed.detail,
+                runId: run.runId,
+                stepId: step.id,
+                syncBounce: {
+                  contactEmail: claim.contactEmail,
+                  contactId: run.contactId,
+                  kind: error.kind,
+                },
+                versionId: run.versionId,
+              })
+              .pipe(Effect.as(false));
+          }
+
+          return automations
+            .recordSendStepFailed({
+              automationId: run.automationId,
+              detail: error.detail,
+              runId: run.runId,
+              stepId: step.id,
+              versionId: run.versionId,
+            })
+            .pipe(Effect.as(false));
+        },
+        onSuccess: (sent) =>
+          Effect.gen(function* recordDelivered() {
+            const sentAt = yield* DateTime.now;
+
+            const advanced = yield* automations.recordSendStepSent({
+              automationId: run.automationId,
+              contactEmail: claim.contactEmail,
+              contactId: run.contactId,
+              nextStepId: step.nextStepId,
+              providerMessageId: sent.messageId,
+              runId: run.runId,
+              sentAt,
+              stepId: step.id,
+              versionId: run.versionId,
+            });
+
+            yield* recordHostedAcceptedSend;
+
+            return advanced;
+          }),
+      })
+    );
+
+    return sentOutcome;
+  });
+
+const advanceWaitingRun = (
+  run: LoadedAutomationRun,
+  step: AutomationStep,
+  message: AdvanceAutomationRun,
+  iteration: number
+) =>
+  Effect.gen(function* resumeWaitingRun() {
+    const automations = yield* Automations;
+    const now = yield* DateTime.now;
+
+    if (
+      iteration === 0 &&
+      message.expectedWakeAt !== null &&
+      run.wakeAt !== null &&
+      DateTime.toEpochMillis(run.wakeAt) !==
+        DateTime.toEpochMillis(message.expectedWakeAt)
+    ) {
+      return false;
+    }
+
+    if (run.wakeAt !== null && DateTime.isGreaterThan(run.wakeAt, now)) {
+      return false;
+    }
+
+    const nextStepId = step.kind === "wait" ? step.nextStepId : null;
+
+    const transitioned = yield* automations.completeWaitStep({
+      expectedWakeAt: run.wakeAt,
+      nextStepId,
+      runId: run.runId,
+      stepId: step.id,
+      versionId: run.versionId,
+    });
+
+    return transitioned && nextStepId !== null;
+  });
+
+const executeWaitStep = (
+  run: LoadedAutomationRun,
+  step: Extract<AutomationStep, { readonly kind: "wait" }>,
+  organizationId: AdvanceAutomationRun["organizationId"]
+) =>
+  Effect.gen(function* runWaitStep() {
+    const automations = yield* Automations;
+    const scheduler = yield* Scheduler;
+    const now = yield* DateTime.now;
+    const wakeAt = computeWakeAt(now, step.schedule);
+
+    if (!DateTime.isGreaterThan(wakeAt, now)) {
+      const advanced = yield* automations.completeStepAndAdvance({
+        automationId: run.automationId,
+        detail: "Wait time already elapsed.",
+        nextStepId: step.nextStepId,
+        runId: run.runId,
+        status: "completed",
+        stepId: step.id,
+        versionId: run.versionId,
+      });
+
+      return advanced && step.nextStepId !== null;
+    }
+
+    yield* automations.enterWaitStep(
+      {
+        automationId: run.automationId,
+        runId: run.runId,
+        stepId: step.id,
+        versionId: run.versionId,
+        wakeAt,
+      },
+      () =>
+        scheduler.schedule(
+          new AdvanceAutomationRun({
+            expectedStepId: step.id,
+            expectedWakeAt: wakeAt,
+            organizationId,
+            runId: run.runId,
+          }),
+          wakeAt
+        )
+    );
+
+    return false;
+  });
+
+const executeBranchStep = (
+  run: LoadedAutomationRun,
+  step: Extract<AutomationStep, { readonly kind: "branch" }>
+) =>
+  Effect.gen(function* runBranchStep() {
+    const automations = yield* Automations;
+
+    const matched = yield* automations.evaluateBranchCondition({
+      condition: step.condition,
+      contactId: run.contactId,
+      runId: run.runId,
+      triggerContext: run.triggerContext,
+    });
+
+    const nextStepId = matched ? step.yesStepId : step.noStepId;
+
+    const advanced = yield* automations.completeStepAndAdvance({
+      automationId: run.automationId,
+      detail: matched ? "yes" : "no",
+      nextStepId,
+      runId: run.runId,
+      status: "completed",
+      stepId: step.id,
+      versionId: run.versionId,
+    });
+
+    return advanced && nextStepId !== null;
+  });
+
+const executeTagStep = (
+  run: LoadedAutomationRun,
+  step: Extract<
+    AutomationStep,
+    { readonly kind: "add_tag" } | { readonly kind: "remove_tag" }
+  >
+) =>
+  Effect.gen(function* runTagStep() {
+    const automations = yield* Automations;
+
+    const outcome = yield* automations.executeTagStep({
+      action: step.kind === "add_tag" ? "add" : "remove",
+      automationId: run.automationId,
+      contactId: run.contactId,
+      nextStepId: step.nextStepId,
+      runId: run.runId,
+      stepId: step.id,
+      tagId: step.tagId,
+      versionId: run.versionId,
+    });
+
+    if (outcome._tag === "applied" && outcome.changed) {
+      yield* emitAutomationTrigger(
+        {
+          contactId: run.contactId,
+          kind: step.kind === "add_tag" ? "tag_added" : "tag_removed",
+          tagId: step.tagId,
+        },
+        {
+          hopDepth: run.hopDepth + 1,
+          sourceAutomationId: run.automationId,
+        }
+      );
+    }
+
+    return step.nextStepId !== null;
+  });
+
+const executeUpdateFieldStep = (
+  run: LoadedAutomationRun,
+  step: Extract<AutomationStep, { readonly kind: "update_field" }>
+) =>
+  Effect.gen(function* runUpdateFieldStep() {
+    const automations = yield* Automations;
+
+    const outcome = yield* automations.executeUpdateFieldStep({
+      automationId: run.automationId,
+      contactId: run.contactId,
+      fieldKey: step.fieldKey,
+      nextStepId: step.nextStepId,
+      runId: run.runId,
+      stepId: step.id,
+      value: step.value,
+      versionId: run.versionId,
+    });
+
+    if (outcome._tag === "applied" && outcome.changed) {
+      yield* emitAutomationTrigger(
+        {
+          contactId: run.contactId,
+          fieldKey: step.fieldKey,
+          kind: "field_changed",
+          value: step.value,
+        },
+        {
+          hopDepth: run.hopDepth + 1,
+          sourceAutomationId: run.automationId,
+        }
+      );
+    }
+
+    return step.nextStepId !== null;
+  });
+
+const executeRunningStep = (
+  run: LoadedAutomationRun,
+  step: AutomationStep,
+  message: AdvanceAutomationRun,
+  attempt: number
+) => {
+  if (step.kind === "exit") {
+    return Effect.gen(function* runExitStep() {
+      const automations = yield* Automations;
+
+      yield* automations.completeExitStep({
+        automationId: run.automationId,
+        runId: run.runId,
+        stepId: step.id,
+        versionId: run.versionId,
+      });
+
+      return false;
+    });
+  }
+
+  if (step.kind === "wait") {
+    return executeWaitStep(run, step, message.organizationId);
+  }
+
+  if (step.kind === "branch") {
+    return executeBranchStep(run, step);
+  }
+
+  if (step.kind === "add_tag" || step.kind === "remove_tag") {
+    return executeTagStep(run, step);
+  }
+
+  if (step.kind === "update_field") {
+    return executeUpdateFieldStep(run, step);
+  }
+
+  return executeSendStep(run, step, attempt);
+};
+
+const isRunnableStatus = (status: LoadedAutomationRun["status"]) =>
+  status === "running" || status === "waiting";
+
+/**
+ * Advances one Automation Run (`aur_…`) from its current Step, executing
+ * synchronous Steps in a bounded loop until the Run hits a `wait` Step
+ * (scheduled via `pg-boss` `startAfter`), an `exit` Step, completion, pause,
+ * or failure (ADR 0026).
+ */
+export const advanceAutomationRun = (
+  message: AdvanceAutomationRun,
+  attempt: number
+) =>
+  Effect.gen(function* advanceRun() {
+    const organizations = yield* Organizations;
+
+    if (
+      (yield* organizations.isSuspended) ||
+      (yield* isOrganizationBillingReadOnly)
+    ) {
+      return;
+    }
+
+    const automations = yield* Automations;
+
+    for (let iteration = 0; iteration <= MAX_AUTOMATION_STEPS; iteration += 1) {
+      const loaded = yield* automations.loadRun(message.runId);
+
+      if (Option.isNone(loaded)) {
+        return;
+      }
+
+      const run = loaded.value;
+
+      if (
+        run.automationStatus !== "active" ||
+        !isRunnableStatus(run.status) ||
+        run.currentStepId === null
+      ) {
+        return;
+      }
+
+      if (
+        iteration === 0 &&
+        message.expectedStepId !== null &&
+        run.currentStepId !== message.expectedStepId
+      ) {
+        return;
+      }
+
+      const step = run.steps.find(
+        (candidate) => candidate.id === run.currentStepId
+      );
+
+      if (step === undefined) {
+        return;
+      }
+
+      const shouldContinue =
+        run.status === "waiting"
+          ? yield* advanceWaitingRun(run, step, message, iteration)
+          : yield* executeRunningStep(run, step, message, attempt);
+
+      if (!shouldContinue) {
+        return;
+      }
+    }
+  }).pipe(asQueuedFor(message));

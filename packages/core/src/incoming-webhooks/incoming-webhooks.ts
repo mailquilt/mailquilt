@@ -1,0 +1,734 @@
+import {
+  EmailAddress,
+  EMPTY_INCOMING_WEBHOOK_MAPPING,
+  evaluateJsonPath,
+  INCOMING_WEBHOOK_RATE_LIMIT,
+  IncomingWebhook,
+  IncomingWebhookIdSchema,
+  IncomingWebhookMappingRequired,
+  MAX_EVENT_PROPERTIES_BYTES,
+  MAX_EVENT_PROPERTY_KEYS,
+  OrganizationIdSchema,
+} from "@repo/domain";
+import type {
+  ContactId,
+  EventPropertiesRecord,
+  IncomingWebhookAuthMode,
+  IncomingWebhookDelivery,
+  IncomingWebhookDeliveryOutcome,
+  IncomingWebhookId,
+  IncomingWebhookMapping,
+  IncomingWebhookNotFound,
+  IncomingWebhookSample,
+  InsufficientRole,
+  JsonValue,
+  ListId,
+  ListNotFound,
+  OrganizationId,
+  OrganizationNotFound,
+  TagNotFound,
+} from "@repo/domain";
+import {
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Option,
+  pipe,
+  Predicate,
+  Schema,
+} from "effect";
+import type { Redacted } from "effect";
+
+import type { CurrentUser } from "../account/current-user.ts";
+import { isOrganizationIdBillingReadOnly } from "../billing/billing.ts";
+import { PublicUrl } from "../instance/public-url.ts";
+import { SendConfirmationEmail } from "../lists/send-confirmation-email.ts";
+import {
+  CurrentOrganization,
+  currentOrganizationId,
+} from "../organizations/current-organization.ts";
+import {
+  recordSecurityEvent,
+  withSecurityEventTransaction,
+} from "../organizations/security-events.ts";
+import { Queue } from "../queue/queue.ts";
+import { InvalidToken } from "../security/invalid-token.ts";
+import { consumeRateLimit } from "../security/rate-limiter.ts";
+import { SignedTokens } from "../security/signed-tokens.ts";
+import { encodeUtf8 } from "../shared/utf8.ts";
+import { IncomingWebhookDisabled } from "./incoming-webhook-disabled.ts";
+import {
+  scrubIncomingWebhookHeaders,
+  verifyIncomingWebhookSignature,
+} from "./incoming-webhook-signatures.ts";
+import { InvalidIncomingWebhookPayload } from "./invalid-incoming-webhook-payload.ts";
+import { InvalidIncomingWebhookSignature } from "./invalid-incoming-webhook-signature.ts";
+
+/** Stored Incoming Webhook metadata (without signed `endpointUrl`, which the use case derives). */
+export interface StoredIncomingWebhook {
+  readonly authHeader: string | null;
+  readonly authMode: IncomingWebhookAuthMode;
+  readonly captureMode: boolean;
+  readonly createdAt: DateTime.Utc;
+  readonly enabled: boolean;
+  readonly id: IncomingWebhookId;
+  readonly lastReceivedAt: DateTime.Utc | null;
+  readonly mapping: IncomingWebhookMapping;
+  readonly name: string;
+  readonly sampleCount: number;
+  readonly updatedAt: DateTime.Utc;
+}
+
+/** Incoming Webhook loaded for ingestion with its opened signing secret. */
+export interface IncomingWebhookWithSecret {
+  readonly authHeader: string | null;
+  readonly authMode: IncomingWebhookAuthMode;
+  readonly captureMode: boolean;
+  readonly enabled: boolean;
+  readonly id: IncomingWebhookId;
+  readonly mapping: IncomingWebhookMapping;
+  readonly secret: Redacted.Redacted<string>;
+}
+
+/** Pending double opt-in confirmation queued when an Incoming Webhook subscribes a Contact. */
+export interface IncomingWebhookPendingConfirmation {
+  readonly contactId: ContactId;
+  readonly listId: ListId;
+  readonly organizationId: OrganizationId;
+}
+
+/** Port: Organization-scoped Incoming Webhooks and their rolling 5-sample capture buffer. */
+export class IncomingWebhooks extends Context.Service<
+  IncomingWebhooks,
+  {
+    readonly list: Effect.Effect<
+      readonly StoredIncomingWebhook[],
+      never,
+      CurrentOrganization
+    >;
+    readonly get: (
+      id: IncomingWebhookId
+    ) => Effect.Effect<
+      StoredIncomingWebhook,
+      IncomingWebhookNotFound,
+      CurrentOrganization
+    >;
+    readonly create: (input: {
+      readonly authHeader: string | null;
+      readonly authMode: IncomingWebhookAuthMode;
+      readonly captureMode: boolean;
+      readonly enabled: boolean;
+      readonly mapping: IncomingWebhookMapping;
+      readonly name: string;
+      readonly secret: Redacted.Redacted<string>;
+    }) => Effect.Effect<
+      StoredIncomingWebhook,
+      OrganizationNotFound | InsufficientRole | ListNotFound | TagNotFound,
+      CurrentOrganization | CurrentUser
+    >;
+    readonly update: (
+      id: IncomingWebhookId,
+      changes: {
+        readonly authHeader?: string | null;
+        readonly authMode?: IncomingWebhookAuthMode;
+        readonly captureMode?: boolean;
+        readonly enabled?: boolean;
+        readonly mapping?: IncomingWebhookMapping;
+        readonly name?: string;
+      }
+    ) => Effect.Effect<
+      StoredIncomingWebhook,
+      | IncomingWebhookNotFound
+      | IncomingWebhookMappingRequired
+      | OrganizationNotFound
+      | InsufficientRole
+      | ListNotFound
+      | TagNotFound,
+      CurrentOrganization | CurrentUser
+    >;
+    readonly rotateSecret: (
+      id: IncomingWebhookId,
+      secret: Redacted.Redacted<string>
+    ) => Effect.Effect<
+      StoredIncomingWebhook,
+      IncomingWebhookNotFound | OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    readonly remove: (
+      id: IncomingWebhookId
+    ) => Effect.Effect<
+      StoredIncomingWebhook,
+      IncomingWebhookNotFound | OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    readonly listSamples: (
+      id: IncomingWebhookId
+    ) => Effect.Effect<
+      readonly IncomingWebhookSample[],
+      IncomingWebhookNotFound,
+      CurrentOrganization
+    >;
+    readonly listDeliveries: (
+      id: IncomingWebhookId
+    ) => Effect.Effect<
+      readonly IncomingWebhookDelivery[],
+      IncomingWebhookNotFound,
+      CurrentOrganization
+    >;
+    readonly recordDelivery: (input: {
+      readonly detail: string;
+      readonly httpStatus: number;
+      readonly outcome: IncomingWebhookDeliveryOutcome;
+      readonly webhookId: IncomingWebhookId;
+    }) => Effect.Effect<void, never, CurrentOrganization>;
+    readonly loadForIngestion: (
+      id: IncomingWebhookId
+    ) => Effect.Effect<
+      Option.Option<IncomingWebhookWithSecret>,
+      never,
+      CurrentOrganization
+    >;
+    readonly recordSample: (input: {
+      readonly headersScrubbed: Readonly<Record<string, string>>;
+      readonly payload: JsonValue;
+      readonly sizeBytes: number;
+      readonly updateLastReceived: boolean;
+      readonly webhookId: IncomingWebhookId;
+    }) => Effect.Effect<void, never, CurrentOrganization>;
+    readonly applyMapping: (input: {
+      readonly customFields: Readonly<Record<string, JsonValue>>;
+      readonly delivery?: {
+        readonly detail: string;
+        readonly httpStatus: number;
+        readonly outcome: IncomingWebhookDeliveryOutcome;
+      };
+      readonly dynamicTagName: string | null;
+      readonly email: string;
+      readonly event: {
+        readonly name: string;
+        readonly properties: EventPropertiesRecord;
+      } | null;
+      readonly listId: ListId | null;
+      readonly onPending: (
+        pending: IncomingWebhookPendingConfirmation
+      ) => Effect.Effect<void>;
+      readonly tagIds: readonly string[];
+      readonly webhookId: IncomingWebhookId;
+    }) => Effect.Effect<void, never, CurrentOrganization>;
+    readonly pruneExpiredSamples: (now: DateTime.Utc) => Effect.Effect<number>;
+    readonly pruneOverflowDeliveries: Effect.Effect<number>;
+  }
+>()("@repo/core/IncomingWebhooks") {}
+
+interface WebhookTokenTarget {
+  readonly organizationId: OrganizationId;
+  readonly webhookId: IncomingWebhookId;
+}
+
+const TokenTargetSchema = Schema.Tuple([
+  OrganizationIdSchema,
+  IncomingWebhookIdSchema,
+]);
+
+const decodeTokenTarget = Schema.decodeUnknownEffect(TokenTargetSchema);
+
+const decodeEmail = Schema.decodeUnknownOption(EmailAddress);
+
+const decodeJson = Schema.decodeUnknownOption(Schema.Json);
+
+const decodeWebhook = Schema.decodeUnknownEffect(IncomingWebhook);
+
+const INCOMING_WEBHOOK_RATE_LIMIT_RULE = {
+  max: INCOMING_WEBHOOK_RATE_LIMIT.max,
+  window: Duration.minutes(INCOMING_WEBHOOK_RATE_LIMIT.minutes),
+};
+
+const attachEndpointUrl = (record: StoredIncomingWebhook) =>
+  Effect.gen(function* withEndpointUrl() {
+    const organizationId = yield* currentOrganizationId;
+    const tokens = yield* SignedTokens;
+    const { origin } = yield* PublicUrl;
+
+    const token = yield* tokens.sign(
+      "incoming-webhook",
+      [organizationId, record.id].join(".")
+    );
+
+    return yield* decodeWebhook({
+      ...record,
+      endpointUrl: `${origin}/api/webhooks/incoming/${token}`,
+    }).pipe(Effect.orDie);
+  });
+
+/**
+ * Verifies an Incoming Webhook URL token (`purpose: "incoming-webhook"`) and
+ * decodes the Organization and Incoming Webhook IDs it names.
+ */
+export const verifyIncomingWebhookToken = (token: string) =>
+  Effect.gen(function* verifyWebhookToken() {
+    const tokens = yield* SignedTokens;
+    const payload = yield* tokens.verify("incoming-webhook", token);
+
+    const [organizationId, webhookId] = yield* decodeTokenTarget(
+      payload.split(".")
+    ).pipe(Effect.mapError(() => new InvalidToken()));
+
+    return { organizationId, webhookId } satisfies WebhookTokenTarget;
+  });
+
+/** Lists all Incoming Webhooks in the current Organization, newest first. */
+export const listIncomingWebhooks = Effect.gen(
+  function* listOrganizationWebhooks() {
+    const webhooks = yield* IncomingWebhooks;
+    const rows = yield* webhooks.list;
+
+    return yield* pipe(rows, Effect.forEach(attachEndpointUrl));
+  }
+);
+
+/** Reads one Incoming Webhook in the current Organization (never returning its secret). */
+export const getIncomingWebhook = (id: IncomingWebhookId) =>
+  Effect.gen(function* getOrganizationWebhook() {
+    const webhooks = yield* IncomingWebhooks;
+    const row = yield* webhooks.get(id);
+
+    return yield* attachEndpointUrl(row);
+  });
+
+/**
+ * Creates a new Incoming Webhook in the current Organization, sealing its
+ * signing secret under `CredentialCipher` (ADR 0009) and recording an
+ * `incoming_webhook_created` security event atomically.
+ */
+export const createIncomingWebhook = (input: {
+  readonly authHeader?: string | null;
+  readonly authMode: IncomingWebhookAuthMode;
+  readonly captureMode?: boolean;
+  readonly enabled?: boolean;
+  readonly mapping?: IncomingWebhookMapping;
+  readonly name: string;
+  readonly secret: Redacted.Redacted<string>;
+}) =>
+  Effect.gen(function* createOrganizationWebhook() {
+    const webhooks = yield* IncomingWebhooks;
+    const mapping = input.mapping ?? EMPTY_INCOMING_WEBHOOK_MAPPING;
+    const hasEmailPath = mapping.emailPath !== null;
+
+    if (input.enabled === true && !hasEmailPath) {
+      return yield* new IncomingWebhookMappingRequired();
+    }
+
+    const enabled = input.enabled ?? hasEmailPath;
+    const captureMode = input.captureMode ?? !hasEmailPath;
+
+    const authHeader =
+      input.authMode === "hmac-custom" || input.authMode === "shared-secret"
+        ? (input.authHeader ?? null)
+        : null;
+
+    const saved = yield* withSecurityEventTransaction(
+      Effect.gen(function* createAndRecord() {
+        const created = yield* webhooks.create({
+          authHeader,
+          authMode: input.authMode,
+          captureMode,
+          enabled,
+          mapping,
+          name: input.name,
+          secret: input.secret,
+        });
+
+        yield* recordSecurityEvent(
+          "incoming_webhook_created",
+          `Created incoming webhook "${created.name}" (${created.authMode}).`
+        );
+
+        return created;
+      })
+    );
+
+    return yield* attachEndpointUrl(saved);
+  });
+
+/** Updates an Incoming Webhook's settings, mapping, or capture mode. */
+export const updateIncomingWebhook = (
+  id: IncomingWebhookId,
+  changes: {
+    readonly authHeader?: string | null;
+    readonly authMode?: IncomingWebhookAuthMode;
+    readonly captureMode?: boolean;
+    readonly enabled?: boolean;
+    readonly mapping?: IncomingWebhookMapping;
+    readonly name?: string;
+  }
+) =>
+  Effect.gen(function* updateOrganizationWebhook() {
+    const webhooks = yield* IncomingWebhooks;
+    const updated = yield* webhooks.update(id, changes);
+
+    return yield* attachEndpointUrl(updated);
+  });
+
+/**
+ * Rotates an Incoming Webhook's write-only signing secret and records an
+ * `incoming_webhook_secret_rotated` security event atomically.
+ */
+export const rotateIncomingWebhookSecret = (
+  id: IncomingWebhookId,
+  secret: Redacted.Redacted<string>
+) =>
+  Effect.gen(function* rotateOrganizationWebhookSecret() {
+    const webhooks = yield* IncomingWebhooks;
+
+    const updated = yield* withSecurityEventTransaction(
+      Effect.gen(function* rotateAndRecord() {
+        const rotated = yield* webhooks.rotateSecret(id, secret);
+
+        yield* recordSecurityEvent(
+          "incoming_webhook_secret_rotated",
+          `Rotated signing secret for incoming webhook "${rotated.name}".`
+        );
+
+        return rotated;
+      })
+    );
+
+    return yield* attachEndpointUrl(updated);
+  });
+
+/**
+ * Deletes an Incoming Webhook (and its captured samples) and records an
+ * `incoming_webhook_deleted` security event atomically.
+ */
+export const deleteIncomingWebhook = (id: IncomingWebhookId) =>
+  Effect.gen(function* deleteOrganizationWebhook() {
+    const webhooks = yield* IncomingWebhooks;
+
+    yield* withSecurityEventTransaction(
+      Effect.gen(function* removeAndRecord() {
+        const deleted = yield* webhooks.remove(id);
+
+        yield* recordSecurityEvent(
+          "incoming_webhook_deleted",
+          `Deleted incoming webhook "${deleted.name}".`
+        );
+      })
+    );
+  });
+
+/** Lists up to 5 non-expired captured sample payloads for an Incoming Webhook. */
+export const listIncomingWebhookSamples = (id: IncomingWebhookId) =>
+  Effect.gen(function* listWebhookSamples() {
+    const webhooks = yield* IncomingWebhooks;
+
+    return yield* webhooks.listSamples(id);
+  });
+
+/** Lists up to 20 recent diagnostic delivery log entries for an Incoming Webhook. */
+export const listIncomingWebhookDeliveries = (id: IncomingWebhookId) =>
+  Effect.gen(function* listWebhookDeliveries() {
+    const webhooks = yield* IncomingWebhooks;
+
+    return yield* webhooks.listDeliveries(id);
+  });
+
+// WARNING: the URL's signed token is the sole tenant credential on the public ingestion route (ADR 0016, ADR 0019), verified before calling this helper.
+const inOrganizationOf =
+  (target: WebhookTokenTarget) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(CurrentOrganization, { id: target.organizationId })
+    );
+
+const isPrimitiveEventProperty = (
+  value: JsonValue
+): value is string | number | boolean | null =>
+  value === null ||
+  Predicate.isBoolean(value) ||
+  (Predicate.isNumber(value) && Number.isFinite(value)) ||
+  (Predicate.isString(value) && !value.includes("\0"));
+
+const extractEventProperties = (
+  payload: JsonValue,
+  propertyPaths: Readonly<Record<string, string>>
+) => {
+  const properties: Record<string, string | number | boolean | null> = {};
+  let count = 0;
+
+  for (const [key, path] of Object.entries(propertyPaths)) {
+    if (count >= MAX_EVENT_PROPERTY_KEYS) {
+      break;
+    }
+
+    const value = evaluateJsonPath(payload, path);
+
+    if (value === undefined || !isPrimitiveEventProperty(value)) {
+      continue;
+    }
+
+    const candidate = { ...properties, [key]: value };
+
+    if (
+      encodeUtf8(JSON.stringify(candidate)).byteLength >
+      MAX_EVENT_PROPERTIES_BYTES
+    ) {
+      break;
+    }
+
+    properties[key] = value;
+    count += 1;
+  }
+
+  return properties satisfies EventPropertiesRecord;
+};
+
+const parseWebhookJsonBody = (rawBody: string) => {
+  let raw: unknown;
+
+  try {
+    raw = JSON.parse(rawBody);
+  } catch {
+    return Effect.fail(
+      new InvalidIncomingWebhookPayload({
+        detail: "Request body must be valid JSON.",
+      })
+    );
+  }
+
+  const decoded = decodeJson(raw);
+
+  if (
+    Option.isNone(decoded) ||
+    decoded.value === null ||
+    !Predicate.isObject(decoded.value)
+  ) {
+    return Effect.fail(
+      new InvalidIncomingWebhookPayload({
+        detail: "Request body must be a JSON object or array.",
+      })
+    );
+  }
+
+  return Effect.succeed(decoded.value);
+};
+
+const extractMappedPayload = (
+  parsed: JsonValue,
+  mapping: IncomingWebhookMapping
+) => {
+  const customFields: Record<string, JsonValue> = {};
+
+  for (const [fieldKey, fieldPath] of Object.entries(mapping.customFields)) {
+    const value = evaluateJsonPath(parsed, fieldPath);
+
+    if (value !== undefined) {
+      customFields[fieldKey] = value;
+    }
+  }
+
+  let dynamicTagName: string | null = null;
+
+  if (mapping.dynamicTagPath !== null) {
+    const rawTag = evaluateJsonPath(parsed, mapping.dynamicTagPath);
+
+    if (Predicate.isString(rawTag) && rawTag.trim().length > 0) {
+      dynamicTagName = rawTag.trim();
+    }
+  }
+
+  const event =
+    mapping.event === null
+      ? null
+      : {
+          name: mapping.event.name,
+          properties: extractEventProperties(parsed, mapping.event.properties),
+        };
+
+  return { customFields, dynamicTagName, event };
+};
+
+/**
+ * Handles one signed HTTP POST to `/api/webhooks/incoming/:token`: enforces
+ * per-webhook rate limits, rejects disabled webhooks and suspended
+ * Organizations, verifies the signature in constant time, captures scrubbed
+ * samples when capture mode is active or mapping is unconfigured, and applies
+ * the saved mapping when configured and enabled.
+ */
+export const receiveIncomingWebhook = (
+  target: WebhookTokenTarget,
+  rawBody: string,
+  headers: Readonly<Record<string, string | undefined>>
+) =>
+  Effect.gen(function* receiveWebhook() {
+    yield* consumeRateLimit(
+      `incoming-webhook:${target.webhookId}`,
+      INCOMING_WEBHOOK_RATE_LIMIT_RULE
+    );
+
+    const webhooks = yield* IncomingWebhooks;
+    const queue = yield* Queue;
+    const now = yield* DateTime.now;
+
+    if (yield* isOrganizationIdBillingReadOnly(target.organizationId)) {
+      return yield* new IncomingWebhookDisabled();
+    }
+
+    const loaded = yield* webhooks
+      .loadForIngestion(target.webhookId)
+      .pipe(inOrganizationOf(target));
+
+    if (Option.isNone(loaded)) {
+      return yield* new IncomingWebhookDisabled();
+    }
+
+    const webhook = loaded.value;
+
+    if (!webhook.enabled && !webhook.captureMode) {
+      return yield* new IncomingWebhookDisabled();
+    }
+
+    const signatureValid = yield* verifyIncomingWebhookSignature({
+      authHeader: webhook.authHeader,
+      authMode: webhook.authMode,
+      headers,
+      now,
+      rawBody,
+      secret: webhook.secret,
+    });
+
+    if (!signatureValid) {
+      yield* webhooks
+        .recordDelivery({
+          detail: "Signature or shared secret verification failed.",
+          httpStatus: 401,
+          outcome: "auth_failed",
+          webhookId: webhook.id,
+        })
+        .pipe(inOrganizationOf(target));
+
+      return yield* new InvalidIncomingWebhookSignature();
+    }
+
+    const parsedResult = yield* Effect.suspend(() =>
+      parseWebhookJsonBody(rawBody)
+    ).pipe(Effect.result);
+
+    if (parsedResult._tag === "Failure") {
+      yield* webhooks
+        .recordDelivery({
+          detail: "Request body must be a valid JSON object or array.",
+          httpStatus: 400,
+          outcome: "invalid_json",
+          webhookId: webhook.id,
+        })
+        .pipe(inOrganizationOf(target));
+
+      return yield* parsedResult.failure;
+    }
+
+    const parsed = parsedResult.success;
+
+    const shouldCapture =
+      webhook.captureMode || webhook.mapping.emailPath === null;
+
+    const isMappingActive =
+      webhook.enabled && webhook.mapping.emailPath !== null;
+
+    const rawEmail =
+      webhook.mapping.emailPath === null
+        ? undefined
+        : evaluateJsonPath(parsed, webhook.mapping.emailPath);
+
+    const emailOption = Predicate.isString(rawEmail)
+      ? decodeEmail(rawEmail)
+      : Option.none();
+
+    const willSkip = isMappingActive && Option.isNone(emailOption);
+
+    if (shouldCapture) {
+      yield* webhooks
+        .recordSample({
+          headersScrubbed: scrubIncomingWebhookHeaders(
+            headers,
+            webhook.authHeader
+          ),
+          payload: parsed,
+          sizeBytes: encodeUtf8(rawBody).byteLength,
+          updateLastReceived: !willSkip,
+          webhookId: webhook.id,
+        })
+        .pipe(inOrganizationOf(target));
+    }
+
+    if (!isMappingActive) {
+      yield* webhooks
+        .recordDelivery({
+          detail:
+            webhook.mapping.emailPath === null
+              ? "Sample captured; email path is not configured yet."
+              : "Sample captured while webhook mapping is disabled.",
+          httpStatus: 200,
+          outcome: "captured",
+          webhookId: webhook.id,
+        })
+        .pipe(inOrganizationOf(target));
+
+      return { status: "captured" as const };
+    }
+
+    if (Option.isNone(emailOption)) {
+      yield* webhooks
+        .recordDelivery({
+          detail: "Mapped email path did not resolve to a valid email address.",
+          httpStatus: 200,
+          outcome: "skipped",
+          webhookId: webhook.id,
+        })
+        .pipe(inOrganizationOf(target));
+
+      return { status: "skipped" as const };
+    }
+
+    const mapped = extractMappedPayload(parsed, webhook.mapping);
+
+    yield* webhooks
+      .applyMapping({
+        customFields: mapped.customFields,
+        delivery: {
+          detail: "Mapped payload applied to contact.",
+          httpStatus: 200,
+          outcome: "processed",
+        },
+        dynamicTagName: mapped.dynamicTagName,
+        email: emailOption.value,
+        event: mapped.event,
+        listId: webhook.mapping.listId,
+        onPending: (pending) =>
+          queue.enqueue([new SendConfirmationEmail(pending)]),
+        tagIds: webhook.mapping.tagIds,
+        webhookId: webhook.id,
+      })
+      .pipe(inOrganizationOf(target));
+
+    return { status: "processed" as const };
+  });
+
+/** Prunes expired captured Incoming Webhook samples (older than 24 hours). */
+export const pruneExpiredIncomingWebhookSamples = Effect.gen(
+  function* pruneWebhookSamples() {
+    const webhooks = yield* IncomingWebhooks;
+    const now = yield* DateTime.now;
+
+    return yield* webhooks.pruneExpiredSamples(now);
+  }
+);
+
+/** Prunes Incoming Webhook delivery log entries past the rolling 20-entry cap per webhook. */
+export const pruneOverflowIncomingWebhookDeliveries = Effect.gen(
+  function* pruneWebhookDeliveries() {
+    const webhooks = yield* IncomingWebhooks;
+
+    return yield* webhooks.pruneOverflowDeliveries;
+  }
+);

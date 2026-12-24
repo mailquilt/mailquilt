@@ -2,7 +2,7 @@
 
 > **Partially superseded by [ADR 0022](0022-mailquilt-runs-on-docker-and-postgres-only.md):** Compact `bounce` tokens (ADR 0021) were removed for P1. Standard HKDF-derived `SignedTokens` remain unchanged.
 
-A link Mailquilt puts in an email, such as an unsubscribe link (#12), and later a preference, tracking or bounce link (#13, #21, #23), has to be trusted when it comes back without a session. Each such link carries a token from `SignedTokens` (`packages/core/src/signed-tokens.ts`). A token is `version.body.tag`:
+A link Mailquilt puts in an email, such as an unsubscribe link (#12), and later a preference, tracking or bounce link (#13, #21, #23), has to be trusted when it comes back without a session. Each such link carries a token from `SignedTokens` (`packages/core/src/security/signed-tokens.ts`). A token is `version.body.tag`:
 
 - the key version;
 - the base64url body, which is an optional expiry and the payload, such as the IDs the link acts on;

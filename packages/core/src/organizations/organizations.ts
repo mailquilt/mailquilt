@@ -1,0 +1,811 @@
+import type {
+  AddressCheckSettings,
+  BillingAccountId,
+  InstanceOrganization,
+  OnboardingGoal,
+  Organization,
+  OrganizationId,
+  Role,
+  SidebarCounts,
+  TrackingDomainCheck,
+  UserId,
+} from "@repo/domain";
+import {
+  BillingAccountReadOnly,
+  hasRole,
+  InsufficientRole,
+  OrganizationNotFound,
+  OrganizationSuspended,
+  TrackingDomainUnavailable,
+} from "@repo/domain";
+import { Context, DateTime, Effect, Option } from "effect";
+import { HttpClientRequest } from "effect/http";
+
+import { CurrentUser } from "../account/current-user.ts";
+import { checkRecentSignIn } from "../account/recent-sign-in.ts";
+import {
+  BillingAccounts,
+  requireBillingAccountWritable,
+} from "../billing/billing.ts";
+import { TrackingDomainCache } from "../delivery/tracking-domain-cache.ts";
+import type { OrganizationTrackingDomainState } from "../delivery/tracking-domain-cache.ts";
+import { TrackingDomainConfig } from "../delivery/tracking-domain-config.ts";
+import { ImageCache } from "../images/image-cache.ts";
+import { Storage } from "../images/storage.ts";
+import { DeploymentMode } from "../instance/deployment-mode.ts";
+import type { InstanceAdmin } from "../instance/instance-admin.ts";
+import { PublicPagesUrl } from "../instance/public-pages-url.ts";
+import { PublicUrl } from "../instance/public-url.ts";
+import { sendSecurityAlertEmail } from "../instance/system-mailer.ts";
+import { SignupPageCache } from "../lists/signup-page-cache.ts";
+import { scrubLogText } from "../observability/log-scrub.ts";
+import {
+  captureTelemetry,
+  whenTelemetryEnabled,
+} from "../observability/telemetry-port.ts";
+import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
+import { CurrentMembership } from "./current-membership.ts";
+import {
+  CurrentOrganization,
+  currentOrganizationId,
+} from "./current-organization.ts";
+
+/** Member role and Organization guard state loaded together for request authorization. */
+export interface OrganizationMemberAccess {
+  readonly role: Role;
+  readonly suspended: boolean;
+  readonly billingReadOnly?: boolean | undefined;
+}
+
+/** An Organization's name and its owners' email addresses, for security alerts. */
+export interface OrganizationOwnerAlertTarget {
+  readonly organizationName: string;
+  readonly ownerEmails: readonly string[];
+}
+
+/** Information returned atomically when an Organization is deleted. */
+export interface RemovedOrganization extends OrganizationOwnerAlertTarget {
+  readonly imageKeys: readonly string[];
+}
+
+/** Port: Organizations and who belongs to them. */
+export class Organizations extends Context.Service<
+  Organizations,
+  {
+    /** Creates an Organization with `owner` as its first member. */
+    readonly create: (
+      owner: UserId,
+      name: string,
+      onboardingGoal?: OnboardingGoal | null
+    ) => Effect.Effect<Organization>;
+    /** Every Organization `user` belongs to, oldest membership first. */
+    readonly listFor: (user: UserId) => Effect.Effect<readonly Organization[]>;
+    /** `user`'s role in the Organization, if they are a member. */
+    readonly roleOf: (
+      user: UserId,
+      organization: OrganizationId
+    ) => Effect.Effect<Option.Option<Role>>;
+    /**
+     * Loads `user`'s role, suspension state, and optionally hosted billing
+     * read-only state for `organization` in one joined query.
+     */
+    readonly accessOf?: (
+      user: UserId,
+      organization: OrganizationId,
+      options?: { readonly checkBillingReadOnly?: boolean | undefined }
+    ) => Effect.Effect<Option.Option<OrganizationMemberAccess>>;
+    /** Renames the current Organization, rechecking acting admin/owner under lock. */
+    readonly updateName: (
+      name: string
+    ) => Effect.Effect<
+      Organization,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /** Sets or clears the current Organization's onboarding goal, rechecking acting admin/owner under lock. */
+    readonly updateOnboardingGoal: (
+      onboardingGoal: OnboardingGoal | null
+    ) => Effect.Effect<
+      Organization,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /** Saves the postal address every Campaign of the Organization ends with. */
+    readonly updatePostalAddress: (
+      postalAddress: string
+    ) => Effect.Effect<
+      Organization,
+      OrganizationNotFound,
+      CurrentOrganization | CurrentMembership
+    >;
+    /** Sets or clears the custom hostname used for open and click tracking links, clearing verification state when changed and rechecking acting admin/owner under lock. */
+    readonly updateTrackingDomain: (
+      trackingDomain: string | null
+    ) => Effect.Effect<
+      Organization,
+      OrganizationNotFound | InsufficientRole | TrackingDomainUnavailable,
+      CurrentOrganization | CurrentUser
+    >;
+    /**
+     * Persists a live Tracking Domain CNAME check result if the Organization's
+     * `tracking_domain` still matches `expectedDomain`, rechecking acting
+     * admin/owner under lock.
+     */
+    readonly saveTrackingDomainCheck: (
+      expectedDomain: string,
+      check: typeof TrackingDomainCheck.Type
+    ) => Effect.Effect<
+      Organization,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /**
+     * Returns `true` iff `hostname` matches an active (non-suspended)
+     * Organization's verified `tracking_domain`. Used exclusively by the
+     * internal TLS allow endpoint without exposing tenant data.
+     */
+    readonly isVerifiedTrackingDomainAllowed: (
+      hostname: string
+    ) => Effect.Effect<boolean>;
+    /**
+     * Loads up to `limit` active (non-suspended) Organizations' verified
+     * `tracking_domain` hostnames for the TLS-allow snapshot cache.
+     */
+    readonly listVerifiedTrackingDomains?: (
+      limit: number
+    ) => Effect.Effect<readonly string[]>;
+    /** Reads the current Organization's built-in email address check policy. */
+    readonly addressCheckSettings: Effect.Effect<
+      AddressCheckSettings,
+      OrganizationNotFound,
+      CurrentOrganization
+    >;
+    /** Updates the current Organization's built-in email address check policy, rechecking acting admin/owner under lock. */
+    readonly updateAddressCheckSettings: (
+      settings: AddressCheckSettings
+    ) => Effect.Effect<
+      AddressCheckSettings,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /**
+     * The current Organization's configured tracking domain and verification
+     * timestamp, or `Option.none()` if the Organization no longer exists.
+     */
+    readonly trackingDomain: Effect.Effect<
+      Option.Option<OrganizationTrackingDomainState>,
+      never,
+      CurrentOrganization
+    >;
+    /** Whether the current Organization is currently suspended by an instance admin. */
+    readonly isSuspended: Effect.Effect<boolean, never, CurrentOrganization>;
+    /** Every Organization on this install, newest first, for instance-admin oversight. */
+    readonly listAll: Effect.Effect<
+      readonly InstanceOrganization[],
+      never,
+      InstanceAdmin
+    >;
+    /** Suspends an Organization so it cannot send email until unsuspended, reporting whether it transitioned into suspended state. */
+    readonly suspend: (
+      organizationId: OrganizationId,
+      reason: string
+    ) => Effect.Effect<
+      {
+        readonly changed: boolean;
+        readonly organization: InstanceOrganization;
+      },
+      OrganizationNotFound,
+      InstanceAdmin
+    >;
+    /** Lifts an Organization's suspension so it can send email again, reporting whether it was suspended before the update. */
+    readonly unsuspend: (organizationId: OrganizationId) => Effect.Effect<
+      {
+        readonly changed: boolean;
+        readonly organization: InstanceOrganization;
+      },
+      OrganizationNotFound,
+      InstanceAdmin
+    >;
+    /** The Organization this request acts in, with the signed-in person's role. */
+    readonly current: Effect.Effect<
+      Organization,
+      OrganizationNotFound,
+      CurrentOrganization | CurrentMembership
+    >;
+    /** Aggregated badge counts for the Organization's navigation sidebar, capped at `PAGE_TOTAL_CAP` on large tables. */
+    readonly sidebarCounts: Effect.Effect<
+      SidebarCounts,
+      never,
+      CurrentOrganization
+    >;
+    /** The current Organization's name and the email addresses of all its owners. */
+    readonly ownerEmails: Effect.Effect<
+      OrganizationOwnerAlertTarget,
+      never,
+      CurrentOrganization
+    >;
+    /** Every Organization `user` belongs to, with its name and owners' email addresses. */
+    readonly ownerAlertTargetsForUser: (
+      user: UserId
+    ) => Effect.Effect<readonly OrganizationOwnerAlertTarget[]>;
+    /**
+     * Permanently removes the current Organization and all of its tenant data,
+     * rechecking that the acting user is still an owner under lock. Returns the
+     * deleted Organization's name, its owners' email addresses for alerting,
+     * and every image storage key removed inside the same transaction.
+     */
+    readonly remove: Effect.Effect<
+      RemovedOrganization,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+  }
+>()("@repo/core/Organizations") {}
+
+/** Fails with `OrganizationSuspended` when the current Organization is suspended. */
+export const requireOrganizationNotSuspended = Effect.gen(
+  function* checkOrganizationNotSuspended() {
+    const currentOrg = yield* CurrentOrganization;
+
+    if (currentOrg.suspended !== undefined) {
+      if (currentOrg.suspended) {
+        return yield* new OrganizationSuspended();
+      }
+
+      return;
+    }
+
+    const organizations = yield* Organizations;
+
+    if (yield* organizations.isSuspended) {
+      return yield* new OrganizationSuspended();
+    }
+  }
+);
+
+/** Creates an Organization owned by the signed-in person. */
+export const createOrganization = (
+  name: string,
+  onboardingGoal?: OnboardingGoal | null
+) =>
+  Effect.gen(function* createOwnedOrganization() {
+    const user = yield* CurrentUser;
+    const organizations = yield* Organizations;
+    const { hosted } = yield* DeploymentMode;
+    const normalizedGoal = onboardingGoal ?? null;
+
+    const created = hosted
+      ? yield* Effect.gen(function* createHostedOrg() {
+          const billingAccounts = yield* BillingAccounts;
+          const now = yield* DateTime.now;
+
+          return yield* billingAccounts.createHostedOrganization(
+            user.id,
+            name,
+            now,
+            normalizedGoal
+          );
+        })
+      : yield* organizations.create(user.id, name, normalizedGoal);
+
+    yield* whenTelemetryEnabled(
+      Effect.gen(function* recordOrganizationCreated() {
+        const owned = yield* organizations.listFor(user.id);
+        let billingAccountId: BillingAccountId | undefined;
+
+        if (hosted) {
+          const billingAccounts = yield* BillingAccounts;
+          const now = yield* DateTime.now;
+
+          const record = yield* billingAccounts
+            .forCurrentOrganization(now, user.id)
+            .pipe(
+              Effect.provideService(CurrentOrganization, { id: created.id }),
+              catchNonInterruptCause(() => Effect.succeed(Option.none()))
+            );
+
+          if (Option.isSome(record)) {
+            billingAccountId = record.value.account.id;
+          }
+        }
+
+        yield* captureTelemetry({
+          billingAccountId,
+          event: "organization_created",
+          organizationId: created.id,
+          properties: { is_first_org: owned.length <= 1 },
+          userId: hosted ? user.id : undefined,
+        });
+
+        if (normalizedGoal !== null) {
+          yield* captureTelemetry({
+            billingAccountId,
+            event: "onboarding_goal_set",
+            organizationId: created.id,
+            properties: { goal: normalizedGoal },
+            userId: hosted ? user.id : undefined,
+          });
+        }
+      })
+    );
+
+    return created;
+  });
+
+/** Every Organization the signed-in person belongs to. */
+export const listOrganizations = Effect.gen(function* listOwnOrganizations() {
+  const user = yield* CurrentUser;
+  const organizations = yield* Organizations;
+
+  return yield* organizations.listFor(user.id);
+});
+
+/** The Organization this request acts in. */
+export const getOrganization = Effect.gen(function* currentOrganization() {
+  const organizations = yield* Organizations;
+
+  return yield* organizations.current;
+});
+
+/** Navigation sidebar resource counts for the current Organization. */
+export const getSidebarCounts = Effect.gen(
+  function* currentOrganizationSidebarCounts() {
+    const organizations = yield* Organizations;
+
+    return yield* organizations.sidebarCounts;
+  }
+);
+
+/**
+ * Runs `effect` in the Organization `organizationId`, if the signed-in person
+ * is a member of it with at least `minimumRole`. Non-members fail with
+ * `OrganizationNotFound` (404, ADR 0007) so an ID never reveals another
+ * tenant; members below `minimumRole` fail with `InsufficientRole` (403).
+ * This is the only place a request gets `CurrentOrganization` from.
+ */
+export const asMemberOf =
+  <MinRole extends Role>(
+    organizationId: OrganizationId,
+    minimumRole: MinRole
+  ) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+    const checked = Effect.gen(function* asMember() {
+      const user = yield* CurrentUser;
+      const prefetched = user.organizationAccess;
+
+      if (
+        prefetched !== undefined &&
+        prefetched.organizationId === organizationId
+      ) {
+        if (prefetched.role === null) {
+          return yield* new OrganizationNotFound();
+        }
+
+        if (
+          minimumRole !== "member" &&
+          !hasRole(prefetched.role, minimumRole)
+        ) {
+          return yield* new InsufficientRole({ required: minimumRole });
+        }
+
+        return yield* effect.pipe(
+          Effect.provideService(CurrentOrganization, {
+            billingReadOnly: prefetched.billingReadOnly,
+            id: organizationId,
+            suspended: prefetched.suspended,
+          }),
+          Effect.provideService(CurrentMembership, {
+            actor: "member",
+            role: prefetched.role,
+          })
+        );
+      }
+
+      const organizations = yield* Organizations;
+
+      if (organizations.accessOf !== undefined) {
+        const access = yield* organizations.accessOf(user.id, organizationId, {
+          checkBillingReadOnly: false,
+        });
+
+        if (Option.isNone(access)) {
+          return yield* new OrganizationNotFound();
+        }
+
+        if (
+          minimumRole !== "member" &&
+          !hasRole(access.value.role, minimumRole)
+        ) {
+          return yield* new InsufficientRole({ required: minimumRole });
+        }
+
+        return yield* effect.pipe(
+          Effect.provideService(CurrentOrganization, {
+            id: organizationId,
+            suspended: access.value.suspended,
+          }),
+          Effect.provideService(CurrentMembership, {
+            actor: "member",
+            role: access.value.role,
+          })
+        );
+      }
+
+      const role = yield* organizations.roleOf(user.id, organizationId);
+
+      if (Option.isNone(role)) {
+        return yield* new OrganizationNotFound();
+      }
+
+      if (minimumRole !== "member" && !hasRole(role.value, minimumRole)) {
+        return yield* new InsufficientRole({ required: minimumRole });
+      }
+
+      return yield* effect.pipe(
+        Effect.provideService(CurrentOrganization, { id: organizationId }),
+        Effect.provideService(CurrentMembership, {
+          actor: "member",
+          role: role.value,
+        })
+      );
+    });
+
+    // SAFETY: `InsufficientRole` is only yielded when `minimumRole !== "member"`, so the `"member"` branch never produces it.
+    return checked as Effect.Effect<
+      A,
+      | E
+      | OrganizationNotFound
+      | (MinRole extends "member" ? never : InsufficientRole),
+      | Exclude<R, CurrentOrganization | CurrentMembership>
+      | CurrentUser
+      | Organizations
+    >;
+  };
+
+/**
+ * Same as `asMemberOf`, plus refuses writes with `403 BillingAccountReadOnly`
+ * when `MAILQUILT_HOSTED=true` and the Organization's Billing Account is in
+ * `read_only` (or above its plan's Organization limit). When `Organizations`
+ * implements `accessOf`, checks membership, role, suspension, and hosted
+ * billing read-only status in a single joined SQL query.
+ */
+export const asWritableMemberOf =
+  <MinRole extends Role>(
+    organizationId: OrganizationId,
+    minimumRole: MinRole
+  ) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+    const checked = Effect.gen(function* asWritableMember() {
+      const organizations = yield* Organizations;
+
+      if (organizations.accessOf === undefined) {
+        return yield* requireBillingAccountWritable.pipe(
+          Effect.andThen(effect),
+          asMemberOf(organizationId, minimumRole)
+        );
+      }
+
+      const mode = yield* Effect.serviceOption(DeploymentMode);
+      const hosted = Option.isSome(mode) && mode.value.hosted;
+
+      if (hosted) {
+        const billingAccounts = yield* Effect.serviceOption(BillingAccounts);
+
+        if (Option.isNone(billingAccounts)) {
+          return yield* Effect.die(
+            new Error(
+              "BillingAccounts service is required when MAILQUILT_HOSTED=true"
+            )
+          );
+        }
+      }
+
+      const user = yield* CurrentUser;
+      const prefetched = user.organizationAccess;
+
+      if (
+        prefetched !== undefined &&
+        prefetched.organizationId === organizationId &&
+        (!hosted || prefetched.billingReadOnly !== undefined)
+      ) {
+        if (prefetched.role === null) {
+          return yield* new OrganizationNotFound();
+        }
+
+        if (
+          minimumRole !== "member" &&
+          !hasRole(prefetched.role, minimumRole)
+        ) {
+          return yield* new InsufficientRole({ required: minimumRole });
+        }
+
+        if (hosted && prefetched.billingReadOnly === true) {
+          return yield* new BillingAccountReadOnly();
+        }
+
+        return yield* effect.pipe(
+          Effect.provideService(CurrentOrganization, {
+            billingReadOnly: prefetched.billingReadOnly,
+            id: organizationId,
+            suspended: prefetched.suspended,
+          }),
+          Effect.provideService(CurrentMembership, {
+            actor: "member",
+            role: prefetched.role,
+          })
+        );
+      }
+
+      const access = yield* organizations.accessOf(user.id, organizationId, {
+        checkBillingReadOnly: hosted,
+      });
+
+      if (Option.isNone(access)) {
+        return yield* new OrganizationNotFound();
+      }
+
+      if (
+        minimumRole !== "member" &&
+        !hasRole(access.value.role, minimumRole)
+      ) {
+        return yield* new InsufficientRole({ required: minimumRole });
+      }
+
+      if (hosted && access.value.billingReadOnly === true) {
+        return yield* new BillingAccountReadOnly();
+      }
+
+      return yield* effect.pipe(
+        Effect.provideService(CurrentOrganization, {
+          billingReadOnly: access.value.billingReadOnly,
+          id: organizationId,
+          suspended: access.value.suspended,
+        }),
+        Effect.provideService(CurrentMembership, {
+          actor: "member",
+          role: access.value.role,
+        })
+      );
+    });
+
+    // SAFETY: `InsufficientRole` is only yielded when `minimumRole !== "member"`, so the `"member"` branch never produces it.
+    return checked as Effect.Effect<
+      A,
+      | E
+      | BillingAccountReadOnly
+      | OrganizationNotFound
+      | (MinRole extends "member" ? never : InsufficientRole),
+      | Exclude<R, CurrentOrganization | CurrentMembership>
+      | CurrentUser
+      | Organizations
+    >;
+  };
+
+/** Renames the current Organization (admin or owner). */
+export const updateOrganizationName = (name: string) =>
+  Effect.gen(function* renameOrganization() {
+    const organizations = yield* Organizations;
+    const organizationId = yield* currentOrganizationId;
+    const updated = yield* organizations.updateName(name);
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isSome(signupCache)) {
+      signupCache.value.invalidateOrganization(organizationId);
+    }
+
+    return updated;
+  });
+
+/** Sets or clears the current Organization's optional onboarding goal (admin or owner). */
+export const updateOnboardingGoal = (onboardingGoal: OnboardingGoal | null) =>
+  Effect.gen(function* saveOnboardingGoal() {
+    const organizations = yield* Organizations;
+    const organizationId = yield* currentOrganizationId;
+    const user = yield* CurrentUser;
+    const { hosted } = yield* DeploymentMode;
+
+    const before = yield* whenTelemetryEnabled(
+      organizations.current.pipe(Effect.option)
+    );
+
+    const updated = yield* organizations.updateOnboardingGoal(onboardingGoal);
+
+    const changed =
+      Option.isSome(before) &&
+      (Option.isNone(before.value) ||
+        before.value.value.onboardingGoal !== onboardingGoal);
+
+    if (onboardingGoal !== null && changed) {
+      yield* whenTelemetryEnabled(
+        Effect.gen(function* recordOnboardingGoalSet() {
+          let billingAccountId: BillingAccountId | undefined;
+
+          if (hosted) {
+            const billingAccounts = yield* BillingAccounts;
+            const now = yield* DateTime.now;
+
+            const record = yield* billingAccounts
+              .forCurrentOrganization(now, user.id)
+              .pipe(
+                catchNonInterruptCause(() => Effect.succeed(Option.none()))
+              );
+
+            if (Option.isSome(record)) {
+              billingAccountId = record.value.account.id;
+            }
+          }
+
+          yield* captureTelemetry({
+            billingAccountId,
+            event: "onboarding_goal_set",
+            organizationId,
+            properties: { goal: onboardingGoal },
+            userId: hosted ? user.id : undefined,
+          });
+        })
+      );
+    }
+
+    return updated;
+  });
+
+/** Saves the postal address every Campaign of the Organization ends with. */
+export const updatePostalAddress = (postalAddress: string) =>
+  Effect.gen(function* updateOrganizationPostalAddress() {
+    const organizations = yield* Organizations;
+    const organizationId = yield* currentOrganizationId;
+
+    const before = yield* whenTelemetryEnabled(
+      organizations.current.pipe(Effect.option)
+    );
+
+    const updated = yield* organizations.updatePostalAddress(postalAddress);
+
+    if (
+      Option.isSome(before) &&
+      (Option.isNone(before.value) || before.value.value.postalAddress === null)
+    ) {
+      yield* captureTelemetry({
+        event: "organization_postal_address_set",
+        organizationId,
+        properties: {},
+      });
+    }
+
+    return updated;
+  });
+
+const hostnameFromOrigin = (origin: string) =>
+  Option.match(HttpClientRequest.toUrl(HttpClientRequest.get(origin)), {
+    onNone: () => null,
+    onSome: (url) => url.hostname.toLowerCase(),
+  });
+
+/** Sets or clears the custom hostname used for open and click tracking links. */
+export const updateTrackingDomain = (trackingDomain: string | null) =>
+  Effect.gen(function* updateOrganizationTrackingDomain() {
+    let normalized: string | null = null;
+
+    if (trackingDomain !== null) {
+      normalized = trackingDomain.toLowerCase();
+      const publicUrl = yield* PublicUrl;
+      const publicPagesUrl = yield* PublicPagesUrl;
+      const trackingDomainConfig = yield* TrackingDomainConfig;
+      const appHostname = hostnameFromOrigin(publicUrl.origin);
+      const publicPagesHostname = hostnameFromOrigin(publicPagesUrl.origin);
+
+      if (
+        normalized === appHostname ||
+        normalized === publicPagesHostname ||
+        normalized === trackingDomainConfig.cnameTarget
+      ) {
+        return yield* new TrackingDomainUnavailable();
+      }
+    }
+
+    const organizations = yield* Organizations;
+    const organizationId = yield* currentOrganizationId;
+    const updated = yield* organizations.updateTrackingDomain(normalized);
+    const cache = yield* Effect.serviceOption(TrackingDomainCache);
+
+    if (Option.isSome(cache)) {
+      cache.value.invalidateOrganization(organizationId);
+    }
+
+    yield* captureTelemetry({
+      event: "organization_tracking_domain_set",
+      organizationId,
+      properties: { enabled: normalized !== null },
+    });
+
+    return updated;
+  });
+
+/** Reads the current Organization's built-in address check policy. */
+export const getAddressCheckSettings = Effect.gen(
+  function* readAddressCheckSettings() {
+    const organizations = yield* Organizations;
+
+    return yield* organizations.addressCheckSettings;
+  }
+);
+
+/** Updates the current Organization's built-in address check policy (admin or owner). */
+export const updateAddressCheckSettings = (settings: AddressCheckSettings) =>
+  Effect.gen(function* saveAddressCheckSettings() {
+    const organizations = yield* Organizations;
+
+    return yield* organizations.updateAddressCheckSettings(settings);
+  });
+
+const ORGANIZATION_IMAGE_DELETE_CONCURRENCY = 8;
+
+/**
+ * Deletes the current Organization and all of its tenant data, alerts all
+ * owners via the System Mailer, and then removes its uploaded image objects
+ * from `Storage` on a best-effort basis. Owner-only and requires a sign-in
+ * within the last 10 minutes.
+ */
+export const deleteOrganization = Effect.gen(
+  function* deleteCurrentOrganization() {
+    yield* checkRecentSignIn;
+    const user = yield* CurrentUser;
+    const organizationId = yield* currentOrganizationId;
+    const organizations = yield* Organizations;
+    const storage = yield* Storage;
+
+    const { imageKeys, organizationName, ownerEmails } =
+      yield* organizations.remove;
+
+    const cache = yield* Effect.serviceOption(TrackingDomainCache);
+
+    if (Option.isSome(cache)) {
+      cache.value.invalidateOrganization(organizationId);
+    }
+
+    const imageCache = yield* Effect.serviceOption(ImageCache);
+
+    if (Option.isSome(imageCache)) {
+      imageCache.value.evictOrganization(organizationId);
+    }
+
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isSome(signupCache)) {
+      signupCache.value.invalidateOrganization(organizationId);
+    }
+
+    yield* captureTelemetry({
+      event: "organization_deleted",
+      organizationId,
+      properties: {},
+    });
+
+    for (const to of ownerEmails) {
+      yield* sendSecurityAlertEmail({
+        action: "Organization deleted",
+        actorEmail: user.email,
+        detail: `The organization "${organizationName}" and all of its data were permanently deleted.`,
+        organizationName,
+        to,
+      });
+    }
+
+    yield* Effect.forEach(
+      imageKeys,
+      (key) =>
+        storage.delete(key).pipe(
+          Effect.catchTag("StorageError", (error) =>
+            Effect.logWarning(
+              "Failed to delete organization image from storage",
+              {
+                detail: scrubLogText(error.detail),
+                reason: error.reason,
+              }
+            )
+          )
+        ),
+      { concurrency: ORGANIZATION_IMAGE_DELETE_CONCURRENCY, discard: true }
+    );
+  }
+);

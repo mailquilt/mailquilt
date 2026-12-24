@@ -1,0 +1,331 @@
+import {
+  AutomationRunIdSchema,
+  CampaignIdSchema,
+  ContactIdSchema,
+  EMPTY_CONSENT_PROOF,
+  OrganizationIdSchema,
+  StepIdSchema,
+} from "@repo/domain";
+import type {
+  AutomationRunId,
+  CampaignId,
+  ConsentProof,
+  ContactId,
+  OrganizationId,
+  StepId,
+} from "@repo/domain";
+import { Context, Effect, Option, Schema } from "effect";
+
+import { PublicPagesUrl } from "../instance/public-pages-url.ts";
+import { preferencesPath } from "../lists/preferences-link.ts";
+import { CurrentOrganization } from "../organizations/current-organization.ts";
+import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
+import { InvalidToken } from "../security/invalid-token.ts";
+import { SignedTokens } from "../security/signed-tokens.ts";
+
+/** Whom an unsubscribe link is for: one Contact from either a Campaign or an Automation Send Step. */
+export type UnsubscribeTarget =
+  | {
+      readonly organizationId: OrganizationId;
+      readonly campaignId: CampaignId;
+      readonly contactId: ContactId;
+    }
+  | {
+      readonly organizationId: OrganizationId;
+      readonly automationRunId: AutomationRunId;
+      readonly automationStepId: StepId;
+      readonly contactId: ContactId;
+    };
+
+/** What the unsubscribe page shows a Contact who opened their link. */
+export interface Unsubscription {
+  readonly organizationName: string;
+  readonly email: string;
+  /** The Campaign's Lists (or Automation Trigger List) the Contact has a Subscription to; a recipient never sees the others' names. */
+  readonly listNames: readonly string[];
+  /**
+   * True when the Contact was matched via a Segment-only Campaign or a
+   * non-List Automation, so clicking Unsubscribe records an Organization-wide
+   * Opt-out (ADR 0026).
+   */
+  readonly optOutOnUnsubscribe: boolean;
+  readonly subscribed: boolean;
+  readonly optedOut: boolean;
+}
+
+type UnsubscribeConsentSource =
+  | "one-click"
+  | "preferences"
+  | "unsubscribe-link";
+
+/** Options recorded alongside an unsubscribe or opt-out transition. */
+export interface UnsubscribeWriteOptions {
+  readonly proof?: ConsentProof;
+  readonly source?: UnsubscribeConsentSource;
+}
+
+/**
+ * Port: the Subscriptions and Opt-outs an unsubscribe link acts on, in the
+ * Organization it names.
+ */
+export class Unsubscribes extends Context.Service<
+  Unsubscribes,
+  {
+    /** The Contact as the page shows them, or none when the Campaign or the Contact is gone. */
+    readonly unsubscriptionOf: (
+      campaignId: CampaignId,
+      contactId: ContactId
+    ) => Effect.Effect<
+      Option.Option<Unsubscription>,
+      never,
+      CurrentOrganizationTag
+    >;
+    /** Unsubscribes the Contact from every List the Campaign targeted. Returns `false` when the Campaign or Contact is gone. */
+    readonly unsubscribe: (
+      campaignId: CampaignId,
+      contactId: ContactId,
+      options?: UnsubscribeWriteOptions
+    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+    /** Records the Contact's Opt-out, if they haven't one already, and attributes the unsubscribe to `campaignId` when coming from a Campaign's link. Returns `false` when the Contact (or `campaignId`) is gone. */
+    readonly optOut: (
+      contactId: ContactId,
+      campaignId?: CampaignId,
+      options?: UnsubscribeWriteOptions
+    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+    /** The Contact as the unsubscribe page shows them for an Automation Send Step link. */
+    readonly automationUnsubscriptionOf?: (
+      runId: AutomationRunId,
+      stepId: StepId,
+      contactId: ContactId
+    ) => Effect.Effect<
+      Option.Option<Unsubscription>,
+      never,
+      CurrentOrganizationTag
+    >;
+    /** Unsubscribes the Contact from a List-triggered Automation's Trigger List, or records an Opt-out for non-List Automations (ADR 0026). Returns `false` when the delivery or Contact is gone. */
+    readonly unsubscribeFromAutomation?: (
+      runId: AutomationRunId,
+      stepId: StepId,
+      contactId: ContactId,
+      options?: UnsubscribeWriteOptions
+    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+    /** Records an Organization-wide Opt-out attributed to an Automation delivery. Returns `false` when the delivery or Contact is gone. */
+    readonly optOutFromAutomation?: (
+      runId: AutomationRunId,
+      stepId: StepId,
+      contactId: ContactId,
+      options?: UnsubscribeWriteOptions
+    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+  }
+>()("@repo/core/Unsubscribes") {}
+
+const CampaignTarget = Schema.Tuple([
+  OrganizationIdSchema,
+  CampaignIdSchema,
+  ContactIdSchema,
+]);
+
+const AutomationTarget = Schema.Tuple([
+  OrganizationIdSchema,
+  AutomationRunIdSchema,
+  StepIdSchema,
+  ContactIdSchema,
+]);
+
+const decodeCampaignTarget = Schema.decodeUnknownEffect(CampaignTarget);
+
+const decodeAutomationTarget = Schema.decodeUnknownEffect(AutomationTarget);
+
+/** The URL of a Contact's unsubscribe page, which their mail app also posts to for one-click unsubscribe. */
+export const unsubscribeUrl = (target: UnsubscribeTarget) =>
+  Effect.gen(function* unsubscribeLink() {
+    const tokens = yield* SignedTokens;
+    const { origin } = yield* PublicPagesUrl;
+
+    const payload =
+      "campaignId" in target
+        ? [target.organizationId, target.campaignId, target.contactId].join(".")
+        : [
+            target.organizationId,
+            target.automationRunId,
+            target.automationStepId,
+            target.contactId,
+          ].join(".");
+
+    const token = yield* tokens.sign("unsubscribe", payload);
+
+    return `${origin}/unsubscribe?token=${token}`;
+  });
+
+/** The headers that let a mail app offer its own one-click unsubscribe (RFC 8058). */
+export const unsubscribeHeaders = (url: string) => ({
+  "List-Unsubscribe": `<${url}>`,
+  "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+});
+
+const targetOf = (token: string) =>
+  Effect.gen(function* target() {
+    const tokens = yield* SignedTokens;
+    const payload = yield* tokens.verify("unsubscribe", token);
+    const parts = payload.split(".");
+
+    if (parts.length === 4) {
+      const [organizationId, automationRunId, automationStepId, contactId] =
+        yield* decodeAutomationTarget(parts).pipe(
+          Effect.mapError(() => new InvalidToken())
+        );
+
+      return {
+        automationRunId,
+        automationStepId,
+        contactId,
+        organizationId,
+      } satisfies UnsubscribeTarget;
+    }
+
+    const [organizationId, campaignId, contactId] = yield* decodeCampaignTarget(
+      parts
+    ).pipe(Effect.mapError(() => new InvalidToken()));
+
+    return {
+      campaignId,
+      contactId,
+      organizationId,
+    } satisfies UnsubscribeTarget;
+  });
+
+// WARNING: the link's signature is the only check here, as a queue message's is the app's own (ADR 0007): only this install can sign one, for one Contact.
+const inOrganizationOf =
+  (target: UnsubscribeTarget) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(CurrentOrganization, { id: target.organizationId })
+    );
+
+const foundFor = (target: UnsubscribeTarget) =>
+  Effect.gen(function* found() {
+    const unsubscribes = yield* Unsubscribes;
+
+    let unsubscription: Option.Option<Unsubscription>;
+
+    if ("campaignId" in target) {
+      unsubscription = yield* unsubscribes
+        .unsubscriptionOf(target.campaignId, target.contactId)
+        .pipe(inOrganizationOf(target));
+    } else if (unsubscribes.automationUnsubscriptionOf === undefined) {
+      unsubscription = Option.none<Unsubscription>();
+    } else {
+      unsubscription = yield* unsubscribes
+        .automationUnsubscriptionOf(
+          target.automationRunId,
+          target.automationStepId,
+          target.contactId
+        )
+        .pipe(inOrganizationOf(target));
+    }
+
+    if (Option.isNone(unsubscription)) {
+      return yield* new InvalidToken();
+    }
+
+    return unsubscription.value;
+  });
+
+/** What the unsubscribe page shows, with the path of the Contact's preferences page. */
+export interface UnsubscribePage extends Unsubscription {
+  readonly preferencesPath: string;
+}
+
+/** What the unsubscribe page shows for a link. Changes nothing. */
+export const unsubscribePage = (token: string) =>
+  Effect.gen(function* readUnsubscribePage() {
+    const target = yield* targetOf(token);
+    const unsubscription = yield* foundFor(target);
+
+    return {
+      ...unsubscription,
+      preferencesPath: yield* preferencesPath(target),
+    } satisfies UnsubscribePage;
+  });
+
+/** Unsubscribes the link's Contact from its Campaign Lists, Trigger List, or Organization (ADR 0026). */
+export const unsubscribe = (
+  token: string,
+  options?: {
+    readonly oneClick?: boolean;
+    readonly proof?: ConsentProof;
+  }
+) =>
+  Effect.gen(function* unsubscribeFromEmail() {
+    const target = yield* targetOf(token);
+    const unsubscribes = yield* Unsubscribes;
+
+    const writeOptions: UnsubscribeWriteOptions = {
+      proof: options?.proof ?? EMPTY_CONSENT_PROOF,
+      source: options?.oneClick ? "one-click" : "unsubscribe-link",
+    };
+
+    let found: boolean;
+
+    if ("campaignId" in target) {
+      found = yield* unsubscribes
+        .unsubscribe(target.campaignId, target.contactId, writeOptions)
+        .pipe(inOrganizationOf(target));
+    } else if (unsubscribes.unsubscribeFromAutomation === undefined) {
+      found = false;
+    } else {
+      found = yield* unsubscribes
+        .unsubscribeFromAutomation(
+          target.automationRunId,
+          target.automationStepId,
+          target.contactId,
+          writeOptions
+        )
+        .pipe(inOrganizationOf(target));
+    }
+
+    if (!found) {
+      return yield* new InvalidToken();
+    }
+  });
+
+/** Records an Opt-out for the link's Contact: no more marketing emails from the Organization. */
+export const stopAllEmail = (
+  token: string,
+  options?: {
+    readonly oneClick?: boolean;
+    readonly proof?: ConsentProof;
+  }
+) =>
+  Effect.gen(function* optOutOfOrganization() {
+    const target = yield* targetOf(token);
+    const unsubscribes = yield* Unsubscribes;
+
+    const writeOptions: UnsubscribeWriteOptions = {
+      proof: options?.proof ?? EMPTY_CONSENT_PROOF,
+      source: options?.oneClick ? "one-click" : "unsubscribe-link",
+    };
+
+    let found: boolean;
+
+    if ("campaignId" in target) {
+      found = yield* unsubscribes
+        .optOut(target.contactId, target.campaignId, writeOptions)
+        .pipe(inOrganizationOf(target));
+    } else if (unsubscribes.optOutFromAutomation === undefined) {
+      found = false;
+    } else {
+      found = yield* unsubscribes
+        .optOutFromAutomation(
+          target.automationRunId,
+          target.automationStepId,
+          target.contactId,
+          writeOptions
+        )
+        .pipe(inOrganizationOf(target));
+    }
+
+    if (!found) {
+      return yield* new InvalidToken();
+    }
+  });

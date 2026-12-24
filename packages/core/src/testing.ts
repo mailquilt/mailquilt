@@ -1,14 +1,14 @@
 import { Context, Effect, Layer, Ref } from "effect";
 
-import { SystemMailer } from "./system-mailer.ts";
-import type { SystemEmail } from "./system-mailer.ts";
+import { SystemMailer } from "./instance/system-mailer.ts";
+import type { SystemEmail } from "./instance/system-mailer.ts";
 
 /**
  * Required by TypeScript declaration portability for `SystemMailerOutbox`.
  *
  * @public
  */
-export type { SystemEmail } from "./system-mailer.ts";
+export type { SystemEmail } from "./instance/system-mailer.ts";
 
 /** Every email the fake System Mailer was asked to send, oldest first. */
 export class SystemMailerOutbox extends Context.Service<
@@ -27,41 +27,50 @@ export const SystemMailerOutboxLive = Layer.effectContext(
   })
 );
 
-export { RecordingSmtpProviderLive, SmtpOutbox } from "./smtp-outbox.ts";
+export {
+  RecordingSmtpProviderLive,
+  SmtpOutbox,
+} from "./providers/smtp/smtp-outbox.ts";
 
-export { ImapOutbox, RecordingImapClientLive } from "./imap-outbox.ts";
+export {
+  ImapOutbox,
+  RecordingImapClientLive,
+} from "./providers/smtp/imap-outbox.ts";
 
 export {
   CloudflareDnsOutbox,
   RecordingCloudflareDnsLive,
-} from "./cloudflare-dns-outbox.ts";
+} from "./providers/cloudflare-dns-outbox.ts";
 
 export {
   RECORDING_MAILGUN_SIGNING_KEY,
   RecordingMailgunProviderLive,
   MailgunOutbox,
-} from "./mailgun-outbox.ts";
+} from "./providers/mailgun/mailgun-outbox.ts";
 
 export {
   PostmarkOutbox,
   RecordingPostmarkProviderLive,
-} from "./postmark-outbox.ts";
+} from "./providers/postmark/postmark-outbox.ts";
 
 export {
   RECORDING_SENDGRID_WEBHOOK_ID,
   RecordingSendGridProviderLive,
   SendGridOutbox,
-} from "./sendgrid-outbox.ts";
+} from "./providers/sendgrid/sendgrid-outbox.ts";
 
 export {
   RECORDING_SES_MAX_SEND_RATE,
   RecordingSesProviderLive,
   SesOutbox,
-} from "./ses-outbox.ts";
+} from "./providers/ses/ses-outbox.ts";
 
-export { InProcessQueueLive, QueueInbox } from "./in-process-queue.ts";
+export { InProcessQueueLive, QueueInbox } from "./queue/in-process-queue.ts";
 
-export { InMemoryStorage, InMemoryStorageLive } from "./in-memory-storage.ts";
+export {
+  InMemoryStorage,
+  InMemoryStorageLive,
+} from "./images/in-memory-storage.ts";
 
 export {
   aaaaRecord,
@@ -72,14 +81,14 @@ export {
   mxRecord,
   nsRecord,
   txtRecord,
-} from "./scripted-dns.ts";
+} from "./sending-domains/scripted-dns.ts";
 
 export {
   AddressVerifierOutbox,
   RecordingAddressVerifierLive,
-} from "./address-verifier-outbox.ts";
+} from "./address-checks/address-verifier-outbox.ts";
 
 export {
   recordingTelemetryLayer,
   TelemetryOutbox,
-} from "./telemetry-outbox.ts";
+} from "./observability/telemetry-outbox.ts";
