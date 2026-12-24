@@ -102,6 +102,89 @@ describe("provider-http helpers", () => {
   );
 
   it.effect(
+    "boundedBodyText decodes multi-byte UTF-8 sequences split across chunks and enforces a custom maxBytes limit",
+    () =>
+      Effect.gen(function* decodesUtf8AndCustomCap() {
+        const expectedText = "héllo € 📬";
+        const encoded = new TextEncoder().encode(expectedText);
+
+        const splitChunks = [
+          encoded.slice(0, 2),
+          encoded.slice(2, 9),
+          encoded.slice(9, 13),
+          encoded.slice(13),
+        ];
+
+        const decoded = yield* boundedBodyText(
+          makeChunkedResponse(splitChunks),
+          "Creem"
+        );
+
+        assert.strictEqual(decoded, expectedText);
+
+        const customLimit = 128 * 1024;
+        const customChunk = new TextEncoder().encode("c".repeat(1024));
+
+        const exactCustomChunks = Array.from(
+          { length: customLimit / 1024 },
+          () => customChunk
+        );
+
+        const exactCustomText = yield* boundedBodyText(
+          makeChunkedResponse(exactCustomChunks),
+          "Creem",
+          customLimit
+        );
+
+        assert.strictEqual(exactCustomText.length, customLimit);
+
+        const customOverflowError = yield* boundedBodyText(
+          makeChunkedResponse([
+            ...exactCustomChunks,
+            new TextEncoder().encode("d"),
+          ]),
+          "Creem",
+          customLimit
+        ).pipe(Effect.flip);
+
+        assert.strictEqual(customOverflowError._tag, "SendFailed");
+        assert.strictEqual(customOverflowError.reason, "failed");
+        assert.strictEqual(
+          customOverflowError.detail,
+          "Creem response exceeded maximum allowed size."
+        );
+      })
+  );
+
+  it.effect(
+    "boundedBodyText maps underlying stream failures to SendFailed",
+    () =>
+      Effect.gen(function* mapsStreamFailure() {
+        const failingStream = new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            controller.error(new Error("socket reset"));
+          },
+        });
+
+        const failingResponse = HttpClientResponse.fromWeb(
+          HttpClientRequest.get("https://api.creem.io/v1/checkouts"),
+          new Response(failingStream, { status: 200 })
+        );
+
+        const failure = yield* boundedBodyText(failingResponse, "Creem").pipe(
+          Effect.flip
+        );
+
+        assert.strictEqual(failure._tag, "SendFailed");
+        assert.strictEqual(failure.reason, "failed");
+        assert.strictEqual(
+          failure.detail,
+          "Creem response stream ended unexpectedly."
+        );
+      })
+  );
+
+  it.effect(
     "makeCachedHostCheck deduplicates concurrent OutboundGuard checks, caches positive results for 60s, and never caches refusals",
     () =>
       Effect.gen(function* cachesHostChecks() {

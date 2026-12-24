@@ -140,17 +140,19 @@ const concatChunks = (chunks: readonly Uint8Array[], totalBytes: number) => {
 
 /**
  * Reads an HTTP response body into UTF-8 text in O(N) time by buffering chunks
- * and concatenating once, failing as soon as the byte count exceeds 64 KiB.
+ * and concatenating once, failing as soon as the byte count exceeds `maxBytes`
+ * (defaults to 64 KiB).
  */
 export const boundedBodyText = (
   response: HttpClientResponse.HttpClientResponse,
-  vendorLabel: string
+  vendorLabel: string,
+  maxBytes = MAX_RESPONSE_BYTES
 ) =>
   response.stream.pipe(
     Stream.runFoldEffect(emptyBodyAccumulator, (state, chunk) => {
       const nextTotal = state.totalBytes + chunk.length;
 
-      if (nextTotal > MAX_RESPONSE_BYTES) {
+      if (nextTotal > maxBytes) {
         return Effect.fail(
           new SendFailed({
             detail: `${vendorLabel} response exceeded maximum allowed size.`,

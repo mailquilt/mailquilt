@@ -28,7 +28,8 @@ import {
   Stream,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import type { HttpClientResponse } from "effect/http";
+
+import { boundedBodyText } from "./provider-http.ts";
 
 const CREEM_LIVE_HOST = "api.creem.io";
 
@@ -361,29 +362,6 @@ const classifyWebhookEvent = (
   } satisfies BillingWebhookEvent);
 };
 
-const boundedBodyText = (response: HttpClientResponse.HttpClientResponse) =>
-  response.stream.pipe(
-    Stream.runFoldEffect(
-      () => new Uint8Array(0),
-      (read, chunk) =>
-        read.length + chunk.length > MAX_RESPONSE_BYTES
-          ? Effect.fail(
-              new BillingProviderUnavailable({
-                detail: "Creem response exceeded maximum allowed size.",
-              })
-            )
-          : Effect.succeed(Uint8Array.from([...read, ...chunk]))
-    ),
-    Effect.mapError((streamFailure) =>
-      streamFailure._tag === "BillingProviderUnavailable"
-        ? streamFailure
-        : new BillingProviderUnavailable({
-            detail: "Creem response stream ended unexpectedly.",
-          })
-    ),
-    Effect.map((bytes) => new TextDecoder("utf-8").decode(bytes))
-  );
-
 /**
  * Verifies a Creem `creem-signature` HMAC-SHA256 hex digest against `rawBody`
  * using constant-time byte comparison.
@@ -475,7 +453,16 @@ export const creemBillingProviderLayer = (config: CreemBillingConfig) =>
             });
           }
 
-          return yield* boundedBodyText(response);
+          return yield* boundedBodyText(
+            response,
+            "Creem",
+            MAX_RESPONSE_BYTES
+          ).pipe(
+            Effect.mapError(
+              (failure) =>
+                new BillingProviderUnavailable({ detail: failure.detail })
+            )
+          );
         }).pipe(
           Effect.timeout(CREEM_TIMEOUT),
           Effect.catchTag("TimeoutError", () =>

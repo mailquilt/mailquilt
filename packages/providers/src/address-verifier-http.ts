@@ -5,11 +5,10 @@ import {
 } from "@repo/domain";
 import { Duration, Effect, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import type { HttpClientResponse } from "effect/http";
+
+import { boundedBodyText } from "./provider-http.ts";
 
 const HTTPS_PORT = 443;
-
-const MAX_RESPONSE_BYTES = 64 * 1024;
 
 const HEADER_SAFE_KEY = /^[\u0020-\u007E]+$/u;
 
@@ -32,41 +31,6 @@ export const isNonNegativeCreditCount = (
 
   return NON_NEGATIVE_INTEGER.test(String(value).trim());
 };
-
-const mergeChunks = (left: Uint8Array, right: Uint8Array) => {
-  const merged = new Uint8Array(left.length + right.length);
-
-  merged.set(left, 0);
-  merged.set(right, left.length);
-
-  return merged;
-};
-
-const boundedBodyText = (
-  response: HttpClientResponse.HttpClientResponse,
-  vendorLabel: string
-) =>
-  response.stream.pipe(
-    Stream.runFoldEffect(
-      () => new Uint8Array(0),
-      (read, chunk) =>
-        read.length + chunk.length > MAX_RESPONSE_BYTES
-          ? Effect.fail(
-              new AddressVerificationUnavailable({
-                detail: `${vendorLabel} response exceeded maximum allowed size.`,
-              })
-            )
-          : Effect.succeed(mergeChunks(read, chunk))
-    ),
-    Effect.mapError((streamFailure) =>
-      streamFailure._tag === "AddressVerificationUnavailable"
-        ? streamFailure
-        : new AddressVerificationUnavailable({
-            detail: `${vendorLabel} response stream ended unexpectedly.`,
-          })
-    ),
-    Effect.map((bytes) => new TextDecoder("utf-8").decode(bytes))
-  );
 
 /**
  * Builds an outbound-guarded HTTPS GET requester for a fixed address
@@ -158,7 +122,12 @@ export const makeAddressVerifierRequester = (config: {
           });
         }
 
-        return yield* boundedBodyText(response, config.vendorLabel);
+        return yield* boundedBodyText(response, config.vendorLabel).pipe(
+          Effect.mapError(
+            (failure) =>
+              new AddressVerificationUnavailable({ detail: failure.detail })
+          )
+        );
       }).pipe(
         Effect.timeout(timeout),
         Effect.catchTag("TimeoutError", () =>
