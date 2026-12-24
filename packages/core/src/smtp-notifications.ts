@@ -5,17 +5,8 @@ import {
   ProviderConnectionNotFound,
 } from "@repo/domain";
 import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
-import {
-  DateTime,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Redacted,
-  Result,
-  Schema,
-} from "effect";
-import { Mac, SecureRandom } from "effect/crypto";
+import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
+import type { Redacted } from "effect";
 import { Hex } from "effect/encoding";
 
 import { CurrentOrganization } from "./current-organization.ts";
@@ -23,7 +14,11 @@ import {
   DeliveryFeedback,
   notifyOwnersCampaignAutoPaused,
 } from "./delivery-feedback.ts";
-import type { ProviderFeedback } from "./delivery-feedback.ts";
+import type {
+  DeliveryFeedbackBatchItem,
+  ProviderFeedback,
+} from "./delivery-feedback.ts";
+import { verifyHmacSha256 } from "./hmac-sha256.ts";
 import { InvalidSmtpWebhook } from "./invalid-smtp-webhook.ts";
 import { InvalidToken } from "./invalid-token.ts";
 import { ProviderConnections } from "./provider-connections.ts";
@@ -31,7 +26,6 @@ import { PublicUrl } from "./public-url.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 import { verifySmtpFeedbackToken } from "./smtp-feedback-token.ts";
 import { verifySmtpVerpToken } from "./smtp-verp.ts";
-import { encodeUtf8 } from "./utf8.ts";
 
 /** Request header carrying the Unix timestamp (seconds) signed with an SMTP webhook body. */
 export const SMTP_WEBHOOK_TIMESTAMP_HEADER = "x-mailquilt-timestamp";
@@ -211,7 +205,12 @@ const inOrganizationOf =
       Effect.provideService(CurrentOrganization, { id: target.organizationId })
     );
 
-const verifySmtpWebhookSignatureWithMac = (input: {
+/**
+ * Verifies an inbound SMTP webhook's HMAC-SHA-256 signature and timestamp skew
+ * window (±15 minutes) over `${timestampHeader}.${rawBody}` using constant-time
+ * WebCrypto HMAC verification.
+ */
+export const verifySmtpWebhookSignature = (input: {
   readonly now: DateTime.Utc;
   readonly rawBody: string;
   readonly signatureHeader: string | undefined;
@@ -265,20 +264,11 @@ const verifySmtpWebhookSignatureWithMac = (input: {
       });
     }
 
-    const mac = yield* Mac.Mac;
-
-    const key = yield* Mac.key(
-      Mac.hmacSha256,
-      encodeUtf8(Redacted.value(signingSecret))
-    ).pipe(Effect.orDie);
-
-    const valid = yield* mac
-      .verify(
-        key,
-        tagBytes.success,
-        encodeUtf8(`${timestampHeader}.${rawBody}`)
-      )
-      .pipe(Effect.orDie);
+    const valid = yield* verifyHmacSha256(
+      signingSecret,
+      `${timestampHeader}.${rawBody}`,
+      tagBytes.success
+    );
 
     if (!valid) {
       return yield* new InvalidSmtpWebhook({
@@ -286,26 +276,6 @@ const verifySmtpWebhookSignatureWithMac = (input: {
       });
     }
   });
-
-const WEB_CRYPTO_MAC_LAYER = Mac.layerWebCrypto.pipe(
-  Layer.provide(SecureRandom.layerWebCrypto)
-);
-
-/**
- * Verifies an inbound SMTP webhook's HMAC-SHA-256 signature and timestamp skew
- * window (±15 minutes) over `${timestampHeader}.${rawBody}` using constant-time
- * WebCrypto HMAC verification.
- */
-export const verifySmtpWebhookSignature = (input: {
-  readonly now: DateTime.Utc;
-  readonly rawBody: string;
-  readonly signatureHeader: string | undefined;
-  readonly signingSecret: Redacted.Redacted<string>;
-  readonly timestampHeader: string | undefined;
-}) =>
-  verifySmtpWebhookSignatureWithMac(input).pipe(
-    Effect.provide(WEB_CRYPTO_MAC_LAYER)
-  );
 
 /**
  * Parses and validates an inbound SMTP webhook JSON body accepting a single
@@ -442,6 +412,7 @@ export const receiveSmtpNotification = (
 
     const events = yield* parseSmtpWebhookPayload(input.rawBody);
     const expiresAt = DateTime.addDuration(now, SMTP_WEBHOOK_REPLAY_LIFETIME);
+    const batchItems: DeliveryFeedbackBatchItem[] = [];
 
     for (const event of events) {
       const resolved = yield* resolveEventFeedback(
@@ -450,21 +421,27 @@ export const receiveSmtpNotification = (
       );
 
       if (Option.isSome(resolved)) {
-        const autoPaused = yield* feedback
-          .record(
-            {
-              expiresAt,
-              id: `smtp-webhook:${target.providerConnectionId}:${event.eventId}`,
-            },
-            resolved.value
-          )
-          .pipe(inOrganizationOf(target));
-
-        if (Option.isSome(autoPaused)) {
-          yield* notifyOwnersCampaignAutoPaused(autoPaused.value).pipe(
-            inOrganizationOf(target)
-          );
-        }
+        batchItems.push({
+          feedback: resolved.value,
+          message: {
+            expiresAt,
+            id: `smtp-webhook:${target.providerConnectionId}:${event.eventId}`,
+          },
+        });
       }
+    }
+
+    if (batchItems.length === 0) {
+      return;
+    }
+
+    const autoPausedCampaigns = yield* feedback
+      .recordBatch(batchItems)
+      .pipe(inOrganizationOf(target));
+
+    for (const paused of autoPausedCampaigns) {
+      yield* notifyOwnersCampaignAutoPaused(paused).pipe(
+        inOrganizationOf(target)
+      );
     }
   });

@@ -131,6 +131,7 @@ const makeCorePorts = (
           });
         }),
       defaultForTransactional: Effect.succeed(Option.none()),
+      existsSesConnection: () => Effect.die("unused"),
       get: () => Effect.die("unused"),
       makeCampaignDefault: () => Effect.die("unused"),
       makeTransactionalDefault: () => Effect.die("unused"),

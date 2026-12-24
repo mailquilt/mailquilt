@@ -1,6 +1,6 @@
 import type { AutoPauseReason, CampaignId } from "@repo/domain";
-import type { DateTime, Option } from "effect";
-import { Context, Effect } from "effect";
+import type { Option } from "effect";
+import { Context, DateTime, Effect } from "effect";
 
 import type { CurrentOrganization } from "./current-organization.ts";
 import { Organizations } from "./organizations.ts";
@@ -45,6 +45,12 @@ interface ReceivedWebhookEvent {
   readonly expiresAt: DateTime.Utc;
 }
 
+/** One webhook event paired with the delivery feedback payload it carries. */
+export interface DeliveryFeedbackBatchItem {
+  readonly message: ReceivedWebhookEvent;
+  readonly feedback: ProviderFeedback;
+}
+
 /** Alias retained for Amazon SES SNS consumers. */
 export type SesFeedbackKind = ProviderFeedbackKind;
 
@@ -71,9 +77,10 @@ export class DeliveryFeedback extends Context.Service<
   DeliveryFeedback,
   {
     /**
-     * Claims an SNS message ID in `sns_messages` (pruning expired rows first)
-     * so replays within its lifetime are ignored. Returns `true` if the ID was
-     * freshly claimed and `false` if it was already recorded.
+     * Claims a webhook message ID in `sns_messages` so replays within its
+     * lifetime are ignored, reclaiming any expired unpruned row atomically.
+     * Returns `true` if the ID was freshly claimed and `false` if an active
+     * unexpired entry already existed.
      */
     readonly claimMessage: (
       message: ReceivedWebhookEvent
@@ -102,6 +109,21 @@ export class DeliveryFeedback extends Context.Service<
       CurrentOrganization
     >;
     /**
+     * Records a batch of webhook feedback events in a single Postgres
+     * transaction, claiming fresh message IDs in bulk, resolving matching
+     * deliveries, applying aggregated Campaign totals and auto-pause checks
+     * once per affected Campaign, and applying Contact engagement and
+     * Suppression rules. Returns each Campaign atomically auto-paused by this
+     * batch.
+     */
+    readonly recordBatch: (
+      items: readonly DeliveryFeedbackBatchItem[]
+    ) => Effect.Effect<
+      readonly AutoPausedCampaign[],
+      never,
+      CurrentOrganization
+    >;
+    /**
      * Records a provider-reported unsubscribe once per webhook event without
      * downgrading existing bounce/complaint suppressions or inserting unknown
      * addresses (such as Postmark webhook verification probes).
@@ -110,6 +132,11 @@ export class DeliveryFeedback extends Context.Service<
       message: ReceivedWebhookEvent,
       unsubscribe: ProviderUnsubscribe
     ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
+     * Prunes expired replay-deduplication rows from `sns_messages` across all
+     * Organizations in bounded batches.
+     */
+    readonly pruneExpiredMessages: (now: DateTime.Utc) => Effect.Effect<number>;
   }
 >()("@repo/core/DeliveryFeedback") {}
 
@@ -140,3 +167,11 @@ export const notifyOwnersCampaignAutoPaused = (paused: AutoPausedCampaign) =>
       }
     }
   });
+
+/** Prunes expired webhook replay-deduplication rows from `sns_messages`. */
+export const pruneExpiredSnsMessages = Effect.gen(function* pruneSnsMessages() {
+  const feedback = yield* DeliveryFeedback;
+  const now = yield* DateTime.now;
+
+  return yield* feedback.pruneExpiredMessages(now);
+});

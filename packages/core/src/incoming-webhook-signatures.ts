@@ -1,10 +1,10 @@
 import { INCOMING_WEBHOOK_CALENDLY_REPLAY_WINDOW_SECONDS } from "@repo/domain";
 import type { IncomingWebhookAuthMode } from "@repo/domain";
-import { DateTime, Effect, Redacted, Result } from "effect";
-import { Mac, SecureRandom } from "effect/crypto";
+import { DateTime, Effect, Result } from "effect";
+import type { Redacted } from "effect";
 import { Base64, Hex } from "effect/encoding";
 
-import { encodeUtf8 } from "./utf8.ts";
+import { verifyHmacSha256, verifySharedSecretSha256 } from "./hmac-sha256.ts";
 
 const SHA256_BYTES = 32;
 
@@ -13,10 +13,6 @@ const HEX_SHA256_PATTERN = /^[0-9a-f]{64}$/iu;
 const INTEGER_PATTERN = /^\d+$/u;
 
 const BEARER_PREFIX_PATTERN = /^Bearer\s+(?<token>.+)$/iu;
-
-const SHARED_SECRET_COMPARE_KEY = encodeUtf8(
-  "mailquilt-incoming-webhook-shared-secret-v1"
-);
 
 const DEFAULT_CUSTOM_HMAC_HEADER = "x-webhook-signature";
 
@@ -133,41 +129,12 @@ const parseCalendlyHeader = (raw: string) => {
   return { tag, timestampRaw, timestampSeconds };
 };
 
-const verifyHmacTag = (
-  secret: string,
-  signedPayload: string,
-  tag: Uint8Array
-) =>
-  Effect.gen(function* verifyMac() {
-    const mac = yield* Mac.Mac;
-    const key = yield* Mac.key(Mac.hmacSha256, encodeUtf8(secret));
-
-    return yield* mac.verify(key, tag, encodeUtf8(signedPayload));
-  }).pipe(
-    Effect.provide(Mac.layerWebCrypto),
-    Effect.provide(SecureRandom.layerWebCrypto),
-    Effect.orDie
-  );
-
-const verifySharedSecretConstantTime = (expected: string, provided: string) =>
-  Effect.gen(function* verifySecret() {
-    const mac = yield* Mac.Mac;
-    const key = yield* Mac.key(Mac.hmacSha256, SHARED_SECRET_COMPARE_KEY);
-    const expectedTag = yield* mac.sign(key, encodeUtf8(expected));
-
-    return yield* mac.verify(key, expectedTag, encodeUtf8(provided));
-  }).pipe(
-    Effect.provide(Mac.layerWebCrypto),
-    Effect.provide(SecureRandom.layerWebCrypto),
-    Effect.orDie
-  );
-
 interface SignatureCheckContext {
   readonly authHeader: string | null;
   readonly headers: Readonly<Record<string, string | undefined>>;
   readonly now: DateTime.Utc;
   readonly rawBody: string;
-  readonly secretValue: string;
+  readonly secret: Redacted.Redacted<string>;
 }
 
 const verifyTypeform = (context: SignatureCheckContext) => {
@@ -183,7 +150,7 @@ const verifyTypeform = (context: SignatureCheckContext) => {
     return Effect.succeed(false);
   }
 
-  return verifyHmacTag(context.secretValue, context.rawBody, tag);
+  return verifyHmacSha256(context.secret, context.rawBody, tag);
 };
 
 const verifyTally = (context: SignatureCheckContext) => {
@@ -199,7 +166,7 @@ const verifyTally = (context: SignatureCheckContext) => {
     return Effect.succeed(false);
   }
 
-  return verifyHmacTag(context.secretValue, context.rawBody, tag);
+  return verifyHmacSha256(context.secret, context.rawBody, tag);
 };
 
 const verifyCalcom = (context: SignatureCheckContext) => {
@@ -215,7 +182,7 @@ const verifyCalcom = (context: SignatureCheckContext) => {
     return Effect.succeed(false);
   }
 
-  return verifyHmacTag(context.secretValue, context.rawBody, tag);
+  return verifyHmacSha256(context.secret, context.rawBody, tag);
 };
 
 const verifyCalendly = (context: SignatureCheckContext) => {
@@ -240,8 +207,8 @@ const verifyCalendly = (context: SignatureCheckContext) => {
     return Effect.succeed(false);
   }
 
-  return verifyHmacTag(
-    context.secretValue,
+  return verifyHmacSha256(
+    context.secret,
     `${parsed.timestampRaw}.${context.rawBody}`,
     parsed.tag
   );
@@ -265,7 +232,7 @@ const verifyCustomHmac = (context: SignatureCheckContext) => {
     return Effect.succeed(false);
   }
 
-  return verifyHmacTag(context.secretValue, context.rawBody, tag);
+  return verifyHmacSha256(context.secret, context.rawBody, tag);
 };
 
 const readSharedSecretCandidate = (
@@ -300,7 +267,7 @@ const verifySharedSecret = (context: SignatureCheckContext) => {
     return Effect.succeed(false);
   }
 
-  return verifySharedSecretConstantTime(context.secretValue, provided);
+  return verifySharedSecretSha256(context.secret, provided);
 };
 
 const VERIFIERS_BY_MODE: Record<
@@ -332,7 +299,7 @@ export const verifyIncomingWebhookSignature = (input: {
     headers: input.headers,
     now: input.now,
     rawBody: input.rawBody,
-    secretValue: Redacted.value(input.secret),
+    secret: input.secret,
   });
 
 /**

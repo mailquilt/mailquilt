@@ -4,7 +4,7 @@ import {
   ProviderConnectionNotFound,
 } from "@repo/domain";
 import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
-import { DateTime, Duration, Effect, Option, Schema } from "effect";
+import { DateTime, Duration, Effect, Schema } from "effect";
 
 import { CurrentOrganization } from "./current-organization.ts";
 import {
@@ -139,17 +139,24 @@ export const receiveSendGridNotification = (
       timestampHeader: input.timestampHeader,
     });
 
+    if (verified.items.length === 0) {
+      return;
+    }
+
     const expiresAt = DateTime.addDuration(now, SENDGRID_REPLAY_LIFETIME);
 
-    for (const item of verified.items) {
-      const autoPaused = yield* feedback
-        .record({ expiresAt, id: `sendgrid:${item.eventId}` }, item.feedback)
-        .pipe(inOrganizationOf(target));
+    const autoPausedCampaigns = yield* feedback
+      .recordBatch(
+        verified.items.map((item) => ({
+          feedback: item.feedback,
+          message: { expiresAt, id: `sendgrid:${item.eventId}` },
+        }))
+      )
+      .pipe(inOrganizationOf(target));
 
-      if (Option.isSome(autoPaused)) {
-        yield* notifyOwnersCampaignAutoPaused(autoPaused.value).pipe(
-          inOrganizationOf(target)
-        );
-      }
+    for (const paused of autoPausedCampaigns) {
+      yield* notifyOwnersCampaignAutoPaused(paused).pipe(
+        inOrganizationOf(target)
+      );
     }
   });

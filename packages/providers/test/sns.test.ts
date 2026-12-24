@@ -1,9 +1,18 @@
 import { X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { assert, describe, it as plainIt, layer } from "@effect/vitest";
+import { assert, describe, it as plainIt, layer, vi } from "@effect/vitest";
 import { OutboundBlocked, OutboundGuard, SesNotifications } from "@repo/core";
-import { Context, Effect, Fiber, Layer, Option, Ref } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  pipe,
+  Ref,
+} from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { NetAddress } from "effect/net";
 import { TestClock } from "effect/testing";
@@ -589,6 +598,97 @@ layer(SnsHostLive)("SES notifications through SNS", (it) => {
 
       assert.strictEqual(error._tag, "InvalidSnsMessage");
     })
+  );
+
+  it.effect(
+    "deduplicates concurrent cold certificate fetches with single-flight and reuses the cached CryptoKey",
+    () =>
+      Effect.gen(function* singleFlightAndCachedKey() {
+        const certUrl =
+          "https://sns.us-west-2.amazonaws.com/SimpleNotificationService-abcdef0123456789abcdef0123456789.pem";
+
+        const started = yield* Deferred.make<undefined>();
+        const release = yield* Deferred.make<undefined>();
+        const fetchCount = yield* Ref.make(0);
+        const guardCount = yield* Ref.make(0);
+
+        const http = HttpClient.make((request) =>
+          Effect.gen(function* gatedCertResponse() {
+            const count = yield* Ref.updateAndGet(fetchCount, (n) => n + 1);
+
+            if (count === 1) {
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(release);
+            }
+
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(signer.certificate, { status: 200 })
+            );
+          })
+        );
+
+        const guard = OutboundGuard.of({
+          check: (_host, port) =>
+            Ref.update(guardCount, (n) => n + 1).pipe(
+              Effect.as(
+                NetAddress.inetAddressFromIpStringUnsafe("203.0.113.10", port)
+              )
+            ),
+        });
+
+        const freshLayer = sesNotificationsLayer.pipe(
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+          Layer.provide(Layer.succeed(OutboundGuard, guard))
+        );
+
+        const importSpy = vi.spyOn(crypto.subtle, "importKey");
+
+        try {
+          const results = yield* Effect.gen(function* runConcurrentReads() {
+            const notifications = yield* SesNotifications;
+
+            const payloads = Array.from({ length: 20 }, (_, idx) =>
+              JSON.stringify(
+                signer.sign(
+                  notification(
+                    sesBounce(SES_MESSAGE_ID, "Permanent"),
+                    `msg-sf-${idx}`
+                  ),
+                  { certUrl }
+                )
+              )
+            );
+
+            const fibers = yield* pipe(
+              payloads,
+              Effect.forEach((payload) =>
+                Effect.forkChild(notifications.read(payload))
+              )
+            );
+
+            yield* Deferred.await(started);
+            yield* Deferred.succeed(release, undefined);
+
+            const batchResults = yield* pipe(
+              fibers,
+              Effect.forEach((fiber) => Fiber.join(fiber))
+            );
+
+            const cachedRead = yield* notifications.read(payloads[0] ?? "");
+
+            return { batchResults, cachedRead };
+          }).pipe(Effect.provide(freshLayer));
+
+          assert.strictEqual(results.batchResults.length, 20);
+          assert.strictEqual(results.cachedRead.type, "Notification");
+          assert.strictEqual(yield* Ref.get(fetchCount), 1);
+          assert.strictEqual(yield* Ref.get(guardCount), 1);
+          assert.strictEqual(importSpy.mock.calls.length, 1);
+        } finally {
+          importSpy.mockRestore();
+        }
+      })
   );
 });
 

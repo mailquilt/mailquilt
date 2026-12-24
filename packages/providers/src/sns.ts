@@ -1,3 +1,5 @@
+import type { webcrypto } from "node:crypto";
+
 import {
   InvalidSnsMessage,
   OutboundGuard,
@@ -15,9 +17,11 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { Digest, KeyFormat, SecureRandom, Signature } from "effect/crypto";
+import type { Deferred, Exit } from "effect";
 import { Base64 } from "effect/encoding";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+
+import { singleFlight } from "./provider-http.ts";
 
 const HTTPS_PORT = 443;
 
@@ -27,7 +31,9 @@ const MAX_CERTIFICATE_BYTES = 16 * 1024;
 
 const MAX_CACHED_CERTIFICATES = 32;
 
-const RSA_MODULUS_BITS = 2048;
+const UTF8_ENCODER = new TextEncoder();
+
+const UTF8_DECODER = new TextDecoder("utf-8");
 
 // WARNING: only SNS's own host in a Region, such as `sns.us-gov-west-1`; any looser rule lets an S3 bucket's host through, such as `sns.s3.amazonaws.com` (the bucket `sns`), and its owner sign their own messages.
 const SNS_HOST = /^sns\.[a-z]{2}(?:-gov)?-[a-z]+-\d+\.amazonaws\.com$/u;
@@ -273,31 +279,47 @@ const derOfPem = (pem: string) => {
   return Result.getSuccess(Base64.decode(body.replaceAll(WHITESPACE, "")));
 };
 
-const algorithmFor = (version: Envelope["SignatureVersion"]) =>
-  Signature.rsaPkcs1v15({
-    hash: version === "1" ? Digest.sha1 : Digest.sha256,
-    modulusLength: RSA_MODULUS_BITS,
-  });
+const emptyBodyAccumulator = () => {
+  const chunks: Uint8Array[] = [];
 
-const decodeUtf8 = (text: string) =>
-  Result.getOrThrow(Base64.decode(Base64.encode(text)));
+  return { chunks, totalBytes: 0 };
+};
+
+const concatChunks = (chunks: readonly Uint8Array[], totalBytes: number) => {
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.length;
+  }
+
+  return combined;
+};
 
 const boundedText = (
   response: HttpClientResponse.HttpClientResponse,
   limit: number
 ) =>
   response.stream.pipe(
-    Stream.runFoldEffect(
-      () => new Uint8Array(0),
-      (read, chunk) =>
-        read.length + chunk.length > limit
-          ? Effect.fail(
-              new SnsUnreachable({
-                detail: `SNS's answer was over ${limit} bytes.`,
-              })
-            )
-          : Effect.succeed(Uint8Array.from([...read, ...chunk]))
-    ),
+    Stream.runFoldEffect(emptyBodyAccumulator, (state, chunk) => {
+      const nextTotal = state.totalBytes + chunk.length;
+
+      if (nextTotal > limit) {
+        return Effect.fail(
+          new SnsUnreachable({
+            detail: `SNS's answer was over ${limit} bytes.`,
+          })
+        );
+      }
+
+      state.chunks.push(chunk);
+
+      return Effect.succeed({
+        chunks: state.chunks,
+        totalBytes: nextTotal,
+      });
+    }),
     Effect.mapError((failure) =>
       failure._tag === "HttpClientError"
         ? new SnsUnreachable({
@@ -305,10 +327,40 @@ const boundedText = (
           })
         : failure
     ),
-    Effect.map((bytes) =>
-      Result.getOrThrow(Base64.decodeString(Base64.encode(bytes)))
+    Effect.map(({ chunks, totalBytes }) =>
+      UTF8_DECODER.decode(concatChunks(chunks, totalBytes))
     )
   );
+
+const lruGet = <V>(cache: Map<string, V>, key: string) => {
+  const value = cache.get(key);
+
+  if (value !== undefined) {
+    cache.delete(key);
+    cache.set(key, value);
+  }
+
+  return value;
+};
+
+const lruSet = <V>(
+  cache: Map<string, V>,
+  key: string,
+  value: V,
+  maxEntries: number
+) => {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= maxEntries) {
+    const oldest = cache.keys().next().value;
+
+    if (oldest !== undefined) {
+      cache.delete(oldest);
+    }
+  }
+
+  cache.set(key, value);
+};
 
 const messageOf = (envelope: Envelope) =>
   Effect.gen(function* message() {
@@ -354,16 +406,31 @@ const messageOf = (envelope: Envelope) =>
  * certificate and subscription URLs must be HTTPS on `sns.<region>.amazonaws.com`.
  * Each is fetched only after the outbound guard has checked the host, with
  * `FetchHttpClient.RequestInit` set to `{ redirect: "manual" }` so fetch
- * doesn't follow redirects; a certificate is kept once read for the lifetime
- * of the process, as SNS signs with one for months.
+ * doesn't follow redirects; concurrent cold fetches are deduplicated via
+ * single-flight and imported `CryptoKey`s are LRU-cached per `(certUrl, version)`.
  */
 export const sesNotificationsLayer = Layer.effect(
   SesNotifications,
   Effect.gen(function* sesNotifications() {
     const http = yield* HttpClient.HttpClient;
     const guard = yield* OutboundGuard;
-    const signatures = yield* Signature.Signature;
     const certificates = new Map<string, Uint8Array>();
+
+    const inFlightCertificates = new Map<
+      string,
+      Deferred.Deferred<
+        Exit.Exit<Uint8Array, InvalidSnsMessage | SnsUnreachable>
+      >
+    >();
+
+    const verificationKeys = new Map<string, webcrypto.CryptoKey>();
+
+    const inFlightKeys = new Map<
+      string,
+      Deferred.Deferred<
+        Exit.Exit<webcrypto.CryptoKey, InvalidSnsMessage | SnsUnreachable>
+      >
+    >();
 
     const get = (url: URL) =>
       Effect.gen(function* getFromSns() {
@@ -414,29 +481,84 @@ export const sesNotificationsLayer = Layer.effect(
 
     const publicKeyAt = (url: URL) =>
       Effect.gen(function* publicKey() {
-        const cached = certificates.get(url.href);
+        const cached = lruGet(certificates, url.href);
 
         if (cached !== undefined) {
           return cached;
         }
 
-        const pem = yield* get(url);
+        return yield* singleFlight(
+          inFlightCertificates,
+          url.href,
+          Effect.gen(function* fetchAndParseCertificate() {
+            const rechecked = lruGet(certificates, url.href);
 
-        const spki = yield* derOfPem(pem).pipe(
-          Option.flatMap(publicKeyOfCertificate),
-          Effect.fromOption,
-          Effect.mapError(() =>
-            invalid("SNS's signing certificate couldn't be read.")
-          )
+            if (rechecked !== undefined) {
+              return rechecked;
+            }
+
+            const pem = yield* get(url);
+
+            const spki = yield* derOfPem(pem).pipe(
+              Option.flatMap(publicKeyOfCertificate),
+              Effect.fromOption,
+              Effect.mapError(() =>
+                invalid("SNS's signing certificate couldn't be read.")
+              )
+            );
+
+            lruSet(certificates, url.href, spki, MAX_CACHED_CERTIFICATES);
+
+            return spki;
+          })
         );
+      });
 
-        if (certificates.size >= MAX_CACHED_CERTIFICATES) {
-          certificates.clear();
+    const verificationKeyAt = (
+      certUrl: URL,
+      version: Envelope["SignatureVersion"]
+    ) =>
+      Effect.gen(function* verificationKey() {
+        const cacheKey = `${certUrl.href}:${version}`;
+        const cached = lruGet(verificationKeys, cacheKey);
+
+        if (cached !== undefined) {
+          return cached;
         }
 
-        certificates.set(url.href, spki);
+        return yield* singleFlight(
+          inFlightKeys,
+          cacheKey,
+          Effect.gen(function* loadAndImportKey() {
+            const rechecked = lruGet(verificationKeys, cacheKey);
 
-        return spki;
+            if (rechecked !== undefined) {
+              return rechecked;
+            }
+
+            const spki = yield* publicKeyAt(certUrl);
+
+            const key = yield* Effect.tryPromise({
+              catch: () =>
+                invalid("SNS's signing certificate doesn't hold an RSA key."),
+              try: () =>
+                crypto.subtle.importKey(
+                  "spki",
+                  new Uint8Array(spki),
+                  {
+                    hash: version === "1" ? "SHA-1" : "SHA-256",
+                    name: "RSASSA-PKCS1-v1_5",
+                  },
+                  false,
+                  ["verify"]
+                ),
+            });
+
+            lruSet(verificationKeys, cacheKey, key, MAX_CACHED_CERTIFICATES);
+
+            return key;
+          })
+        );
       });
 
     const verify = (envelope: Envelope) =>
@@ -457,25 +579,24 @@ export const sesNotificationsLayer = Layer.effect(
           Effect.mapError(() => invalid("The signature isn't base64."))
         );
 
-        const spki = yield* publicKeyAt(certUrl);
-
-        const key = yield* KeyFormat.decodePublic(
-          KeyFormat.spki,
-          algorithmFor(envelope.SignatureVersion),
-          spki
-        ).pipe(
-          Effect.mapError(() =>
-            invalid("SNS's signing certificate doesn't hold an RSA key.")
-          )
+        const key = yield* verificationKeyAt(
+          certUrl,
+          envelope.SignatureVersion
         );
 
-        const verified = yield* signatures
-          .verify(key, signature, decodeUtf8(stringToSign(envelope)))
-          .pipe(
-            Effect.mapError((error) =>
-              invalid(`The signature couldn't be checked: ${error.message}`)
-            )
-          );
+        const verified = yield* Effect.tryPromise({
+          catch: (error) =>
+            invalid(
+              `The signature couldn't be checked: ${error instanceof Error ? error.message : String(error)}`
+            ),
+          try: () =>
+            crypto.subtle.verify(
+              "RSASSA-PKCS1-v1_5",
+              key,
+              new Uint8Array(signature),
+              UTF8_ENCODER.encode(stringToSign(envelope))
+            ),
+        });
 
         if (!verified) {
           return yield* invalid("The signature doesn't match the message.");
@@ -508,7 +629,4 @@ export const sesNotificationsLayer = Layer.effect(
         }),
     };
   })
-).pipe(
-  Layer.provide(Signature.layerWebCrypto),
-  Layer.provide(SecureRandom.layerWebCrypto)
 );

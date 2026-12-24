@@ -5,6 +5,7 @@ import {
   asSignedIn,
   Campaigns,
   CredentialCipher,
+  DeliveryFeedback,
   ProviderConnections,
   Sessions,
   SmtpBounceMailboxes,
@@ -28,6 +29,7 @@ import { SqlClient } from "effect/sql";
 
 import { CampaignsLive } from "../src/campaigns.ts";
 import { DatabaseLive } from "../src/database.ts";
+import { DeliveryFeedbackLive } from "../src/delivery-feedback.ts";
 import { OrganizationsLive } from "../src/organizations.ts";
 import { ProviderConnectionsLive } from "../src/provider-connections.ts";
 import { RateLimiterLive } from "../src/rate-limiter.ts";
@@ -102,6 +104,10 @@ const setupLayer = () =>
         Layer.provide(cipher)
       ),
       CampaignsLive.pipe(
+        Layer.provide(database),
+        Layer.provide(SecureRandom.layerWebCrypto)
+      ),
+      DeliveryFeedbackLive.pipe(
         Layer.provide(database),
         Layer.provide(SecureRandom.layerWebCrypto)
       )
@@ -593,6 +599,227 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             const legacyAsyncReport = yield* campaigns.report(plainDraft.id);
 
             assert.isTrue(legacyAsyncReport.feedbackTracked);
+          }).pipe(runAsOwner, Effect.provide(repos));
+        })
+    );
+
+    test.effect(
+      "reclaims expired unpruned sns_messages rows, blocks active replays, and prunes expired rows in background maintenance",
+      () =>
+        Effect.gen(function* verifySnsReplayReclaimAndPrune() {
+          const { repos } = yield* setupLayer();
+
+          yield* seedBase.pipe(Effect.provide(repos));
+
+          yield* Effect.gen(function* run() {
+            const sql = yield* SqlClient.SqlClient;
+            const feedback = yield* DeliveryFeedback;
+
+            const activeExpiry = DateTime.add(DateTime.nowUnsafe(), {
+              hours: 1,
+            });
+
+            const expiredAt = DateTime.subtract(DateTime.nowUnsafe(), {
+              minutes: 5,
+            });
+
+            assert.isTrue(
+              yield* feedback.claimMessage({
+                expiresAt: activeExpiry,
+                id: "msg-active-1",
+              })
+            );
+
+            assert.isFalse(
+              yield* feedback.claimMessage({
+                expiresAt: activeExpiry,
+                id: "msg-active-1",
+              })
+            );
+
+            yield* sql`
+              insert into sns_messages (organization_id, message_id, expires_at)
+              values
+                (${ORG_ID}, 'msg-expired-reclaim', ${DateTime.formatIso(expiredAt)}::timestamptz),
+                (${ORG_ID}, 'msg-expired-prune', ${DateTime.formatIso(expiredAt)}::timestamptz)
+            `;
+
+            assert.isTrue(
+              yield* feedback.claimMessage({
+                expiresAt: activeExpiry,
+                id: "msg-expired-reclaim",
+              })
+            );
+
+            assert.isFalse(
+              yield* feedback.claimMessage({
+                expiresAt: activeExpiry,
+                id: "msg-expired-reclaim",
+              })
+            );
+
+            const [stillPresentBeforePrune] = yield* sql<{
+              readonly count: number;
+            }>`
+              select count(*)::int as count
+              from sns_messages
+              where organization_id = ${ORG_ID}
+                and message_id = 'msg-expired-prune'
+            `;
+
+            assert.strictEqual(stillPresentBeforePrune?.count, 1);
+
+            const pruned = yield* feedback.pruneExpiredMessages(
+              DateTime.nowUnsafe()
+            );
+
+            assert.strictEqual(pruned, 1);
+
+            const [remaining] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from sns_messages
+              where organization_id = ${ORG_ID}
+            `;
+
+            assert.strictEqual(remaining?.count, 2);
+          }).pipe(runAsOwner, Effect.provide(repos));
+        })
+    );
+
+    test.effect(
+      "records batched feedback in one transaction with duplicate message IDs, soft+hard deduplication, recipient verification, and expired row reclamation",
+      () =>
+        Effect.gen(function* verifyRecordBatchSemantics() {
+          const { repos } = yield* setupLayer();
+
+          yield* seedBase.pipe(Effect.provide(repos));
+          yield* seedSubscribers(10).pipe(Effect.provide(repos));
+
+          yield* Effect.gen(function* run() {
+            const sql = yield* SqlClient.SqlClient;
+            const connections = yield* ProviderConnections;
+            const campaigns = yield* Campaigns;
+            const feedback = yield* DeliveryFeedback;
+
+            const smtp = yield* connections.create({
+              credentials: Option.none(),
+              emailsPerMinute: Option.none(),
+              from: { email: FROM_EMAIL, name: FROM_NAME },
+              name: ProviderConnectionName.make("Batch Test SMTP"),
+              provider: "smtp",
+              smtp: {
+                host: SmtpHost.make("batch.acme.example"),
+                port: SmtpPort.make(587),
+                security: "starttls",
+              },
+            });
+
+            const draft = yield* campaigns.create(makeDraft(smtp.id, false));
+
+            yield* campaigns.startSending(
+              draft.id,
+              50,
+              CHECKED_SEND,
+              () => Effect.void
+            );
+
+            yield* sql`
+              update campaign_recipients
+              set status = 'sent',
+                  provider_message_id = '<msg-' || contact_id || '@acme.example>'
+              where organization_id = ${ORG_ID}
+                and campaign_id = ${draft.id}
+            `;
+
+            const activeExpiry = DateTime.add(DateTime.nowUnsafe(), {
+              hours: 24,
+            });
+
+            const expiredAt = DateTime.subtract(DateTime.nowUnsafe(), {
+              minutes: 10,
+            });
+
+            yield* sql`
+              insert into sns_messages (organization_id, message_id, expires_at)
+              values (${ORG_ID}, 'batch-expired-evt', ${DateTime.formatIso(expiredAt)}::timestamptz)
+            `;
+
+            const paused = yield* feedback.recordBatch([
+              {
+                feedback: {
+                  expectedRecipient: "READER1@EXAMPLE.TEST",
+                  kind: "soft-bounce",
+                  providerMessageId: "msg-cnt_test_0001@acme.example",
+                },
+                message: { expiresAt: activeExpiry, id: "batch-evt-1" },
+              },
+              {
+                feedback: {
+                  expectedRecipient: "reader1@example.test",
+                  kind: "hard-bounce",
+                  providerMessageId: "<msg-cnt_test_0001@acme.example>",
+                },
+                message: { expiresAt: activeExpiry, id: "batch-evt-2" },
+              },
+              {
+                feedback: {
+                  expectedRecipient: "reader2@example.test",
+                  kind: "complaint",
+                  providerMessageId: "msg-cnt_test_0002@acme.example",
+                },
+                message: { expiresAt: activeExpiry, id: "batch-evt-2" },
+              },
+              {
+                feedback: {
+                  expectedRecipient: "wrong-person@example.test",
+                  kind: "hard-bounce",
+                  providerMessageId: "msg-cnt_test_0003@acme.example",
+                },
+                message: { expiresAt: activeExpiry, id: "batch-evt-3" },
+              },
+              {
+                feedback: {
+                  expectedRecipient: "reader4@example.test",
+                  kind: "complaint",
+                  providerMessageId: "msg-cnt_test_0004@acme.example",
+                },
+                message: { expiresAt: activeExpiry, id: "batch-expired-evt" },
+              },
+              {
+                feedback: {
+                  kind: "hard-bounce",
+                  providerMessageId: "unknown-external-message-id",
+                },
+                message: { expiresAt: activeExpiry, id: "batch-evt-unknown" },
+              },
+            ]);
+
+            assert.deepStrictEqual(paused, []);
+
+            const report = yield* campaigns.report(draft.id);
+
+            assert.strictEqual(report.bounced, 1);
+            assert.strictEqual(report.softBounced, 1);
+            assert.strictEqual(report.hardBounced, 1);
+            assert.strictEqual(report.complained, 1);
+
+            const suppressionRows = yield* sql<{
+              readonly email: string;
+              readonly reason: string;
+            }>`
+              select email, reason
+              from suppressions
+              where organization_id = ${ORG_ID}
+              order by lower(email) asc
+            `;
+
+            assert.deepStrictEqual(
+              suppressionRows.map((row) => [row.email, row.reason]),
+              [
+                ["reader1@example.test", "hard-bounce"],
+                ["reader4@example.test", "complaint"],
+              ]
+            );
           }).pipe(runAsOwner, Effect.provide(repos));
         })
     );

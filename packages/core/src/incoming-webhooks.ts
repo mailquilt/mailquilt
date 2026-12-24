@@ -198,6 +198,11 @@ export class IncomingWebhooks extends Context.Service<
     }) => Effect.Effect<void, never, CurrentOrganization>;
     readonly applyMapping: (input: {
       readonly customFields: Readonly<Record<string, JsonValue>>;
+      readonly delivery?: {
+        readonly detail: string;
+        readonly httpStatus: number;
+        readonly outcome: IncomingWebhookDeliveryOutcome;
+      };
       readonly dynamicTagName: string | null;
       readonly email: string;
       readonly event: {
@@ -212,6 +217,7 @@ export class IncomingWebhooks extends Context.Service<
       readonly webhookId: IncomingWebhookId;
     }) => Effect.Effect<void, never, CurrentOrganization>;
     readonly pruneExpiredSamples: (now: DateTime.Utc) => Effect.Effect<number>;
+    readonly pruneOverflowDeliveries: Effect.Effect<number>;
   }
 >()("@repo/core/IncomingWebhooks") {}
 
@@ -689,6 +695,11 @@ export const receiveIncomingWebhook = (
     yield* webhooks
       .applyMapping({
         customFields: mapped.customFields,
+        delivery: {
+          detail: "Mapped payload applied to contact.",
+          httpStatus: 200,
+          outcome: "processed",
+        },
         dynamicTagName: mapped.dynamicTagName,
         email: emailOption.value,
         event: mapped.event,
@@ -696,15 +707,6 @@ export const receiveIncomingWebhook = (
         onPending: (pending) =>
           queue.enqueue([new SendConfirmationEmail(pending)]),
         tagIds: webhook.mapping.tagIds,
-        webhookId: webhook.id,
-      })
-      .pipe(inOrganizationOf(target));
-
-    yield* webhooks
-      .recordDelivery({
-        detail: "Mapped payload applied to contact.",
-        httpStatus: 200,
-        outcome: "processed",
         webhookId: webhook.id,
       })
       .pipe(inOrganizationOf(target));
@@ -719,5 +721,14 @@ export const pruneExpiredIncomingWebhookSamples = Effect.gen(
     const now = yield* DateTime.now;
 
     return yield* webhooks.pruneExpiredSamples(now);
+  }
+);
+
+/** Prunes Incoming Webhook delivery log entries past the rolling 20-entry cap per webhook. */
+export const pruneOverflowIncomingWebhookDeliveries = Effect.gen(
+  function* pruneWebhookDeliveries() {
+    const webhooks = yield* IncomingWebhooks;
+
+    return yield* webhooks.pruneOverflowDeliveries;
   }
 );

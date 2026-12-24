@@ -303,6 +303,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             all: Effect.succeed([]),
             create: () => Effect.die("unused"),
             defaultForTransactional: Effect.succeed(Option.none()),
+            existsSesConnection: () => Effect.die("unused"),
             get: () => Effect.die("unused"),
             makeCampaignDefault: () =>
               Effect.sync(() => {
