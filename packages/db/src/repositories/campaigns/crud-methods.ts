@@ -1,4 +1,8 @@
-import type { Campaigns } from "@repo/core";
+import type {
+  CampaignDeliveryIssueFilter,
+  CampaignFilter,
+  Campaigns,
+} from "@repo/core";
 import {
   CAMPAIGN_DISPATCH_WINDOW_SIZE,
   currentOrganizationId,
@@ -7,7 +11,6 @@ import type {
   CampaignDeliveryIssueType,
   CampaignDraft,
   CampaignId,
-  ContactId,
   OrganizationId,
 } from "@repo/domain";
 import {
@@ -745,14 +748,7 @@ export const makeCampaignCrudMethods = (deps: {
         }).pipe(Effect.orDie);
       }),
 
-    deliveryIssues: (
-      id: CampaignId,
-      filter: {
-        readonly after?: ContactId;
-        readonly before?: ContactId;
-        readonly type: CampaignDeliveryIssueType;
-      }
-    ) =>
+    deliveryIssues: (id: CampaignId, filter: CampaignDeliveryIssueFilter) =>
       withRepeatableReadReadOnly(db, () =>
         Effect.gen(function* campaignDeliveryIssues() {
           const organization = yield* currentOrganizationId;
@@ -917,10 +913,7 @@ export const makeCampaignCrudMethods = (deps: {
         }).pipe(Effect.orDie);
       }),
 
-    page: (filter: {
-      readonly after?: CampaignId;
-      readonly before?: CampaignId;
-    }) =>
+    page: (filter: CampaignFilter) =>
       withRepeatableReadReadOnly(db, () =>
         Effect.gen(function* campaignPage() {
           const organization = yield* currentOrganizationId;

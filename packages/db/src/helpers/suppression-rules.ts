@@ -6,17 +6,11 @@ import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { Effect } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { compareAscii } from "./compare-ascii.ts";
+
 const SOFT_BOUNCES_TO_SUPPRESS = 3;
 
 const SOFT_BOUNCE_DAYS = 7;
-
-const compareAscii = (a: string, b: string) => {
-  if (a < b) {
-    return -1;
-  }
-
-  return a > b ? 1 : 0;
-};
 
 /**
  * Applies bounce and complaint Suppression rules for an address: hard bounces

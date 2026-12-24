@@ -1,13 +1,16 @@
 import { currentOrganizationId } from "@repo/core";
-import type { PublishAutomationResult, ResumedAutomationRun } from "@repo/core";
+import type {
+  AutomationRunFilter,
+  Automations,
+  PublishAutomationResult,
+  ResumedAutomationRun,
+} from "@repo/core";
 import type {
   AutomationDraft,
   AutomationId,
   AutomationRunId,
-  AutomationRunStatus,
   AutomationSummary,
   AutomationVersionId,
-  StepId,
 } from "@repo/domain";
 import {
   AutomationArchived,
@@ -31,6 +34,7 @@ import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, pipe } from "effect";
 import type { SecureRandom } from "effect/crypto";
 
+import { compareAscii } from "../../helpers/compare-ascii.ts";
 import { escapeLikePattern } from "../../helpers/like-pattern.ts";
 import { newestFirstPage } from "../../helpers/newest-first-page.ts";
 import {
@@ -59,7 +63,7 @@ import {
   verifyReferences,
 } from "./shared.ts";
 import type { PendingStepCountEntry } from "./step-counts.ts";
-import { compareAscii, stepCountKeyOf } from "./step-counts.ts";
+import { stepCountKeyOf } from "./step-counts.ts";
 
 export const makeCrudMethods = (deps: {
   readonly coalesceStepCounts: boolean;
@@ -363,14 +367,7 @@ export const makeCrudMethods = (deps: {
         )
         .pipe(Effect.catchTag("SqlError", Effect.die)),
 
-    publish: (
-      id: AutomationId,
-      options: {
-        readonly checkedDraftUpdatedAt: DateTime.Utc;
-        readonly checkedFromDomains: readonly string[];
-        readonly hosted: boolean;
-      }
-    ) =>
+    publish: (id, options) =>
       db
         .transaction(() =>
           Effect.gen(function* publishOne() {
@@ -847,17 +844,7 @@ export const makeCrudMethods = (deps: {
         )
       ),
 
-    listRuns: (
-      automationId: AutomationId,
-      filter: {
-        readonly after?: AutomationRunId | undefined;
-        readonly before?: AutomationRunId | undefined;
-        readonly email?: string | undefined;
-        readonly status?: AutomationRunStatus | undefined;
-        readonly stepId?: StepId | undefined;
-        readonly versionId?: AutomationVersionId | undefined;
-      }
-    ) =>
+    listRuns: (automationId: AutomationId, filter: AutomationRunFilter) =>
       db
         .transaction(
           () =>
@@ -1206,7 +1193,21 @@ export const makeCrudMethods = (deps: {
 
         return yield* decodeAutomationStepCounts(mergedRows).pipe(Effect.orDie);
       }),
-  };
+  } satisfies Pick<
+    Automations["Service"],
+    | "list"
+    | "get"
+    | "create"
+    | "update"
+    | "remove"
+    | "publish"
+    | "pause"
+    | "resume"
+    | "archive"
+    | "listRuns"
+    | "getRunSteps"
+    | "getStepCounts"
+  >;
 
   return methods;
 };

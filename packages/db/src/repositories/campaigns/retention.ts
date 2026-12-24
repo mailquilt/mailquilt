@@ -1,4 +1,4 @@
-import type { Campaigns } from "@repo/core";
+import type { Campaigns, PruneExpiredRecipientsOptions } from "@repo/core";
 import {
   CAMPAIGN_RECIPIENT_PRUNE_BATCH_SIZE,
   CAMPAIGN_RECIPIENT_PRUNE_MAX_CHUNKS,
@@ -124,10 +124,7 @@ export const makeCampaignRetentionMethods = (db: EffectPgDatabase) =>
   ({
     pruneExpiredRecipients: (
       before: DateTime.Utc,
-      options?: {
-        readonly chunkSize?: number | undefined;
-        readonly maxChunks?: number | undefined;
-      }
+      options?: PruneExpiredRecipientsOptions
     ) =>
       Effect.gen(function* pruneExpiredRecipients() {
         const chunkSize =

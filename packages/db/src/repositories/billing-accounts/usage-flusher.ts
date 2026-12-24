@@ -20,6 +20,7 @@ import {
   Semaphore,
 } from "effect";
 
+import { compareAscii } from "../../helpers/compare-ascii.ts";
 import { billingAccounts, organizations } from "../../schema.ts";
 import { decodePlan, decodeStatus, toSafeCount } from "./shared.ts";
 import type { BillingSharedQueries, RawBillingAccountRow } from "./shared.ts";
@@ -36,14 +37,6 @@ const MAX_PENDING_USAGE_ENTRIES = 50_000;
 const MAX_BILLING_GUARD_CACHE_ENTRIES = 10_000;
 
 const USAGE_FLUSH_CHUNK_SIZE = 500;
-
-const compareAscii = (a: string, b: string) => {
-  if (a < b) {
-    return -1;
-  }
-
-  return a > b ? 1 : 0;
-};
 
 interface PendingUsageDelta {
   readonly accountRow: RawBillingAccountRow;

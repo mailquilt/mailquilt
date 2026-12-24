@@ -1,5 +1,6 @@
 import type {
   AppliedBillingWebhookResult,
+  BillingAccounts,
   BillingWebhookEvent,
 } from "@repo/core";
 import {
@@ -421,5 +422,5 @@ export const makeBillingWebhookMethods = (deps: {
           })
         )
         .pipe(Effect.orDie),
-  };
+  } satisfies Pick<BillingAccounts["Service"], "applyWebhookEvent">;
 };
