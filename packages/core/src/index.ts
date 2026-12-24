@@ -3,9 +3,9 @@ export {
   confirmAccountStepUp,
   getAccountStepUpStatus,
   STEP_UP_USER_LIMIT,
-} from "./account-step-up.ts";
+} from "./account/account-step-up.ts";
 
-export { AdvanceAutomationRun } from "./advance-automation-run.ts";
+export { AdvanceAutomationRun } from "./automations/advance-automation-run.ts";
 
 export {
   archiveAutomation,
@@ -23,7 +23,7 @@ export {
   sendAutomationStepTest,
   simulateAutomation,
   updateAutomation,
-} from "./automations.ts";
+} from "./automations/automations.ts";
 
 export type {
   AutomationTriggerSignal,
@@ -33,11 +33,14 @@ export type {
   PublishAutomationResult,
   ResumedAutomationRun,
   SendStepClaimResult,
-} from "./automations.ts";
+} from "./automations/automations.ts";
 
-export { AddressVerifier, builtInAddressFlags } from "./address-verifier.ts";
+export {
+  AddressVerifier,
+  builtInAddressFlags,
+} from "./address-checks/address-verifier.ts";
 
-export type { AddressVerificationVerdict } from "./address-verifier.ts";
+export type { AddressVerificationVerdict } from "./address-checks/address-verifier.ts";
 
 export {
   connectAddressVerificationIntegration,
@@ -45,17 +48,21 @@ export {
   getAddressVerificationIntegration,
   Integrations,
   updateAddressVerificationIntegration,
-} from "./integrations.ts";
+} from "./address-checks/integrations.ts";
 
 export type {
   AddressVerificationWithCredentials,
   ContactVerificationState,
   ContactVerificationTarget,
-} from "./integrations.ts";
+} from "./address-checks/integrations.ts";
 
-export { scrubErrorOnce, scrubLogText, scrubUrl } from "./log-scrub.ts";
+export {
+  scrubErrorOnce,
+  scrubLogText,
+  scrubUrl,
+} from "./observability/log-scrub.ts";
 
-export { parseOptionalBooleanFlag } from "./env-flags.ts";
+export { parseOptionalBooleanFlag } from "./instance/env-flags.ts";
 
 export {
   ApiKeys,
@@ -64,9 +71,9 @@ export {
   hashApiKeyToken,
   listApiKeys,
   revokeApiKey,
-} from "./api-keys.ts";
+} from "./organizations/api-keys.ts";
 
-export type { RequiredApiKeyScope } from "./api-keys.ts";
+export type { RequiredApiKeyScope } from "./organizations/api-keys.ts";
 
 export {
   CAMPAIGN_DISPATCH_WINDOW_SIZE,
@@ -95,27 +102,27 @@ export {
   sendCampaign,
   sendCampaignTest,
   updateCampaign,
-} from "./campaigns.ts";
+} from "./campaigns/campaigns.ts";
 
-export { CampaignChanged } from "./campaign-changed.ts";
+export { CampaignChanged } from "./campaigns/campaign-changed.ts";
 
 export {
   CAMPAIGN_SNAPSHOT_CHUNK_SIZE,
   CampaignSnapshotConfig,
-} from "./campaign-snapshot-config.ts";
+} from "./campaigns/campaign-snapshot-config.ts";
 
 export {
   BillingCampaignDispatchLaneLive,
   CampaignDispatchLaneResolver,
-} from "./campaign-dispatch-lane.ts";
+} from "./campaigns/campaign-dispatch-lane.ts";
 
-export type { CampaignDispatchLane } from "./campaign-dispatch-lane.ts";
+export type { CampaignDispatchLane } from "./campaigns/campaign-dispatch-lane.ts";
 
 export type {
   CheckedCampaignSend,
   RecipientClaim,
   RecipientOutcome,
-} from "./campaigns.ts";
+} from "./campaigns/campaigns.ts";
 
 export {
   createCampaignFromTemplate,
@@ -125,13 +132,13 @@ export {
   listTemplates,
   Templates,
   updateTemplate,
-} from "./templates.ts";
+} from "./templates/templates.ts";
 
 export {
   ContactEventPartitions,
   createContactEventPartitions,
   maintainContactEventPartitions,
-} from "./contact-event-partitions.ts";
+} from "./contacts/contact-event-partitions.ts";
 
 export {
   ContactEvents,
@@ -139,22 +146,22 @@ export {
   listEventNames,
   pruneExpiredContactEventIdempotencyKeys,
   recordContactEvent,
-} from "./contact-events.ts";
+} from "./contacts/contact-events.ts";
 
-export type { RecordContactEventTarget } from "./contact-events.ts";
+export type { RecordContactEventTarget } from "./contacts/contact-events.ts";
 
 export {
   createDeliveryEventPartitions,
   DeliveryEventPartitions,
   maintainDeliveryEventPartitions,
   PARTITION_MONTHS_AHEAD,
-} from "./delivery-events.ts";
+} from "./delivery/delivery-events.ts";
 
 export {
   EventRetention,
   eventRetentionCutoff,
   EventRetentionFromEnv,
-} from "./event-retention.ts";
+} from "./delivery/event-retention.ts";
 
 export {
   OPERATIONAL_RETENTION_BATCH_SIZE,
@@ -162,12 +169,12 @@ export {
   OPERATIONAL_RETENTION_MAX_CHUNKS,
   OperationalRetention,
   pruneOperationalRetention,
-} from "./retention.ts";
+} from "./instance/retention.ts";
 
 export type {
   OperationalRetentionPruneInput,
   OperationalRetentionPruneResult,
-} from "./retention.ts";
+} from "./instance/retention.ts";
 
 export {
   Queue,
@@ -175,27 +182,30 @@ export {
   QUEUE_RETRY_DELAY_SECONDS,
   QueueMessageSchema,
   queueRetryDelaySeconds,
-} from "./queue.ts";
+} from "./queue/queue.ts";
 
-export { BatchDeferred } from "./batch-deferred.ts";
+export { BatchDeferred } from "./campaigns/batch-deferred.ts";
 
-export { BatchStillSending } from "./batch-still-sending.ts";
+export { BatchStillSending } from "./campaigns/batch-still-sending.ts";
 
-export { SendBounced } from "./send-bounced.ts";
+export { SendBounced } from "./providers/send-bounced.ts";
 
-export type { SyncBounceKind } from "./send-bounced.ts";
+export type { SyncBounceKind } from "./providers/send-bounced.ts";
 
-export { SendDeferred } from "./send-deferred.ts";
+export { SendDeferred } from "./providers/send-deferred.ts";
 
 export {
   messageIdCandidates,
   SMTP_FEEDBACK_HEADER,
   verifySmtpFeedbackToken,
-} from "./smtp-feedback-token.ts";
+} from "./providers/smtp/smtp-feedback-token.ts";
 
-export { ImapClient } from "./imap-client.ts";
+export { ImapClient } from "./providers/smtp/imap-client.ts";
 
-export type { ImapConnectionSettings, ImapFetchInput } from "./imap-client.ts";
+export type {
+  ImapConnectionSettings,
+  ImapFetchInput,
+} from "./providers/smtp/imap-client.ts";
 
 export {
   dispatchDueSmtpBouncePolls,
@@ -204,25 +214,25 @@ export {
   SmtpBounceMailboxes,
   triggerSmtpBounceMailboxPoll,
   verifySmtpBounceMailbox,
-} from "./smtp-bounce-mailboxes.ts";
+} from "./providers/smtp/smtp-bounce-mailboxes.ts";
 
-export type { OpenedSmtpBounceMailbox } from "./smtp-bounce-mailboxes.ts";
+export type { OpenedSmtpBounceMailbox } from "./providers/smtp/smtp-bounce-mailboxes.ts";
 
-export { Scheduler } from "./scheduler.ts";
+export { Scheduler } from "./queue/scheduler.ts";
 
-export type { QueueMessage } from "./queue.ts";
+export type { QueueMessage } from "./queue/queue.ts";
 
-export { ProcessContactImport } from "./process-contact-import.ts";
+export { ProcessContactImport } from "./contacts/process-contact-import.ts";
 
-export { PollSmtpBounceMailbox } from "./poll-smtp-bounce-mailbox.ts";
+export { PollSmtpBounceMailbox } from "./providers/smtp/poll-smtp-bounce-mailbox.ts";
 
-export { PrepareCampaignSnapshot } from "./prepare-campaign-snapshot.ts";
+export { PrepareCampaignSnapshot } from "./campaigns/prepare-campaign-snapshot.ts";
 
-export { SendCampaignBatch } from "./send-campaign-batch.ts";
+export { SendCampaignBatch } from "./campaigns/send-campaign-batch.ts";
 
-export { SendConfirmationEmail } from "./send-confirmation-email.ts";
+export { SendConfirmationEmail } from "./lists/send-confirmation-email.ts";
 
-export { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
+export { StartScheduledCampaign } from "./campaigns/start-scheduled-campaign.ts";
 
 export {
   ContactFields,
@@ -231,7 +241,7 @@ export {
   listContactFields,
   removeContactField,
   updateContactField,
-} from "./contact-fields.ts";
+} from "./contacts/contact-fields.ts";
 
 export {
   CONTACT_IMPORT_BATCH_SIZE,
@@ -245,12 +255,12 @@ export {
   pruneAbandonedContactImports,
   startContactImport,
   uploadContactImport,
-} from "./contact-imports.ts";
+} from "./contacts/contact-imports.ts";
 
 export type {
   ImportEmailEvaluationOutcome,
   ImportEmailVerificationResult,
-} from "./contact-imports.ts";
+} from "./contacts/contact-imports.ts";
 
 export {
   CONTACT_EXPORT_BATCH_SIZE,
@@ -264,9 +274,12 @@ export {
   removeContact,
   unsubscribeContactFromList,
   updateContact,
-} from "./contacts.ts";
+} from "./contacts/contacts.ts";
 
-export type { ContactFilter, PendingSubscription } from "./contacts.ts";
+export type {
+  ContactFilter,
+  PendingSubscription,
+} from "./contacts/contacts.ts";
 
 export {
   addSendingDomain,
@@ -276,26 +289,26 @@ export {
   removeSendingDomain,
   SendingDomains,
   updateSendingDomain,
-} from "./sending-domains.ts";
+} from "./sending-domains/sending-domains.ts";
 
-export type { CheckedSendingDomainConfig } from "./sending-domains.ts";
+export type { CheckedSendingDomainConfig } from "./sending-domains/sending-domains.ts";
 
-export { dnsWithDevRecords } from "./dev-dns-records.ts";
+export { dnsWithDevRecords } from "./sending-domains/dev-dns-records.ts";
 
 export {
   addSuppressions,
   listSuppressions,
   removeSuppression,
   Suppressions,
-} from "./suppressions.ts";
+} from "./contacts/suppressions.ts";
 
-export { checkHealth, DatabaseHealth } from "./health.ts";
+export { checkHealth, DatabaseHealth } from "./instance/health.ts";
 
 export {
   isQuietObservabilityPath,
   JsonLoggingLive,
   ObservabilityFromEnv,
-} from "./observability.ts";
+} from "./observability/observability.ts";
 
 export {
   classifyHttpRouteGroup,
@@ -303,16 +316,19 @@ export {
   recordQueueJobMetrics,
   recordRuntimeSnapshot,
   recordRuntimeSnapshotUnsafe,
-} from "./metrics.ts";
+} from "./observability/metrics.ts";
 
-export { MetricsConfig, MetricsConfigFromEnv } from "./metrics-config.ts";
+export {
+  MetricsConfig,
+  MetricsConfigFromEnv,
+} from "./observability/metrics-config.ts";
 
 export {
   checkForUpdate,
   UpdateChecker,
   updateCheckerDisabled,
   UpdateCheckerFromEnv,
-} from "./update-check.ts";
+} from "./instance/update-check.ts";
 
 export {
   addToList,
@@ -323,7 +339,7 @@ export {
   listLists,
   resendListConfirmation,
   updateList,
-} from "./lists.ts";
+} from "./lists/lists.ts";
 
 export {
   attachTagsBulk,
@@ -336,7 +352,7 @@ export {
   removeTag,
   Tags,
   updateTag,
-} from "./tags.ts";
+} from "./contacts/tags.ts";
 
 export {
   createSegment,
@@ -347,21 +363,21 @@ export {
   removeSegment,
   Segments,
   updateSegment,
-} from "./segments.ts";
+} from "./contacts/segments.ts";
 
-export type { SegmentContactsFilter } from "./segments.ts";
+export type { SegmentContactsFilter } from "./contacts/segments.ts";
 
 export {
   CONFIRMATION_TOKEN_LIFETIME_DAYS,
   confirmationPage,
   Confirmations,
   confirmSubscription,
-} from "./confirmations.ts";
+} from "./lists/confirmations.ts";
 
 export type {
   ConfirmationPage,
   SubscriptionConfirmation,
-} from "./confirmations.ts";
+} from "./lists/confirmations.ts";
 
 export {
   asMemberOf,
@@ -378,34 +394,34 @@ export {
   updateOrganizationName,
   updatePostalAddress,
   updateTrackingDomain,
-} from "./organizations.ts";
+} from "./organizations/organizations.ts";
 
 export {
   isTlsDomainAllowed,
   publishTrackingDomainToCloudflare,
   verifyTrackingDomain,
-} from "./tracking-domain.ts";
+} from "./delivery/tracking-domain.ts";
 
-export { TlsAllowConfig } from "./tls-allow-config.ts";
+export { TlsAllowConfig } from "./instance/tls-allow-config.ts";
 
 export {
   normalizeDnsHostname,
   TrackingDomainConfig,
-} from "./tracking-domain-config.ts";
+} from "./delivery/tracking-domain-config.ts";
 
 export {
   listSecurityEvents,
   notifyOwnersOfUserOrganizations,
   pruneExpiredSecurityEvents,
   SecurityEvents,
-} from "./security-events.ts";
+} from "./organizations/security-events.ts";
 
 export {
   listMembers,
   Members,
   removeMember,
   updateMemberRole,
-} from "./members.ts";
+} from "./organizations/members.ts";
 
 export {
   acceptInvitation,
@@ -420,26 +436,26 @@ export {
   resendInvitation,
   revokeInvitation,
   verifyInvitationForSignUp,
-} from "./invitations.ts";
+} from "./organizations/invitations.ts";
 
 export {
   CredentialCipher,
   credentialCipherLayer,
-} from "./credential-cipher.ts";
+} from "./security/credential-cipher.ts";
 
-export { CredentialsUnreadable } from "./credentials-unreadable.ts";
+export { CredentialsUnreadable } from "./security/credentials-unreadable.ts";
 
-export { InvalidToken } from "./invalid-token.ts";
+export { InvalidToken } from "./security/invalid-token.ts";
 
 export {
   listAllOrganizations,
   suspendOrganization,
   unsuspendOrganization,
-} from "./organization-suspension.ts";
+} from "./organizations/organization-suspension.ts";
 
-export { AbuseContact } from "./abuse-contact.ts";
+export { AbuseContact } from "./instance/abuse-contact.ts";
 
-export { OperatorPostalAddress } from "./operator-postal-address.ts";
+export { OperatorPostalAddress } from "./instance/operator-postal-address.ts";
 
 export {
   getMyOnboardingEmailPreferences,
@@ -449,27 +465,27 @@ export {
   sendWelcomeOnboardingEmail,
   updateMyOnboardingEmailPreferences,
   verifyOnboardingUnsubscribeToken,
-} from "./onboarding-emails.ts";
+} from "./account/onboarding-emails.ts";
 
 export type {
   OnboardingRecipient,
   StalledFirstSendEmailClaim,
   StalledSetupEmailClaim,
   TrialEndingEmailClaim,
-} from "./onboarding-emails.ts";
+} from "./account/onboarding-emails.ts";
 
-export { PublicPagesUrl } from "./public-pages-url.ts";
+export { PublicPagesUrl } from "./instance/public-pages-url.ts";
 
-export { PublicUrl } from "./public-url.ts";
+export { PublicUrl } from "./instance/public-url.ts";
 
 export {
   stopAllEmail,
   unsubscribe,
   unsubscribePage,
   Unsubscribes,
-} from "./unsubscribe.ts";
+} from "./campaigns/unsubscribe.ts";
 
-export type { UnsubscribePage } from "./unsubscribe.ts";
+export type { UnsubscribePage } from "./campaigns/unsubscribe.ts";
 
 export {
   preferencesPage,
@@ -477,47 +493,50 @@ export {
   stopAllFromPreferences,
   subscribeToList,
   unsubscribeFromList,
-} from "./preferences.ts";
+} from "./lists/preferences.ts";
 
-export type { ContactPreferences, PreferenceList } from "./preferences.ts";
+export type {
+  ContactPreferences,
+  PreferenceList,
+} from "./lists/preferences.ts";
 
-export { parseEncryptionKeys } from "./encryption-keys.ts";
+export { parseEncryptionKeys } from "./security/encryption-keys.ts";
 
-export { SignedTokens, signedTokensLayer } from "./signed-tokens.ts";
+export { SignedTokens, signedTokensLayer } from "./security/signed-tokens.ts";
 
-export type { TokenPurpose } from "./signed-tokens.ts";
+export type { TokenPurpose } from "./security/signed-tokens.ts";
 
-export { HostLookupFailed } from "./host-lookup-failed.ts";
+export { HostLookupFailed } from "./security/host-lookup-failed.ts";
 
-export { HostNotFound } from "./host-not-found.ts";
+export { HostNotFound } from "./security/host-not-found.ts";
 
-export { OutboundBlocked } from "./outbound-blocked.ts";
+export { OutboundBlocked } from "./security/outbound-blocked.ts";
 
 export {
   OutboundGuard,
   outboundGuardLayer,
   resolveBlockPrivateNetworks,
-} from "./outbound-guard.ts";
+} from "./security/outbound-guard.ts";
 
 export type {
   BatchSendItemResult,
   OutgoingEmail,
   SentEmail,
-} from "./provider-port.ts";
+} from "./providers/provider-port.ts";
 
-export type { ProviderConnectionWithCredentials } from "./provider.ts";
+export type { ProviderConnectionWithCredentials } from "./providers/provider.ts";
 
 export {
   CloudflareDns,
   publishSendingDomainToCloudflare,
-} from "./cloudflare-dns.ts";
+} from "./providers/cloudflare-dns.ts";
 
 export type {
   CloudflareDnsZone,
   ExistingCloudflareDnsRecord,
-} from "./cloudflare-dns.ts";
+} from "./providers/cloudflare-dns.ts";
 
-export { MailgunProvider } from "./mailgun-provider.ts";
+export { MailgunProvider } from "./providers/mailgun/mailgun-provider.ts";
 
 export type {
   MailgunConfiguredWebhooks,
@@ -526,9 +545,9 @@ export type {
   MailgunSettings,
   MailgunVerifyWebhookInput,
   VerifiedMailgunWebhook,
-} from "./mailgun-provider.ts";
+} from "./providers/mailgun/mailgun-provider.ts";
 
-export { PostmarkProvider } from "./postmark-provider.ts";
+export { PostmarkProvider } from "./providers/postmark/postmark-provider.ts";
 
 export type {
   PostmarkConfiguredWebhooks,
@@ -538,9 +557,9 @@ export type {
   PostmarkSettings,
   PostmarkVerifyWebhookInput,
   VerifiedPostmarkWebhook,
-} from "./postmark-provider.ts";
+} from "./providers/postmark/postmark-provider.ts";
 
-export { SendGridProvider } from "./sendgrid-provider.ts";
+export { SendGridProvider } from "./providers/sendgrid/sendgrid-provider.ts";
 
 export type {
   SendGridConfiguredWebhooks,
@@ -550,15 +569,15 @@ export type {
   SendGridVerifyWebhookInput,
   VerifiedSendGridWebhook,
   VerifiedSendGridWebhookItem,
-} from "./sendgrid-provider.ts";
+} from "./providers/sendgrid/sendgrid-provider.ts";
 
-export { SesProvider } from "./ses-provider.ts";
+export { SesProvider } from "./providers/ses/ses-provider.ts";
 
-export type { SesSettings } from "./ses-provider.ts";
+export type { SesSettings } from "./providers/ses/ses-provider.ts";
 
-export { SmtpProvider } from "./smtp-provider.ts";
+export { SmtpProvider } from "./providers/smtp/smtp-provider.ts";
 
-export type { SmtpSettings } from "./smtp-provider.ts";
+export type { SmtpSettings } from "./providers/smtp/smtp-provider.ts";
 
 export {
   configureMailgunWebhooks,
@@ -580,31 +599,31 @@ export {
   saveSmtpWebhookSigningSecret,
   sendTestEmail,
   updateProviderConnection,
-} from "./provider-connections.ts";
+} from "./providers/provider-connections.ts";
 
 export type {
   ProviderConnectionChanges,
   StoredNewProviderConnection,
-} from "./provider-connections.ts";
+} from "./providers/provider-connections.ts";
 
-export type { SesAccountInput } from "./ses-provider.ts";
+export type { SesAccountInput } from "./providers/ses/ses-provider.ts";
 
 export {
   SesSetupConfig,
   SesSetupConfigFromEnv,
   sesSetupConfigLayer,
-} from "./ses-setup-config.ts";
+} from "./providers/ses/ses-setup-config.ts";
 
-export type { HostedAwsCredentials } from "./ses-setup-config.ts";
+export type { HostedAwsCredentials } from "./providers/ses/ses-setup-config.ts";
 
 export {
   createSesSetupSession,
   getSesSetupSession,
   ProviderSetupSessions,
   pruneExpiredSetupSessions,
-} from "./ses-setup-sessions.ts";
+} from "./providers/ses/ses-setup-sessions.ts";
 
-export type { StoredSetupSession } from "./ses-setup-sessions.ts";
+export type { StoredSetupSession } from "./providers/ses/ses-setup-sessions.ts";
 
 export {
   makeRateLimiterPrunerLive,
@@ -614,27 +633,30 @@ export {
   RateLimiterMemoryLive,
   readRateLimiterBackend,
   readRedisUrl,
-} from "./rate-limiter.ts";
+} from "./security/rate-limiter.ts";
 
 export type {
   RateLimitDecision,
   RateLimiterBackend,
   RateLimitRule,
-} from "./rate-limiter.ts";
+} from "./security/rate-limiter.ts";
 
-export type { CurrentMembership } from "./current-membership.ts";
+export type { CurrentMembership } from "./organizations/current-membership.ts";
 
-export { currentRole } from "./current-membership.ts";
+export { currentRole } from "./organizations/current-membership.ts";
 
-export type { CurrentOrganization } from "./current-organization.ts";
+export type { CurrentOrganization } from "./organizations/current-organization.ts";
 
-export { currentOrganizationId } from "./current-organization.ts";
+export { currentOrganizationId } from "./organizations/current-organization.ts";
 
-export type { CurrentUser } from "./current-user.ts";
+export type { CurrentUser } from "./account/current-user.ts";
 
-export { currentUserId, optionalCurrentUserId } from "./current-user.ts";
+export {
+  currentUserId,
+  optionalCurrentUserId,
+} from "./account/current-user.ts";
 
-export { asSignedIn, Sessions } from "./sessions.ts";
+export { asSignedIn, Sessions } from "./account/sessions.ts";
 
 export {
   sendEmailVerification,
@@ -645,21 +667,21 @@ export {
   SystemMailer,
   SystemMailerAfterResponding,
   SystemMailerLive,
-} from "./system-mailer.ts";
+} from "./instance/system-mailer.ts";
 
 export {
   HibpPasswordBreachCheckerLive,
   hibpSha1PrefixAndSuffix,
   PasswordBreachChecker,
   passwordBreachCheckerDisabled,
-} from "./password-breach-check.ts";
+} from "./account/password-breach-check.ts";
 
 export {
   SystemMailerConfig,
   SystemMailerConfigFromEnv,
-} from "./system-mailer-config.ts";
+} from "./instance/system-mailer-config.ts";
 
-export type { SystemMailerTarget } from "./system-mailer-config.ts";
+export type { SystemMailerTarget } from "./instance/system-mailer-config.ts";
 
 export {
   asInstanceAdmin,
@@ -671,42 +693,45 @@ export {
   updateSignUp,
   updateSystemMailer,
   updateTelemetry,
-} from "./instance.ts";
+} from "./instance/instance.ts";
 
-export type { InstanceAdmin } from "./instance-admin.ts";
+export type { InstanceAdmin } from "./instance/instance-admin.ts";
 
-export type { SavedSystemMailer, SystemMailerChanges } from "./instance.ts";
+export type {
+  SavedSystemMailer,
+  SystemMailerChanges,
+} from "./instance/instance.ts";
 
 export {
   mailgunNotificationsUrl,
   receiveMailgunNotification,
   verifyMailgunNotificationsToken,
-} from "./mailgun-notifications.ts";
+} from "./providers/mailgun/mailgun-notifications.ts";
 
-export { InvalidMailgunWebhook } from "./invalid-mailgun-webhook.ts";
+export { InvalidMailgunWebhook } from "./providers/mailgun/invalid-mailgun-webhook.ts";
 
 export {
   postmarkNotificationsUrl,
   receivePostmarkNotification,
   verifyPostmarkNotificationsToken,
-} from "./postmark-notifications.ts";
+} from "./providers/postmark/postmark-notifications.ts";
 
-export { InvalidPostmarkWebhook } from "./invalid-postmark-webhook.ts";
+export { InvalidPostmarkWebhook } from "./providers/postmark/invalid-postmark-webhook.ts";
 
 export {
   receiveSendGridNotification,
   sendGridNotificationsUrl,
   verifySendGridNotificationsToken,
-} from "./sendgrid-notifications.ts";
+} from "./providers/sendgrid/sendgrid-notifications.ts";
 
-export { InvalidSendGridWebhook } from "./invalid-sendgrid-webhook.ts";
+export { InvalidSendGridWebhook } from "./providers/sendgrid/invalid-sendgrid-webhook.ts";
 
 export {
   receiveSesNotification,
   SesNotifications,
   sesNotificationsUrl,
   verifySesNotificationsToken,
-} from "./ses-notifications.ts";
+} from "./providers/ses/ses-notifications.ts";
 
 export {
   receiveSmtpNotification,
@@ -714,32 +739,32 @@ export {
   SMTP_WEBHOOK_TIMESTAMP_HEADER,
   smtpNotificationsUrl,
   verifySmtpNotificationsToken,
-} from "./smtp-notifications.ts";
+} from "./providers/smtp/smtp-notifications.ts";
 
-export type { SnsMessage } from "./ses-notifications.ts";
+export type { SnsMessage } from "./providers/ses/ses-notifications.ts";
 
-export { SendTransactionalMessage } from "./send-transactional-message.ts";
+export { SendTransactionalMessage } from "./transactional/send-transactional-message.ts";
 
-export { sendTransactionalMessageRequest } from "./send-transactional-request.ts";
+export { sendTransactionalMessageRequest } from "./transactional/send-transactional-request.ts";
 
 export {
   getTransactionalMessage,
   listTransactionalMessages,
   pruneExpiredTransactionalIdempotencyKeys,
   TransactionalMessages,
-} from "./transactional-messages.ts";
+} from "./transactional/transactional-messages.ts";
 
 export type {
   QueuedTransactionalMessage,
   QueuedTransactionalMessageMetadata,
   TransactionalClaimResult,
   TransactionalClaimWithPayloadResult,
-} from "./transactional-messages.ts";
+} from "./transactional/transactional-messages.ts";
 
 export {
   DeliveryFeedback,
   pruneExpiredSnsMessages,
-} from "./delivery-feedback.ts";
+} from "./delivery/delivery-feedback.ts";
 
 export type {
   AutoPausedCampaign,
@@ -749,11 +774,11 @@ export type {
   ProviderUnsubscribe,
   SesFeedback,
   SesFeedbackKind,
-} from "./delivery-feedback.ts";
+} from "./delivery/delivery-feedback.ts";
 
-export { InvalidSnsMessage } from "./invalid-sns-message.ts";
+export { InvalidSnsMessage } from "./providers/ses/invalid-sns-message.ts";
 
-export { SnsUnreachable } from "./sns-unreachable.ts";
+export { SnsUnreachable } from "./providers/ses/sns-unreachable.ts";
 
 export {
   Captcha,
@@ -762,13 +787,13 @@ export {
   HoneypotCaptchaLive,
   TURNSTILE_RESPONSE_FIELD,
   TURNSTILE_SCRIPT_URL,
-} from "./captcha.ts";
+} from "./account/captcha.ts";
 
 export {
   DeploymentMode,
   DeploymentModeFromEnv,
   deploymentModeLayer,
-} from "./deployment-mode.ts";
+} from "./instance/deployment-mode.ts";
 
 export {
   getSignupForm,
@@ -777,15 +802,15 @@ export {
   SignupForms,
   submitSignupForm,
   updateSignupForm,
-} from "./signup-forms.ts";
+} from "./lists/signup-forms.ts";
 
 export type {
   PublicSignupForm,
   PublicSignupPage,
   SavedSignupForm,
-} from "./signup-forms.ts";
+} from "./lists/signup-forms.ts";
 
-export { withUploadTimeouts } from "./upload-stream.ts";
+export { withUploadTimeouts } from "./images/upload-stream.ts";
 
 export {
   createIncomingWebhook,
@@ -801,36 +826,36 @@ export {
   rotateIncomingWebhookSecret,
   updateIncomingWebhook,
   verifyIncomingWebhookToken,
-} from "./incoming-webhooks.ts";
+} from "./incoming-webhooks/incoming-webhooks.ts";
 
 export type {
   IncomingWebhookWithSecret,
   StoredIncomingWebhook,
-} from "./incoming-webhooks.ts";
+} from "./incoming-webhooks/incoming-webhooks.ts";
 
 export {
   ImageCacheConfig,
   ImageCacheConfigFromEnv,
-} from "./image-cache-config.ts";
+} from "./images/image-cache-config.ts";
 
 export {
   makeSignupPageCache,
   SignupPageCache,
   signupPageCacheLayer,
-} from "./signup-page-cache.ts";
+} from "./lists/signup-page-cache.ts";
 
-export type { SignupPageCacheService } from "./signup-page-cache.ts";
+export type { SignupPageCacheService } from "./lists/signup-page-cache.ts";
 
-export type { ProviderWebhookAuth } from "./provider-connections.ts";
+export type { ProviderWebhookAuth } from "./providers/provider-connections.ts";
 
 export {
   ImageCache,
   imageCacheLayer,
   ImageCacheLive,
   makeImageCache,
-} from "./image-cache.ts";
+} from "./images/image-cache.ts";
 
-export type { ImageCacheService } from "./image-cache.ts";
+export type { ImageCacheService } from "./images/image-cache.ts";
 
 export {
   deleteImage,
@@ -841,15 +866,15 @@ export {
   serveImage,
   serveImageStream,
   uploadImage,
-} from "./images.ts";
+} from "./images/images.ts";
 
-export type { ImageRecord } from "./images.ts";
+export type { ImageRecord } from "./images/images.ts";
 
-export { Storage, StorageUnconfigured } from "./storage.ts";
+export { Storage, StorageUnconfigured } from "./images/storage.ts";
 
-export type { StoredObjectStream } from "./storage.ts";
+export type { StoredObjectStream } from "./images/storage.ts";
 
-export { StorageError } from "./storage-error.ts";
+export { StorageError } from "./images/storage-error.ts";
 
 export {
   isTrackingHostAllowed,
@@ -860,45 +885,48 @@ export {
   TrackingEvents,
   verifyClickToken,
   verifyOpenToken,
-} from "./tracking.ts";
+} from "./delivery/tracking.ts";
 
 export type {
   OpenTrackingContext,
   RecordedOpenResult,
   RecordedTrackingEvent,
   TrackingEventInput,
-} from "./tracking.ts";
+} from "./delivery/tracking.ts";
 
 export {
   makeTrackingDomainCache,
   TrackingDomainCache,
   trackingDomainCacheLayer,
-} from "./tracking-domain-cache.ts";
+} from "./delivery/tracking-domain-cache.ts";
 
-export type { TrackingDomainCacheService } from "./tracking-domain-cache.ts";
+export type { TrackingDomainCacheService } from "./delivery/tracking-domain-cache.ts";
 
 export {
   makeTrackingRecorderBatchedLayer,
   TrackingRecorder,
   TrackingRecorderBatchedLive,
   TrackingRecorderImmediateLive,
-} from "./tracking-recorder.ts";
+} from "./delivery/tracking-recorder.ts";
 
-export { Telemetry } from "./telemetry-port.ts";
+export { Telemetry } from "./observability/telemetry-port.ts";
 
 export type {
   TelemetryCaptureInput,
   TelemetryProvider,
-} from "./telemetry-port.ts";
+} from "./observability/telemetry-port.ts";
 
-export { sendTelemetryHeartbeat, TelemetryFromEnv } from "./telemetry.ts";
+export {
+  sendTelemetryHeartbeat,
+  TelemetryFromEnv,
+} from "./observability/telemetry.ts";
 
 export {
   TelemetryRuntimeInfo,
   TelemetrySnapshot,
-} from "./telemetry-snapshot.ts";
+} from "./observability/telemetry-snapshot.ts";
 
-export type { TelemetryDbSnapshot } from "./telemetry-snapshot.ts";
+export type { TelemetryDbSnapshot } from "./observability/telemetry-snapshot.ts";
 
 export {
   BillingAccounts,
@@ -914,7 +942,7 @@ export {
   setBillingAccountBeta,
   setBillingAccountHighVolumeVerification,
   updateBillingPlan,
-} from "./billing.ts";
+} from "./billing/billing.ts";
 
 export type {
   AppliedBillingWebhookResult,
@@ -922,15 +950,15 @@ export type {
   DueReadOnlyReminder,
   HighVolumeVerificationTransition,
   PurgedBillingOrganization,
-} from "./billing.ts";
+} from "./billing/billing.ts";
 
 export {
   BillingProvider,
   BillingProviderUnconfigured,
-} from "./billing-provider.ts";
+} from "./billing/billing-provider.ts";
 
-export type { BillingWebhookEvent } from "./billing-provider.ts";
+export type { BillingWebhookEvent } from "./billing/billing-provider.ts";
 
-export { InvalidBillingWebhookPayload } from "./invalid-billing-webhook-payload.ts";
+export { InvalidBillingWebhookPayload } from "./billing/invalid-billing-webhook-payload.ts";
 
-export { InvalidBillingWebhookSignature } from "./invalid-billing-webhook-signature.ts";
+export { InvalidBillingWebhookSignature } from "./billing/invalid-billing-webhook-signature.ts";

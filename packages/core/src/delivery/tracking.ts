@@ -1,0 +1,746 @@
+import {
+  AutomationRunIdSchema,
+  CampaignIdSchema,
+  ContactIdSchema,
+  escapeHtml,
+  findLastClosingBodyIndex,
+  OrganizationIdSchema,
+  scanHtmlOpenTags,
+  StepIdSchema,
+} from "@repo/domain";
+import type {
+  AutomationRunId,
+  CampaignId,
+  ContactId,
+  OrganizationId,
+  StepId,
+} from "@repo/domain";
+import { Context, Effect, Option, Result, Schema } from "effect";
+import type { DateTime } from "effect";
+import { Url } from "effect/http";
+
+import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
+import { DeploymentMode } from "../instance/deployment-mode.ts";
+import { PublicPagesUrl } from "../instance/public-pages-url.ts";
+import { PublicUrl } from "../instance/public-url.ts";
+import { CurrentOrganization } from "../organizations/current-organization.ts";
+import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
+import { Organizations } from "../organizations/organizations.ts";
+import { InvalidToken } from "../security/invalid-token.ts";
+import { SignedTokens } from "../security/signed-tokens.ts";
+import { TrackingDomainCache } from "./tracking-domain-cache.ts";
+
+/** Maximum length of a trackable destination URL (in characters). */
+export const MAX_TRACKABLE_URL_LENGTH = 4096;
+
+const ALLOWED_SCHEMES = new Set(["http:", "https:"]);
+
+const MAX_ASCII_CONTROL = 0x1f;
+
+const ASCII_DELETE = 0x7f;
+
+const hasControlCharacter = (text: string) => {
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.codePointAt(index) ?? 0;
+
+    if (code <= MAX_ASCII_CONTROL || code === ASCII_DELETE) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const HTTP_SCHEME_PREFIX = /^https?:\/\//iu;
+
+const INTERNAL_PATHS = new Set([
+  "/unsubscribe",
+  "/preferences",
+  "/confirm",
+  "/t/o",
+  "/t/c",
+]);
+
+const HTML_ENTITY =
+  /&(?:#(?<dec>\d+)|#x(?<hex>[0-9a-f]+)|(?<named>amp|quot|lt|gt|apos));/giu;
+
+const HTML_ENTITY_MAP = new Map([
+  ["amp", "&"],
+  ["apos", "'"],
+  ["gt", ">"],
+  ["lt", "<"],
+  ["quot", '"'],
+]);
+
+const decodeCodePoint = (raw: string, radix: number, fallback: string) => {
+  const codePoint = Number.parseInt(raw, radix);
+
+  if (
+    !Number.isSafeInteger(codePoint) ||
+    codePoint < 0 ||
+    codePoint > 0x10_ff_ff ||
+    (codePoint >= 0xd8_00 && codePoint <= 0xdf_ff)
+  ) {
+    return fallback;
+  }
+
+  return String.fromCodePoint(codePoint);
+};
+
+const decodeHtmlEntities = (text: string) =>
+  text.replaceAll(
+    HTML_ENTITY,
+    (
+      match,
+      dec: string | undefined,
+      hex: string | undefined,
+      named: string | undefined
+    ) => {
+      if (named !== undefined) {
+        return HTML_ENTITY_MAP.get(named.toLowerCase()) ?? match;
+      }
+
+      if (dec !== undefined) {
+        return decodeCodePoint(dec, 10, match);
+      }
+
+      if (hex !== undefined) {
+        return decodeCodePoint(hex, 16, match);
+      }
+
+      return match;
+    }
+  );
+
+/**
+ * Validates and normalizes a destination URL for click tracking. Accepts only
+ * absolute `http:` or `https:` URLs with a non-empty hostname and no control
+ * characters; rejects `javascript:`, `data:`, protocol-relative `//`,
+ * `mailto:`, `tel:`, `#` fragments, and relative URLs so click redirects can
+ * never be abused as open redirects.
+ */
+export const parseTrackableUrl = (input: string) => {
+  const trimmed = input.trim();
+
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_TRACKABLE_URL_LENGTH ||
+    hasControlCharacter(trimmed) ||
+    !HTTP_SCHEME_PREFIX.test(trimmed)
+  ) {
+    return null;
+  }
+
+  const parsed = Url.fromString(trimmed);
+
+  if (Result.isFailure(parsed)) {
+    return null;
+  }
+
+  const url = parsed.success;
+
+  if (
+    !ALLOWED_SCHEMES.has(url.protocol) ||
+    url.hostname.length === 0 ||
+    url.href.length > MAX_TRACKABLE_URL_LENGTH
+  ) {
+    return null;
+  }
+
+  return url.href;
+};
+
+/** Whom an open tracking pixel identifies: a Campaign or Automation delivery for one Contact. */
+export type OpenTrackingTarget =
+  | {
+      readonly organizationId: OrganizationId;
+      readonly campaignId: CampaignId;
+      readonly contactId: ContactId;
+    }
+  | {
+      readonly organizationId: OrganizationId;
+      readonly automationRunId: AutomationRunId;
+      readonly automationStepId: StepId;
+      readonly contactId: ContactId;
+    };
+
+/** Whom a click tracking link identifies, plus the verified destination URL. */
+export type ClickTrackingTarget = OpenTrackingTarget & {
+  readonly url: string;
+};
+
+/** Optional request metadata passed when recording an open event. */
+export interface OpenTrackingContext {
+  readonly receivedAt?: DateTime.Utc;
+  readonly userAgent?: string | null;
+}
+
+/** One verified open or click event ready for immediate or micro-batched persistence. */
+export type TrackingEventInput =
+  | {
+      readonly kind: "open";
+      readonly receivedAt: DateTime.Utc;
+      readonly target: OpenTrackingTarget;
+      readonly userAgent: string | null;
+    }
+  | {
+      readonly kind: "click";
+      readonly receivedAt: DateTime.Utc;
+      readonly target: ClickTrackingTarget;
+    };
+
+/** One tracking event confirmed persisted against an existing recipient or delivery row. */
+export type RecordedTrackingEvent =
+  | {
+      readonly contactId: ContactId;
+      readonly kind: "open";
+      readonly likelyMachineOpen: boolean;
+    }
+  | {
+      readonly contactId: ContactId;
+      readonly kind: "click";
+      readonly url: string;
+    };
+
+/** Result of recording an open event, carrying whether it matched machine-open heuristics. */
+export interface RecordedOpenResult {
+  readonly likelyMachineOpen: boolean;
+  readonly recorded: boolean;
+}
+
+/**
+ * Port: records open and click tracking events in Postgres, updating
+ * `delivery_events`, `campaign_totals`, `campaign_link_clicks`,
+ * `campaign_recipient_link_clicks`, `automation_deliveries`, and
+ * `contact_engagement` in one transaction scoped to `CurrentOrganization`.
+ */
+export class TrackingEvents extends Context.Service<
+  TrackingEvents,
+  {
+    readonly recordOpen: (
+      campaignId: CampaignId,
+      contactId: ContactId,
+      context?: OpenTrackingContext
+    ) => Effect.Effect<RecordedOpenResult, never, CurrentOrganizationTag>;
+    readonly recordClick: (
+      campaignId: CampaignId,
+      contactId: ContactId,
+      url: string
+    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+    readonly recordAutomationOpen?: (
+      runId: AutomationRunId,
+      stepId: StepId,
+      contactId: ContactId,
+      context?: OpenTrackingContext
+    ) => Effect.Effect<RecordedOpenResult, never, CurrentOrganizationTag>;
+    readonly recordAutomationClick?: (
+      runId: AutomationRunId,
+      stepId: StepId,
+      contactId: ContactId,
+      url: string
+    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+    readonly recordBatch?: (
+      events: readonly TrackingEventInput[]
+    ) => Effect.Effect<
+      readonly RecordedTrackingEvent[],
+      never,
+      CurrentOrganizationTag
+    >;
+  }
+>()("@repo/core/TrackingEvents") {}
+
+const CampaignOpenPayload = Schema.Tuple([
+  OrganizationIdSchema,
+  CampaignIdSchema,
+  ContactIdSchema,
+]);
+
+const AutomationOpenPayload = Schema.Tuple([
+  OrganizationIdSchema,
+  AutomationRunIdSchema,
+  StepIdSchema,
+  ContactIdSchema,
+]);
+
+const CampaignClickTuple = Schema.Tuple([
+  OrganizationIdSchema,
+  CampaignIdSchema,
+  ContactIdSchema,
+  Schema.String,
+]);
+
+const AutomationClickTuple = Schema.Tuple([
+  OrganizationIdSchema,
+  AutomationRunIdSchema,
+  StepIdSchema,
+  ContactIdSchema,
+  Schema.String,
+]);
+
+const decodeCampaignOpenPayload =
+  Schema.decodeUnknownEffect(CampaignOpenPayload);
+
+const decodeAutomationOpenPayload = Schema.decodeUnknownEffect(
+  AutomationOpenPayload
+);
+
+const decodeCampaignClickTuple = Schema.decodeUnknownEffect(CampaignClickTuple);
+
+const decodeAutomationClickTuple =
+  Schema.decodeUnknownEffect(AutomationClickTuple);
+
+/** Resolves the origin used for tracking links: `https://<trackingDomain>` if set, else `PublicPagesUrl`. */
+export const trackingOriginFor = (trackingDomain: string | null) =>
+  Effect.gen(function* resolveTrackingOrigin() {
+    if (trackingDomain !== null) {
+      return `https://${trackingDomain}`;
+    }
+
+    const { origin } = yield* PublicPagesUrl;
+
+    return origin;
+  });
+
+/** Signs an open-tracking token for one Contact and Campaign or Automation delivery. */
+export const signOpenToken = (target: OpenTrackingTarget) =>
+  Effect.gen(function* signOpen() {
+    const tokens = yield* SignedTokens;
+
+    const payload =
+      "campaignId" in target
+        ? [target.organizationId, target.campaignId, target.contactId].join(".")
+        : [
+            target.organizationId,
+            target.automationRunId,
+            target.automationStepId,
+            target.contactId,
+          ].join(".");
+
+    return yield* tokens.sign("track-open", payload);
+  });
+
+/** Verifies an open-tracking token and returns its target IDs. */
+export const verifyOpenToken = (token: string) =>
+  Effect.gen(function* verifyOpen() {
+    const tokens = yield* SignedTokens;
+    const payload = yield* tokens.verify("track-open", token);
+    const parts = payload.split(".");
+
+    if (parts.length === 4) {
+      const [organizationId, automationRunId, automationStepId, contactId] =
+        yield* decodeAutomationOpenPayload(parts).pipe(
+          Effect.mapError(() => new InvalidToken())
+        );
+
+      return {
+        automationRunId,
+        automationStepId,
+        contactId,
+        organizationId,
+      } satisfies OpenTrackingTarget;
+    }
+
+    const [organizationId, campaignId, contactId] =
+      yield* decodeCampaignOpenPayload(parts).pipe(
+        Effect.mapError(() => new InvalidToken())
+      );
+
+    return {
+      campaignId,
+      contactId,
+      organizationId,
+    } satisfies OpenTrackingTarget;
+  });
+
+/** Signs a click-tracking token containing the target IDs and validated destination URL. */
+export const signClickToken = (target: ClickTrackingTarget) =>
+  Effect.gen(function* signClick() {
+    const normalized = parseTrackableUrl(target.url);
+
+    if (normalized === null) {
+      return yield* new InvalidToken();
+    }
+
+    const tokens = yield* SignedTokens;
+
+    const payload =
+      "campaignId" in target
+        ? JSON.stringify([
+            target.organizationId,
+            target.campaignId,
+            target.contactId,
+            normalized,
+          ])
+        : JSON.stringify([
+            target.organizationId,
+            target.automationRunId,
+            target.automationStepId,
+            target.contactId,
+            normalized,
+          ]);
+
+    return yield* tokens.sign("track-click", payload);
+  });
+
+/**
+ * Verifies a click-tracking token and strictly re-validates that its
+ * destination URL is an absolute `http:` or `https:` URL.
+ */
+export const verifyClickToken = (token: string) =>
+  Effect.gen(function* verifyClick() {
+    const tokens = yield* SignedTokens;
+    const payload = yield* tokens.verify("track-click", token);
+
+    let parsed: unknown;
+
+    try {
+      parsed = JSON.parse(payload);
+    } catch {
+      return yield* new InvalidToken();
+    }
+
+    if (!Array.isArray(parsed)) {
+      return yield* new InvalidToken();
+    }
+
+    if (parsed.length === 4) {
+      const [organizationId, campaignId, contactId, rawUrl] =
+        yield* decodeCampaignClickTuple(parsed).pipe(
+          Effect.mapError(() => new InvalidToken())
+        );
+
+      const normalized = parseTrackableUrl(rawUrl);
+
+      if (normalized === null) {
+        return yield* new InvalidToken();
+      }
+
+      return {
+        campaignId,
+        contactId,
+        organizationId,
+        url: normalized,
+      } satisfies ClickTrackingTarget;
+    }
+
+    if (parsed.length === 5) {
+      const [
+        organizationId,
+        automationRunId,
+        automationStepId,
+        contactId,
+        rawUrl,
+      ] = yield* decodeAutomationClickTuple(parsed).pipe(
+        Effect.mapError(() => new InvalidToken())
+      );
+
+      const normalized = parseTrackableUrl(rawUrl);
+
+      if (normalized === null) {
+        return yield* new InvalidToken();
+      }
+
+      return {
+        automationRunId,
+        automationStepId,
+        contactId,
+        organizationId,
+        url: normalized,
+      } satisfies ClickTrackingTarget;
+    }
+
+    return yield* new InvalidToken();
+  });
+
+/** Full URL for a Campaign email's 1x1 open-tracking pixel. */
+export const openTrackingUrl = (
+  target: OpenTrackingTarget,
+  trackingDomain: string | null
+) =>
+  Effect.gen(function* buildOpenUrl() {
+    const baseOrigin = yield* trackingOriginFor(trackingDomain);
+    const token = yield* signOpenToken(target);
+
+    return `${baseOrigin}/t/o?token=${token}`;
+  });
+
+/** Full URL for a Campaign email's signed click-tracking redirect. */
+export const clickTrackingUrl = (
+  target: ClickTrackingTarget,
+  trackingDomain: string | null
+) =>
+  Effect.gen(function* buildClickUrl() {
+    const baseOrigin = yield* trackingOriginFor(trackingDomain);
+    const token = yield* signClickToken(target);
+
+    return `${baseOrigin}/t/c?token=${token}`;
+  });
+
+// WARNING: the link's signature is the only check here (ADR 0007, ADR 0016): only this install can sign one, for one Contact and Campaign.
+const inOrganizationOf =
+  (target: OpenTrackingTarget) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(CurrentOrganization, { id: target.organizationId })
+    );
+
+/**
+ * Whether `requestHostname` is allowed to serve open or click tracking for
+ * `target`'s Organization. On hosted installs, the Organization must have a
+ * verified custom `trackingDomain` matching `requestHostname`. On self-hosted
+ * installs, a configured `trackingDomain` accepts only that hostname, while
+ * an unset `trackingDomain` accepts the `PublicPagesUrl` hostname.
+ */
+export const isTrackingHostAllowed = (
+  target: OpenTrackingTarget,
+  requestHostname: string | null
+) =>
+  Effect.gen(function* checkTrackingHost() {
+    if (requestHostname === null) {
+      return false;
+    }
+
+    const organizations = yield* Organizations;
+    const cache = yield* Effect.serviceOption(TrackingDomainCache);
+
+    const loadTrackingDomain = () =>
+      organizations.trackingDomain.pipe(inOrganizationOf(target));
+
+    const trackingState = Option.isSome(cache)
+      ? yield* cache.value.getOrLoadOrgTrackingDomain(
+          target.organizationId,
+          loadTrackingDomain
+        )
+      : yield* loadTrackingDomain();
+
+    if (Option.isNone(trackingState)) {
+      return false;
+    }
+
+    const { hosted } = yield* DeploymentMode;
+
+    if (hosted) {
+      return (
+        trackingState.value.domain !== null &&
+        trackingState.value.verifiedAt !== null &&
+        requestHostname === trackingState.value.domain
+      );
+    }
+
+    if (trackingState.value.domain !== null) {
+      return requestHostname === trackingState.value.domain;
+    }
+
+    const { origin } = yield* PublicPagesUrl;
+
+    const parsedPublicPagesUrl = Url.fromString(origin);
+
+    const publicPagesHostname = Result.isFailure(parsedPublicPagesUrl)
+      ? null
+      : parsedPublicPagesUrl.success.hostname.toLowerCase();
+
+    return (
+      publicPagesHostname !== null && requestHostname === publicPagesHostname
+    );
+  });
+
+const recordOpenForTarget = (
+  target: OpenTrackingTarget,
+  context: OpenTrackingContext | undefined
+) =>
+  Effect.gen(function* recordOpenBranch() {
+    const tracking = yield* TrackingEvents;
+
+    if ("campaignId" in target) {
+      return yield* tracking
+        .recordOpen(target.campaignId, target.contactId, context)
+        .pipe(inOrganizationOf(target));
+    }
+
+    if (tracking.recordAutomationOpen === undefined) {
+      return { likelyMachineOpen: false, recorded: false };
+    }
+
+    return yield* tracking
+      .recordAutomationOpen(
+        target.automationRunId,
+        target.automationStepId,
+        target.contactId,
+        context
+      )
+      .pipe(inOrganizationOf(target));
+  });
+
+/** Records a verified open target in its Organization and evaluates `email_opened` Automation Triggers. */
+export const recordVerifiedOpen = (
+  target: OpenTrackingTarget,
+  context?: OpenTrackingContext
+) =>
+  Effect.gen(function* recordOpenTarget() {
+    const result = yield* recordOpenForTarget(target, context);
+
+    if (result.recorded) {
+      yield* emitAutomationTrigger({
+        contactId: target.contactId,
+        kind: "email_opened",
+        likelyMachineOpen: result.likelyMachineOpen,
+      }).pipe(inOrganizationOf(target));
+    }
+  });
+
+/** Records a verified click target in its Organization and evaluates `link_clicked` Automation Triggers. */
+export const recordVerifiedClick = (target: ClickTrackingTarget) =>
+  Effect.gen(function* recordClickTarget() {
+    const tracking = yield* TrackingEvents;
+
+    let recorded: boolean;
+
+    if ("campaignId" in target) {
+      recorded = yield* tracking
+        .recordClick(target.campaignId, target.contactId, target.url)
+        .pipe(inOrganizationOf(target));
+    } else if (tracking.recordAutomationClick === undefined) {
+      recorded = false;
+    } else {
+      recorded = yield* tracking
+        .recordAutomationClick(
+          target.automationRunId,
+          target.automationStepId,
+          target.contactId,
+          target.url
+        )
+        .pipe(inOrganizationOf(target));
+    }
+
+    if (recorded) {
+      yield* emitAutomationTrigger({
+        contactId: target.contactId,
+        kind: "link_clicked",
+        url: target.url,
+      }).pipe(inOrganizationOf(target));
+    }
+  });
+
+const isInternalMailquiltLink = (
+  href: string,
+  internalOrigins: ReadonlySet<string>
+) => {
+  const parsed = Url.fromString(href);
+
+  if (Result.isFailure(parsed)) {
+    return false;
+  }
+
+  const { origin, pathname } = parsed.success;
+
+  if (!internalOrigins.has(origin)) {
+    return false;
+  }
+
+  for (const internalPath of INTERNAL_PATHS) {
+    if (pathname === internalPath || pathname.startsWith(`${internalPath}/`)) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+/**
+ * Rewrites trackable `<a href="...">` links in a Campaign's HTML body to
+ * signed click-tracking URLs. Leaves HTML comments, `mailto:`, `tel:`, `#`
+ * fragments, non-http/https links, and Mailquilt's own unsubscribe,
+ * preferences, confirmation and tracking links untouched.
+ */
+export const rewriteLinksForTracking = (
+  html: string,
+  options: OpenTrackingTarget & { readonly trackingDomain: string | null }
+) =>
+  Effect.gen(function* rewriteLinks() {
+    const { origin: publicOrigin } = yield* PublicUrl;
+    const { origin: publicPagesOrigin } = yield* PublicPagesUrl;
+    const trackingOrigin = yield* trackingOriginFor(options.trackingDomain);
+
+    const internalOrigins = new Set([
+      publicOrigin,
+      publicPagesOrigin,
+      trackingOrigin,
+    ]);
+
+    const anchorTags = scanHtmlOpenTags(html, "a");
+
+    if (anchorTags.length === 0) {
+      return html;
+    }
+
+    const parts: string[] = [];
+    let cursor = 0;
+
+    for (const tag of anchorTags) {
+      const hrefAttr = tag.attributes.find((attr) => attr.name === "href");
+
+      if (hrefAttr === undefined || hrefAttr.value === null) {
+        continue;
+      }
+
+      const decodedHref = decodeHtmlEntities(hrefAttr.value);
+      const normalized = parseTrackableUrl(decodedHref);
+
+      if (
+        normalized === null ||
+        isInternalMailquiltLink(normalized, internalOrigins)
+      ) {
+        continue;
+      }
+
+      const clickTarget: ClickTrackingTarget =
+        "campaignId" in options
+          ? {
+              campaignId: options.campaignId,
+              contactId: options.contactId,
+              organizationId: options.organizationId,
+              url: normalized,
+            }
+          : {
+              automationRunId: options.automationRunId,
+              automationStepId: options.automationStepId,
+              contactId: options.contactId,
+              organizationId: options.organizationId,
+              url: normalized,
+            };
+
+      const trackedUrl = yield* clickTrackingUrl(
+        clickTarget,
+        options.trackingDomain
+      ).pipe(Effect.orDie);
+
+      const escapedTracked = escapeHtml(trackedUrl);
+
+      parts.push(
+        html.slice(cursor, hrefAttr.start),
+        `href="${escapedTracked}"`
+      );
+      cursor = hrefAttr.end;
+    }
+
+    if (cursor === 0) {
+      return html;
+    }
+
+    parts.push(html.slice(cursor));
+
+    return parts.join("");
+  });
+
+/**
+ * Injects the 1x1 open-tracking pixel `<img>` just before the last `</body>`
+ * outside HTML comments, or at the end of `html` when no `</body>` exists.
+ */
+export const injectOpenPixel = (html: string, pixelUrl: string) => {
+  const pixel = `<img src="${escapeHtml(pixelUrl)}" alt="" width="1" height="1" style="display:block;width:1px;height:1px;border:0;margin:0;padding:0;overflow:hidden" />`;
+  const at = findLastClosingBodyIndex(html);
+
+  return at === undefined
+    ? `${html}${pixel}`
+    : `${html.slice(0, at)}${pixel}${html.slice(at)}`;
+};

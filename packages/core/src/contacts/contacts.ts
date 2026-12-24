@@ -1,0 +1,535 @@
+import type {
+  AddressFlag,
+  ConsentEvent,
+  Contact,
+  ContactAlreadyExists,
+  ContactCsvRow,
+  ContactFieldFilterOperator,
+  ContactFieldNotFound,
+  ContactFieldsPatch,
+  ContactGdprExport,
+  ContactId,
+  ContactNotFound,
+  ContactPage,
+  InvalidContactFieldValue,
+  ListId,
+  ListNotFound,
+  SubscriptionStatus,
+  TagId,
+  TagNotFound,
+} from "@repo/domain";
+import { formatContactCsvHeader, formatContactCsvRows } from "@repo/domain";
+import { Context, Effect, Option, Stream } from "effect";
+
+import { checkRecentSignIn } from "../account/recent-sign-in.ts";
+import { checkContactEmail } from "../address-checks/address-checks.ts";
+import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
+import { Lists } from "../lists/lists.ts";
+import { SendConfirmationEmail } from "../lists/send-confirmation-email.ts";
+import {
+  bucketCount,
+  captureTelemetry,
+  Telemetry,
+} from "../observability/telemetry-port.ts";
+import { currentConsentActor } from "../organizations/current-membership.ts";
+import type { MembershipActor } from "../organizations/current-membership.ts";
+import {
+  CurrentOrganization,
+  currentOrganizationId,
+} from "../organizations/current-organization.ts";
+import { Organizations } from "../organizations/organizations.ts";
+import {
+  notifyOrganizationOwners,
+  recordSecurityEvent,
+  withSecurityEventTransaction,
+} from "../organizations/security-events.ts";
+import { Queue } from "../queue/queue.ts";
+import { ContactFields } from "./contact-fields.ts";
+
+/** How many Contacts are read per cursor-paged database batch during CSV export. */
+export const CONTACT_EXPORT_BATCH_SIZE = 2000;
+
+/** Which Contacts to list, and from where (ADR 0008). */
+export interface ContactFilter {
+  readonly after?: ContactId;
+  readonly before?: ContactId;
+  readonly fieldKey?: string;
+  readonly fieldOp?: ContactFieldFilterOperator;
+  readonly fieldValue?: string;
+  readonly listId?: ListId;
+  readonly search?: string;
+  readonly status?: SubscriptionStatus;
+  readonly tagId?: TagId;
+}
+
+/** Which Contacts to include in a CSV export. */
+export interface ContactExportFilter {
+  readonly fieldKey?: string;
+  readonly fieldOp?: ContactFieldFilterOperator;
+  readonly fieldValue?: string;
+  readonly list?: ListId;
+  readonly listId?: ListId;
+  readonly search?: string;
+  readonly status?: SubscriptionStatus;
+  readonly tagId?: TagId;
+}
+
+/** One cursor-bounded batch of Contacts for CSV export. */
+export interface ContactExportBatch {
+  readonly rows: readonly ContactCsvRow[];
+  readonly nextCursor: ContactId | null;
+}
+
+/** Changes to apply to an existing Contact. Omitted properties stay unchanged. */
+export interface ContactChanges {
+  readonly addressFlags?: readonly AddressFlag[] | undefined;
+  readonly email?: string | undefined;
+  readonly fields?: ContactFieldsPatch | undefined;
+}
+
+/** A pending Subscription created with a new Contact, needing a confirmation email. */
+export interface PendingSubscription {
+  readonly contactId: ContactId;
+  readonly listId: ListId;
+}
+
+/** Port: the Contacts of the Organization a request acts in. */
+export class Contacts extends Context.Service<
+  Contacts,
+  {
+    /**
+     * Creates a Contact subscribed to `lists` — as `pending` on any List that
+     * requires double opt-in, otherwise `subscribed` — and with any validated
+     * custom `fields`. `onPending` runs inside the same transaction with every
+     * `pending` Subscription created. Fails, creating nothing, if the
+     * Organization already has a Contact whose address differs from `email` at
+     * most in case, doesn't have one of the Lists, or a custom field is unknown
+     * or fails type validation.
+     */
+    readonly create: (
+      email: string,
+      lists: readonly ListId[],
+      fields: ContactFieldsPatch,
+      addressFlags: readonly AddressFlag[],
+      onPending: (
+        pending: readonly PendingSubscription[]
+      ) => Effect.Effect<void>,
+      source?: MembershipActor
+    ) => Effect.Effect<
+      Contact,
+      ContactAlreadyExists | ListNotFound | InvalidContactFieldValue,
+      CurrentOrganization
+    >;
+    /** Returns one Contact in the Organization. */
+    readonly get: (
+      id: ContactId
+    ) => Effect.Effect<Contact, ContactNotFound, CurrentOrganization>;
+    /**
+     * Returns the append-only consent audit log for one Contact, newest first.
+     */
+    readonly consentEvents: (
+      id: ContactId
+    ) => Effect.Effect<
+      readonly ConsentEvent[],
+      ContactNotFound,
+      CurrentOrganization
+    >;
+    /**
+     * Returns a complete single-Contact GDPR data export snapshot including
+     * profile, custom fields, Tags, Subscriptions, Opt-out and Suppression
+     * status, engagement summary, consent history, and retained delivery events.
+     */
+    readonly exportContact: (
+      id: ContactId
+    ) => Effect.Effect<ContactGdprExport, ContactNotFound, CurrentOrganization>;
+    /**
+     * Updates a Contact's email address and/or custom field values. Rejects
+     * case-insensitive email collisions within the Organization with
+     * `ContactAlreadyExists` without merging Contacts, preserving existing
+     * Subscriptions, custom fields, and Opt-out. Keys present in `fields` are
+     * set (or cleared when `null`); keys omitted are left unchanged. Fails
+     * without writing if any key is unknown or fails type validation.
+     */
+    readonly update: (
+      id: ContactId,
+      changes: ContactChanges
+    ) => Effect.Effect<
+      Contact,
+      ContactNotFound | ContactAlreadyExists | InvalidContactFieldValue,
+      CurrentOrganization
+    >;
+    /**
+     * Manually unsubscribes a Contact from one List, transitioning a
+     * `subscribed` or `pending` Subscription to `unsubscribed`. Never flips an
+     * `unsubscribed` Subscription back to `subscribed` and never lifts an
+     * Opt-out.
+     */
+    readonly unsubscribeFromList: (
+      id: ContactId,
+      listId: ListId,
+      source?: MembershipActor
+    ) => Effect.Effect<
+      Contact,
+      ContactNotFound | ListNotFound,
+      CurrentOrganization
+    >;
+    /**
+     * Permanently deletes a Contact in one transaction: inserts a non-removable
+     * `unsubscribed` Suppression if the Contact had an Opt-out or any
+     * `unsubscribed` Subscription (unless already Suppressed with a
+     * non-removable reason), sets `campaign_recipients.email = NULL` for the
+     * Contact, and deletes the Contact row (cascading Subscriptions, custom
+     * field values, engagement summary, and confirmation deliveries).
+     */
+    readonly remove: (
+      id: ContactId
+    ) => Effect.Effect<void, ContactNotFound, CurrentOrganization>;
+    /** One page of the Contacts `filter` matches, newest first. */
+    readonly page: (
+      filter: ContactFilter
+    ) => Effect.Effect<
+      ContactPage,
+      | ListNotFound
+      | TagNotFound
+      | ContactFieldNotFound
+      | InvalidContactFieldValue,
+      CurrentOrganization
+    >;
+    /**
+     * One cursor-bounded batch of the Contacts `filter` matches, newest first,
+     * with custom field values, Subscription statuses, and Opt-out timestamps
+     * for CSV export.
+     */
+    readonly exportBatch: (
+      filter: ContactExportFilter,
+      after: ContactId | undefined,
+      limit: number
+    ) => Effect.Effect<
+      ContactExportBatch,
+      | ListNotFound
+      | TagNotFound
+      | ContactFieldNotFound
+      | InvalidContactFieldValue,
+      CurrentOrganization
+    >;
+  }
+>()("@repo/core/Contacts") {}
+
+const isFilteredExport = (filter: ContactExportFilter) =>
+  filter.listId !== undefined ||
+  filter.list !== undefined ||
+  filter.tagId !== undefined ||
+  filter.search !== undefined ||
+  filter.fieldKey !== undefined;
+
+const exportEventSummary = (count: number, filter: ContactExportFilter) => {
+  const noun = count === 1 ? "contact" : "contacts";
+  const scope = isFilteredExport(filter) ? " (filtered)" : "";
+
+  return `Exported ${count} ${noun} to CSV${scope}.`;
+};
+
+/**
+ * Creates a Contact in the Organization this request acts in. For any chosen
+ * double opt-in List, the Subscription starts `pending` and its confirmation
+ * email is queued in the same transaction.
+ */
+export const createContact = (
+  email: string,
+  lists: readonly ListId[],
+  fields: ContactFieldsPatch = {},
+  options?: { readonly testContact?: boolean | undefined }
+) =>
+  Effect.gen(function* createOrganizationContact() {
+    const contacts = yield* Contacts;
+    const organizations = yield* Organizations;
+    const queue = yield* Queue;
+    const organizationId = yield* currentOrganizationId;
+    const source = yield* currentConsentActor;
+
+    const settings = yield* organizations.addressCheckSettings;
+    const addressFlags = yield* checkContactEmail(email, settings, "api");
+
+    const created = yield* contacts.create(
+      email,
+      lists,
+      fields,
+      addressFlags,
+      (pending) =>
+        pending.length === 0
+          ? Effect.void
+          : queue.enqueue(
+              pending.map(
+                ({ contactId, listId }) =>
+                  new SendConfirmationEmail({
+                    contactId,
+                    listId,
+                    organizationId,
+                  })
+              )
+            ),
+      source
+    );
+
+    for (const subscription of created.subscriptions) {
+      if (subscription.status === "subscribed") {
+        yield* emitAutomationTrigger({
+          contactId: created.id,
+          kind: "list_joined",
+          listId: subscription.listId,
+        });
+      }
+    }
+
+    for (const [fieldKey, value] of Object.entries(fields)) {
+      if (value !== null && value !== undefined) {
+        yield* emitAutomationTrigger({
+          contactId: created.id,
+          fieldKey,
+          kind: "field_changed",
+          value: created.fields[fieldKey] ?? null,
+        });
+      }
+    }
+
+    if (options?.testContact === true) {
+      yield* captureTelemetry({
+        event: "test_contact_added",
+        organizationId,
+        properties: {},
+      });
+    }
+
+    return created;
+  });
+
+/** Returns one Contact in the Organization this request acts in. */
+export const getContact = (id: ContactId) =>
+  Effect.gen(function* getOrganizationContact() {
+    const contacts = yield* Contacts;
+
+    return yield* contacts.get(id);
+  });
+
+/** Returns the append-only consent history for one Contact, newest first. */
+export const listContactConsentEvents = (id: ContactId) =>
+  Effect.gen(function* listOrganizationContactConsentEvents() {
+    const contacts = yield* Contacts;
+
+    return yield* contacts.consentEvents(id);
+  });
+
+/**
+ * Exports all stored data for one Contact in the Organization as a GDPR JSON
+ * snapshot. Does not require 10-minute re-confirmation because a single
+ * Contact's data is already visible to the acting member.
+ */
+export const exportContactData = (id: ContactId) =>
+  Effect.gen(function* exportOrganizationContact() {
+    const contacts = yield* Contacts;
+
+    return yield* contacts.exportContact(id);
+  });
+
+/** Updates a Contact's email address and/or custom field values in the Organization this request acts in. */
+export const updateContact = (id: ContactId, changes: ContactChanges) =>
+  Effect.gen(function* updateOrganizationContact() {
+    const contacts = yield* Contacts;
+
+    let updated: Contact;
+
+    if (changes.email === undefined) {
+      updated = yield* contacts.update(id, changes);
+    } else {
+      const organizations = yield* Organizations;
+      const settings = yield* organizations.addressCheckSettings;
+
+      const addressFlags = yield* checkContactEmail(
+        changes.email,
+        settings,
+        "api"
+      );
+
+      updated = yield* contacts.update(id, {
+        ...changes,
+        addressFlags,
+      });
+    }
+
+    if (changes.fields !== undefined) {
+      for (const fieldKey of Object.keys(changes.fields)) {
+        yield* emitAutomationTrigger({
+          contactId: updated.id,
+          fieldKey,
+          kind: "field_changed",
+          value: updated.fields[fieldKey] ?? null,
+        });
+      }
+    }
+
+    return updated;
+  });
+
+/** Manually unsubscribes a Contact from a List in the Organization this request acts in. */
+export const unsubscribeContactFromList = (id: ContactId, listId: ListId) =>
+  Effect.gen(function* unsubscribeOrganizationContact() {
+    const contacts = yield* Contacts;
+    const source = yield* currentConsentActor;
+
+    return yield* contacts.unsubscribeFromList(id, listId, source);
+  });
+
+/** Permanently deletes a Contact in the Organization this request acts in. */
+export const removeContact = (id: ContactId) =>
+  Effect.gen(function* removeOrganizationContact() {
+    const contacts = yield* Contacts;
+
+    return yield* contacts.remove(id);
+  });
+
+/** One page of the Organization's Contacts, newest first. */
+export const listContacts = (filter: ContactFilter) =>
+  Effect.gen(function* listOrganizationContacts() {
+    const contacts = yield* Contacts;
+
+    return yield* contacts.page(filter);
+  });
+
+/**
+ * Exports matching Contacts with custom fields and Subscription statuses as an
+ * RFC 4180 CSV byte stream with spreadsheet formula-injection escaping.
+ *
+ * Requires a sign-in within the last 10 minutes, records a `contacts_exported`
+ * security event, and alerts all Organization owners. Validates filters on the
+ * first cursor batch before returning the stream, then lazily streams remaining
+ * pages via `Stream.paginate` so peak memory stays O(page size).
+ */
+export const exportContacts = (filter: ContactExportFilter) =>
+  Effect.gen(function* exportOrganizationContacts() {
+    yield* checkRecentSignIn;
+
+    const resolvedListId = filter.listId ?? filter.list;
+
+    const normalizedFilter: ContactExportFilter =
+      resolvedListId === undefined
+        ? filter
+        : { ...filter, list: resolvedListId, listId: resolvedListId };
+
+    const contacts = yield* Contacts;
+    const contactFields = yield* ContactFields;
+    const lists = yield* Lists;
+    const organization = yield* CurrentOrganization;
+
+    const [fieldDefinitions, allLists] = yield* Effect.all([
+      contactFields.list(),
+      lists.names,
+    ]);
+
+    const fieldColumns = fieldDefinitions.map((field) => ({ key: field.key }));
+
+    const listColumns = allLists.map((list) => ({
+      id: list.id,
+      name: list.name,
+    }));
+
+    const firstBatch = yield* contacts.exportBatch(
+      normalizedFilter,
+      undefined,
+      CONTACT_EXPORT_BATCH_SIZE
+    );
+
+    const telemetry = yield* Effect.serviceOption(Telemetry);
+
+    const recordExportAudit = (exportedCount: number) => {
+      const summary = exportEventSummary(exportedCount, normalizedFilter);
+
+      return withSecurityEventTransaction(
+        recordSecurityEvent("contacts_exported", summary)
+      ).pipe(
+        Effect.andThen(
+          notifyOrganizationOwners({
+            action: "Contacts exported",
+            detail: summary,
+          })
+        ),
+        Effect.andThen(
+          Option.match(telemetry, {
+            onNone: () => Effect.void,
+            onSome: (port) =>
+              port.capture({
+                event: "contacts_exported",
+                organizationId: organization.id,
+                properties: { count_bucket: bucketCount(exportedCount) },
+              }),
+          })
+        )
+      );
+    };
+
+    const auditContext =
+      yield* Effect.context<
+        Effect.Services<ReturnType<typeof recordExportAudit>>
+      >();
+
+    return Stream.suspend(() => {
+      let exportedCount = firstBatch.rows.length;
+
+      const initialChunks: string[] = [
+        formatContactCsvHeader(fieldColumns, listColumns),
+      ];
+
+      if (firstBatch.rows.length > 0) {
+        initialChunks.push(
+          formatContactCsvRows(firstBatch.rows, fieldColumns, listColumns)
+        );
+      }
+
+      const tailPages =
+        firstBatch.rows.length === 0 || firstBatch.nextCursor === null
+          ? Stream.empty
+          : Stream.paginate(firstBatch.nextCursor, (cursor) =>
+              contacts
+                .exportBatch(
+                  normalizedFilter,
+                  cursor,
+                  CONTACT_EXPORT_BATCH_SIZE
+                )
+                .pipe(
+                  Effect.provideService(CurrentOrganization, organization),
+                  Effect.orDie,
+                  Effect.map((batch) => {
+                    if (batch.rows.length === 0) {
+                      return [[], Option.none<ContactId>()] as const;
+                    }
+
+                    exportedCount += batch.rows.length;
+
+                    return [
+                      [
+                        formatContactCsvRows(
+                          batch.rows,
+                          fieldColumns,
+                          listColumns
+                        ),
+                      ],
+                      batch.nextCursor === null
+                        ? Option.none<ContactId>()
+                        : Option.some(batch.nextCursor),
+                    ] as const;
+                  })
+                )
+            );
+
+      return Stream.fromIterable(initialChunks).pipe(
+        Stream.concat(tailPages),
+        Stream.ensuring(
+          Effect.suspend(() =>
+            recordExportAudit(exportedCount).pipe(
+              Effect.provideContext(auditContext)
+            )
+          )
+        ),
+        Stream.encodeText
+      );
+    });
+  });

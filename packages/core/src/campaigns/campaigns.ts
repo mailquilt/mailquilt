@@ -1,0 +1,2826 @@
+import type {
+  Campaign,
+  CampaignDeliveryIssuePage,
+  CampaignDeliveryIssueType,
+  CampaignDraft,
+  CampaignLists,
+  CampaignId,
+  CampaignNotFound,
+  CampaignOverview,
+  CampaignPage,
+  CampaignPreviewRequest,
+  CampaignReport,
+  CampaignStatus,
+  CampaignTestSendRequest,
+  ContactFields,
+  ContactId,
+  ListNotFound,
+  MissedScheduleReason,
+  NoSubscribedContacts,
+  OrganizationId,
+  OrganizationSuspended,
+  PostalAddressRequired,
+  ProviderConnectionId,
+  ScheduleRequest,
+  SegmentNotFound,
+  SendFailureReason,
+  Sender,
+  TemplateFormat,
+} from "@repo/domain";
+import {
+  CampaignNotDraft,
+  CampaignNotSending,
+  CampaignPreview,
+  postalAddressLine,
+  ProviderConnectionNotFound,
+  renderMergeTagsHtml,
+  renderMergeTagsSubject,
+  SAMPLE_FIRST_WAIT_MINUTES,
+  ScheduleInPast,
+  scheduledInstant,
+  SendFailed,
+  TEST_EMAIL_LIMIT,
+  TestEmailSent,
+  TrackingDomainRequired,
+  withFooterHtml,
+  withFooterText,
+} from "@repo/domain";
+import {
+  Cause,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Option,
+  Ref,
+  Semaphore,
+} from "effect";
+import type { Types } from "effect";
+
+import { CurrentUser } from "../account/current-user.ts";
+import { verifySignupAddress } from "../address-checks/integrations.ts";
+import { advanceAutomationRun } from "../automations/automations.ts";
+import {
+  isOrganizationBillingReadOnly,
+  recordHostedAcceptedSends,
+  requireCampaignVolumeAvailable,
+} from "../billing/billing.ts";
+import { processContactImport } from "../contacts/contact-imports.ts";
+import { Contacts } from "../contacts/contacts.ts";
+import { notifyOwnersCampaignAutoPaused } from "../delivery/delivery-feedback.ts";
+import type { AutoPausedCampaign } from "../delivery/delivery-feedback.ts";
+import {
+  EventRetention,
+  eventRetentionCutoff,
+} from "../delivery/event-retention.ts";
+import { DeploymentMode } from "../instance/deployment-mode.ts";
+import { sendConfirmationEmail } from "../lists/confirmations.ts";
+import { preferencesUrl } from "../lists/preferences-link.ts";
+import { scrubLogText } from "../observability/log-scrub.ts";
+import {
+  bucketCount,
+  bucketDurationMs,
+  bucketLeadTimeMs,
+  captureTelemetry,
+  whenTelemetryEnabled,
+} from "../observability/telemetry-port.ts";
+import type { TelemetryProvider } from "../observability/telemetry-port.ts";
+import { CurrentOrganization } from "../organizations/current-organization.ts";
+import {
+  Organizations,
+  requireOrganizationNotSuspended,
+} from "../organizations/organizations.ts";
+import type { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
+import type { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
+import { ProviderConnections } from "../providers/provider-connections.ts";
+import type {
+  BatchSendItemResult,
+  OutgoingEmail,
+  SentEmail,
+} from "../providers/provider-port.ts";
+import {
+  CREDENTIAL_RELOAD_WAIT_THRESHOLD,
+  sendBatchThrough,
+  sendingRateOf,
+  sendThrough,
+  supportsBatchSend,
+} from "../providers/provider.ts";
+import type { ProviderConnectionWithCredentials } from "../providers/provider.ts";
+import type { SendBounced, SyncBounceKind } from "../providers/send-bounced.ts";
+import type { SendDeferred } from "../providers/send-deferred.ts";
+import type { SendGridProvider } from "../providers/sendgrid/sendgrid-provider.ts";
+import type { SesProvider } from "../providers/ses/ses-provider.ts";
+import { pollSmtpBounceMailbox } from "../providers/smtp/smtp-bounce-mailboxes.ts";
+import {
+  signSmtpFeedbackToken,
+  SMTP_FEEDBACK_HEADER,
+} from "../providers/smtp/smtp-feedback-token.ts";
+import type { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
+import { buildSmtpBounceEnvelope } from "../providers/smtp/smtp-verp.ts";
+import { asQueuedFor, Queue, QUEUE_RETRIES } from "../queue/queue.ts";
+import type { QueueMessage } from "../queue/queue.ts";
+import { Scheduler } from "../queue/scheduler.ts";
+import { consumeRateLimit } from "../security/rate-limiter.ts";
+import { requireReadySendingDomain } from "../sending-domains/sending-domains.ts";
+import { plainTextOf } from "../shared/plain-text.ts";
+import { deliverTransactionalMessage } from "../transactional/transactional-messages.ts";
+import { BatchDeferred } from "./batch-deferred.ts";
+import { BatchStillSending } from "./batch-still-sending.ts";
+import { CampaignChanged } from "./campaign-changed.ts";
+import { resolveCampaignDispatchLane } from "./campaign-dispatch-lane.ts";
+import type { CampaignDispatchLane } from "./campaign-dispatch-lane.ts";
+import {
+  compileCampaignTemplate,
+  renderCompiledCampaignEmail,
+} from "./campaign-render.ts";
+import { EvaluateCampaignSample } from "./evaluate-campaign-sample.ts";
+import { PrepareCampaignSnapshot } from "./prepare-campaign-snapshot.ts";
+import { SendCampaignBatch } from "./send-campaign-batch.ts";
+import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
+import { unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe.ts";
+
+/** How many of a Campaign's recipients one queue message sends to. */
+export const SEND_BATCH_SIZE = 100;
+
+/** Maximum number of in-flight batch jobs kept queued per Campaign (ADR 0027). */
+export const CAMPAIGN_DISPATCH_WINDOW_SIZE = 4;
+
+/** Maximum number of in-flight batch jobs kept queued per hosted Scale-lane Campaign (ADR 0027). */
+export const CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE = 12;
+
+/** Returns the sliding-window dispatch size for a Campaign dispatch lane (ADR 0027). */
+export const campaignDispatchWindowSizeFor = (lane: CampaignDispatchLane) =>
+  lane === "scale"
+    ? CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE
+    : CAMPAIGN_DISPATCH_WINDOW_SIZE;
+
+/** How many expired `campaign_recipients` rows one maintenance chunk deletes. */
+export const CAMPAIGN_RECIPIENT_PRUNE_BATCH_SIZE = 5000;
+
+/** Maximum chunks deleted per daily maintenance run (200 × 5,000 = 1,000,000 rows). */
+export const CAMPAIGN_RECIPIENT_PRUNE_MAX_CHUNKS = 200;
+
+/** Optional chunking overrides for `Campaigns.pruneExpiredRecipients`. */
+export interface PruneExpiredRecipientsOptions {
+  readonly chunkSize?: number | undefined;
+  readonly maxChunks?: number | undefined;
+}
+
+/** Outcome of one bounded daily `campaign_recipients` retention pass. */
+export interface PrunedCampaignRecipientsResult {
+  readonly deleted: number;
+  readonly reachedLimit: boolean;
+}
+
+/** Which page of Campaigns to list (ADR 0008). */
+export interface CampaignFilter {
+  readonly after?: CampaignId;
+  readonly before?: CampaignId;
+}
+
+/** Which category and page of Campaign delivery issues to list (ADR 0008). */
+export interface CampaignDeliveryIssueFilter {
+  readonly after?: ContactId;
+  readonly before?: ContactId;
+  readonly type: CampaignDeliveryIssueType;
+}
+
+interface QueuedRecipient {
+  readonly contactId: ContactId;
+  readonly email: string | null;
+  readonly fields: ContactFields;
+}
+
+interface DeliverableRecipient extends QueuedRecipient {
+  readonly email: string;
+}
+
+/** What one queue message sends: the Campaign's content, status, and its recipients in that batch still queued. */
+export interface CampaignBatch {
+  readonly status: CampaignStatus;
+  readonly subject: string;
+  readonly from: typeof Sender.Type;
+  readonly replyTo: string | null;
+  readonly html: string;
+  readonly organizationName: string;
+  /** `null` only for a Campaign that started sending before Organizations had one. */
+  readonly postalAddress: string | null;
+  readonly trackingDomain: string | null;
+  readonly trackingDomainVerifiedAt: DateTime.Utc | null;
+  readonly trackOpens: boolean;
+  readonly trackClicks: boolean;
+  readonly providerConnectionId: ProviderConnectionId | null;
+  readonly recipients: readonly QueuedRecipient[];
+}
+
+/** Whether a delivery of a batch claimed a recipient, and whether they still consent (see `Campaigns.claim`). */
+export type RecipientClaim = "consents" | "left" | "stopped" | "taken";
+
+/** What the Provider did with the Campaign for one recipient. */
+export type RecipientOutcome =
+  | {
+      readonly contactId: ContactId;
+      readonly sent: { readonly messageId: string };
+    }
+  | {
+      readonly contactId: ContactId;
+      readonly failed: SendFailed;
+      readonly syncBounce?: SyncBounceKind;
+    };
+
+/**
+ * The Campaign fields verified by `requireCampaignReadyToSend` before
+ * `startSending` or `schedule` commits, compared atomically in the status
+ * transition so no database lock is held during DNS lookups.
+ */
+export interface CheckedCampaignSend {
+  readonly fromEmail: string;
+  readonly trackOpens: boolean;
+  readonly trackClicks: boolean;
+}
+
+/** Port: the Campaigns of the Organization the work acts in. */
+export class Campaigns extends Context.Service<
+  Campaigns,
+  {
+    /**
+     * How many Contacts a Campaign to `lists` would be sent to now, worked
+     * out the same way `startSending` fixes them. Fails if the Organization
+     * doesn't have one of the Lists.
+     */
+    readonly countRecipients: (
+      lists: typeof CampaignLists.Type
+    ) => Effect.Effect<
+      number,
+      ListNotFound | SegmentNotFound,
+      CurrentOrganization
+    >;
+    /** Creates a draft. Fails if the Organization doesn't have its Lists, Segments, or Provider Connection. */
+    readonly create: (
+      draft: typeof CampaignDraft.Type
+    ) => Effect.Effect<
+      Campaign,
+      ListNotFound | SegmentNotFound | ProviderConnectionNotFound,
+      CurrentOrganization
+    >;
+    /** Replaces a draft's content. A Campaign that started sending can't change. */
+    readonly update: (
+      id: CampaignId,
+      draft: typeof CampaignDraft.Type
+    ) => Effect.Effect<
+      Campaign,
+      | CampaignNotFound
+      | CampaignNotDraft
+      | ListNotFound
+      | SegmentNotFound
+      | ProviderConnectionNotFound,
+      CurrentOrganization
+    >;
+    /** Deletes a draft Campaign. Non-draft Campaigns can't be deleted. */
+    readonly delete: (
+      id: CampaignId
+    ) => Effect.Effect<
+      void,
+      CampaignNotFound | CampaignNotDraft,
+      CurrentOrganization
+    >;
+    /**
+     * Copies any Campaign (regardless of status) into a new independent `draft`
+     * in one transaction, appending `" (copy)"` to its subject within the
+     * schema max length, clearing a deleted Provider Connection to `null`,
+     * copying targeted and excluded Lists, and resetting schedule and delivery
+     * fields.
+     */
+    readonly duplicate: (
+      id: CampaignId
+    ) => Effect.Effect<Campaign, CampaignNotFound, CurrentOrganization>;
+    readonly get: (
+      id: CampaignId
+    ) => Effect.Effect<Campaign, CampaignNotFound, CurrentOrganization>;
+    /** Delivery counts for one Campaign, stored separately from raw delivery events. */
+    readonly report: (
+      id: CampaignId
+    ) => Effect.Effect<CampaignReport, CampaignNotFound, CurrentOrganization>;
+    /** One page of recipients affected by a delivery issue for one Campaign. */
+    readonly deliveryIssues: (
+      id: CampaignId,
+      filter: CampaignDeliveryIssueFilter
+    ) => Effect.Effect<
+      CampaignDeliveryIssuePage,
+      CampaignNotFound,
+      CurrentOrganization
+    >;
+    /** One page of Campaigns, newest first. */
+    readonly page: (
+      filter: CampaignFilter
+    ) => Effect.Effect<CampaignPage, never, CurrentOrganization>;
+    /** Organization-wide Campaign summary for the Home overview and onboarding progress. */
+    readonly overview: () => Effect.Effect<
+      CampaignOverview,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Moves a draft to `sending`, or with `scheduledAt`, a Campaign
+     * scheduled for that instant, only if `fromEmail`, `trackOpens`, and
+     * `trackClicks` still match `checked`, and in the same transaction fixes
+     * who it goes to: every Contact with a subscribed Subscription to any of
+     * its Lists, none to a List it leaves out, no Opt-out and an address that
+     * isn't Suppressed, once each, in one query, split into batches of
+     * `batchSize`. `enqueue` is given the initial bounded window of batch
+     * numbers (at most `CAMPAIGN_DISPATCH_WINDOW_SIZE`, ADR 0027) and runs
+     * inside that transaction, so if it fails nothing changes. Fails with
+     * `CampaignChanged` if the Campaign is still in the expected status but
+     * one of its `checked` fields changed concurrently, or fails, changing
+     * nothing, if the Campaign isn't a draft (or isn't scheduled for
+     * `scheduledAt`), has no Provider Connection, its Organization has no
+     * postal address, or there's no one to send it to. An address can be
+     * changed but never removed, so it's still there when the batches go out.
+     * A draft sent now loses any schedule it missed.
+     */
+    readonly startSending: (
+      id: CampaignId,
+      batchSize: number,
+      checked: CheckedCampaignSend,
+      enqueue: (batches: readonly number[]) => Effect.Effect<void>,
+      scheduledAt?: DateTime.Utc,
+      dispatchWindowSize?: number,
+      enqueuePrepare?: Effect.Effect<void>
+    ) => Effect.Effect<
+      Campaign,
+      | CampaignChanged
+      | CampaignNotFound
+      | CampaignNotDraft
+      | OrganizationSuspended
+      | ProviderConnectionNotFound
+      | PostalAddressRequired
+      | NoSubscribedContacts,
+      CurrentOrganization
+    >;
+    /**
+     * Snapshots one independent keyset chunk (up to `CAMPAIGN_SNAPSHOT_CHUNK_SIZE`
+     * recipients) of a `preparing` Campaign, committing `recipients_total` and
+     * cursor progress atomically. Enqueues `enqueueContinue` if more rows remain,
+     * or flips `preparing` -> `sending` and calls `enqueueInitialBatches` once
+     * snapshotting finishes. Returns `Some(campaign)` only on the single atomic
+     * transition to `sending`.
+     */
+    readonly prepareSnapshotChunk: (
+      id: CampaignId,
+      batchSize: number,
+      enqueueContinue: Effect.Effect<void>,
+      enqueueInitialBatches: (
+        batches: readonly number[]
+      ) => Effect.Effect<void>,
+      dispatchWindowSize?: number
+    ) => Effect.Effect<Option.Option<Campaign>, never, CurrentOrganization>;
+    /**
+     * Makes a draft, or a scheduled Campaign, `scheduled` for `at` in
+     * `timeZone`, only if `fromEmail`, `trackOpens`, and `trackClicks` still
+     * match `checked`, after the checks `startSending` makes, in one
+     * transaction that `schedule` joins, so if it fails nothing changes. Fails
+     * with `CampaignChanged` if the Campaign is still a draft or scheduled but
+     * one of its `checked` fields changed concurrently.
+     */
+    readonly schedule: (
+      id: CampaignId,
+      at: DateTime.Utc,
+      timeZone: string,
+      checked: CheckedCampaignSend,
+      schedule: Effect.Effect<void>
+    ) => Effect.Effect<
+      Campaign,
+      | CampaignChanged
+      | CampaignNotFound
+      | CampaignNotDraft
+      | OrganizationSuspended
+      | ProviderConnectionNotFound
+      | PostalAddressRequired
+      | NoSubscribedContacts,
+      CurrentOrganization
+    >;
+    /** Makes a draft or scheduled Campaign a draft with no schedule. */
+    readonly cancelSchedule: (
+      id: CampaignId
+    ) => Effect.Effect<
+      Campaign,
+      CampaignNotFound | CampaignNotDraft,
+      CurrentOrganization
+    >;
+    /**
+     * Makes a Campaign still scheduled for `at` a draft again, keeping its
+     * schedule with why it was missed. Anything else is left as it is.
+     */
+    readonly missSchedule: (
+      id: CampaignId,
+      at: DateTime.Utc,
+      reason: MissedScheduleReason
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /** Makes a sending Campaign `paused`; one already paused stays so. */
+    readonly pause: (
+      id: CampaignId
+    ) => Effect.Effect<
+      Campaign,
+      CampaignNotFound | CampaignNotSending,
+      CurrentOrganization
+    >;
+    /**
+     * Makes a paused Campaign `sending` again, and in the same transaction
+     * gives `enqueue` every batch with a recipient still queued or claimed,
+     * so if it fails nothing changes; with none, the Campaign is `sent`. One
+     * already sending stays so, and nothing is queued.
+     */
+    readonly resume: (
+      id: CampaignId,
+      now: DateTime.Utc,
+      enqueue: (batches: readonly number[]) => Effect.Effect<void>,
+      dispatchWindowSize?: number
+    ) => Effect.Effect<
+      Campaign,
+      CampaignNotFound | CampaignNotSending | OrganizationSuspended,
+      CurrentOrganization
+    >;
+    /** Makes a sending or paused Campaign `cancelled`; one already cancelled stays so. */
+    readonly cancel: (
+      id: CampaignId
+    ) => Effect.Effect<
+      Campaign,
+      CampaignNotFound | CampaignNotSending,
+      CurrentOrganization
+    >;
+    /** The Campaign's content and the recipients in `batch` still queued, or none if it doesn't exist. */
+    readonly queuedBatch: (
+      id: CampaignId,
+      batch: number
+    ) => Effect.Effect<
+      Option.Option<CampaignBatch>,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Claims a recipient still queued for one delivery of its batch, at `at`,
+     * so no other delivery sends to them: `"stopped"` if the Campaign isn't
+     * sending, because it was paused or cancelled, and `"taken"` if they
+     * aren't queued, because another delivery claimed them or they were
+     * already recorded.
+     * A claimed recipient `"consents"` while they're still subscribed to one
+     * of the Lists the Campaign goes to, have no Opt-out and their address
+     * isn't Suppressed, and has `"left"` otherwise. The Lists it leaves out
+     * were applied when it started sending.
+     */
+    readonly claim: (
+      id: CampaignId,
+      contactId: ContactId,
+      at: DateTime.Utc
+    ) => Effect.Effect<RecipientClaim, never, CurrentOrganization>;
+    /**
+     * Claims up to `N` queued recipients and checks fresh consent, opt-out,
+     * and suppression state for all of them in a single SQL statement.
+     */
+    readonly claimBatch: (
+      id: CampaignId,
+      contactIds: readonly ContactId[],
+      at: DateTime.Utc
+    ) => Effect.Effect<
+      ReadonlyMap<ContactId, RecipientClaim>,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Records what happened to a recipient this delivery claimed, adds it to
+     * the Campaign's counts and, for an email the Provider accepted, writes a
+     * `sent` delivery event, in one statement. Returns `Some(autoPaused)` only
+     * when a synchronous hard bounce atomically crossed the auto-pause
+     * threshold.
+     */
+    readonly recordOutcome: (
+      id: CampaignId,
+      outcome: RecipientOutcome
+    ) => Effect.Effect<
+      Option.Option<AutoPausedCampaign>,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Records a completed micro-batch of recipient outcomes atomically in one
+     * transaction, preserving `campaign_recipients` -> `campaign_totals` ->
+     * `campaigns` lock ordering to prevent deadlocks with `DeliveryFeedback`.
+     */
+    readonly recordOutcomesBatch: (
+      id: CampaignId,
+      outcomes: readonly RecipientOutcome[]
+    ) => Effect.Effect<
+      Option.Option<AutoPausedCampaign>,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Puts a recipient this delivery claimed back in the queue, for the
+     * batch's next delivery to try.
+     */
+    readonly putBack: (
+      id: CampaignId,
+      contactId: ContactId
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
+     * Puts a micro-batch of claimed recipients back in the queue in one
+     * statement, for the batch's next delivery to try.
+     */
+    readonly putBackBatch: (
+      id: CampaignId,
+      contactIds: readonly ContactId[]
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
+     * Once a delivery of `batch` has tried everyone it could claim: records
+     * as `cutOff` every recipient in it claimed before `claimedBefore` and
+     * never recorded, whose delivery must have stopped, then, in a statement
+     * of its own, marks the Campaign, sending or paused, `sent` once none of
+     * its recipients are queued or claimed. When `enqueueNextBatch` is given
+     * and the batch is settled while the Campaign is still `sending`,
+     * atomically claims the next undispatched batch under row lock and
+     * enqueues it in the same transaction (ADR 0027). Says whether any in the
+     * batch are still unsettled: claimed by a delivery that may still be
+     * sending to them, or queued, such as put back by another delivery after
+     * this one read the batch.
+     */
+    readonly settleBatch: (
+      id: CampaignId,
+      batch: number,
+      claimedBefore: DateTime.Utc,
+      cutOff: SendFailed,
+      sampleEvaluateAt: DateTime.Utc,
+      scheduleSampleEvaluation: (at: DateTime.Utc) => Effect.Effect<void>,
+      enqueueNextBatch?: (batch: number) => Effect.Effect<void>
+    ) => Effect.Effect<
+      {
+        readonly completed?: CompletedCampaignSummary | undefined;
+        readonly unsettled: boolean;
+      },
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Evaluates a Sample-first Campaign after its 30-minute hold if it is
+     * still `sending` and waiting on `evaluateAt`: dispatches the remaining
+     * batches via `enqueueRemainder` when healthy, or atomically transitions
+     * to `paused` (`sample-failed`) and returns the alert summary.
+     */
+    readonly evaluateSample: (
+      id: CampaignId,
+      evaluateAt: DateTime.Utc,
+      enqueueRemainder: (batches: readonly number[]) => Effect.Effect<void>,
+      dispatchWindowSize?: number
+    ) => Effect.Effect<
+      Option.Option<AutoPausedCampaign>,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Prunes per-recipient delivery rows in `campaign_recipients` belonging to
+     * terminal (`sent` or `cancelled`) Campaigns finished strictly before
+     * `before`, in bounded `FOR UPDATE SKIP LOCKED` chunks across all
+     * Organizations while keeping `campaigns`, `campaign_totals`,
+     * `campaign_link_clicks`, `contact_engagement`, `contacts`, and
+     * `suppressions` intact.
+     */
+    readonly pruneExpiredRecipients: (
+      before: DateTime.Utc,
+      options?: PruneExpiredRecipientsOptions
+    ) => Effect.Effect<PrunedCampaignRecipientsResult>;
+  }
+>()("@repo/core/Campaigns") {}
+
+/** Summary returned by `settleBatch` only on the single atomic update that marks a Campaign `sent`. */
+export interface CompletedCampaignSummary {
+  readonly durationMs: number;
+  readonly failed: number;
+  readonly provider: TelemetryProvider | null;
+  readonly sent: number;
+}
+
+const mapMissedScheduleReason = (reason: MissedScheduleReason) => {
+  if (reason === "no-provider-connection") {
+    return "provider_deleted" as const;
+  }
+
+  if (reason === "no-subscribed-contacts") {
+    return "no_recipients" as const;
+  }
+
+  if (reason === "no-sending-domain" || reason === "sending-domain-not-ready") {
+    return "domain_not_ready" as const;
+  }
+
+  if (reason === "organization-suspended") {
+    return "organization_suspended" as const;
+  }
+
+  return "other" as const;
+};
+
+/** How many Contacts a Campaign to `lists` would be sent to now. */
+export const countRecipients = (lists: typeof CampaignLists.Type) =>
+  Effect.gen(function* countCampaignRecipients() {
+    const campaigns = yield* Campaigns;
+
+    return { recipients: yield* campaigns.countRecipients(lists) };
+  });
+
+const requireTrackingDomainIfHosted = (
+  trackOpens: boolean,
+  trackClicks: boolean
+) =>
+  Effect.gen(function* checkTrackingDomain() {
+    if (!trackOpens && !trackClicks) {
+      return;
+    }
+
+    const { hosted } = yield* DeploymentMode;
+
+    if (!hosted) {
+      return;
+    }
+
+    const organizations = yield* Organizations;
+    const trackingState = yield* organizations.trackingDomain;
+
+    if (
+      Option.isNone(trackingState) ||
+      trackingState.value.domain === null ||
+      trackingState.value.verifiedAt === null
+    ) {
+      return yield* new TrackingDomainRequired();
+    }
+  });
+
+const MAX_SEND_CHECK_ATTEMPTS = 3;
+
+const checkedSendOf = (
+  campaign: Pick<Campaign, "from" | "trackClicks" | "trackOpens">
+) =>
+  ({
+    fromEmail: campaign.from.email,
+    trackClicks: campaign.trackClicks,
+    trackOpens: campaign.trackOpens,
+  }) satisfies CheckedCampaignSend;
+
+const requireCampaignReadyToSend = (
+  campaign: Pick<Campaign, "from" | "trackClicks" | "trackOpens">
+) =>
+  Effect.gen(function* checkCampaignReadyToSend() {
+    yield* requireOrganizationNotSuspended;
+    yield* requireTrackingDomainIfHosted(
+      campaign.trackOpens,
+      campaign.trackClicks
+    );
+    yield* requireReadySendingDomain(campaign.from.email);
+  });
+
+/** Creates a draft Campaign, recording whether it started from a Template for telemetry. */
+export const createCampaignWithOrigin = (
+  draft: typeof CampaignDraft.Type,
+  origin: {
+    readonly fromTemplate: boolean;
+    readonly templateFormat: TemplateFormat | "none";
+  }
+) =>
+  Effect.gen(function* createOrganizationCampaign() {
+    yield* requireTrackingDomainIfHosted(
+      draft.trackOpens ?? false,
+      draft.trackClicks ?? false
+    );
+    const campaigns = yield* Campaigns;
+    const { id: organizationId } = yield* CurrentOrganization;
+    const created = yield* campaigns.create(draft);
+
+    yield* captureTelemetry({
+      event: "campaign_created",
+      organizationId,
+      properties: {
+        from_template: origin.fromTemplate,
+        template_format: origin.templateFormat,
+      },
+    });
+
+    return created;
+  });
+
+/** Creates a draft Campaign in the Organization this request acts in. */
+export const createCampaign = (draft: typeof CampaignDraft.Type) =>
+  createCampaignWithOrigin(draft, {
+    fromTemplate: false,
+    templateFormat: "none",
+  });
+
+/** Replaces a draft Campaign's content. */
+export const updateCampaign = (
+  id: CampaignId,
+  draft: typeof CampaignDraft.Type
+) =>
+  Effect.gen(function* updateOrganizationCampaign() {
+    yield* requireTrackingDomainIfHosted(
+      draft.trackOpens ?? false,
+      draft.trackClicks ?? false
+    );
+    const campaigns = yield* Campaigns;
+
+    return yield* campaigns.update(id, draft);
+  });
+
+/** Deletes a draft Campaign in the Organization this request acts in. */
+export const deleteCampaign = (id: CampaignId) =>
+  Effect.gen(function* deleteOrganizationCampaign() {
+    const campaigns = yield* Campaigns;
+
+    return yield* campaigns.delete(id);
+  });
+
+/** Duplicates any Campaign in the Organization into a fresh independent draft. */
+export const duplicateCampaign = (id: CampaignId) =>
+  Effect.gen(function* duplicateOrganizationCampaign() {
+    const campaigns = yield* Campaigns;
+    const { id: organizationId } = yield* CurrentOrganization;
+    const created = yield* campaigns.duplicate(id);
+
+    yield* captureTelemetry({
+      event: "campaign_created",
+      organizationId,
+      properties: {
+        from_template: false,
+        template_format: "none",
+      },
+    });
+
+    return created;
+  });
+
+/** One Campaign in the Organization. */
+export const getCampaign = (id: CampaignId) =>
+  Effect.gen(function* getOrganizationCampaign() {
+    const campaigns = yield* Campaigns;
+
+    return yield* campaigns.get(id);
+  });
+
+/** One Campaign's delivery report, from stored Campaign totals. */
+export const getCampaignReport = (id: CampaignId) =>
+  Effect.gen(function* getOrganizationCampaignReport() {
+    const campaigns = yield* Campaigns;
+
+    return yield* campaigns.report(id);
+  });
+
+/** One page of recipients affected by a delivery issue for a Campaign. */
+export const getCampaignDeliveryIssues = (
+  id: CampaignId,
+  filter: CampaignDeliveryIssueFilter
+) =>
+  Effect.gen(function* getOrganizationCampaignDeliveryIssues() {
+    const campaigns = yield* Campaigns;
+
+    return yield* campaigns.deliveryIssues(id, filter);
+  });
+
+/** One page of the Organization's Campaigns, newest first. */
+export const listCampaigns = (filter: CampaignFilter) =>
+  Effect.gen(function* listOrganizationCampaigns() {
+    const campaigns = yield* Campaigns;
+
+    return yield* campaigns.page(filter);
+  });
+
+/** Organization-wide Campaign summary for the Home overview and onboarding progress. */
+export const getCampaignOverview = () =>
+  Effect.gen(function* getOrganizationCampaignOverview() {
+    const campaigns = yield* Campaigns;
+
+    return yield* campaigns.overview();
+  });
+
+const PREVIEW_DEFAULT_EMAIL = "preview@example.com";
+
+const TEST_EMAIL_RULE = {
+  max: TEST_EMAIL_LIMIT.max,
+  window: Duration.minutes(TEST_EMAIL_LIMIT.minutes),
+};
+
+const resolvePreviewContext = (
+  request: {
+    readonly contactId?: ContactId;
+    readonly email?: string;
+    readonly fields?: ContactFields;
+  },
+  defaultEmail: string
+) =>
+  Effect.gen(function* resolveContext() {
+    if (request.contactId === undefined) {
+      return {
+        email: request.email ?? defaultEmail,
+        fields: request.fields ?? {},
+      };
+    }
+
+    const contacts = yield* Contacts;
+    const contact = yield* contacts.get(request.contactId);
+
+    return {
+      email: request.email ?? contact.email,
+      fields: {
+        ...contact.fields,
+        ...request.fields,
+      },
+    };
+  });
+
+const renderPreviewParts = (
+  subjectTemplate: string,
+  htmlTemplate: string,
+  context: {
+    readonly email: string;
+    readonly fields: ContactFields;
+  },
+  organization: {
+    readonly name: string;
+    readonly postalAddress: string | null;
+  }
+) => {
+  const subject = renderMergeTagsSubject(subjectTemplate, context);
+  const bodyHtml = renderMergeTagsHtml(htmlTemplate, context);
+  const bodyText = plainTextOf(bodyHtml);
+
+  const addressLine =
+    organization.postalAddress === null
+      ? null
+      : postalAddressLine(organization.name, organization.postalAddress);
+
+  const footer = {
+    addressLine,
+    preferencesUrl: null,
+    unsubscribeUrl: null,
+  };
+
+  return {
+    html: withFooterHtml(bodyHtml, footer),
+    subject,
+    text: withFooterText(bodyText, footer),
+  };
+};
+
+/**
+ * Renders a Campaign preview with merge tags substituted (HTML-escaped in
+ * `html`, raw in `text`, CR/LF-stripped in `subject`) and the Campaign footer
+ * appended. Accepts optional sample/Contact data and unsaved draft overrides.
+ */
+export const previewCampaign = (
+  id: CampaignId,
+  request: typeof CampaignPreviewRequest.Type
+) =>
+  Effect.gen(function* previewOrganizationCampaign() {
+    const campaigns = yield* Campaigns;
+    const organizations = yield* Organizations;
+
+    const campaign = yield* campaigns.get(id);
+    const organization = yield* organizations.current;
+
+    const context = yield* resolvePreviewContext(
+      request,
+      PREVIEW_DEFAULT_EMAIL
+    );
+
+    const rendered = renderPreviewParts(
+      request.subject ?? campaign.subject,
+      request.html ?? campaign.html,
+      context,
+      organization
+    );
+
+    return new CampaignPreview(rendered);
+  });
+
+/**
+ * Sends a test copy of a Campaign through the Campaign's configured Provider
+ * Connection, defaulting `to` to the signed-in member's email address
+ * (`CurrentUser.email`) when omitted. Enforces rate limits and Sending Domain
+ * readiness without mutating Campaign status, recipients, or delivery totals.
+ */
+export const sendCampaignTest = (
+  id: CampaignId,
+  request: typeof CampaignTestSendRequest.Type
+) =>
+  Effect.gen(function* sendOrganizationCampaignTest() {
+    yield* requireOrganizationNotSuspended;
+    const user = yield* CurrentUser;
+
+    yield* consumeRateLimit(`test-email:user:${user.id}`, TEST_EMAIL_RULE);
+
+    const campaigns = yield* Campaigns;
+    const connections = yield* ProviderConnections;
+    const organizations = yield* Organizations;
+
+    const recipient = request.to ?? user.email;
+    const campaign = yield* campaigns.get(id);
+    const context = yield* resolvePreviewContext(request, recipient);
+
+    yield* requireReadySendingDomain(campaign.from.email);
+
+    if (campaign.providerConnectionId === null) {
+      return yield* new ProviderConnectionNotFound();
+    }
+
+    const opened = yield* connections
+      .withCredentials(campaign.providerConnectionId)
+      .pipe(
+        Effect.catchTag("CredentialsUnreadable", () =>
+          Effect.fail(UNREADABLE_CREDENTIALS)
+        )
+      );
+
+    const organization = yield* organizations.current;
+
+    const rendered = renderPreviewParts(
+      request.subject ?? campaign.subject,
+      request.html ?? campaign.html,
+      context,
+      organization
+    );
+
+    const subject = rendered.subject.startsWith("[Test]")
+      ? rendered.subject
+      : `[Test] ${rendered.subject}`;
+
+    const email: Types.Mutable<OutgoingEmail> = {
+      from: campaign.from,
+      html: rendered.html,
+      subject,
+      text: rendered.text,
+      to: recipient,
+    };
+
+    if (campaign.replyTo !== null) {
+      email.replyTo = campaign.replyTo;
+    }
+
+    const sent = yield* sendThrough(opened, email).pipe(
+      Effect.tapError(() =>
+        captureTelemetry({
+          event: "campaign_test_sent",
+          organizationId: organization.id,
+          properties: {
+            provider: opened.provider,
+            succeeded: false,
+          },
+        })
+      ),
+      Effect.catchTags({
+        SendBounced: ({ failed }) => Effect.fail(failed),
+        SendDeferred: ({ failed }) => Effect.fail(failed),
+      })
+    );
+
+    yield* captureTelemetry({
+      event: "campaign_test_sent",
+      organizationId: organization.id,
+      properties: {
+        provider: opened.provider,
+        succeeded: true,
+      },
+    });
+
+    return new TestEmailSent({ messageId: sent.messageId });
+  });
+
+const batchMessages = (
+  organizationId: OrganizationId,
+  campaignId: CampaignId,
+  batches: readonly number[],
+  lane: CampaignDispatchLane
+) =>
+  batches.map(
+    (batch) =>
+      new SendCampaignBatch({ batch, campaignId, lane, organizationId })
+  );
+
+/**
+ * Schedules a draft, or a scheduled Campaign, to start sending at the
+ * date and time a member chose in a time zone, refusing one that has
+ * passed. It's checked as sending it now would be, its Sending Domain's DNS
+ * included, so a member learns now what would stop it.
+ */
+export const scheduleCampaign = (
+  id: CampaignId,
+  request: typeof ScheduleRequest.Type
+) =>
+  Effect.gen(function* scheduleOrganizationCampaign() {
+    const campaigns = yield* Campaigns;
+    const scheduler = yield* Scheduler;
+    const organization = yield* CurrentOrganization;
+    const now = yield* DateTime.now;
+
+    const at = yield* scheduledInstant(request).pipe(
+      Effect.fromOption,
+      Effect.orDie
+    );
+
+    if (!DateTime.isGreaterThan(at, now)) {
+      return yield* new ScheduleInPast();
+    }
+
+    for (let attempt = 0; attempt < MAX_SEND_CHECK_ATTEMPTS; attempt += 1) {
+      const campaign = yield* campaigns.get(id);
+
+      if (campaign.status !== "draft" && campaign.status !== "scheduled") {
+        return yield* new CampaignNotDraft();
+      }
+
+      yield* requireCampaignVolumeAvailable;
+      yield* requireCampaignReadyToSend(campaign);
+
+      const scheduled = yield* campaigns
+        .schedule(
+          id,
+          at,
+          request.timeZone,
+          checkedSendOf(campaign),
+          scheduler.schedule(
+            new StartScheduledCampaign({
+              at,
+              campaignId: id,
+              organizationId: organization.id,
+            }),
+            at
+          )
+        )
+        .pipe(
+          Effect.map(Option.some),
+          Effect.catchTag("CampaignChanged", () =>
+            Effect.succeed(Option.none())
+          )
+        );
+
+      if (Option.isSome(scheduled)) {
+        const scheduledCampaign = scheduled.value;
+
+        yield* whenTelemetryEnabled(
+          Effect.gen(function* recordCampaignScheduled() {
+            const leadTimeMs = Math.max(
+              0,
+              DateTime.toEpochMillis(at) - DateTime.toEpochMillis(now)
+            );
+
+            const recipientCount = yield* campaigns
+              .countRecipients({
+                excludedListIds: scheduledCampaign.excludedListIds,
+                excludedSegmentIds: scheduledCampaign.excludedSegmentIds,
+                listIds: scheduledCampaign.listIds,
+                segmentIds: scheduledCampaign.segmentIds,
+              })
+              .pipe(Effect.orElseSucceed(() => 0));
+
+            yield* captureTelemetry({
+              event: "campaign_scheduled",
+              organizationId: organization.id,
+              properties: {
+                lead_time_bucket: bucketLeadTimeMs(leadTimeMs),
+                recipient_bucket: bucketCount(recipientCount),
+              },
+            });
+          })
+        );
+
+        return scheduledCampaign;
+      }
+    }
+
+    return yield* new CampaignNotDraft();
+  });
+
+/**
+ * Sends a draft Campaign now: checks its Sending Domain's DNS, then fixes
+ * who it goes to and queues one message per batch of them, so the request
+ * answers at once and the emails go out in the background.
+ */
+export const sendCampaign = (id: CampaignId) =>
+  Effect.gen(function* sendOrganizationCampaign() {
+    const campaigns = yield* Campaigns;
+    const queue = yield* Queue;
+    const organization = yield* CurrentOrganization;
+    const lane = yield* resolveCampaignDispatchLane(organization.id);
+    const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
+
+    for (let attempt = 0; attempt < MAX_SEND_CHECK_ATTEMPTS; attempt += 1) {
+      const campaign = yield* campaigns.get(id);
+
+      if (campaign.status !== "draft") {
+        return yield* new CampaignNotDraft();
+      }
+
+      yield* requireCampaignVolumeAvailable;
+      yield* requireCampaignReadyToSend(campaign);
+
+      const started = yield* campaigns
+        .startSending(
+          id,
+          SEND_BATCH_SIZE,
+          checkedSendOf(campaign),
+          (batches) =>
+            queue.enqueue(batchMessages(organization.id, id, batches, lane)),
+          undefined,
+          dispatchWindowSize,
+          Effect.suspend(() =>
+            queue.enqueue([
+              new PrepareCampaignSnapshot({
+                campaignId: id,
+                lane,
+                organizationId: organization.id,
+              }),
+            ])
+          )
+        )
+        .pipe(
+          Effect.map(Option.some),
+          Effect.catchTag("CampaignChanged", () =>
+            Effect.succeed(Option.none())
+          )
+        );
+
+      if (Option.isSome(started)) {
+        const startedCampaign = started.value;
+
+        if (startedCampaign.status === "sending") {
+          yield* whenTelemetryEnabled(
+            Effect.gen(function* recordCampaignStarted() {
+              const connections =
+                yield* Effect.serviceOption(ProviderConnections);
+
+              const provider = Option.isSome(connections)
+                ? (yield* connections.value.all).find(
+                    (item) => item.id === startedCampaign.providerConnectionId
+                  )?.provider
+                : undefined;
+
+              if (provider !== undefined) {
+                yield* captureTelemetry({
+                  event: "campaign_started",
+                  organizationId: organization.id,
+                  properties: {
+                    excluded_list_count: startedCampaign.excludedListIds.length,
+                    mode: "immediate",
+                    provider,
+                    recipient_bucket: bucketCount(
+                      startedCampaign.recipients.total
+                    ),
+                    target_list_count: startedCampaign.listIds.length,
+                    tracking_enabled:
+                      startedCampaign.trackOpens || startedCampaign.trackClicks,
+                  },
+                });
+              }
+            })
+          );
+        }
+
+        return startedCampaign;
+      }
+    }
+
+    return yield* new CampaignNotDraft();
+  });
+
+/** Makes a scheduled Campaign a draft again. */
+export const cancelCampaignSchedule = (id: CampaignId) =>
+  Effect.gen(function* cancelOrganizationCampaignSchedule() {
+    const campaigns = yield* Campaigns;
+
+    return yield* campaigns.cancelSchedule(id);
+  });
+
+/** Holds a sending Campaign's emails not yet sent, until it's resumed. */
+export const pauseCampaign = (id: CampaignId) =>
+  Effect.gen(function* pauseOrganizationCampaign() {
+    const campaigns = yield* Campaigns;
+    const { id: organizationId } = yield* CurrentOrganization;
+    const paused = yield* campaigns.pause(id);
+
+    yield* captureTelemetry({
+      event: "campaign_interrupted",
+      organizationId,
+      properties: { action: "paused" },
+    });
+
+    return paused;
+  });
+
+/** Sends a paused Campaign's emails not yet sent, queuing again each batch that has any. */
+export const resumeCampaign = (id: CampaignId) =>
+  Effect.gen(function* resumeOrganizationCampaign() {
+    const campaigns = yield* Campaigns;
+    const queue = yield* Queue;
+    const organization = yield* CurrentOrganization;
+    const campaign = yield* campaigns.get(id);
+
+    if (campaign.status === "sending") {
+      return campaign;
+    }
+
+    if (campaign.status !== "paused") {
+      return yield* new CampaignNotSending();
+    }
+
+    yield* requireCampaignReadyToSend(campaign);
+
+    const now = yield* DateTime.now;
+    const lane = yield* resolveCampaignDispatchLane(organization.id);
+    const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
+
+    const resumed = yield* campaigns.resume(
+      id,
+      now,
+      (batches) =>
+        queue.enqueue(batchMessages(organization.id, id, batches, lane)),
+      dispatchWindowSize
+    );
+
+    yield* captureTelemetry({
+      event: "campaign_interrupted",
+      organizationId: organization.id,
+      properties: { action: "resumed" },
+    });
+
+    return resumed;
+  });
+
+/** Stops a sending or paused Campaign for good: the emails it hadn't sent never are. */
+export const cancelCampaign = (id: CampaignId) =>
+  Effect.gen(function* cancelOrganizationCampaign() {
+    const campaigns = yield* Campaigns;
+    const { id: organizationId } = yield* CurrentOrganization;
+    const cancelled = yield* campaigns.cancel(id);
+
+    yield* captureTelemetry({
+      event: "campaign_interrupted",
+      organizationId,
+      properties: { action: "cancelled" },
+    });
+
+    return cancelled;
+  });
+
+const startScheduledCampaign = (message: StartScheduledCampaign) =>
+  Effect.gen(function* startScheduled() {
+    const campaigns = yield* Campaigns;
+    const queue = yield* Queue;
+    const lane = yield* resolveCampaignDispatchLane(message.organizationId);
+    const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
+
+    const missed = (reason: MissedScheduleReason) => () =>
+      campaigns.missSchedule(message.campaignId, message.at, reason).pipe(
+        Effect.andThen(
+          captureTelemetry({
+            event: "campaign_schedule_missed",
+            organizationId: message.organizationId,
+            properties: { reason: mapMissedScheduleReason(reason) },
+          })
+        )
+      );
+
+    for (let attempt = 0; attempt < MAX_SEND_CHECK_ATTEMPTS; attempt += 1) {
+      const campaign = yield* campaigns
+        .get(message.campaignId)
+        .pipe(Effect.option);
+
+      if (
+        Option.isNone(campaign) ||
+        campaign.value.status !== "scheduled" ||
+        campaign.value.schedule === null ||
+        DateTime.toEpochMillis(campaign.value.schedule.at) !==
+          DateTime.toEpochMillis(message.at)
+      ) {
+        return;
+      }
+
+      if (yield* isOrganizationBillingReadOnly) {
+        return;
+      }
+
+      const withinVolumeLimit = yield* requireCampaignVolumeAvailable.pipe(
+        Effect.as(true),
+        Effect.catchTag("PlanVolumeLimitReached", () => Effect.succeed(false))
+      );
+
+      if (!withinVolumeLimit) {
+        return;
+      }
+
+      const ready = yield* requireCampaignReadyToSend(campaign.value).pipe(
+        Effect.as(true),
+        Effect.catchTags({
+          OrganizationSuspended: () =>
+            missed("organization-suspended")().pipe(Effect.as(false)),
+          SendingDomainNotReady: () =>
+            missed("sending-domain-not-ready")().pipe(Effect.as(false)),
+          SendingDomainRequired: () =>
+            missed("no-sending-domain")().pipe(Effect.as(false)),
+          TrackingDomainRequired: () =>
+            missed("tracking-domain-required")().pipe(Effect.as(false)),
+        }),
+        // WARNING: a lookup that failed, such as a DNS timeout, is a defect here, so the queue delivers the message again rather than the Campaign missing its time.
+        Effect.orDie
+      );
+
+      if (!ready) {
+        return;
+      }
+
+      const outcome = yield* campaigns
+        .startSending(
+          message.campaignId,
+          SEND_BATCH_SIZE,
+          checkedSendOf(campaign.value),
+          (batches) =>
+            queue.enqueue(
+              batchMessages(
+                message.organizationId,
+                message.campaignId,
+                batches,
+                lane
+              )
+            ),
+          message.at,
+          dispatchWindowSize,
+          Effect.suspend(() =>
+            queue.enqueue([
+              new PrepareCampaignSnapshot({
+                campaignId: message.campaignId,
+                lane,
+                organizationId: message.organizationId,
+              }),
+            ])
+          )
+        )
+        .pipe(
+          Effect.map((started) => ({ _tag: "started" as const, started })),
+          Effect.catchTags({
+            CampaignChanged: () => Effect.succeed({ _tag: "retry" as const }),
+            CampaignNotDraft: () => Effect.succeed({ _tag: "done" as const }),
+            CampaignNotFound: () => Effect.succeed({ _tag: "done" as const }),
+            NoSubscribedContacts: () =>
+              missed("no-subscribed-contacts")().pipe(
+                Effect.as({ _tag: "done" as const })
+              ),
+            OrganizationSuspended: () =>
+              missed("organization-suspended")().pipe(
+                Effect.as({ _tag: "done" as const })
+              ),
+            ProviderConnectionNotFound: () =>
+              missed("no-provider-connection")().pipe(
+                Effect.as({ _tag: "done" as const })
+              ),
+          }),
+          // WARNING: scheduling needs a postal address, and one can't be removed, so its absence now is a defect.
+          Effect.orDie
+        );
+
+      if (outcome._tag === "started") {
+        const startedCampaign = outcome.started;
+
+        if (startedCampaign.status === "sending") {
+          yield* whenTelemetryEnabled(
+            Effect.gen(function* recordScheduledCampaignStarted() {
+              const connections = yield* ProviderConnections;
+
+              const provider = (yield* connections.all).find(
+                (item) => item.id === startedCampaign.providerConnectionId
+              )?.provider;
+
+              if (provider !== undefined) {
+                yield* captureTelemetry({
+                  event: "campaign_started",
+                  organizationId: message.organizationId,
+                  properties: {
+                    excluded_list_count: startedCampaign.excludedListIds.length,
+                    mode: "scheduled",
+                    provider,
+                    recipient_bucket: bucketCount(
+                      startedCampaign.recipients.total
+                    ),
+                    target_list_count: startedCampaign.listIds.length,
+                    tracking_enabled:
+                      startedCampaign.trackOpens || startedCampaign.trackClicks,
+                  },
+                });
+              }
+            })
+          );
+        }
+
+        return;
+      }
+
+      if (outcome._tag === "done") {
+        return;
+      }
+    }
+
+    return yield* Effect.die(new CampaignChanged());
+  }).pipe(asQueuedFor(message));
+
+const SERVER_FAILURES = new Set<SendFailureReason>([
+  "auth",
+  "blocked",
+  "host-not-found",
+  "tls",
+  "unavailable",
+  "unreachable",
+]);
+
+const NO_LONGER_CONSENTS = new SendFailed({
+  detail:
+    "They unsubscribed, stopped marketing email or were suppressed before it was sent to them.",
+  reason: "failed",
+});
+
+const NO_CONNECTION = new SendFailed({
+  detail: "The Campaign's provider connection was deleted.",
+  reason: "failed",
+});
+
+const UNREADABLE_CREDENTIALS = new SendFailed({
+  detail:
+    "The Campaign's provider connection credentials couldn't be read. Re-enter them in Provider settings.",
+  reason: "failed",
+});
+
+type LoadedConnection =
+  | {
+      readonly _tag: "ready";
+      readonly opened: ProviderConnectionWithCredentials;
+    }
+  | { readonly _tag: "unavailable"; readonly failure: SendFailed };
+
+const MINUTE_MS = 60_000;
+
+const HTTP_MICRO_BATCH_SIZE = 25;
+
+const SMTP_MICRO_BATCH_SIZE = 4;
+
+const POSTMARK_FAST_BATCH_SIZE = 50;
+
+const POSTMARK_THROTTLED_BATCH_SIZE = 25;
+
+const POSTMARK_FAST_INTERVAL_MS = 100;
+
+const SLOW_SEND_INTERVAL_MS = 500;
+
+const postmarkBatchSizeFor = (interval: Option.Option<Duration.Duration>) =>
+  Option.isNone(interval) ||
+  Duration.toMillis(interval.value) <= POSTMARK_FAST_INTERVAL_MS
+    ? POSTMARK_FAST_BATCH_SIZE
+    : POSTMARK_THROTTLED_BATCH_SIZE;
+
+const microBatchSizeFor = (
+  loaded: LoadedConnection,
+  interval: Option.Option<Duration.Duration>
+) => {
+  if (
+    Option.isSome(interval) &&
+    Duration.toMillis(interval.value) >= SLOW_SEND_INTERVAL_MS
+  ) {
+    return 1;
+  }
+
+  if (loaded._tag === "ready" && loaded.opened.provider === "smtp") {
+    return SMTP_MICRO_BATCH_SIZE;
+  }
+
+  return HTTP_MICRO_BATCH_SIZE;
+};
+
+type MicroBatchDeliveryResult =
+  | {
+      readonly _tag: "outcome";
+      readonly outcome: RecipientOutcome;
+    }
+  | {
+      readonly _tag: "put_back";
+      readonly contactId: ContactId;
+    };
+
+const partitionChunkClaims = (
+  chunk: readonly QueuedRecipient[],
+  claims: ReadonlyMap<ContactId, RecipientClaim>
+) => {
+  const outcomes: RecipientOutcome[] = [];
+
+  const deliverables: {
+    readonly index: number;
+    readonly recipient: DeliverableRecipient;
+  }[] = [];
+
+  for (let index = 0; index < chunk.length; index += 1) {
+    const recipient = chunk[index];
+
+    if (recipient === undefined) {
+      continue;
+    }
+
+    const claim = claims.get(recipient.contactId) ?? "taken";
+
+    if (claim === "stopped") {
+      return { deliverables, outcomes, stopped: true };
+    }
+
+    if (claim === "taken") {
+      continue;
+    }
+
+    if (claim === "left" || recipient.email === null) {
+      outcomes.push({
+        contactId: recipient.contactId,
+        failed: NO_LONGER_CONSENTS,
+      });
+      continue;
+    }
+
+    deliverables.push({
+      index,
+      recipient: {
+        contactId: recipient.contactId,
+        email: recipient.email,
+        fields: recipient.fields,
+      },
+    });
+  }
+
+  return { deliverables, outcomes, stopped: false };
+};
+
+const collectDeliveryResults = (
+  results: readonly MicroBatchDeliveryResult[],
+  outcomes: RecipientOutcome[]
+) => {
+  const putBackIds: ContactId[] = [];
+  let acceptedCount = 0;
+
+  for (const result of results) {
+    if (result._tag === "put_back") {
+      putBackIds.push(result.contactId);
+    } else {
+      outcomes.push(result.outcome);
+
+      if ("sent" in result.outcome) {
+        acceptedCount += 1;
+      }
+    }
+  }
+
+  return { acceptedCount, putBackIds };
+};
+
+const mapDeliveryFailure = (
+  contactId: ContactId,
+  error: SendFailed | SendDeferred | SendBounced
+) => {
+  if (error._tag === "SendDeferred") {
+    return {
+      _tag: "put_back",
+      contactId,
+    } satisfies MicroBatchDeliveryResult;
+  }
+
+  if (error._tag === "SendBounced") {
+    return {
+      _tag: "outcome",
+      outcome: {
+        contactId,
+        failed: error.failed,
+        syncBounce: error.kind,
+      },
+    } satisfies MicroBatchDeliveryResult;
+  }
+
+  return {
+    _tag: "outcome",
+    outcome: {
+      contactId,
+      failed: error,
+    },
+  } satisfies MicroBatchDeliveryResult;
+};
+
+// WARNING: a claim older than this is taken to be a delivery that stopped, and its recipient is recorded as failed, so it must outlast any one email's send (60 seconds over SMTP) and the write after it; one that expires too soon only mislabels a recipient, never sends twice.
+const CLAIM_EXPIRES_AFTER = Duration.minutes(2);
+
+const CUT_OFF = new SendFailed({
+  detail:
+    "Sending to them was cut off, so it may or may not have reached them. It isn't sent again, so no one gets it twice.",
+  reason: "failed",
+});
+
+const canTrackBatch = (hosted: boolean, batch: CampaignBatch) =>
+  !hosted ||
+  (batch.trackingDomain !== null && batch.trackingDomainVerifiedAt !== null);
+
+const loadCampaignConnection = (
+  connections: typeof ProviderConnections.Service,
+  id: ProviderConnectionId | null
+) =>
+  id === null
+    ? Effect.succeed<LoadedConnection>({
+        _tag: "unavailable",
+        failure: NO_CONNECTION,
+      })
+    : connections.withCredentials(id).pipe(
+        Effect.map(
+          (opened) => ({ _tag: "ready", opened }) satisfies LoadedConnection
+        ),
+        Effect.catchTags({
+          CredentialsUnreadable: () =>
+            Effect.logWarning(
+              "Provider connection credentials couldn't be read; failing campaign batch"
+            ).pipe(
+              Effect.as<LoadedConnection>({
+                _tag: "unavailable",
+                failure: UNREADABLE_CREDENTIALS,
+              })
+            ),
+          ProviderConnectionNotFound: () =>
+            Effect.succeed<LoadedConnection>({
+              _tag: "unavailable",
+              failure: NO_CONNECTION,
+            }),
+        })
+      );
+
+const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
+  Effect.gen(function* sendBatch() {
+    const organizations = yield* Organizations;
+
+    if (
+      (yield* organizations.isSuspended) ||
+      (yield* isOrganizationBillingReadOnly)
+    ) {
+      return;
+    }
+
+    const campaigns = yield* Campaigns;
+    const connections = yield* ProviderConnections;
+    const queue = yield* Queue;
+    const scheduler = yield* Scheduler;
+
+    const settle = (allowRefill: boolean) =>
+      Effect.gen(function* settleBatch() {
+        const now = yield* DateTime.now;
+
+        const evaluateAt = DateTime.addDuration(
+          now,
+          Duration.minutes(SAMPLE_FIRST_WAIT_MINUTES)
+        );
+
+        const lane = allowRefill
+          ? yield* resolveCampaignDispatchLane(
+              message.organizationId,
+              message.lane
+            )
+          : undefined;
+
+        const enqueueNextBatch =
+          lane === undefined
+            ? undefined
+            : (nextBatch: number) =>
+                queue.enqueue(
+                  batchMessages(
+                    message.organizationId,
+                    message.campaignId,
+                    [nextBatch],
+                    lane
+                  )
+                );
+
+        const { completed, unsettled } = yield* campaigns.settleBatch(
+          message.campaignId,
+          message.batch,
+          DateTime.subtractDuration(now, CLAIM_EXPIRES_AFTER),
+          CUT_OFF,
+          evaluateAt,
+          (at) =>
+            scheduler.schedule(
+              new EvaluateCampaignSample({
+                campaignId: message.campaignId,
+                evaluateAt: at,
+                organizationId: message.organizationId,
+              }),
+              at
+            ),
+          enqueueNextBatch
+        );
+
+        if (completed !== undefined && completed.provider !== null) {
+          yield* captureTelemetry({
+            dedupKey: message.campaignId,
+            event: "campaign_completed",
+            organizationId: message.organizationId,
+            properties: {
+              duration_bucket: bucketDurationMs(completed.durationMs),
+              failed_bucket: bucketCount(completed.failed),
+              had_failures: completed.failed > 0,
+              provider: completed.provider,
+              sent_bucket: bucketCount(completed.sent),
+            },
+          });
+        }
+
+        return unsettled;
+      });
+
+    const found = yield* campaigns.queuedBatch(
+      message.campaignId,
+      message.batch
+    );
+
+    if (Option.isNone(found)) {
+      return;
+    }
+
+    const batch = found.value;
+
+    if (batch.status !== "sending") {
+      if (batch.status === "paused") {
+        yield* settle(false);
+      }
+
+      return;
+    }
+
+    if (batch.recipients.length === 0) {
+      if (yield* settle(true)) {
+        return yield* new BatchStillSending();
+      }
+
+      return;
+    }
+
+    const { hosted } = yield* DeploymentMode;
+    const canTrack = canTrackBatch(hosted, batch);
+
+    const compiledTemplate = yield* compileCampaignTemplate({
+      cacheKey: `campaign:${message.organizationId}:${message.campaignId}`,
+      canTrack,
+      html: batch.html,
+      subject: batch.subject,
+      trackClicks: batch.trackClicks,
+      trackingDomain: batch.trackingDomain,
+      trackOpens: batch.trackOpens,
+    });
+
+    const addressLine =
+      batch.postalAddress === null
+        ? null
+        : postalAddressLine(batch.organizationName, batch.postalAddress);
+
+    const loadConnection = (id: ProviderConnectionId | null) =>
+      loadCampaignConnection(connections, id);
+
+    const loaded = yield* loadConnection(batch.providerConnectionId);
+
+    const activeConnection = yield* Ref.make(
+      loaded._tag === "ready"
+        ? Option.some(loaded.opened)
+        : Option.none<ProviderConnectionWithCredentials>()
+    );
+
+    const rate =
+      loaded._tag === "ready"
+        ? yield* sendingRateOf(loaded.opened)
+        : Option.none<number>();
+
+    const interval = rate.pipe(
+      Option.map((perMinute) => Duration.millis(MINUTE_MS / perMinute))
+    );
+
+    const chunkSize = microBatchSizeFor(loaded, interval);
+
+    // WARNING: the queue drops a batch after its last delivery, so an email put off then would never be sent or recorded, and the Campaign would never finish; it's recorded failed instead.
+    const lastDelivery = attempt > QUEUE_RETRIES;
+
+    const serverFailure = yield* Ref.make(
+      loaded._tag === "unavailable"
+        ? Option.some(loaded.failure)
+        : Option.none<SendFailed>()
+    );
+
+    const serverPutOff = yield* Ref.make(false);
+    const anyPutOff = yield* Ref.make(false);
+    const stopped = yield* Ref.make(false);
+
+    // WARNING: the slot lease is acquired and awaited before the micro-batch is claimed, so however long the wait, claims are never old enough for another delivery to take them as cut off.
+    const reserveChunkSlots = (count: number) =>
+      Effect.gen(function* reserveSlotsForChunk() {
+        if (Option.isNone(interval) || batch.providerConnectionId === null) {
+          return null;
+        }
+
+        const now = yield* DateTime.now;
+        let firstSlot: DateTime.Utc | null = null;
+
+        if (count <= 1) {
+          const slot = yield* connections.takeSendSlot(
+            batch.providerConnectionId,
+            interval.value,
+            now
+          );
+
+          if (Option.isNone(slot)) {
+            yield* Ref.set(activeConnection, Option.none());
+            yield* Ref.set(serverFailure, Option.some(NO_CONNECTION));
+
+            return null;
+          }
+
+          firstSlot = slot.value;
+        } else {
+          const leased = yield* connections.takeSendSlots(
+            batch.providerConnectionId,
+            interval.value,
+            count,
+            now
+          );
+
+          if (Option.isNone(leased)) {
+            yield* Ref.set(activeConnection, Option.none());
+            yield* Ref.set(serverFailure, Option.some(NO_CONNECTION));
+
+            return null;
+          }
+
+          ({ firstSlot } = leased.value);
+        }
+
+        const reserved = yield* DateTime.now;
+
+        if (DateTime.isGreaterThan(firstSlot, reserved)) {
+          const waitDuration = DateTime.distance(reserved, firstSlot);
+
+          yield* Effect.sleep(waitDuration);
+
+          if (
+            Duration.isGreaterThanOrEqualTo(
+              waitDuration,
+              CREDENTIAL_RELOAD_WAIT_THRESHOLD
+            )
+          ) {
+            const refreshed = yield* loadConnection(batch.providerConnectionId);
+
+            if (refreshed._tag === "unavailable") {
+              yield* Ref.set(activeConnection, Option.none());
+              yield* Ref.set(serverFailure, Option.some(refreshed.failure));
+
+              return null;
+            }
+
+            yield* Ref.set(activeConnection, Option.some(refreshed.opened));
+          }
+        }
+
+        return firstSlot;
+      });
+
+    const buildOutgoingEmail = (
+      recipient: DeliverableRecipient,
+      currentConnection: Option.Option<ProviderConnectionWithCredentials>
+    ) =>
+      Effect.gen(function* buildRecipientEmail() {
+        const unsubscribe = yield* unsubscribeUrl({
+          campaignId: message.campaignId,
+          contactId: recipient.contactId,
+          organizationId: message.organizationId,
+        });
+
+        const preferences = yield* preferencesUrl({
+          contactId: recipient.contactId,
+          organizationId: message.organizationId,
+        });
+
+        const rendered = yield* renderCompiledCampaignEmail(compiledTemplate, {
+          addressLine,
+          campaignId: message.campaignId,
+          contactId: recipient.contactId,
+          email: recipient.email,
+          fields: recipient.fields,
+          organizationId: message.organizationId,
+          preferencesUrl: preferences,
+          unsubscribeUrl: unsubscribe,
+        });
+
+        const baseHeaders = unsubscribeHeaders(unsubscribe);
+
+        const headers =
+          Option.isSome(currentConnection) &&
+          currentConnection.value.provider === "smtp"
+            ? {
+                ...baseHeaders,
+                [SMTP_FEEDBACK_HEADER]: yield* signSmtpFeedbackToken(
+                  message.organizationId,
+                  {
+                    campaignId: message.campaignId,
+                    contactId: recipient.contactId,
+                    kind: "campaign",
+                  }
+                ),
+              }
+            : baseHeaders;
+
+        const email: Types.Mutable<OutgoingEmail> = {
+          from: batch.from,
+          headers,
+          html: rendered.html,
+          subject: rendered.subject,
+          text: rendered.text,
+          to: recipient.email,
+        };
+
+        if (batch.replyTo !== null) {
+          email.replyTo = batch.replyTo;
+        }
+
+        if (
+          Option.isSome(currentConnection) &&
+          currentConnection.value.provider === "smtp"
+        ) {
+          const envelopeFrom = yield* buildSmtpBounceEnvelope(
+            message.organizationId,
+            currentConnection.value.connection,
+            {
+              campaignId: message.campaignId,
+              contactId: recipient.contactId,
+              kind: "campaign",
+            }
+          );
+
+          if (envelopeFrom !== undefined) {
+            email.envelopeFrom = envelopeFrom;
+          }
+        }
+
+        return email satisfies OutgoingEmail;
+      });
+
+    const recordDeliveryErrorState = (
+      notSent: SendFailed | SendDeferred | SendBounced
+    ) =>
+      Effect.gen(function* updateErrorState() {
+        if (notSent._tag === "SendBounced") {
+          return notSent;
+        }
+
+        if (notSent._tag === "SendDeferred") {
+          if (lastDelivery) {
+            if (notSent.everyEmail) {
+              yield* Ref.set(serverFailure, Option.some(notSent.failed));
+            }
+
+            if (SERVER_FAILURES.has(notSent.failed.reason)) {
+              yield* Ref.set(serverFailure, Option.some(notSent.failed));
+            }
+
+            return notSent.failed;
+          }
+
+          if (
+            notSent.everyEmail ||
+            SERVER_FAILURES.has(notSent.failed.reason)
+          ) {
+            yield* Ref.set(serverPutOff, true);
+          }
+
+          return notSent;
+        }
+
+        if (SERVER_FAILURES.has(notSent.reason)) {
+          yield* Ref.set(serverFailure, Option.some(notSent));
+        }
+
+        return notSent;
+      });
+
+    const sendTo = (recipient: DeliverableRecipient) =>
+      Effect.gen(function* sendToRecipient() {
+        const currentConnection = yield* Ref.get(activeConnection);
+        const email = yield* buildOutgoingEmail(recipient, currentConnection);
+
+        const sent: Effect.Effect<
+          SentEmail,
+          SendFailed | SendDeferred | SendBounced,
+          | SmtpProvider
+          | SesProvider
+          | MailgunProvider
+          | PostmarkProvider
+          | SendGridProvider
+        > = Option.match(currentConnection, {
+          onNone: () => Effect.fail(NO_CONNECTION),
+          onSome: (opened) => sendThrough(opened, email),
+        });
+
+        return yield* sent;
+      });
+
+    const recordDeliveryErrorAndFail = (
+      notSent: SendFailed | SendDeferred | SendBounced
+    ) => recordDeliveryErrorState(notSent).pipe(Effect.flatMap(Effect.fail));
+
+    const sendUnlessServerFailed = (recipient: DeliverableRecipient) =>
+      Effect.flatMap(Ref.get(serverFailure), (earlier) =>
+        Option.match(earlier, {
+          onNone: () =>
+            sendTo(recipient).pipe(Effect.catch(recordDeliveryErrorAndFail)),
+          onSome: Effect.fail,
+        })
+      );
+
+    const sleepUntilSlot = (firstSlot: DateTime.Utc | null, index: number) =>
+      Effect.gen(function* waitUntilAssignedSlot() {
+        if (
+          firstSlot === null ||
+          Option.isNone(interval) ||
+          index <= 0 ||
+          (yield* Ref.get(stopped)) ||
+          Option.isSome(yield* Ref.get(serverFailure)) ||
+          (yield* Ref.get(serverPutOff))
+        ) {
+          return;
+        }
+
+        const slotAt = DateTime.addDuration(
+          firstSlot,
+          Duration.millis(Duration.toMillis(interval.value) * index)
+        );
+
+        const currentTime = yield* DateTime.now;
+
+        if (DateTime.isGreaterThan(slotAt, currentTime)) {
+          yield* Effect.sleep(DateTime.distance(currentTime, slotAt));
+        }
+      });
+
+    const deliverOneInChunk =
+      (firstSlot: DateTime.Utc | null) =>
+      ({
+        index,
+        recipient,
+      }: {
+        readonly index: number;
+        readonly recipient: DeliverableRecipient;
+      }) =>
+        Effect.gen(function* runOneInChunk() {
+          yield* sleepUntilSlot(firstSlot, index);
+
+          if ((yield* Ref.get(stopped)) || (yield* Ref.get(serverPutOff))) {
+            return {
+              _tag: "put_back",
+              contactId: recipient.contactId,
+            } satisfies MicroBatchDeliveryResult;
+          }
+
+          return yield* sendUnlessServerFailed(recipient).pipe(
+            Effect.match({
+              onFailure: (error) =>
+                mapDeliveryFailure(recipient.contactId, error),
+              onSuccess: (sent) =>
+                ({
+                  _tag: "outcome",
+                  outcome: {
+                    contactId: recipient.contactId,
+                    sent,
+                  },
+                }) satisfies MicroBatchDeliveryResult,
+            })
+          );
+        });
+
+    const persistChunkOutcomes = (
+      outcomes: readonly RecipientOutcome[],
+      putBackIds: readonly ContactId[],
+      acceptedCount: number
+    ) =>
+      Effect.gen(function* persistOutcomes() {
+        if (putBackIds.length > 0) {
+          yield* campaigns.putBackBatch(message.campaignId, putBackIds);
+          yield* Ref.set(anyPutOff, true);
+        }
+
+        if (outcomes.length > 0) {
+          const autoPaused = yield* campaigns.recordOutcomesBatch(
+            message.campaignId,
+            outcomes
+          );
+
+          if (acceptedCount > 0) {
+            yield* recordHostedAcceptedSends(acceptedCount);
+          }
+
+          if (Option.isSome(autoPaused)) {
+            yield* Ref.set(stopped, true);
+            yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
+          }
+        }
+      });
+
+    const processChunk = (chunk: readonly QueuedRecipient[]) =>
+      Effect.gen(function* runMicroBatchChunk() {
+        const firstSlot = Option.isNone(yield* Ref.get(serverFailure))
+          ? yield* reserveChunkSlots(chunk.length)
+          : null;
+
+        const claims = yield* campaigns.claimBatch(
+          message.campaignId,
+          chunk.map((recipient) => recipient.contactId),
+          yield* DateTime.now
+        );
+
+        const partitioned = partitionChunkClaims(chunk, claims);
+
+        if (partitioned.stopped) {
+          yield* Ref.set(stopped, true);
+
+          return;
+        }
+
+        const deliveryResults = yield* Effect.forEach(
+          partitioned.deliverables,
+          deliverOneInChunk(firstSlot),
+          { concurrency: Math.min(chunkSize, Math.max(1, chunk.length)) }
+        );
+
+        const { acceptedCount, putBackIds } = collectDeliveryResults(
+          deliveryResults,
+          partitioned.outcomes
+        );
+
+        yield* persistChunkOutcomes(
+          partitioned.outcomes,
+          putBackIds,
+          acceptedCount
+        );
+      });
+
+    const deliverNativeBatch = (
+      opened: ProviderConnectionWithCredentials,
+      deliverables: readonly {
+        readonly index: number;
+        readonly recipient: DeliverableRecipient;
+      }[]
+    ) =>
+      Effect.gen(function* sendNativeBatchChunk() {
+        const emails: OutgoingEmail[] = [];
+
+        for (const entry of deliverables) {
+          emails.push(
+            yield* buildOutgoingEmail(entry.recipient, Option.some(opened))
+          );
+        }
+
+        const batchOutcome:
+          | {
+              readonly _tag: "ok";
+              readonly items: readonly BatchSendItemResult<SendBounced>[];
+            }
+          | {
+              readonly _tag: "err";
+              readonly error: SendFailed | SendDeferred | SendBounced;
+            } = yield* sendBatchThrough(opened, emails).pipe(
+          Effect.match({
+            onFailure: (failure) => ({ _tag: "err" as const, error: failure }),
+            onSuccess: (items) => ({ _tag: "ok" as const, items }),
+          })
+        );
+
+        if (batchOutcome._tag === "err") {
+          const effectiveError = yield* recordDeliveryErrorState(
+            batchOutcome.error
+          );
+
+          return deliverables.map(({ recipient }) =>
+            mapDeliveryFailure(recipient.contactId, effectiveError)
+          );
+        }
+
+        const results: MicroBatchDeliveryResult[] = [];
+
+        for (let index = 0; index < deliverables.length; index += 1) {
+          const entry = deliverables[index];
+          const item = batchOutcome.items[index];
+
+          if (entry === undefined) {
+            continue;
+          }
+
+          if (item === undefined) {
+            results.push({
+              _tag: "outcome",
+              outcome: {
+                contactId: entry.recipient.contactId,
+                failed: new SendFailed({
+                  detail:
+                    "Provider omitted this recipient from batch response.",
+                  reason: "failed",
+                }),
+              },
+            });
+            continue;
+          }
+
+          if (item._tag === "sent") {
+            results.push({
+              _tag: "outcome",
+              outcome: {
+                contactId: entry.recipient.contactId,
+                sent: item.sent,
+              },
+            });
+            continue;
+          }
+
+          const effectiveError = yield* recordDeliveryErrorState(item.error);
+
+          results.push(
+            mapDeliveryFailure(entry.recipient.contactId, effectiveError)
+          );
+        }
+
+        return results;
+      });
+
+    const processNativeBatchChunk = (chunk: readonly QueuedRecipient[]) =>
+      Effect.gen(function* runNativeBatchChunk() {
+        if (Option.isNone(yield* Ref.get(serverFailure))) {
+          yield* reserveChunkSlots(chunk.length);
+        }
+
+        const claims = yield* campaigns.claimBatch(
+          message.campaignId,
+          chunk.map((recipient) => recipient.contactId),
+          yield* DateTime.now
+        );
+
+        const partitioned = partitionChunkClaims(chunk, claims);
+
+        if (partitioned.stopped) {
+          yield* Ref.set(stopped, true);
+
+          return;
+        }
+
+        if (partitioned.deliverables.length === 0) {
+          yield* persistChunkOutcomes(partitioned.outcomes, [], 0);
+
+          return;
+        }
+
+        const earlierFailure = yield* Ref.get(serverFailure);
+        const currentConnection = yield* Ref.get(activeConnection);
+
+        let deliveryResults: readonly MicroBatchDeliveryResult[];
+
+        if (Option.isSome(earlierFailure)) {
+          deliveryResults = partitioned.deliverables.map(({ recipient }) => ({
+            _tag: "outcome" as const,
+            outcome: {
+              contactId: recipient.contactId,
+              failed: earlierFailure.value,
+            },
+          }));
+        } else if (Option.isNone(currentConnection)) {
+          deliveryResults = partitioned.deliverables.map(({ recipient }) => ({
+            _tag: "outcome" as const,
+            outcome: {
+              contactId: recipient.contactId,
+              failed: NO_CONNECTION,
+            },
+          }));
+        } else if (partitioned.deliverables.length === 1) {
+          const [onlyDeliverable] = partitioned.deliverables;
+
+          deliveryResults =
+            onlyDeliverable === undefined
+              ? []
+              : [yield* deliverOneInChunk(null)(onlyDeliverable)];
+        } else {
+          deliveryResults = yield* deliverNativeBatch(
+            currentConnection.value,
+            partitioned.deliverables
+          );
+        }
+
+        const { acceptedCount, putBackIds } = collectDeliveryResults(
+          deliveryResults,
+          partitioned.outcomes
+        );
+
+        yield* persistChunkOutcomes(
+          partitioned.outcomes,
+          putBackIds,
+          acceptedCount
+        );
+      });
+
+    const processStreamingPool = (recipients: readonly QueuedRecipient[]) =>
+      Effect.gen(function* runStreamingPool() {
+        const workerCount = Math.min(chunkSize, recipients.length);
+        const claimLock = Semaphore.makeUnsafe(1);
+        const flushLock = Semaphore.makeUnsafe(1);
+        let nextUnclaimedIndex = 0;
+
+        const readyQueue: {
+          readonly firstSlot: DateTime.Utc | null;
+          readonly index: number;
+          readonly recipient: DeliverableRecipient;
+        }[] = [];
+
+        const pendingOutcomes: RecipientOutcome[] = [];
+        const pendingPutBacks: ContactId[] = [];
+
+        const flushPending = (force: boolean) =>
+          flushLock.withPermits(1)(
+            Effect.gen(function* flushBufferedResults() {
+              const putBacksToFlush =
+                pendingPutBacks.length > 0 ? pendingPutBacks.splice(0) : [];
+
+              const outcomesToFlush =
+                pendingOutcomes.length > 0 &&
+                (force || pendingOutcomes.length >= chunkSize)
+                  ? pendingOutcomes.splice(0)
+                  : [];
+
+              if (
+                putBacksToFlush.length === 0 &&
+                outcomesToFlush.length === 0
+              ) {
+                return;
+              }
+
+              let acceptedCount = 0;
+
+              for (const outcome of outcomesToFlush) {
+                if ("sent" in outcome) {
+                  acceptedCount += 1;
+                }
+              }
+
+              yield* persistChunkOutcomes(
+                outcomesToFlush,
+                putBacksToFlush,
+                acceptedCount
+              );
+            })
+          );
+
+        const drainReadyToPutBack = () => {
+          while (readyQueue.length > 0) {
+            const abandoned = readyQueue.shift();
+
+            if (abandoned !== undefined) {
+              pendingPutBacks.push(abandoned.recipient.contactId);
+            }
+          }
+        };
+
+        const pullNextDeliverable = claimLock.withPermits(1)(
+          Effect.gen(function* claimNextDeliverable() {
+            while (true) {
+              if (readyQueue.length > 0) {
+                if (
+                  (yield* Ref.get(stopped)) ||
+                  (yield* Ref.get(serverPutOff))
+                ) {
+                  drainReadyToPutBack();
+
+                  return null;
+                }
+
+                return readyQueue.shift() ?? null;
+              }
+
+              if (
+                (yield* Ref.get(stopped)) ||
+                (yield* Ref.get(serverPutOff)) ||
+                nextUnclaimedIndex >= recipients.length
+              ) {
+                return null;
+              }
+
+              const slice = recipients.slice(
+                nextUnclaimedIndex,
+                nextUnclaimedIndex + chunkSize
+              );
+
+              nextUnclaimedIndex += slice.length;
+
+              const firstSlot = Option.isNone(yield* Ref.get(serverFailure))
+                ? yield* reserveChunkSlots(slice.length)
+                : null;
+
+              const claims = yield* campaigns.claimBatch(
+                message.campaignId,
+                slice.map((recipient) => recipient.contactId),
+                yield* DateTime.now
+              );
+
+              const partitioned = partitionChunkClaims(slice, claims);
+
+              if (partitioned.stopped) {
+                yield* Ref.set(stopped, true);
+
+                return null;
+              }
+
+              if (partitioned.outcomes.length > 0) {
+                pendingOutcomes.push(...partitioned.outcomes);
+              }
+
+              for (const item of partitioned.deliverables) {
+                readyQueue.push({
+                  firstSlot,
+                  index: item.index,
+                  recipient: item.recipient,
+                });
+              }
+            }
+          })
+        );
+
+        const worker = Effect.gen(function* streamingWorkerLoop() {
+          while (true) {
+            const next = yield* pullNextDeliverable;
+
+            if (next === null) {
+              break;
+            }
+
+            const result = yield* deliverOneInChunk(next.firstSlot)({
+              index: next.index,
+              recipient: next.recipient,
+            });
+
+            if (result._tag === "put_back") {
+              pendingPutBacks.push(result.contactId);
+            } else {
+              pendingOutcomes.push(result.outcome);
+            }
+
+            if (
+              pendingPutBacks.length >= chunkSize ||
+              pendingOutcomes.length >= chunkSize
+            ) {
+              yield* flushPending(false);
+            }
+          }
+        });
+
+        yield* Effect.forEach(
+          Array.from({ length: workerCount }, (_, index) => index),
+          () => worker,
+          { concurrency: workerCount }
+        );
+
+        drainReadyToPutBack();
+        yield* flushPending(true);
+      });
+
+    const deliverRemainingRecipients = (
+      remainingRecipients: readonly QueuedRecipient[]
+    ) =>
+      Effect.gen(function* runRemainingRecipients() {
+        if (
+          remainingRecipients.length === 0 ||
+          (yield* Ref.get(serverPutOff)) ||
+          (yield* Ref.get(stopped))
+        ) {
+          return;
+        }
+
+        const currentAfterProbe = yield* Ref.get(activeConnection);
+
+        const useNativeBatch =
+          chunkSize > 1 &&
+          Option.isSome(currentAfterProbe) &&
+          (yield* supportsBatchSend(currentAfterProbe.value));
+
+        if (useNativeBatch) {
+          const nativeBatchSize = postmarkBatchSizeFor(interval);
+
+          for (
+            let index = 0;
+            index < remainingRecipients.length;
+            index += nativeBatchSize
+          ) {
+            if ((yield* Ref.get(serverPutOff)) || (yield* Ref.get(stopped))) {
+              break;
+            }
+
+            yield* processNativeBatchChunk(
+              remainingRecipients.slice(index, index + nativeBatchSize)
+            );
+          }
+
+          return;
+        }
+
+        if (chunkSize <= 1) {
+          for (const recipient of remainingRecipients) {
+            if ((yield* Ref.get(serverPutOff)) || (yield* Ref.get(stopped))) {
+              break;
+            }
+
+            yield* processChunk([recipient]);
+          }
+
+          return;
+        }
+
+        yield* processStreamingPool(remainingRecipients);
+      });
+
+    // WARNING: batch 0 slow-starts with a 1-recipient probe before fanning out so dead/throttled servers, bad credentials, and immediate pauses/cancels fail fast without claiming a full window; later batches fan out immediately while preserving ADR 0014 `claimBatch` before send and ADR 0018 slot pacing.
+    const shouldProbeFirst =
+      message.batch === 0 && chunkSize > 1 && batch.recipients.length > 1;
+
+    if (shouldProbeFirst) {
+      yield* processChunk(batch.recipients.slice(0, 1));
+    }
+
+    yield* deliverRemainingRecipients(
+      shouldProbeFirst ? batch.recipients.slice(1) : batch.recipients
+    );
+
+    const allowRefill =
+      !(yield* Ref.get(stopped)) && !(yield* Ref.get(anyPutOff));
+
+    const unsettled = yield* settle(allowRefill);
+
+    // WARNING: a paused or cancelled Campaign's batch is done for now; resuming queues again every batch with anyone left, so asking the queue to deliver it again would only spend its retries.
+    if (yield* Ref.get(stopped)) {
+      return;
+    }
+
+    if (yield* Ref.get(anyPutOff)) {
+      return yield* new BatchDeferred();
+    }
+
+    if (unsettled) {
+      return yield* new BatchStillSending();
+    }
+  }).pipe(asQueuedFor(message));
+
+const prepareCampaignSnapshot = (message: PrepareCampaignSnapshot) =>
+  Effect.gen(function* prepareSnapshot() {
+    const campaigns = yield* Campaigns;
+    const queue = yield* Queue;
+
+    const lane = yield* resolveCampaignDispatchLane(
+      message.organizationId,
+      message.lane
+    );
+
+    const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
+
+    const started = yield* campaigns.prepareSnapshotChunk(
+      message.campaignId,
+      SEND_BATCH_SIZE,
+      queue.enqueue([
+        new PrepareCampaignSnapshot({
+          campaignId: message.campaignId,
+          lane,
+          organizationId: message.organizationId,
+        }),
+      ]),
+      (batches) =>
+        queue.enqueue(
+          batchMessages(
+            message.organizationId,
+            message.campaignId,
+            batches,
+            lane
+          )
+        ),
+      dispatchWindowSize
+    );
+
+    if (Option.isSome(started)) {
+      const startedCampaign = started.value;
+
+      yield* whenTelemetryEnabled(
+        Effect.gen(function* recordPreparedCampaignStarted() {
+          const connections = yield* Effect.serviceOption(ProviderConnections);
+
+          const provider = Option.isSome(connections)
+            ? (yield* connections.value.all).find(
+                (item) => item.id === startedCampaign.providerConnectionId
+              )?.provider
+            : undefined;
+
+          if (provider !== undefined) {
+            yield* captureTelemetry({
+              event: "campaign_started",
+              organizationId: message.organizationId,
+              properties: {
+                excluded_list_count: startedCampaign.excludedListIds.length,
+                mode:
+                  startedCampaign.schedule === null ? "immediate" : "scheduled",
+                provider,
+                recipient_bucket: bucketCount(startedCampaign.recipients.total),
+                target_list_count: startedCampaign.listIds.length,
+                tracking_enabled:
+                  startedCampaign.trackOpens || startedCampaign.trackClicks,
+              },
+            });
+          }
+        })
+      );
+    }
+  }).pipe(asQueuedFor(message));
+
+const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
+  Effect.gen(function* evaluateSample() {
+    const organizations = yield* Organizations;
+
+    if (
+      (yield* organizations.isSuspended) ||
+      (yield* isOrganizationBillingReadOnly)
+    ) {
+      return;
+    }
+
+    const campaigns = yield* Campaigns;
+    const connections = yield* ProviderConnections;
+    const queue = yield* Queue;
+    const lane = yield* resolveCampaignDispatchLane(message.organizationId);
+    const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
+
+    const campaign = yield* campaigns
+      .get(message.campaignId)
+      .pipe(Effect.option);
+
+    if (
+      Option.isSome(campaign) &&
+      campaign.value.providerConnectionId !== null
+    ) {
+      const connection = yield* connections
+        .get(campaign.value.providerConnectionId)
+        .pipe(Effect.option);
+
+      if (
+        Option.isSome(connection) &&
+        connection.value.provider === "smtp" &&
+        connection.value.bounceMailbox !== null
+      ) {
+        yield* pollSmtpBounceMailbox(connection.value.id).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(
+              "Pre-sample IMAP bounce mailbox poll failed; continuing evaluation",
+              { cause: scrubLogText(Cause.pretty(cause)) }
+            )
+          )
+        );
+      }
+    }
+
+    const autoPaused = yield* campaigns.evaluateSample(
+      message.campaignId,
+      message.evaluateAt,
+      (batches) =>
+        queue.enqueue(
+          batchMessages(
+            message.organizationId,
+            message.campaignId,
+            batches,
+            lane
+          )
+        ),
+      dispatchWindowSize
+    );
+
+    if (Option.isSome(autoPaused)) {
+      yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
+    }
+  }).pipe(asQueuedFor(message));
+
+/**
+ * Does the work one queue message asks for (`EvaluateCampaignSample`,
+ * `ProcessContactImport`, `SendCampaignBatch`, `SendConfirmationEmail`, or
+ * `StartScheduledCampaign`):
+ *
+ * - `ProcessContactImport`: processes staged Contact CSV import rows in
+ *   batches, updating progress atomically per batch and re-enqueueing when
+ *   more rows remain.
+ * - `SendCampaignBatch`: sends to the recipients in the batch that are still
+ *   queued, one email each, through the Campaign's Provider Connection, and
+ *   records what happened to each, until the Campaign is paused or cancelled.
+ *   A Provider refusing one recipient doesn't stop the others; once its server
+ *   can't be reached or refuses the connection, the rest of the batch is
+ *   recorded with that failure without trying them. Each recipient is claimed
+ *   before their email and recorded right after it, so however often a batch
+ *   is delivered, no one is sent it twice (ADR 0014); a delivery that finds
+ *   someone claimed by another that may still be sending fails with
+ *   `BatchStillSending`, to be delivered again. An email the Provider puts off
+ *   goes back in the queue, and the delivery fails with `BatchDeferred`, to
+ *   be delivered again, except on the queue's last delivery of the batch
+ *   (`attempt`, counting from 1, is more than `QUEUE_RETRIES`), where it's
+ *   recorded failed.
+ * - `SendConfirmationEmail`: sends one double opt-in confirmation email
+ *   through the List's or Organization's Provider Connection (never the System
+ *   Mailer), skipping Subscriptions that are no longer pending, opted-out
+ *   Contacts, and Suppressed addresses, and retrying deferred sends up to
+ *   `QUEUE_RETRIES`.
+ * - `StartScheduledCampaign`: starts sending a due scheduled Campaign if it's
+ *   still scheduled for that time, as sending it now would; if it can't, it
+ *   becomes a draft again, saying why.
+ */
+export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
+  Effect.gen(function* handleMessage() {
+    if (message._tag === "AdvanceAutomationRun") {
+      return yield* advanceAutomationRun(message, attempt);
+    }
+
+    if (message._tag === "EvaluateCampaignSample") {
+      return yield* evaluateCampaignSample(message);
+    }
+
+    if (message._tag === "PollSmtpBounceMailbox") {
+      return yield* pollSmtpBounceMailbox(message.providerConnectionId).pipe(
+        Effect.asVoid,
+        asQueuedFor(message)
+      );
+    }
+
+    if (message._tag === "PrepareCampaignSnapshot") {
+      return yield* prepareCampaignSnapshot(message);
+    }
+
+    if (message._tag === "ProcessContactImport") {
+      return yield* processContactImport(message, attempt);
+    }
+
+    if (message._tag === "SendCampaignBatch") {
+      return yield* sendCampaignBatch(message, attempt);
+    }
+
+    if (message._tag === "SendConfirmationEmail") {
+      return yield* sendConfirmationEmail(message, attempt);
+    }
+
+    if (message._tag === "SendTransactionalMessage") {
+      return yield* deliverTransactionalMessage(message, attempt);
+    }
+
+    if (message._tag === "VerifySignupAddress") {
+      return yield* verifySignupAddress(message);
+    }
+
+    return yield* startScheduledCampaign(message);
+  });
+
+/**
+ * Daily retention cleanup: prunes per-recipient `campaign_recipients` rows
+ * belonging to terminal (`sent` or `cancelled`) Campaigns finished strictly
+ * before the UTC month cutoff of `EVENT_RETENTION_MONTHS`, skipping completely
+ * when retention is `"forever"`. Aggregate counts (`campaign_totals`,
+ * `campaign_link_clicks`, `contact_engagement`) and the `campaigns` rows
+ * themselves remain intact.
+ */
+export const pruneExpiredCampaignRecipients = Effect.gen(
+  function* pruneExpiredRecipients() {
+    const { window } = yield* EventRetention;
+
+    if (window === "forever") {
+      return 0;
+    }
+
+    const campaigns = yield* Campaigns;
+    const now = yield* DateTime.now;
+    const cutoff = eventRetentionCutoff(now, window);
+    const result = yield* campaigns.pruneExpiredRecipients(cutoff);
+
+    if (result.reachedLimit) {
+      yield* Effect.logWarning(
+        `Pruned ${result.deleted} expired campaign recipient rows before reaching the per-run maintenance chunk cap; remaining backlog will continue on the next daily run`
+      ).pipe(
+        Effect.annotateLogs({
+          cutoff: DateTime.formatIso(cutoff),
+          deleted: result.deleted,
+          retentionMonths: window,
+        })
+      );
+    } else if (result.deleted > 0) {
+      yield* Effect.logInfo(
+        `Pruned ${result.deleted} expired campaign recipient row${result.deleted === 1 ? "" : "s"} older than ${window} month${window === 1 ? "" : "s"}`
+      ).pipe(
+        Effect.annotateLogs({
+          cutoff: DateTime.formatIso(cutoff),
+          deleted: result.deleted,
+          retentionMonths: window,
+        })
+      );
+    }
+
+    return result.deleted;
+  }
+);

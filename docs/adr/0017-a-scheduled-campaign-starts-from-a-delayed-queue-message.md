@@ -4,7 +4,7 @@
 
 A member can schedule a Campaign to start sending at a date and time in a time zone they choose (#16). Something has to start it when that time comes, on Node and on Workers, without a request to start from.
 
-Scheduling hands a `StartScheduledCampaign` message to the `Scheduler` port (`packages/core/src/scheduler.ts`), which delivers it, as the `Queue` delivers any message, once its time has come. Like `enqueue`, `schedule` joins the database transaction it runs in, so the message exists exactly when the Campaign's move to `scheduled` commits (ADR 0014):
+Scheduling hands a `StartScheduledCampaign` message to the `Scheduler` port (`packages/core/src/queue/scheduler.ts`), which delivers it, as the `Queue` delivers any message, once its time has come. Like `enqueue`, `schedule` joins the database transaction it runs in, so the message exists exactly when the Campaign's move to `scheduled` commits (ADR 0014):
 
 - **Node:** a pg-boss job in the same queue as the batches, with `startAfter` set to the time. pg-boss keeps a job that hasn't started for 14 days counted from `startAfter`, not from when it was made, so a schedule months ahead isn't deleted before it's due.
 - **Workers:** a `queue_outbox` row with `deliver_after` set to the time. A forward hands over only rows that are due, so the Cron Trigger that already forwards the outbox every minute sends it to Cloudflare Queues within a minute of its time. Cloudflare Queues' own delay can't be used: it's at most a day (86,400 seconds in the Miniflare the repo installs), and a schedule can be further ahead.
