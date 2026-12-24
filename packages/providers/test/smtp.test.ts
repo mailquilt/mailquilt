@@ -10,11 +10,13 @@ import type { SmtpSecurity } from "@repo/domain";
 import {
   Duration,
   Effect,
+  Exit,
   Fiber,
   Latch,
   Layer,
   Option,
   Redacted,
+  Scope,
 } from "effect";
 import { AddressResolver, Dns, NetAddress } from "effect/net";
 import { TestClock } from "effect/testing";
@@ -933,6 +935,57 @@ layer(MailpitsLive, { timeout: "2 minutes" })("SMTP Provider", (test) => {
         yield* verifyWith(toLocal(nonAuthPort));
       })
   );
+
+  test.effect(
+    "reuses an IP-pinned STARTTLS pool across multiple sends to Mailpit",
+    () =>
+      Effect.gen(function* pooledMailpitStarttls() {
+        const mailpits = yield* Mailpits;
+        const { starttls } = mailpits;
+        let guardChecks = 0;
+
+        const countingGuard = Layer.succeed(OutboundGuard, {
+          check: (_host, targetPort) =>
+            Effect.sync(() => {
+              guardChecks += 1;
+
+              return NetAddress.inetAddressFromIpStringUnsafe(
+                starttls.host,
+                targetPort
+              );
+            }),
+        });
+
+        const smtp = settings(starttls, "starttls", {
+          credentials: credentials(MAILPIT_PASSWORD),
+        });
+
+        const recipients = Array.from(
+          { length: 10 },
+          (_unused, index) => `pooled-${index}@example.com`
+        );
+
+        yield* Effect.gen(function* sendBatch() {
+          const provider = yield* SmtpProvider;
+
+          for (const recipient of recipients) {
+            yield* provider.send(smtp, emailTo(recipient));
+          }
+        }).pipe(
+          Effect.provide(
+            smtpProviderLayer({
+              trustedCertificates: mailpits.certificate,
+            }).pipe(Layer.provide(countingGuard))
+          )
+        );
+
+        assert.strictEqual(guardChecks, 1);
+
+        for (const recipient of recipients) {
+          assert.lengthOf(yield* starttls.received(recipient), 1);
+        }
+      })
+  );
 });
 
 describe("SMTP synchronous bounce classification", () => {
@@ -1316,4 +1369,559 @@ describe("SMTP synchronous bounce classification", () => {
       );
     }
   });
+});
+
+interface MockSmtpServerOptions {
+  readonly afterMessage?: (socket: Socket, messageIndex: number) => void;
+  readonly onConnection?: (socket: Socket, connectionIndex: number) => void;
+  readonly replyTo?: (
+    line: string,
+    command: string,
+    connectionIndex: number
+  ) => string;
+}
+
+const mockPoolingServer = (options: MockSmtpServerOptions = {}) =>
+  Effect.gen(function* startMockServer() {
+    let connections = 0;
+    let openSockets = 0;
+    let messageIndex = 0;
+    const closedSockets: Latch.Latch[] = [];
+
+    const port = yield* localServer((socket) => {
+      connections += 1;
+      openSockets += 1;
+      const connectionIndex = connections;
+      const closed = Latch.makeUnsafe();
+
+      closedSockets.push(closed);
+      options.onConnection?.(socket, connectionIndex);
+
+      socket.on("close", () => {
+        openSockets -= 1;
+        closed.openUnsafe();
+      });
+
+      let message: string | undefined;
+
+      socket.write("220 local.test ESMTP\r\n");
+
+      socket.on("data", (chunk) => {
+        if (message !== undefined) {
+          message += chunk.toString();
+
+          if (message.includes(END_OF_DATA)) {
+            message = undefined;
+            messageIndex += 1;
+
+            if (options.afterMessage === undefined) {
+              socket.write("250 OK\r\n");
+            } else {
+              options.afterMessage(socket, messageIndex);
+            }
+          }
+
+          return;
+        }
+
+        for (const line of chunk.toString().split("\r\n").filter(Boolean)) {
+          const command = line.split(" ")[0]?.toUpperCase() ?? "";
+
+          if (command === "DATA") {
+            message = "";
+            socket.write("354 Go ahead\r\n");
+          } else if (options.replyTo === undefined) {
+            socket.write(`${everythingOk(command)}\r\n`);
+          } else {
+            socket.write(
+              `${options.replyTo(line, command, connectionIndex)}\r\n`
+            );
+          }
+        }
+      });
+    });
+
+    return {
+      closedSocketAt: (index: number) => closedSockets[index],
+      connections: () => connections,
+      openSockets: () => openSockets,
+      port,
+    };
+  });
+
+const countingLocalGuard = (
+  onCheck?: (host: string, port: number) => Effect.Effect<void>
+) => {
+  let checks = 0;
+
+  const layerInstance = Layer.succeed(OutboundGuard, {
+    check: (host, targetPort) =>
+      Effect.gen(function* checkLocal() {
+        checks += 1;
+
+        if (onCheck !== undefined) {
+          yield* onCheck(host, targetPort);
+        }
+
+        return NetAddress.inetAddressFromIpStringUnsafe(
+          "127.0.0.1",
+          targetPort
+        );
+      }),
+  });
+
+  return {
+    checks: () => checks,
+    layer: layerInstance,
+  };
+};
+
+describe("SMTP connection pooling", () => {
+  it.effect(
+    "reuses a pooled connection across sends while keeping verify unpooled",
+    () =>
+      Effect.gen(function* reuseAndVerify() {
+        const server = yield* mockPoolingServer();
+        const guard = countingLocalGuard();
+        const smtp = toLocal(server.port);
+
+        yield* Effect.gen(function* runSends() {
+          const provider = yield* SmtpProvider;
+
+          yield* provider.send(smtp, emailTo("one@example.com"));
+          yield* provider.send(smtp, emailTo("two@example.com"));
+          yield* provider.send(smtp, emailTo("three@example.com"));
+
+          assert.strictEqual(guard.checks(), 1);
+          assert.strictEqual(server.connections(), 1);
+
+          yield* provider.verify(smtp);
+
+          assert.strictEqual(guard.checks(), 2);
+          assert.strictEqual(server.connections(), 2);
+        }).pipe(
+          Effect.provide(smtpProviderLayer().pipe(Layer.provide(guard.layer)))
+        );
+      })
+  );
+
+  it.effect(
+    "isolates pools across host, port, security, username, and password changes",
+    () =>
+      Effect.gen(function* keyIsolation() {
+        const serverA = yield* mockPoolingServer({
+          replyTo: (_line, command) => {
+            if (command === "EHLO") {
+              return "250-local.test\r\n250 AUTH PLAIN";
+            }
+
+            if (command === "AUTH") {
+              return "235 Authentication successful";
+            }
+
+            return everythingOk(command);
+          },
+        });
+
+        const serverB = yield* mockPoolingServer();
+        const guard = countingLocalGuard();
+
+        const base: SmtpSettings = {
+          credentials: Option.some({
+            password: Redacted.make("pass-1"),
+            username: Redacted.make("user-1"),
+          }),
+          server: {
+            host: "a.local.test",
+            port: serverA.port,
+            security: "none",
+          },
+        };
+
+        const differentPassword: SmtpSettings = {
+          ...base,
+          credentials: Option.some({
+            password: Redacted.make("pass-2"),
+            username: Redacted.make("user-1"),
+          }),
+        };
+
+        const differentUsername: SmtpSettings = {
+          ...base,
+          credentials: Option.some({
+            password: Redacted.make("pass-1"),
+            username: Redacted.make("user-2"),
+          }),
+        };
+
+        const unauthenticated: SmtpSettings = {
+          ...base,
+          credentials: Option.none(),
+        };
+
+        const differentHost: SmtpSettings = {
+          ...unauthenticated,
+          server: { ...unauthenticated.server, host: "b.local.test" },
+        };
+
+        const differentPort: SmtpSettings = {
+          ...unauthenticated,
+          server: { ...unauthenticated.server, port: serverB.port },
+        };
+
+        const differentSecurity: SmtpSettings = {
+          ...unauthenticated,
+          server: { ...unauthenticated.server, security: "starttls" },
+        };
+
+        yield* Effect.gen(function* runVariants() {
+          const provider = yield* SmtpProvider;
+
+          yield* provider.send(base, emailTo("a@example.com"));
+          yield* provider.send(base, emailTo("a2@example.com"));
+          assert.strictEqual(guard.checks(), 1);
+
+          yield* provider.send(differentPassword, emailTo("b@example.com"));
+          assert.strictEqual(guard.checks(), 2);
+
+          yield* provider.send(differentUsername, emailTo("c@example.com"));
+          assert.strictEqual(guard.checks(), 3);
+
+          yield* provider.send(unauthenticated, emailTo("d@example.com"));
+          assert.strictEqual(guard.checks(), 4);
+
+          yield* provider.send(differentHost, emailTo("e@example.com"));
+          assert.strictEqual(guard.checks(), 5);
+
+          yield* provider.send(differentPort, emailTo("f@example.com"));
+          assert.strictEqual(guard.checks(), 6);
+
+          const starttlsError = yield* provider
+            .send(differentSecurity, emailTo("g@example.com"))
+            .pipe(Effect.flip);
+
+          assert.strictEqual(starttlsError._tag, "SendFailed");
+          assert.strictEqual(guard.checks(), 7);
+        }).pipe(
+          Effect.provide(smtpProviderLayer().pipe(Layer.provide(guard.layer)))
+        );
+      })
+  );
+
+  it.effect(
+    "deduplicates concurrent cold-key pool creation with single-flight guard check",
+    () =>
+      Effect.gen(function* singleFlightColdPool() {
+        const server = yield* mockPoolingServer();
+        const checkStarted = yield* Latch.make();
+        const releaseCheck = yield* Latch.make();
+
+        const guard = countingLocalGuard(() =>
+          checkStarted.open.pipe(Effect.andThen(releaseCheck.await))
+        );
+
+        const smtp = toLocal(server.port);
+
+        yield* Effect.gen(function* sendConcurrently() {
+          const provider = yield* SmtpProvider;
+
+          const first = yield* provider
+            .send(smtp, emailTo("c1@example.com"))
+            .pipe(Effect.forkChild);
+
+          yield* checkStarted.await;
+
+          const others = yield* Effect.forEach(
+            ["c2@example.com", "c3@example.com", "c4@example.com"],
+            (recipient) =>
+              provider.send(smtp, emailTo(recipient)).pipe(Effect.forkChild)
+          );
+
+          yield* Effect.yieldNow;
+          yield* releaseCheck.open;
+
+          yield* Fiber.join(first);
+
+          for (const fiber of others) {
+            yield* Fiber.join(fiber);
+          }
+
+          assert.strictEqual(guard.checks(), 1);
+        }).pipe(
+          Effect.provide(smtpProviderLayer().pipe(Layer.provide(guard.layer)))
+        );
+      })
+  );
+
+  it.effect(
+    "expires active pools after 60 seconds max age and idle pools after 30 seconds",
+    () =>
+      Effect.gen(function* poolExpiry() {
+        const server = yield* mockPoolingServer();
+        const guard = countingLocalGuard();
+        const smtp = toLocal(server.port);
+
+        yield* Effect.gen(function* testMaxAgeAndIdle() {
+          const provider = yield* SmtpProvider;
+
+          yield* provider.send(smtp, emailTo("t0@example.com"));
+          assert.strictEqual(guard.checks(), 1);
+          assert.strictEqual(server.connections(), 1);
+
+          yield* TestClock.adjust("20 seconds");
+          yield* provider.send(smtp, emailTo("t20@example.com"));
+          assert.strictEqual(guard.checks(), 1);
+          assert.strictEqual(server.connections(), 1);
+
+          yield* TestClock.adjust("20 seconds");
+          yield* provider.send(smtp, emailTo("t40@example.com"));
+          assert.strictEqual(guard.checks(), 1);
+          assert.strictEqual(server.connections(), 1);
+
+          yield* TestClock.adjust("21 seconds");
+          yield* provider.send(smtp, emailTo("t61@example.com"));
+
+          const firstClosed = server.closedSocketAt(0);
+
+          assert.isDefined(firstClosed);
+          yield* firstClosed.await;
+          assert.strictEqual(guard.checks(), 2);
+          assert.strictEqual(server.connections(), 2);
+
+          yield* TestClock.adjust("31 seconds");
+          yield* provider.send(smtp, emailTo("idle-expired@example.com"));
+
+          const secondClosed = server.closedSocketAt(1);
+
+          assert.isDefined(secondClosed);
+          yield* secondClosed.await;
+          assert.strictEqual(guard.checks(), 3);
+          assert.strictEqual(server.connections(), 3);
+        }).pipe(
+          Effect.provide(smtpProviderLayer().pipe(Layer.provide(guard.layer)))
+        );
+      })
+  );
+
+  it.effect(
+    "evicts and closes the pool on server or auth errors while keeping it alive on recipient SendBounced",
+    () =>
+      Effect.gen(function* errorEvictionVsBounce() {
+        let shouldDropNextMessage = false;
+
+        const server = yield* mockPoolingServer({
+          afterMessage: (socket) => {
+            if (shouldDropNextMessage) {
+              shouldDropNextMessage = false;
+              socket.destroy();
+
+              return;
+            }
+
+            socket.write("250 OK\r\n");
+          },
+          replyTo: (line, command) => {
+            if (command === "RCPT" && line.includes("bounce@example.com")) {
+              return "550 5.1.1 User unknown";
+            }
+
+            return everythingOk(command);
+          },
+        });
+
+        const guard = countingLocalGuard();
+        const smtp = toLocal(server.port);
+
+        yield* Effect.gen(function* runErrorCases() {
+          const provider = yield* SmtpProvider;
+
+          yield* provider.send(smtp, emailTo("ok-1@example.com"));
+          assert.strictEqual(guard.checks(), 1);
+
+          const bounced = yield* provider
+            .send(smtp, emailTo("bounce@example.com"))
+            .pipe(Effect.flip);
+
+          if (bounced._tag !== "SendBounced") {
+            return assert.fail(`Expected SendBounced, got ${bounced._tag}`);
+          }
+
+          assert.strictEqual(bounced.kind, "hard-bounce");
+
+          yield* provider.send(smtp, emailTo("ok-2@example.com"));
+          assert.strictEqual(guard.checks(), 1);
+
+          shouldDropNextMessage = true;
+
+          const dropped = yield* provider
+            .send(smtp, emailTo("drop@example.com"))
+            .pipe(Effect.flip);
+
+          if (dropped._tag !== "SendFailed") {
+            return assert.fail(`Expected SendFailed, got ${dropped._tag}`);
+          }
+
+          assert.strictEqual(dropped.reason, "unreachable");
+
+          yield* provider.send(smtp, emailTo("recovered@example.com"));
+          assert.strictEqual(guard.checks(), 2);
+        }).pipe(
+          Effect.provide(smtpProviderLayer().pipe(Layer.provide(guard.layer)))
+        );
+
+        let allowAuth = false;
+
+        const authServer = yield* mockPoolingServer({
+          replyTo: (_line, command) => {
+            if (command === "EHLO") {
+              return "250-local.test\r\n250 AUTH PLAIN";
+            }
+
+            if (command === "AUTH") {
+              return allowAuth
+                ? "235 Authentication successful"
+                : "535 5.7.8 Authentication failed";
+            }
+
+            return everythingOk(command);
+          },
+        });
+
+        const authGuard = countingLocalGuard();
+
+        const authSmtp: SmtpSettings = {
+          credentials: Option.some({
+            password: Redacted.make("secret"),
+            username: Redacted.make("sender"),
+          }),
+          server: { host: LOCAL_HOST, port: authServer.port, security: "none" },
+        };
+
+        yield* Effect.gen(function* runAuthEviction() {
+          const provider = yield* SmtpProvider;
+
+          const authFailed = yield* provider
+            .send(authSmtp, emailTo("auth-fail@example.com"))
+            .pipe(Effect.flip);
+
+          if (authFailed._tag !== "SendFailed") {
+            return assert.fail(`Expected SendFailed, got ${authFailed._tag}`);
+          }
+
+          assert.strictEqual(authFailed.reason, "auth");
+          assert.strictEqual(authGuard.checks(), 1);
+
+          allowAuth = true;
+
+          yield* provider.send(authSmtp, emailTo("auth-ok@example.com"));
+          assert.strictEqual(authGuard.checks(), 2);
+        }).pipe(
+          Effect.provide(
+            smtpProviderLayer().pipe(Layer.provide(authGuard.layer))
+          )
+        );
+      })
+  );
+
+  it.effect("evicts the least recently used pool when exceeding 64 pools", () =>
+    Effect.gen(function* lruEviction() {
+      const server = yield* mockPoolingServer({
+        replyTo: (_line, command) => {
+          if (command === "EHLO") {
+            return "250-local.test\r\n250 AUTH PLAIN";
+          }
+
+          if (command === "AUTH") {
+            return "235 Authentication successful";
+          }
+
+          return everythingOk(command);
+        },
+      });
+
+      const guard = countingLocalGuard();
+
+      const settingsForIndex = (index: number) =>
+        ({
+          credentials: Option.some({
+            password: Redacted.make(`pass-${index}`),
+            username: Redacted.make(`user-${index}`),
+          }),
+          server: { host: LOCAL_HOST, port: server.port, security: "none" },
+        }) satisfies SmtpSettings;
+
+      yield* Effect.gen(function* fillAndEvict() {
+        const provider = yield* SmtpProvider;
+
+        const indices = Array.from({ length: 64 }, (_unused, index) => index);
+
+        for (const index of indices) {
+          yield* provider.send(
+            settingsForIndex(index),
+            emailTo(`u${index}@example.com`)
+          );
+        }
+
+        assert.strictEqual(guard.checks(), 64);
+
+        yield* provider.send(
+          settingsForIndex(0),
+          emailTo("touch-0@example.com")
+        );
+        assert.strictEqual(guard.checks(), 64);
+
+        yield* provider.send(settingsForIndex(64), emailTo("u64@example.com"));
+        assert.strictEqual(guard.checks(), 65);
+
+        const evictedClosed = server.closedSocketAt(1);
+
+        assert.isDefined(evictedClosed);
+        yield* evictedClosed.await;
+
+        yield* provider.send(
+          settingsForIndex(0),
+          emailTo("still-warm-0@example.com")
+        );
+        assert.strictEqual(guard.checks(), 65);
+
+        yield* provider.send(
+          settingsForIndex(1),
+          emailTo("reopened-1@example.com")
+        );
+        assert.strictEqual(guard.checks(), 66);
+      }).pipe(
+        Effect.provide(smtpProviderLayer().pipe(Layer.provide(guard.layer)))
+      );
+    })
+  );
+
+  it.effect(
+    "closes all pooled transports cleanly when the Layer scope shuts down",
+    () =>
+      Effect.gen(function* scopeReleaseClosesPools() {
+        const server = yield* mockPoolingServer();
+        const guard = countingLocalGuard();
+        const scope = yield* Scope.make();
+
+        const services = yield* Layer.buildWithScope(
+          smtpProviderLayer().pipe(Layer.provide(guard.layer)),
+          scope
+        );
+
+        const provider = yield* Effect.service(SmtpProvider).pipe(
+          Effect.provide(services)
+        );
+
+        yield* provider.send(toLocal(server.port), emailTo("open@example.com"));
+        assert.strictEqual(server.openSockets(), 1);
+
+        const firstClosed = server.closedSocketAt(0);
+
+        assert.isDefined(firstClosed);
+
+        yield* Scope.close(scope, Exit.void);
+        yield* firstClosed.await;
+        assert.strictEqual(server.openSockets(), 0);
+      })
+  );
 });
