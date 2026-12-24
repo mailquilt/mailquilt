@@ -148,7 +148,6 @@ import {
   PRUNE_SNS_MESSAGES_QUEUE_OPTIONS,
   QUEUE_INSERT_CHUNK_SIZE,
   QUEUE_MAINTENANCE_INTERVAL_SECONDS,
-  QUEUE_WORKER_BATCH_SIZE,
   QueueWorkersLive,
   readQueueConfig,
   reindexPgBossIndexes,
@@ -2083,11 +2082,9 @@ describe("QueueWorkersLive and maintenance", () => {
         ]);
         assert.deepStrictEqual(workOptions, {
           [AUTOMATION_QUEUE]: {
-            batchSize: QUEUE_WORKER_BATCH_SIZE,
             burstWhenBatchFull: true,
             localConcurrency: AUTOMATION_QUEUE_CONCURRENCY,
             localGroupConcurrency: AUTOMATION_QUEUE_GROUP_CONCURRENCY,
-            perJobResults: true,
           },
           [CAMPAIGN_QUEUE]: {
             burstWhenBatchFull: true,
@@ -2119,11 +2116,9 @@ describe("QueueWorkersLive and maintenance", () => {
             localConcurrency: SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
           },
           [TRANSACTIONAL_QUEUE]: {
-            batchSize: QUEUE_WORKER_BATCH_SIZE,
             burstWhenBatchFull: true,
             localConcurrency: TRANSACTIONAL_QUEUE_CONCURRENCY,
             localGroupConcurrency: TRANSACTIONAL_QUEUE_GROUP_CONCURRENCY,
-            perJobResults: true,
           },
         });
         assert.deepStrictEqual(schedules, [
@@ -3085,101 +3080,37 @@ describe("QueueWorkersLive and maintenance", () => {
   );
 
   vitestIt.effect(
-    "settles perJobResults batches independently so a failing transactional job does not fail its siblings",
+    "never sets batchSize > 1 on queues using localGroupConcurrency so restored excess jobs cannot stall behind notifyPollingIntervalSeconds",
     () =>
-      Effect.gen(function* perJobBatchSettlement() {
-        const handlers = new Map<string, WorkHandler<object, unknown>>();
+      Effect.gen(function* verifyLocalGroupBatchSizeInvariant() {
+        const registeredOptions: Record<string, WorkOptions> = {};
 
         const fakeBoss = Layer.mock(Boss, {
           insert: () => Promise.resolve(null),
           offWork: () => Promise.resolve(),
           schedule: () => Promise.resolve(),
           // SAFETY: QueueWorkersLive registers three-argument work(name, options, handler) callbacks.
-          work: ((
-            name: string,
-            _options: WorkOptions,
-            handler: WorkHandler<object, unknown>
-          ) => {
-            handlers.set(name, handler);
+          work: ((name: string, options: WorkOptions) => {
+            registeredOptions[name] = options;
 
             return Promise.resolve(`worker-${name}`);
           }) as PgBoss["work"],
         });
 
-        const goodId = TransactionalMessageIdSchema.make(
-          "trx_01h455vb4pex5vsknk084sn02a"
-        );
-
-        const badId = TransactionalMessageIdSchema.make(
-          "trx_01h455vb4pex5vsknk084sn02b"
-        );
-
-        const orgId = OrganizationIdSchema.make(
-          "org_01h455vb4pex5vsknk084sn02q"
-        );
-
-        const transactionalMessages = Layer.mock(TransactionalMessages, {
-          loadForDelivery: (id) =>
-            id === badId
-              ? Effect.die(new Error("transient db read error"))
-              : Effect.succeed(Option.none()),
-          loadMetadataForDelivery: (id) =>
-            id === badId
-              ? Effect.die(new Error("transient db read error"))
-              : Effect.succeed(Option.none()),
-        });
-
         yield* Layer.build(QueueWorkersLive).pipe(
           Effect.scoped,
           Effect.provide(
-            Layer.mergeAll(
-              fakeBoss,
-              Layer.merge(workerPorts(), transactionalMessages),
-              Logger.layer([])
-            )
+            Layer.mergeAll(fakeBoss, workerPorts(), Logger.layer([]))
           )
         );
 
-        const handler = handlers.get(TRANSACTIONAL_QUEUE);
-        assert.isDefined(handler);
-
-        const controller = new AbortController();
-
-        const results = yield* Effect.promise(() =>
-          handler([
-            makeJob(
-              "job-good",
-              Schema.encodeSync(SendTransactionalMessage)(
-                new SendTransactionalMessage({
-                  messageId: goodId,
-                  organizationId: orgId,
-                })
-              ),
-              controller.signal
-            ),
-            makeJob(
-              "job-bad",
-              Schema.encodeSync(SendTransactionalMessage)(
-                new SendTransactionalMessage({
-                  messageId: badId,
-                  organizationId: orgId,
-                })
-              ),
-              controller.signal
-            ),
-          ])
-        );
-
-        assert.isTrue(Array.isArray(results));
-
-        if (Array.isArray(results)) {
-          assert.strictEqual(results.length, 2);
-          assert.deepStrictEqual(results[0], {
-            id: "job-good",
-            status: "completed",
-          });
-          assert.strictEqual(results[1]?.id, "job-bad");
-          assert.strictEqual(results[1]?.status, "failed");
+        for (const [queueName, options] of Object.entries(registeredOptions)) {
+          if (options.localGroupConcurrency !== undefined) {
+            assert.isTrue(
+              (options.batchSize ?? 1) === 1,
+              `${queueName} must keep batchSize=1 when localGroupConcurrency is set`
+            );
+          }
         }
       })
   );
