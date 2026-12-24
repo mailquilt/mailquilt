@@ -1,0 +1,237 @@
+---
+title: Scaling & Multi-Replica Architecture
+description: Run Mailquilt across split API and worker replicas with PgBouncer transaction pooling, Valkey, Cloudflare R2 edge caching, custom Tracking Domain TLS, WAL-G PITR backups, and Prometheus/OTLP metrics.
+---
+
+A single Mailquilt container (`MAILQUILT_RUNTIME_MODE=all`) with PostgreSQL handles tens of thousands of contacts and modest campaign traffic without extra moving parts. When you run multiple replicas, push high sustained send volume, or operate a multi-tenant install, split HTTP serving from queue workers and add PgBouncer and Valkey so connection counts, rate limits, and send-rate pacing stay predictable across nodes.
+
+## Split `api` and `worker` roles
+
+Set `MAILQUILT_RUNTIME_MODE` to separate web/API traffic from background sending and maintenance:
+
+| Role | `MAILQUILT_RUNTIME_MODE` | What runs in the process |
+| --- | --- | --- |
+| **All-in-one (default)** | `all` | Full HTTP server (dashboard, API, public pages, webhooks) + `pg-boss` workers + rate-limit pruner + cache invalidation. |
+| **HTTP replica** | `api` | Full HTTP server + enqueue-only `pg-boss` (no queue workers, no `LISTEN` sockets, no cron schedules, no rate-limit pruner, no extra partition pool). |
+| **Queue worker** | `worker` | `pg-boss` workers across all priority queues (`send-transactional`, `send-automation`, `send-campaign-scale`, `send-campaign`, SMTP bounce polling, daily maintenance) + rate-limit pruner + minimal HTTP probe server on `PORT` exposing only `GET /health` and `GET /api/internal/metrics`. |
+
+Both roles run the same `ghcr.io/mailquilt/mailquilt` image. On boot, every replica validates its environment first and takes a PostgreSQL advisory lock before running migrations, so concurrent deploys serialize cleanly.
+
+### Deploy with `compose.cloud.yaml`
+
+The repository includes [`compose.cloud.yaml`](https://github.com/mailquilt/mailquilt/blob/main/compose.cloud.yaml) for a multi-service stack (`api`, `worker`, `pgbouncer`, `valkey`, and `postgres`):
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/mailquilt/mailquilt/main/compose.cloud.yaml
+docker compose -f compose.cloud.yaml up -d --scale api=2 --scale worker=2
+```
+
+In `compose.cloud.yaml`:
+
+- `postgres`, `pgbouncer`, and `valkey` stay on the internal Docker bridge network with no host ports published.
+- `api` and `worker` use `expose: ["3000"]` instead of fixed host port bindings so `--scale api=N` and `--scale worker=N` never collide. Attach your HTTPS reverse proxy (Caddy, Traefik, or Nginx) to the same Docker network and route `APP_URL`, `PUBLIC_PAGES_URL`, and custom Tracking Domains to `http://api:3000`.
+- `api` sets `IMAGE_CACHE_MAX_BYTES=0` by default assuming a CDN caches `PUBLIC_PAGES_URL/images/*` at the edge. Set `IMAGE_CACHE_MAX_BYTES=33554432` in `.env` if you serve images directly from `api` without a CDN.
+
+### Multi-host deploys (Hetzner + Kamal 2)
+
+For multi-server deploys without Kubernetes—for example a dedicated database node (PostgreSQL + PgBouncer + Valkey on a private Hetzner Cloud network) plus separate stateless `api` and `worker` nodes—[Kamal 2](https://kamal-deploy.org/) maps cleanly onto the two roles:
+
+- Run `api` as the primary `web` role behind `kamal-proxy` with health checks on `GET /health` (`MAILQUILT_RUNTIME_MODE=api`).
+- Run `worker` as a separate `worker` role (`MAILQUILT_RUNTIME_MODE=worker`) on compute nodes sized for outbound concurrency.
+- Run PostgreSQL, PgBouncer, and Valkey as Kamal accessories (or managed services on the same private network) reachable only over the private VPC subnet.
+
+### Optional: KEDA autoscaling on `pg-boss` queue depth
+
+If you deploy on Kubernetes, scale `worker` pods directly from live `pg-boss` queue depth using [KEDA's PostgreSQL scaler](https://keda.sh/docs/scalers/postgresql/) against `DATABASE_URL`:
+
+```yaml
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: mailquilt-worker-scaler
+spec:
+  scaleTargetRef:
+    name: mailquilt-worker
+  minReplicaCount: 1
+  maxReplicaCount: 20
+  cooldownPeriod: 120
+  triggers:
+    - type: postgresql
+      metadata:
+        targetQueryValue: "20"
+        query: >-
+          SELECT count(*) FROM pgboss.job WHERE state IN ('created', 'retry')
+            AND start_after <= now()
+            AND name IN (
+              'send-transactional',
+              'send-automation',
+              'send-campaign-scale',
+              'send-campaign'
+            )
+      authenticationRef:
+        name: mailquilt-postgres-trigger-auth
+```
+
+Keep `terminationGracePeriodSeconds: 60` on both `api` and `worker` Deployments so active HTTP requests and in-flight Campaign batches finish draining before `SIGKILL`.
+
+## PgBouncer transaction pooling
+
+Without a pooler, scaling to 10+ `api` and `worker` replicas multiplies idle PostgreSQL backends (`DATABASE_POOL_MAX` per process). Placing PgBouncer in **transaction mode** (`pool_mode = transaction`) multiplexes hundreds of application connections onto a bounded pool of PostgreSQL backends.
+
+Configure three variables on every `api` and `worker` replica:
+
+```bash
+# Pooled application traffic through PgBouncer (transaction mode)
+DATABASE_URL=postgres://mailquilt:<password>@pgbouncer:6432/mailquilt
+
+# Disable named prepared statements on the pooled connection
+DATABASE_PREPARE=false
+
+# Direct PostgreSQL URL for session-level and DDL operations
+DATABASE_DIRECT_URL=postgres://mailquilt:<password>@postgres:5432/mailquilt
+```
+
+### Why all three settings matter
+
+- **`DATABASE_PREPARE=false`** disables named prepared statements on the pooled `DATABASE_URL` client so queries use unnamed extended-protocol statements instead of triggering PostgreSQL `42P05` (`prepared statement already exists`) errors when PgBouncer reassigns server connections between transactions.
+- **`DATABASE_DIRECT_URL`** routes session-level and DDL operations straight to PostgreSQL while keeping normal request and batch queries on PgBouncer:
+  - **Boot migrations (`migrateOnBoot`):** Drizzle schema migrations and `pg-boss` schema/BAM index builds run behind session advisory locks with `statement_timeout = 0`.
+  - **`pg-boss` queue runtime (`BossLive`):** Keeps `LISTEN`/`NOTIFY` wakeups working (`QUEUE_LISTEN_NOTIFY=true`) without breaking on transaction-pooled sockets.
+  - **Out-of-band index maintenance (`REINDEX INDEX CONCURRENTLY`):** Runs outside transactions with `statement_timeout = 0` and a bounded `lock_timeout`.
+  - **Monthly partition maintenance (`DeliveryEventPartitions`, `ContactEventPartitions`):** In `all` and `worker` modes, Mailquilt opens a tiny dedicated direct pool (`max: 2, min: 0`) for `pg_advisory_lock` + `DETACH PARTITION CONCURRENTLY`. In `api` mode, no partition pool is created.
+- Leaving `DATABASE_DIRECT_URL` unset falls back to `DATABASE_URL` with zero extra pools—single-node self-hosted installs need no changes.
+
+Recommended PgBouncer starting values (matching `compose.cloud.yaml` against `max_connections = 200` on PostgreSQL):
+
+```ini
+pool_mode = transaction
+max_client_conn = 1000
+default_pool_size = 40
+max_db_connections = 60
+ignore_startup_parameters = extra_float_digits
+```
+
+That leaves headroom on PostgreSQL's `max_connections` for direct `pg-boss` worker pools (`QUEUE_POOL_MAX` per worker), boot migrations, partition maintenance, and backup/admin connections.
+
+## Valkey / Redis coordination (`REDIS_URL`)
+
+When `REDIS_URL` is unset, Mailquilt runs 100% on PostgreSQL and executes zero Redis code. On multi-replica deployments, set `REDIS_URL` (pointing to Valkey 8 or Redis 7+) to offload three hot paths from PostgreSQL:
+
+```bash
+REDIS_URL=redis://valkey:6379
+# Use rediss:// with TLS when crossing a network boundary
+```
+
+1. **Atomic rate limiting:** Setting `REDIS_URL` automatically selects `RATE_LIMITER_BACKEND=redis` (atomic fail-closed fixed-window Lua counters). You can still override `RATE_LIMITER_BACKEND=postgres` or `memory` explicitly if needed.
+2. **Provider send-slot pacing (`send_slots`):** Atomic Redis Lua pacing coordinates per-minute Provider Connection rate limits across all `worker` replicas without row-lock contention on PostgreSQL, falling back automatically to PostgreSQL if Redis is briefly unreachable.
+3. **Cross-replica cache invalidation:** `all` and `api` replicas broadcast best-effort Pub/Sub invalidations for uploaded images and verified Tracking Domains whenever a record is deleted or updated (`worker` replicas do not open a Pub/Sub subscriber socket).
+
+Run Valkey as an ephemeral cache with persistence disabled (`--save "" --appendonly no --maxmemory 256mb --maxmemory-policy volatile-lru`) because PostgreSQL remains the source of truth for all durable state.
+
+## Cloudflare R2 image storage and CDN edge caching
+
+Mailquilt's image uploader works with **Cloudflare R2** using the existing `S3_*` variables—no extra storage variables are needed:
+
+```bash
+S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+S3_BUCKET=mailquilt-images
+S3_REGION=auto
+S3_ACCESS_KEY_ID=<r2-access-key-id>
+S3_SECRET_ACCESS_KEY=<r2-secret-access-key>
+```
+
+Uploaded images are served under `<PUBLIC_PAGES_URL>/images/<organizationId>/<imageId>` with immutable content headers and `X-Content-Type-Options: nosniff`. When you send a large campaign, thousands of recipients open the same images within minutes. Place Cloudflare in front of `PUBLIC_PAGES_URL` with a **Cache Rule** matching `/images/*`:
+
+- **Match:** `Hostname equals <PUBLIC_PAGES_URL hostname>` AND `URI Path starts with /images/`
+- **Cache eligibility:** Eligible for cache
+- **Edge TTL:** Respect origin `Cache-Control` (or override to 30 days if images are immutable in your workflow)
+- **Origin Shield / Tiered Cache:** Enabled so edge POPs coalesce misses into a single origin read
+
+With CDN edge caching active, set `IMAGE_CACHE_MAX_BYTES=0` on `api` replicas (the default in `compose.cloud.yaml`) so replicas do not spend RAM duplicating the CDN cache.
+
+## Custom Tracking Domain TLS at scale
+
+Every Organization can configure a custom Tracking Domain (`track.customer.com`) pointing via `CNAME` to `TRACKING_CNAME_TARGET` (see [Tracking Domains & On-Demand TLS](/deliverability/tracking-domains)). Choose between two TLS architectures depending on scale:
+
+| Option | How certificates are issued | Best for | Trade-offs |
+| --- | --- | --- | --- |
+| **Caddy On-Demand TLS** | Caddy calls `GET /api/internal/tls-allow?domain=<host>` with `Authorization: Bearer <TLS_ALLOW_SECRET>` before issuing a Let's Encrypt / ZeroSSL cert. | Up to a few thousand verified Tracking Domains on your own VPS or Docker stack. | Zero per-hostname fee; configure shared Caddy storage (e.g., S3/R2 or PostgreSQL storage plugin) if running multiple Caddy edge nodes so certs aren't re-issued per node. |
+| **Cloudflare for SaaS (Custom Hostnames)** | Cloudflare terminates TLS at the global edge for each customer CNAME and forwards requests to your `PUBLIC_PAGES_URL` / `api` origin. | Multi-thousand custom domains, DDoS absorption, and global Anycast latency for open/click tracking. | Requires Cloudflare for SaaS custom-hostname lifecycle sync; set `CLIENT_IP_HEADER=CF-Connecting-IP` so rate limits use the real recipient IP. |
+
+## WAL-G point-in-time recovery (PITR) backups
+
+Nightly `pg_dump` snapshots are fine for small self-hosted installs, but multi-tenant production databases should run continuous WAL archiving with [WAL-G](https://github.com/wal-g/wal-g) to S3 or Cloudflare R2 so you can recover to any second before an accidental drop or disk failure:
+
+1. Configure PostgreSQL archiving on the primary:
+   ```ini
+   archive_mode = on
+   archive_command = 'wal-g wal-push %p'
+   archive_timeout = 60
+   wal_level = replica
+   ```
+2. Point WAL-G at a dedicated backup bucket (separate credentials from your `S3_BUCKET` image bucket) with lifecycle retention (for example 14–30 days):
+   ```bash
+   WALG_S3_PREFIX=s3://mailquilt-pg-backups/prod
+   AWS_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+   AWS_REGION=auto
+   AWS_ACCESS_KEY_ID=<backup-writer-key>
+   AWS_SECRET_ACCESS_KEY=<backup-writer-secret>
+   ```
+3. Schedule a daily base backup (`wal-g backup-push "$PGDATA"`, which defaults to `/var/lib/postgresql/18/docker` on `postgres:18-alpine`) and prune old snapshots (`wal-g delete retain FULL 14 --confirm`).
+4. Test a restore into a disposable container monthly (`wal-g backup-fetch` + `restore_command = 'wal-g wal-fetch %f %p'`). Always back up `ENCRYPTION_KEYS` and `AUTH_SECRET` separately in your secrets manager—a database backup without `ENCRYPTION_KEYS` cannot decrypt stored Provider Connection credentials.
+
+## Metrics and OpenTelemetry
+
+Mailquilt exposes both Prometheus-format pull metrics and OpenTelemetry OTLP push export:
+
+### Prometheus scraping (`GET /api/internal/metrics`)
+
+Set `METRICS_SECRET` to a random high-entropy secret (`openssl rand -hex 32`) on `api` and `worker` replicas. Both roles expose `GET /api/internal/metrics` on port `3000` (blocked with `404` on `PUBLIC_PAGES_URL`) requiring `Authorization: Bearer <METRICS_SECRET>`:
+
+```yaml
+scrape_configs:
+  - job_name: mailquilt
+    metrics_path: /api/internal/metrics
+    authorization:
+      type: Bearer
+      credentials: ${METRICS_SECRET}
+    static_configs:
+      - targets:
+          - api:3000
+          - worker:3000
+```
+
+Keep port `3000` internal (or block `/api/internal/*` at your public reverse proxy) so metrics are only scraped from inside your private network.
+
+### OpenTelemetry OTLP traces and logs
+
+Point `OTEL_EXPORTER_OTLP_ENDPOINT` at an OpenTelemetry Collector (Grafana Tempo/Loki, Honeycomb, Axiom, or SigNoz):
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+OTEL_SERVICE_NAME=mailquilt-api
+OTEL_TRACES_SAMPLER=parentbased_traceidratio
+OTEL_TRACES_SAMPLER_ARG=0.1
+```
+
+Mailquilt scrubs email addresses, credentials, query tokens, and password-reset path tokens before logs or spans leave the process, while keeping structured JSON logs on stdout.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Configuration Reference"
+    href="/self-hosting/configuration"
+    icon="sliders-horizontal"
+  >
+    Full table of every environment variable, validation rule, and default.
+  </Card>
+  <Card
+    title="Tracking Domains & On-Demand TLS"
+    href="/deliverability/tracking-domains"
+    icon="shield-check"
+  >
+    Configure custom Tracking Domain CNAMEs and Caddy on_demand_tls with
+    /api/internal/tls-allow.
+  </Card>
+</CardGroup>
