@@ -24978,6 +24978,7 @@
             "enum": [
               "draft",
               "scheduled",
+              "preparing",
               "sending",
               "paused",
               "sent",
@@ -27895,6 +27896,7 @@
             "enum": [
               "draft",
               "scheduled",
+              "preparing",
               "sending",
               "paused",
               "sent",
@@ -30064,7 +30066,7 @@
           },
           "status": {
             "type": "string",
-            "enum": ["scheduled", "sending", "paused"]
+            "enum": ["scheduled", "preparing", "sending", "paused"]
           },
           "subject": {
             "type": "string"

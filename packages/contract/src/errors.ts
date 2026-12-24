@@ -250,7 +250,7 @@ export const InvalidContactImportMappingError =
 
 export const ListNotFoundError = ListNotFound.pipe(HttpApiSchema.status(404));
 
-/** The List is still referenced by active Campaigns (`scheduled`, `sending`, or `paused`) or saved Segments and cannot be deleted yet. */
+/** The List is still referenced by active Campaigns (`scheduled`, `preparing`, `sending`, or `paused`) or saved Segments and cannot be deleted yet. */
 export const ListInUseError = ListInUse.pipe(HttpApiSchema.status(409));
 
 /** Publishing a signup page requires a URL slug. */
@@ -289,7 +289,7 @@ export const CampaignNotDraftError = CampaignNotDraft.pipe(
   HttpApiSchema.status(409)
 );
 
-/** The Campaign isn't sending, so it can't be paused, resumed or cancelled. */
+/** The Campaign isn't in an active state that allows this action (`pause` and `resume` require `sending`/`paused`; `cancel` requires `preparing`/`sending`/`paused`). */
 export const CampaignNotSendingError = CampaignNotSending.pipe(
   HttpApiSchema.status(409)
 );
@@ -415,7 +415,7 @@ export const InvalidSegmentDefinitionError = InvalidSegmentDefinition.pipe(
   HttpApiSchema.status(422)
 );
 
-/** The Segment is still referenced by active Campaigns (`scheduled`, `sending`, or `paused`) and cannot be deleted yet. */
+/** The Segment is still referenced by active Campaigns (`scheduled`, `preparing`, `sending`, or `paused`) and cannot be deleted yet. */
 export const SegmentInUseError = SegmentInUse.pipe(HttpApiSchema.status(409));
 
 /** No matching third-party Integration is configured for this Organization. */

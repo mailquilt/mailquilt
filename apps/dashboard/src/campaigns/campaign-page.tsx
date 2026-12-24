@@ -146,7 +146,7 @@ const sentSoFar = ({ recipients }: Campaign) =>
   `${formatCount(recipients.sent)} of ${contacts(recipients.total)}`;
 
 const isUnderway = ({ status }: Campaign) =>
-  status === "sending" || status === "paused";
+  status === "preparing" || status === "sending" || status === "paused";
 
 type Schedule = NonNullable<Campaign["schedule"]>;
 
@@ -193,6 +193,25 @@ const statusWords = (campaign: Campaign, connectionName: string) => {
             {formatCount(failed)} couldn’t be sent through {connectionName}.
           </span>
         )}
+      </>
+    );
+  }
+
+  if (campaign.status === "preparing") {
+    if (campaign.recipients.total > 0) {
+      return (
+        <>
+          <Strong>Preparing recipients</Strong>, with{" "}
+          {contacts(campaign.recipients.total)} prepared so far. Sending starts
+          automatically once the audience is ready.
+        </>
+      );
+    }
+
+    return (
+      <>
+        <Strong>Preparing recipients</Strong>. Sending starts automatically once
+        the audience is ready.
       </>
     );
   }
@@ -251,6 +270,14 @@ const statusWords = (campaign: Campaign, connectionName: string) => {
   }
 
   if (campaign.status === "cancelled") {
+    if (campaign.recipients.total === 0) {
+      return (
+        <>
+          <Strong>Cancelled</Strong> before any emails were sent.
+        </>
+      );
+    }
+
     return (
       <>
         <Strong>Cancelled</Strong>, with {sentSoFar(campaign)} sent it and{" "}
@@ -291,7 +318,7 @@ const StatusLine = ({
 
   // WARNING: on a narrow screen "Sending … It carries on if you close this page." takes more lines than "Sent …", so the line keeps the height it had while sending, or everything below would jump as it finishes; a resize lets it go.
   useLayoutEffect(() => {
-    if (campaign.status === "sending") {
+    if (campaign.status === "preparing" || campaign.status === "sending") {
       sendingHeight.current = ref.current?.offsetHeight;
     } else if (campaign.status === "sent") {
       setHeldHeight(sendingHeight.current);
@@ -405,6 +432,7 @@ const audienceFacts = (
       {
         draft: "Sends to",
         scheduled: "Sends to",
+        preparing: "Preparing audience",
         sending: "Sending to audience",
         paused: "Sending to audience",
         sent: "Sent to audience",
@@ -438,6 +466,13 @@ const audienceFacts = (
 
   if (unsent) {
     rows.push(["Goes to now", <GoesToNow count={count} key="now" />]);
+  } else if (campaign.status === "preparing") {
+    rows.push([
+      "Prepared so far",
+      campaign.recipients.total > 0
+        ? contacts(campaign.recipients.total)
+        : "Starting…",
+    ]);
   } else if (campaign.status === "sending" || campaign.status === "paused") {
     rows.push(["Sending to", contacts(campaign.recipients.total)]);
   } else if (campaign.status === "cancelled") {
@@ -1429,6 +1464,19 @@ const CampaignHeaderActions = ({
   readonly scheduleButton: React.RefObject<HTMLButtonElement | null>;
   readonly sendButton: React.RefObject<HTMLButtonElement | null>;
 }) => {
+  if (campaign.status === "preparing") {
+    return (
+      <>
+        {cancelCampaign}
+        <MoreCampaignActions
+          busy={duplicating}
+          onDuplicate={() => onDuplicate(moreActionsButton.current)}
+          triggerRef={moreActionsButton}
+        />
+      </>
+    );
+  }
+
   if (campaign.status === "sending") {
     return (
       <>
@@ -2242,7 +2290,12 @@ const CampaignView = ({
         onCancelled={(cancelled) => {
           moveProblem.clear();
           toasts.add({
-            description: `${sentSoFar(cancelled)} were sent it, and ${formatCount(stillToSend(cancelled))} were left unsent.`,
+            description:
+              cancelled.recipients.total === 0 ||
+              (campaign.status === "preparing" &&
+                cancelled.recipients.sent === 0)
+                ? "No emails were sent."
+                : `${sentSoFar(cancelled)} were sent it, and ${formatCount(stillToSend(cancelled))} were left unsent.`,
             title: "Campaign cancelled",
           });
           returnFocus.current = statusLine.current;
@@ -2502,8 +2555,17 @@ export const CampaignPage = ({
 
   // WARNING: only a send this page watched finish gets a toast; a Campaign opened already sent doesn't.
   useEffect(() => {
-    const finished = seenStatus.current === "sending" && status === "sent";
+    const previous = seenStatus.current;
+
+    const finished =
+      (previous === "preparing" || previous === "sending") && status === "sent";
+
+    const movedToSending = previous === "preparing" && status === "sending";
     seenStatus.current = status;
+
+    if (movedToSending) {
+      refreshPages();
+    }
 
     if (!finished || campaign.data === undefined || campaign.data === null) {
       return;

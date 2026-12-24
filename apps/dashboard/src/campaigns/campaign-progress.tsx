@@ -45,6 +45,36 @@ const Count = ({
  */
 export const CampaignProgress = ({ campaign }: { campaign: Campaign }) => {
   const { failed, sent, total } = campaign.recipients;
+
+  if (campaign.status === "preparing") {
+    return (
+      <div className="-mt-1 mb-9 flex flex-col gap-2.5 max-sm:mb-7">
+        <div aria-hidden="true" className="mq-meter" />
+        <ul className="flex flex-wrap gap-x-6 gap-y-1.5 text-sm text-kumo-default">
+          {total > 0 ? (
+            <Count
+              count={total}
+              mark={<CampaignBlock live status="preparing" />}
+            >
+              {total === 1
+                ? "recipient prepared so far"
+                : "recipients prepared so far"}
+            </Count>
+          ) : (
+            <li className="inline-flex items-center gap-2 text-kumo-default">
+              <CampaignBlock live status="preparing" />
+              <span>Preparing recipients…</span>
+            </li>
+          )}
+        </ul>
+      </div>
+    );
+  }
+
+  if (total === 0) {
+    return null;
+  }
+
   const left = stillToSend(campaign);
 
   // SAFETY: a CSS custom property, which React passes through to the style attribute but CSSProperties doesn't list.

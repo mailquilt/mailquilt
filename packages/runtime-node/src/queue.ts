@@ -1224,7 +1224,10 @@ const queueFor = (
     return Effect.succeed(POLL_SMTP_BOUNCES_QUEUE);
   }
 
-  if (message._tag === "SendCampaignBatch") {
+  if (
+    message._tag === "SendCampaignBatch" ||
+    message._tag === "PrepareCampaignSnapshot"
+  ) {
     if (message.lane === "scale") {
       return Effect.succeed(CAMPAIGN_SCALE_QUEUE);
     }
@@ -1295,6 +1298,7 @@ export const PgBossQueueLive = Layer.effectContext(
 
               if (
                 message._tag === "SendCampaignBatch" ||
+                message._tag === "PrepareCampaignSnapshot" ||
                 message._tag === "SendTransactionalMessage" ||
                 message._tag === "SendConfirmationEmail" ||
                 message._tag === "AdvanceAutomationRun"

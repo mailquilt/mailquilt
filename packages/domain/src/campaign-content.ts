@@ -99,16 +99,18 @@ export const CampaignHtml = Schema.String.check(
 /**
  * Where a Campaign is: a `draft` can be changed, sent and scheduled;
  * `scheduled` waits to start sending at its time, and can't be changed
- * until its schedule is cancelled, which makes it a draft again; `sending`
- * once it started, while its emails go out; `paused` while a member holds
- * the emails it hasn't sent, until they resume it; `sent` once every
- * Contact it went to was sent it, or the Provider refused it; `cancelled`
- * once a member stopped it for good, leaving unsent the emails it hadn't
- * sent.
+ * until its schedule is cancelled, which makes it a draft again; `preparing`
+ * while Mailquilt snapshots a large Campaign's recipients (>20,000) in
+ * background chunks before dispatch begins; `sending` once dispatch started,
+ * while its emails go out; `paused` while a member holds the emails it hasn't
+ * sent, until they resume it; `sent` once every Contact it went to was sent
+ * it, or the Provider refused it; `cancelled` once a member stopped it for
+ * good, leaving unsent the emails it hadn't sent.
  */
 export const CampaignStatusSchema = Schema.Literals([
   "draft",
   "scheduled",
+  "preparing",
   "sending",
   "paused",
   "sent",

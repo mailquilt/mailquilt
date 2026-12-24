@@ -45,7 +45,12 @@ import {
   subscriptions,
 } from "./schema.ts";
 
-const ACTIVE_CAMPAIGN_STATUSES = ["scheduled", "sending", "paused"] as const;
+const ACTIVE_CAMPAIGN_STATUSES = [
+  "scheduled",
+  "preparing",
+  "sending",
+  "paused",
+] as const;
 
 const ACTIVE_AUTOMATION_STATUSES = ["active", "paused"] as const;
 

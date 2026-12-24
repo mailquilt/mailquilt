@@ -34,7 +34,12 @@ import {
 } from "./segment-compiler.ts";
 import type { ResolvedSegmentField } from "./segment-compiler.ts";
 
-const ACTIVE_CAMPAIGN_STATUSES = ["scheduled", "sending", "paused"] as const;
+const ACTIVE_CAMPAIGN_STATUSES = [
+  "scheduled",
+  "preparing",
+  "sending",
+  "paused",
+] as const;
 
 const decodeSegment = Schema.decodeUnknownEffect(Segment);
 const decodeSegments = Schema.decodeUnknownEffect(Schema.Array(Segment));

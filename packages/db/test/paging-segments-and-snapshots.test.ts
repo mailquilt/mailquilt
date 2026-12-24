@@ -4,18 +4,22 @@ import {
   asMemberOf,
   asSignedIn,
   Campaigns,
+  CampaignSnapshotConfig,
   Contacts,
   Segments,
   Sessions,
 } from "@repo/core";
 import {
   CampaignIdSchema,
+  CampaignNotDraft,
+  CampaignNotSending,
   ContactIdSchema,
   ListIdSchema,
   OrganizationIdSchema,
   PAGE_SIZE,
   ProviderConnectionIdSchema,
   SAMPLE_FIRST_MAX_SIZE,
+  SAMPLE_FIRST_MIN_SIZE,
   SegmentIdSchema,
   TagIdSchema,
   UserIdSchema,
@@ -386,6 +390,7 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
           `;
 
           let enqueuedBatches: readonly number[] = [];
+          let prepareEnqueued = 0;
 
           const started = yield* runAsOrgOwner(
             campaigns.startSending(
@@ -399,18 +404,75 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
               (batches) =>
                 Effect.sync(() => {
                   enqueuedBatches = batches;
+                }),
+              undefined,
+              undefined,
+              Effect.sync(() => {
+                prepareEnqueued += 1;
+              })
+            )
+          );
+
+          assert.strictEqual(started.status, "preparing");
+          assert.strictEqual(started.recipients.total, 0);
+          assert.strictEqual(started.sampleSize, null);
+          assert.strictEqual(prepareEnqueued, 1);
+          assert.deepStrictEqual(enqueuedBatches, []);
+
+          let continueCount = 0;
+
+          const chunk1 = yield* runAsOrgOwner(
+            campaigns.prepareSnapshotChunk(
+              CAMPAIGN_ID,
+              100,
+              Effect.sync(() => {
+                continueCount += 1;
+              }),
+              (batches) =>
+                Effect.sync(() => {
+                  enqueuedBatches = batches;
                 })
             )
           );
 
-          assert.strictEqual(started.status, "sending");
-          assert.strictEqual(started.recipients.total, totalContacts);
-          assert.strictEqual(started.sampleSize, SAMPLE_FIRST_MAX_SIZE);
+          assert.isTrue(Option.isNone(chunk1));
+          assert.strictEqual(continueCount, 1);
+          assert.deepStrictEqual(enqueuedBatches, []);
+
+          const afterChunk1 = yield* runAsOrgOwner(campaigns.get(CAMPAIGN_ID));
+
+          assert.strictEqual(afterChunk1.status, "preparing");
+          assert.strictEqual(afterChunk1.recipients.total, 20_000);
+
+          const chunk2 = yield* runAsOrgOwner(
+            campaigns.prepareSnapshotChunk(
+              CAMPAIGN_ID,
+              100,
+              Effect.sync(() => {
+                continueCount += 1;
+              }),
+              (batches) =>
+                Effect.sync(() => {
+                  enqueuedBatches = batches;
+                })
+            )
+          );
+
+          assert.isTrue(Option.isSome(chunk2));
+          assert.strictEqual(continueCount, 1);
+
+          if (Option.isSome(chunk2)) {
+            assert.strictEqual(chunk2.value.status, "sending");
+            assert.strictEqual(chunk2.value.recipients.total, totalContacts);
+            assert.strictEqual(chunk2.value.sampleSize, SAMPLE_FIRST_MAX_SIZE);
+          }
+
           assert.deepStrictEqual(enqueuedBatches, [0, 1, 2, 3]);
 
           const [stats] = yield* pgSql<{
             readonly max_sample_batch: number;
             readonly min_remainder_batch: number;
+            readonly mixed_batches: number;
             readonly remainder_count: number;
             readonly sample_count: number;
           }>`
@@ -418,7 +480,18 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
               count(*) filter (where is_sample)::int as sample_count,
               count(*) filter (where not is_sample)::int as remainder_count,
               max(batch) filter (where is_sample)::int as max_sample_batch,
-              min(batch) filter (where not is_sample)::int as min_remainder_batch
+              min(batch) filter (where not is_sample)::int as min_remainder_batch,
+              (
+                select count(*)::int
+                from (
+                  select batch
+                  from campaign_recipients
+                  where organization_id = ${ORG_ID}
+                    and campaign_id = ${CAMPAIGN_ID}
+                  group by batch
+                  having count(distinct is_sample) > 1
+                ) as mixed
+              ) as mixed_batches
             from campaign_recipients
             where organization_id = ${ORG_ID}
               and campaign_id = ${CAMPAIGN_ID}
@@ -431,6 +504,513 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
           );
           assert.strictEqual(stats?.max_sample_batch, 9);
           assert.strictEqual(stats?.min_remainder_batch, 10);
+          assert.strictEqual(stats?.mixed_batches, 0);
+        })
+    );
+
+    test.effect(
+      "handles multi-chunk async preparing, streaming sampleFirst top-up, cancel-during-preparing, crash-retry idempotency, suspension, and zero-recipient completion",
+      () =>
+        Effect.gen(function* verifyAsyncPreparingLifecycle() {
+          const campaigns = yield* Campaigns;
+          const pgSql = yield* SqlClient.SqlClient;
+
+          const asyncOrg = OrganizationIdSchema.make(
+            "org_01h455vb4pex5vsknk084sn03a"
+          );
+
+          const asyncUser = UserIdSchema.make("usr_01h455vb4pex5vsknk084sn03a");
+          const asyncList = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn03a");
+
+          const asyncConn = ProviderConnectionIdSchema.make(
+            "pcn_01h455vb4pex5vsknk084sn03a"
+          );
+
+          const runAsAsyncOwner = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+            effect.pipe(
+              asMemberOf(asyncOrg, "owner"),
+              asSignedIn(),
+              Effect.provideService(Sessions, {
+                currentUser: Effect.succeed(
+                  Option.some({
+                    email: "owner@async.example",
+                    id: asyncUser,
+                    ipAddress: Option.none(),
+                    signedInAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
+                  })
+                ),
+              })
+            );
+
+          yield* pgSql`
+            insert into users (id, name, email)
+            values (${asyncUser}, 'Async Owner', 'owner@async.example')
+          `;
+          yield* pgSql`
+            insert into organizations (id, name, postal_address)
+            values (${asyncOrg}, 'Async Org', '500 Scale Way')
+          `;
+          yield* pgSql`
+            insert into members (id, organization_id, user_id, role)
+            values ('mem_01h455vb4pex5vsknk084sn03a', ${asyncOrg}, ${asyncUser}, 'owner')
+          `;
+          yield* pgSql`
+            insert into lists (id, organization_id, name)
+            values (${asyncList}, ${asyncOrg}, 'Async Subscribers')
+          `;
+          yield* pgSql`
+            insert into provider_connections (
+              id, organization_id, name, provider, from_email, settings,
+              credentials, credentials_key_version
+            )
+            values (
+              ${asyncConn},
+              ${asyncOrg},
+              'SES Async',
+              'ses',
+              'news@async.example',
+              '{"region":"us-east-1"}'::jsonb,
+              'sealed-test-credentials',
+              1
+            )
+          `;
+
+          const totalContacts = 240;
+
+          yield* pgSql`
+            insert into contacts (id, organization_id, email)
+            select
+              'cnt_01h455vb4pex5vsknm' || lpad(n::text, 8, '0'),
+              ${asyncOrg},
+              'async-' || n || '@example.com'
+            from generate_series(1, ${totalContacts}) as n
+          `;
+          yield* pgSql`
+            insert into subscriptions (id, organization_id, list_id, contact_id, status, consent_source, consented_at)
+            select
+              'sub_01h455vb4pex5vsknm' || lpad(n::text, 8, '0'),
+              ${asyncOrg},
+              ${asyncList},
+              'cnt_01h455vb4pex5vsknm' || lpad(n::text, 8, '0'),
+              'subscribed',
+              'import',
+              now()
+            from generate_series(1, ${totalContacts}) as n
+          `;
+
+          const sampleCampaign = yield* runAsAsyncOwner(
+            campaigns.create({
+              from: { email: "news@async.example" },
+              html: "<p>Sample streaming</p>",
+              listIds: [asyncList],
+              providerConnectionId: asyncConn,
+              sampleFirst: true,
+              subject: "Streaming Sample",
+            })
+          );
+
+          let prepareQueued = 0;
+          let dispatchedBatches: readonly number[] = [];
+
+          const startedSample = yield* runAsAsyncOwner(
+            campaigns.startSending(
+              sampleCampaign.id,
+              10,
+              {
+                fromEmail: "news@async.example",
+                trackClicks: false,
+                trackOpens: false,
+              },
+              (batches) =>
+                Effect.sync(() => {
+                  dispatchedBatches = batches;
+                }),
+              undefined,
+              4,
+              Effect.sync(() => {
+                prepareQueued += 1;
+              })
+            )
+          ).pipe(
+            Effect.provideService(CampaignSnapshotConfig, { chunkSize: 50 })
+          );
+
+          assert.strictEqual(startedSample.status, "preparing");
+          assert.strictEqual(startedSample.recipients.total, 0);
+          assert.strictEqual(prepareQueued, 1);
+          assert.deepStrictEqual(dispatchedBatches, []);
+
+          const pauseResult = yield* Effect.flip(
+            runAsAsyncOwner(campaigns.pause(sampleCampaign.id))
+          );
+
+          assert.isTrue(pauseResult instanceof CampaignNotSending);
+
+          const updateResult = yield* Effect.flip(
+            runAsAsyncOwner(
+              campaigns.update(sampleCampaign.id, {
+                from: { email: "news@async.example" },
+                html: "<p>Edited</p>",
+                listIds: [asyncList],
+                providerConnectionId: asyncConn,
+                subject: "Edited",
+              })
+            )
+          );
+
+          assert.isTrue(updateResult instanceof CampaignNotDraft);
+
+          const duplicated = yield* runAsAsyncOwner(
+            campaigns.duplicate(sampleCampaign.id)
+          );
+
+          assert.strictEqual(duplicated.status, "draft");
+
+          yield* pgSql`
+            insert into campaign_recipients (organization_id, campaign_id, contact_id, email, batch, is_sample)
+            values (
+              ${asyncOrg},
+              ${sampleCampaign.id},
+              'cnt_01h455vb4pex5vsknm00000001',
+              'async-1@example.com',
+              100,
+              false
+            )
+          `;
+
+          let chunksRun = 0;
+
+          let finishedCampaign: Option.Option<typeof startedSample> =
+            Option.none();
+
+          const recordContinue = Effect.sync(() => {
+            prepareQueued += 1;
+          });
+
+          const recordDispatched = (batches: readonly number[]) =>
+            Effect.sync(() => {
+              dispatchedBatches = batches;
+            });
+
+          while (Option.isNone(finishedCampaign) && chunksRun < 10) {
+            chunksRun += 1;
+            finishedCampaign = yield* runAsAsyncOwner(
+              campaigns.prepareSnapshotChunk(
+                sampleCampaign.id,
+                10,
+                recordContinue,
+                recordDispatched,
+                4
+              )
+            ).pipe(
+              Effect.provideService(CampaignSnapshotConfig, { chunkSize: 50 })
+            );
+          }
+
+          assert.strictEqual(chunksRun, 5);
+          assert.isTrue(Option.isSome(finishedCampaign));
+
+          if (Option.isSome(finishedCampaign)) {
+            assert.strictEqual(finishedCampaign.value.status, "sending");
+            assert.strictEqual(
+              finishedCampaign.value.sampleSize,
+              SAMPLE_FIRST_MIN_SIZE
+            );
+            assert.strictEqual(
+              finishedCampaign.value.recipients.total,
+              totalContacts - 1
+            );
+          }
+
+          assert.deepStrictEqual(dispatchedBatches, [0, 1, 2, 3]);
+
+          const replayBatches: number[] = [];
+
+          const replayResult = yield* runAsAsyncOwner(
+            campaigns.prepareSnapshotChunk(
+              sampleCampaign.id,
+              10,
+              Effect.void,
+              (batches) =>
+                Effect.sync(() => {
+                  replayBatches.push(...batches);
+                }),
+              4
+            )
+          ).pipe(
+            Effect.provideService(CampaignSnapshotConfig, { chunkSize: 50 })
+          );
+
+          assert.isTrue(Option.isNone(replayResult));
+          assert.deepStrictEqual(replayBatches, []);
+
+          const [sampleStats] = yield* pgSql<{
+            readonly max_sample_batch: number;
+            readonly min_remainder_batch: number;
+            readonly mixed_batches: number;
+            readonly sample_count: number;
+            readonly total_rows: number;
+          }>`
+            select
+              count(*)::int as total_rows,
+              count(*) filter (where is_sample)::int as sample_count,
+              max(batch) filter (where is_sample)::int as max_sample_batch,
+              min(batch) filter (where not is_sample)::int as min_remainder_batch,
+              (
+                select count(*)::int
+                from (
+                  select batch
+                  from campaign_recipients
+                  where organization_id = ${asyncOrg}
+                    and campaign_id = ${sampleCampaign.id}
+                  group by batch
+                  having count(distinct is_sample) > 1
+                ) as mixed
+              ) as mixed_batches
+            from campaign_recipients
+            where organization_id = ${asyncOrg}
+              and campaign_id = ${sampleCampaign.id}
+          `;
+
+          assert.strictEqual(sampleStats?.total_rows, totalContacts);
+          assert.strictEqual(sampleStats?.sample_count, SAMPLE_FIRST_MIN_SIZE);
+          assert.strictEqual(sampleStats?.mixed_batches, 0);
+          assert.isBelow(
+            sampleStats?.max_sample_batch ?? 999,
+            sampleStats?.min_remainder_batch ?? 0
+          );
+
+          const cancelCampaign = yield* runAsAsyncOwner(
+            campaigns.create({
+              from: { email: "news@async.example" },
+              html: "<p>Cancel mid prep</p>",
+              listIds: [asyncList],
+              providerConnectionId: asyncConn,
+              subject: "Cancel Mid Prep",
+            })
+          );
+
+          const startedCancel = yield* runAsAsyncOwner(
+            campaigns.startSending(
+              cancelCampaign.id,
+              10,
+              {
+                fromEmail: "news@async.example",
+                trackClicks: false,
+                trackOpens: false,
+              },
+              () => Effect.void,
+              undefined,
+              4,
+              Effect.void
+            )
+          ).pipe(
+            Effect.provideService(CampaignSnapshotConfig, { chunkSize: 50 })
+          );
+
+          assert.strictEqual(startedCancel.status, "preparing");
+
+          yield* runAsAsyncOwner(
+            campaigns.prepareSnapshotChunk(
+              cancelCampaign.id,
+              10,
+              Effect.void,
+              () => Effect.void,
+              4
+            )
+          ).pipe(
+            Effect.provideService(CampaignSnapshotConfig, { chunkSize: 50 })
+          );
+
+          const cancelled = yield* runAsAsyncOwner(
+            campaigns.cancel(cancelCampaign.id)
+          );
+
+          assert.strictEqual(cancelled.status, "cancelled");
+          assert.strictEqual(cancelled.recipients.total, 50);
+
+          let dispatchedAfterCancel = false;
+
+          const afterCancelChunk = yield* runAsAsyncOwner(
+            campaigns.prepareSnapshotChunk(
+              cancelCampaign.id,
+              10,
+              Effect.sync(() => {
+                dispatchedAfterCancel = true;
+              }),
+              () =>
+                Effect.sync(() => {
+                  dispatchedAfterCancel = true;
+                }),
+              4
+            )
+          ).pipe(
+            Effect.provideService(CampaignSnapshotConfig, { chunkSize: 50 })
+          );
+
+          assert.isTrue(Option.isNone(afterCancelChunk));
+          assert.isFalse(dispatchedAfterCancel);
+
+          const cancelZeroCampaign = yield* runAsAsyncOwner(
+            campaigns.create({
+              from: { email: "news@async.example" },
+              html: "<p>Cancel at zero</p>",
+              listIds: [asyncList],
+              providerConnectionId: asyncConn,
+              subject: "Cancel Zero",
+            })
+          );
+
+          yield* runAsAsyncOwner(
+            campaigns.startSending(
+              cancelZeroCampaign.id,
+              10,
+              {
+                fromEmail: "news@async.example",
+                trackClicks: false,
+                trackOpens: false,
+              },
+              () => Effect.void,
+              undefined,
+              4,
+              Effect.void
+            )
+          ).pipe(
+            Effect.provideService(CampaignSnapshotConfig, { chunkSize: 50 })
+          );
+
+          const cancelledZero = yield* runAsAsyncOwner(
+            campaigns.cancel(cancelZeroCampaign.id)
+          );
+
+          assert.strictEqual(cancelledZero.status, "cancelled");
+          assert.strictEqual(cancelledZero.recipients.total, 0);
+
+          const suspendCampaign = yield* runAsAsyncOwner(
+            campaigns.create({
+              from: { email: "news@async.example" },
+              html: "<p>Suspend mid prep</p>",
+              listIds: [asyncList],
+              providerConnectionId: asyncConn,
+              subject: "Suspend Mid Prep",
+            })
+          );
+
+          yield* runAsAsyncOwner(
+            campaigns.startSending(
+              suspendCampaign.id,
+              10,
+              {
+                fromEmail: "news@async.example",
+                trackClicks: false,
+                trackOpens: false,
+              },
+              () => Effect.void,
+              undefined,
+              4,
+              Effect.void
+            )
+          ).pipe(
+            Effect.provideService(CampaignSnapshotConfig, { chunkSize: 50 })
+          );
+
+          yield* pgSql`
+            update organizations
+            set suspended_at = now(),
+              suspended_reason = 'Test suspension'
+            where id = ${asyncOrg}
+          `;
+
+          let dispatchedWhileSuspended = false;
+
+          const suspendedChunk = yield* runAsAsyncOwner(
+            campaigns.prepareSnapshotChunk(
+              suspendCampaign.id,
+              10,
+              Effect.sync(() => {
+                dispatchedWhileSuspended = true;
+              }),
+              () =>
+                Effect.sync(() => {
+                  dispatchedWhileSuspended = true;
+                }),
+              4
+            )
+          ).pipe(
+            Effect.provideService(CampaignSnapshotConfig, { chunkSize: 50 })
+          );
+
+          assert.isTrue(Option.isNone(suspendedChunk));
+          assert.isFalse(dispatchedWhileSuspended);
+
+          const afterSuspend = yield* runAsAsyncOwner(
+            campaigns.get(suspendCampaign.id)
+          );
+
+          assert.strictEqual(afterSuspend.status, "cancelled");
+          assert.strictEqual(afterSuspend.recipients.total, 0);
+
+          yield* pgSql`
+            update organizations
+            set suspended_at = null,
+              suspended_reason = null
+            where id = ${asyncOrg}
+          `;
+
+          const zeroCampaign = yield* runAsAsyncOwner(
+            campaigns.create({
+              from: { email: "news@async.example" },
+              html: "<p>Zero recipients</p>",
+              listIds: [asyncList],
+              providerConnectionId: asyncConn,
+              subject: "Zero After Start",
+            })
+          );
+
+          yield* runAsAsyncOwner(
+            campaigns.startSending(
+              zeroCampaign.id,
+              10,
+              {
+                fromEmail: "news@async.example",
+                trackClicks: false,
+                trackOpens: false,
+              },
+              () => Effect.void,
+              undefined,
+              4,
+              Effect.void
+            )
+          ).pipe(
+            Effect.provideService(CampaignSnapshotConfig, { chunkSize: 50 })
+          );
+
+          yield* pgSql`
+            update subscriptions
+            set status = 'unsubscribed'
+            where organization_id = ${asyncOrg}
+          `;
+
+          const zeroFinalChunk = yield* runAsAsyncOwner(
+            campaigns.prepareSnapshotChunk(
+              zeroCampaign.id,
+              10,
+              Effect.void,
+              () => Effect.void,
+              4
+            )
+          ).pipe(
+            Effect.provideService(CampaignSnapshotConfig, { chunkSize: 50 })
+          );
+
+          assert.isTrue(Option.isNone(zeroFinalChunk));
+
+          const afterZero = yield* runAsAsyncOwner(
+            campaigns.get(zeroCampaign.id)
+          );
+
+          assert.strictEqual(afterZero.status, "cancelled");
+          assert.strictEqual(afterZero.recipients.total, 0);
         })
     );
 

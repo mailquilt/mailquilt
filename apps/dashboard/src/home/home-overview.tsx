@@ -200,6 +200,10 @@ const listTailOf = (
 };
 
 const activeStatusLabel = (status: CampaignSummary["status"]) => {
+  if (status === "preparing") {
+    return "Preparing";
+  }
+
   if (status === "sending") {
     return "Sending";
   }
@@ -458,6 +462,21 @@ const CampaignRowRight = ({
       >
         Open draft
       </LinkButton>
+    );
+  }
+
+  if (campaign.status === "preparing") {
+    return (
+      <div className="shrink-0 text-right tabular-nums">
+        <p className="text-base text-kumo-subtle">
+          {campaign.recipients.total > 0
+            ? formatCount(campaign.recipients.total)
+            : "Preparing…"}
+        </p>
+        {campaign.recipients.total > 0 ? (
+          <p className="text-sm text-kumo-subtle">prepared</p>
+        ) : null}
+      </div>
     );
   }
 

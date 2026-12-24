@@ -1472,6 +1472,14 @@ describe("one campaign's page", () => {
       },
       label: "scheduled",
     },
+    {
+      fixture: {
+        ...SENDING,
+        recipients: { failed: 0, sent: 0, total: 40_000 },
+        status: "preparing",
+      },
+      label: "preparing",
+    },
     { fixture: SENDING, label: "sending" },
     { fixture: { ...SENDING, status: "paused" }, label: "paused" },
   ])("hides Delete draft for a $label campaign", async ({ fixture }) => {
@@ -1503,6 +1511,51 @@ describe("one campaign's page", () => {
     expect(
       screen.queryByRole("button", { name: "More campaign actions" })
     ).toBeNull();
+  });
+
+  it("shows live preparing progress, exposes Cancel campaign without Pause/Edit/Delete, and cancels cleanly", async () => {
+    const preparing = {
+      ...SENDING,
+      recipients: { failed: 0, sent: 0, total: 40_000 },
+      status: "preparing" as const,
+    };
+
+    const cancelled = {
+      ...preparing,
+      recipients: { failed: 0, sent: 0, total: 0 },
+      status: "cancelled" as const,
+    };
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(preparing)),
+      http.post(`${CAMPAIGN}/cancel`, () => HttpResponse.json(cancelled))
+    );
+    renderPage();
+
+    await screen.findByText(/Preparing recipients/u);
+    expect(screen.getByText(/recipients prepared so far/u)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Edit" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel campaign" }));
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: /Cancel “December roast: Ethiopia Guji Hambela”\?/u,
+    });
+
+    expect(
+      within(dialog).getByText(
+        "Preparation will stop before any emails are sent, and this campaign can’t be resumed."
+      )
+    ).toBeDefined();
+    expect(
+      within(dialog).getByRole("button", { name: "Keep preparing" })
+    ).toBeDefined();
+
+    fireEvent.submit(dialog.querySelector("form") ?? document.body);
+
+    await screen.findByText(/before any emails were sent/u);
   });
 
   it("renders a collapsed Ready to send strip with Delivery & tracking facts when all checks pass, and expands on click", async () => {

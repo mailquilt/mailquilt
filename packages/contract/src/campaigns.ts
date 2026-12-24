@@ -65,11 +65,13 @@ const RecipientCount = Schema.Struct({ recipients: Count });
  * An Organization's Campaigns. A Campaign is a draft until `send`, which
  * fixes who it goes to (every Contact with a subscribed Subscription to any
  * of its Lists, once, except anyone on a List it leaves out, with an Opt-out
- * or a Suppressed address) and sends it in the background: it answers with
- * the Campaign
- * `sending`, which becomes `sent` once every one of them was sent it or the
- * Provider refused it. A draft can be changed; a Campaign that started
- * sending can't be changed or sent again (`CampaignNotDraft`). A draft can be
+ * or a Suppressed address) and sends it in the background: small Campaigns
+ * (up to 20,000 recipients) snapshot inline and answer `sending`, while large
+ * Campaigns (>20,000 recipients) answer `preparing` while background chunks
+ * build the snapshot before transitioning to `sending`, which becomes `sent`
+ * once every one of them was sent it or the Provider refused it. A draft can
+ * be changed; a Campaign that started preparing or sending can't be changed
+ * or sent again (`CampaignNotDraft`). A draft can be
  * deleted (`delete`), which removes its audience links; non-draft Campaigns
  * can't be deleted (`CampaignNotDraft`). `send` fails
  * with `NoSubscribedContacts` when there's no one to send it to, and with
@@ -83,16 +85,17 @@ const RecipientCount = Schema.Struct({ recipients: Count });
  * when it's due: if it can't start then, it becomes a draft, and its
  * `schedule.missed` says why. A scheduled Campaign can't be changed or
  * sent. `cancelSchedule` makes it a draft again, with no schedule, which
- * also clears a draft's missed schedule; one that started sending can't be
- * unscheduled (`CampaignNotDraft`).
+ * also clears a draft's missed schedule; one that started preparing or
+ * sending can't be unscheduled (`CampaignNotDraft`).
  *
  * `pause` holds a sending Campaign's emails not yet sent: an email already
  * being handed to the Provider still goes, and the rest wait. `resume`
- * sends them, as many as are left. `cancel` stops a sending or paused
- * Campaign for good: the emails it hadn't sent never are. Each answers with
- * the Campaign as it is then, also when it was already so, and each is
- * refused for a Campaign that isn't sending (`CampaignNotSending`): one that
- * hasn't started, was sent, or, to pause or resume, was cancelled.
+ * sends them, as many as are left. `cancel` stops a preparing, sending, or
+ * paused Campaign for good: preparation halts and the emails it hadn't sent
+ * never are. Each answers with the Campaign as it is then, also when it was
+ * already so, and each is refused for a Campaign that isn't in an allowed
+ * state (`CampaignNotSending`): one that hasn't started, was sent, is
+ * preparing (for pause or resume), or, to pause or resume, was cancelled.
  */
 export class CampaignsApi extends HttpApiGroup.make("campaigns")
   .add(

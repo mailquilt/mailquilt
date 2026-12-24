@@ -4,6 +4,7 @@ import { AdvanceAutomationRun } from "./advance-automation-run.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { EvaluateCampaignSample } from "./evaluate-campaign-sample.ts";
 import { PollSmtpBounceMailbox } from "./poll-smtp-bounce-mailbox.ts";
+import { PrepareCampaignSnapshot } from "./prepare-campaign-snapshot.ts";
 import { ProcessContactImport } from "./process-contact-import.ts";
 import { SendCampaignBatch } from "./send-campaign-batch.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
@@ -20,6 +21,7 @@ export const QueueMessageSchema = Schema.Union([
   AdvanceAutomationRun,
   EvaluateCampaignSample,
   PollSmtpBounceMailbox,
+  PrepareCampaignSnapshot,
   ProcessContactImport,
   SendCampaignBatch,
   SendConfirmationEmail,

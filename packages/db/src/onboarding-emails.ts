@@ -335,7 +335,7 @@ export const OnboardingEmailsLive = Layer.effect(
                         where organization_id = ${org.id}
                           and (
                             sending_started_at is not null
-                            or status in ('sending', 'paused', 'sent', 'cancelled')
+                            or status in ('preparing', 'sending', 'paused', 'sent', 'cancelled')
                           )
                       )
                       or exists (

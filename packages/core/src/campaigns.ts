@@ -92,6 +92,7 @@ import {
 import { plainTextOf } from "./plain-text.ts";
 import type { PostmarkProvider } from "./postmark-provider.ts";
 import { preferencesUrl } from "./preferences-link.ts";
+import { PrepareCampaignSnapshot } from "./prepare-campaign-snapshot.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type {
   BatchSendItemResult,
@@ -340,7 +341,8 @@ export class Campaigns extends Context.Service<
       checked: CheckedCampaignSend,
       enqueue: (batches: readonly number[]) => Effect.Effect<void>,
       scheduledAt?: DateTime.Utc,
-      dispatchWindowSize?: number
+      dispatchWindowSize?: number,
+      enqueuePrepare?: Effect.Effect<void>
     ) => Effect.Effect<
       Campaign,
       | CampaignChanged
@@ -352,6 +354,23 @@ export class Campaigns extends Context.Service<
       | NoSubscribedContacts,
       CurrentOrganization
     >;
+    /**
+     * Snapshots one independent keyset chunk (up to `CAMPAIGN_SNAPSHOT_CHUNK_SIZE`
+     * recipients) of a `preparing` Campaign, committing `recipients_total` and
+     * cursor progress atomically. Enqueues `enqueueContinue` if more rows remain,
+     * or flips `preparing` -> `sending` and calls `enqueueInitialBatches` once
+     * snapshotting finishes. Returns `Some(campaign)` only on the single atomic
+     * transition to `sending`.
+     */
+    readonly prepareSnapshotChunk: (
+      id: CampaignId,
+      batchSize: number,
+      enqueueContinue: Effect.Effect<void>,
+      enqueueInitialBatches: (
+        batches: readonly number[]
+      ) => Effect.Effect<void>,
+      dispatchWindowSize?: number
+    ) => Effect.Effect<Option.Option<Campaign>, never, CurrentOrganization>;
     /**
      * Makes a draft, or a scheduled Campaign, `scheduled` for `at` in
      * `timeZone`, only if `fromEmail`, `trackOpens`, and `trackClicks` still
@@ -1103,7 +1122,16 @@ export const sendCampaign = (id: CampaignId) =>
           (batches) =>
             queue.enqueue(batchMessages(organization.id, id, batches, lane)),
           undefined,
-          dispatchWindowSize
+          dispatchWindowSize,
+          Effect.suspend(() =>
+            queue.enqueue([
+              new PrepareCampaignSnapshot({
+                campaignId: id,
+                lane,
+                organizationId: organization.id,
+              }),
+            ])
+          )
         )
         .pipe(
           Effect.map(Option.some),
@@ -1115,36 +1143,38 @@ export const sendCampaign = (id: CampaignId) =>
       if (Option.isSome(started)) {
         const startedCampaign = started.value;
 
-        yield* whenTelemetryEnabled(
-          Effect.gen(function* recordCampaignStarted() {
-            const connections =
-              yield* Effect.serviceOption(ProviderConnections);
+        if (startedCampaign.status === "sending") {
+          yield* whenTelemetryEnabled(
+            Effect.gen(function* recordCampaignStarted() {
+              const connections =
+                yield* Effect.serviceOption(ProviderConnections);
 
-            const provider = Option.isSome(connections)
-              ? (yield* connections.value.all).find(
-                  (item) => item.id === startedCampaign.providerConnectionId
-                )?.provider
-              : undefined;
+              const provider = Option.isSome(connections)
+                ? (yield* connections.value.all).find(
+                    (item) => item.id === startedCampaign.providerConnectionId
+                  )?.provider
+                : undefined;
 
-            if (provider !== undefined) {
-              yield* captureTelemetry({
-                event: "campaign_started",
-                organizationId: organization.id,
-                properties: {
-                  excluded_list_count: startedCampaign.excludedListIds.length,
-                  mode: "immediate",
-                  provider,
-                  recipient_bucket: bucketCount(
-                    startedCampaign.recipients.total
-                  ),
-                  target_list_count: startedCampaign.listIds.length,
-                  tracking_enabled:
-                    startedCampaign.trackOpens || startedCampaign.trackClicks,
-                },
-              });
-            }
-          })
-        );
+              if (provider !== undefined) {
+                yield* captureTelemetry({
+                  event: "campaign_started",
+                  organizationId: organization.id,
+                  properties: {
+                    excluded_list_count: startedCampaign.excludedListIds.length,
+                    mode: "immediate",
+                    provider,
+                    recipient_bucket: bucketCount(
+                      startedCampaign.recipients.total
+                    ),
+                    target_list_count: startedCampaign.listIds.length,
+                    tracking_enabled:
+                      startedCampaign.trackOpens || startedCampaign.trackClicks,
+                  },
+                });
+              }
+            })
+          );
+        }
 
         return startedCampaign;
       }
@@ -1313,7 +1343,16 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
               )
             ),
           message.at,
-          dispatchWindowSize
+          dispatchWindowSize,
+          Effect.suspend(() =>
+            queue.enqueue([
+              new PrepareCampaignSnapshot({
+                campaignId: message.campaignId,
+                lane,
+                organizationId: message.organizationId,
+              }),
+            ])
+          )
         )
         .pipe(
           Effect.map((started) => ({ _tag: "started" as const, started })),
@@ -1341,33 +1380,35 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
       if (outcome._tag === "started") {
         const startedCampaign = outcome.started;
 
-        yield* whenTelemetryEnabled(
-          Effect.gen(function* recordScheduledCampaignStarted() {
-            const connections = yield* ProviderConnections;
+        if (startedCampaign.status === "sending") {
+          yield* whenTelemetryEnabled(
+            Effect.gen(function* recordScheduledCampaignStarted() {
+              const connections = yield* ProviderConnections;
 
-            const provider = (yield* connections.all).find(
-              (item) => item.id === startedCampaign.providerConnectionId
-            )?.provider;
+              const provider = (yield* connections.all).find(
+                (item) => item.id === startedCampaign.providerConnectionId
+              )?.provider;
 
-            if (provider !== undefined) {
-              yield* captureTelemetry({
-                event: "campaign_started",
-                organizationId: message.organizationId,
-                properties: {
-                  excluded_list_count: startedCampaign.excludedListIds.length,
-                  mode: "scheduled",
-                  provider,
-                  recipient_bucket: bucketCount(
-                    startedCampaign.recipients.total
-                  ),
-                  target_list_count: startedCampaign.listIds.length,
-                  tracking_enabled:
-                    startedCampaign.trackOpens || startedCampaign.trackClicks,
-                },
-              });
-            }
-          })
-        );
+              if (provider !== undefined) {
+                yield* captureTelemetry({
+                  event: "campaign_started",
+                  organizationId: message.organizationId,
+                  properties: {
+                    excluded_list_count: startedCampaign.excludedListIds.length,
+                    mode: "scheduled",
+                    provider,
+                    recipient_bucket: bucketCount(
+                      startedCampaign.recipients.total
+                    ),
+                    target_list_count: startedCampaign.listIds.length,
+                    tracking_enabled:
+                      startedCampaign.trackOpens || startedCampaign.trackClicks,
+                  },
+                });
+              }
+            })
+          );
+        }
 
         return;
       }
@@ -2526,6 +2567,74 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
     }
   }).pipe(asQueuedFor(message));
 
+const prepareCampaignSnapshot = (message: PrepareCampaignSnapshot) =>
+  Effect.gen(function* prepareSnapshot() {
+    const campaigns = yield* Campaigns;
+    const queue = yield* Queue;
+
+    const lane = yield* resolveCampaignDispatchLane(
+      message.organizationId,
+      message.lane
+    );
+
+    const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
+
+    const started = yield* campaigns.prepareSnapshotChunk(
+      message.campaignId,
+      SEND_BATCH_SIZE,
+      queue.enqueue([
+        new PrepareCampaignSnapshot({
+          campaignId: message.campaignId,
+          lane,
+          organizationId: message.organizationId,
+        }),
+      ]),
+      (batches) =>
+        queue.enqueue(
+          batchMessages(
+            message.organizationId,
+            message.campaignId,
+            batches,
+            lane
+          )
+        ),
+      dispatchWindowSize
+    );
+
+    if (Option.isSome(started)) {
+      const startedCampaign = started.value;
+
+      yield* whenTelemetryEnabled(
+        Effect.gen(function* recordPreparedCampaignStarted() {
+          const connections = yield* Effect.serviceOption(ProviderConnections);
+
+          const provider = Option.isSome(connections)
+            ? (yield* connections.value.all).find(
+                (item) => item.id === startedCampaign.providerConnectionId
+              )?.provider
+            : undefined;
+
+          if (provider !== undefined) {
+            yield* captureTelemetry({
+              event: "campaign_started",
+              organizationId: message.organizationId,
+              properties: {
+                excluded_list_count: startedCampaign.excludedListIds.length,
+                mode:
+                  startedCampaign.schedule === null ? "immediate" : "scheduled",
+                provider,
+                recipient_bucket: bucketCount(startedCampaign.recipients.total),
+                target_list_count: startedCampaign.listIds.length,
+                tracking_enabled:
+                  startedCampaign.trackOpens || startedCampaign.trackClicks,
+              },
+            });
+          }
+        })
+      );
+    }
+  }).pipe(asQueuedFor(message));
+
 const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
   Effect.gen(function* evaluateSample() {
     const organizations = yield* Organizations;
@@ -2637,6 +2746,10 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
         Effect.asVoid,
         asQueuedFor(message)
       );
+    }
+
+    if (message._tag === "PrepareCampaignSnapshot") {
+      return yield* prepareCampaignSnapshot(message);
     }
 
     if (message._tag === "ProcessContactImport") {

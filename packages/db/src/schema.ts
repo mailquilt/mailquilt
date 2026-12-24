@@ -1289,6 +1289,8 @@ export const campaigns = pgTable(
     recipientsSent: integer("recipients_sent").notNull().default(0),
     recipientsFailed: integer("recipients_failed").notNull().default(0),
     nextDispatchBatch: integer("next_dispatch_batch").notNull().default(0),
+    snapshotCursorContactId: text("snapshot_cursor_contact_id"),
+    snapshotNextBatch: integer("snapshot_next_batch").notNull().default(0),
     scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
     scheduleTimeZone: text("schedule_time_zone"),
     scheduleMissed: text("schedule_missed"),
@@ -1333,7 +1335,7 @@ export const campaigns = pgTable(
     }).onDelete("set null"),
     check(
       "campaigns_status_check",
-      sql`${table.status} in ('draft', 'scheduled', 'sending', 'paused', 'sent', 'cancelled')`
+      sql`${table.status} in ('draft', 'scheduled', 'preparing', 'sending', 'paused', 'sent', 'cancelled')`
     ),
     check(
       "campaigns_schedule_check",
@@ -1352,6 +1354,10 @@ export const campaigns = pgTable(
     check(
       "campaigns_next_dispatch_batch_check",
       sql`${table.nextDispatchBatch} >= 0`
+    ),
+    check(
+      "campaigns_snapshot_next_batch_check",
+      sql`${table.snapshotNextBatch} >= 0`
     ),
     check(
       "campaigns_pause_reason_check",

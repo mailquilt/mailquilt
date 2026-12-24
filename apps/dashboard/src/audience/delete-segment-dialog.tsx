@@ -24,6 +24,7 @@ const decodeBlockingCampaigns = Schema.decodeUnknownOption(
 
 const BLOCKING_STATUS_COPY: Record<BlockingCampaignStatus, string> = {
   paused: "Paused",
+  preparing: "Preparing to send",
   scheduled: "Scheduled",
   sending: "Sending now",
 };

@@ -229,6 +229,36 @@ describe("campaigns page", () => {
     }
   });
 
+  it("shows Preparing status and prepared count for a preparing campaign without offering Delete draft", async () => {
+    server.use(
+      ...ready(),
+      withCampaigns(
+        page([
+          {
+            ...DRAFT,
+            recipients: { failed: 0, sent: 0, total: 40_000 },
+            sendingStartedAt: "2026-11-28T09:59:00.000Z",
+            status: "preparing",
+            subject: "Big Q4 Launch",
+          },
+        ])
+      )
+    );
+    renderPage();
+
+    const row = await screen.findByRole("row", { name: /Big Q4 Launch/u });
+
+    expect(within(row).getByText("Preparing")).toBeDefined();
+    expect(within(row).getAllByText(/40,000/u).length).toBeGreaterThan(0);
+    expect(within(row).getAllByText(/prepared/u).length).toBeGreaterThan(0);
+
+    fireEvent.click(
+      within(row).getByRole("button", { name: "More for Big Q4 Launch" })
+    );
+    await screen.findByRole("menuitem", { name: "Duplicate" });
+    expect(screen.queryByRole("menuitem", { name: "Delete draft" })).toBeNull();
+  });
+
   it("counts every campaign and pages on to the older ones", async () => {
     const searches: CampaignSearch[] = [];
 
