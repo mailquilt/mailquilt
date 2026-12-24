@@ -9,7 +9,7 @@ import {
 import { MAX_MERGE_TAG_SUBJECT_LENGTH } from "./merge-tags.ts";
 import { noNulCharacters } from "./no-nul-characters.ts";
 import { MailAddress, Sender, SenderNameInput } from "./provider-connection.ts";
-import { SendFailureReasonSchema } from "./send-failed.ts";
+import { SendFailureReasonSchema } from "./provider-errors.ts";
 
 /** How many hours an `Idempotency-Key` deduplicates Transactional Message sends per Organization (ADR 0025). */
 export const TRANSACTIONAL_IDEMPOTENCY_TTL_HOURS = 24;

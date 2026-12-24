@@ -511,12 +511,8 @@ describe("sign-in form", () => {
   );
 
   it("surfaces a session refresh error after two-factor verification and guards switch/back buttons while pending", async () => {
-    let releaseVerify: ((value: undefined) => void) | undefined;
-
-    // oxlint-disable-next-line promise/avoid-new -- the test holds the verify response open to assert pending button guards.
-    const verifyPending = new Promise<undefined>((resolve) => {
-      releaseVerify = resolve;
-    });
+    const { promise: verifyPending, resolve: releaseVerify } =
+      Promise.withResolvers<undefined>();
 
     server.use(
       http.post("*/api/auth/two-factor/verify-totp", async () => {
@@ -555,7 +551,7 @@ describe("sign-in form", () => {
     fireEvent.click(backButton);
     expect(screen.getByLabelText("Verification code")).toBeDefined();
 
-    releaseVerify?.(undefined);
+    releaseVerify(undefined);
 
     await expect(
       screen.findByText(

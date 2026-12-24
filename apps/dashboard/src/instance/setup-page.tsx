@@ -8,7 +8,10 @@ import {
   UNREACHABLE_MESSAGE,
 } from "../auth/auth-client.ts";
 import { NewAccountForm } from "../auth/new-account-form.tsx";
-import { TurnstileWidget } from "../auth/turnstile-widget.tsx";
+import {
+  TURNSTILE_REQUIRED_MESSAGE,
+  TurnstileWidget,
+} from "../auth/turnstile-widget.tsx";
 import { WarningIcon } from "../icons/icons.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { Redirect } from "../layout/redirect.tsx";
@@ -140,9 +143,7 @@ export const SetupPage = () => {
             busyLabel="Creating admin account…"
             onSubmit={(account) => {
               if (status.turnstileSiteKey && !turnstileToken) {
-                setTurnstileError(
-                  "Complete the verification challenge and try again."
-                );
+                setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
 
                 return;
               }

@@ -7,6 +7,11 @@ import {
   LinkButton,
   Tabs,
 } from "@cloudflare/kumo";
+import {
+  hasRole,
+  ADDRESS_VERIFICATION_CACHE_DAYS,
+  splitEmailAddress,
+} from "@repo/domain";
 import type {
   AddressFlag,
   ConsentEvent,
@@ -23,10 +28,6 @@ import type {
   Subscription,
   SuppressionReason,
   Tag,
-} from "@repo/domain";
-import {
-  ADDRESS_VERIFICATION_CACHE_DAYS,
-  splitEmailAddress,
 } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { DateTime, Predicate } from "effect";
@@ -54,7 +55,6 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
-import { hasOrgRole } from "../organizations/roles.ts";
 import { AddToListDialog } from "./add-to-list-dialog.tsx";
 import {
   useContact,
@@ -550,7 +550,7 @@ const AddressFlagsSection = ({
   readonly organization: Organization;
 }) => {
   const headingId = useId();
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
 
   const recheckDay =
     contact.addressVerifiedAt === null

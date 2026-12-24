@@ -16,6 +16,7 @@ import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
+import { escapeLikePattern } from "./like-pattern.ts";
 import {
   newestFirstPage,
   withRepeatableReadReadOnly,
@@ -32,11 +33,6 @@ const suppressionColumns = {
   id: suppressions.id,
   reason: suppressions.reason,
 };
-
-const LIKE_SPECIAL_CHARACTERS = /[\\%_]/gu;
-
-const escapeLikePattern = (value: string) =>
-  value.replaceAll(LIKE_SPECIAL_CHARACTERS, "\\$&");
 
 const searchPredicate = (search: string | undefined) => {
   if (search === undefined) {

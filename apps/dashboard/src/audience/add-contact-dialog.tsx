@@ -6,6 +6,7 @@ import { Option, Predicate, Schema } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
+import { decodeFieldIssue } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -29,10 +30,6 @@ import {
 const NO_CUSTOM_FIELDS: readonly ContactField[] = [];
 
 const MAX_LISTS_FOR_NEW_CONTACT = 100;
-
-const FieldIssue = Schema.Struct({ message: Schema.String });
-
-const decodeFieldIssue = Schema.decodeUnknownOption(FieldIssue);
 
 const NewContact = Schema.Struct({
   email: ContactEmail,

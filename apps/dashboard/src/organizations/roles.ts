@@ -1,11 +1,15 @@
 import type { Role } from "@repo/domain";
 
-const ROLE_RANK: Record<Role, number> = {
-  member: 0,
-  admin: 1,
-  owner: 2,
-};
+/** A member's role, as the dashboard names it. */
+export const ROLE_LABELS = {
+  admin: "Admin",
+  member: "Member",
+  owner: "Owner",
+} as const satisfies Record<Role, string>;
 
-/** Whether `role` is at least `minimum` (`owner > admin > member`). */
-export const hasOrgRole = (role: Role, minimum: Role) =>
-  ROLE_RANK[role] >= ROLE_RANK[minimum];
+/** Completes "…, and you’re …" for the person's role. */
+export const YOUR_ROLE = {
+  admin: "an admin",
+  member: "a member",
+  owner: "its owner",
+} as const satisfies Record<Role, string>;

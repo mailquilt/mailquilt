@@ -23,12 +23,12 @@ import {
   RESEND_COOLDOWN_SECONDS,
   useCountdown,
 } from "./check-inbox.tsx";
-import { TurnstileWidget } from "./turnstile-widget.tsx";
+import {
+  TURNSTILE_REQUIRED_MESSAGE,
+  TurnstileWidget,
+} from "./turnstile-widget.tsx";
 
 const ResetRequest = Schema.Struct({ email: EmailAddress });
-
-const TURNSTILE_REQUIRED_MESSAGE =
-  "Complete the verification challenge and try again.";
 
 const PasswordResetUnavailable = () => (
   <SignedOutOnly>

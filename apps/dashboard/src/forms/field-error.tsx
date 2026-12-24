@@ -4,7 +4,8 @@ import { Option, Schema } from "effect";
 
 const FieldIssue = Schema.Struct({ message: Schema.String });
 
-const decodeFieldIssue = Schema.decodeUnknownOption(FieldIssue);
+/** Decodes a Standard Schema / TanStack Form field error object into `{ message }`. */
+export const decodeFieldIssue = Schema.decodeUnknownOption(FieldIssue);
 
 /**
  * A field's first error message, how many times the form was submitted, and

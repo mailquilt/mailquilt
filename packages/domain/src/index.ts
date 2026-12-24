@@ -15,19 +15,19 @@ export {
   SIGN_UP_CLOSED,
 } from "./account.ts";
 
-export { AccountAlreadyExists } from "./account-already-exists.ts";
+export { AccountAlreadyExists } from "./account-errors.ts";
 
 export { ConfirmStepUpInput } from "./confirm-step-up-input.ts";
 
-export { InvalidPassword } from "./invalid-password.ts";
+export { InvalidPassword } from "./account-errors.ts";
 
-export { PasswordNotSet } from "./password-not-set.ts";
+export { PasswordNotSet } from "./account-errors.ts";
 
 export { StepUpConfirmed } from "./step-up-confirmed.ts";
 
 export { StepUpStatus } from "./step-up-status.ts";
 
-export { AddressBlocked } from "./address-blocked.ts";
+export { AddressBlocked } from "./address-errors.ts";
 
 export {
   addressBlockedDetail,
@@ -52,7 +52,7 @@ export type {
   EmailTypoSuggestion,
 } from "./address-checks.ts";
 
-export { AddressVerificationUnavailable } from "./address-verification-unavailable.ts";
+export { AddressVerificationUnavailable } from "./address-errors.ts";
 
 export {
   ADDRESS_VERIFICATION_CACHE_DAYS,
@@ -73,15 +73,15 @@ export type {
   AddressVerificationVendor,
 } from "./integration.ts";
 
-export { IntegrationNotFound } from "./integration-not-found.ts";
+export { IntegrationNotFound } from "./address-errors.ts";
 
-export { InvalidIntegrationApiKey } from "./invalid-integration-api-key.ts";
+export { InvalidIntegrationApiKey } from "./address-errors.ts";
 
 export { isDisposableDomain } from "./disposable-domains.ts";
 
-export { CaptchaFailed } from "./captcha-failed.ts";
+export { CaptchaFailed } from "./account-errors.ts";
 
-export { PasswordCompromised } from "./password-compromised.ts";
+export { PasswordCompromised } from "./account-errors.ts";
 
 export { AddedToList, MAX_CONTACTS_ADDED_AT_ONCE } from "./added-to-list.ts";
 
@@ -98,11 +98,11 @@ export {
 
 export type { ApiKeyScope } from "./api-key.ts";
 
-export { ApiKeyNotFound } from "./api-key-not-found.ts";
+export { ApiKeyNotFound } from "./organization-errors.ts";
 
 export { CreatedApiKey } from "./created-api-key.ts";
 
-export { InsufficientScope } from "./insufficient-scope.ts";
+export { InsufficientScope } from "./organization-errors.ts";
 
 export { Campaign } from "./campaign.ts";
 
@@ -153,11 +153,11 @@ export type { MissedScheduleReason } from "./campaign-schedule.ts";
 
 export { CampaignSummary } from "./campaign-summary.ts";
 
-export { CampaignNotDraft } from "./campaign-not-draft.ts";
+export { CampaignNotDraft } from "./campaign-errors.ts";
 
-export { CampaignNotSending } from "./campaign-not-sending.ts";
+export { CampaignNotSending } from "./campaign-errors.ts";
 
-export { CampaignNotFound } from "./campaign-not-found.ts";
+export { CampaignNotFound } from "./campaign-errors.ts";
 
 export { CampaignOverview } from "./campaign-overview.ts";
 
@@ -211,7 +211,7 @@ export type { CampaignDeliveryIssueType } from "./campaign-delivery-issue.ts";
 
 export { CampaignDeliveryIssuePage } from "./campaign-delivery-issue-page.ts";
 
-export { NoSubscribedContacts } from "./no-subscribed-contacts.ts";
+export { NoSubscribedContacts } from "./campaign-errors.ts";
 
 /**
  * Shared NUL-byte validation filter applied across persisted free-text schemas.
@@ -220,13 +220,13 @@ export { NoSubscribedContacts } from "./no-subscribed-contacts.ts";
  */
 export { noNulCharacters } from "./no-nul-characters.ts";
 
-export { ContactAlreadyExists } from "./contact-already-exists.ts";
+export { ContactAlreadyExists } from "./contact-errors.ts";
 
-export { ContactFieldAlreadyExists } from "./contact-field-already-exists.ts";
+export { ContactFieldAlreadyExists } from "./contact-errors.ts";
 
-export { ContactFieldLimitReached } from "./contact-field-limit-reached.ts";
+export { ContactFieldLimitReached } from "./contact-errors.ts";
 
-export { ContactFieldNotFound } from "./contact-field-not-found.ts";
+export { ContactFieldNotFound } from "./contact-errors.ts";
 
 export {
   ContactField,
@@ -255,11 +255,11 @@ export type {
   TypedContactFieldValue,
 } from "./contact-field.ts";
 
-export { ContactNotFound } from "./contact-not-found.ts";
+export { ContactNotFound } from "./contact-errors.ts";
 
-export { ContactImportNotFound } from "./contact-import-not-found.ts";
+export { ContactImportNotFound } from "./contact-import-errors.ts";
 
-export { ContactImportNotStartable } from "./contact-import-not-startable.ts";
+export { ContactImportNotStartable } from "./contact-import-errors.ts";
 
 export {
   ContactImport,
@@ -321,11 +321,11 @@ export type { ContactCsvRow } from "./csv-export.ts";
 
 export { createCsvStreamParser } from "./csv-parser.ts";
 
-export { InvalidContactImportMapping } from "./invalid-contact-import-mapping.ts";
+export { InvalidContactImportMapping } from "./contact-import-errors.ts";
 
-export { InvalidCsvFile } from "./invalid-csv-file.ts";
+export { InvalidCsvFile } from "./contact-import-errors.ts";
 
-export { InvalidContactFieldValue } from "./invalid-contact-field-value.ts";
+export { InvalidContactFieldValue } from "./contact-errors.ts";
 
 export { ContactPage, PAGE_SIZE, PAGE_TOTAL_CAP } from "./contact-page.ts";
 
@@ -391,11 +391,11 @@ export { Count } from "./count.ts";
 
 export { SidebarCounts } from "./sidebar-counts.ts";
 
-export { CredentialsRequired } from "./credentials-required.ts";
+export { CredentialsRequired } from "./provider-errors.ts";
 
-export { DatabaseUnreachable } from "./database-unreachable.ts";
+export { DatabaseUnreachable } from "./instance-errors.ts";
 
-export { DnsLookupFailed } from "./dns-lookup-failed.ts";
+export { DnsLookupFailed } from "./sending-domain-errors.ts";
 
 export { Health } from "./health.ts";
 
@@ -419,13 +419,13 @@ export {
 
 export type { ImageContentType } from "./image.ts";
 
-export { ImageNotFound } from "./image-not-found.ts";
+export { ImageNotFound } from "./image-errors.ts";
 
 export { ImagePage } from "./image-page.ts";
 
-export { InvalidImageFile } from "./invalid-image-file.ts";
+export { InvalidImageFile } from "./image-errors.ts";
 
-export { StorageUnavailable } from "./storage-unavailable.ts";
+export { StorageUnavailable } from "./image-errors.ts";
 
 export {
   ApiKeyIdSchema,
@@ -546,9 +546,9 @@ export type {
 
 export { IncomingWebhookDelivery } from "./incoming-webhook-delivery.ts";
 
-export { IncomingWebhookMappingRequired } from "./incoming-webhook-mapping-required.ts";
+export { IncomingWebhookMappingRequired } from "./incoming-webhook-errors.ts";
 
-export { IncomingWebhookNotFound } from "./incoming-webhook-not-found.ts";
+export { IncomingWebhookNotFound } from "./incoming-webhook-errors.ts";
 
 export { IncomingWebhookSample } from "./incoming-webhook-sample.ts";
 
@@ -574,7 +574,7 @@ export type { SystemMailerSettings } from "./system-mailer-settings.ts";
 
 export type { SignUpPolicy } from "./instance.ts";
 
-export { InstanceAdminRequired } from "./instance-admin-required.ts";
+export { InstanceAdminRequired } from "./instance-errors.ts";
 
 /**
  * Required by `@repo/contract` declaration portability for `List.confirmationEmail`.
@@ -600,7 +600,7 @@ export {
   ListInUseAutomationSchema,
   ListInUseCampaignSchema,
   ListInUseSegmentSchema,
-} from "./list-in-use.ts";
+} from "./list-errors.ts";
 
 export type {
   BlockingAutomationStatus,
@@ -608,17 +608,17 @@ export type {
   ListInUseAutomation,
   ListInUseCampaign,
   ListInUseSegment,
-} from "./list-in-use.ts";
+} from "./list-errors.ts";
 
-export { ListNotFound } from "./list-not-found.ts";
+export { ListNotFound } from "./list-errors.ts";
 
 export { List, ListName } from "./list.ts";
 
-export { SubscriptionNotPending } from "./subscription-not-pending.ts";
+export { SubscriptionNotPending } from "./contact-errors.ts";
 
-export { OrganizationNotFound } from "./organization-not-found.ts";
+export { OrganizationNotFound } from "./organization-errors.ts";
 
-export { OrganizationSuspended } from "./organization-suspended.ts";
+export { OrganizationSuspended } from "./organization-errors.ts";
 
 export { InstanceOrganization } from "./instance-organization.ts";
 
@@ -635,15 +635,15 @@ export {
 
 export type { OnboardingGoal } from "./organization.ts";
 
-export { InsufficientRole } from "./insufficient-role.ts";
+export { InsufficientRole } from "./organization-errors.ts";
 
 export { Member } from "./member.ts";
 
-export { MemberAlreadyExists } from "./member-already-exists.ts";
+export { MemberAlreadyExists } from "./member-errors.ts";
 
-export { MemberNotFound } from "./member-not-found.ts";
+export { MemberNotFound } from "./member-errors.ts";
 
-export { LastOwnerRequired } from "./last-owner-required.ts";
+export { LastOwnerRequired } from "./member-errors.ts";
 
 export {
   INVITATION_LIFETIME_DAYS,
@@ -657,17 +657,17 @@ export { InvitationPreview } from "./invitation-preview.ts";
 
 export { PendingInvitation } from "./pending-invitation.ts";
 
-export { InvitationAlreadyExists } from "./invitation-already-exists.ts";
+export { InvitationAlreadyExists } from "./member-errors.ts";
 
-export { InvitationEmailMismatch } from "./invitation-email-mismatch.ts";
+export { InvitationEmailMismatch } from "./member-errors.ts";
 
-export { InvitationNotFound } from "./invitation-not-found.ts";
+export { InvitationNotFound } from "./member-errors.ts";
 
-export { PostalAddressRequired } from "./postal-address-required.ts";
+export { PostalAddressRequired } from "./organization-errors.ts";
 
 export type { Role } from "./organization.ts";
 
-export { ProviderConnectionNotFound } from "./provider-connection-not-found.ts";
+export { ProviderConnectionNotFound } from "./provider-errors.ts";
 
 export {
   AwsRoleArn,
@@ -705,9 +705,9 @@ export {
   SesSetupSession,
 } from "./provider-setup-session.ts";
 
-export { SesSetupSessionExpired } from "./ses-setup-session-expired.ts";
+export { SesSetupSessionExpired } from "./provider-errors.ts";
 
-export { SesSetupSessionNotFound } from "./ses-setup-session-not-found.ts";
+export { SesSetupSessionNotFound } from "./provider-errors.ts";
 
 export {
   MAILGUN_WEBHOOK_SETUP_LIMIT,
@@ -818,9 +818,9 @@ export { SmtpBouncePollResult } from "./smtp-bounce-poll-result.ts";
 
 export type { ImapSecurity } from "./smtp-bounce-mailbox.ts";
 
-export { DASHBOARD_API_RATE_LIMIT, RateLimited } from "./rate-limited.ts";
+export { DASHBOARD_API_RATE_LIMIT, RateLimited } from "./instance-errors.ts";
 
-export { RecentSignInRequired } from "./recent-sign-in-required.ts";
+export { RecentSignInRequired } from "./account-errors.ts";
 
 export {
   SECURITY_EVENT_RETENTION_DAYS,
@@ -831,18 +831,18 @@ export type { SecurityEventKind } from "./security-event.ts";
 
 export { SecurityEventPage } from "./security-event-page.ts";
 
-export { SendFailed } from "./send-failed.ts";
+export { SendFailed } from "./provider-errors.ts";
 
-export type { SendFailureReason } from "./send-failed.ts";
+export type { SendFailureReason } from "./provider-errors.ts";
 
 export {
   RecipientSuppressed,
   TransactionalSuppressionReasonSchema,
-} from "./recipient-suppressed.ts";
+} from "./transactional-errors.ts";
 
-export type { TransactionalSuppressionReason } from "./recipient-suppressed.ts";
+export type { TransactionalSuppressionReason } from "./transactional-errors.ts";
 
-export { TransactionalMessageNotFound } from "./transactional-message-not-found.ts";
+export { TransactionalMessageNotFound } from "./transactional-errors.ts";
 
 export {
   IdempotencyKey,
@@ -863,7 +863,7 @@ export type {
   TransactionalVariablesValue,
 } from "./transactional-message.ts";
 
-export { InvalidSegmentDefinition } from "./invalid-segment-definition.ts";
+export { InvalidSegmentDefinition } from "./segment-errors.ts";
 
 export {
   collectSegmentReferences,
@@ -889,9 +889,9 @@ export type {
   SegmentRuleItem,
 } from "./segment.ts";
 
-export { SegmentInUse } from "./segment-in-use.ts";
+export { SegmentInUse } from "./segment-errors.ts";
 
-export { SegmentNotFound } from "./segment-not-found.ts";
+export { SegmentNotFound } from "./segment-errors.ts";
 
 export { SesNotificationsUrl } from "./ses-notifications-url.ts";
 
@@ -926,25 +926,25 @@ export {
 
 export type { CloudflareDnsRecordType } from "./cloudflare-dns.ts";
 
-export { SendingDomainAlreadyExists } from "./sending-domain-already-exists.ts";
+export { SendingDomainAlreadyExists } from "./sending-domain-errors.ts";
 
-export { SendingDomainNameTooLong } from "./sending-domain-name-too-long.ts";
+export { SendingDomainNameTooLong } from "./sending-domain-errors.ts";
 
-export { SendingDomainNotFound } from "./sending-domain-not-found.ts";
+export { SendingDomainNotFound } from "./sending-domain-errors.ts";
 
-export { SendingDomainNotReady } from "./sending-domain-not-ready.ts";
+export { SendingDomainNotReady } from "./sending-domain-errors.ts";
 
-export { SendingDomainRequired } from "./sending-domain-required.ts";
+export { SendingDomainRequired } from "./sending-domain-errors.ts";
 
-export { TrackingDomainRequired } from "./tracking-domain-required.ts";
+export { TrackingDomainRequired } from "./organization-errors.ts";
 
-export { TrackingDomainUnavailable } from "./tracking-domain-unavailable.ts";
+export { TrackingDomainUnavailable } from "./organization-errors.ts";
 
 export { TestEmailSent } from "./test-email-sent.ts";
 
-export { InvalidTemplateContent } from "./invalid-template-content.ts";
+export { InvalidTemplateContent } from "./template-errors.ts";
 
-export { ContactTagLimitReached } from "./contact-tag-limit-reached.ts";
+export { ContactTagLimitReached } from "./contact-errors.ts";
 
 /**
  * Required by `@repo/contract` declaration portability for `Contact.tags`.
@@ -966,13 +966,13 @@ export {
   TagName,
 } from "./tag.ts";
 
-export { TagAlreadyExists } from "./tag-already-exists.ts";
+export { TagAlreadyExists } from "./tag-errors.ts";
 
-export { TagLimitReached } from "./tag-limit-reached.ts";
+export { TagLimitReached } from "./tag-errors.ts";
 
-export { TagNotFound } from "./tag-not-found.ts";
+export { TagNotFound } from "./tag-errors.ts";
 
-export { TemplateNotFound } from "./template-not-found.ts";
+export { TemplateNotFound } from "./template-errors.ts";
 
 export { TemplatePage } from "./template-page.ts";
 
@@ -998,9 +998,9 @@ export { Subscription, SubscriptionStatusSchema } from "./subscription.ts";
 
 export type { SubscriptionStatus } from "./subscription.ts";
 
-export { SuppressionNotFound } from "./suppression-not-found.ts";
+export { SuppressionNotFound } from "./suppression-errors.ts";
 
-export { SuppressionNotRemovable } from "./suppression-not-removable.ts";
+export { SuppressionNotRemovable } from "./suppression-errors.ts";
 
 export { SuppressionPage } from "./suppression-page.ts";
 
@@ -1015,11 +1015,11 @@ export {
   SuppressionsAdded,
 } from "./suppressions-added.ts";
 
-export { ScheduleInPast } from "./schedule-in-past.ts";
+export { ScheduleInPast } from "./campaign-errors.ts";
 
-export { SetupClosed } from "./setup-closed.ts";
+export { SetupClosed } from "./instance-errors.ts";
 
-export { SignInRequired } from "./sign-in-required.ts";
+export { SignInRequired } from "./account-errors.ts";
 
 export {
   DEFAULT_SIGNUP_CONFIRMATION_MESSAGE,
@@ -1036,13 +1036,13 @@ export {
 
 export type { SignupFormChallenge } from "./signup-form.ts";
 
-export { SignupFormSlugRequired } from "./signup-form-slug-required.ts";
+export { SignupFormSlugRequired } from "./list-errors.ts";
 
-export { SignupFormSlugTaken } from "./signup-form-slug-taken.ts";
+export { SignupFormSlugTaken } from "./list-errors.ts";
 
-export { SystemMailerFromEnvironment } from "./system-mailer-from-environment.ts";
+export { SystemMailerFromEnvironment } from "./instance-errors.ts";
 
-export { TelemetryDisabledByEnvironment } from "./telemetry-disabled-by-environment.ts";
+export { TelemetryDisabledByEnvironment } from "./instance-errors.ts";
 
 export {
   OnboardingEmailPreferences,
@@ -1154,23 +1154,23 @@ export type { AutomationRunStepStatus } from "./automation-run-step.ts";
 
 export { AutomationStepCount } from "./automation-step-count.ts";
 
-export { AutomationArchived } from "./automation-archived.ts";
+export { AutomationArchived } from "./automation-errors.ts";
 
-export { AutomationInvalidDefinition } from "./automation-invalid-definition.ts";
+export { AutomationInvalidDefinition } from "./automation-errors.ts";
 
-export { AutomationNotActive } from "./automation-not-active.ts";
+export { AutomationNotActive } from "./automation-errors.ts";
 
-export { AutomationNotDraft } from "./automation-not-draft.ts";
+export { AutomationNotDraft } from "./automation-errors.ts";
 
-export { AutomationNotFound } from "./automation-not-found.ts";
+export { AutomationNotFound } from "./automation-errors.ts";
 
-export { AutomationNotPaused } from "./automation-not-paused.ts";
+export { AutomationNotPaused } from "./automation-errors.ts";
 
-export { AutomationNotPublishable } from "./automation-not-publishable.ts";
+export { AutomationNotPublishable } from "./automation-errors.ts";
 
-export { AutomationRunNotFound } from "./automation-run-not-found.ts";
+export { AutomationRunNotFound } from "./automation-errors.ts";
 
-export { AutomationVersionNotFound } from "./automation-version-not-found.ts";
+export { AutomationVersionNotFound } from "./automation-errors.ts";
 
 export { isLikelyMachineOpen } from "./machine-open.ts";
 
@@ -1219,22 +1219,22 @@ export type {
   UsageAlertThreshold,
 } from "./billing.ts";
 
-export { BillingAccountNotFound } from "./billing-account-not-found.ts";
+export { BillingAccountNotFound } from "./billing-errors.ts";
 
-export { BillingAccountReadOnly } from "./billing-account-read-only.ts";
+export { BillingAccountReadOnly } from "./billing-errors.ts";
 
-export { BillingNotConfigured } from "./billing-not-configured.ts";
+export { BillingNotConfigured } from "./billing-errors.ts";
 
-export { BillingPlanChangeNotAllowed } from "./billing-plan-change-not-allowed.ts";
+export { BillingPlanChangeNotAllowed } from "./billing-errors.ts";
 
-export { BillingProviderUnavailable } from "./billing-provider-unavailable.ts";
+export { BillingProviderUnavailable } from "./billing-errors.ts";
 
-export { HighVolumeVerificationRequired } from "./high-volume-verification-required.ts";
+export { HighVolumeVerificationRequired } from "./billing-errors.ts";
 
-export { OrganizationLimitReached } from "./organization-limit-reached.ts";
+export { OrganizationLimitReached } from "./organization-errors.ts";
 
-export { PlanVolumeLimitReached } from "./plan-volume-limit-reached.ts";
+export { PlanVolumeLimitReached } from "./billing-errors.ts";
 
-export { TrialExtensionNotEligible } from "./trial-extension-not-eligible.ts";
+export { TrialExtensionNotEligible } from "./billing-errors.ts";
 
-export type { PlanVolumeLimitScope } from "./plan-volume-limit-reached.ts";
+export type { PlanVolumeLimitScope } from "./billing-errors.ts";

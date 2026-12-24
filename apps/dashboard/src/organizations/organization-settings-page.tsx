@@ -3,6 +3,7 @@ import {
   OrganizationName,
   PostalAddress,
   RECENT_SIGN_IN_WINDOW_MINUTES,
+  hasRole,
 } from "@repo/domain";
 import type { CampaignId, Organization, SecurityEventId } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
@@ -46,7 +47,6 @@ import {
   PostalAddressFooterPreview,
   postalAddressErrorMessage,
 } from "./postal-address-dialog.tsx";
-import { hasOrgRole } from "./roles.ts";
 import type { SecurityEventsFilter } from "./security-events-api.ts";
 import { TrackedLinkPreview } from "./tracked-link-preview.tsx";
 import { verifiedHttpsCopy } from "./tracking-domain-copy.ts";
@@ -94,7 +94,7 @@ const OrganizationNameSection = ({
 }: {
   readonly organization: Organization;
 }) => {
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
   const update = useUpdateOrganizationName(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -191,7 +191,7 @@ const PostalAddressSection = ({
 }: {
   organization: Organization;
 }) => {
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
   const update = useUpdatePostalAddress(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -308,7 +308,7 @@ const TrackingDomainSection = ({
   readonly organization: Organization;
   readonly trackingCnameTarget?: string | null;
 }) => {
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
   const { trackingDomain } = organization;
 
   const verified =
@@ -482,7 +482,7 @@ const buildSecurityFilter = (
 
 const visibleSettingsTabs = (role: Organization["role"]) =>
   BASE_SETTINGS_TABS.filter(
-    (tab) => tab.minRole === undefined || hasOrgRole(role, tab.minRole)
+    (tab) => tab.minRole === undefined || hasRole(role, tab.minRole)
   );
 
 const DeleteOrganizationDialog = ({

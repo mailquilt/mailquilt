@@ -8,21 +8,14 @@ import {
   SubscriptionStatusSchema,
   TagIdSchema,
 } from "@repo/domain";
-import { Schema, SchemaTransformation } from "effect";
+import { Schema } from "effect";
 import type { Types } from "effect";
 
-import { droppedIfInvalid, oneCursor } from "../search-in-url.ts";
-
-const coercedString = <S extends Schema.Codec<string, string>>(schema: S) =>
-  Schema.Union([Schema.String, Schema.Finite, Schema.Boolean]).pipe(
-    Schema.decodeTo(
-      schema,
-      SchemaTransformation.transform({
-        decode: (value) => `${value}`,
-        encode: (value) => value,
-      })
-    )
-  );
+import {
+  coercedString,
+  droppedIfInvalid,
+  oneCursor,
+} from "../search-in-url.ts";
 
 const ContactSearchInUrl = Schema.Struct({
   after: Schema.optionalKey(droppedIfInvalid(ContactIdSchema)),

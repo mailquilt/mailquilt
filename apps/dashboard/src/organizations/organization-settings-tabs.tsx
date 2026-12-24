@@ -12,6 +12,7 @@ import {
   InvitationEmail,
   RoleSchema,
   SecurityEventKindSchema,
+  hasRole,
 } from "@repo/domain";
 import type {
   ApiKey,
@@ -72,8 +73,7 @@ import {
   useRevokeInvitation,
   useUpdateMemberRole,
 } from "./members-api.ts";
-import { hasOrgRole } from "./roles.ts";
-import { ROLE_LABELS } from "./roles.tsx";
+import { ROLE_LABELS } from "./roles.ts";
 import { useSecurityEvents } from "./security-events-api.ts";
 import type { SecurityEventsFilter } from "./security-events-api.ts";
 
@@ -1612,7 +1612,7 @@ export const ApiKeysTab = ({
 }: {
   readonly organization: Organization;
 }) => {
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
   const toasts = useConfirmationToast();
   const keysQuery = useApiKeys(organization.id, canManage);
 
@@ -1933,7 +1933,7 @@ export const SecurityLogTab = ({
   readonly onKindChange?: (kind: SecurityEventKind | undefined) => void;
   readonly onPage: (cursor: PageCursor<SecurityEventId>) => void;
 }) => {
-  const isOwner = hasOrgRole(organization.role, "owner");
+  const isOwner = hasRole(organization.role, "owner");
   const eventsQuery = useSecurityEvents(organization.id, filter, isOwner);
   const filterTriggerRef = useRef<HTMLElement | null>(null);
 

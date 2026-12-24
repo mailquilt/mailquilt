@@ -288,12 +288,8 @@ describe("Account security page", () => {
   });
 
   it("guards Cancel while verifying TOTP and clears the code when cancelling", async () => {
-    let releaseVerify: ((value: undefined) => void) | undefined;
-
-    // oxlint-disable-next-line promise/avoid-new -- the test holds verification open to check the pending Cancel guard.
-    const verifyPending = new Promise<undefined>((resolve) => {
-      releaseVerify = resolve;
-    });
+    const { promise: verifyPending, resolve: releaseVerify } =
+      Promise.withResolvers<undefined>();
 
     server.use(
       http.post("*/api/auth/two-factor/enable", () =>
@@ -333,7 +329,7 @@ describe("Account security page", () => {
     fireEvent.click(cancelButton);
     expect(screen.getByLabelText("Verification code")).toBeDefined();
 
-    releaseVerify?.(undefined);
+    releaseVerify(undefined);
 
     await expect(
       screen.findByText(
@@ -503,12 +499,9 @@ describe("Account security page", () => {
 
   it("shows session revocation errors, clears stale sibling errors on success, and guards concurrent revocations", async () => {
     let revokeOthersCalls = 0;
-    let releaseRevokeOthers: ((value: undefined) => void) | undefined;
 
-    // oxlint-disable-next-line promise/avoid-new -- the test holds revoke-other-sessions open to verify concurrent revocation guards.
-    const revokeOthersPending = new Promise<undefined>((resolve) => {
-      releaseRevokeOthers = resolve;
-    });
+    const { promise: revokeOthersPending, resolve: releaseRevokeOthers } =
+      Promise.withResolvers<undefined>();
 
     server.use(
       http.get("*/api/auth/get-session", () =>
@@ -590,7 +583,7 @@ describe("Account security page", () => {
     ).toBeNull();
     expect(singleRevoke.getAttribute("aria-disabled")).toBe("true");
 
-    releaseRevokeOthers?.(undefined);
+    releaseRevokeOthers(undefined);
 
     await expect
       .poll(() => singleRevoke.getAttribute("aria-disabled"))

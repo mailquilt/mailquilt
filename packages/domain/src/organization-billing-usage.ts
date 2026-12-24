@@ -1,9 +1,7 @@
 import { Schema } from "effect";
 
 import { AgencyOrganizationUsage } from "./agency-organization-usage.ts";
-
-const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+import { NonNegativeInt, PositiveInt } from "./billing.ts";
 
 /** Current billing-period send-volume usage summary for a hosted Organization. */
 export class OrganizationBillingUsage extends Schema.Class<OrganizationBillingUsage>(

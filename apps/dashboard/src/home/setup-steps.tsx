@@ -1,5 +1,5 @@
 import { Button, LinkButton } from "@cloudflare/kumo";
-import { OrganizationIdSchema } from "@repo/domain";
+import { OrganizationIdSchema, hasRole } from "@repo/domain";
 import type { OnboardingGoal, Organization, SendingDomain } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -25,8 +25,7 @@ import {
   useUpdateOnboardingGoal,
 } from "../organizations/organizations.tsx";
 import { PostalAddressDialog } from "../organizations/postal-address-dialog.tsx";
-import { hasOrgRole } from "../organizations/roles.ts";
-import { YOUR_ROLE } from "../organizations/roles.tsx";
+import { YOUR_ROLE } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { useTransactionalPage } from "../transactional/transactional-api.ts";
 import { TestContactDialog } from "./test-contact-dialog.tsx";
@@ -1566,7 +1565,7 @@ const resolveCampaignSetupState = ({
 export const useSetupProgress = () => {
   const { active } = useOrganizations();
   const organizationId = active?.id ?? NO_ORGANIZATION;
-  const canManage = active !== null && hasOrgRole(active.role, "admin");
+  const canManage = active !== null && hasRole(active.role, "admin");
   const isTransactionalGoal = active?.onboardingGoal === "transactional_api";
 
   const connections = useProviderConnections(organizationId, {
@@ -1769,7 +1768,7 @@ export const SetupSteps = ({
   const testContactTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const hasOrganization = active !== null;
-  const canManage = active !== null && hasOrgRole(active.role, "admin");
+  const canManage = active !== null && hasRole(active.role, "admin");
   const missingPostalAddress = active !== null && active.postalAddress === null;
   const activeGoal = active ? active.onboardingGoal : selectedGoal;
   const track = trackOf(activeGoal);

@@ -2,6 +2,7 @@ import { Button, LayerCard, LinkButton } from "@cloudflare/kumo";
 import {
   isFeedbackCapableConnection,
   SAMPLE_FIRST_MIN_RECIPIENTS,
+  hasRole,
 } from "@repo/domain";
 import type {
   Campaign,
@@ -35,7 +36,6 @@ import {
 import { useDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { PostalAddressDialog } from "../organizations/postal-address-dialog.tsx";
-import { hasOrgRole } from "../organizations/roles.ts";
 import {
   copySesRequestTemplate,
   isSesSandboxConnection,
@@ -659,8 +659,8 @@ const buildPreflightChecks = ({
   trackingDomainRequired,
   trialCap,
 }: Omit<CampaignPreflightProps, "problem">) => {
-  const canManage = hasOrgRole(organization.role, "admin");
-  const isOwner = hasOrgRole(organization.role, "owner");
+  const canManage = hasRole(organization.role, "admin");
+  const isOwner = hasRole(organization.role, "owner");
   const returnQuery = `returnToCampaign=${encodeURIComponent(campaign.id)}`;
   const checks: PreflightCheck[] = [];
 

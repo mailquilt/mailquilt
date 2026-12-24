@@ -218,12 +218,9 @@ describe("Instance settings", () => {
 
   it("keeps a choice made while a save is still running, and saves once at a time", async () => {
     let saves = 0;
-    let answer: ((value: undefined) => void) | undefined;
 
-    // oxlint-disable-next-line promise/avoid-new -- the test holds this response open and answers it itself.
-    const answered = new Promise<undefined>((resolve) => {
-      answer = resolve;
-    });
+    const { promise: answered, resolve: answer } =
+      Promise.withResolvers<undefined>();
 
     answerSettings({ signUp: "invite-only", systemMailer: SAVED });
     server.use(
@@ -250,7 +247,7 @@ describe("Instance settings", () => {
 
     fireEvent.click(section.getByRole("radio", { name: /^Invite only/u }));
     fireEvent.click(section.getByRole("button", { name: "Saving…" }));
-    answer?.(undefined);
+    answer(undefined);
 
     await expect(
       screen.findByText("Saved who can sign up")
@@ -1120,12 +1117,9 @@ describe("Instance settings", () => {
   it("saves anonymous usage telemetry immediately on toggle, ignores clicks while saving, and shows a toast", async () => {
     let saves = 0;
     let saved: unknown;
-    let answer: ((value: undefined) => void) | undefined;
 
-    // oxlint-disable-next-line promise/avoid-new -- the test holds this response open and answers it itself.
-    const answered = new Promise<undefined>((resolve) => {
-      answer = resolve;
-    });
+    const { promise: answered, resolve: answer } =
+      Promise.withResolvers<undefined>();
 
     answerSettings({ signUp: "invite-only", systemMailer: SAVED });
     server.use(
@@ -1156,7 +1150,7 @@ describe("Instance settings", () => {
     await expect.poll(() => saves).toBe(1);
 
     fireEvent.click(toggle);
-    answer?.(undefined);
+    answer(undefined);
 
     await expect(
       screen.findByText("Usage telemetry turned off")

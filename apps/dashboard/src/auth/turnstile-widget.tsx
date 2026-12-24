@@ -1,6 +1,10 @@
 import { Button } from "@cloudflare/kumo";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+/** Inline validation message shown when a Turnstile verification token is required. */
+export const TURNSTILE_REQUIRED_MESSAGE =
+  "Complete the verification challenge and try again.";
+
 const TURNSTILE_SCRIPT_ID = "mailquilt-turnstile-script";
 
 const TURNSTILE_SCRIPT_SRC =

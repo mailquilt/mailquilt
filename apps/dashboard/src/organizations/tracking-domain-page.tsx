@@ -1,6 +1,6 @@
 import { Banner, Button, LinkButton } from "@cloudflare/kumo";
+import { hasRole, DnsLookupFailed, DomainName } from "@repo/domain";
 import type { CampaignId, Organization } from "@repo/domain";
-import { DnsLookupFailed, DomainName } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import { DateTime, Schema } from "effect";
 import {
@@ -41,7 +41,6 @@ import {
   useUpdateTrackingDomain,
   useVerifyTrackingDomain,
 } from "./organizations.tsx";
-import { hasOrgRole } from "./roles.ts";
 import { TrackedLinkPreview } from "./tracked-link-preview.tsx";
 import { TrackingDomainCloudflareDialog } from "./tracking-domain-cloudflare-dialog.tsx";
 import { verifiedHttpsCopy } from "./tracking-domain-copy.ts";
@@ -1196,7 +1195,7 @@ export const TrackingDomainPage = ({
   readonly organization: Organization;
   readonly returnToCampaign?: CampaignId;
 }) => {
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
   const instanceStatus = useInstanceStatus();
   const hosted = instanceStatus.data?.hosted === true;
   const update = useUpdateTrackingDomain(organization.id);

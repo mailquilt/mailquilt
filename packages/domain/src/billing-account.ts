@@ -7,12 +7,11 @@ import {
   BillingStatusSchema,
   ExtraOrganizations,
   ExtraVolumeBlocks,
+  NonNegativeInt,
   PlanSchema,
+  PositiveInt,
 } from "./billing.ts";
 import { BillingAccountIdSchema, UserIdSchema } from "./ids.ts";
-
-const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
 /** A hosted Billing Account as an Organization member sees it. */
 export class BillingAccount extends Schema.Class<BillingAccount>(

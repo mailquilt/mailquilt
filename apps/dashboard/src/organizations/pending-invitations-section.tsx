@@ -11,7 +11,7 @@ import { CreateOrganizationForm } from "./create-organization-form.tsx";
 import { useAcceptPendingInvitation } from "./members-api.ts";
 import { NewPatchSlot, OrganizationPatch } from "./organization-patch.tsx";
 import { useCreateOrganization, useOrganizations } from "./organizations.tsx";
-import { ROLE_LABELS } from "./roles.tsx";
+import { ROLE_LABELS } from "./roles.ts";
 
 const formatExpiry = (dt: DateTime.Utc) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(

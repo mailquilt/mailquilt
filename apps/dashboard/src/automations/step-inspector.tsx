@@ -46,6 +46,7 @@ import {
   XIcon,
 } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
+import { trapMobileInspectorTab } from "../layout/focus-trap.ts";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { useMediaQuery } from "../layout/virtual-list.tsx";
@@ -191,47 +192,6 @@ const loadStepDocument = (step: AutomationSendStep) => {
 
 const encodeStepDocument = (document: BlocksDocument | null) =>
   document === null ? null : Option.getOrNull(decodeTemplateDocument(document));
-
-const trapMobileInspectorTab = (
-  event: KeyboardEvent,
-  container: HTMLElement | null
-) => {
-  if (
-    event.key !== "Tab" ||
-    container === null ||
-    !window.matchMedia("(max-width: 1279px)").matches
-  ) {
-    return;
-  }
-
-  const focusable = [
-    ...container.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    ),
-  ];
-
-  if (focusable.length === 0) {
-    return;
-  }
-
-  const [first] = focusable;
-  const last = focusable.at(-1);
-
-  if (!container.contains(document.activeElement)) {
-    event.preventDefault();
-    (event.shiftKey ? last : first)?.focus();
-
-    return;
-  }
-
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault();
-    last?.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first?.focus();
-  }
-};
 
 const sendStepValidationMessage = ({
   fromEmailValid,

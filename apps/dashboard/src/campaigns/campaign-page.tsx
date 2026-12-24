@@ -7,6 +7,7 @@ import {
   isAutoPauseReason,
   isFeedbackCapableConnection,
   SAMPLE_FIRST_MIN_RECIPIENTS,
+  hasRole,
 } from "@repo/domain";
 import type {
   AutoPauseReason,
@@ -68,7 +69,6 @@ import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { organizationsQueryKey } from "../organizations/organizations.tsx";
-import { hasOrgRole } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { formatMoment, formatSince } from "./campaign-dates.ts";
 import {
@@ -945,7 +945,7 @@ const ScheduledProblemBanner = ({
   schedule: Schedule;
   segments: readonly Segment[];
 }) => {
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
 
   const unverifiedTrackingDomain =
     organization.trackingDomain !== null &&
@@ -1878,8 +1878,8 @@ const CampaignView = ({
   );
 
   const unsent = isUnsent(campaign);
-  const canManage = hasOrgRole(organization.role, "admin");
-  const canWrite = hasOrgRole(organization.role, "member");
+  const canManage = hasRole(organization.role, "admin");
+  const canWrite = hasRole(organization.role, "member");
   const editHref = `/campaigns/${campaign.id}/edit`;
   const toasts = useConfirmationToast();
 

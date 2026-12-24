@@ -91,6 +91,7 @@ import {
   toContactFieldValueRow,
 } from "./contact-field-values.ts";
 import { Database } from "./database.ts";
+import { escapeLikePattern } from "./like-pattern.ts";
 import { newestFirstPage } from "./newest-first-page.ts";
 import {
   automationRuns,
@@ -186,9 +187,6 @@ const normalizeDraftDefinition = (definition: AutomationDraft["definition"]) =>
 
 const toNullableUtc = (date: Date | null) =>
   date === null ? null : DateTime.fromDateUnsafe(date);
-
-const escapeLike = (input: string) =>
-  input.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
 
 type ScalarValue = string | number | boolean | null | undefined;
 
@@ -2490,7 +2488,7 @@ export const makeAutomationsLive = (config?: {
                     filter.email !== undefined &&
                     filter.email.trim() !== ""
                   ) {
-                    const pattern = `%${escapeLike(filter.email.trim().toLowerCase())}%`;
+                    const pattern = `%${escapeLikePattern(filter.email.trim().toLowerCase())}%`;
 
                     predicates.push(
                       sql`exists (

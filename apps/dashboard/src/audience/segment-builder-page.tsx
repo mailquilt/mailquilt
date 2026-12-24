@@ -12,6 +12,7 @@ import {
   MAX_SEGMENT_RELATIVE_DAYS,
   SegmentIdSchema,
   SegmentName,
+  hasRole,
 } from "@repo/domain";
 import type {
   Contact,
@@ -49,7 +50,6 @@ import {
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
 import { useIncomingWebhooks } from "../organizations/incoming-webhooks-api.ts";
-import { hasOrgRole } from "../organizations/roles.ts";
 import {
   useContactFields,
   useCreateSegment,
@@ -2063,7 +2063,7 @@ const useSegmentBuilderContext = (organization: Organization) => {
   const fields = useContactFields(organization.id);
   const segments = useSegments(organization.id);
 
-  const canManageWebhooks = hasOrgRole(organization.role, "admin");
+  const canManageWebhooks = hasRole(organization.role, "admin");
   const webhooks = useIncomingWebhooks(organization.id, canManageWebhooks);
 
   const loading = [lists, tags, fields].some(loadingFirstTime);

@@ -21,7 +21,7 @@ import {
   parentRouteForOrganizationSwitch,
   useOrganizations,
 } from "./organizations.tsx";
-import { ROLE_LABELS } from "./roles.tsx";
+import { ROLE_LABELS } from "./roles.ts";
 
 const NewOrganizationDialog = lazy(
   () => import("./new-organization-dialog.tsx")

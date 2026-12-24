@@ -1,4 +1,5 @@
 import { Banner, Button, LinkButton } from "@cloudflare/kumo";
+import { hasRole } from "@repo/domain";
 import type {
   ApiKey,
   CampaignOverview,
@@ -59,7 +60,6 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { useApiKeys } from "../organizations/api-keys-api.ts";
 import { useMembers } from "../organizations/members-api.ts";
 import { PostalAddressDialog } from "../organizations/postal-address-dialog.tsx";
-import { hasOrgRole } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { useTransactionalPage } from "../transactional/transactional-api.ts";
 import type { TransactionalSearch } from "../transactional/transactional-search.ts";
@@ -1575,7 +1575,7 @@ const isOverviewLoading = ({
 }) => coreLoading || transactionalWaiting || apiKeysWaiting;
 
 const useHomeOverviewData = (organization: Organization) => {
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
   const contacts = useContactPage(organization.id, EMPTY_CONTACT_SEARCH);
   const campaigns = useCampaignPage(organization.id, EMPTY_CAMPAIGN_SEARCH);
   const campaignOverview = useCampaignOverview(organization.id);

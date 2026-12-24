@@ -1,5 +1,22 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, SchemaTransformation } from "effect";
 import type { Types } from "effect";
+
+/**
+ * Coerces router-decoded primitive URL values (numbers/booleans like `?search=123`)
+ * back to strings before validating with a string schema (ADR 0012).
+ */
+export const coercedString = <S extends Schema.Codec<string, string>>(
+  schema: S
+) =>
+  Schema.Union([Schema.String, Schema.Finite, Schema.Boolean]).pipe(
+    Schema.decodeTo(
+      schema,
+      SchemaTransformation.transform({
+        decode: (value) => `${value}`,
+        encode: (value) => value,
+      })
+    )
+  );
 
 /**
  * A part of a page's search that is dropped, rather than failing the page,

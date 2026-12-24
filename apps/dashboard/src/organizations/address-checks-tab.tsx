@@ -1,4 +1,5 @@
 import { Banner, Radio } from "@cloudflare/kumo";
+import { hasRole } from "@repo/domain";
 import type {
   AddressCheckAction,
   AddressCheckSettings,
@@ -21,7 +22,6 @@ import {
   useUpdateAddressCheckSettings,
 } from "./address-checks-api.ts";
 import { AddressVerificationIntegrationCard } from "./address-verification-integration-card.tsx";
-import { hasOrgRole } from "./roles.ts";
 
 type CheckKey = keyof AddressCheckSettings;
 
@@ -118,7 +118,7 @@ export const AddressChecksTab = ({
 }: {
   readonly organization: Organization;
 }) => {
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
   const settingsQuery = useAddressCheckSettings(organization.id);
   const integrationQuery = useAddressVerificationIntegration(organization.id);
   const update = useUpdateAddressCheckSettings(organization.id);

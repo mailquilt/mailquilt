@@ -43,6 +43,7 @@ import {
   toContactFieldValueRow,
 } from "./contact-field-values.ts";
 import { Database } from "./database.ts";
+import { escapeLikePattern } from "./like-pattern.ts";
 import {
   newestFirstPage,
   withRepeatableReadReadOnly,
@@ -80,11 +81,6 @@ const decodeFieldType = Schema.decodeUnknownSync(ContactFieldTypeSchema);
 const decodeSubscriptionStatus = Schema.decodeUnknownSync(
   SubscriptionStatusSchema
 );
-
-const LIKE_SPECIAL_CHARACTERS = /[\\%_]/gu;
-
-const escapeLikePattern = (value: string) =>
-  value.replaceAll(LIKE_SPECIAL_CHARACTERS, "\\$&");
 
 interface ContactSubscriptionInput {
   readonly listId: string;
