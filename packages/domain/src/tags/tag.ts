@@ -38,3 +38,25 @@ export class Tag extends Schema.Class<Tag>("Tag")({
   id: TagIdSchema,
   name: TagName,
 }) {}
+
+/** Compact Tag reference attached to a Contact response. */
+export class ContactTag extends Schema.Class<ContactTag>("ContactTag")({
+  id: TagIdSchema,
+  name: TagName,
+}) {}
+
+/** Result of a bulk attach operation across Contacts and Tags. */
+export class ContactsTagged extends Schema.Class<ContactsTagged>(
+  "ContactsTagged"
+)({
+  alreadyAttached: Count,
+  attached: Count,
+}) {}
+
+/** Result of a bulk detach operation across Contacts and Tags. */
+export class ContactsUntagged extends Schema.Class<ContactsUntagged>(
+  "ContactsUntagged"
+)({
+  detached: Count,
+  notAttached: Count,
+}) {}

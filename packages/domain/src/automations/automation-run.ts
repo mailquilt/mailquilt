@@ -8,6 +8,27 @@ import {
 } from "../ids.ts";
 import { Count } from "../shared/count.ts";
 import { StepIdSchema } from "./automation-definition.ts";
+import { AutomationVersionSummary } from "./automation.ts";
+
+const AutomationRunStepStatusSchema = Schema.Literals([
+  "completed",
+  "waiting",
+  "skipped",
+  "failed",
+]).annotate({ identifier: "AutomationRunStepStatus" });
+
+export type AutomationRunStepStatus = typeof AutomationRunStepStatusSchema.Type;
+
+/** One Step execution record inside an Automation Run (`automation_run_steps`). */
+export class AutomationRunStep extends Schema.Class<AutomationRunStep>(
+  "AutomationRunStep"
+)({
+  detail: Schema.NullOr(Schema.String),
+  executedAt: Schema.DateTimeUtc,
+  runId: AutomationRunIdSchema,
+  status: AutomationRunStepStatusSchema,
+  stepId: StepIdSchema,
+}) {}
 
 /** Execution status of one Contact's Automation Run (`aur_…`). */
 export const AutomationRunStatusSchema = Schema.Literals([
@@ -39,3 +60,16 @@ export class AutomationRun extends Schema.Class<AutomationRun>("AutomationRun")(
     wakeAt: Schema.NullOr(Schema.DateTimeUtc),
   }
 ) {}
+
+/** One page of an Automation's Runs, newest first by ID (ADR 0008). */
+export class AutomationRunPage extends Schema.Class<AutomationRunPage>(
+  "AutomationRunPage"
+)({
+  next: Schema.NullOr(AutomationRunIdSchema),
+  previous: Schema.NullOr(AutomationRunIdSchema),
+  runs: Schema.Array(AutomationRun),
+  start: Count,
+  total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
+  versions: Schema.Array(AutomationVersionSummary),
+}) {}

@@ -17,15 +17,15 @@ export {
 
 export { AccountAlreadyExists } from "./account/account-errors.ts";
 
-export { ConfirmStepUpInput } from "./account/confirm-step-up-input.ts";
+export { ConfirmStepUpInput } from "./account/step-up.ts";
 
 export { InvalidPassword } from "./account/account-errors.ts";
 
 export { PasswordNotSet } from "./account/account-errors.ts";
 
-export { StepUpConfirmed } from "./account/step-up-confirmed.ts";
+export { StepUpConfirmed } from "./account/step-up.ts";
 
-export { StepUpStatus } from "./account/step-up-status.ts";
+export { StepUpStatus } from "./account/step-up.ts";
 
 export { AddressBlocked } from "./address-checks/address-errors.ts";
 
@@ -103,7 +103,7 @@ export type { ApiKeyScope } from "./organizations/api-key.ts";
 
 export { ApiKeyNotFound } from "./organizations/organization-errors.ts";
 
-export { CreatedApiKey } from "./organizations/created-api-key.ts";
+export { CreatedApiKey } from "./organizations/api-key.ts";
 
 export { InsufficientScope } from "./organizations/organization-errors.ts";
 
@@ -157,7 +157,7 @@ export {
 
 export type { MissedScheduleReason } from "./campaigns/campaign-schedule.ts";
 
-export { CampaignSummary } from "./campaigns/campaign-summary.ts";
+export { CampaignSummary } from "./campaigns/campaign.ts";
 
 export { CampaignNotDraft } from "./campaigns/campaign-errors.ts";
 
@@ -165,15 +165,15 @@ export { CampaignNotSending } from "./campaigns/campaign-errors.ts";
 
 export { CampaignNotFound } from "./campaigns/campaign-errors.ts";
 
-export { CampaignOverview } from "./campaigns/campaign-overview.ts";
+export { CampaignOverview } from "./campaigns/campaign.ts";
 
-export { CampaignPage } from "./campaigns/campaign-page.ts";
+export { CampaignPage } from "./campaigns/campaign.ts";
 
 export {
   CampaignPreview,
   CampaignPreviewRequest,
   CampaignTestSendRequest,
-} from "./campaigns/campaign-preview.ts";
+} from "./campaigns/campaign.ts";
 
 export {
   compileHtmlMergeTags,
@@ -199,7 +199,7 @@ export type {
  *
  * @public
  */
-export { CampaignLinkClick } from "./campaigns/campaign-link-click.ts";
+export { CampaignLinkClick } from "./campaigns/campaign-report.ts";
 
 export { CampaignReport } from "./campaigns/campaign-report.ts";
 
@@ -211,11 +211,11 @@ export { CampaignReport } from "./campaigns/campaign-report.ts";
 export {
   CampaignDeliveryIssue,
   CampaignDeliveryIssueTypeSchema,
-} from "./campaigns/campaign-delivery-issue.ts";
+} from "./campaigns/campaign-report.ts";
 
-export type { CampaignDeliveryIssueType } from "./campaigns/campaign-delivery-issue.ts";
+export type { CampaignDeliveryIssueType } from "./campaigns/campaign-report.ts";
 
-export { CampaignDeliveryIssuePage } from "./campaigns/campaign-delivery-issue-page.ts";
+export { CampaignDeliveryIssuePage } from "./campaigns/campaign-report.ts";
 
 export { NoSubscribedContacts } from "./campaigns/campaign-errors.ts";
 
@@ -285,16 +285,16 @@ export {
   parseCsvFieldValue,
 } from "./imports/contact-import.ts";
 
-export { ContactImportVerificationEstimate } from "./imports/contact-import-verification-estimate.ts";
+export { ContactImportVerificationEstimate } from "./imports/contact-import.ts";
 
-export { ContactImportPage } from "./imports/contact-import-page.ts";
+export { ContactImportPage } from "./imports/contact-import.ts";
 
 export {
   ContactImportRowNumber,
   ContactImportSkippedRow,
-} from "./imports/contact-import-skipped-row.ts";
+} from "./imports/contact-import.ts";
 
-export { ContactImportSkippedRowPage } from "./imports/contact-import-skipped-row-page.ts";
+export { ContactImportSkippedRowPage } from "./imports/contact-import.ts";
 
 export type {
   ContactImportMapping,
@@ -333,11 +333,7 @@ export { InvalidCsvFile } from "./imports/contact-import-errors.ts";
 
 export { InvalidContactFieldValue } from "./contacts/contact-errors.ts";
 
-export {
-  ContactPage,
-  PAGE_SIZE,
-  PAGE_TOTAL_CAP,
-} from "./contacts/contact-page.ts";
+export { ContactPage, PAGE_SIZE, PAGE_TOTAL_CAP } from "./contacts/contact.ts";
 
 export { Contact, ContactEmail } from "./contacts/contact.ts";
 
@@ -359,7 +355,7 @@ export type {
  *
  * @public
  */
-export { ContactDeliveryEvent } from "./contacts/contact-delivery-event.ts";
+export { ContactDeliveryEvent } from "./contacts/contact.ts";
 
 export {
   ContactEvent,
@@ -377,29 +373,29 @@ export type {
   EventPropertiesRecord,
 } from "./contacts/contact-event.ts";
 
-export { ContactEventPage } from "./contacts/contact-event-page.ts";
+export { ContactEventPage } from "./contacts/contact-event.ts";
 
 /**
  * Distinct Event name summary returned by `GET .../events/names`.
  *
  * @public
  */
-export { EventNameSummary } from "./contacts/event-name-summary.ts";
+export { EventNameSummary } from "./contacts/contact-event.ts";
 
-export { ContactGdprExport } from "./contacts/contact-gdpr-export.ts";
+export { ContactGdprExport } from "./contacts/contact.ts";
 
-export { ContactSuppression } from "./contacts/contact-suppression.ts";
+export { ContactSuppression } from "./contacts/contact.ts";
 
 /**
  * Required by `@repo/contract` declaration portability for `Contact.engagement`.
  *
  * @public
  */
-export { ContactEngagement } from "./contacts/contact-engagement.ts";
+export { ContactEngagement } from "./contacts/contact.ts";
 
 export { Count } from "./shared/count.ts";
 
-export { SidebarCounts } from "./organizations/sidebar-counts.ts";
+export { SidebarCounts } from "./organizations/organization.ts";
 
 export { CredentialsRequired } from "./providers/provider-errors.ts";
 
@@ -407,7 +403,7 @@ export { DatabaseUnreachable } from "./instance/instance-errors.ts";
 
 export { DnsLookupFailed } from "./sending-domains/sending-domain-errors.ts";
 
-export { Health } from "./instance/health.ts";
+export { Health } from "./instance/instance.ts";
 
 export {
   escapeHtml,
@@ -431,7 +427,7 @@ export type { ImageContentType } from "./images/image.ts";
 
 export { ImageNotFound } from "./images/image-errors.ts";
 
-export { ImagePage } from "./images/image-page.ts";
+export { ImagePage } from "./images/image.ts";
 
 export { InvalidImageFile } from "./images/image-errors.ts";
 
@@ -554,13 +550,13 @@ export type {
   IncomingWebhookMapping,
 } from "./incoming-webhooks/incoming-webhook.ts";
 
-export { IncomingWebhookDelivery } from "./incoming-webhooks/incoming-webhook-delivery.ts";
+export { IncomingWebhookDelivery } from "./incoming-webhooks/incoming-webhook.ts";
 
 export { IncomingWebhookMappingRequired } from "./incoming-webhooks/incoming-webhook-errors.ts";
 
 export { IncomingWebhookNotFound } from "./incoming-webhooks/incoming-webhook-errors.ts";
 
-export { IncomingWebhookSample } from "./incoming-webhooks/incoming-webhook-sample.ts";
+export { IncomingWebhookSample } from "./incoming-webhooks/incoming-webhook.ts";
 
 export {
   evaluateJsonPath,
@@ -572,15 +568,15 @@ export type { ExtractedJsonPathEntry, JsonValue } from "./shared/json-path.ts";
 
 export { SignUpPolicySchema } from "./instance/instance.ts";
 
-export { InstanceSettings } from "./instance/instance-settings.ts";
+export { InstanceSettings } from "./instance/instance.ts";
 
-export { InstanceStatus } from "./instance/instance-status.ts";
+export { InstanceStatus } from "./instance/instance.ts";
 
-export { UpdateCheck } from "./instance/update-check.ts";
+export { UpdateCheck } from "./instance/instance.ts";
 
-export { SystemMailerSesAccount } from "./instance/system-mailer-settings.ts";
+export { SystemMailerSesAccount } from "./instance/instance.ts";
 
-export type { SystemMailerSettings } from "./instance/system-mailer-settings.ts";
+export type { SystemMailerSettings } from "./instance/instance.ts";
 
 export type { SignUpPolicy } from "./instance/instance.ts";
 
@@ -630,7 +626,7 @@ export { OrganizationNotFound } from "./organizations/organization-errors.ts";
 
 export { OrganizationSuspended } from "./organizations/organization-errors.ts";
 
-export { InstanceOrganization } from "./instance/instance-organization.ts";
+export { InstanceOrganization } from "./instance/instance.ts";
 
 export {
   hasRole,
@@ -663,9 +659,9 @@ export {
   InvitationEmail,
 } from "./organizations/invitation.ts";
 
-export { InvitationPreview } from "./organizations/invitation-preview.ts";
+export { InvitationPreview } from "./organizations/invitation.ts";
 
-export { PendingInvitation } from "./organizations/pending-invitation.ts";
+export { PendingInvitation } from "./organizations/invitation.ts";
 
 export { InvitationAlreadyExists } from "./organizations/member-errors.ts";
 
@@ -734,7 +730,7 @@ export {
   StoredMailgunCredentials,
 } from "./providers/mailgun-connection.ts";
 
-export { MailgunNotificationsUrl } from "./providers/mailgun-notifications-url.ts";
+export { MailgunNotificationsUrl } from "./providers/mailgun-connection.ts";
 
 export type { MailgunRegion } from "./providers/mailgun-connection.ts";
 
@@ -761,7 +757,7 @@ export {
  */
 export { PostmarkUnsubscribeHandlingSchema } from "./providers/postmark-connection.ts";
 
-export { PostmarkNotificationsUrl } from "./providers/postmark-notifications-url.ts";
+export { PostmarkNotificationsUrl } from "./providers/postmark-connection.ts";
 
 export type {
   PostmarkStreamType,
@@ -780,7 +776,7 @@ export {
   StoredSendGridCredentials,
 } from "./providers/sendgrid-connection.ts";
 
-export { SendGridNotificationsUrl } from "./providers/sendgrid-notifications-url.ts";
+export { SendGridNotificationsUrl } from "./providers/sendgrid-connection.ts";
 
 export {
   ProviderConnectionSchema,
@@ -810,9 +806,9 @@ export { SesConnection } from "./providers/ses-connection.ts";
 
 export { SmtpConnection } from "./providers/smtp-connection.ts";
 
-export { SmtpNotificationsUrl } from "./providers/smtp-notifications-url.ts";
+export { SmtpNotificationsUrl } from "./providers/smtp-connection.ts";
 
-export { SmtpWebhookSigningSecretInput } from "./providers/smtp-webhook.ts";
+export { SmtpWebhookSigningSecretInput } from "./providers/smtp-connection.ts";
 
 export {
   DEFAULT_IMAP_FOLDER,
@@ -825,9 +821,9 @@ export {
   SmtpBounceMailboxVerifyInput,
 } from "./providers/smtp-bounce-mailbox.ts";
 
-export { SmtpBounceMailboxInspection } from "./providers/smtp-bounce-mailbox-inspection.ts";
+export { SmtpBounceMailboxInspection } from "./providers/smtp-bounce-mailbox.ts";
 
-export { SmtpBouncePollResult } from "./providers/smtp-bounce-poll-result.ts";
+export { SmtpBouncePollResult } from "./providers/smtp-bounce-mailbox.ts";
 
 export type { ImapSecurity } from "./providers/smtp-bounce-mailbox.ts";
 
@@ -845,7 +841,7 @@ export {
 
 export type { SecurityEventKind } from "./organizations/security-event.ts";
 
-export { SecurityEventPage } from "./organizations/security-event-page.ts";
+export { SecurityEventPage } from "./organizations/security-event.ts";
 
 export { SendFailed } from "./providers/provider-errors.ts";
 
@@ -869,9 +865,9 @@ export {
   TransactionalMessageStatusSchema,
 } from "./transactional/transactional-message.ts";
 
-export { TransactionalMessagePage } from "./transactional/transactional-message-page.ts";
+export { TransactionalMessagePage } from "./transactional/transactional-message.ts";
 
-export { TransactionalMessageAccepted } from "./transactional/transactional-message-accepted.ts";
+export { TransactionalMessageAccepted } from "./transactional/transactional-message.ts";
 
 export type {
   SendTransactionalMessagePayload,
@@ -895,7 +891,7 @@ export {
   validateSegmentFieldPredicate,
 } from "./segments/segment.ts";
 
-export { SegmentContactPage } from "./segments/segment-contact-page.ts";
+export { SegmentContactPage } from "./segments/segment.ts";
 
 export type {
   SegmentDefinition,
@@ -909,7 +905,7 @@ export { SegmentInUse } from "./segments/segment-errors.ts";
 
 export { SegmentNotFound } from "./segments/segment-errors.ts";
 
-export { SesNotificationsUrl } from "./providers/ses-notifications-url.ts";
+export { SesNotificationsUrl } from "./providers/ses-connection.ts";
 
 export {
   DkimCheck,
@@ -967,11 +963,11 @@ export { ContactTagLimitReached } from "./contacts/contact-errors.ts";
  *
  * @public
  */
-export { ContactTag } from "./tags/contact-tag.ts";
+export { ContactTag } from "./tags/tag.ts";
 
-export { ContactsTagged } from "./tags/contacts-tagged.ts";
+export { ContactsTagged } from "./tags/tag.ts";
 
-export { ContactsUntagged } from "./tags/contacts-untagged.ts";
+export { ContactsUntagged } from "./tags/tag.ts";
 
 export {
   MAX_CONTACTS_TAGGED_AT_ONCE,
@@ -990,11 +986,11 @@ export { TagNotFound } from "./tags/tag-errors.ts";
 
 export { TemplateNotFound } from "./templates/template-errors.ts";
 
-export { TemplatePage } from "./templates/template-page.ts";
+export { TemplatePage } from "./templates/template.ts";
 
 export { Template } from "./templates/template.ts";
 
-export { TemplateSummary } from "./templates/template-summary.ts";
+export { TemplateSummary } from "./templates/template.ts";
 
 export {
   CampaignFromTemplateDraft,
@@ -1021,7 +1017,7 @@ export { SuppressionNotFound } from "./suppressions/suppression-errors.ts";
 
 export { SuppressionNotRemovable } from "./suppressions/suppression-errors.ts";
 
-export { SuppressionPage } from "./suppressions/suppression-page.ts";
+export { SuppressionPage } from "./suppressions/suppression.ts";
 
 export { Suppression } from "./suppressions/suppression.ts";
 
@@ -1032,7 +1028,7 @@ export type { SuppressionReason } from "./suppressions/suppression-reason.ts";
 export {
   MAX_SUPPRESSIONS_ADDED_AT_ONCE,
   SuppressionsAdded,
-} from "./suppressions/suppressions-added.ts";
+} from "./suppressions/suppression.ts";
 
 export { ScheduleInPast } from "./campaigns/campaign-errors.ts";
 
@@ -1110,7 +1106,7 @@ export {
 
 export { Automation } from "./automations/automation.ts";
 
-export { AutomationTestSendRequest } from "./automations/automation-test-send.ts";
+export { AutomationTestSendRequest } from "./automations/automation.ts";
 
 export {
   AutomationDefinitionSchema,
@@ -1138,16 +1134,16 @@ export type {
   StepId,
 } from "./automations/automation-definition.ts";
 
-export { AutomationSummary } from "./automations/automation-summary.ts";
+export { AutomationSummary } from "./automations/automation.ts";
 
-export { AutomationVersion } from "./automations/automation-version.ts";
+export { AutomationVersion } from "./automations/automation.ts";
 
 /**
  * Published Automation version summary included in `AutomationRunPage.versions`.
  *
  * @public
  */
-export { AutomationVersionSummary } from "./automations/automation-version-summary.ts";
+export { AutomationVersionSummary } from "./automations/automation.ts";
 
 /**
  * Dry-run simulation request, step outcome, step trace, and result schemas.
@@ -1159,7 +1155,7 @@ export {
   AutomationSimulationRequest,
   AutomationSimulationResult,
   AutomationSimulationStep,
-} from "./automations/automation-simulation.ts";
+} from "./automations/automation.ts";
 
 export {
   AutomationRun,
@@ -1168,13 +1164,13 @@ export {
 
 export type { AutomationRunStatus } from "./automations/automation-run.ts";
 
-export { AutomationRunPage } from "./automations/automation-run-page.ts";
+export { AutomationRunPage } from "./automations/automation-run.ts";
 
-export { AutomationRunStep } from "./automations/automation-run-step.ts";
+export { AutomationRunStep } from "./automations/automation-run.ts";
 
-export type { AutomationRunStepStatus } from "./automations/automation-run-step.ts";
+export type { AutomationRunStepStatus } from "./automations/automation-run.ts";
 
-export { AutomationStepCount } from "./automations/automation-step-count.ts";
+export { AutomationStepCount } from "./automations/automation.ts";
 
 export { AutomationArchived } from "./automations/automation-errors.ts";
 
@@ -1220,17 +1216,17 @@ export {
 
 export { BillingAccount } from "./billing/billing-account.ts";
 
-export { BillingCheckoutSession } from "./billing/billing-checkout-session.ts";
+export { BillingCheckoutSession } from "./billing/billing-account.ts";
 
-export { BillingPortalSession } from "./billing/billing-portal-session.ts";
+export { BillingPortalSession } from "./billing/billing-account.ts";
 
-export { InstanceBillingAccount } from "./billing/instance-billing-account.ts";
+export { InstanceBillingAccount } from "./billing/billing-account.ts";
 
-export { AgencyOrganizationUsage } from "./billing/agency-organization-usage.ts";
+export { AgencyOrganizationUsage } from "./billing/billing-account.ts";
 
-export { OrganizationBilling } from "./billing/organization-billing.ts";
+export { OrganizationBilling } from "./billing/billing-account.ts";
 
-export { OrganizationBillingUsage } from "./billing/organization-billing-usage.ts";
+export { OrganizationBillingUsage } from "./billing/billing-account.ts";
 
 export type {
   BillingInterval,

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { InstanceStatus } from "./instance-status.ts";
+import { InstanceStatus } from "./instance.ts";
 
 const decodeStatus = Schema.decodeUnknownSync(InstanceStatus);
 

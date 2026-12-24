@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Exit, Schema } from "effect";
 
-import { SmtpBounceMailboxInspection } from "./smtp-bounce-mailbox-inspection.ts";
 import {
+  SmtpBounceMailboxInspection,
   DEFAULT_IMAP_FOLDER,
   ImapFolder,
   SMTP_BOUNCE_MAILBOX_POLL_LIMIT,
@@ -10,8 +10,8 @@ import {
   SmtpBounceMailbox,
   SmtpBounceMailboxInput,
   SmtpBounceMailboxVerifyInput,
+  SmtpBouncePollResult,
 } from "./smtp-bounce-mailbox.ts";
-import { SmtpBouncePollResult } from "./smtp-bounce-poll-result.ts";
 
 const decodeFolder = Schema.decodeUnknownExit(ImapFolder);
 const decodeInput = Schema.decodeUnknownExit(SmtpBounceMailboxInput);

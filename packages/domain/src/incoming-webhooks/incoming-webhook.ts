@@ -6,7 +6,13 @@ import {
   MAX_EVENT_PROPERTY_KEYS,
 } from "../contacts/contact-event.ts";
 import { ContactFieldKey } from "../contacts/contact-field.ts";
-import { IncomingWebhookIdSchema, ListIdSchema, TagIdSchema } from "../ids.ts";
+import {
+  IncomingWebhookDeliveryIdSchema,
+  IncomingWebhookIdSchema,
+  IncomingWebhookSampleIdSchema,
+  ListIdSchema,
+  TagIdSchema,
+} from "../ids.ts";
 import { JsonPath } from "../shared/json-path.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
 
@@ -50,7 +56,7 @@ const INCOMING_WEBHOOK_DELIVERY_OUTCOMES = [
   "invalid_json",
 ] as const;
 
-export const IncomingWebhookDeliveryOutcomeSchema = Schema.Literals(
+const IncomingWebhookDeliveryOutcomeSchema = Schema.Literals(
   INCOMING_WEBHOOK_DELIVERY_OUTCOMES
 );
 
@@ -222,3 +228,45 @@ export const UpdateIncomingWebhookInput = Schema.Struct({
 export const RotateIncomingWebhookSecretInput = Schema.Struct({
   secret: IncomingWebhookSecret,
 });
+
+const MAX_INCOMING_WEBHOOK_DELIVERY_DETAIL_LENGTH = 240;
+
+/**
+ * One ring-buffered diagnostic entry (`whd_…`) recording the outcome of an
+ * Incoming Webhook request without storing secrets, signatures, or raw PII
+ * payloads.
+ */
+export class IncomingWebhookDelivery extends Schema.Class<IncomingWebhookDelivery>(
+  "IncomingWebhookDelivery"
+)({
+  detail: Schema.String.check(
+    Schema.isMaxLength(MAX_INCOMING_WEBHOOK_DELIVERY_DETAIL_LENGTH)
+  ),
+  httpStatus: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(100),
+    Schema.isLessThanOrEqualTo(599)
+  ),
+  id: IncomingWebhookDeliveryIdSchema,
+  outcome: IncomingWebhookDeliveryOutcomeSchema,
+  receivedAt: Schema.DateTimeUtc,
+  webhookId: IncomingWebhookIdSchema,
+}) {}
+
+/**
+ * One captured sample payload (`whs_…`) kept for up to 24 hours (rolling max 5
+ * per webhook) so admins can visually inspect keys and preview JSON-path
+ * mappings. Auth headers are scrubbed before storage.
+ */
+export class IncomingWebhookSample extends Schema.Class<IncomingWebhookSample>(
+  "IncomingWebhookSample"
+)({
+  expiresAt: Schema.DateTimeUtc,
+  id: IncomingWebhookSampleIdSchema,
+  payload: Schema.Json,
+  receivedAt: Schema.DateTimeUtc,
+  sizeBytes: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(0),
+    Schema.isLessThanOrEqualTo(MAX_INCOMING_WEBHOOK_BODY_BYTES)
+  ),
+  webhookId: IncomingWebhookIdSchema,
+}) {}

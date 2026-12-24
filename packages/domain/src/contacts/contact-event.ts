@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { ContactIdSchema, EventIdSchema } from "../ids.ts";
+import { Count } from "../shared/count.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
 
 /** Maximum length of an Event's machine-readable name (`[a-z0-9._-]{1,64}`). */
@@ -156,4 +157,30 @@ export class ContactEvent extends Schema.Class<ContactEvent>("ContactEvent")({
   occurredAt: Schema.DateTimeUtc,
   properties: EventProperties,
   source: ContactEventSourceSchema,
+}) {}
+
+/**
+ * One page of a Contact's retained Events, newest first (ADR 0008). `total`
+ * counts every retained Event for the Contact, and `start` is how many come
+ * before this page. `previous` and `next` are the cursors for the pages either
+ * side, or `null` at either end.
+ */
+export class ContactEventPage extends Schema.Class<ContactEventPage>(
+  "ContactEventPage"
+)({
+  events: Schema.Array(ContactEvent),
+  next: Schema.NullOr(EventIdSchema),
+  previous: Schema.NullOr(EventIdSchema),
+  start: Count,
+  total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
+}) {}
+
+/** Summary of a distinct Event name seen in `contact_events` or mapped on an Incoming Webhook. */
+export class EventNameSummary extends Schema.Class<EventNameSummary>(
+  "EventNameSummary"
+)({
+  lastOccurredAt: Schema.NullOr(Schema.DateTimeUtc),
+  name: EventName,
+  propertyKeys: Schema.Array(Schema.String),
 }) {}
