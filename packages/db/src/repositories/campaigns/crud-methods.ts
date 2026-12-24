@@ -1,0 +1,1329 @@
+import type { Campaigns } from "@repo/core";
+import {
+  CAMPAIGN_DISPATCH_WINDOW_SIZE,
+  currentOrganizationId,
+} from "@repo/core";
+import type {
+  CampaignDeliveryIssueType,
+  CampaignDraft,
+  CampaignId,
+  ContactId,
+  OrganizationId,
+} from "@repo/domain";
+import {
+  CampaignDeliveryIssuePage,
+  CampaignNotFound,
+  CampaignNotSending,
+  CampaignOverview,
+  CampaignPage,
+  CampaignReport,
+  duplicateCampaignSubject,
+  newCampaignId,
+  normalizeSenderName,
+  NoSubscribedContacts,
+  OrganizationSuspended,
+  PostalAddressRequired,
+  ProviderConnectionNotFound,
+} from "@repo/domain";
+import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
+import { DateTime, Effect, Option, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
+
+import {
+  newestFirstPage,
+  withRepeatableReadReadOnly,
+} from "../../helpers/newest-first-page.ts";
+import { requireLists } from "../../helpers/require-lists.ts";
+import {
+  campaignRecipientsSql,
+  loadFieldsForSegments,
+} from "../../helpers/segment-compiler.ts";
+import {
+  campaignLinkClicks,
+  campaignLists,
+  campaignRecipients,
+  campaignSegments,
+  campaignTotals,
+  campaigns,
+  contacts,
+  providerConnections,
+  smtpBounceMailboxes,
+  suppressions,
+} from "../../schema.ts";
+import {
+  connectionSupportsFeedback,
+  inOrganization,
+  loadCampaignRecipientsSql,
+  lockCampaignListsForSend,
+  lockCampaignSegmentsForSend,
+  lockOrganizationForSend,
+  matchesCheckedSend,
+  NO_SCHEDULE,
+  optionalDate,
+  requireConnection,
+  requireNotSuspended,
+  requireSegments,
+  summaryColumns,
+  toSummary,
+} from "./shared.ts";
+import type { CampaignLookups } from "./shared.ts";
+
+const decodePage = Schema.decodeUnknownEffect(CampaignPage);
+
+const decodeOverview = Schema.decodeUnknownEffect(CampaignOverview);
+
+const decodeReport = Schema.decodeUnknownEffect(CampaignReport);
+
+const decodeDeliveryIssuePage = Schema.decodeUnknownEffect(
+  CampaignDeliveryIssuePage
+);
+
+const issuePredicateFor = (type: CampaignDeliveryIssueType) => {
+  if (type === "hard-bounce") {
+    return isNotNull(campaignRecipients.hardBouncedAt);
+  }
+
+  if (type === "soft-bounce") {
+    return isNotNull(campaignRecipients.softBouncedAt);
+  }
+
+  if (type === "complaint") {
+    return isNotNull(campaignRecipients.complainedAt);
+  }
+
+  return eq(campaignRecipients.status, "failed");
+};
+
+const issueRecordedAt = (
+  type: CampaignDeliveryIssueType,
+  row: {
+    readonly complainedAt: Date | null;
+    readonly hardBouncedAt: Date | null;
+    readonly processedAt: Date | null;
+    readonly softBouncedAt: Date | null;
+  }
+) => {
+  if (type === "hard-bounce") {
+    return optionalDate(row.hardBouncedAt);
+  }
+
+  if (type === "soft-bounce") {
+    return optionalDate(row.softBouncedAt);
+  }
+
+  if (type === "complaint") {
+    return optionalDate(row.complainedAt);
+  }
+
+  return optionalDate(row.processedAt);
+};
+
+const issueReason = (
+  type: CampaignDeliveryIssueType,
+  row: {
+    readonly failureDetail: string | null;
+    readonly failureReason: string | null;
+  }
+) => {
+  if (type === "failed") {
+    return row.failureDetail ?? row.failureReason;
+  }
+
+  return row.failureDetail;
+};
+
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+
+const parseBigIntCount = (value: bigint | number | string) => {
+  const parsed = BigInt(value);
+
+  return parsed >= 0n && parsed <= MAX_SAFE_BIGINT
+    ? Number(parsed)
+    : Number.NaN;
+};
+
+const toUtcDateTime = (value: Date | string) =>
+  DateTime.fromDateUnsafe(value instanceof Date ? value : new Date(value));
+
+const resumePlanFor = (
+  locked: {
+    readonly pauseReason: string | null;
+    readonly sampleEvaluateAt: Date | null;
+    readonly sampleEvaluatedAt: Date | null;
+    readonly sampleSize: number | null;
+  },
+  now: DateTime.Utc
+) => {
+  const wasAutoPaused =
+    locked.pauseReason === "complaint-rate" ||
+    locked.pauseReason === "hard-bounce-rate" ||
+    locked.pauseReason === "sample-failed";
+
+  const nowMs = DateTime.toEpochMillis(now);
+
+  const samplePending =
+    locked.sampleSize !== null && locked.sampleEvaluatedAt === null;
+
+  const stillWaitingOnSampleHold =
+    !wasAutoPaused &&
+    samplePending &&
+    locked.sampleEvaluateAt !== null &&
+    locked.sampleEvaluateAt.getTime() > nowMs;
+
+  const stillSendingSample =
+    !wasAutoPaused && samplePending && locked.sampleEvaluateAt === null;
+
+  const shouldMarkSampleEvaluated =
+    samplePending && !stillWaitingOnSampleHold && !stillSendingSample;
+
+  return {
+    shouldMarkSampleEvaluated,
+    stillSendingSample,
+    stillWaitingOnSampleHold,
+    wasAutoPaused,
+  };
+};
+
+const draftColumns = (
+  draft: typeof CampaignDraft.Type,
+  feedbackCapable: boolean
+) => ({
+  fromEmail: draft.from.email,
+  fromName: normalizeSenderName(draft.from.name),
+  html: draft.html,
+  providerConnectionId: draft.providerConnectionId,
+  replyTo: draft.replyTo ?? null,
+  sampleFirst: feedbackCapable ? (draft.sampleFirst ?? false) : false,
+  subject: draft.subject,
+  trackClicks: draft.trackClicks ?? false,
+  trackOpens: draft.trackOpens ?? false,
+});
+
+const listRows = (
+  organization: OrganizationId,
+  id: CampaignId,
+  draft: typeof CampaignDraft.Type
+) =>
+  [
+    ...(draft.listIds ?? []).map((listId) => ({
+      campaignId: id,
+      excluded: false,
+      listId,
+      organizationId: organization,
+    })),
+    ...(draft.excludedListIds ?? []).map((listId) => ({
+      campaignId: id,
+      excluded: true,
+      listId,
+      organizationId: organization,
+    })),
+  ].toSorted((a, b) => {
+    if (a.listId < b.listId) {
+      return -1;
+    }
+
+    if (a.listId > b.listId) {
+      return 1;
+    }
+
+    return 0;
+  });
+
+const segmentRows = (
+  organization: OrganizationId,
+  id: CampaignId,
+  draft: typeof CampaignDraft.Type
+) =>
+  [
+    ...(draft.segmentIds ?? []).map((segmentId) => ({
+      campaignId: id,
+      excluded: false,
+      organizationId: organization,
+      segmentId,
+    })),
+    ...(draft.excludedSegmentIds ?? []).map((segmentId) => ({
+      campaignId: id,
+      excluded: true,
+      organizationId: organization,
+      segmentId,
+    })),
+  ].toSorted((a, b) => {
+    if (a.segmentId < b.segmentId) {
+      return -1;
+    }
+
+    if (a.segmentId > b.segmentId) {
+      return 1;
+    }
+
+    return 0;
+  });
+
+export const makeCampaignCrudMethods = (deps: {
+  readonly db: EffectPgDatabase;
+  readonly lookups: CampaignLookups;
+  readonly random: SecureRandom.SecureRandom["Service"];
+}) => {
+  const { db, lookups, random } = deps;
+
+  // WARNING: moving to the status it's already in answers with the Campaign, so a second click, or two members at once, aren't refused. One whose every email was recorded is done though not yet marked sent, so it's marked sent and refused rather than paused or cancelled.
+  const moveSending = (
+    organization: OrganizationId,
+    id: CampaignId,
+    from: readonly string[],
+    to: "paused" | "cancelled"
+  ) =>
+    Effect.gen(function* moveSendingCampaign() {
+      const moved = yield* db
+        .transaction(() =>
+          Effect.gen(function* moveInsideTransaction() {
+            const setValues =
+              to === "paused"
+                ? {
+                    pauseDetail: sql`case when ${campaigns.status} = 'paused' then ${campaigns.pauseDetail} else null end`,
+                    pauseReason: sql`case when ${campaigns.status} = 'paused' then ${campaigns.pauseReason} else 'manual' end`,
+                    status: to,
+                    updatedAt: sql`now()`,
+                  }
+                : {
+                    snapshotCursorContactId: null,
+                    status: to,
+                    updatedAt: sql`now()`,
+                  };
+
+            const [updated] = yield* db
+              .update(campaigns)
+              .set(setValues)
+              .where(
+                and(
+                  inOrganization(organization, id),
+                  or(
+                    to === "cancelled"
+                      ? inArray(campaigns.status, ["cancelled", "preparing"])
+                      : sql`false`,
+                    and(
+                      inArray(campaigns.status, from),
+                      sql`${campaigns.recipientsSent} + ${campaigns.recipientsFailed} < ${campaigns.recipientsTotal}`
+                    )
+                  )
+                )
+              )
+              .returning({ id: campaigns.id })
+              .pipe(Effect.orDie);
+
+            if (updated === undefined) {
+              return Option.none();
+            }
+
+            return Option.some(
+              yield* lookups.one(organization, id).pipe(Effect.orDie)
+            );
+          })
+        )
+        .pipe(Effect.catchTag("SqlError", Effect.die));
+
+      if (Option.isNone(moved)) {
+        yield* lookups.finishIfDone(organization, id).pipe(Effect.orDie);
+
+        return yield* lookups.refusedOrMissing(
+          organization,
+          id,
+          new CampaignNotSending()
+        );
+      }
+
+      return moved.value;
+    });
+
+  return {
+    create: (draft) =>
+      Effect.gen(function* createCampaign() {
+        const organization = yield* currentOrganizationId;
+
+        const id = yield* newCampaignId.pipe(
+          Effect.provideService(SecureRandom.SecureRandom, random)
+        );
+
+        return yield* db
+          .transaction(() =>
+            Effect.gen(function* insertCampaign() {
+              yield* requireLists(
+                db,
+                organization,
+                [...(draft.listIds ?? []), ...(draft.excludedListIds ?? [])],
+                { lock: true }
+              );
+              yield* requireSegments(
+                db,
+                organization,
+                [
+                  ...(draft.segmentIds ?? []),
+                  ...(draft.excludedSegmentIds ?? []),
+                ],
+                { lock: true }
+              );
+
+              const connection =
+                draft.providerConnectionId === null
+                  ? null
+                  : yield* requireConnection(
+                      db,
+                      organization,
+                      draft.providerConnectionId
+                    );
+
+              yield* db
+                .insert(campaigns)
+                .values({
+                  ...draftColumns(
+                    draft,
+                    connection !== null &&
+                      connectionSupportsFeedback(connection)
+                  ),
+                  id,
+                  organizationId: organization,
+                })
+                .pipe(Effect.orDie);
+
+              const listsToInsert = listRows(organization, id, draft);
+
+              if (listsToInsert.length > 0) {
+                yield* db
+                  .insert(campaignLists)
+                  .values(listsToInsert)
+                  .pipe(Effect.orDie);
+              }
+
+              const segmentsToInsert = segmentRows(organization, id, draft);
+
+              if (segmentsToInsert.length > 0) {
+                yield* db
+                  .insert(campaignSegments)
+                  .values(segmentsToInsert)
+                  .pipe(Effect.orDie);
+              }
+
+              return yield* lookups.one(organization, id).pipe(Effect.orDie);
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die));
+      }),
+
+    delete: (id) =>
+      Effect.gen(function* deleteDraft() {
+        const organization = yield* currentOrganizationId;
+
+        const [deleted] = yield* db
+          .delete(campaigns)
+          .where(
+            and(inOrganization(organization, id), eq(campaigns.status, "draft"))
+          )
+          .returning({ id: campaigns.id })
+          .pipe(Effect.orDie);
+
+        if (deleted === undefined) {
+          return yield* lookups.notDraftOrMissing(organization, id);
+        }
+      }),
+
+    duplicate: (id) =>
+      Effect.gen(function* duplicateCampaign() {
+        const organization = yield* currentOrganizationId;
+
+        const copyId = yield* newCampaignId.pipe(
+          Effect.provideService(SecureRandom.SecureRandom, random)
+        );
+
+        return yield* db
+          .transaction(() =>
+            Effect.gen(function* copyCampaign() {
+              // WARNING: lock `provider_connections` before `campaigns` to match `update` and `deleteProviderConnection` lock ordering and prevent deadlocks.
+              const [hint] = yield* db
+                .select({
+                  providerConnectionId: campaigns.providerConnectionId,
+                })
+                .from(campaigns)
+                .where(inOrganization(organization, id))
+                .pipe(Effect.orDie);
+
+              if (hint === undefined) {
+                return yield* new CampaignNotFound();
+              }
+
+              let lockedConnectionId: string | null = null;
+
+              if (hint.providerConnectionId !== null) {
+                const [connection] = yield* db
+                  .select({ id: providerConnections.id })
+                  .from(providerConnections)
+                  .where(
+                    and(
+                      eq(providerConnections.organizationId, organization),
+                      eq(providerConnections.id, hint.providerConnectionId)
+                    )
+                  )
+                  .for("key share")
+                  .pipe(Effect.orDie);
+
+                lockedConnectionId = connection?.id ?? null;
+              }
+
+              const [source] = yield* db
+                .select({
+                  fromEmail: campaigns.fromEmail,
+                  fromName: campaigns.fromName,
+                  html: campaigns.html,
+                  providerConnectionId: campaigns.providerConnectionId,
+                  replyTo: campaigns.replyTo,
+                  sampleFirst: campaigns.sampleFirst,
+                  subject: campaigns.subject,
+                  trackClicks: campaigns.trackClicks,
+                  trackOpens: campaigns.trackOpens,
+                })
+                .from(campaigns)
+                .where(inOrganization(organization, id))
+                .for("share")
+                .pipe(Effect.orDie);
+
+              if (source === undefined) {
+                return yield* new CampaignNotFound();
+              }
+
+              let providerConnectionId: string | null = null;
+
+              if (source.providerConnectionId === null) {
+                providerConnectionId = null;
+              } else if (
+                source.providerConnectionId === hint.providerConnectionId
+              ) {
+                providerConnectionId = lockedConnectionId;
+              } else {
+                const [connection] = yield* db
+                  .select({ id: providerConnections.id })
+                  .from(providerConnections)
+                  .where(
+                    and(
+                      eq(providerConnections.organizationId, organization),
+                      eq(providerConnections.id, source.providerConnectionId)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                providerConnectionId = connection?.id ?? null;
+              }
+
+              yield* db
+                .insert(campaigns)
+                .values({
+                  ...NO_SCHEDULE,
+                  autoPauseOverriddenAt: null,
+                  fromEmail: source.fromEmail,
+                  fromName: source.fromName,
+                  html: source.html,
+                  id: copyId,
+                  organizationId: organization,
+                  pauseDetail: null,
+                  pauseReason: null,
+                  providerConnectionId,
+                  recipientsFailed: 0,
+                  recipientsSent: 0,
+                  recipientsTotal: 0,
+                  replyTo: source.replyTo,
+                  sampleEvaluateAt: null,
+                  sampleEvaluatedAt: null,
+                  sampleFirst: source.sampleFirst,
+                  sampleSize: null,
+                  sendingStartedAt: null,
+                  sentAt: null,
+                  snapshotCursorContactId: null,
+                  snapshotNextBatch: 0,
+                  status: "draft",
+                  subject: duplicateCampaignSubject(source.subject),
+                  trackClicks: source.trackClicks,
+                  trackOpens: source.trackOpens,
+                })
+                .pipe(Effect.orDie);
+
+              yield* db
+                .execute(sql`
+                insert into ${campaignLists} (organization_id, campaign_id, list_id, excluded)
+                select ${organization}, ${copyId}, list_id, excluded
+                from ${campaignLists}
+                where organization_id = ${organization}
+                  and campaign_id = ${id}
+                order by list_id
+              `)
+                .pipe(Effect.orDie);
+
+              yield* db
+                .execute(sql`
+                insert into ${campaignSegments} (organization_id, campaign_id, segment_id, excluded)
+                select ${organization}, ${copyId}, segment_id, excluded
+                from ${campaignSegments}
+                where organization_id = ${organization}
+                  and campaign_id = ${id}
+                order by segment_id
+              `)
+                .pipe(Effect.orDie);
+
+              return yield* lookups
+                .one(organization, copyId)
+                .pipe(Effect.orDie);
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die));
+      }),
+
+    countRecipients: (audience) =>
+      Effect.gen(function* countRecipients() {
+        const organization = yield* currentOrganizationId;
+        const listIds = audience.listIds ?? [];
+        const excludedListIds = audience.excludedListIds ?? [];
+        const segmentIds = audience.segmentIds ?? [];
+        const excludedSegmentIds = audience.excludedSegmentIds ?? [];
+
+        yield* requireLists(db, organization, [...listIds, ...excludedListIds]);
+
+        const segmentsById = yield* requireSegments(db, organization, [
+          ...segmentIds,
+          ...excludedSegmentIds,
+        ]);
+
+        const targetSegments = segmentIds.flatMap((id) => {
+          const definition = segmentsById.get(id);
+
+          return definition === undefined ? [] : [definition];
+        });
+
+        const excludedSegments = excludedSegmentIds.flatMap((id) => {
+          const definition = segmentsById.get(id);
+
+          return definition === undefined ? [] : [definition];
+        });
+
+        const fieldsByKey = yield* loadFieldsForSegments(db, organization, [
+          ...targetSegments,
+          ...excludedSegments,
+        ]);
+
+        const recipientsQuery = campaignRecipientsSql({
+          applyExclusions: true,
+          excludedListIds,
+          excludedSegments,
+          fieldsByKey,
+          listIds,
+          organizationId: organization,
+          targetSegments,
+        });
+
+        const { rows } = yield* db
+          .execute<{ readonly recipients: number }>(sql`
+          select count(*)::int as recipients
+          from (${recipientsQuery}) as r
+        `)
+          .pipe(Effect.orDie);
+
+        return rows[0]?.recipients ?? 0;
+      }),
+
+    get: (id) =>
+      Effect.gen(function* getCampaign() {
+        const organization = yield* currentOrganizationId;
+
+        return yield* lookups.one(organization, id);
+      }),
+
+    report: (id) =>
+      Effect.gen(function* campaignReport() {
+        const organization = yield* currentOrganizationId;
+
+        const [row] = yield* db
+          .select({
+            bounced: campaignTotals.bounced,
+            clicked: campaignTotals.clicked,
+            complained: campaignTotals.complained,
+            connectionProvider: providerConnections.provider,
+            feedbackTracked: campaigns.feedbackTracked,
+            hardBounced: campaignTotals.hardBounced,
+            hasBounceMailbox: sql<boolean>`${smtpBounceMailboxes.providerConnectionId} is not null`,
+            opened: campaignTotals.opened,
+            providerWebhookConfigured: sql<boolean>`coalesce(${providerConnections.settings}->>'webhookConfigured' = 'true', false)`,
+            recipientsFailed: campaigns.recipientsFailed,
+            sent: campaignTotals.sent,
+            smtpWebhookConfigured: sql<boolean>`coalesce(${providerConnections.smtpWebhookSecret} is not null, false)`,
+            softBounced: campaignTotals.softBounced,
+            syncBounced: campaignTotals.syncBounced,
+            unsubscribed: campaignTotals.unsubscribed,
+          })
+          .from(campaigns)
+          .leftJoin(
+            campaignTotals,
+            and(
+              eq(campaignTotals.organizationId, campaigns.organizationId),
+              eq(campaignTotals.campaignId, campaigns.id)
+            )
+          )
+          .leftJoin(
+            providerConnections,
+            and(
+              eq(providerConnections.organizationId, campaigns.organizationId),
+              eq(providerConnections.id, campaigns.providerConnectionId)
+            )
+          )
+          .leftJoin(
+            smtpBounceMailboxes,
+            and(
+              eq(smtpBounceMailboxes.organizationId, campaigns.organizationId),
+              eq(
+                smtpBounceMailboxes.providerConnectionId,
+                campaigns.providerConnectionId
+              )
+            )
+          )
+          .where(inOrganization(organization, id))
+          .pipe(Effect.orDie);
+
+        if (row === undefined) {
+          return yield* new CampaignNotFound();
+        }
+
+        const links = yield* db
+          .select({
+            totalClicks: campaignLinkClicks.totalClicks,
+            uniqueClicks: campaignLinkClicks.uniqueClicks,
+            url: campaignLinkClicks.url,
+          })
+          .from(campaignLinkClicks)
+          .where(
+            and(
+              eq(campaignLinkClicks.organizationId, organization),
+              eq(campaignLinkClicks.campaignId, id)
+            )
+          )
+          .orderBy(
+            desc(campaignLinkClicks.uniqueClicks),
+            desc(campaignLinkClicks.totalClicks),
+            asc(campaignLinkClicks.url)
+          )
+          .pipe(Effect.orDie);
+
+        const sent = row.sent ?? 0;
+        const bounced = row.bounced ?? 0;
+        const syncBounced = row.syncBounced ?? 0;
+        const complained = row.complained ?? 0;
+        const asyncBounced = Math.max(0, bounced - syncBounced);
+
+        const currentConnectionCapable =
+          row.connectionProvider !== null &&
+          connectionSupportsFeedback({
+            hasBounceMailbox: row.hasBounceMailbox,
+            provider: row.connectionProvider,
+            providerWebhookConfigured: row.providerWebhookConfigured,
+            smtpWebhookConfigured: row.smtpWebhookConfigured,
+          });
+
+        const feedbackTracked =
+          (row.feedbackTracked ?? currentConnectionCapable) ||
+          bounced > syncBounced ||
+          complained > 0;
+
+        return yield* decodeReport({
+          bounced,
+          clicked: row.clicked ?? 0,
+          complained,
+          delivered: Math.max(0, sent - asyncBounced),
+          failed: row.recipientsFailed,
+          feedbackTracked,
+          hardBounced: row.hardBounced ?? 0,
+          links,
+          opened: row.opened ?? 0,
+          opensInflatedByPrivacyProtection: true,
+          sent,
+          softBounced: row.softBounced ?? 0,
+          unsubscribed: row.unsubscribed ?? 0,
+        }).pipe(Effect.orDie);
+      }),
+
+    deliveryIssues: (
+      id: CampaignId,
+      filter: {
+        readonly after?: ContactId;
+        readonly before?: ContactId;
+        readonly type: CampaignDeliveryIssueType;
+      }
+    ) =>
+      withRepeatableReadReadOnly(db, () =>
+        Effect.gen(function* campaignDeliveryIssues() {
+          const organization = yield* currentOrganizationId;
+
+          const [found] = yield* db
+            .select({ id: campaigns.id })
+            .from(campaigns)
+            .where(inOrganization(organization, id))
+            .pipe(Effect.orDie);
+
+          if (found === undefined) {
+            return yield* new CampaignNotFound();
+          }
+
+          const { items, ...page } = yield* newestFirstPage(db, {
+            cursor: filter,
+            id: campaignRecipients.contactId,
+            matching: and(
+              eq(campaignRecipients.campaignId, id),
+              issuePredicateFor(filter.type)
+            ),
+            rows: (where, order, limit) =>
+              db
+                .select({
+                  complainedAt: campaignRecipients.complainedAt,
+                  email: sql<
+                    string | null
+                  >`coalesce(${campaignRecipients.email}, ${contacts.email})`,
+                  failureDetail: campaignRecipients.failureDetail,
+                  failureReason: campaignRecipients.failureReason,
+                  hardBouncedAt: campaignRecipients.hardBouncedAt,
+                  id: campaignRecipients.contactId,
+                  processedAt: campaignRecipients.processedAt,
+                  softBouncedAt: campaignRecipients.softBouncedAt,
+                  suppressed: sql<boolean>`exists (
+                      select 1 from ${suppressions}
+                      where ${suppressions.organizationId} = ${campaignRecipients.organizationId}
+                        and lower(${suppressions.email}) = lower(coalesce(${campaignRecipients.email}, ${contacts.email}))
+                    )`,
+                })
+                .from(campaignRecipients)
+                .leftJoin(
+                  contacts,
+                  and(
+                    eq(
+                      contacts.organizationId,
+                      campaignRecipients.organizationId
+                    ),
+                    eq(contacts.id, campaignRecipients.contactId)
+                  )
+                )
+                .where(where)
+                .orderBy(order)
+                .limit(limit),
+            scope: eq(campaignRecipients.organizationId, organization),
+            table: campaignRecipients,
+          });
+
+          return yield* decodeDeliveryIssuePage({
+            ...page,
+            issues: items.map((item) => ({
+              contactId: item.id,
+              email: item.email,
+              reason: issueReason(filter.type, item),
+              recordedAt: issueRecordedAt(filter.type, item),
+              suppressed: item.suppressed,
+              type: filter.type,
+            })),
+          }).pipe(Effect.orDie);
+        })
+      ).pipe(Effect.catchTag("SqlError", Effect.die)),
+
+    overview: () =>
+      Effect.gen(function* campaignOverview() {
+        const organization = yield* currentOrganizationId;
+
+        const { rows } = yield* db
+          .execute<{
+            readonly deliveredCampaigns: number | string;
+            readonly deliveredSent: number | string;
+            readonly deliveredTotal: number | string;
+            readonly drafts: number | string;
+            readonly hasActiveCampaign: boolean;
+            readonly nextScheduledAt: Date | string | null;
+            readonly nextScheduledId: string | null;
+            readonly nextScheduledMissed: string | null;
+            readonly nextScheduledSubject: string | null;
+            readonly nextScheduledTimeZone: string | null;
+            readonly total: number | string;
+          }>(sql`
+          with totals as (
+            select
+              count(*) as total,
+              count(*) filter (where status = 'draft') as drafts,
+              coalesce(bool_or(status not in ('draft', 'cancelled')), false) as has_active_campaign,
+              count(*) filter (where status in ('sent', 'sending', 'paused', 'cancelled')) as delivered_campaigns,
+              coalesce(sum(recipients_sent) filter (where status in ('sent', 'sending', 'paused', 'cancelled')), 0) as delivered_sent,
+              coalesce(sum(recipients_total) filter (where status in ('sent', 'sending', 'paused', 'cancelled')), 0) as delivered_total
+            from ${campaigns}
+            where organization_id = ${organization}
+          ),
+          next_scheduled as (
+            select
+              id,
+              subject,
+              scheduled_at,
+              schedule_time_zone,
+              schedule_missed
+            from ${campaigns}
+            where organization_id = ${organization}
+              and status = 'scheduled'
+              and scheduled_at is not null
+            order by scheduled_at asc, id asc
+            limit 1
+          )
+          select
+            t.total as "total",
+            t.drafts as "drafts",
+            t.has_active_campaign as "hasActiveCampaign",
+            t.delivered_campaigns as "deliveredCampaigns",
+            t.delivered_sent as "deliveredSent",
+            t.delivered_total as "deliveredTotal",
+            n.id as "nextScheduledId",
+            n.subject as "nextScheduledSubject",
+            n.scheduled_at as "nextScheduledAt",
+            n.schedule_time_zone as "nextScheduledTimeZone",
+            n.schedule_missed as "nextScheduledMissed"
+          from totals t
+          left join next_scheduled n on true
+        `)
+          .pipe(Effect.orDie);
+
+        const [row] = rows;
+
+        const nextScheduled =
+          row?.nextScheduledId !== null &&
+          row?.nextScheduledId !== undefined &&
+          row.nextScheduledAt !== null &&
+          row.nextScheduledSubject !== null &&
+          row.nextScheduledTimeZone !== null
+            ? {
+                id: row.nextScheduledId,
+                schedule: {
+                  at: toUtcDateTime(row.nextScheduledAt),
+                  missed: row.nextScheduledMissed,
+                  timeZone: row.nextScheduledTimeZone,
+                },
+                subject: row.nextScheduledSubject,
+              }
+            : null;
+
+        return yield* decodeOverview({
+          delivered: {
+            campaigns: parseBigIntCount(row?.deliveredCampaigns ?? 0),
+            sent: parseBigIntCount(row?.deliveredSent ?? 0),
+            total: parseBigIntCount(row?.deliveredTotal ?? 0),
+          },
+          drafts: parseBigIntCount(row?.drafts ?? 0),
+          hasActiveCampaign: row?.hasActiveCampaign === true,
+          nextScheduled,
+          total: parseBigIntCount(row?.total ?? 0),
+        }).pipe(Effect.orDie);
+      }),
+
+    page: (filter: {
+      readonly after?: CampaignId;
+      readonly before?: CampaignId;
+    }) =>
+      withRepeatableReadReadOnly(db, () =>
+        Effect.gen(function* campaignPage() {
+          const organization = yield* currentOrganizationId;
+
+          const { items, ...page } = yield* newestFirstPage(db, {
+            cursor: filter,
+            id: campaigns.id,
+            scope: eq(campaigns.organizationId, organization),
+            rows: (where, order, limit) =>
+              db
+                .select(summaryColumns)
+                .from(campaigns)
+                .where(where)
+                .orderBy(order)
+                .limit(limit),
+            table: campaigns,
+          });
+
+          return yield* decodePage({
+            ...page,
+            campaigns: items.map(toSummary),
+          }).pipe(Effect.orDie);
+        })
+      ).pipe(Effect.catchTag("SqlError", Effect.die)),
+
+    pause: (id) =>
+      Effect.gen(function* pause() {
+        const organization = yield* currentOrganizationId;
+
+        return yield* moveSending(
+          organization,
+          id,
+          ["sending", "paused"],
+          "paused"
+        );
+      }),
+
+    cancel: (id) =>
+      Effect.gen(function* cancel() {
+        const organization = yield* currentOrganizationId;
+
+        return yield* moveSending(
+          organization,
+          id,
+          ["sending", "paused", "cancelled"],
+          "cancelled"
+        );
+      }),
+
+    resume: (id, now, enqueue, dispatchWindowSize) =>
+      db
+        .transaction(() =>
+          Effect.gen(function* resume() {
+            const organization = yield* currentOrganizationId;
+
+            const windowSize =
+              dispatchWindowSize ?? CAMPAIGN_DISPATCH_WINDOW_SIZE;
+
+            yield* requireNotSuspended(db, organization);
+
+            const [locked] = yield* db
+              .select({
+                autoPauseOverriddenAt: campaigns.autoPauseOverriddenAt,
+                id: campaigns.id,
+                nextDispatchBatch: campaigns.nextDispatchBatch,
+                pauseReason: campaigns.pauseReason,
+                sampleEvaluateAt: campaigns.sampleEvaluateAt,
+                sampleEvaluatedAt: campaigns.sampleEvaluatedAt,
+                sampleSize: campaigns.sampleSize,
+                status: campaigns.status,
+              })
+              .from(campaigns)
+              .where(inOrganization(organization, id))
+              .for("update")
+              .pipe(Effect.orDie);
+
+            if (locked === undefined) {
+              return yield* new CampaignNotFound();
+            }
+
+            if (locked.status === "sending") {
+              return yield* lookups.one(organization, id).pipe(Effect.orDie);
+            }
+
+            if (locked.status !== "paused") {
+              return yield* new CampaignNotSending();
+            }
+
+            const plan = resumePlanFor(locked, now);
+
+            if (plan.stillWaitingOnSampleHold) {
+              yield* db
+                .update(campaigns)
+                .set({
+                  autoPauseOverriddenAt: plan.wasAutoPaused
+                    ? sql`now()`
+                    : locked.autoPauseOverriddenAt,
+                  pauseDetail: null,
+                  pauseReason: null,
+                  sampleEvaluatedAt: plan.shouldMarkSampleEvaluated
+                    ? sql`now()`
+                    : locked.sampleEvaluatedAt,
+                  status: "sending",
+                  updatedAt: sql`now()`,
+                })
+                .where(inOrganization(organization, id))
+                .pipe(Effect.orDie);
+
+              yield* enqueue([]);
+
+              return yield* lookups.one(organization, id).pipe(Effect.orDie);
+            }
+
+            const unfinished = yield* db
+              .selectDistinct({ batch: campaignRecipients.batch })
+              .from(campaignRecipients)
+              .where(
+                and(
+                  eq(campaignRecipients.organizationId, organization),
+                  eq(campaignRecipients.campaignId, id),
+                  inArray(campaignRecipients.status, ["queued", "sending"]),
+                  plan.stillSendingSample
+                    ? eq(campaignRecipients.isSample, true)
+                    : undefined
+                )
+              )
+              .orderBy(asc(campaignRecipients.batch))
+              .limit(windowSize)
+              .pipe(Effect.orDie);
+
+            const batches = unfinished.map((row) => row.batch);
+            const lastBatch = batches.at(-1);
+
+            yield* db
+              .update(campaigns)
+              .set({
+                autoPauseOverriddenAt: plan.wasAutoPaused
+                  ? sql`now()`
+                  : locked.autoPauseOverriddenAt,
+                nextDispatchBatch:
+                  lastBatch === undefined
+                    ? locked.nextDispatchBatch
+                    : lastBatch + 1,
+                pauseDetail: null,
+                pauseReason: null,
+                sampleEvaluatedAt: plan.shouldMarkSampleEvaluated
+                  ? sql`now()`
+                  : locked.sampleEvaluatedAt,
+                status: "sending",
+                updatedAt: sql`now()`,
+              })
+              .where(inOrganization(organization, id))
+              .pipe(Effect.orDie);
+
+            if (batches.length === 0 && !plan.stillSendingSample) {
+              yield* lookups.finishIfDone(organization, id).pipe(Effect.orDie);
+            }
+
+            yield* enqueue(batches);
+
+            return yield* lookups.one(organization, id).pipe(Effect.orDie);
+          })
+        )
+        .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+    schedule: (id, at, timeZone, checked, schedule) =>
+      db
+        .transaction(() =>
+          Effect.gen(function* scheduleCampaign() {
+            const organization = yield* currentOrganizationId;
+            const org = yield* lockOrganizationForSend(db, organization);
+
+            yield* lockCampaignListsForSend(db, organization, id);
+            yield* lockCampaignSegmentsForSend(db, organization, id);
+
+            const [scheduled] = yield* db
+              .update(campaigns)
+              .set({
+                scheduledAt: DateTime.toDateUtc(at),
+                scheduleMissed: null,
+                scheduleTimeZone: timeZone,
+                status: "scheduled",
+                updatedAt: sql`now()`,
+              })
+              .where(
+                and(
+                  inOrganization(organization, id),
+                  inArray(campaigns.status, ["draft", "scheduled"]),
+                  matchesCheckedSend(checked)
+                )
+              )
+              .returning({
+                providerConnectionId: campaigns.providerConnectionId,
+              })
+              .pipe(Effect.orDie);
+
+            if (scheduled === undefined) {
+              return yield* lookups.changedNotDraftOrMissing(
+                organization,
+                id,
+                (row) => row.status === "draft" || row.status === "scheduled"
+              );
+            }
+
+            if (scheduled.providerConnectionId === null) {
+              return yield* new ProviderConnectionNotFound();
+            }
+
+            if (org !== undefined && org.suspendedAt !== null) {
+              return yield* new OrganizationSuspended();
+            }
+
+            if (org === undefined || org.postalAddress === null) {
+              return yield* new PostalAddressRequired();
+            }
+
+            const recipientsQuery = yield* loadCampaignRecipientsSql(
+              db,
+              organization,
+              id,
+              { applyExclusions: true }
+            );
+
+            const { rows } = yield* db
+              .execute<{ readonly anyone: boolean }>(sql`
+              select exists (${recipientsQuery}) as anyone
+            `)
+              .pipe(Effect.orDie);
+
+            if (rows[0]?.anyone !== true) {
+              return yield* new NoSubscribedContacts();
+            }
+
+            yield* schedule;
+
+            return yield* lookups.one(organization, id).pipe(Effect.orDie);
+          })
+        )
+        .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+    cancelSchedule: (id) =>
+      db
+        .transaction(() =>
+          Effect.gen(function* cancelSchedule() {
+            const organization = yield* currentOrganizationId;
+
+            const [cancelled] = yield* db
+              .update(campaigns)
+              .set({
+                ...NO_SCHEDULE,
+                status: "draft",
+                updatedAt: sql`now()`,
+              })
+              .where(
+                and(
+                  inOrganization(organization, id),
+                  inArray(campaigns.status, ["draft", "scheduled"])
+                )
+              )
+              .returning({ id: campaigns.id })
+              .pipe(Effect.orDie);
+
+            if (cancelled === undefined) {
+              return yield* lookups.notDraftOrMissing(organization, id);
+            }
+
+            return yield* lookups.one(organization, id).pipe(Effect.orDie);
+          })
+        )
+        .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+    missSchedule: (id, at, reason) =>
+      Effect.gen(function* missSchedule() {
+        const organization = yield* currentOrganizationId;
+
+        yield* db
+          .update(campaigns)
+          .set({
+            scheduleMissed: reason,
+            status: "draft",
+            updatedAt: sql`now()`,
+          })
+          .where(
+            and(
+              inOrganization(organization, id),
+              eq(campaigns.status, "scheduled"),
+              eq(campaigns.scheduledAt, DateTime.toDateUtc(at))
+            )
+          );
+      }).pipe(Effect.orDie),
+
+    update: (id, draft) =>
+      db
+        .transaction(() =>
+          Effect.gen(function* replaceDraft() {
+            const organization = yield* currentOrganizationId;
+
+            yield* requireLists(
+              db,
+              organization,
+              [...(draft.listIds ?? []), ...(draft.excludedListIds ?? [])],
+              { lock: true }
+            );
+            yield* requireSegments(
+              db,
+              organization,
+              [
+                ...(draft.segmentIds ?? []),
+                ...(draft.excludedSegmentIds ?? []),
+              ],
+              { lock: true }
+            );
+
+            const connection =
+              draft.providerConnectionId === null
+                ? null
+                : yield* requireConnection(
+                    db,
+                    organization,
+                    draft.providerConnectionId
+                  );
+
+            const [row] = yield* db
+              .update(campaigns)
+              .set({
+                ...draftColumns(
+                  draft,
+                  connection !== null && connectionSupportsFeedback(connection)
+                ),
+                updatedAt: sql`now()`,
+              })
+              .where(
+                and(
+                  inOrganization(organization, id),
+                  eq(campaigns.status, "draft")
+                )
+              )
+              .returning({ id: campaigns.id })
+              .pipe(Effect.orDie);
+
+            if (row === undefined) {
+              return yield* lookups.notDraftOrMissing(organization, id);
+            }
+
+            yield* db
+              .delete(campaignLists)
+              .where(
+                and(
+                  eq(campaignLists.organizationId, organization),
+                  eq(campaignLists.campaignId, id)
+                )
+              )
+              .pipe(Effect.orDie);
+
+            const listsToInsert = listRows(organization, id, draft);
+
+            if (listsToInsert.length > 0) {
+              yield* db
+                .insert(campaignLists)
+                .values(listsToInsert)
+                .pipe(Effect.orDie);
+            }
+
+            yield* db
+              .delete(campaignSegments)
+              .where(
+                and(
+                  eq(campaignSegments.organizationId, organization),
+                  eq(campaignSegments.campaignId, id)
+                )
+              )
+              .pipe(Effect.orDie);
+
+            const segmentsToInsert = segmentRows(organization, id, draft);
+
+            if (segmentsToInsert.length > 0) {
+              yield* db
+                .insert(campaignSegments)
+                .values(segmentsToInsert)
+                .pipe(Effect.orDie);
+            }
+
+            return yield* lookups.one(organization, id).pipe(Effect.orDie);
+          })
+        )
+        .pipe(Effect.catchTag("SqlError", Effect.die)),
+  } satisfies Pick<
+    Campaigns["Service"],
+    | "cancel"
+    | "cancelSchedule"
+    | "countRecipients"
+    | "create"
+    | "delete"
+    | "deliveryIssues"
+    | "duplicate"
+    | "get"
+    | "missSchedule"
+    | "overview"
+    | "page"
+    | "pause"
+    | "report"
+    | "resume"
+    | "schedule"
+    | "update"
+  >;
+};
