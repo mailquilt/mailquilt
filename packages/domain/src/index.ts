@@ -169,7 +169,24 @@ export {
   CampaignTestSendRequest,
 } from "./campaign-preview.ts";
 
-export { renderMergeTagsHtml, renderMergeTagsSubject } from "./merge-tags.ts";
+export {
+  compileHtmlMergeTags,
+  compileSubjectMergeTags,
+  MAX_MERGE_TAG_HTML_LENGTH,
+  MAX_MERGE_TAG_SUBSTITUTIONS,
+  renderCompiledHtmlMergeTags,
+  renderCompiledSubjectMergeTags,
+  renderMergeTagsHtml,
+  renderMergeTagsSubject,
+  resolveCompiledHtmlMergeTag,
+  resolveCompiledHtmlMergeTagValue,
+} from "./merge-tags.ts";
+
+export type {
+  CompiledHtmlMergeTag,
+  CompiledHtmlMergeTemplate,
+  CompiledSubjectMergeTemplate,
+} from "./merge-tags.ts";
 
 /**
  * Per-link click summary row included in `CampaignReport.links`.

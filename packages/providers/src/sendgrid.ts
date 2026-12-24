@@ -34,7 +34,6 @@ import {
   Option,
   Redacted,
   Schema,
-  Stream,
 } from "effect";
 import {
   FetchHttpClient,
@@ -42,9 +41,13 @@ import {
   HttpClient,
   HttpClientRequest,
 } from "effect/http";
-import type { HttpClientError, HttpClientResponse } from "effect/http";
+import type { HttpClientError } from "effect/http";
 
-import { boundedBodyText, makeCachedHostCheck } from "./provider-http.ts";
+import {
+  boundedBodyText,
+  drainResponse,
+  makeCachedHostCheck,
+} from "./provider-http.ts";
 
 const SENDGRID_HOST = "api.sendgrid.com";
 
@@ -147,9 +150,6 @@ const isConnectFailure = (error: HttpClientError.HttpClientError) => {
 
 const bearerAuthHeader = (apiKey: Redacted.Redacted<string>) =>
   `Bearer ${Redacted.value(apiKey)}`;
-
-const drainResponse = (response: HttpClientResponse.HttpClientResponse) =>
-  response.stream.pipe(Stream.take(1), Stream.runDrain, Effect.ignore);
 
 const ScopesResponseSchema = Schema.fromJsonString(
   Schema.Struct({

@@ -178,3 +178,36 @@ export const boundedBodyText = (
       new TextDecoder("utf-8").decode(concatChunks(chunks, totalBytes))
     )
   );
+
+/**
+ * Cleanly drains an unused HTTP response body up to 64 KiB so HTTP/1.1
+ * keep-alive connections remain reusable, while skipping stream allocation
+ * completely for 204/304 responses and `Content-Length: 0` empty bodies.
+ */
+export const drainResponse = (
+  response: HttpClientResponse.HttpClientResponse
+) => {
+  if (
+    response.status === 204 ||
+    response.status === 304 ||
+    response.headers["content-length"]?.trim() === "0"
+  ) {
+    return Effect.void;
+  }
+
+  return response.stream.pipe(
+    Stream.runFoldEffect(
+      () => 0,
+      (bytesRead, chunk) => {
+        const nextBytes = bytesRead + chunk.length;
+
+        if (nextBytes > MAX_RESPONSE_BYTES) {
+          return Effect.fail("drain-cap" as const);
+        }
+
+        return Effect.succeed(nextBytes);
+      }
+    ),
+    Effect.ignore
+  );
+};

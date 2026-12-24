@@ -5,7 +5,11 @@ import { HttpClientRequest, HttpClientResponse } from "effect/http";
 import { NetAddress } from "effect/net";
 import { TestClock } from "effect/testing";
 
-import { boundedBodyText, makeCachedHostCheck } from "../src/provider-http.ts";
+import {
+  boundedBodyText,
+  drainResponse,
+  makeCachedHostCheck,
+} from "../src/provider-http.ts";
 
 const EXACT_BODY_LIMIT_BYTES = 64 * 1024;
 
@@ -24,6 +28,41 @@ const makeChunkedResponse = (chunks: readonly Uint8Array[]) => {
     HttpClientRequest.get("https://api.mailgun.net/v3/test"),
     new Response(stream, { status: 200 })
   );
+};
+
+const makeTrackedDrainResponse = (
+  chunks: readonly Uint8Array[],
+  init: ResponseInit
+) => {
+  let chunksPulled = 0;
+  let streamStarted = false;
+
+  const stream = new ReadableStream<Uint8Array>({
+    pull: (controller) => {
+      streamStarted = true;
+      const next = chunks[chunksPulled];
+
+      if (next === undefined) {
+        controller.close();
+
+        return;
+      }
+
+      chunksPulled += 1;
+      controller.enqueue(next);
+    },
+  });
+
+  const response = HttpClientResponse.fromWeb(
+    HttpClientRequest.get("https://api.sendgrid.com/v3/mail/send"),
+    new Response(init.status === 204 ? null : stream, init)
+  );
+
+  return {
+    getChunksPulled: () => chunksPulled,
+    getStreamStarted: () => streamStarted,
+    response,
+  };
 };
 
 describe("provider-http helpers", () => {
@@ -130,6 +169,52 @@ describe("provider-http helpers", () => {
           yield* checkHost("api.mailgun.net", 443);
           assert.strictEqual(yield* Ref.get(calls), 3);
         }).pipe(Effect.provide(guardLayer));
+      })
+  );
+
+  it.effect(
+    "drainResponse skips stream reads for 204 and Content-Length: 0 responses, drains multi-chunk bodies up to 64 KiB, and stops past 64 KiB",
+    () =>
+      Effect.gen(function* verifiesDrainResponse() {
+        const noContent = makeTrackedDrainResponse([], { status: 204 });
+
+        yield* drainResponse(noContent.response);
+        assert.isFalse(noContent.getStreamStarted());
+
+        const zeroLength = makeTrackedDrainResponse(
+          [new TextEncoder().encode("unused")],
+          {
+            headers: { "content-length": "0" },
+            status: 202,
+          }
+        );
+
+        yield* drainResponse(zeroLength.response);
+        assert.isFalse(zeroLength.getStreamStarted());
+        assert.strictEqual(zeroLength.getChunksPulled(), 0);
+
+        const smallChunks = Array.from({ length: 5 }, () =>
+          new TextEncoder().encode("x".repeat(4096))
+        );
+
+        const multiChunk = makeTrackedDrainResponse(smallChunks, {
+          status: 400,
+        });
+
+        yield* drainResponse(multiChunk.response);
+        assert.strictEqual(multiChunk.getChunksPulled(), 5);
+
+        const oversizedChunks = Array.from({ length: 20 }, () =>
+          new TextEncoder().encode("y".repeat(8192))
+        );
+
+        const oversized = makeTrackedDrainResponse(oversizedChunks, {
+          status: 500,
+        });
+
+        yield* drainResponse(oversized.response);
+        assert.isAtMost(oversized.getChunksPulled(), 10);
+        assert.isAtLeast(oversized.getChunksPulled(), 9);
       })
   );
 });

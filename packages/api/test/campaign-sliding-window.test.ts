@@ -1,6 +1,7 @@
 import { assert, layer } from "@effect/vitest";
 import {
   CAMPAIGN_DISPATCH_WINDOW_SIZE,
+  CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE,
   CampaignDispatchLaneResolver,
   QUEUE_RETRIES,
   SEND_BATCH_SIZE,
@@ -909,7 +910,7 @@ const ScaleLaneApp = Layer.unwrap(
       Effect.gen(function* buildScaleLaneFixtures() {
         const [scaleOrg, proOrg] = yield* Effect.all(
           [
-            seedSmtpOrganization("Hosted Scale Org", "scale", 600),
+            seedSmtpOrganization("Hosted Scale Org", "scale", 1400),
             seedSmtpOrganization("Hosted Pro Org", "pro", 100),
           ],
           { concurrency: 2 }
@@ -963,7 +964,7 @@ layer(ScaleLaneApp, { timeout: "2 minutes" })(
             (msg) => msg.campaignId === proCampaign.id
           );
 
-          assert.lengthOf(scaleInitial, CAMPAIGN_DISPATCH_WINDOW_SIZE);
+          assert.lengthOf(scaleInitial, CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE);
           assert.isTrue(scaleInitial.every((msg) => msg.lane === "scale"));
           assert.lengthOf(proInitial, 1);
           assert.strictEqual(proInitial[0]?.lane, "standard");
@@ -976,7 +977,10 @@ layer(ScaleLaneApp, { timeout: "2 minutes" })(
           );
 
           assert.lengthOf(scaleRefilled, 1);
-          assert.strictEqual(scaleRefilled[0]?.batch, 4);
+          assert.strictEqual(
+            scaleRefilled[0]?.batch,
+            CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE
+          );
           assert.strictEqual(scaleRefilled[0]?.lane, "scale");
 
           yield* scaleOrg.client.campaigns.pause({
@@ -991,7 +995,7 @@ layer(ScaleLaneApp, { timeout: "2 minutes" })(
             scaleCampaign.id
           );
 
-          assert.lengthOf(scaleResumed, CAMPAIGN_DISPATCH_WINDOW_SIZE);
+          assert.lengthOf(scaleResumed, CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE);
           assert.isTrue(scaleResumed.every((msg) => msg.lane === "scale"));
         })
     );

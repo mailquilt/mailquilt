@@ -30,17 +30,20 @@ import {
   Option,
   Redacted,
   Schema,
-  Stream,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import type { HttpClientError, HttpClientResponse } from "effect/http";
+import type { HttpClientError } from "effect/http";
 import {
   encodeWord,
   isPlainText,
   quoteString,
 } from "nodemailer/lib/mime-funcs";
 
-import { boundedBodyText, makeCachedHostCheck } from "./provider-http.ts";
+import {
+  boundedBodyText,
+  drainResponse,
+  makeCachedHostCheck,
+} from "./provider-http.ts";
 
 const MAILGUN_HOSTS: Record<MailgunRegion, string> = {
   eu: "api.eu.mailgun.net",
@@ -179,9 +182,6 @@ const basicAuthHeader = (apiKey: Redacted.Redacted<string>) =>
 /** Normalizes a Mailgun message ID by trimming whitespace and stripping outer angle brackets. */
 export const normalizeMailgunMessageId = (value: string) =>
   value.trim().replaceAll(ANGLE_BRACKETS, "");
-
-const drainResponse = (response: HttpClientResponse.HttpClientResponse) =>
-  response.stream.pipe(Stream.take(1), Stream.runDrain, Effect.ignore);
 
 const SendResponseSchema = Schema.fromJsonString(
   Schema.Struct({

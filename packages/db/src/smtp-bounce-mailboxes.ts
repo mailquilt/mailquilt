@@ -14,7 +14,18 @@ import {
   ProviderConnectionIdSchema,
   ProviderConnectionNotFound,
 } from "@repo/domain";
-import { and, asc, eq, isNull, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
 
 import { Database } from "./database.ts";
@@ -182,12 +193,42 @@ export const SmtpBounceMailboxesLive = Layer.effect(
       });
 
     return {
-      listDueForPolling: (now, limit) =>
+      listDueForPolling: (now, limit, after) =>
         Effect.gen(function* listDueMailboxes() {
           const nowDate = DateTime.toDate(now);
+          let cursorCondition: ReturnType<typeof or>;
+
+          if (after !== undefined) {
+            if (after.nextPollAt === null) {
+              cursorCondition = or(
+                and(
+                  isNull(smtpBounceMailboxes.nextPollAt),
+                  gt(
+                    smtpBounceMailboxes.providerConnectionId,
+                    after.providerConnectionId
+                  )
+                ),
+                isNotNull(smtpBounceMailboxes.nextPollAt)
+              );
+            } else {
+              const afterDate = DateTime.toDate(after.nextPollAt);
+
+              cursorCondition = or(
+                gt(smtpBounceMailboxes.nextPollAt, afterDate),
+                and(
+                  eq(smtpBounceMailboxes.nextPollAt, afterDate),
+                  gt(
+                    smtpBounceMailboxes.providerConnectionId,
+                    after.providerConnectionId
+                  )
+                )
+              );
+            }
+          }
 
           const rows = yield* db
             .select({
+              nextPollAt: smtpBounceMailboxes.nextPollAt,
               organizationId: smtpBounceMailboxes.organizationId,
               providerConnectionId: smtpBounceMailboxes.providerConnectionId,
             })
@@ -210,7 +251,8 @@ export const SmtpBounceMailboxesLive = Layer.effect(
                 or(
                   isNull(smtpBounceMailboxes.nextPollAt),
                   lte(smtpBounceMailboxes.nextPollAt, nowDate)
-                )
+                ),
+                cursorCondition
               )
             )
             .orderBy(
@@ -221,6 +263,10 @@ export const SmtpBounceMailboxesLive = Layer.effect(
             .pipe(Effect.orDie);
 
           return rows.map((row) => ({
+            nextPollAt:
+              row.nextPollAt === null
+                ? null
+                : DateTime.fromDateUnsafe(row.nextPollAt),
             organizationId: OrganizationIdSchema.make(row.organizationId),
             providerConnectionId: ProviderConnectionIdSchema.make(
               row.providerConnectionId

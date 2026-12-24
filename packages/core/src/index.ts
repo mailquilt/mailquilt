@@ -72,6 +72,7 @@ export {
   CAMPAIGN_DISPATCH_WINDOW_SIZE,
   CAMPAIGN_RECIPIENT_PRUNE_BATCH_SIZE,
   CAMPAIGN_RECIPIENT_PRUNE_MAX_CHUNKS,
+  CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE,
   Campaigns,
   cancelCampaign,
   cancelCampaignSchedule,
@@ -477,7 +478,11 @@ export {
   resolveBlockPrivateNetworks,
 } from "./outbound-guard.ts";
 
-export type { OutgoingEmail, SentEmail } from "./provider-port.ts";
+export type {
+  BatchSendItemResult,
+  OutgoingEmail,
+  SentEmail,
+} from "./provider-port.ts";
 
 export type { ProviderConnectionWithCredentials } from "./provider.ts";
 

@@ -5,6 +5,7 @@ import type {
   PostmarkConnection,
   PostmarkCredentials,
   PostmarkTarget,
+  SendFailed,
   SendGridConnection,
   SendGridCredentials,
   SesConnection,
@@ -30,7 +31,9 @@ import {
 import { MailgunProvider } from "./mailgun-provider.ts";
 import { recordEmailSendMetrics } from "./metrics.ts";
 import { PostmarkProvider } from "./postmark-provider.ts";
-import type { OutgoingEmail } from "./provider-port.ts";
+import type { BatchSendItemResult, OutgoingEmail } from "./provider-port.ts";
+import type { SendBounced } from "./send-bounced.ts";
+import type { SendDeferred } from "./send-deferred.ts";
 import { SendGridProvider } from "./sendgrid-provider.ts";
 import { SesProvider } from "./ses-provider.ts";
 import type { SesAccountInput } from "./ses-provider.ts";
@@ -160,6 +163,20 @@ const dispatchSendThrough = (
     );
   });
 
+const classifyTypedSendError = (
+  error: SendFailed | SendDeferred | SendBounced
+) => {
+  if (error._tag === "SendDeferred") {
+    return "deferred" as const;
+  }
+
+  if (error._tag === "SendBounced") {
+    return "bounced" as const;
+  }
+
+  return "failed" as const;
+};
+
 const classifySendOutcome = (exit: Exit.Exit<unknown, unknown>) => {
   if (Exit.isSuccess(exit)) {
     return "sent" as const;
@@ -211,6 +228,119 @@ export const sendThrough = (
     }
 
     return yield* exit;
+  });
+
+/** Returns whether `opened`'s active provider adapter supports native batch sending. */
+export const supportsBatchSend = (
+  opened: ProviderConnectionWithCredentials | ProviderSendTarget
+) =>
+  Effect.gen(function* checkBatchSendSupport() {
+    if (opened.provider !== "postmark") {
+      return false;
+    }
+
+    const postmark = yield* PostmarkProvider;
+
+    return postmark.sendBatch !== undefined;
+  });
+
+/**
+ * Sends a batch of independent emails through a Provider adapter's native
+ * batch endpoint (currently Postmark `POST /email/batch`), recording exact
+ * per-email `mailquilt_email_sends_total` and `mailquilt_provider_send_duration_ms`
+ * metrics. Falls back to `sendThrough` when the provider has no native batch API.
+ */
+export const sendBatchThrough = (
+  opened: ProviderConnectionWithCredentials | ProviderSendTarget,
+  emails: readonly OutgoingEmail[]
+) =>
+  Effect.gen(function* sendBatchThroughConnection() {
+    if (emails.length === 0) {
+      return [] satisfies readonly BatchSendItemResult<SendBounced>[];
+    }
+
+    if (opened.provider === "postmark") {
+      const postmark = yield* PostmarkProvider;
+
+      if (postmark.sendBatch !== undefined) {
+        const clock = yield* Clock.Clock;
+        const startedAt = yield* clock.monotonicTimeNanos;
+
+        const exit = yield* Effect.exit(
+          postmark.sendBatch(
+            {
+              account:
+                "connection" in opened
+                  ? opened.connection.postmark
+                  : opened.postmark,
+              credentials: opened.credentials,
+            },
+            emails
+          )
+        );
+
+        const endedAt = yield* clock.monotonicTimeNanos;
+
+        const durationMs = Math.max(
+          0,
+          Number(endedAt - startedAt) / NANOS_PER_MS
+        );
+
+        const perEmailDurationMs = durationMs / emails.length;
+
+        if (Exit.isSuccess(exit)) {
+          for (const item of exit.value) {
+            yield* recordEmailSendMetrics({
+              durationMs: perEmailDurationMs,
+              outcome:
+                item._tag === "sent"
+                  ? "sent"
+                  : classifyTypedSendError(item.error),
+              provider: opened.provider,
+            });
+          }
+
+          return exit.value satisfies readonly BatchSendItemResult<SendBounced>[];
+        }
+
+        const batchOutcome = classifySendOutcome(exit);
+
+        if (batchOutcome !== null) {
+          for (const _email of emails) {
+            yield* recordEmailSendMetrics({
+              durationMs: perEmailDurationMs,
+              outcome: batchOutcome,
+              provider: opened.provider,
+            });
+          }
+        }
+
+        return yield* exit;
+      }
+    }
+
+    const fallbackResults: BatchSendItemResult<SendBounced>[] = [];
+
+    for (const email of emails) {
+      const result = yield* sendThrough(opened, email).pipe(
+        Effect.match({
+          onFailure: (error) =>
+            ({
+              _tag: "failed",
+              error,
+            }) satisfies BatchSendItemResult<SendBounced>,
+          onSuccess: (sent) =>
+            ({
+              _tag: "sent",
+              sent,
+            }) satisfies BatchSendItemResult<SendBounced>,
+        })
+      );
+
+      fallbackResults.push(result);
+    }
+
+    return fallbackResults satisfies readonly BatchSendItemResult<SendBounced>[];
   });
 
 const SECONDS_PER_MINUTE = 60;
