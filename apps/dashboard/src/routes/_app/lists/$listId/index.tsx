@@ -3,12 +3,12 @@ import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 import { flow, Schema } from "effect";
 import { useEffect, useState } from "react";
 
-import { ListDetailPage } from "../../../../audience/list-detail-page.tsx";
+import { ListDetailPage } from "../../../../audience/lists/list-detail-page.tsx";
 import {
   consistentListDetailSearch,
   decodeListDetailSearch,
-} from "../../../../audience/list-detail-search.ts";
-import type { ListDetailSearch } from "../../../../audience/list-detail-search.ts";
+} from "../../../../audience/lists/list-detail-search.ts";
+import type { ListDetailSearch } from "../../../../audience/lists/list-detail-search.ts";
 import { NeedsOrganization } from "../../../../audience/needs-organization.tsx";
 import { Redirect } from "../../../../layout/redirect.tsx";
 import { useOrganizations } from "../../../../organizations/organizations.tsx";

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
-import { SegmentsPage } from "../../../audience/segments-page.tsx";
+import { SegmentsPage } from "../../../audience/segments/segments-page.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
 
 const Segments = () => {

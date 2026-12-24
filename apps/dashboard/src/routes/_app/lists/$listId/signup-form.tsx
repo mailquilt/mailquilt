@@ -2,8 +2,8 @@ import { ListIdSchema } from "@repo/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { Schema } from "effect";
 
+import { SignupFormPage } from "../../../../audience/lists/signup-form-page.tsx";
 import { NeedsOrganization } from "../../../../audience/needs-organization.tsx";
-import { SignupFormPage } from "../../../../audience/signup-form-page.tsx";
 import { Redirect } from "../../../../layout/redirect.tsx";
 import { useOrganizations } from "../../../../organizations/organizations.tsx";
 

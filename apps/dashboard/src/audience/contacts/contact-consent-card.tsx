@@ -1,0 +1,567 @@
+/* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: responsive CSS Grid ledger and VirtualList require div elements with explicit table/row/cell roles so phone restacking and virtualization preserve table semantics. */
+import { Button } from "@cloudflare/kumo";
+import type {
+  ConsentEvent,
+  ConsentEventAction,
+  ConsentEventSource,
+  Contact,
+  ContactId,
+  OrganizationId,
+} from "@repo/domain";
+import { Option, Schema } from "effect";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
+import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
+import { notifySignInRequired } from "../../auth/auth-client.ts";
+import { QuiltStatusBlock } from "../../brand/quilt-block.tsx";
+import { BusyButton } from "../../layout/busy-button.tsx";
+import { useConfirmationToast } from "../../layout/toast.tsx";
+import { useMediaQuery, VirtualList } from "../../layout/virtual-list.tsx";
+import { formatDateTime } from "../format.ts";
+import { StatusBlock } from "../subscription-status.tsx";
+
+const FILENAME_PATTERN = /filename="?(?<filename>[^";\n]+)"?/iu;
+const VIRTUALIZE_CONSENT_THRESHOLD = 25;
+const VIRTUAL_LIST_MAX_HEIGHT = 520;
+const DESKTOP_ROW_ESTIMATE_PX = 64;
+const PHONE_ROW_ESTIMATE_PX = 92;
+
+const TaggedErrorBody = Schema.Struct({
+  _tag: Schema.String,
+  detail: Schema.optionalKey(Schema.String),
+  retryAfterSeconds: Schema.optionalKey(Schema.Number),
+});
+
+type ConsentFilter = "all" | "opt-out" | "subscribed" | "unsubscribed";
+
+const FILTER_OPTIONS: readonly {
+  readonly id: ConsentFilter;
+  readonly label: string;
+}[] = [
+  { id: "all", label: "All" },
+  { id: "subscribed", label: "Subscribed" },
+  { id: "unsubscribed", label: "Unsubscribed" },
+  { id: "opt-out", label: "Opt-out" },
+];
+
+const FILTER_EMPTY_NOUN: Record<Exclude<ConsentFilter, "all">, string> = {
+  "opt-out": "opt-out",
+  subscribed: "subscription",
+  unsubscribed: "unsubscribe",
+};
+
+const matchesFilter = (action: ConsentEventAction, filter: ConsentFilter) => {
+  if (filter === "all") {
+    return true;
+  }
+
+  if (filter === "subscribed") {
+    return action === "subscribed" || action === "confirmed";
+  }
+
+  if (filter === "unsubscribed") {
+    return action === "unsubscribed";
+  }
+
+  return action === "opted_out" || action === "opt_out_lifted";
+};
+
+const sourceLabelFor = (
+  source: ConsentEventSource,
+  action: ConsentEventAction
+) => {
+  if (source === "member") {
+    return action === "unsubscribed"
+      ? "Unsubscribed by member"
+      : "Added by member";
+  }
+
+  const labels: Record<Exclude<ConsentEventSource, "member">, string> = {
+    api: "API key",
+    "double-opt-in": "Double opt-in",
+    import: "CSV import",
+    "incoming-webhook": "Incoming webhook",
+    "one-click": "One-click header",
+    preferences: "Preferences page",
+    "signup-form": "Signup form",
+    "unsubscribe-link": "Unsubscribe link",
+  };
+
+  return labels[source];
+};
+
+const listLabelFor = (event: ConsentEvent) => {
+  if (event.action === "opted_out" || event.action === "opt_out_lifted") {
+    return { muted: false, text: "All marketing" };
+  }
+
+  if (event.listName !== null) {
+    return { muted: false, text: event.listName };
+  }
+
+  return { muted: true, text: "Deleted list" };
+};
+
+const actionDisplayFor = (event: ConsentEvent, isPendingList: boolean) => {
+  if (event.action === "confirmed") {
+    return {
+      indicator: "subscribed" as const,
+      label: "Confirmed subscription",
+    };
+  }
+
+  if (event.action === "subscribed") {
+    return isPendingList
+      ? { indicator: "pending" as const, label: "Subscribed (pending)" }
+      : { indicator: "subscribed" as const, label: "Subscribed" };
+  }
+
+  if (event.action === "unsubscribed") {
+    return { indicator: "unsubscribed" as const, label: "Unsubscribed" };
+  }
+
+  if (event.action === "opt_out_lifted") {
+    return { indicator: "subscribed" as const, label: "Opt-out lifted" };
+  }
+
+  return { indicator: "warning" as const, label: "Opted out" };
+};
+
+const ConsentActionIndicator = ({
+  indicator,
+}: {
+  indicator: "pending" | "subscribed" | "unsubscribed" | "warning";
+}) =>
+  indicator === "warning" ? (
+    <QuiltStatusBlock tone="warn" />
+  ) : (
+    <StatusBlock status={indicator} />
+  );
+
+const parseTaggedError = async (response: Response) => {
+  const body: unknown = await response.json().catch(() => null);
+  const parsed = Schema.decodeUnknownOption(TaggedErrorBody)(body);
+
+  if (Option.isNone(parsed)) {
+    return;
+  }
+
+  return Object.assign(new Error(parsed.value._tag), parsed.value);
+};
+
+const exportContactFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t reach its server. Try downloading the JSON file again.",
+    overrides: {
+      ContactNotFound:
+        "This contact no longer exists. Reload the page, then try again.",
+      InsufficientScope:
+        "You don’t have permission to export contacts from this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+      SignInRequired:
+        "You’ve been signed out. Sign in again to export contact data.",
+    },
+  });
+
+const triggerDownload = (blob: Blob, filename: string) => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+};
+
+/**
+ * Downloads a single Contact's GDPR JSON export attachment without requiring a
+ * 10-minute recent sign-in, guarding against double clicks and surfacing any
+ * failure cleanly.
+ */
+export const useExportContactJson = (
+  organizationId: OrganizationId,
+  contactId: ContactId
+) => {
+  const toasts = useConfirmationToast();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const busyRef = useRef(false);
+  const mountedRef = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
+
+  const exportJson = useCallback(async () => {
+    if (busyRef.current) {
+      return;
+    }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    busyRef.current = true;
+
+    setBusy(true);
+    setError(undefined);
+
+    const isCancelled = () => !mountedRef.current || controller.signal.aborted;
+
+    const finish = () => {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+
+      busyRef.current = false;
+
+      if (mountedRef.current) {
+        setBusy(false);
+      }
+    };
+
+    try {
+      const url = `/api/organizations/${encodeURIComponent(organizationId)}/contacts/${encodeURIComponent(contactId)}/export`;
+
+      const response = await fetch(url, {
+        credentials: "include",
+        signal: controller.signal,
+      });
+
+      if (isCancelled()) {
+        finish();
+
+        return;
+      }
+
+      if (!response.ok) {
+        const parsed = await parseTaggedError(response);
+
+        const apiError =
+          parsed ??
+          (response.status === 401
+            ? Object.assign(new Error("SignInRequired"), {
+                _tag: "SignInRequired",
+              })
+            : new Error(`Export failed with HTTP ${response.status}`));
+
+        if (
+          response.status === 401 ||
+          isApiErrorTag(apiError, "SignInRequired")
+        ) {
+          notifySignInRequired();
+        }
+
+        if (!isCancelled()) {
+          setError(exportContactFailureMessage(apiError));
+        }
+
+        finish();
+
+        return;
+      }
+
+      const disposition = response.headers.get("content-disposition") ?? "";
+
+      const filename =
+        FILENAME_PATTERN.exec(disposition)?.groups?.filename ??
+        `contact-${contactId}.json`;
+
+      const blob = await response.blob();
+
+      if (isCancelled()) {
+        finish();
+
+        return;
+      }
+
+      triggerDownload(blob, filename);
+      finish();
+      toasts.add({ title: "Exported contact data (JSON)" });
+    } catch {
+      if (!isCancelled()) {
+        setError(
+          "Mailquilt couldn’t reach its server. Try downloading the JSON file again."
+        );
+      }
+
+      finish();
+    }
+  }, [contactId, organizationId, toasts]);
+
+  return {
+    busy,
+    error,
+    exportJson,
+  };
+};
+
+const ConsentEventRow = ({
+  event,
+  isPendingList,
+}: {
+  event: ConsentEvent;
+  isPendingList: boolean;
+}) => {
+  const action = actionDisplayFor(event, isPendingList);
+  const list = listLabelFor(event);
+  const source = sourceLabelFor(event.source, event.action);
+  const hasProof = event.ipAddress !== null || event.userAgent !== null;
+
+  return (
+    <div className="mq-consent-row" role="row">
+      <div className="mq-consent-action" role="cell">
+        <span className="inline-flex items-start gap-2 font-medium text-kumo-strong">
+          <span className="flex h-lh shrink-0 items-center">
+            <ConsentActionIndicator indicator={action.indicator} />
+          </span>
+          <span>{action.label}</span>
+        </span>
+      </div>
+      <div className="mq-consent-list" role="cell">
+        <span className={list.muted ? "text-kumo-subtle" : "text-kumo-strong"}>
+          {list.text}
+        </span>
+        <span className="mq-consent-source">{source}</span>
+      </div>
+      <div
+        className="mq-consent-proof"
+        data-empty={hasProof ? "false" : "true"}
+        role="cell"
+      >
+        {hasProof ? (
+          <>
+            {event.ipAddress === null ? null : (
+              <span className="mq-consent-ip text-kumo-default">
+                {event.ipAddress}
+              </span>
+            )}
+            {event.userAgent === null ? null : (
+              <span
+                className="mq-consent-ua text-kumo-subtle"
+                data-has-ip={event.ipAddress === null ? "false" : "true"}
+              >
+                {event.userAgent}
+              </span>
+            )}
+          </>
+        ) : (
+          <span>Recorded internally</span>
+        )}
+      </div>
+      <div className="mq-consent-when" role="cell">
+        {formatDateTime(event.occurredAt)}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Append-only consent audit ledger shown inside the Contact detail page's
+ * `Consent` tab, with segmented filtering, responsive desktop ledger / stacked
+ * phone cards, automatic virtualization for long histories, and one-click GDPR
+ * JSON export.
+ */
+export const ContactConsentCard = ({
+  contact,
+  events,
+  exporting,
+  onExportJson,
+}: {
+  contact: Contact;
+  events: readonly ConsentEvent[];
+  exporting: boolean;
+  onExportJson: () => void;
+}) => {
+  const headingId = useId();
+  const [filter, setFilter] = useState<ConsentFilter>("all");
+  const isDesktop = useMediaQuery("(min-width: 640px)", true);
+
+  const pendingListIds = useMemo(() => {
+    const ids = new Set<string>();
+
+    for (const sub of contact.subscriptions) {
+      if (sub.status === "pending") {
+        ids.add(sub.listId);
+      }
+    }
+
+    return ids;
+  }, [contact.subscriptions]);
+
+  const newestSubscribedByList = useMemo(() => {
+    const newest = new Map<string, number>();
+
+    for (const event of events) {
+      if (
+        event.action === "subscribed" &&
+        event.listId !== null &&
+        !newest.has(event.listId)
+      ) {
+        newest.set(event.listId, event.id);
+      }
+    }
+
+    return newest;
+  }, [events]);
+
+  const filteredEvents = useMemo(
+    () => events.filter((event) => matchesFilter(event.action, filter)),
+    [events, filter]
+  );
+
+  const isPendingRow = (event: ConsentEvent) =>
+    event.action === "subscribed" &&
+    event.listId !== null &&
+    pendingListIds.has(event.listId) &&
+    newestSubscribedByList.get(event.listId) === event.id;
+
+  const useVirtual = filteredEvents.length > VIRTUALIZE_CONSENT_THRESHOLD;
+
+  let ledgerContent: React.ReactNode;
+
+  if (events.length === 0) {
+    ledgerContent = (
+      <div className="px-4 py-7 text-center">
+        <p className="text-sm font-medium text-kumo-strong">
+          No consent events recorded yet
+        </p>
+        <p className="mt-1 text-sm text-kumo-subtle">
+          Future signups, confirmations, unsubscribes, and opt-outs appear here
+          automatically.
+        </p>
+      </div>
+    );
+  } else if (filteredEvents.length === 0 && filter !== "all") {
+    ledgerContent = (
+      <div className="flex flex-col items-center gap-3 px-4 py-7 text-center">
+        <div>
+          <p className="text-sm font-medium text-kumo-strong">
+            No {FILTER_EMPTY_NOUN[filter]} events recorded
+          </p>
+          <p className="mt-1 text-sm text-kumo-subtle">
+            Switch back to All to view the full consent history for this
+            contact.
+          </p>
+        </div>
+        <Button onClick={() => setFilter("all")} size="sm" variant="secondary">
+          Show all events
+        </Button>
+      </div>
+    );
+  } else {
+    ledgerContent = (
+      <div
+        aria-label="Consent history"
+        aria-rowcount={filteredEvents.length + 1}
+        role="table"
+      >
+        <div
+          className={`mq-consent-head ${useVirtual ? "[scrollbar-gutter:stable] overflow-y-auto" : ""}`}
+          role="rowgroup"
+        >
+          <div className="contents" role="row">
+            <div role="columnheader">Action</div>
+            <div role="columnheader">List &amp; source</div>
+            <div role="columnheader">Recorded proof</div>
+            <div className="text-right" role="columnheader">
+              When
+            </div>
+          </div>
+        </div>
+        {useVirtual ? (
+          <VirtualList
+            className="[scrollbar-gutter:stable]"
+            estimateSize={
+              isDesktop ? DESKTOP_ROW_ESTIMATE_PX : PHONE_ROW_ESTIMATE_PX
+            }
+            getItemKey={(item) => item.id}
+            items={filteredEvents}
+            maxHeight={VIRTUAL_LIST_MAX_HEIGHT}
+            measureRows
+            renderItem={(event) => (
+              <ConsentEventRow
+                event={event}
+                isPendingList={isPendingRow(event)}
+              />
+            )}
+            role="rowgroup"
+          />
+        ) : (
+          <div role="rowgroup">
+            {filteredEvents.map((event) => (
+              <ConsentEventRow
+                event={event}
+                isPendingList={isPendingRow(event)}
+                key={event.id}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <h2 className="sr-only" id={headingId}>
+        Consent history
+      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {events.length > 0 ? (
+          <div
+            aria-label="Filter consent events"
+            className="mq-consent-seg"
+            role="group"
+          >
+            {FILTER_OPTIONS.map((option) => (
+              <button
+                aria-pressed={filter === option.id}
+                className="mq-consent-seg-btn focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                key={option.id}
+                onClick={() => setFilter(option.id)}
+                type="button"
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <BusyButton
+          busy={exporting}
+          busyLabel="Exporting…"
+          className={`${events.length > 0 ? "sm:ml-auto" : "ml-auto"} h-8 rounded-lg px-3 text-sm`}
+          onClick={onExportJson}
+          size="sm"
+          variant="secondary"
+        >
+          Export JSON
+        </BusyButton>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-kumo-hairline bg-kumo-base">
+        {ledgerContent}
+
+        <div className="border-t border-kumo-hairline bg-kumo-canvas px-4 py-2.5 text-sm text-kumo-subtle">
+          Append-only audit log. JSON export includes profile, custom fields,
+          tags, subscriptions, consent history, engagement, and delivery events.
+        </div>
+      </div>
+    </section>
+  );
+};

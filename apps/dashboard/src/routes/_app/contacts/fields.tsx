@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { CustomFieldsPage } from "../../../audience/custom-fields-page.tsx";
+import { CustomFieldsPage } from "../../../audience/contacts/custom-fields-page.tsx";
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
 

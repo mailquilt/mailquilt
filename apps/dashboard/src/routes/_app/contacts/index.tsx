@@ -5,9 +5,9 @@ import { useEffect, useState } from "react";
 import {
   consistentSearch,
   decodeContactSearch,
-} from "../../../audience/contact-search.ts";
-import type { ContactSearch } from "../../../audience/contact-search.ts";
-import { ContactsPage } from "../../../audience/contacts-page.tsx";
+} from "../../../audience/contacts/contact-search.ts";
+import type { ContactSearch } from "../../../audience/contacts/contact-search.ts";
+import { ContactsPage } from "../../../audience/contacts/contacts-page.tsx";
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
 

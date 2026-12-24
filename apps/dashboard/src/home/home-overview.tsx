@@ -20,13 +20,13 @@ import {
   useLists,
   useSuppressionPage,
 } from "../audience/audience-api.ts";
-import type { ContactSearch } from "../audience/contact-search.ts";
+import type { ContactSearch } from "../audience/contacts/contact-search.ts";
 import {
   formatCappedCount,
   formatCount,
   formatDay,
 } from "../audience/format.ts";
-import type { SuppressionSearch } from "../audience/suppression-search.ts";
+import type { SuppressionSearch } from "../audience/suppressions/suppression-search.ts";
 import { useAutomations } from "../automations/automations-api.ts";
 import { TrialEndingNotice } from "../billing/global-billing-banner.tsx";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";

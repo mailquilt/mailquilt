@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Schema } from "effect";
 
 import { contactQueryOptions } from "../../../audience/audience-api.ts";
-import { ContactDetailPage } from "../../../audience/contact-detail-page.tsx";
+import { ContactDetailPage } from "../../../audience/contacts/contact-detail-page.tsx";
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { Redirect } from "../../../layout/redirect.tsx";
 import {

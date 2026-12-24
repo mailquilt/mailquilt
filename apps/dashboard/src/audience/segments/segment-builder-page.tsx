@@ -1,0 +1,2287 @@
+import {
+  Banner,
+  Button,
+  Input,
+  LayerCard,
+  LinkButton,
+  Tabs,
+} from "@cloudflare/kumo";
+import {
+  MAX_SEGMENT_NAME_LENGTH,
+  MAX_SEGMENT_PREDICATES,
+  MAX_SEGMENT_RELATIVE_DAYS,
+  SegmentIdSchema,
+  SegmentName,
+  hasRole,
+} from "@repo/domain";
+import type {
+  Contact,
+  ContactId,
+  List,
+  Organization,
+  Segment,
+  SegmentDefinition,
+  SegmentId,
+  SegmentMatchMode,
+} from "@repo/domain";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Predicate, Schema } from "effect";
+import type { RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+
+import { matchApiError } from "../../api-errors.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
+import { PlusIcon, XIcon } from "../../icons/icons.tsx";
+import { useDialog } from "../../layout/action-dialog.tsx";
+import { Breakable } from "../../layout/breakable.tsx";
+import { BusyButton } from "../../layout/busy-button.tsx";
+import { CursorPager } from "../../layout/cursor-pager.tsx";
+import type { PageCursor } from "../../layout/cursor-pager.tsx";
+import {
+  EmptyState,
+  LoadFailed,
+  PatchLoader,
+} from "../../layout/empty-state.tsx";
+import { PageFrame } from "../../layout/page-frame.tsx";
+import { PageHeader } from "../../layout/page-header.tsx";
+import { PageAreaLoading } from "../../layout/page-states.tsx";
+import { SearchablePicker } from "../../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../../layout/searchable-picker.tsx";
+import { TableRegion } from "../../layout/table-region.tsx";
+import { useConfirmationToast } from "../../layout/toast.tsx";
+import {
+  UnsavedChangesDialog,
+  useUnsavedChangesGuard,
+} from "../../layout/unsaved-changes-guard.tsx";
+import { useIncomingWebhooks } from "../../organizations/incoming-webhooks-api.ts";
+import {
+  useContactFields,
+  useCreateSegment,
+  useLists,
+  useSegment,
+  useSegmentPreview,
+  useSegments,
+  useTags,
+  useUpdateSegment,
+} from "../audience-api.ts";
+import { formatCappedCount, formatCount, formatDay } from "../format.ts";
+import { DeleteSegmentDialog } from "./delete-segment-dialog.tsx";
+import {
+  buildAttributeOptions,
+  compileDraftDefinition,
+  compileDraftRule,
+  countDraftRules,
+  defaultRuleForAttribute,
+  definitionToDraft,
+  hasInvalidEventRule,
+  initialDraftDefinition,
+  labelForAttribute,
+  labelForOperator,
+  newDraftId,
+  operatorOptionsFor,
+  validateEventRule,
+  valueInputKind,
+} from "./segment-summary.ts";
+import type {
+  AttributeId,
+  DraftDefinition,
+  DraftGroup,
+  DraftRule,
+  EventPropertyValueType,
+  SegmentContextData,
+} from "./segment-summary.ts";
+
+const CRUMBS = [{ href: "/segments", label: "Segments" }] as const;
+
+const BUILDER_SUBTITLE =
+  "Evaluated live whenever you browse this segment or start a campaign.";
+
+const PREVIEW_DEBOUNCE_MS = 250;
+
+const OPTED_OUT_OPTIONS: readonly SearchablePickerOption[] = [
+  { id: "false", label: "Not opted out" },
+  { id: "true", label: "Opted out" },
+];
+
+const BOOLEAN_OPTIONS: readonly SearchablePickerOption[] = [
+  { id: "true", label: "True" },
+  { id: "false", label: "False" },
+];
+
+const ADDRESS_FLAG_OPTIONS: readonly SearchablePickerOption[] = [
+  { id: "disposable", label: "Disposable" },
+  { id: "no_mx", label: "No MX record" },
+  { id: "role", label: "Role address" },
+  { id: "vendor-invalid", label: "Invalid (address verifier)" },
+  { id: "vendor-catch-all", label: "Catch-all (address verifier)" },
+  { id: "vendor-unknown", label: "Unknown (address verifier)" },
+];
+
+const EVENT_TIME_WINDOW_OPTIONS: readonly SearchablePickerOption[] = [
+  { id: "any_time", label: "Any time" },
+  { id: "within_last", label: "Within last" },
+];
+
+const EVENT_PROPERTY_TYPE_OPTIONS: readonly SearchablePickerOption[] = [
+  { id: "string", label: "Text" },
+  { id: "number", label: "Number" },
+  { id: "boolean", label: "Boolean" },
+];
+
+const EVENT_PROPERTY_TYPE_OPTIONS_WITH_NULL: readonly SearchablePickerOption[] =
+  [...EVENT_PROPERTY_TYPE_OPTIONS, { id: "null", label: "Null" }];
+
+const EVENT_PROPERTY_TYPE_OPTIONS_WITH_EMPTY: readonly SearchablePickerOption[] =
+  [...EVENT_PROPERTY_TYPE_OPTIONS, { id: "empty", label: "Empty text" }];
+
+const EVENT_PROPERTY_TYPE_LABELS: Record<EventPropertyValueType, string> = {
+  boolean: "Boolean",
+  empty: "Empty text",
+  null: "Null",
+  number: "Number",
+  string: "Text",
+};
+
+const collectKnownEventNames = (
+  segments: readonly Segment[] | undefined,
+  webhooks:
+    | readonly {
+        readonly mapping: { readonly event: { readonly name: string } | null };
+      }[]
+    | undefined
+) => {
+  const names = new Set<string>();
+
+  if (segments !== undefined) {
+    for (const segment of segments) {
+      for (const item of segment.definition.rules) {
+        if (item.kind === "group") {
+          for (const rule of item.rules) {
+            if (rule.kind === "event") {
+              names.add(rule.eventName);
+            }
+          }
+        } else if (item.kind === "event") {
+          names.add(item.eventName);
+        }
+      }
+    }
+  }
+
+  if (webhooks !== undefined) {
+    for (const webhook of webhooks) {
+      if (webhook.mapping.event !== null) {
+        names.add(webhook.mapping.event.name);
+      }
+    }
+  }
+
+  const sorted = [...names];
+  sorted.sort((left, right) => {
+    if (left < right) {
+      return -1;
+    }
+
+    if (left > right) {
+      return 1;
+    }
+
+    return 0;
+  });
+
+  return sorted;
+};
+
+const decodeSegmentName = Schema.decodeUnknownOption(SegmentName);
+
+const saveSegmentFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t save this segment. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to save segments in this organization.",
+      InvalidSegmentDefinition: (err) =>
+        Predicate.hasProperty(err, "detail") &&
+        Predicate.isString(err.detail) &&
+        err.detail !== ""
+          ? err.detail
+          : "Check the segment rules and try again.",
+      ListNotFound: "A list referenced in these rules was deleted.",
+      OrganizationNotFound: "This organization is no longer available.",
+      SegmentNotFound:
+        "This segment no longer exists. Someone may have deleted it.",
+      TagNotFound: "A tag referenced in these rules was deleted.",
+    },
+  });
+
+const PickerRuleValueControl = ({
+  context,
+  invalid,
+  kind,
+  onChange,
+  value,
+}: {
+  context: SegmentContextData;
+  invalid: boolean;
+  kind: "address_flag" | "list" | "tag" | "opted_out" | "boolean";
+  onChange: (value: string) => void;
+  value: string;
+}) => {
+  const listOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      context.lists.map((list) => ({
+        detail: `${formatCount(list.subscriptions.subscribed)} subscribed`,
+        id: list.id,
+        label: list.name,
+      })),
+    [context.lists]
+  );
+
+  const tagOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      context.tags.map((tag) => ({
+        detail: `${formatCount(tag.contactCount)}`,
+        id: tag.id,
+        label: tag.name,
+      })),
+    [context.tags]
+  );
+
+  if (kind === "list") {
+    const selected = context.lists.find((list) => list.id === value);
+
+    return (
+      <SearchablePicker
+        emptyMessage="No matching lists"
+        invalid={invalid}
+        itemPlural="lists"
+        itemSingular="list"
+        label="List"
+        mode="single"
+        onSelect={onChange}
+        options={listOptions}
+        searchPlaceholder="Search lists…"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[10rem] sm:max-w-[16rem] sm:flex-1 text-base"
+        triggerDataEmpty={selected === undefined}
+        triggerValue={selected?.name ?? "Choose list"}
+        value={value === "" ? undefined : value}
+      />
+    );
+  }
+
+  if (kind === "tag") {
+    const selected = context.tags.find((tag) => tag.id === value);
+
+    return (
+      <SearchablePicker
+        emptyMessage="No matching tags"
+        invalid={invalid}
+        itemPlural="tags"
+        itemSingular="tag"
+        label="Tag"
+        mode="single"
+        onSelect={onChange}
+        options={tagOptions}
+        searchPlaceholder="Search tags…"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[10rem] sm:max-w-[16rem] sm:flex-1 text-base"
+        triggerDataEmpty={selected === undefined}
+        triggerValue={selected?.name ?? "Choose tag"}
+        value={value === "" ? undefined : value}
+      />
+    );
+  }
+
+  if (kind === "opted_out") {
+    const label =
+      OPTED_OUT_OPTIONS.find((item) => item.id === value)?.label ??
+      "Not opted out";
+
+    return (
+      <SearchablePicker
+        invalid={invalid}
+        label="Opt-out value"
+        mode="single"
+        onSelect={onChange}
+        options={OPTED_OUT_OPTIONS}
+        searchPlaceholder="Search…"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[9rem] text-base"
+        triggerValue={label}
+        value={value}
+      />
+    );
+  }
+
+  if (kind === "address_flag") {
+    const label =
+      ADDRESS_FLAG_OPTIONS.find((item) => item.id === value)?.label ??
+      "Choose flag";
+
+    return (
+      <SearchablePicker
+        invalid={invalid}
+        label="Address flag value"
+        mode="single"
+        onSelect={onChange}
+        options={ADDRESS_FLAG_OPTIONS}
+        searchPlaceholder="Search flags…"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-base"
+        triggerDataEmpty={value === ""}
+        triggerValue={label}
+        value={value === "" ? undefined : value}
+      />
+    );
+  }
+
+  const label =
+    BOOLEAN_OPTIONS.find((item) => item.id === value)?.label ?? "True";
+
+  return (
+    <SearchablePicker
+      invalid={invalid}
+      label="Boolean value"
+      mode="single"
+      onSelect={onChange}
+      options={BOOLEAN_OPTIONS}
+      searchPlaceholder="Search…"
+      triggerClassName="h-9 max-sm:w-full sm:min-w-[7rem] text-base"
+      triggerValue={label}
+      value={value}
+    />
+  );
+};
+
+const RuleValueControl = ({
+  context,
+  errorId,
+  invalid,
+  onChange,
+  rule,
+}: {
+  context: SegmentContextData;
+  errorId?: string;
+  invalid: boolean;
+  onChange: (value: string) => void;
+  rule: DraftRule;
+}) => {
+  const kind = valueInputKind(rule.attribute, rule.operator, context.fields);
+
+  if (kind === "none" || kind === "event") {
+    return null;
+  }
+
+  if (
+    kind === "address_flag" ||
+    kind === "list" ||
+    kind === "tag" ||
+    kind === "opted_out" ||
+    kind === "boolean"
+  ) {
+    return (
+      <PickerRuleValueControl
+        context={context}
+        invalid={invalid}
+        kind={kind}
+        onChange={onChange}
+        value={rule.value}
+      />
+    );
+  }
+
+  const ariaInvalid = invalid || undefined;
+  const ariaDescribedBy = invalid ? errorId : undefined;
+  const invalidRing = invalid ? " !ring-kumo-danger" : "";
+
+  if (kind === "days") {
+    return (
+      <div className="flex items-center gap-2">
+        <Input
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={ariaInvalid}
+          aria-label="Days"
+          className={`h-9 w-24 text-base tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
+          max={MAX_SEGMENT_RELATIVE_DAYS}
+          min={1}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder="30"
+          type="number"
+          value={rule.value}
+        />
+        <span className="text-sm text-kumo-subtle">
+          {rule.operator === "more_than_days_ago" ? "days ago" : "days"}
+        </span>
+      </div>
+    );
+  }
+
+  if (kind === "count" || kind === "number") {
+    return (
+      <Input
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
+        aria-label="Value"
+        className={`h-9 w-28 text-base tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
+        min={kind === "count" ? 0 : undefined}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={kind === "count" ? "1" : "0"}
+        step={kind === "count" ? "1" : "any"}
+        type="number"
+        value={rule.value}
+      />
+    );
+  }
+
+  if (kind === "date") {
+    return (
+      <Input
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
+        aria-label="Date"
+        className={`h-9 w-40 text-base tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
+        onChange={(event) => onChange(event.target.value)}
+        type="date"
+        value={rule.value}
+      />
+    );
+  }
+
+  return (
+    <Input
+      aria-describedby={ariaDescribedBy}
+      aria-invalid={ariaInvalid}
+      aria-label="Value"
+      className={`h-9 text-base max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${invalidRing}`}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={rule.attribute === "email" ? "@example.com" : "Enter value"}
+      type="text"
+      value={rule.value}
+    />
+  );
+};
+
+interface EventTouchedState {
+  readonly days?: boolean;
+  readonly eventName?: boolean;
+  readonly propertyKey?: boolean;
+  readonly propertyValue?: boolean;
+}
+
+const EventPropertyFilterRow = ({
+  onBlurField,
+  onChange,
+  onRemove,
+  propertyKeyError,
+  propertyKeyErrorId,
+  propertyKeyRef,
+  propertyValueError,
+  propertyValueErrorId,
+  rule,
+}: {
+  onBlurField: (field: "propertyKey" | "propertyValue") => void;
+  onChange: (next: DraftRule) => void;
+  onRemove: () => void;
+  propertyKeyError?: string;
+  propertyKeyErrorId: string;
+  propertyKeyRef: RefObject<HTMLInputElement | null>;
+  propertyValueError?: string;
+  propertyValueErrorId: string;
+  rule: DraftRule;
+}) => {
+  const propertyType: EventPropertyValueType =
+    rule.eventPropertyType ?? "string";
+
+  let typeOptions = EVENT_PROPERTY_TYPE_OPTIONS;
+
+  if (propertyType === "null") {
+    typeOptions = EVENT_PROPERTY_TYPE_OPTIONS_WITH_NULL;
+  } else if (propertyType === "empty") {
+    typeOptions = EVENT_PROPERTY_TYPE_OPTIONS_WITH_EMPTY;
+  }
+
+  const handleTypeChange = (nextTypeId: string) => {
+    if (
+      nextTypeId !== "string" &&
+      nextTypeId !== "number" &&
+      nextTypeId !== "boolean" &&
+      nextTypeId !== "null" &&
+      nextTypeId !== "empty"
+    ) {
+      return;
+    }
+
+    if (nextTypeId === propertyType) {
+      return;
+    }
+
+    let nextValue = "";
+
+    if (nextTypeId === "boolean") {
+      nextValue = "true";
+    } else if (nextTypeId === "null") {
+      nextValue = "null";
+    } else if (nextTypeId === "empty") {
+      nextValue = "";
+    } else if (nextTypeId === "number") {
+      const parsed = Number((rule.eventPropertyValue ?? "").trim());
+      nextValue =
+        (rule.eventPropertyValue ?? "").trim() !== "" && Number.isFinite(parsed)
+          ? String(parsed)
+          : "";
+    } else if (propertyType === "null" || propertyType === "empty") {
+      nextValue = "";
+    } else {
+      nextValue = rule.eventPropertyValue ?? "";
+    }
+
+    onChange({
+      ...rule,
+      eventPropertyType: nextTypeId,
+      eventPropertyValue: nextValue,
+    });
+  };
+
+  const valueControl = () => {
+    if (propertyType === "null" || propertyType === "empty") {
+      return (
+        <span className="inline-flex h-9 items-center rounded-md border border-kumo-hairline bg-kumo-elevated px-3 text-sm text-kumo-subtle">
+          {EVENT_PROPERTY_TYPE_LABELS[propertyType]}
+        </span>
+      );
+    }
+
+    if (propertyType === "boolean") {
+      const label =
+        BOOLEAN_OPTIONS.find((item) => item.id === rule.eventPropertyValue)
+          ?.label ?? "True";
+
+      return (
+        <SearchablePicker
+          label="Property value"
+          mode="single"
+          onSelect={(next) => onChange({ ...rule, eventPropertyValue: next })}
+          options={BOOLEAN_OPTIONS}
+          searchPlaceholder="Search…"
+          triggerClassName="h-9 max-sm:w-full sm:min-w-[7rem] text-base"
+          triggerValue={label}
+          value={rule.eventPropertyValue === "false" ? "false" : "true"}
+        />
+      );
+    }
+
+    if (propertyType === "number") {
+      return (
+        <Input
+          aria-describedby={
+            propertyValueError === undefined ? undefined : propertyValueErrorId
+          }
+          aria-invalid={propertyValueError !== undefined || undefined}
+          aria-label="Property value"
+          className={`h-9 w-full text-base tabular-nums max-sm:text-lg sm:w-[9rem] pointer-coarse:text-lg${propertyValueError === undefined ? "" : " !ring-kumo-danger"}`}
+          onBlur={() => onBlurField("propertyValue")}
+          onChange={(event) =>
+            onChange({ ...rule, eventPropertyValue: event.target.value })
+          }
+          placeholder="0"
+          step="any"
+          type="number"
+          value={rule.eventPropertyValue ?? ""}
+        />
+      );
+    }
+
+    return (
+      <Input
+        aria-describedby={
+          propertyValueError === undefined ? undefined : propertyValueErrorId
+        }
+        aria-invalid={propertyValueError !== undefined || undefined}
+        aria-label="Property value"
+        className={`h-9 w-full text-base max-sm:text-lg sm:w-[11.5rem] pointer-coarse:text-lg${propertyValueError === undefined ? "" : " !ring-kumo-danger"}`}
+        onBlur={() => onBlurField("propertyValue")}
+        onChange={(event) =>
+          onChange({ ...rule, eventPropertyValue: event.target.value })
+        }
+        placeholder="Value"
+        type="text"
+        value={rule.eventPropertyValue ?? ""}
+      />
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-kumo-hairline pt-2 sm:border-t-0 sm:pt-0">
+      <div className="flex flex-col items-stretch gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
+        <div className="flex items-center justify-between gap-2 sm:contents">
+          <span className="text-xs font-medium text-kumo-subtle sm:text-sm sm:font-normal">
+            Property
+          </span>
+          <button
+            className="mq-press inline-flex min-h-7 cursor-pointer items-center rounded-md px-1.5 text-sm font-medium whitespace-nowrap text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus sm:order-10 sm:ml-auto sm:min-h-8 sm:px-2"
+            onClick={onRemove}
+            type="button"
+          >
+            Remove property
+          </button>
+        </div>
+        <Input
+          aria-describedby={
+            propertyKeyError === undefined ? undefined : propertyKeyErrorId
+          }
+          aria-invalid={propertyKeyError !== undefined || undefined}
+          aria-label="Property name"
+          autoCapitalize="none"
+          autoCorrect="off"
+          className={`h-9 w-full text-base max-sm:text-lg sm:w-[10.5rem] pointer-coarse:text-lg${propertyKeyError === undefined ? "" : " !ring-kumo-danger"}`}
+          onBlur={() => onBlurField("propertyKey")}
+          onChange={(event) =>
+            onChange({ ...rule, eventPropertyKey: event.target.value })
+          }
+          placeholder="Property name"
+          ref={propertyKeyRef}
+          spellCheck={false}
+          type="text"
+          value={rule.eventPropertyKey ?? ""}
+        />
+        <span className="text-sm text-kumo-subtle">equals</span>
+        <SearchablePicker
+          label="Property value type"
+          mode="single"
+          onSelect={handleTypeChange}
+          options={typeOptions}
+          searchPlaceholder="Search…"
+          triggerClassName="h-9 max-sm:w-full sm:min-w-[6.75rem] text-base"
+          triggerValue={EVENT_PROPERTY_TYPE_LABELS[propertyType]}
+          value={propertyType}
+        />
+        {valueControl()}
+      </div>
+      {propertyKeyError === undefined ? null : (
+        <p
+          className="text-xs text-kumo-danger"
+          id={propertyKeyErrorId}
+          role="alert"
+        >
+          {propertyKeyError}
+        </p>
+      )}
+      {propertyValueError === undefined ? null : (
+        <p
+          className="text-xs text-kumo-danger"
+          id={propertyValueErrorId}
+          role="alert"
+        >
+          {propertyValueError}
+        </p>
+      )}
+    </div>
+  );
+};
+
+const EventRuleRefinements = ({
+  daysError,
+  daysErrorId,
+  onBlurField,
+  onChange,
+  onRemoveProperty,
+  propertyKeyError,
+  propertyKeyErrorId,
+  propertyValueError,
+  propertyValueErrorId,
+  rule,
+}: {
+  daysError?: string;
+  daysErrorId: string;
+  onBlurField: (field: "days" | "propertyKey" | "propertyValue") => void;
+  onChange: (next: DraftRule) => void;
+  onRemoveProperty: () => void;
+  propertyKeyError?: string;
+  propertyKeyErrorId: string;
+  propertyValueError?: string;
+  propertyValueErrorId: string;
+  rule: DraftRule;
+}) => {
+  const windowMode =
+    rule.eventWindow === "within_last" ? "within_last" : "any_time";
+
+  const propertyEnabled = rule.eventPropertyEnabled === true;
+  const addPropertyRef = useRef<HTMLButtonElement>(null);
+  const propertyKeyRef = useRef<HTMLInputElement>(null);
+  const pendingFocusRef = useRef<"add" | "key" | null>(null);
+
+  useEffect(() => {
+    if (pendingFocusRef.current === "key" && propertyEnabled) {
+      pendingFocusRef.current = null;
+      propertyKeyRef.current?.focus();
+    } else if (pendingFocusRef.current === "add" && !propertyEnabled) {
+      pendingFocusRef.current = null;
+      addPropertyRef.current?.focus();
+    }
+  }, [propertyEnabled]);
+
+  const handleEnableProperty = () => {
+    pendingFocusRef.current = "key";
+    onChange({
+      ...rule,
+      eventPropertyEnabled: true,
+      eventPropertyKey: rule.eventPropertyKey ?? "",
+      eventPropertyType: rule.eventPropertyType ?? "string",
+      eventPropertyValue: rule.eventPropertyValue ?? "",
+    });
+  };
+
+  const handleRemoveProperty = () => {
+    pendingFocusRef.current = "add";
+    onRemoveProperty();
+  };
+
+  const handleWindowChange = (nextWindow: string) => {
+    if (nextWindow === "within_last") {
+      onChange({
+        ...rule,
+        eventDays:
+          rule.eventDays === undefined || rule.eventDays === ""
+            ? "30"
+            : rule.eventDays,
+        eventWindow: "within_last",
+      });
+
+      return;
+    }
+
+    onChange({
+      ...rule,
+      eventWindow: "any_time",
+    });
+  };
+
+  return (
+    <div className="ml-1.5 flex flex-col gap-2 border-l-2 border-kumo-hairline pl-3.5 max-sm:ml-0.5 max-sm:gap-2.5 max-sm:pl-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchablePicker
+          emptyMessage="No matching windows"
+          itemPlural="windows"
+          itemSingular="window"
+          label="Time window"
+          mode="single"
+          onSelect={handleWindowChange}
+          options={EVENT_TIME_WINDOW_OPTIONS}
+          searchPlaceholder="Search…"
+          triggerClassName="h-9 min-w-[8.25rem] max-sm:flex-1 text-base"
+          triggerValue={
+            windowMode === "within_last" ? "Within last" : "Any time"
+          }
+          value={windowMode}
+        />
+
+        {windowMode === "within_last" ? (
+          <div className="inline-flex items-center gap-2">
+            <Input
+              aria-describedby={
+                daysError === undefined ? undefined : daysErrorId
+              }
+              aria-invalid={daysError !== undefined || undefined}
+              aria-label="Days"
+              className={`h-9 w-20 text-base tabular-nums max-sm:w-[4.5rem] max-sm:text-lg pointer-coarse:text-lg${daysError === undefined ? "" : " !ring-kumo-danger"}`}
+              max={MAX_SEGMENT_RELATIVE_DAYS}
+              min={1}
+              onBlur={() => onBlurField("days")}
+              onChange={(event) =>
+                onChange({ ...rule, eventDays: event.target.value })
+              }
+              placeholder="30"
+              type="number"
+              value={rule.eventDays ?? "30"}
+            />
+            <span className="text-sm text-kumo-subtle">days</span>
+          </div>
+        ) : null}
+
+        {propertyEnabled ? null : (
+          <button
+            className="mq-press inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm font-medium text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:pl-0"
+            onClick={handleEnableProperty}
+            ref={addPropertyRef}
+            type="button"
+          >
+            <PlusIcon aria-hidden="true" className="size-3.5" />
+            <span>Filter by property</span>
+          </button>
+        )}
+      </div>
+
+      {daysError === undefined ? null : (
+        <p className="text-xs text-kumo-danger" id={daysErrorId} role="alert">
+          {daysError}
+        </p>
+      )}
+
+      {propertyEnabled ? (
+        <EventPropertyFilterRow
+          onBlurField={onBlurField}
+          onChange={onChange}
+          onRemove={handleRemoveProperty}
+          propertyKeyError={propertyKeyError}
+          propertyKeyErrorId={propertyKeyErrorId}
+          propertyKeyRef={propertyKeyRef}
+          propertyValueError={propertyValueError}
+          propertyValueErrorId={propertyValueErrorId}
+          rule={rule}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+const EventNameInput = ({
+  error,
+  errorId,
+  listId,
+  onBlur,
+  onChange,
+  suggestions,
+  value,
+}: {
+  readonly error?: string;
+  readonly errorId: string;
+  readonly listId: string;
+  readonly onBlur: () => void;
+  readonly onChange: (value: string) => void;
+  readonly suggestions: readonly string[];
+  readonly value: string;
+}) => (
+  <>
+    <Input
+      aria-describedby={error === undefined ? undefined : errorId}
+      aria-invalid={error !== undefined || undefined}
+      aria-label="Event name"
+      autoCapitalize="none"
+      autoCorrect="off"
+      className={`h-9 text-base max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${error === undefined ? "" : " !ring-kumo-danger"}`}
+      list={suggestions.length > 0 ? listId : undefined}
+      maxLength={64}
+      onBlur={onBlur}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder="e.g. order_placed"
+      spellCheck={false}
+      type="text"
+      value={value}
+    />
+    {suggestions.length > 0 ? (
+      <datalist id={listId}>
+        {suggestions.map((eventName) => (
+          <option key={eventName} value={eventName}>
+            {eventName}
+          </option>
+        ))}
+      </datalist>
+    ) : null}
+  </>
+);
+
+const EventRuleRow = ({
+  attributeOptions,
+  canRemove,
+  eventNameSuggestions,
+  onAttributeChange,
+  onChange,
+  onOperatorChange,
+  onRemove,
+  operatorLabel,
+  operatorOptions,
+  rule,
+  showValidation,
+}: {
+  attributeOptions: readonly SearchablePickerOption[];
+  canRemove: boolean;
+  eventNameSuggestions: readonly string[];
+  onAttributeChange: (nextAttributeId: string) => void;
+  onChange: (next: DraftRule) => void;
+  onOperatorChange: (nextOperator: string) => void;
+  onRemove: () => void;
+  operatorLabel: string;
+  operatorOptions: readonly SearchablePickerOption[];
+  rule: DraftRule;
+  showValidation: boolean;
+}) => {
+  const baseId = useId();
+  const [touched, setTouched] = useState<EventTouchedState>({});
+  const errors = validateEventRule(rule);
+  const eventNamesListId = `${baseId}-event-names`;
+
+  const visibleEventNameError =
+    showValidation || touched.eventName || rule.value.trim() !== ""
+      ? errors.eventName
+      : undefined;
+
+  const visibleDaysError =
+    showValidation || touched.days || (rule.eventDays ?? "").trim() !== ""
+      ? errors.days
+      : undefined;
+
+  const visiblePropertyKeyError =
+    showValidation ||
+    touched.propertyKey ||
+    (rule.eventPropertyKey ?? "").trim() !== ""
+      ? errors.propertyKey
+      : undefined;
+
+  const visiblePropertyValueError =
+    showValidation ||
+    touched.propertyValue ||
+    (rule.eventPropertyValue ?? "").trim() !== ""
+      ? errors.propertyValue
+      : undefined;
+
+  const eventNameErrorId = `${baseId}-event-name-error`;
+  const daysErrorId = `${baseId}-event-days-error`;
+  const propertyKeyErrorId = `${baseId}-event-prop-key-error`;
+  const propertyValueErrorId = `${baseId}-event-prop-value-error`;
+
+  const handleBlurField = (
+    field: "days" | "eventName" | "propertyKey" | "propertyValue"
+  ) => {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+  };
+
+  const handleRemoveProperty = () => {
+    setTouched((prev) => ({
+      ...prev,
+      propertyKey: false,
+      propertyValue: false,
+    }));
+    onChange({
+      ...rule,
+      eventPropertyEnabled: false,
+      eventPropertyKey: "",
+      eventPropertyType: "string",
+      eventPropertyValue: "",
+    });
+  };
+
+  return (
+    <div className="relative flex flex-col gap-2 rounded-md bg-kumo-elevated/45 px-2.5 py-2">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col items-stretch gap-2 max-sm:pr-10 sm:flex-row sm:flex-wrap sm:items-center">
+          <SearchablePicker
+            emptyMessage="No matching attributes"
+            itemPlural="attributes"
+            itemSingular="attribute"
+            label="Attribute"
+            mode="single"
+            onSelect={onAttributeChange}
+            options={attributeOptions}
+            searchPlaceholder="Search attributes…"
+            triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-base"
+            triggerValue="Event"
+            value={rule.attribute}
+          />
+
+          <SearchablePicker
+            emptyMessage="No matching operators"
+            itemPlural="operators"
+            itemSingular="operator"
+            label="Operator"
+            mode="single"
+            onSelect={onOperatorChange}
+            options={operatorOptions}
+            searchPlaceholder="Search operators…"
+            triggerClassName="h-9 max-sm:w-full sm:min-w-[8.5rem] text-base"
+            triggerValue={operatorLabel}
+            value={rule.operator}
+          />
+
+          <EventNameInput
+            error={visibleEventNameError}
+            errorId={eventNameErrorId}
+            listId={eventNamesListId}
+            onBlur={() => handleBlurField("eventName")}
+            onChange={(nextValue) => onChange({ ...rule, value: nextValue })}
+            suggestions={eventNameSuggestions}
+            value={rule.value}
+          />
+
+          <button
+            aria-label="Remove condition"
+            className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2.5 max-sm:right-2 sm:ml-auto"
+            disabled={!canRemove}
+            onClick={onRemove}
+            type="button"
+          >
+            <XIcon aria-hidden="true" className="size-4" />
+          </button>
+        </div>
+
+        {visibleEventNameError === undefined ? null : (
+          <p
+            className="text-xs text-kumo-danger"
+            id={eventNameErrorId}
+            role="alert"
+          >
+            {visibleEventNameError}
+          </p>
+        )}
+      </div>
+
+      <EventRuleRefinements
+        daysError={visibleDaysError}
+        daysErrorId={daysErrorId}
+        onBlurField={handleBlurField}
+        onChange={onChange}
+        onRemoveProperty={handleRemoveProperty}
+        propertyKeyError={visiblePropertyKeyError}
+        propertyKeyErrorId={propertyKeyErrorId}
+        propertyValueError={visiblePropertyValueError}
+        propertyValueErrorId={propertyValueErrorId}
+        rule={rule}
+      />
+    </div>
+  );
+};
+
+const RuleRow = ({
+  canRemove,
+  context,
+  eventNameSuggestions,
+  onChange,
+  onRemove,
+  rule,
+  showValidation,
+}: {
+  canRemove: boolean;
+  context: SegmentContextData;
+  eventNameSuggestions: readonly string[];
+  onChange: (next: DraftRule) => void;
+  onRemove: () => void;
+  rule: DraftRule;
+  showValidation: boolean;
+}) => {
+  const ruleErrorId = useId();
+
+  const attributeOptions = useMemo(
+    () => buildAttributeOptions(context.fields, rule.attribute),
+    [context.fields, rule.attribute]
+  );
+
+  const operatorOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      operatorOptionsFor(rule.attribute, context.fields).map((option) => ({
+        id: option.id,
+        label: option.label,
+      })),
+    [context.fields, rule.attribute]
+  );
+
+  const handleAttributeChange = (nextAttributeId: string) => {
+    // SAFETY: SearchablePicker only yields IDs produced by buildAttributeOptions, which are valid AttributeId values.
+    const nextAttribute = nextAttributeId as AttributeId;
+
+    if (nextAttribute === rule.attribute) {
+      return;
+    }
+
+    onChange(defaultRuleForAttribute(nextAttribute, context, rule.id));
+  };
+
+  const handleOperatorChange = (nextOperator: string) => {
+    const prevKind = valueInputKind(
+      rule.attribute,
+      rule.operator,
+      context.fields
+    );
+
+    const nextKind = valueInputKind(
+      rule.attribute,
+      nextOperator,
+      context.fields
+    );
+
+    let nextValue = rule.value;
+
+    if (nextKind === "none") {
+      nextValue = "";
+    } else if (nextKind !== prevKind) {
+      if (nextKind === "days") {
+        nextValue = "30";
+      } else if (nextKind === "boolean") {
+        nextValue = "true";
+      } else if (nextKind === "opted_out") {
+        nextValue = "false";
+      } else if (nextKind === "address_flag") {
+        nextValue = "disposable";
+      } else {
+        nextValue = "";
+      }
+    }
+
+    onChange({
+      ...rule,
+      operator: nextOperator,
+      value: nextValue,
+    });
+  };
+
+  if (rule.attribute === "event") {
+    return (
+      <EventRuleRow
+        attributeOptions={attributeOptions}
+        canRemove={canRemove}
+        eventNameSuggestions={eventNameSuggestions}
+        onAttributeChange={handleAttributeChange}
+        onChange={onChange}
+        onOperatorChange={handleOperatorChange}
+        onRemove={onRemove}
+        operatorLabel={labelForOperator(
+          rule.attribute,
+          rule.operator,
+          context.fields
+        )}
+        operatorOptions={operatorOptions}
+        rule={rule}
+        showValidation={showValidation}
+      />
+    );
+  }
+
+  const compiledRule = showValidation
+    ? compileDraftRule(rule, context)
+    : undefined;
+
+  const ruleInvalid = compiledRule !== undefined && !compiledRule.ok;
+
+  const ruleError =
+    compiledRule !== undefined && !compiledRule.ok
+      ? compiledRule.error
+      : undefined;
+
+  const isUnknownAttribute = rule.attribute.startsWith("field:")
+    ? !context.fields.some((field) => `field:${field.key}` === rule.attribute)
+    : !attributeOptions.some((option) => option.id === rule.attribute);
+
+  const hasValueControl =
+    valueInputKind(rule.attribute, rule.operator, context.fields) !== "none";
+
+  const attributeInvalid =
+    ruleInvalid && (isUnknownAttribute || !hasValueControl);
+
+  return (
+    <div className="relative flex flex-col gap-1.5 rounded-md bg-kumo-elevated/45 px-2.5 py-2">
+      <div className="flex flex-col items-stretch gap-2 max-sm:pr-10 sm:flex-row sm:flex-wrap sm:items-center">
+        <SearchablePicker
+          emptyMessage="No matching attributes"
+          invalid={attributeInvalid}
+          itemPlural="attributes"
+          itemSingular="attribute"
+          label="Attribute"
+          mode="single"
+          onSelect={handleAttributeChange}
+          options={attributeOptions}
+          searchPlaceholder="Search attributes…"
+          triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-base"
+          triggerValue={labelForAttribute(rule.attribute, context.fields)}
+          value={rule.attribute}
+        />
+
+        <SearchablePicker
+          emptyMessage="No matching operators"
+          itemPlural="operators"
+          itemSingular="operator"
+          label="Operator"
+          mode="single"
+          onSelect={handleOperatorChange}
+          options={operatorOptions}
+          searchPlaceholder="Search operators…"
+          triggerClassName="h-9 max-sm:w-full sm:min-w-[8.5rem] text-base"
+          triggerValue={labelForOperator(
+            rule.attribute,
+            rule.operator,
+            context.fields
+          )}
+          value={rule.operator}
+        />
+
+        <RuleValueControl
+          context={context}
+          errorId={ruleError === undefined ? undefined : ruleErrorId}
+          invalid={ruleInvalid && !isUnknownAttribute}
+          onChange={(value) => onChange({ ...rule, value })}
+          rule={rule}
+        />
+
+        <button
+          aria-label="Remove condition"
+          className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2 max-sm:right-2 sm:ml-auto"
+          disabled={!canRemove}
+          onClick={onRemove}
+          type="button"
+        >
+          <XIcon aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+      {ruleError === undefined ? null : (
+        <p className="text-xs text-kumo-danger" id={ruleErrorId} role="alert">
+          {ruleError}
+        </p>
+      )}
+    </div>
+  );
+};
+
+const SubGroupCard = ({
+  canAddMore,
+  canRemoveLeaf,
+  context,
+  eventNameSuggestions,
+  group,
+  onAddRule,
+  onChangeMatch,
+  onChangeRule,
+  onRemoveGroup,
+  onRemoveRule,
+  rootMatch,
+  showValidation,
+}: {
+  canAddMore: boolean;
+  canRemoveLeaf: boolean;
+  context: SegmentContextData;
+  eventNameSuggestions: readonly string[];
+  group: DraftGroup;
+  onAddRule: () => void;
+  onChangeMatch: (match: SegmentMatchMode) => void;
+  onChangeRule: (ruleId: string, next: DraftRule) => void;
+  onRemoveGroup: () => void;
+  onRemoveRule: (ruleId: string) => void;
+  rootMatch: SegmentMatchMode;
+  showValidation: boolean;
+}) => (
+  <div className="flex flex-col gap-2.5 rounded-md border-l-2 border-l-kumo-line bg-kumo-elevated/35 px-3 py-2.5">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-medium text-kumo-subtle">
+          {rootMatch === "all" ? "And match" : "Or match"}
+        </span>
+        <Tabs
+          indicatorClassName="mq-tabs-indicator"
+          onValueChange={(value) =>
+            onChangeMatch(value === "any" ? "any" : "all")
+          }
+          size="sm"
+          tabs={[
+            { label: "All", value: "all" },
+            { label: "Any", value: "any" },
+          ]}
+          value={group.match}
+          variant="segmented"
+        />
+      </div>
+      <div className="flex items-center gap-1.5">
+        <Button
+          disabled={!canAddMore}
+          icon={PlusIcon}
+          onClick={onAddRule}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          Condition
+        </Button>
+        <button
+          aria-label="Remove group"
+          className="mq-press flex size-8 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={!canRemoveLeaf}
+          onClick={onRemoveGroup}
+          type="button"
+        >
+          <XIcon aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+    </div>
+
+    <div className="flex flex-col gap-2">
+      {group.rules.map((rule) => (
+        <RuleRow
+          canRemove={canRemoveLeaf}
+          context={context}
+          eventNameSuggestions={eventNameSuggestions}
+          key={rule.id}
+          onChange={(next) => onChangeRule(rule.id, next)}
+          onRemove={() => onRemoveRule(rule.id)}
+          rule={rule}
+          showValidation={showValidation}
+        />
+      ))}
+    </div>
+  </div>
+);
+
+const contactListSummary = (
+  contact: Contact,
+  listMap: ReadonlyMap<string, string>
+) => {
+  const names = contact.subscriptions
+    .filter((sub) => sub.status === "subscribed")
+    .map((sub) => listMap.get(sub.listId))
+    .filter((name): name is string => name !== undefined);
+
+  if (names.length === 0) {
+    return "—";
+  }
+
+  return names.join(", ");
+};
+
+const MatchingContactsCard = ({
+  compiled,
+  lists,
+  organizationId,
+}: {
+  compiled: ReturnType<typeof compileDraftDefinition>;
+  lists: readonly List[];
+  organizationId: Organization["id"];
+}) => {
+  const [cursor, setCursor] = useState<{
+    readonly after?: ContactId;
+    readonly before?: ContactId;
+  }>({});
+
+  const compiledDefinition = compiled.ok ? compiled.definition : undefined;
+
+  const [debouncedDefinition, setDebouncedDefinition] = useState<
+    SegmentDefinition | undefined
+  >(compiledDefinition);
+
+  useEffect(() => {
+    if (compiledDefinition === undefined) {
+      return;
+    }
+
+    const handle = window.setTimeout(() => {
+      setDebouncedDefinition(compiledDefinition);
+      setCursor({});
+    }, PREVIEW_DEBOUNCE_MS);
+
+    return () => window.clearTimeout(handle);
+  }, [compiledDefinition]);
+
+  const preview = useSegmentPreview(
+    organizationId,
+    debouncedDefinition,
+    cursor,
+    compiled.ok && debouncedDefinition !== undefined
+  );
+
+  const listMap = useMemo(
+    () => new Map(lists.map((list) => [list.id, list.name])),
+    [lists]
+  );
+
+  const handlePage = (nextCursor: PageCursor<ContactId>) => {
+    setCursor(nextCursor);
+  };
+
+  const countLabel =
+    preview.data === undefined ? null : (
+      <span className="font-normal text-kumo-subtle tabular-nums">
+        {formatCappedCount(preview.data.total, preview.data.totalCapped)}
+      </span>
+    );
+
+  let subtitle: React.ReactNode = null;
+
+  if (!compiled.ok) {
+    subtitle = "Finish the rules above to preview";
+  } else if (preview.isFetching && preview.data === undefined) {
+    subtitle = "Evaluating…";
+  } else if (preview.data !== undefined) {
+    subtitle =
+      preview.data.totalCapped === true
+        ? `${formatCount(preview.data.emailable)}${preview.data.emailable >= preview.data.total ? "+" : ""} emailable in newest ${formatCount(preview.data.total)} (subscribed to at least one list; excludes suppressed and opted-out)`
+        : `${formatCount(preview.data.emailable)} emailable (subscribed to at least one list; excludes suppressed and opted-out)`;
+  }
+
+  const body = () => {
+    if (!compiled.ok) {
+      return (
+        <div className="px-4 py-8 text-center text-sm text-kumo-subtle">
+          {compiled.error}
+        </div>
+      );
+    }
+
+    if (failedWithoutRealData(preview)) {
+      return (
+        <LoadFailed
+          onRetry={() => preview.refetch()}
+          retrying={preview.isFetching}
+          title="Matching contacts didn’t load"
+        />
+      );
+    }
+
+    if (preview.data === undefined) {
+      return (
+        <div className="flex flex-col items-center justify-center py-8">
+          <PatchLoader />
+          <span className="sr-only">Evaluating matching contacts…</span>
+        </div>
+      );
+    }
+
+    if (preview.data.contacts.length === 0) {
+      return (
+        <EmptyState
+          description="Adjust or broaden the rules above to match contacts."
+          title="No contacts match these rules right now"
+        />
+      );
+    }
+
+    return (
+      <>
+        <div className={preview.isPlaceholderData ? "opacity-60" : undefined}>
+          <table className="w-full border-collapse text-left text-sm max-sm:block">
+            <thead className="max-sm:hidden">
+              <tr className="border-b border-kumo-hairline bg-kumo-elevated text-xs font-medium text-kumo-subtle">
+                <th className="px-4 py-2.5 font-medium" scope="col">
+                  Email
+                </th>
+                <th
+                  className="hidden px-4 py-2.5 font-medium sm:table-cell"
+                  scope="col"
+                >
+                  Lists
+                </th>
+                <th className="px-4 py-2.5 text-right font-medium" scope="col">
+                  Last opened
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-kumo-hairline max-sm:block">
+              {preview.data.contacts.map((contact) => {
+                const listsText = contactListSummary(contact, listMap);
+
+                return (
+                  <tr
+                    className="hover:bg-kumo-elevated max-sm:flex max-sm:flex-col max-sm:gap-1 max-sm:px-4 max-sm:py-3"
+                    key={contact.id}
+                  >
+                    <td className="min-w-0 px-4 py-2.5 font-medium text-kumo-strong max-sm:block max-sm:p-0">
+                      <Link
+                        aria-label={contact.email}
+                        className="hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                        params={{ contactId: contact.id }}
+                        to="/contacts/$contactId"
+                      >
+                        <Breakable value={contact.email} />
+                      </Link>
+                    </td>
+                    <td className="hidden max-w-[16rem] truncate px-4 py-2.5 text-kumo-subtle sm:table-cell">
+                      {listsText}
+                    </td>
+                    <td className="px-4 py-2.5 text-right whitespace-nowrap text-kumo-subtle tabular-nums max-sm:block max-sm:p-0 max-sm:text-left max-sm:text-xs max-sm:whitespace-normal">
+                      <span className="sm:hidden">Last opened </span>
+                      {contact.engagement.lastOpenedAt === null
+                        ? "Never"
+                        : formatDay(contact.engagement.lastOpenedAt)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {preview.data.previous !== null || preview.data.next !== null ? (
+          <div className="border-t border-kumo-hairline px-4 py-2.5">
+            <CursorPager
+              label="Pages of matching contacts"
+              loading={preview.isPlaceholderData}
+              next={preview.data.next}
+              onPage={handlePage}
+              previous={preview.data.previous}
+              shown={preview.data.contacts.length}
+              start={preview.data.start}
+              total={preview.data.total}
+              totalCapped={preview.data.totalCapped}
+            />
+          </div>
+        ) : null}
+      </>
+    );
+  };
+
+  return (
+    <LayerCard>
+      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+        <span className="inline-flex items-center gap-2 text-sm font-medium text-kumo-strong">
+          <span>Matching contacts</span>
+          {countLabel}
+        </span>
+        {subtitle === null ? null : (
+          <span className="text-xs text-kumo-subtle tabular-nums">
+            {subtitle}
+          </span>
+        )}
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="gap-0 p-0">{body()}</LayerCard.Primary>
+    </LayerCard>
+  );
+};
+
+const focusFirstInvalidControl = (form: HTMLFormElement) => {
+  const firstInvalid = form.querySelector<HTMLElement>(
+    '[aria-invalid="true"]:not(:disabled), [data-invalid]:not(:disabled)'
+  );
+
+  firstInvalid?.focus();
+};
+
+const stripRuleId = (rule: DraftRule) => {
+  const { id: _id, ...rest } = rule;
+
+  return rest;
+};
+
+const stripDraftIds = (items: DraftDefinition["rules"]) =>
+  items.map((item) => {
+    if (item.kind === "group") {
+      return {
+        kind: item.kind,
+        match: item.match,
+        rules: item.rules.map(stripRuleId),
+      };
+    }
+
+    return stripRuleId(item);
+  });
+
+const segmentSnapshot = (name: string, draft: DraftDefinition) =>
+  JSON.stringify({
+    match: draft.match,
+    name,
+    rules: stripDraftIds(draft.rules),
+  });
+
+const SegmentBuilderView = ({
+  context,
+  eventNameSuggestions,
+  organization,
+  segment,
+}: {
+  context: SegmentContextData;
+  eventNameSuggestions: readonly string[];
+  organization: Organization;
+  segment?: Segment;
+}) => {
+  const navigate = useNavigate();
+  const toasts = useConfirmationToast();
+  const create = useCreateSegment(organization.id);
+
+  const update = useUpdateSegment(
+    organization.id,
+    segment?.id ?? SegmentIdSchema.make("seg_00000000000000000000000000")
+  );
+
+  const deleting = useDialog();
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const nameInputId = useId();
+  const errorBannerId = useId();
+  const formId = useId();
+
+  const [name, setName] = useState(segment?.name ?? "");
+
+  const [draft, setDraft] = useState<DraftDefinition>(() =>
+    segment === undefined
+      ? initialDraftDefinition(context)
+      : definitionToDraft(segment.definition)
+  );
+
+  const currentSnapshot = segmentSnapshot(name, draft);
+  const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
+  const guard = useUnsavedChangesGuard(currentSnapshot !== savedSnapshot);
+
+  const [validationError, setValidationError] = useState<string | undefined>();
+  const [nameInvalid, setNameInvalid] = useState(false);
+  const [showValidation, setShowValidation] = useState(false);
+  const [invalidSubmitCount, setInvalidSubmitCount] = useState(0);
+
+  useEffect(() => {
+    if (invalidSubmitCount === 0 || formRef.current === null) {
+      return;
+    }
+
+    focusFirstInvalidControl(formRef.current);
+  }, [invalidSubmitCount]);
+
+  const totalRules = countDraftRules(draft);
+  const canAddMore = totalRules < MAX_SEGMENT_PREDICATES;
+
+  const compiled = useMemo(
+    () => compileDraftDefinition(draft, context),
+    [context, draft]
+  );
+
+  const busy = segment === undefined ? create.isPending : update.isPending;
+  const apiError = segment === undefined ? create.error : update.error;
+
+  const addRootRule = () => {
+    if (!canAddMore) {
+      return;
+    }
+
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: [
+        ...prev.rules,
+        { ...defaultRuleForAttribute("email", context), kind: "rule" },
+      ],
+    }));
+  };
+
+  const addSubGroup = () => {
+    if (!canAddMore) {
+      return;
+    }
+
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: [
+        ...prev.rules,
+        {
+          id: newDraftId("group"),
+          kind: "group",
+          match: prev.match === "all" ? "any" : "all",
+          rules: [defaultRuleForAttribute("email", context)],
+        },
+      ],
+    }));
+  };
+
+  const updateRootRule = (ruleId: string, next: DraftRule) => {
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.map((item) =>
+        item.kind === "rule" && item.id === ruleId
+          ? { ...next, kind: "rule" }
+          : item
+      ),
+    }));
+  };
+
+  const removeRootRule = (ruleId: string) => {
+    if (totalRules <= 1) {
+      return;
+    }
+
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.filter(
+        (item) => !(item.kind === "rule" && item.id === ruleId)
+      ),
+    }));
+  };
+
+  const updateGroupMatch = (groupId: string, match: SegmentMatchMode) => {
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.map((item) =>
+        item.kind === "group" && item.id === groupId ? { ...item, match } : item
+      ),
+    }));
+  };
+
+  const addRuleToGroup = (groupId: string) => {
+    if (!canAddMore) {
+      return;
+    }
+
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.map((item) =>
+        item.kind === "group" && item.id === groupId
+          ? {
+              ...item,
+              rules: [...item.rules, defaultRuleForAttribute("email", context)],
+            }
+          : item
+      ),
+    }));
+  };
+
+  const updateRuleInGroup = (
+    groupId: string,
+    ruleId: string,
+    next: DraftRule
+  ) => {
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.map((item) =>
+        item.kind === "group" && item.id === groupId
+          ? {
+              ...item,
+              rules: item.rules.map((rule) =>
+                rule.id === ruleId ? next : rule
+              ),
+            }
+          : item
+      ),
+    }));
+  };
+
+  const removeRuleInGroup = (groupId: string, ruleId: string) => {
+    if (totalRules <= 1) {
+      return;
+    }
+
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.flatMap((item) => {
+        if (item.kind !== "group" || item.id !== groupId) {
+          return [item];
+        }
+
+        const remaining = item.rules.filter((rule) => rule.id !== ruleId);
+
+        if (remaining.length === 0) {
+          return [];
+        }
+
+        return [{ ...item, rules: remaining }];
+      }),
+    }));
+  };
+
+  const removeGroup = (groupId: string) => {
+    const group = draft.rules.find(
+      (item) => item.kind === "group" && item.id === groupId
+    );
+
+    if (group === undefined || group.kind !== "group") {
+      return;
+    }
+
+    if (totalRules - group.rules.length < 1) {
+      return;
+    }
+
+    setValidationError(undefined);
+    setDraft((prev) => ({
+      ...prev,
+      rules: prev.rules.filter(
+        (item) => !(item.kind === "group" && item.id === groupId)
+      ),
+    }));
+  };
+
+  const handleSave = (event: React.FormEvent) => {
+    event.preventDefault();
+
+    if (busy) {
+      return;
+    }
+
+    const parsedName = decodeSegmentName(name);
+
+    if (parsedName._tag === "None") {
+      setNameInvalid(true);
+      setValidationError(
+        name.trim() === ""
+          ? "Enter a segment name."
+          : `Use at most ${MAX_SEGMENT_NAME_LENGTH} characters for the segment name.`
+      );
+      nameInputRef.current?.focus();
+
+      return;
+    }
+
+    setNameInvalid(false);
+
+    if (!compiled.ok) {
+      setShowValidation(true);
+      setValidationError(
+        hasInvalidEventRule(draft)
+          ? "Fix the highlighted event rules before saving this segment."
+          : compiled.error
+      );
+      setInvalidSubmitCount((count) => count + 1);
+
+      return;
+    }
+
+    setShowValidation(false);
+    setValidationError(undefined);
+
+    const payload = {
+      definition: compiled.definition,
+      name: parsedName.value,
+    };
+
+    if (segment === undefined) {
+      create.mutate(payload, {
+        onSuccess: (created) => {
+          guard.allowNextNavigation();
+          toasts.add({ title: `Created ${created.name}` });
+          navigate({
+            params: { segmentId: created.id },
+            to: "/segments/$segmentId",
+          });
+        },
+      });
+    } else {
+      const submittedSnapshot = currentSnapshot;
+      update.mutate(payload, {
+        onSuccess: (updated) => {
+          setSavedSnapshot(submittedSnapshot);
+          toasts.add({ title: `Saved ${updated.name}` });
+        },
+      });
+    }
+  };
+
+  const headingTitle =
+    name.trim() === "" ? (segment?.name ?? "New segment") : name.trim();
+
+  const errorBanner =
+    validationError ??
+    (apiError === null ? undefined : saveSegmentFailureMessage(apiError));
+
+  const saveButton = (
+    <BusyButton
+      busy={busy}
+      busyLabel="Saving…"
+      form={formId}
+      type="submit"
+      variant="primary"
+    >
+      Save segment
+    </BusyButton>
+  );
+
+  const headerActions =
+    segment === undefined ? undefined : (
+      <>
+        <LinkButton
+          href={`/campaigns/new?segmentId=${segment.id}`}
+          variant="secondary"
+        >
+          Use in campaign
+        </LinkButton>
+        <Button
+          onClick={() => deleting.setOpen(true)}
+          ref={deleteButtonRef}
+          type="button"
+          variant="secondary"
+        >
+          Delete
+        </Button>
+      </>
+    );
+
+  return (
+    <PageFrame>
+      <div className="mq-capped flex flex-col gap-5">
+        <PageHeader
+          actions={headerActions}
+          crumbs={CRUMBS}
+          description={BUILDER_SUBTITLE}
+          title={headingTitle}
+          titleRunsToActions
+        />
+
+        <form
+          className="flex flex-col gap-3.5"
+          id={formId}
+          noValidate
+          onSubmit={handleSave}
+          ref={formRef}
+        >
+          {errorBanner === undefined ? null : (
+            <div id={errorBannerId}>
+              <Banner role="alert" title={errorBanner} variant="error" />
+            </div>
+          )}
+
+          <LayerCard>
+            <LayerCard.Secondary className="flex-wrap justify-between gap-3">
+              <div className="flex min-w-[14rem] flex-1 items-center gap-2.5">
+                <label
+                  className="shrink-0 text-sm font-medium text-kumo-default"
+                  htmlFor={nameInputId}
+                  id={`${nameInputId}-label`}
+                >
+                  Name
+                </label>
+                <Input
+                  aria-describedby={
+                    nameInvalid && errorBanner !== undefined
+                      ? errorBannerId
+                      : undefined
+                  }
+                  aria-invalid={nameInvalid || undefined}
+                  aria-labelledby={`${nameInputId}-label`}
+                  autoComplete="off"
+                  className="h-9 max-w-xs flex-1 text-base max-sm:text-lg pointer-coarse:text-lg"
+                  id={nameInputId}
+                  maxLength={MAX_SEGMENT_NAME_LENGTH}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    setNameInvalid(false);
+                    setValidationError(undefined);
+                  }}
+                  placeholder="Active wholesale readers"
+                  ref={nameInputRef}
+                  type="text"
+                  value={name}
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-kumo-subtle">Match</span>
+                <Tabs
+                  indicatorClassName="mq-tabs-indicator"
+                  onValueChange={(value) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      match: value === "any" ? "any" : "all",
+                    }))
+                  }
+                  tabs={[
+                    { label: "All rules", value: "all" },
+                    { label: "Any rule", value: "any" },
+                  ]}
+                  value={draft.match}
+                  variant="segmented"
+                />
+              </div>
+            </LayerCard.Secondary>
+
+            <LayerCard.Primary className="flex flex-col gap-2 p-2.5 sm:p-3">
+              {draft.rules.map((item) => {
+                if (item.kind === "group") {
+                  return (
+                    <SubGroupCard
+                      canAddMore={canAddMore}
+                      canRemoveLeaf={totalRules > 1}
+                      context={context}
+                      eventNameSuggestions={eventNameSuggestions}
+                      group={item}
+                      key={item.id}
+                      onAddRule={() => addRuleToGroup(item.id)}
+                      onChangeMatch={(match) =>
+                        updateGroupMatch(item.id, match)
+                      }
+                      onChangeRule={(ruleId, next) =>
+                        updateRuleInGroup(item.id, ruleId, next)
+                      }
+                      onRemoveGroup={() => removeGroup(item.id)}
+                      onRemoveRule={(ruleId) =>
+                        removeRuleInGroup(item.id, ruleId)
+                      }
+                      rootMatch={draft.match}
+                      showValidation={showValidation}
+                    />
+                  );
+                }
+
+                return (
+                  <RuleRow
+                    canRemove={totalRules > 1}
+                    context={context}
+                    eventNameSuggestions={eventNameSuggestions}
+                    key={item.id}
+                    onChange={(next) => updateRootRule(item.id, next)}
+                    onRemove={() => removeRootRule(item.id)}
+                    rule={item}
+                    showValidation={showValidation}
+                  />
+                );
+              })}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    disabled={!canAddMore}
+                    icon={PlusIcon}
+                    onClick={addRootRule}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    Add condition
+                  </Button>
+                  <Button
+                    disabled={!canAddMore}
+                    icon={PlusIcon}
+                    onClick={addSubGroup}
+                    size="sm"
+                    type="button"
+                    variant="ghost"
+                  >
+                    Add group
+                  </Button>
+                </div>
+                <span className="text-xs text-kumo-subtle tabular-nums">
+                  {totalRules} of {MAX_SEGMENT_PREDICATES} rules
+                </span>
+              </div>
+            </LayerCard.Primary>
+          </LayerCard>
+          <div className="mq-form-end">{saveButton}</div>
+        </form>
+
+        <MatchingContactsCard
+          compiled={compiled}
+          lists={context.lists}
+          organizationId={organization.id}
+        />
+
+        <DeleteSegmentDialog
+          finalFocus={deleteButtonRef}
+          key={deleting.key}
+          onDeleted={() => {
+            guard.allowNextNavigation();
+            navigate({ to: "/segments" });
+          }}
+          onExited={deleting.handleExited}
+          onOpenChange={deleting.handleOpenChange}
+          open={deleting.open}
+          organization={organization}
+          segment={segment}
+        />
+        <UnsavedChangesDialog guard={guard} />
+      </div>
+    </PageFrame>
+  );
+};
+
+const useSegmentBuilderContext = (organization: Organization) => {
+  const lists = useLists(organization.id);
+  const tags = useTags(organization.id);
+  const fields = useContactFields(organization.id);
+  const segments = useSegments(organization.id);
+
+  const canManageWebhooks = hasRole(organization.role, "admin");
+  const webhooks = useIncomingWebhooks(organization.id, canManageWebhooks);
+
+  const loading = [lists, tags, fields].some(loadingFirstTime);
+
+  const missingNames: string[] = [];
+
+  if (lists.data === undefined) {
+    missingNames.push("lists");
+  }
+
+  if (tags.data === undefined) {
+    missingNames.push("tags");
+  }
+
+  if (fields.data === undefined) {
+    missingNames.push("custom fields");
+  }
+
+  const context = useMemo<SegmentContextData | undefined>(() => {
+    if (
+      lists.data === undefined ||
+      tags.data === undefined ||
+      fields.data === undefined
+    ) {
+      return;
+    }
+
+    return {
+      fields: fields.data,
+      lists: lists.data,
+      tags: tags.data,
+    };
+  }, [fields.data, lists.data, tags.data]);
+
+  const eventNameSuggestions = useMemo(
+    () => collectKnownEventNames(segments.data, webhooks.data),
+    [segments.data, webhooks.data]
+  );
+
+  const retryFailed = () => {
+    for (const query of [lists, tags, fields]) {
+      if (query.isError || query.data === undefined) {
+        query.refetch();
+      }
+    }
+  };
+
+  const retrying = lists.isFetching || tags.isFetching || fields.isFetching;
+
+  return {
+    context,
+    eventNameSuggestions,
+    loading,
+    missingNames,
+    retryFailed,
+    retrying,
+  };
+};
+
+const ContextLoadFailed = ({
+  missingNames,
+  onRetry,
+  retrying,
+  title,
+}: {
+  readonly missingNames: readonly string[];
+  readonly onRetry: () => void;
+  readonly retrying: boolean;
+  readonly title: string;
+}) => (
+  <PageFrame>
+    <div className="mq-capped">
+      <PageHeader
+        crumbs={CRUMBS}
+        description={BUILDER_SUBTITLE}
+        title={title}
+      />
+      <TableRegion bordered label="Segment">
+        <LoadFailed
+          onRetry={onRetry}
+          retrying={retrying}
+          title={`Couldn’t load ${missingNames.join(", ")}`}
+        />
+      </TableRegion>
+    </div>
+  </PageFrame>
+);
+
+/** Creates a new Segment with live rule preview. */
+export const NewSegmentPage = ({
+  organization,
+}: {
+  organization: Organization;
+}) => {
+  const {
+    context,
+    eventNameSuggestions,
+    loading,
+    missingNames,
+    retryFailed,
+    retrying,
+  } = useSegmentBuilderContext(organization);
+
+  if (loading) {
+    return <PageAreaLoading label="Loading segment builder" />;
+  }
+
+  if (context === undefined) {
+    return (
+      <ContextLoadFailed
+        missingNames={missingNames}
+        onRetry={retryFailed}
+        retrying={retrying}
+        title="New segment"
+      />
+    );
+  }
+
+  return (
+    <SegmentBuilderView
+      context={context}
+      eventNameSuggestions={eventNameSuggestions}
+      organization={organization}
+    />
+  );
+};
+
+/** Views and edits an existing saved Segment with live matching contacts preview. */
+export const SegmentDetailPage = ({
+  organization,
+  segmentId,
+}: {
+  organization: Organization;
+  segmentId: SegmentId;
+}) => {
+  const segment = useSegment(organization.id, segmentId);
+
+  const {
+    context,
+    eventNameSuggestions,
+    loading: contextLoading,
+    missingNames,
+    retryFailed,
+    retrying,
+  } = useSegmentBuilderContext(organization);
+
+  if (loadingFirstTime(segment) || contextLoading) {
+    return <PageAreaLoading label="Loading segment" />;
+  }
+
+  if (segment.data === null) {
+    return (
+      <PageFrame>
+        <div className="mq-capped">
+          <PageHeader
+            crumbs={CRUMBS}
+            description={BUILDER_SUBTITLE}
+            title="Segment"
+          />
+          <TableRegion bordered label="Segment">
+            <EmptyState
+              actions={
+                <LinkButton href="/segments" variant="primary">
+                  Go to Segments
+                </LinkButton>
+              }
+              description={`${organization.name} has no such segment. It may have been deleted, or the link is out of date.`}
+              title="This segment isn’t here"
+            />
+          </TableRegion>
+        </div>
+      </PageFrame>
+    );
+  }
+
+  if (segment.data === undefined) {
+    return (
+      <PageFrame>
+        <div className="mq-capped">
+          <PageHeader
+            crumbs={CRUMBS}
+            description={BUILDER_SUBTITLE}
+            title="Segment"
+          />
+          <TableRegion bordered label="Segment">
+            <LoadFailed
+              onRetry={() => segment.refetch()}
+              retrying={segment.isFetching}
+              title="This segment didn’t load"
+            />
+          </TableRegion>
+        </div>
+      </PageFrame>
+    );
+  }
+
+  if (context === undefined) {
+    return (
+      <ContextLoadFailed
+        missingNames={missingNames}
+        onRetry={retryFailed}
+        retrying={retrying}
+        title={segment.data.name}
+      />
+    );
+  }
+
+  return (
+    <SegmentBuilderView
+      context={context}
+      eventNameSuggestions={eventNameSuggestions}
+      key={segment.data.id}
+      organization={organization}
+      segment={segment.data}
+    />
+  );
+};

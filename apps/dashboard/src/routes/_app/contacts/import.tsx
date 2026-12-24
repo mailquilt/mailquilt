@@ -1,8 +1,8 @@
 import type { ContactImportId } from "@repo/domain";
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 
-import { ContactImportPage } from "../../../audience/contact-import-page.tsx";
-import { decodeContactImportSearch } from "../../../audience/contact-import-search.ts";
+import { ContactImportPage } from "../../../audience/imports/contact-import-page.tsx";
+import { decodeContactImportSearch } from "../../../audience/imports/contact-import-search.ts";
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
 import { useOrganizationScopedSearch } from "../../../organizations/use-organization-scoped-search.ts";
