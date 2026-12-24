@@ -6,6 +6,7 @@ import {
   Organization,
   OrganizationName,
   PostalAddress,
+  SidebarCounts,
   TrackingDomainCloudflareDnsResult,
 } from "@repo/domain";
 import { Schema } from "effect";
@@ -59,6 +60,21 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
       params: organizationParams,
       success: Organization,
     })
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "sidebarCounts",
+      "/organizations/:organizationId/sidebar-counts",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: SidebarCounts,
+      }
+    )
   )
   .add(
     HttpApiEndpoint.put("updateName", "/organizations/:organizationId/name", {

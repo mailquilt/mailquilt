@@ -243,6 +243,7 @@ const organizationsLayer = Layer.succeed(Organizations, {
   remove: unusedEffect,
   roleOf: unused,
   saveTrackingDomainCheck: unused,
+  sidebarCounts: unusedEffect,
   suspend: unused,
   trackingDomain: Effect.succeed(
     Option.some({ domain: null, verifiedAt: null })

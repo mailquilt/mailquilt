@@ -64,6 +64,7 @@ import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { addressVerificationVendorInfo } from "../organizations/address-verification-vendors.ts";
+import { invalidateSidebarCounts } from "../organizations/sidebar-counts-api.ts";
 import {
   contactImportSkippedRowsKey,
   fetchAllContactImportSkippedRows,
@@ -3089,6 +3090,7 @@ const StepProgress = ({
       void queryClient.invalidateQueries({
         queryKey: ["organizations", organization.id, "audience"],
       });
+      invalidateSidebarCounts(queryClient, organization.id);
     }
 
     if (isDone && !notifiedComplete.current) {

@@ -1,7 +1,7 @@
 import { DropdownMenu, Input, useSidebar } from "@cloudflare/kumo";
 import type { BillingAccount, Organization } from "@repo/domain";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
@@ -9,11 +9,9 @@ import { useOrganizationBilling } from "../billing/billing-api.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { CaretUpDownIcon, GearSixIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
-import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { requestLeaveWithUnsavedChanges } from "../layout/leave-guard-registry.ts";
 import { useAccount } from "../layout/session-gates.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
-import { requestLeaveWithUnsavedChanges } from "../layout/unsaved-changes-guard.tsx";
-import { CreateOrganizationForm } from "./create-organization-form.tsx";
 import {
   useAcceptPendingInvitation,
   usePendingInvitations,
@@ -21,10 +19,13 @@ import {
 import { NewPatchSlot, OrganizationPatch } from "./organization-patch.tsx";
 import {
   parentRouteForOrganizationSwitch,
-  useCreateOrganization,
   useOrganizations,
 } from "./organizations.tsx";
 import { ROLE_LABELS } from "./roles.tsx";
+
+const NewOrganizationDialog = lazy(
+  () => import("./new-organization-dialog.tsx")
+);
 
 const MENU_ROW = "gap-2.5 py-1";
 const SEARCH_THRESHOLD = 6;
@@ -272,17 +273,14 @@ const ActiveOrganizationSwitcher = ({
 
   const problemToasts = useProblemToast("pending-invitation-accept", active.id);
 
-  const creating = useDialog();
-  const create = useCreateOrganization();
   const pendingInvitations = usePendingInvitations();
   const acceptPending = useAcceptPendingInvitation();
-  const formId = useId();
   const switcherButton = useRef<HTMLButtonElement>(null);
-  const noFocus = useRef<HTMLElement>(null);
-  const nameField = useRef<HTMLInputElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [leavingToBilling, setLeavingToBilling] = useState(false);
+  const [dialogMounted, setDialogMounted] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogSession, setDialogSession] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const canOpenBilling = ownBillingAccount !== null && active.role === "owner";
@@ -294,8 +292,7 @@ const ActiveOrganizationSwitcher = ({
   });
 
   const leaveToBilling = (targetOrgId?: string) => {
-    setLeavingToBilling(true);
-    creating.setOpen(false);
+    setDialogOpen(false);
 
     if (closeDrawerOnSelect) {
       setOpenMobile(false);
@@ -306,9 +303,6 @@ const ActiveOrganizationSwitcher = ({
       void navigate({ to: "/billing" });
     }
   };
-
-  const handleSwitchToOwnBillingOrg =
-    ownBillingOrg === null ? undefined : () => leaveToBilling(ownBillingOrg.id);
 
   const besideCollapsedSidebar =
     !isTopbar && !isMobile && state === "collapsed";
@@ -604,11 +598,8 @@ const ActiveOrganizationSwitcher = ({
               <DropdownMenu.Item
                 className={MENU_ROW}
                 onClick={() => {
-                  if (!create.isPending) {
-                    create.reset();
-                  }
-
-                  creating.setOpen(true);
+                  setDialogMounted(true);
+                  setDialogOpen(true);
                 }}
               >
                 <NewPatchSlot className="size-6" />
@@ -633,43 +624,33 @@ const ActiveOrganizationSwitcher = ({
           </DropdownMenu.Positioner>
         </DropdownMenu.Portal>
       </DropdownMenu>
-      <ActionDialog
-        actionLabel="Create organization"
-        busy={create.isPending}
-        description="Make one for each brand or newsletter you send for. Its contacts, campaigns and sending settings stay separate from your others."
-        finalFocus={leavingToBilling ? noFocus : switcherButton}
-        formId={formId}
-        initialFocus={nameField}
-        key={creating.key}
-        onExited={() => {
-          setLeavingToBilling(false);
-          creating.handleExited();
-        }}
-        onOpenChange={creating.handleOpenChange}
-        open={creating.open}
-        title="New organization"
-      >
-        <CreateOrganizationForm
-          billingAccount={ownBillingAccount}
-          billingAction={canOpenBilling ? "open" : "switch-org"}
-          create={create}
-          fieldRef={nameField}
-          id={formId}
-          layout="dialog"
-          onCreated={(created) => {
-            creating.setOpen(false);
-            focusMainAfterDrawerClose();
+      {dialogMounted ? (
+        <Suspense fallback={null}>
+          <NewOrganizationDialog
+            billingAccount={ownBillingAccount}
+            canOpenBilling={canOpenBilling}
+            key={dialogSession}
+            onCreated={(created) => {
+              setDialogOpen(false);
+              focusMainAfterDrawerClose();
 
-            toasts.add({
-              description: "You’re working in it now.",
-              title: `Created ${created.name}`,
-            });
-          }}
-          onOpenBilling={() => leaveToBilling()}
-          onSwitchToOwnBillingOrg={handleSwitchToOwnBillingOrg}
-          ownBillingOrgName={ownBillingOrg?.name}
-        />
-      </ActionDialog>
+              toasts.add({
+                description: "You’re working in it now.",
+                title: `Created ${created.name}`,
+              });
+            }}
+            onExited={() => {
+              setDialogSession((current) => current + 1);
+              setDialogMounted(false);
+            }}
+            onLeaveToBilling={leaveToBilling}
+            onOpenChange={setDialogOpen}
+            open={dialogOpen}
+            ownBillingOrg={ownBillingOrg}
+            switcherButton={switcherButton}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 };

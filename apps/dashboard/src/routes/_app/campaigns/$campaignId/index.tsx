@@ -8,8 +8,12 @@ import {
   CAMPAIGNS_NEED_AN_ORGANIZATION,
   readCampaignDetailSearch,
 } from "../../../../campaigns/campaign-search.ts";
+import { campaignQueryOptions } from "../../../../campaigns/campaigns-api.ts";
 import { Redirect } from "../../../../layout/redirect.tsx";
-import { useOrganizations } from "../../../../organizations/organizations.tsx";
+import {
+  resolveCachedActiveOrganizationId,
+  useOrganizations,
+} from "../../../../organizations/organizations.tsx";
 
 const isCampaignId = Schema.is(CampaignIdSchema);
 
@@ -63,5 +67,22 @@ export const Route = createFileRoute("/_app/campaigns/$campaignId/")({
   },
   component: OneCampaign,
   head: () => ({ meta: [{ title: "Campaign – Mailquilt" }] }),
+  loader: ({ context, params }) => {
+    const queryClient = context?.queryClient;
+
+    if (queryClient === undefined || !isCampaignId(params.campaignId)) {
+      return;
+    }
+
+    const organizationId = resolveCachedActiveOrganizationId(queryClient);
+
+    if (organizationId === null) {
+      return;
+    }
+
+    void queryClient
+      .ensureQueryData(campaignQueryOptions(organizationId, params.campaignId))
+      .catch(() => null);
+  },
   validateSearch: readCampaignDetailSearch,
 });

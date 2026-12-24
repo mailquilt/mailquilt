@@ -670,16 +670,20 @@ describe("templates dashboard UI", () => {
       })
     );
 
+    const queryClient = createTestQueryClient();
+
     renderWithOrganizations(
       <TemplatesPage
         onSearch={() => {}}
         organization={organization}
         search={{}}
-      />
+      />,
+      { queryClient }
     );
 
     await expect(screen.findByText("Weekly digest")).resolves.toBeDefined();
 
+    await queryClient.invalidateQueries({ refetchType: "none" });
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
@@ -806,8 +810,11 @@ describe("templates dashboard UI", () => {
       )
     );
 
+    const queryClient = createTestQueryClient();
+
     renderWithOrganizations(
-      <EditTemplatePage organization={organization} templateId={TEMPLATE_ID} />
+      <EditTemplatePage organization={organization} templateId={TEMPLATE_ID} />,
+      { queryClient }
     );
 
     const nameInput = await screen.findByDisplayValue(HTML_TEMPLATE.name);
@@ -826,6 +833,7 @@ describe("templates dashboard UI", () => {
       subject: "Unsaved subject",
     };
 
+    await queryClient.invalidateQueries({ refetchType: "none" });
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
@@ -834,6 +842,7 @@ describe("templates dashboard UI", () => {
     await vi.waitUntil(() => getRequests >= 2);
     expect(readEditorValues()).toStrictEqual(expectedEdits);
 
+    await queryClient.invalidateQueries({ refetchType: "none" });
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
@@ -2550,5 +2559,102 @@ describe("templates dashboard UI", () => {
 
     await expect(screen.findByText(/Unsubscribe/u)).resolves.toBeDefined();
     expect(screen.queryByRole("button", { name: "Desktop" })).toBeNull();
+  });
+
+  it("debounces HTML preview recomputation while saving the live un-debounced source immediately", async () => {
+    let submitted: typeof TemplateDraft.Type | null = null;
+
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.post(TEMPLATES_URL, async ({ request }) => {
+        submitted = decodeDraft(await request.json());
+
+        return HttpResponse.json(HTML_TEMPLATE, { status: 201 });
+      })
+    );
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    try {
+      renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+      fireEvent.click(
+        within(
+          await screen.findByRole("group", { name: "Template editor format" })
+        ).getByRole("button", { name: "HTML" })
+      );
+
+      const previewIframe = screen.getByTitle("Preview of the email");
+      const initialSrcdoc = previewIframe.getAttribute("srcdoc") ?? "";
+
+      const htmlInput =
+        screen.getByLabelText<HTMLTextAreaElement>("HTML source");
+
+      fireEvent.change(htmlInput, {
+        target: { value: "<p>First keystroke</p>" },
+      });
+      fireEvent.change(htmlInput, {
+        target: { value: "<p>Second keystroke</p>" },
+      });
+
+      const beforeDebounceSrcdoc = previewIframe.getAttribute("srcdoc") ?? "";
+
+      await act(() => vi.advanceTimersByTimeAsync(220));
+
+      const afterDebounceSrcdoc = previewIframe.getAttribute("srcdoc") ?? "";
+
+      fireEvent.change(screen.getByLabelText("Template name"), {
+        target: { value: "Live Save Template" },
+      });
+      fireEvent.change(screen.getByLabelText("Default subject (optional)"), {
+        target: { value: "Immediate subject" },
+      });
+      fireEvent.change(htmlInput, {
+        target: { value: "<p>Typed right before save</p>" },
+      });
+
+      const beforeSaveSrcdoc = previewIframe.getAttribute("srcdoc") ?? "";
+
+      expect({
+        afterDebounceHasSecond: afterDebounceSrcdoc.includes(
+          "<p>Second keystroke</p>"
+        ),
+        beforeDebounceHasSecond:
+          beforeDebounceSrcdoc.includes("Second keystroke"),
+        beforeDebounceKeepsInitial: beforeDebounceSrcdoc.includes(
+          "Hello preview@example.com"
+        ),
+        beforeSaveHasLiveEdit: beforeSaveSrcdoc.includes(
+          "Typed right before save"
+        ),
+        initialRendersImmediately: initialSrcdoc.includes(
+          "Hello preview@example.com"
+        ),
+      }).toStrictEqual({
+        afterDebounceHasSecond: true,
+        beforeDebounceHasSecond: false,
+        beforeDebounceKeepsInitial: true,
+        beforeSaveHasLiveEdit: false,
+        initialRendersImmediately: true,
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+      await expect(
+        screen.findByText(`Saved “${HTML_TEMPLATE.name}”.`)
+      ).resolves.toBeDefined();
+      expect(submitted).toMatchObject({
+        format: "html",
+        html: "<p>Typed right before save</p>",
+        name: "Live Save Template",
+        subject: "Immediate subject",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

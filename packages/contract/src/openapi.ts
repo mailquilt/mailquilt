@@ -217,6 +217,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.getAddressCheckSettings",
   "organizations.list",
   "organizations.publishTrackingDomainCloudflareDns",
+  "organizations.sidebarCounts",
   "organizations.updateAddressCheckSettings",
   "organizations.updateName",
   "organizations.updateOnboardingGoal",
@@ -458,6 +459,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Returns details for a single Organization the signed-in user belongs to.",
       summary: "Get an Organization",
+    },
+  ],
+  [
+    "organizations.sidebarCounts",
+    {
+      description:
+        "Returns the navigation badge counts for all Organization resources in a single request, capping large collections (`campaigns`, `contacts`, `suppressions`, `templates`) at 10,000.",
+      summary: "Get Organization sidebar counts",
     },
   ],
   [

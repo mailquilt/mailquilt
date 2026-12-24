@@ -172,6 +172,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "organizations.getAddressCheckSettings",
   "organizations.list",
   "organizations.publishTrackingDomainCloudflareDns",
+  "organizations.sidebarCounts",
   "organizations.updateAddressCheckSettings",
   "organizations.updateName",
   "organizations.updateOnboardingGoal",

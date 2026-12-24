@@ -496,6 +496,68 @@
         "description": "Permanently deletes an Organization and all of its data. Requires owner role and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/sidebar-counts": {
+      "get": {
+        "tags": ["organizations"],
+        "operationId": "organizations.sidebarCounts",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "SidebarCounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SidebarCountsEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get Organization sidebar counts",
+        "description": "Returns the navigation badge counts for all Organization resources in a single request, capping large collections (`campaigns`, `contacts`, `suppressions`, `templates`) at 10,000.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/name": {
       "put": {
         "tags": ["organizations"],
@@ -33284,6 +33346,96 @@
           }
         },
         "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "SidebarCountsEncoded": {
+        "type": "object",
+        "properties": {
+          "automations": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "campaigns": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "campaignsCapped": {
+            "type": "boolean"
+          },
+          "contactFields": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "contacts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "contactsCapped": {
+            "type": "boolean"
+          },
+          "domains": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "lists": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "providers": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "segments": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "suppressions": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "suppressionsCapped": {
+            "type": "boolean"
+          },
+          "tags": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "templates": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "templatesCapped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "automations",
+          "campaigns",
+          "campaignsCapped",
+          "contactFields",
+          "contacts",
+          "contactsCapped",
+          "domains",
+          "lists",
+          "providers",
+          "segments",
+          "suppressions",
+          "suppressionsCapped",
+          "tags",
+          "templates",
+          "templatesCapped"
+        ],
         "additionalProperties": false
       },
       "OrganizationLimitReachedEncoded": {

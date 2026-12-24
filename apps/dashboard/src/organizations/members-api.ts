@@ -57,7 +57,7 @@ export const useMembers = (
       ),
     queryKey: membersKey(organizationId),
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
-    staleTime: options?.staleTime ?? 0,
+    staleTime: options?.staleTime,
   };
 
   return useQuery(

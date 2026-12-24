@@ -340,6 +340,11 @@ const ENDPOINT_AUTH_MATRIX = {
     call: (client, { organizationId }) =>
       client.organizations.get({ params: { organizationId } }),
   },
+  "GET /api/organizations/:organizationId/sidebar-counts": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.organizations.sidebarCounts({ params: { organizationId } }),
+  },
   "GET /api/organizations/:organizationId/api-keys": {
     access: "session-only",
     call: (client, { organizationId }) =>

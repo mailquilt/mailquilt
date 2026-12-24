@@ -2,8 +2,9 @@ import { LinkProvider, Toasty } from "@cloudflare/kumo";
 import instrumentSans from "@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url";
 import spaceGrotesk from "@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2?url";
 import { TanStackDevtools } from "@tanstack/react-devtools";
+import type { QueryClient } from "@tanstack/react-query";
 import {
-  createRootRoute,
+  createRootRouteWithContext,
   HeadContent,
   Outlet,
   ScriptOnce,
@@ -62,7 +63,11 @@ const Root = () => {
   );
 };
 
-export const Route = createRootRoute({
+export interface RouterContext {
+  readonly queryClient?: QueryClient;
+}
+
+export const Route = createRootRouteWithContext<RouterContext>()({
   component: Root,
   head: () => ({
     links: [

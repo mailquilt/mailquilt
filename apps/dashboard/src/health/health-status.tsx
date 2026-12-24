@@ -6,13 +6,16 @@ import { callApi } from "../api.ts";
 import { useProblemToast } from "../layout/toast.tsx";
 
 const RECHECK_WHILE_FAILING_MS = 10_000;
+const HEALTH_STALE_MS = 60_000;
 
 const healthQuery = queryOptions({
   queryFn: ({ signal }) => callApi((client) => client.health(), signal),
   queryKey: ["health"],
   refetchInterval: (query) =>
     query.state.status === "error" ? RECHECK_WHILE_FAILING_MS : false,
+  refetchOnWindowFocus: false,
   retry: false,
+  staleTime: HEALTH_STALE_MS,
 });
 
 const PROBLEMS = {

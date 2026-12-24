@@ -522,6 +522,27 @@ const FormatSwitcher = ({
 };
 
 const SAMPLE_PREVIEW_EMAIL = "preview@example.com";
+const PREVIEW_DEBOUNCE_MS = 200;
+
+const useDebouncedValue = <T,>(value: T, delayMs: number) => {
+  const [debounced, setDebounced] = useState(value);
+
+  useEffect(() => {
+    if (Object.is(debounced, value)) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setDebounced(value);
+    }, delayMs);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [debounced, delayMs, value]);
+
+  return debounced;
+};
 
 const escapeHtmlAttribute = (value: string) =>
   value
@@ -651,7 +672,15 @@ const CodeTemplatePane = ({
     [chosenContact]
   );
 
-  const rawPreviewHtml = format === "mjml" ? compiledMjmlHtml : htmlSource;
+  const debouncedHtmlSource = useDebouncedValue(
+    htmlSource,
+    PREVIEW_DEBOUNCE_MS
+  );
+
+  const debouncedSubject = useDebouncedValue(subject, PREVIEW_DEBOUNCE_MS);
+
+  const rawPreviewHtml =
+    format === "mjml" ? compiledMjmlHtml : debouncedHtmlSource;
 
   const previewHtml = useMemo(() => {
     const merged = renderMergeTagsHtml(rawPreviewHtml, clientContext);
@@ -660,8 +689,8 @@ const CodeTemplatePane = ({
   }, [clientContext, organization, rawPreviewHtml, showFooter]);
 
   const previewSubject = useMemo(
-    () => renderMergeTagsSubject(subject, clientContext),
-    [clientContext, subject]
+    () => renderMergeTagsSubject(debouncedSubject, clientContext),
+    [clientContext, debouncedSubject]
   );
 
   const plainText = useMemo(

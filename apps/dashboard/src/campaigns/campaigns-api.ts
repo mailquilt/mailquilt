@@ -14,6 +14,7 @@ import type {
 } from "@repo/domain";
 import {
   keepPreviousData,
+  queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
@@ -22,6 +23,7 @@ import { Array as Arr, DateTime, Effect, Order } from "effect";
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
+import { invalidateSidebarCounts } from "../organizations/sidebar-counts-api.ts";
 import type { CampaignSearch } from "./campaign-search.ts";
 
 /** How often a Campaign that is sending is asked for again, until it's sent. */
@@ -88,7 +90,7 @@ export const useCampaignPage = (
         : false;
     },
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
-    staleTime: options?.staleTime ?? 0,
+    staleTime: options?.staleTime,
   });
 };
 
@@ -135,6 +137,25 @@ const nextAsk = (campaign: Campaign | null | undefined) => {
   return Math.min(Math.max(untilDue, SENDING_POLL_MS), SCHEDULED_POLL_MAX_MS);
 };
 
+/** Shared query options for one Campaign, or `null` when missing. */
+export const campaignQueryOptions = (
+  organizationId: OrganizationId,
+  campaignId: CampaignId
+) =>
+  queryOptions({
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.campaigns
+            .get({ params: { campaignId, organizationId } })
+            .pipe(
+              Effect.catchTag("CampaignNotFound", () => Effect.succeed(null))
+            ),
+        signal
+      ),
+    queryKey: campaignKey(organizationId, campaignId),
+  });
+
 /**
  * One Campaign, or `null` when the Organization has no such Campaign: a
  * definite answer, so it isn't retried as a failure would be. While it is
@@ -152,17 +173,7 @@ export const useCampaign = (
   const poll = options?.poll ?? false;
 
   return useQuery({
-    queryFn: ({ signal }) =>
-      callApi(
-        (client) =>
-          client.campaigns
-            .get({ params: { campaignId, organizationId } })
-            .pipe(
-              Effect.catchTag("CampaignNotFound", () => Effect.succeed(null))
-            ),
-        signal
-      ),
-    queryKey: campaignKey(organizationId, campaignId),
+    ...campaignQueryOptions(organizationId, campaignId),
     refetchInterval: (query) => {
       if (!poll) {
         return false;
@@ -241,6 +252,7 @@ export const useRecipientCount = (
       return count.recipients;
     },
     queryKey: [...campaignsKey(organizationId), "recipient-count", query],
+    staleTime: 0,
   });
 };
 
@@ -262,6 +274,7 @@ const useKeepCampaign = (organizationId: OrganizationId) => {
     void queryClient.invalidateQueries({
       queryKey: overviewKey(organizationId),
     });
+    invalidateSidebarCounts(queryClient, organizationId);
   };
 };
 
@@ -354,6 +367,7 @@ export const useDeleteCampaign = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: overviewKey(organizationId),
       });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
     onSuccess: (_data, campaignId) => {
       queryClient.removeQueries({
@@ -366,6 +380,7 @@ export const useDeleteCampaign = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: overviewKey(organizationId),
       });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
   });
 };

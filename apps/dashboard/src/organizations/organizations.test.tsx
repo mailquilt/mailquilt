@@ -34,6 +34,25 @@ const DEFAULT_HANDLERS = [
     })
   ),
   http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+  http.get("*/api/organizations/:organizationId/sidebar-counts", () =>
+    HttpResponse.json({
+      automations: 0,
+      campaigns: 0,
+      campaignsCapped: false,
+      contactFields: 0,
+      contacts: 0,
+      contactsCapped: false,
+      domains: 0,
+      lists: 0,
+      providers: 0,
+      segments: 0,
+      suppressions: 0,
+      suppressionsCapped: false,
+      tags: 0,
+      templates: 0,
+      templatesCapped: false,
+    })
+  ),
   http.get("*/api/organizations/:organizationId/automations", () =>
     HttpResponse.json([])
   ),

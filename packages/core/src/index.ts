@@ -363,6 +363,7 @@ export {
   deleteOrganization,
   getAddressCheckSettings,
   getOrganization,
+  getSidebarCounts,
   listOrganizations,
   Organizations,
   updateAddressCheckSettings,
