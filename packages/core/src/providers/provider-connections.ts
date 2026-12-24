@@ -55,7 +55,7 @@ import { Hex } from "effect/encoding";
 
 import { CurrentUser } from "../account/current-user.ts";
 import { checkRecentSignIn } from "../account/recent-sign-in.ts";
-import { PublicUrl } from "../instance/public-url.ts";
+import { PublicUrl } from "../instance/instance-config.ts";
 import {
   captureTelemetry,
   whenTelemetryEnabled,
@@ -68,7 +68,7 @@ import {
   recordSecurityEvent,
   withSecurityEventTransaction,
 } from "../organizations/security-events.ts";
-import type { CredentialsUnreadable } from "../security/credentials-unreadable.ts";
+import type { CredentialsUnreadable } from "../security/credential-cipher.ts";
 import { consumeRateLimit } from "../security/rate-limiter.ts";
 import { buildMailgunNotificationsUrl } from "./mailgun/mailgun-notifications-url.ts";
 import { MailgunProvider } from "./mailgun/mailgun-provider.ts";
@@ -76,8 +76,7 @@ import { buildPostmarkNotificationsUrl } from "./postmark/postmark-notifications
 import { PostmarkProvider } from "./postmark/postmark-provider.ts";
 import { sendThrough } from "./provider.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
-import type { SendBounced } from "./send-bounced.ts";
-import type { SendDeferred } from "./send-deferred.ts";
+import type { SendBounced, SendDeferred } from "./send-errors.ts";
 import { buildSendGridNotificationsUrl } from "./sendgrid/sendgrid-notifications-url.ts";
 import { SendGridProvider } from "./sendgrid/sendgrid-provider.ts";
 import { SesProvider } from "./ses/ses-provider.ts";

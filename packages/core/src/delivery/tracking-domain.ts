@@ -16,8 +16,7 @@ import { HttpClientRequest } from "effect/http";
 import { Dns } from "effect/net";
 
 import { CurrentUser } from "../account/current-user.ts";
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
-import { PublicUrl } from "../instance/public-url.ts";
+import { PublicPagesUrl, PublicUrl } from "../instance/instance-config.ts";
 import { Organizations } from "../organizations/organizations.ts";
 import { recordSecurityEvent } from "../organizations/security-events.ts";
 import { CloudflareDns } from "../providers/cloudflare-dns.ts";

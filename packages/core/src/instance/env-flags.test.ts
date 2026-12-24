@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Exit } from "effect";
 
-import { DeploymentMode, DeploymentModeFromEnv } from "./deployment-mode.ts";
 import { parseOptionalBooleanFlag } from "./env-flags.ts";
+import { DeploymentMode, DeploymentModeFromEnv } from "./instance-config.ts";
 
 describe(parseOptionalBooleanFlag, () => {
   it.effect(

@@ -3,12 +3,23 @@ import type {
   SendGridAccountInspection,
   SendGridCredentials,
 } from "@repo/domain";
-import { Context } from "effect";
+import { Context, Data } from "effect";
 import type { DateTime, Effect, Redacted } from "effect";
 
 import type { ProviderFeedback } from "../../delivery/delivery-feedback.ts";
 import type { Provider } from "../provider-port.ts";
-import type { InvalidSendGridWebhook } from "./invalid-sendgrid-webhook.ts";
+
+/**
+ * A request that isn't a valid SendGrid Event Webhook signed with this
+ * connection's ECDSA P-256 verification key: malformed JSON, missing or
+ * expired timestamp, or mismatched ECDSA-SHA256 signature. `detail` says
+ * which, for the log.
+ */
+export class InvalidSendGridWebhook extends Data.TaggedError(
+  "InvalidSendGridWebhook"
+)<{
+  readonly detail: string;
+}> {}
 
 /** Credentials for sending through SendGrid Email API v3. */
 export interface SendGridSettings {

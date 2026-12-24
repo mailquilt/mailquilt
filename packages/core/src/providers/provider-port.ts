@@ -1,7 +1,7 @@
 import type { SendFailed, Sender } from "@repo/domain";
 import type { Effect } from "effect";
 
-import type { SendDeferred } from "./send-deferred.ts";
+import type { SendDeferred } from "./send-errors.ts";
 
 /**
  * One email to hand to a Provider: its plain text, its HTML, or both, where

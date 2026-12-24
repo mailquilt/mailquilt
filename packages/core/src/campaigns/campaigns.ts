@@ -73,7 +73,7 @@ import {
   EventRetention,
   eventRetentionCutoff,
 } from "../delivery/event-retention.ts";
-import { DeploymentMode } from "../instance/deployment-mode.ts";
+import { DeploymentMode } from "../instance/instance-config.ts";
 import { sendConfirmationEmail } from "../lists/confirmations.ts";
 import { preferencesUrl } from "../lists/preferences-link.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
@@ -106,8 +106,11 @@ import {
   supportsBatchSend,
 } from "../providers/provider.ts";
 import type { ProviderConnectionWithCredentials } from "../providers/provider.ts";
-import type { SendBounced, SyncBounceKind } from "../providers/send-bounced.ts";
-import type { SendDeferred } from "../providers/send-deferred.ts";
+import type {
+  SendBounced,
+  SyncBounceKind,
+  SendDeferred,
+} from "../providers/send-errors.ts";
 import type { SendGridProvider } from "../providers/sendgrid/sendgrid-provider.ts";
 import type { SesProvider } from "../providers/ses/ses-provider.ts";
 import { pollSmtpBounceMailbox } from "../providers/smtp/smtp-bounce-mailboxes.ts";
@@ -124,19 +127,23 @@ import { consumeRateLimit } from "../security/rate-limiter.ts";
 import { requireReadySendingDomain } from "../sending-domains/sending-domains.ts";
 import { plainTextOf } from "../shared/plain-text.ts";
 import { deliverTransactionalMessage } from "../transactional/transactional-messages.ts";
-import { BatchDeferred } from "./batch-deferred.ts";
-import { BatchStillSending } from "./batch-still-sending.ts";
-import { CampaignChanged } from "./campaign-changed.ts";
 import { resolveCampaignDispatchLane } from "./campaign-dispatch-lane.ts";
 import type { CampaignDispatchLane } from "./campaign-dispatch-lane.ts";
+import {
+  BatchDeferred,
+  BatchStillSending,
+  CampaignChanged,
+} from "./campaign-errors.ts";
+import {
+  EvaluateCampaignSample,
+  PrepareCampaignSnapshot,
+  SendCampaignBatch,
+  StartScheduledCampaign,
+} from "./campaign-jobs.ts";
 import {
   compileCampaignTemplate,
   renderCompiledCampaignEmail,
 } from "./campaign-render.ts";
-import { EvaluateCampaignSample } from "./evaluate-campaign-sample.ts";
-import { PrepareCampaignSnapshot } from "./prepare-campaign-snapshot.ts";
-import { SendCampaignBatch } from "./send-campaign-batch.ts";
-import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
 import { unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe.ts";
 
 /** How many of a Campaign's recipients one queue message sends to. */

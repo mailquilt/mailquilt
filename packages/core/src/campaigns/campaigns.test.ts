@@ -44,9 +44,11 @@ import {
   openTrackingUrl,
   rewriteLinksForTracking,
 } from "../delivery/tracking.ts";
-import { DeploymentMode } from "../instance/deployment-mode.ts";
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
-import { PublicUrl } from "../instance/public-url.ts";
+import {
+  DeploymentMode,
+  PublicPagesUrl,
+  PublicUrl,
+} from "../instance/instance-config.ts";
 import { SystemMailer } from "../instance/system-mailer.ts";
 import { Confirmations } from "../lists/confirmations.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
@@ -55,7 +57,7 @@ import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import type { ProviderConnectionWithCredentials } from "../providers/provider.ts";
-import { SendDeferred } from "../providers/send-deferred.ts";
+import { SendDeferred } from "../providers/send-errors.ts";
 import { SendGridProvider } from "../providers/sendgrid/sendgrid-provider.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
 import { ImapClient } from "../providers/smtp/imap-client.ts";
@@ -69,7 +71,8 @@ import { txtRecord } from "../sending-domains/scripted-dns.ts";
 import { SendingDomains } from "../sending-domains/sending-domains.ts";
 import { plainTextOf } from "../shared/plain-text.ts";
 import { TransactionalMessages } from "../transactional/transactional-messages.ts";
-import { CampaignChanged } from "./campaign-changed.ts";
+import { CampaignChanged } from "./campaign-errors.ts";
+import { SendCampaignBatch, StartScheduledCampaign } from "./campaign-jobs.ts";
 import {
   compileAutomationStepTemplate,
   compileCampaignTemplate,
@@ -87,8 +90,6 @@ import {
   sendCampaign,
 } from "./campaigns.ts";
 import type { CampaignBatch, RecipientOutcome } from "./campaigns.ts";
-import { SendCampaignBatch } from "./send-campaign-batch.ts";
-import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");

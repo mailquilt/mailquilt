@@ -41,8 +41,7 @@ import type {
   ClickTrackingTarget,
   OpenTrackingTarget,
 } from "../delivery/tracking.ts";
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
-import { PublicUrl } from "../instance/public-url.ts";
+import { PublicPagesUrl, PublicUrl } from "../instance/instance-config.ts";
 import { plainTextOf } from "../shared/plain-text.ts";
 
 const INTERNAL_PATHS = new Set([

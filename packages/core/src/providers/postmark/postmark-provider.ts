@@ -6,7 +6,7 @@ import type {
   PostmarkTarget,
   SendFailed,
 } from "@repo/domain";
-import { Context } from "effect";
+import { Context, Data } from "effect";
 import type { Effect, Option, Redacted } from "effect";
 
 import type {
@@ -14,7 +14,18 @@ import type {
   ProviderUnsubscribe,
 } from "../../delivery/delivery-feedback.ts";
 import type { Provider } from "../provider-port.ts";
-import type { InvalidPostmarkWebhook } from "./invalid-postmark-webhook.ts";
+
+/**
+ * A request that isn't a valid Postmark webhook authenticated with this
+ * connection's webhook secret header: missing or mismatched
+ * `X-Mailquilt-Webhook-Secret`, or malformed JSON payload. `detail` says
+ * which, for the log.
+ */
+export class InvalidPostmarkWebhook extends Data.TaggedError(
+  "InvalidPostmarkWebhook"
+)<{
+  readonly detail: string;
+}> {}
 
 /** Which Postmark Message Stream a send uses, and its Server API token. */
 export interface PostmarkSettings {

@@ -46,8 +46,8 @@ import { SesProvider } from "../providers/ses/ses-provider.ts";
 import { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
 import { consumeRateLimit } from "../security/rate-limiter.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
+import { PublicUrl } from "./instance-config.ts";
 import { Instance } from "./instance.ts";
-import { PublicUrl } from "./public-url.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
 import type { SystemMailerTarget } from "./system-mailer-config.ts";
 

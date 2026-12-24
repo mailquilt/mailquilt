@@ -1,0 +1,56 @@
+import { CampaignIdSchema, OrganizationIdSchema } from "@repo/domain";
+import { Schema } from "effect";
+
+import { CampaignDispatchLaneSchema } from "./campaign-dispatch-lane.ts";
+
+/**
+ * Evaluates a Sample-first Campaign's delivery health after its 30-minute
+ * wait (`startAfter`, ADR 0017), dispatching remaining batches if healthy or
+ * pausing with `sample-failed` and alerting Organization owners.
+ */
+export class EvaluateCampaignSample extends Schema.TaggedClass<EvaluateCampaignSample>()(
+  "EvaluateCampaignSample",
+  {
+    organizationId: OrganizationIdSchema,
+    campaignId: CampaignIdSchema,
+    evaluateAt: Schema.DateTimeUtc,
+  }
+) {}
+
+/**
+ * Snapshots the next keyset chunk of a large Campaign's recipients while it is
+ * in `preparing`, committing each chunk independently and transitioning to
+ * `sending` with the initial sliding window once complete.
+ */
+export class PrepareCampaignSnapshot extends Schema.TaggedClass<PrepareCampaignSnapshot>()(
+  "PrepareCampaignSnapshot",
+  {
+    organizationId: OrganizationIdSchema,
+    campaignId: CampaignIdSchema,
+    lane: Schema.optionalKey(CampaignDispatchLaneSchema),
+  }
+) {}
+
+/** Send one batch of a Campaign's recipients: those still queued in `batch`. */
+export class SendCampaignBatch extends Schema.TaggedClass<SendCampaignBatch>()(
+  "SendCampaignBatch",
+  {
+    organizationId: OrganizationIdSchema,
+    campaignId: CampaignIdSchema,
+    batch: Schema.Int,
+    lane: Schema.optionalKey(CampaignDispatchLaneSchema),
+  }
+) {}
+
+/**
+ * Start sending a Campaign scheduled for `at`, if it still is: one whose
+ * schedule was cancelled or moved, or that already started, is left alone.
+ */
+export class StartScheduledCampaign extends Schema.TaggedClass<StartScheduledCampaign>()(
+  "StartScheduledCampaign",
+  {
+    organizationId: OrganizationIdSchema,
+    campaignId: CampaignIdSchema,
+    at: Schema.DateTimeUtcFromString,
+  }
+) {}

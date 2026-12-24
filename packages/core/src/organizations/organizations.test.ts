@@ -12,8 +12,7 @@ import {
 import { TestClock } from "effect/testing";
 
 import { CurrentUser } from "../account/current-user.ts";
-import { StorageError } from "../images/storage-error.ts";
-import { Storage } from "../images/storage.ts";
+import { StorageError, Storage } from "../images/storage.ts";
 import { SystemMailer } from "../instance/system-mailer.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { deleteOrganization, Organizations } from "./organizations.ts";

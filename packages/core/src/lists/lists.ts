@@ -15,15 +15,14 @@ import { Context, Effect, Option } from "effect";
 import type { DateTime } from "effect";
 
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
-import { DeploymentMode } from "../instance/deployment-mode.ts";
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
+import { DeploymentMode, PublicPagesUrl } from "../instance/instance-config.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { currentConsentActor } from "../organizations/current-membership.ts";
 import type { MembershipActor } from "../organizations/current-membership.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Queue } from "../queue/queue.ts";
-import { SendConfirmationEmail } from "./send-confirmation-email.ts";
+import { SendConfirmationEmail } from "./list-jobs.ts";
 import { SignupPageCache } from "./signup-page-cache.ts";
 
 /** What a new List is made from. */

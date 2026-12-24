@@ -10,8 +10,8 @@ import {
 import { Effect, Exit, Redacted } from "effect";
 import { Base64 } from "effect/encoding";
 
-import { InvalidToken } from "../../security/invalid-token.ts";
 import {
+  InvalidToken,
   SignedTokens,
   signedTokensLayer,
 } from "../../security/signed-tokens.ts";

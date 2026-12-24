@@ -2,8 +2,7 @@ import type { SendFailed } from "@repo/domain";
 import { Context, DateTime, Effect, Layer, Option, Ref } from "effect";
 
 import type { OutgoingEmail } from "../provider-port.ts";
-import type { SendBounced } from "../send-bounced.ts";
-import type { SendDeferred } from "../send-deferred.ts";
+import type { SendBounced, SendDeferred } from "../send-errors.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import type { SmtpSettings } from "./smtp-provider.ts";
 

@@ -19,7 +19,7 @@ import { Context, Effect, Option, Schema } from "effect";
 
 import { CurrentUser } from "../account/current-user.ts";
 import { createCampaignWithOrigin } from "../campaigns/campaigns.ts";
-import { DeploymentMode } from "../instance/deployment-mode.ts";
+import { DeploymentMode } from "../instance/instance-config.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";

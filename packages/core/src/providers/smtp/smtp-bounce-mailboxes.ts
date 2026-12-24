@@ -51,7 +51,7 @@ import {
   withSecurityEventTransaction,
 } from "../../organizations/security-events.ts";
 import { Queue } from "../../queue/queue.ts";
-import type { CredentialsUnreadable } from "../../security/credentials-unreadable.ts";
+import type { CredentialsUnreadable } from "../../security/credential-cipher.ts";
 import { consumeRateLimit } from "../../security/rate-limiter.ts";
 import type { RateLimitInfo } from "../../security/rate-limiter.ts";
 import { ProviderConnections } from "../provider-connections.ts";

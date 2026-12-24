@@ -9,3 +9,11 @@ import { Data } from "effect";
 export class InvalidSnsMessage extends Data.TaggedError("InvalidSnsMessage")<{
   readonly detail: string;
 }> {}
+
+/**
+ * SNS couldn't be reached to fetch its signing certificate or confirm a
+ * subscription. SNS delivers the message again later.
+ */
+export class SnsUnreachable extends Data.TaggedError("SnsUnreachable")<{
+  readonly detail: string;
+}> {}

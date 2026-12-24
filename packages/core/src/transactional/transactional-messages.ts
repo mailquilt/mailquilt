@@ -22,8 +22,10 @@ import {
   recordHostedAcceptedSend,
   requireSoftBufferVolumeAvailable,
 } from "../billing/billing.ts";
-import { BatchDeferred } from "../campaigns/batch-deferred.ts";
-import { BatchStillSending } from "../campaigns/batch-still-sending.ts";
+import {
+  BatchDeferred,
+  BatchStillSending,
+} from "../campaigns/campaign-errors.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
@@ -34,7 +36,7 @@ import {
   sendThrough,
 } from "../providers/provider.ts";
 import type { ProviderConnectionWithCredentials } from "../providers/provider.ts";
-import type { SyncBounceKind } from "../providers/send-bounced.ts";
+import type { SyncBounceKind } from "../providers/send-errors.ts";
 import {
   signSmtpFeedbackToken,
   SMTP_FEEDBACK_HEADER,

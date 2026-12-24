@@ -33,9 +33,8 @@ import { CurrentUser } from "../account/current-user.ts";
 import { TrackingDomainCache } from "../delivery/tracking-domain-cache.ts";
 import { ImageCache } from "../images/image-cache.ts";
 import { Storage } from "../images/storage.ts";
-import { DeploymentMode } from "../instance/deployment-mode.ts";
 import type { InstanceAdmin } from "../instance/instance-admin.ts";
-import { PublicUrl } from "../instance/public-url.ts";
+import { DeploymentMode, PublicUrl } from "../instance/instance-config.ts";
 import {
   sendBillingHighVolumeVerificationEmail,
   sendBillingPaymentFailedEmail,

@@ -1,10 +1,14 @@
-import { Context, Effect, Layer, Redacted, Result } from "effect";
+import { Context, Data, Effect, Layer, Redacted, Result } from "effect";
 import { Aead, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 
 import { decodeUtf8, encodeUtf8 } from "../shared/utf8.ts";
-import { CredentialsUnreadable } from "./credentials-unreadable.ts";
 import { parseEncryptionKeys } from "./encryption-keys.ts";
+
+/** The value was sealed with a key this deployment no longer has, for another row, or was changed. */
+export class CredentialsUnreadable extends Data.TaggedError(
+  "CredentialsUnreadable"
+) {}
 
 const NONCE_LENGTH = 12;
 

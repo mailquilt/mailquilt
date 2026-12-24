@@ -3,7 +3,7 @@ import { Context } from "effect";
 import type { Effect, Option } from "effect";
 
 import type { Provider } from "../provider-port.ts";
-import type { SendBounced } from "../send-bounced.ts";
+import type { SendBounced } from "../send-errors.ts";
 
 /** Where an SMTP Provider Connection sends, and what it signs in with, if anything. */
 export interface SmtpSettings {

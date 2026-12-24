@@ -9,7 +9,7 @@ import {
 import { DateTime, Duration, Effect, Layer, Option, Redacted } from "effect";
 
 import { CurrentUser } from "../account/current-user.ts";
-import { PublicUrl } from "../instance/public-url.ts";
+import { PublicUrl } from "../instance/instance-config.ts";
 import { SystemMailer } from "../instance/system-mailer.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";

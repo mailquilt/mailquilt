@@ -17,9 +17,11 @@ import { Base64 } from "effect/encoding";
 import type { ProviderFeedback } from "../../delivery/delivery-feedback.ts";
 import { decodeUtf8, encodeUtf8 } from "../../shared/utf8.ts";
 import type { OutgoingEmail } from "../provider-port.ts";
-import type { SendDeferred } from "../send-deferred.ts";
-import { InvalidSendGridWebhook } from "./invalid-sendgrid-webhook.ts";
-import { SendGridProvider } from "./sendgrid-provider.ts";
+import type { SendDeferred } from "../send-errors.ts";
+import {
+  InvalidSendGridWebhook,
+  SendGridProvider,
+} from "./sendgrid-provider.ts";
 import type {
   SendGridConfiguredWebhooks,
   SendGridConfigureWebhooksInput,

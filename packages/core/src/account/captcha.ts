@@ -12,7 +12,7 @@ import {
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
-import { DeploymentMode } from "../instance/deployment-mode.ts";
+import { DeploymentMode } from "../instance/instance-config.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 
 /** Name of the hidden honeypot input rendered when Turnstile isn't configured. */

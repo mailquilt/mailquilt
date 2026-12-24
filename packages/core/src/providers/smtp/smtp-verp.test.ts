@@ -13,8 +13,10 @@ import {
 import { DateTime, Effect, Exit, Redacted } from "effect";
 import { Base64 } from "effect/encoding";
 
-import { InvalidToken } from "../../security/invalid-token.ts";
-import { signedTokensLayer } from "../../security/signed-tokens.ts";
+import {
+  InvalidToken,
+  signedTokensLayer,
+} from "../../security/signed-tokens.ts";
 import type { DeliveryFeedbackTarget } from "./smtp-feedback-token.ts";
 import {
   buildSmtpBounceEnvelope,

@@ -16,12 +16,11 @@ import type {
 } from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
 
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
+import { PublicPagesUrl } from "../instance/instance-config.ts";
 import { preferencesPath } from "../lists/preferences-link.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
-import { InvalidToken } from "../security/invalid-token.ts";
-import { SignedTokens } from "../security/signed-tokens.ts";
+import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
 
 /** Whom an unsubscribe link is for: one Contact from either a Campaign or an Automation Send Step. */
 export type UnsubscribeTarget =

@@ -11,11 +11,13 @@ import { Base64, Hex } from "effect/encoding";
 
 import { DeliveryFeedback } from "../../delivery/delivery-feedback.ts";
 import type { ProviderFeedback } from "../../delivery/delivery-feedback.ts";
-import { PublicUrl } from "../../instance/public-url.ts";
+import { PublicUrl } from "../../instance/instance-config.ts";
 import { SystemMailer } from "../../instance/system-mailer.ts";
 import { Organizations } from "../../organizations/organizations.ts";
-import { InvalidToken } from "../../security/invalid-token.ts";
-import { signedTokensLayer } from "../../security/signed-tokens.ts";
+import {
+  InvalidToken,
+  signedTokensLayer,
+} from "../../security/signed-tokens.ts";
 import { encodeUtf8 } from "../../shared/utf8.ts";
 import { ProviderConnections } from "../provider-connections.ts";
 import { signSmtpFeedbackToken } from "./smtp-feedback-token.ts";

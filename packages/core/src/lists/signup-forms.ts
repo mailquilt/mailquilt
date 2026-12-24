@@ -26,7 +26,7 @@ import { Captcha } from "../account/captcha.ts";
 import { checkContactEmail } from "../address-checks/address-checks.ts";
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
 import { isOrganizationIdBillingReadOnly } from "../billing/billing.ts";
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
+import { PublicPagesUrl } from "../instance/instance-config.ts";
 import {
   captureTelemetry,
   whenTelemetryEnabled,
@@ -38,12 +38,13 @@ import {
 import { Queue } from "../queue/queue.ts";
 import type { RateLimitRule } from "../security/rate-limiter.ts";
 import { RateLimiter } from "../security/rate-limiter.ts";
-import { InvalidSignupEmail } from "./invalid-signup-email.ts";
-import { SendConfirmationEmail } from "./send-confirmation-email.ts";
-import { SignupEmailTypo } from "./signup-email-typo.ts";
-import { SignupFormNotFound } from "./signup-form-not-found.ts";
+import { SendConfirmationEmail, VerifySignupAddress } from "./list-jobs.ts";
+import {
+  InvalidSignupEmail,
+  SignupEmailTypo,
+  SignupFormNotFound,
+} from "./signup-errors.ts";
 import { SignupPageCache } from "./signup-page-cache.ts";
-import { VerifySignupAddress } from "./verify-signup-address.ts";
 
 const SIGNUP_FORM_RATE_LIMIT: RateLimitRule = {
   max: 10,

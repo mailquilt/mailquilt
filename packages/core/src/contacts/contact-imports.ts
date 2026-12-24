@@ -33,7 +33,7 @@ import {
 } from "../address-checks/integrations.ts";
 import type { AddressVerificationWithCredentials } from "../address-checks/integrations.ts";
 import { isOrganizationBillingReadOnly } from "../billing/billing.ts";
-import { SendConfirmationEmail } from "../lists/send-confirmation-email.ts";
+import { SendConfirmationEmail } from "../lists/list-jobs.ts";
 import {
   bucketCount,
   bucketDurationMs,

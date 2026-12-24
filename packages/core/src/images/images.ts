@@ -22,7 +22,7 @@ import type { DateTime } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { CurrentUser } from "../account/current-user.ts";
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
+import { PublicPagesUrl } from "../instance/instance-config.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import {
   bucketImageBytes,
@@ -37,7 +37,7 @@ import {
   ImageCache,
 } from "./image-cache.ts";
 import type { CachedImage, LoadedPublicImage } from "./image-cache.ts";
-import type { StorageError } from "./storage-error.ts";
+import type { StorageError } from "./storage.ts";
 import { Storage } from "./storage.ts";
 import { withUploadTimeouts } from "./upload-stream.ts";
 

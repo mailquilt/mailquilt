@@ -21,10 +21,12 @@ import { TestClock } from "effect/testing";
 
 import { CurrentUser } from "../account/current-user.ts";
 import { Automations } from "../automations/automations-port.ts";
-import { DeploymentMode } from "../instance/deployment-mode.ts";
 import { InstanceAdmin } from "../instance/instance-admin.ts";
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
-import { PublicUrl } from "../instance/public-url.ts";
+import {
+  DeploymentMode,
+  PublicPagesUrl,
+  PublicUrl,
+} from "../instance/instance-config.ts";
 import {
   CurrentOrganization,
   currentOrganizationId,

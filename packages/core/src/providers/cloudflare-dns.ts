@@ -14,7 +14,7 @@ import type { Redacted } from "effect";
 
 import { CurrentUser } from "../account/current-user.ts";
 import { TrackingDomainConfig } from "../delivery/tracking-domain-config.ts";
-import { DeploymentMode } from "../instance/deployment-mode.ts";
+import { DeploymentMode } from "../instance/instance-config.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";

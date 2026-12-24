@@ -16,8 +16,7 @@ import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
 import { Unsubscribes } from "../campaigns/unsubscribe.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
-import { InvalidToken } from "../security/invalid-token.ts";
-import { SignedTokens } from "../security/signed-tokens.ts";
+import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
 import type { PreferencesTarget } from "./preferences-link.ts";
 
 /** One of the Lists a Contact has a Subscription to, and its status. */

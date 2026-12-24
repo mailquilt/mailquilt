@@ -32,10 +32,12 @@ import type { OrganizationTrackingDomainState } from "../delivery/tracking-domai
 import { TrackingDomainConfig } from "../delivery/tracking-domain-config.ts";
 import { ImageCache } from "../images/image-cache.ts";
 import { Storage } from "../images/storage.ts";
-import { DeploymentMode } from "../instance/deployment-mode.ts";
 import type { InstanceAdmin } from "../instance/instance-admin.ts";
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
-import { PublicUrl } from "../instance/public-url.ts";
+import {
+  DeploymentMode,
+  PublicPagesUrl,
+  PublicUrl,
+} from "../instance/instance-config.ts";
 import { sendSecurityAlertEmail } from "../instance/system-mailer.ts";
 import { SignupPageCache } from "../lists/signup-page-cache.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";

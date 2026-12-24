@@ -11,14 +11,13 @@ import {
   notifyOwnersCampaignAutoPaused,
 } from "../../delivery/delivery-feedback.ts";
 import type { SesFeedback } from "../../delivery/delivery-feedback.ts";
-import { PublicUrl } from "../../instance/public-url.ts";
+import { PublicUrl } from "../../instance/instance-config.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
-import { InvalidToken } from "../../security/invalid-token.ts";
-import { SignedTokens } from "../../security/signed-tokens.ts";
+import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
-import { InvalidSnsMessage } from "./invalid-sns-message.ts";
+import { InvalidSnsMessage } from "./ses-errors.ts";
+import type { SnsUnreachable } from "./ses-errors.ts";
 import { ProviderSetupSessions } from "./ses-setup-sessions.ts";
-import type { SnsUnreachable } from "./sns-unreachable.ts";
 
 /**
  * An SNS message whose signature has been checked. `id` is SNS's

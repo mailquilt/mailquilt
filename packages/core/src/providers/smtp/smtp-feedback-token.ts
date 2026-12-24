@@ -16,8 +16,7 @@ import type {
 } from "@repo/domain";
 import { Effect, Schema } from "effect";
 
-import { InvalidToken } from "../../security/invalid-token.ts";
-import { SignedTokens } from "../../security/signed-tokens.ts";
+import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 
 /** Header carrying a signed SMTP delivery feedback token containing IDs only. */
 export const SMTP_FEEDBACK_HEADER = "X-Mailquilt-Feedback";

@@ -22,19 +22,19 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
+import { PublicPagesUrl } from "../instance/instance-config.ts";
 import { Organizations } from "../organizations/organizations.ts";
 import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import type { OutgoingEmail } from "../providers/provider-port.ts";
 import type { ProviderConnectionWithCredentials } from "../providers/provider.ts";
-import { SendDeferred } from "../providers/send-deferred.ts";
+import { SendDeferred } from "../providers/send-errors.ts";
 import { SendGridProvider } from "../providers/sendgrid/sendgrid-provider.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
 import { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
 import { QUEUE_RETRIES } from "../queue/queue.ts";
-import { CredentialsUnreadable } from "../security/credentials-unreadable.ts";
+import { CredentialsUnreadable } from "../security/credential-cipher.ts";
 import { SignedTokens } from "../security/signed-tokens.ts";
 import {
   Confirmations,
@@ -45,7 +45,7 @@ import type {
   ConfirmationDelivery,
   PendingConfirmation,
 } from "./confirmations.ts";
-import { SendConfirmationEmail } from "./send-confirmation-email.ts";
+import { SendConfirmationEmail } from "./list-jobs.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");

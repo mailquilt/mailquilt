@@ -21,9 +21,11 @@ import type {
 } from "../../delivery/delivery-feedback.ts";
 import { encodeUtf8 } from "../../shared/utf8.ts";
 import type { OutgoingEmail } from "../provider-port.ts";
-import type { SendDeferred } from "../send-deferred.ts";
-import { InvalidPostmarkWebhook } from "./invalid-postmark-webhook.ts";
-import { PostmarkProvider } from "./postmark-provider.ts";
+import type { SendDeferred } from "../send-errors.ts";
+import {
+  InvalidPostmarkWebhook,
+  PostmarkProvider,
+} from "./postmark-provider.ts";
 import type {
   PostmarkConfiguredWebhooks,
   PostmarkConfigureWebhooksInput,
