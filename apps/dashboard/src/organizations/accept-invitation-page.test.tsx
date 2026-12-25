@@ -646,4 +646,76 @@ describe("Accept invitation page", () => {
       verificationEmail: null,
     });
   });
+
+  it("keeps signed-in actions disabled behind loading state while post-accept invalidation finishes", async () => {
+    const { promise: pendingOrgs, resolve: releaseOrgs } =
+      Promise.withResolvers<undefined>();
+
+    let acceptCalls = 0;
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { expiresAt: "2026-12-31T00:00:00.000Z", id: "s1" },
+          user: {
+            email: "maya@fernhillcoffee.com",
+            id: "u1",
+            instanceAdmin: false,
+            name: "Maya",
+          },
+        })
+      ),
+      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
+      http.get("*/api/invitations/preview", () =>
+        HttpResponse.json({
+          expiresAt: "2026-12-11T10:00:00.000Z",
+          organizationName: "Fernhill Coffee",
+          role: "admin",
+        })
+      ),
+      http.post("*/api/invitations/accept", () => {
+        acceptCalls += 1;
+
+        return HttpResponse.json({
+          id: "org_01h455vb4pex5vsknk084sn02q",
+          name: "Fernhill Coffee",
+          onboardingGoal: null,
+          postalAddress: null,
+          role: "admin",
+          suspendedAt: null,
+          suspendedReason: null,
+          trackingDomain: null,
+          trackingDomainLastCheck: null,
+          trackingDomainVerifiedAt: null,
+        });
+      }),
+      http.get("*/api/organizations", async () => {
+        await pendingOrgs;
+
+        return HttpResponse.json([]);
+      })
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderInvite("signed-in-token");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Accept invitation" })
+    );
+
+    await expect.poll(() => acceptCalls).toBe(1);
+    await expect
+      .poll(() => ({
+        acceptButton: screen.queryByRole("button", {
+          name: "Accept invitation",
+        }),
+        switchButton: screen.queryByRole("button", {
+          name: "Use a different account",
+        }),
+      }))
+      .toStrictEqual({ acceptButton: null, switchButton: null });
+
+    releaseOrgs(undefined);
+    await screen.findByText("Home landed");
+  });
 });

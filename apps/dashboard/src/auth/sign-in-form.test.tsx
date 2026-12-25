@@ -745,4 +745,30 @@ describe("sign-in form", () => {
       )
     ).resolves.toBeDefined();
   });
+
+  it("clears validation error and aria-invalid when switching between authenticator and backup code", async () => {
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SignInForm initialTwoFactor />
+      </QueryClientProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+
+    await screen.findByText("Enter the 6-digit code from your app.");
+    expect(
+      screen.getByLabelText("Verification code").getAttribute("aria-invalid")
+    ).toBe("true");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use a backup code instead" })
+    );
+
+    const backupInput = await screen.findByLabelText("Backup code");
+
+    expect(
+      screen.queryByText("Enter the 6-digit code from your app.")
+    ).toBeNull();
+    expect(backupInput.getAttribute("aria-invalid")).not.toBe("true");
+  });
 });

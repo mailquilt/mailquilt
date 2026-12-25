@@ -164,6 +164,7 @@ export const TurnstileWidget = ({
   const [loadFailed, setLoadFailed] = useState(false);
   const theme = useTurnstileTheme();
   const renderedThemeRef = useRef(theme);
+  const lastResetSignalRef = useRef(resetSignal);
 
   useEffect(() => {
     onTokenRef.current = onToken;
@@ -286,10 +287,11 @@ export const TurnstileWidget = ({
   }, [loadFailed, siteKey, theme]);
 
   useEffect(() => {
-    if (resetSignal === 0) {
+    if (resetSignal === lastResetSignalRef.current) {
       return;
     }
 
+    lastResetSignalRef.current = resetSignal;
     onTokenRef.current(null);
     resetTurnstileWidget(widgetIdRef.current);
   }, [resetSignal]);

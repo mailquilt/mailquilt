@@ -18,6 +18,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
+import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -845,17 +846,59 @@ const ConnectedAddressVerificationBody = ({
   );
 };
 
-const resolveDraftSettings = (
-  saved: AddressVerificationSettings,
-  draft: Partial<AddressVerificationSettings>
+const EMPTY_VERIFICATION_SETTINGS: AddressVerificationSettings = {
+  actionOnCatchAll: "flag",
+  actionOnInvalid: "block",
+  onlyUnmailed: true,
+  runOnImports: true,
+  runOnSignups: true,
+};
+
+const integrationDraftResetKey = (
+  organizationId: Organization["id"],
+  integration: AddressVerificationIntegration | null | undefined
 ) =>
-  ({
-    actionOnCatchAll: draft.actionOnCatchAll ?? saved.actionOnCatchAll,
-    actionOnInvalid: draft.actionOnInvalid ?? saved.actionOnInvalid,
-    onlyUnmailed: draft.onlyUnmailed ?? saved.onlyUnmailed,
-    runOnImports: draft.runOnImports ?? saved.runOnImports,
-    runOnSignups: draft.runOnSignups ?? saved.runOnSignups,
-  }) satisfies AddressVerificationSettings;
+  integration === undefined || integration === null
+    ? "none"
+    : `${organizationId}:${integration.vendor}`;
+
+const firstMutationError = (
+  toggleError: Error | null,
+  updateError: Error | null
+) => toggleError ?? updateError;
+
+const resolveConnectedFooter = (
+  integration: AddressVerificationIntegration | null,
+  currentSettings: AddressVerificationSettings | null,
+  canManage: boolean
+) => {
+  if (integration === null || currentSettings === null) {
+    return {
+      connectedFooter: null,
+      connectedVendor: null,
+      isDirty: false,
+    };
+  }
+
+  const connectedVendor = addressVerificationVendorInfo(integration.vendor);
+  const isDirty = hasSettingsChanges(integration.settings, currentSettings);
+
+  return {
+    connectedFooter: connectedFooterMessage({
+      canManage,
+      enabled: integration.enabled,
+      isDirty,
+      vendor: connectedVendor,
+    }),
+    connectedVendor,
+    isDirty,
+  };
+};
+
+const areVerificationSettingsEqual = (
+  left: AddressVerificationSettings,
+  right: AddressVerificationSettings
+) => !hasSettingsChanges(left, right);
 
 const hasSettingsChanges = (
   saved: AddressVerificationSettings,
@@ -901,9 +944,16 @@ export const AddressVerificationIntegrationCard = ({
       addressVerificationVendorInfo("zerobounce")
     );
 
-  const [draftSettings, setDraftSettings] = useState<
-    Partial<AddressVerificationSettings>
-  >({});
+  const syncedSettings = useSyncedDraft<AddressVerificationSettings>(
+    integrationQuery.data?.settings ?? EMPTY_VERIFICATION_SETTINGS,
+    {
+      isEqual: areVerificationSettingsEqual,
+      resetKey: integrationDraftResetKey(
+        organization.id,
+        integrationQuery.data
+      ),
+    }
+  );
 
   const isConnected =
     integrationQuery.data !== undefined && integrationQuery.data !== null;
@@ -950,33 +1000,24 @@ export const AddressVerificationIntegrationCard = ({
   }
 
   const integration = integrationQuery.data;
+  const currentSettings = integration === null ? null : syncedSettings.draft;
 
-  const connectedVendor =
-    integration === null
-      ? null
-      : addressVerificationVendorInfo(integration.vendor);
+  const { connectedFooter, connectedVendor, isDirty } = resolveConnectedFooter(
+    integration,
+    currentSettings,
+    canManage
+  );
 
   const dialogVendor = connectedVendor ?? lastDialogVendor;
 
-  const currentSettings =
-    integration === null
-      ? null
-      : resolveDraftSettings(integration.settings, draftSettings);
-
-  const isDirty =
-    integration !== null &&
-    currentSettings !== null &&
-    hasSettingsChanges(integration.settings, currentSettings);
+  const busy = toggle.isPending || update.isPending;
 
   const handleToggleEnabled = (checked: boolean) => {
-    if (toggle.isPending || update.isPending || connectedVendor === null) {
+    if (busy || connectedVendor === null) {
       return;
     }
 
-    if (toggle.isError) {
-      toggle.reset();
-    }
-
+    toggle.reset();
     update.reset();
 
     toggle.mutate(
@@ -996,8 +1037,7 @@ export const AddressVerificationIntegrationCard = ({
   const handleSave = () => {
     if (
       !isDirty ||
-      update.isPending ||
-      toggle.isPending ||
+      busy ||
       currentSettings === null ||
       connectedVendor === null
     ) {
@@ -1009,8 +1049,8 @@ export const AddressVerificationIntegrationCard = ({
     update.mutate(
       { settings: currentSettings },
       {
-        onSuccess: () => {
-          setDraftSettings({});
+        onSuccess: (updated) => {
+          syncedSettings.markSaved(updated.settings);
           toasts.add({ title: `Saved ${connectedVendor.name} settings` });
         },
       }
@@ -1018,54 +1058,27 @@ export const AddressVerificationIntegrationCard = ({
   };
 
   const handleDisconnected = () => {
-    setDraftSettings({});
-
-    if (toggle.isError) {
-      toggle.reset();
-    }
-
-    if (update.isError) {
-      update.reset();
-    }
+    syncedSettings.reset();
+    toggle.reset();
+    update.reset();
   };
 
-  const handleOpenRotate = () => {
+  const openVendorDialog = (dialog: {
+    readonly setOpen: (next: boolean) => void;
+  }) => {
     if (connectedVendor !== null) {
       setLastDialogVendor(connectedVendor);
     }
 
-    rotateDialog.setOpen(true);
+    dialog.setOpen(true);
   };
 
-  const handleOpenDisconnect = () => {
-    if (connectedVendor !== null) {
-      setLastDialogVendor(connectedVendor);
-    }
-
-    disconnectDialog.setOpen(true);
-  };
-
-  let updateError: Error | null = null;
-
-  if (toggle.isError) {
-    updateError = toggle.error;
-  } else if (update.isError) {
-    updateError = update.error;
-  }
+  const updateError = firstMutationError(toggle.error, update.error);
 
   const isConnectedSection =
     integration !== null &&
     currentSettings !== null &&
     connectedVendor !== null;
-
-  const connectedFooter = isConnectedSection
-    ? connectedFooterMessage({
-        canManage,
-        enabled: integration.enabled,
-        isDirty,
-        vendor: connectedVendor,
-      })
-    : null;
 
   return (
     <>
@@ -1100,14 +1113,17 @@ export const AddressVerificationIntegrationCard = ({
             footerMessage={connectedFooter}
             integration={integration}
             masterSwitchId={masterSwitchId}
-            onOpenDisconnect={handleOpenDisconnect}
-            onOpenRotate={handleOpenRotate}
+            onOpenDisconnect={() => openVendorDialog(disconnectDialog)}
+            onOpenRotate={() => openVendorDialog(rotateDialog)}
             onSettingsChange={(patch) => {
               if (update.isError) {
                 update.reset();
               }
 
-              setDraftSettings((previous) => ({ ...previous, ...patch }));
+              syncedSettings.setDraft((previous) => ({
+                ...previous,
+                ...patch,
+              }));
             }}
             onToggleEnabled={handleToggleEnabled}
             rotateButtonRef={rotateButtonRef}

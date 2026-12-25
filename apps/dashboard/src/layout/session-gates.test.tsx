@@ -1,4 +1,4 @@
-import { Sidebar } from "@cloudflare/kumo";
+import { Sidebar, Toasty } from "@cloudflare/kumo";
 import {
   QueryClientProvider,
   useMutation,
@@ -37,10 +37,12 @@ const Home = () => {
   const account = useAccount();
 
   return (
-    <Sidebar.Provider>
-      <p>Home for {account.name}</p>
-      <AccountMenu account={account} />
-    </Sidebar.Provider>
+    <Toasty>
+      <Sidebar.Provider>
+        <p>Home for {account.name}</p>
+        <AccountMenu account={account} />
+      </Sidebar.Provider>
+    </Toasty>
   );
 };
 

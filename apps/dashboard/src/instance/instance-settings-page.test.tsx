@@ -1699,4 +1699,34 @@ describe("Instance settings", () => {
       },
     });
   });
+
+  it("sets aria-busy via transitioning on the usage telemetry switch while saving", async () => {
+    const pending = Promise.withResolvers<Response>();
+
+    answerSettings({
+      signUp: "open",
+      systemMailer: SAVED,
+      telemetry: { ...TELEMETRY, enabled: false },
+    });
+    server.use(
+      http.put("*/api/instance/settings/telemetry", () => pending.promise)
+    );
+    renderPage();
+
+    const toggle = await screen.findByRole("switch", {
+      name: "Send anonymous usage telemetry",
+    });
+
+    fireEvent.click(toggle);
+
+    await expect.poll(() => toggle.getAttribute("aria-busy")).toBe("true");
+    pending.resolve(
+      HttpResponse.json({
+        signUp: "open",
+        systemMailer: SAVED,
+        telemetry: { ...TELEMETRY, enabled: true },
+      })
+    );
+    await expect.poll(() => toggle.getAttribute("aria-busy")).toBeNull();
+  });
 });

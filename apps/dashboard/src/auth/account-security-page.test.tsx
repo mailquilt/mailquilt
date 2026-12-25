@@ -82,6 +82,8 @@ const renderPage = ({
 
 describe("Account security page", () => {
   it("sets up TOTP two-factor with a local SVG QR code, verifies 6-digit code, and reveals backup codes once", async () => {
+    const refreshSeen = Promise.withResolvers<string>();
+
     server.use(
       http.post("*/api/auth/two-factor/enable", () =>
         HttpResponse.json({
@@ -93,7 +95,15 @@ describe("Account security page", () => {
       http.post("*/api/auth/two-factor/verify-totp", () =>
         HttpResponse.json({ status: true })
       ),
-      http.get("*/api/auth/get-session", () => HttpResponse.json(null))
+      http.get("*/api/auth/get-session", () => {
+        refreshSeen.resolve(
+          screen.queryByText("a84k-9m2p")
+            ? "refresh-after-codes"
+            : "refresh-early"
+        );
+
+        return HttpResponse.json(null);
+      })
     );
 
     renderPage({ twoFactorEnabled: false });
@@ -119,6 +129,10 @@ describe("Account security page", () => {
 
     await expect(screen.findByText("a84k-9m2p")).resolves.toBeDefined();
     expect(screen.getByText("c31v-7x4n")).toBeDefined();
+    await expect
+      .poll(() => document.activeElement?.tagName.toLowerCase())
+      .toBe("h2");
+    await expect(refreshSeen.promise).resolves.toBe("refresh-after-codes");
   });
 
   it("lists active sessions, marks current device, and revokes single or other sessions", async () => {
@@ -657,5 +671,48 @@ describe("Account security page", () => {
 
     await screen.findByRole("heading", { name: "Account security" });
     expect(screen.getByRole("tab", { name: "Emails" })).toBeDefined();
+  });
+
+  it("shows a retry error state when instance status fails instead of assuming self-hosted", async () => {
+    const account: Account = {
+      email: "priya@fernhillcoffee.com",
+      id: "usr_1",
+      instanceAdmin: false,
+      name: "Priya Shah",
+      twoFactorEnabled: false,
+    };
+
+    const root = createRootRoute({ component: Outlet });
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/account?tab=emails"] }),
+      routeTree: root.addChildren([
+        createRoute({
+          component: () => <AccountSecurityPage activeTab="emails" />,
+          getParentRoute: () => root,
+          path: "/account",
+        }),
+      ]),
+    });
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      )
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Toasty>
+          <AccountContext value={account}>
+            <RouterProvider router={router} />
+          </AccountContext>
+        </Toasty>
+      </QueryClientProvider>
+    );
+
+    await screen.findByText("Account security settings didn’t load");
+    expect(screen.queryByRole("tab", { name: "Emails" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
   });
 });

@@ -419,6 +419,30 @@ const SignedInInviteActions = ({
   );
 };
 
+const isInvitationPageLoading = ({
+  acceptNewAccountSucceeded,
+  acceptSucceeded,
+  instanceStatusLoading,
+  previewLoading,
+  sessionLoading,
+  signedOut,
+  signOutSucceeded,
+}: {
+  readonly acceptNewAccountSucceeded: boolean;
+  readonly acceptSucceeded: boolean;
+  readonly instanceStatusLoading: boolean;
+  readonly previewLoading: boolean;
+  readonly sessionLoading: boolean;
+  readonly signedOut: boolean;
+  readonly signOutSucceeded: boolean;
+}) =>
+  acceptSucceeded ||
+  acceptNewAccountSucceeded ||
+  signOutSucceeded ||
+  previewLoading ||
+  sessionLoading ||
+  (signedOut && instanceStatusLoading);
+
 /**
  * Public/signed-in invitation acceptance page (`/invitations/accept?token=…`).
  * Previews the Organization name and role from the signed token. A signed-out
@@ -492,11 +516,22 @@ export const AcceptInvitationPage = ({
     );
   }
 
+  const actionLocked =
+    accept.isPending ||
+    accept.isSuccess ||
+    signOut.isPending ||
+    signOut.isSuccess;
+
   if (
-    acceptNewAccount.isSuccess ||
-    loadingFirstTime(preview) ||
-    session.isLoadingFirstTime ||
-    (session.data === null && loadingFirstTime(instanceStatus))
+    isInvitationPageLoading({
+      acceptNewAccountSucceeded: acceptNewAccount.isSuccess,
+      acceptSucceeded: accept.isSuccess,
+      instanceStatusLoading: loadingFirstTime(instanceStatus),
+      previewLoading: loadingFirstTime(preview),
+      sessionLoading: session.isLoadingFirstTime,
+      signedOut: session.data === null,
+      signOutSucceeded: signOut.isSuccess,
+    })
   ) {
     return <PageLoading />;
   }
@@ -621,7 +656,7 @@ export const AcceptInvitationPage = ({
           accept={accept}
           email={session.data.user.email}
           onAccept={() => {
-            if (accept.isPending || signOut.isPending) {
+            if (actionLocked) {
               return;
             }
 
@@ -658,7 +693,7 @@ export const AcceptInvitationPage = ({
             });
           }}
           onSignOut={() => {
-            if (!accept.isPending && !signOut.isPending) {
+            if (!actionLocked) {
               if (accept.isError) {
                 accept.reset();
               }

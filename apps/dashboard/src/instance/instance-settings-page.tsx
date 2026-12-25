@@ -823,10 +823,19 @@ const SuspendOrganizationDialog = ({
   );
 };
 
+const stripTrailingPeriods = (value: string) => {
+  let end = value.length;
+
+  while (end > 0 && value.charAt(end - 1) === ".") {
+    end -= 1;
+  }
+
+  return value.slice(0, end);
+};
+
 const organizationSuspendedDetail = (org: InstanceOrganization) => {
-  const reason = (org.suspendedReason ?? "Suspended by admin").replace(
-    /\.+$/u,
-    ""
+  const reason = stripTrailingPeriods(
+    org.suspendedReason ?? "Suspended by admin"
   );
 
   return `Reason: ${reason}, sending blocked`;
@@ -1506,12 +1515,12 @@ const TelemetrySection = ({
           </div>
           <div className="shrink-0 pt-0.5">
             <Switch
-              aria-busy={update.isPending}
               aria-describedby={descId}
               aria-labelledby={labelId}
               checked={checked}
               className="relative h-6 w-11 after:absolute after:-inset-x-2 after:-inset-y-2.5 [&>div]:w-5.5 data-[checked]:[&>div]:left-5.5"
               id={switchId}
+              transitioning={update.isPending}
               onCheckedChange={(next) => {
                 if (update.isPending) {
                   return;

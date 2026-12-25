@@ -1,11 +1,9 @@
 import { Banner, Button, Input, LinkButton, Switch } from "@cloudflare/kumo";
 import {
-  EventName,
   EventPropertyKey,
   evaluateJsonPath,
   extractJsonPathEntries,
   INCOMING_WEBHOOK_AUTH_MODES,
-  IncomingWebhookAuthHeader,
   IncomingWebhookAuthModeSchema,
   MAX_EVENT_PROPERTY_KEYS,
   MAX_INCOMING_WEBHOOK_CUSTOM_FIELDS,
@@ -79,6 +77,8 @@ import {
   formatWebhookDateTime,
   incomingWebhookErrorMessage,
   supportsCustomAuthHeader,
+  validateIncomingWebhookAuthHeader,
+  validateIncomingWebhookEventName,
   validateIncomingWebhookName,
   WEBHOOK_AUTH_MODE_SELECT_ITEMS,
   WEBHOOK_AUTH_MODE_SHORT_LABELS,
@@ -87,10 +87,13 @@ import { RotateSecretDialog } from "./incoming-webhooks-tab.tsx";
 
 const NO_LIST_VALUE = "__none__";
 
-const decodeHeader = Schema.decodeUnknownOption(IncomingWebhookAuthHeader);
 const decodeAuthMode = Schema.decodeUnknownSync(IncomingWebhookAuthModeSchema);
-const decodeEventName = Schema.decodeUnknownOption(EventName);
 const decodeEventPropertyKey = Schema.decodeUnknownOption(EventPropertyKey);
+
+interface CustomFieldRowError {
+  readonly field: "fieldKey" | "path";
+  readonly message: string;
+}
 
 interface EventPropertyRowError {
   readonly field: "key" | "path";
@@ -116,10 +119,10 @@ const omitRowError = <T,>(
   return Object.keys(next).length > 0 ? next : undefined;
 };
 
-const registerMapRef = (
-  map: Map<string, HTMLInputElement>,
+const registerMapRef = <T extends HTMLElement>(
+  map: Map<string, T>,
   id: string,
-  node: HTMLInputElement | null
+  node: T | null
 ) => {
   if (node === null) {
     map.delete(id);
@@ -128,12 +131,37 @@ const registerMapRef = (
   }
 };
 
+const focusFirstCustomFieldError = (
+  customFields: Readonly<Record<string, CustomFieldRowError>>,
+  rows: readonly CustomFieldRow[],
+  triggers: ReadonlyMap<string, HTMLButtonElement>,
+  paths: ReadonlyMap<string, HTMLInputElement>
+) => {
+  const firstCustomRow = rows.find((row) => customFields[row.id] !== undefined);
+
+  if (firstCustomRow === undefined) {
+    return false;
+  }
+
+  const customError = customFields[firstCustomRow.id];
+
+  const target =
+    customError?.field === "fieldKey"
+      ? triggers.get(firstCustomRow.id)
+      : paths.get(firstCustomRow.id);
+
+  target?.focus();
+
+  return true;
+};
+
 const focusFirstInvalidField = (
   formErrors: Readonly<WebhookFormErrors>,
   refs: {
     readonly authHeader: HTMLInputElement | null;
     readonly customFieldPaths: ReadonlyMap<string, HTMLInputElement>;
     readonly customFieldRows: readonly CustomFieldRow[];
+    readonly customFieldTriggers: ReadonlyMap<string, HTMLButtonElement>;
     readonly dynamicTagPath: HTMLInputElement | null;
     readonly emailPath: HTMLInputElement | null;
     readonly eventName: HTMLInputElement | null;
@@ -154,16 +182,16 @@ const focusFirstInvalidField = (
     return;
   }
 
-  if (formErrors.customFields !== undefined) {
-    const firstCustomRow = refs.customFieldRows.find(
-      (row) => formErrors.customFields?.[row.id] !== undefined
-    );
-
-    if (firstCustomRow !== undefined) {
-      refs.customFieldPaths.get(firstCustomRow.id)?.focus();
-
-      return;
-    }
+  if (
+    formErrors.customFields !== undefined &&
+    focusFirstCustomFieldError(
+      formErrors.customFields,
+      refs.customFieldRows,
+      refs.customFieldTriggers,
+      refs.customFieldPaths
+    )
+  ) {
+    return;
   }
 
   const lowerTarget =
@@ -218,7 +246,7 @@ interface PickerTarget {
 
 interface WebhookFormErrors {
   authHeader?: string;
-  customFields?: Record<string, string>;
+  customFields?: Record<string, CustomFieldRowError>;
   dynamicTagPath?: string;
   emailPath?: string;
   eventName?: string;
@@ -437,7 +465,7 @@ const countErrors = (errors: Readonly<WebhookFormErrors>) => {
 
 const validateCustomFieldRows = (rows: readonly CustomFieldRow[]) => {
   const customFieldMap: Record<string, string> = {};
-  const customFieldErrors: Record<string, string> = {};
+  const customFieldErrors: Record<string, CustomFieldRowError> = {};
   const seenKeys = new Set<string>();
 
   for (const row of rows) {
@@ -448,12 +476,18 @@ const validateCustomFieldRows = (rows: readonly CustomFieldRow[]) => {
     }
 
     if (row.fieldKey === "") {
-      customFieldErrors[row.id] = "Choose a custom field.";
+      customFieldErrors[row.id] = {
+        field: "fieldKey",
+        message: "Choose a custom field.",
+      };
       continue;
     }
 
     if (seenKeys.has(row.fieldKey)) {
-      customFieldErrors[row.id] = "This custom field is already mapped above.";
+      customFieldErrors[row.id] = {
+        field: "fieldKey",
+        message: "This custom field is already mapped above.",
+      };
       continue;
     }
 
@@ -462,7 +496,10 @@ const validateCustomFieldRows = (rows: readonly CustomFieldRow[]) => {
     const parsedPath = parseJsonPath(trimmedPath);
 
     if (!parsedPath.ok) {
-      customFieldErrors[row.id] = parsedPath.error;
+      customFieldErrors[row.id] = {
+        field: "path",
+        message: parsedPath.error,
+      };
       continue;
     }
 
@@ -486,11 +523,11 @@ const validateEventMapping = (
     };
   }
 
-  const checkedEventName = decodeEventName(trimmedEventName);
+  const checkedEventName = validateIncomingWebhookEventName(trimmedEventName);
 
-  const eventNameError = Option.isNone(checkedEventName)
-    ? "Use only lowercase letters, numbers, dots, underscores, and hyphens."
-    : undefined;
+  const eventNameError = checkedEventName.ok
+    ? undefined
+    : checkedEventName.error;
 
   const eventPropMap: Record<string, string> = {};
   const eventPropErrors: Record<string, EventPropertyRowError> = {};
@@ -574,11 +611,11 @@ const validateAuthHeaderField = (
     return { error: undefined, header: null };
   }
 
-  const checked = decodeHeader(rawAuthHeader);
+  const checked = validateIncomingWebhookAuthHeader(rawAuthHeader);
 
-  if (Option.isNone(checked)) {
+  if (!checked.ok) {
     return {
-      error: "Header names can contain only letters, numbers, and hyphens.",
+      error: checked.error,
       header: null,
     };
   }
@@ -1089,13 +1126,16 @@ const ContactFieldsSection = ({
   onEmailPathChange,
   onOpenPicker,
   onRegisterCustomFieldPathRef,
+  onRegisterCustomFieldTriggerRef,
   onRemoveCustomField,
   onUpdateCustomField,
 }: {
   readonly activeSample: IncomingWebhookSample | undefined;
   readonly activeSampleIndex: number;
   readonly contactFields: readonly ContactField[];
-  readonly customFieldErrors: Readonly<Record<string, string>> | undefined;
+  readonly customFieldErrors:
+    | Readonly<Record<string, CustomFieldRowError>>
+    | undefined;
   readonly customFieldRows: readonly CustomFieldRow[];
   readonly emailPath: string;
   readonly emailPathError: string | undefined;
@@ -1110,6 +1150,10 @@ const ContactFieldsSection = ({
   readonly onRegisterCustomFieldPathRef: (
     id: string,
     node: HTMLInputElement | null
+  ) => void;
+  readonly onRegisterCustomFieldTriggerRef: (
+    id: string,
+    node: HTMLButtonElement | null
   ) => void;
   readonly onRemoveCustomField: (id: string) => void;
   readonly onUpdateCustomField: (
@@ -1198,6 +1242,8 @@ const ContactFieldsSection = ({
 
       {customFieldRows.map((row, index) => {
         const rowError = customFieldErrors?.[row.id];
+        const fieldKeyError = rowError?.field === "fieldKey";
+        const pathError = rowError?.field === "path";
         const rowErrorId = `${emailPathId}-cf-${row.id}-error`;
         const selectedField = fieldsByKey.get(row.fieldKey);
 
@@ -1211,30 +1257,46 @@ const ContactFieldsSection = ({
             className="grid grid-cols-1 gap-2 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:items-start"
             key={row.id}
           >
-            <SearchablePicker
-              emptyMessage="No matching fields"
-              itemPlural="fields"
-              itemSingular="field"
-              label={`Custom field ${index + 1}`}
-              mode="single"
-              onSelect={(value) => {
-                onUpdateCustomField(row.id, { fieldKey: value });
-              }}
-              options={fieldOptions}
-              searchPlaceholder="Search fields"
-              triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-              triggerValue={fieldLabel}
-              value={row.fieldKey}
-            />
+            <div className="flex min-w-0 flex-col gap-1">
+              <SearchablePicker
+                aria-describedby={fieldKeyError ? rowErrorId : undefined}
+                emptyMessage="No matching fields"
+                invalid={fieldKeyError}
+                itemPlural="fields"
+                itemSingular="field"
+                label={`Custom field ${index + 1}`}
+                mode="single"
+                onSelect={(value) => {
+                  onUpdateCustomField(row.id, { fieldKey: value });
+                }}
+                options={fieldOptions}
+                searchPlaceholder="Search fields"
+                triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                triggerRef={(node) =>
+                  onRegisterCustomFieldTriggerRef(row.id, node)
+                }
+                triggerValue={fieldLabel}
+                value={row.fieldKey}
+              />
+              {fieldKeyError ? (
+                <p
+                  className="text-sm text-kumo-danger"
+                  id={rowErrorId}
+                  role="alert"
+                >
+                  {rowError.message}
+                </p>
+              ) : null}
+            </div>
 
             <div className="flex min-w-0 flex-col gap-1">
               <div className="flex items-stretch gap-2">
                 <Input
-                  aria-describedby={rowError ? rowErrorId : undefined}
-                  aria-invalid={rowError ? true : undefined}
+                  aria-describedby={pathError ? rowErrorId : undefined}
+                  aria-invalid={pathError ? true : undefined}
                   aria-label={`Path for ${row.fieldKey || `custom field ${index + 1}`}`}
                   autoComplete="off"
-                  className={`min-w-0 flex-1 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${rowError ? "!ring-kumo-danger" : ""}`}
+                  className={`min-w-0 flex-1 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${pathError ? "!ring-kumo-danger" : ""}`}
                   onChange={(event) =>
                     onUpdateCustomField(row.id, { path: event.target.value })
                   }
@@ -1259,13 +1321,13 @@ const ContactFieldsSection = ({
                   Browse
                 </Button>
               </div>
-              {rowError ? (
+              {pathError ? (
                 <p
                   className="text-sm text-kumo-danger"
                   id={rowErrorId}
                   role="alert"
                 >
-                  {rowError}
+                  {rowError.message}
                 </p>
               ) : (
                 <PathPreviewLine
@@ -1738,7 +1800,7 @@ const EventSection = ({
               Add property
             </Button>
             {eventNameError === undefined &&
-            Option.isSome(decodeEventName(eventName.trim())) ? (
+            validateIncomingWebhookEventName(eventName.trim()).ok ? (
               <LinkButton
                 href={`/automations?event=${encodeURIComponent(eventName.trim())}`}
                 size="sm"
@@ -1854,6 +1916,7 @@ const WebhookEditorForm = ({
   const dynamicTagPathRef = useRef<HTMLInputElement>(null);
   const eventNameRef = useRef<HTMLInputElement>(null);
   const customFieldPathRefs = useRef(new Map<string, HTMLInputElement>());
+  const customFieldTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
   const eventPropertyKeyRefs = useRef(new Map<string, HTMLInputElement>());
   const eventPropertyPathRefs = useRef(new Map<string, HTMLInputElement>());
 
@@ -2019,6 +2082,7 @@ const WebhookEditorForm = ({
         authHeader: authHeaderRef.current,
         customFieldPaths: customFieldPathRefs.current,
         customFieldRows,
+        customFieldTriggers: customFieldTriggerRefs.current,
         dynamicTagPath: dynamicTagPathRef.current,
         emailPath: emailPathRef.current,
         eventName: eventNameRef.current,
@@ -2276,6 +2340,9 @@ const WebhookEditorForm = ({
           onOpenPicker={openPathPicker}
           onRegisterCustomFieldPathRef={(id, node) =>
             registerMapRef(customFieldPathRefs.current, id, node)
+          }
+          onRegisterCustomFieldTriggerRef={(id, node) =>
+            registerMapRef(customFieldTriggerRefs.current, id, node)
           }
           onRemoveCustomField={(id) => {
             setDraft((current) => ({

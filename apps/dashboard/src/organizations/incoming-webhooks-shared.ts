@@ -1,4 +1,8 @@
-import { IncomingWebhookName } from "@repo/domain";
+import {
+  EventName,
+  IncomingWebhookAuthHeader,
+  IncomingWebhookName,
+} from "@repo/domain";
 import type { IncomingWebhook, IncomingWebhookAuthMode } from "@repo/domain";
 import { DateTime, Schema } from "effect";
 
@@ -6,6 +10,13 @@ import { matchApiError } from "../api-errors.ts";
 
 const validateWebhookNameStandard =
   Schema.toStandardSchemaV1(IncomingWebhookName)["~standard"].validate;
+
+const validateAuthHeaderStandard = Schema.toStandardSchemaV1(
+  IncomingWebhookAuthHeader
+)["~standard"].validate;
+
+const validateEventNameStandard =
+  Schema.toStandardSchemaV1(EventName)["~standard"].validate;
 
 /** Validates a webhook name and preserves the domain schema's exact error message. */
 export const validateIncomingWebhookName = (raw: string) => {
@@ -20,6 +31,42 @@ export const validateIncomingWebhookName = (raw: string) => {
       "issues" in result
         ? (result.issues[0]?.message ?? "Enter a name for the webhook.")
         : "Enter a name for the webhook.",
+    ok: false as const,
+  };
+};
+
+/** Validates a custom signature header name and preserves the domain schema's exact error message. */
+export const validateIncomingWebhookAuthHeader = (raw: string) => {
+  const result = validateAuthHeaderStandard(raw);
+
+  if ("value" in result) {
+    return { ok: true as const, value: result.value };
+  }
+
+  return {
+    error:
+      "issues" in result
+        ? (result.issues[0]?.message ??
+          "Header names can contain only letters, numbers, and hyphens.")
+        : "Header names can contain only letters, numbers, and hyphens.",
+    ok: false as const,
+  };
+};
+
+/** Validates an event name and preserves the domain schema's exact error message. */
+export const validateIncomingWebhookEventName = (raw: string) => {
+  const result = validateEventNameStandard(raw);
+
+  if ("value" in result) {
+    return { ok: true as const, value: result.value };
+  }
+
+  return {
+    error:
+      "issues" in result
+        ? (result.issues[0]?.message ??
+          "Use only lowercase letters, numbers, dots, underscores, and hyphens.")
+        : "Use only lowercase letters, numbers, dots, underscores, and hyphens.",
     ok: false as const,
   };
 };

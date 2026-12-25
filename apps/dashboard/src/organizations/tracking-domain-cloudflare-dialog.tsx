@@ -1,7 +1,7 @@
 import { Banner, Button, InputGroup } from "@cloudflare/kumo";
 import type { CloudflareDnsPreview, Organization } from "@repo/domain";
-import { SendFailed } from "@repo/domain";
-import { Redacted } from "effect";
+import { CloudflareDnsApiToken, SendFailed } from "@repo/domain";
+import { Schema } from "effect";
 import { useId, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
@@ -23,6 +23,10 @@ const ACTION_BADGE = {
   string,
   { readonly label: string; readonly tone: SquareChipTone }
 >;
+
+const validateCloudflareToken = Schema.toStandardSchemaV1(
+  CloudflareDnsApiToken
+)["~standard"].validate;
 
 const errorDetailOf = (error: Error) => {
   if (error instanceof SendFailed) {
@@ -84,9 +88,7 @@ export const TrackingDomainCloudflareDialog = ({
       return;
     }
 
-    const trimmed = token.trim();
-
-    if (trimmed === "") {
+    if (token.trim() === "") {
       setTokenError("Paste a one-time Cloudflare API token.");
       setSubmitCount((count) => count + 1);
       tokenInput.current?.focus();
@@ -94,12 +96,30 @@ export const TrackingDomainCloudflareDialog = ({
       return;
     }
 
+    const validated = validateCloudflareToken(token);
+
+    if (!("value" in validated)) {
+      const message =
+        "issues" in validated
+          ? (validated.issues?.[0]?.message ??
+            "Paste a one-time Cloudflare API token.")
+          : "Paste a one-time Cloudflare API token.";
+
+      setTokenError(message);
+      setSubmitCount((count) => count + 1);
+      tokenInput.current?.focus();
+
+      return;
+    }
+
+    const apiToken = validated.value;
+
     setTokenError(undefined);
 
     if (preview === undefined) {
       publish.mutate(
         {
-          apiToken: Redacted.make(trimmed),
+          apiToken,
           mode: "preview",
         },
         {
@@ -116,7 +136,7 @@ export const TrackingDomainCloudflareDialog = ({
 
     publish.mutate(
       {
-        apiToken: Redacted.make(trimmed),
+        apiToken,
         mode: "apply",
       },
       {

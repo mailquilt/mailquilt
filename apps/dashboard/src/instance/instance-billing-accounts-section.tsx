@@ -114,10 +114,17 @@ const accountPrimaryLabel = (account: InstanceBillingAccount) =>
 const accountMetadataSummary = (account: InstanceBillingAccount) => {
   const parts: string[] = [];
 
+  const isExpiredTrial =
+    account.status === "read_only" &&
+    account.providerSubscriptionId === null &&
+    account.trialEndsAt !== null;
+
   if (account.status === "beta") {
     parts.push("Beta (comped)");
   } else if (account.status === "trialing") {
     parts.push("Trial");
+  } else if (isExpiredTrial) {
+    parts.push("Trial (expired)");
   } else {
     const planName = planDefinition(account.plan).name;
 
@@ -502,6 +509,155 @@ const InlineBetaEditor = ({
   );
 };
 
+const BillingAccountRow = ({
+  account,
+  isExpanded,
+  manageButtonRef,
+  onApproveError,
+  onApproveStart,
+  onCloseEditor,
+  onRequestEndBeta,
+  onRequestRevoke,
+  onToggleExpand,
+  switchRef,
+}: {
+  readonly account: InstanceBillingAccount;
+  readonly isExpanded: boolean;
+  readonly manageButtonRef: (node: HTMLButtonElement | null) => void;
+  readonly onApproveError: (accountId: BillingAccountId, error: Error) => void;
+  readonly onApproveStart: (accountId: BillingAccountId) => void;
+  readonly onCloseEditor: () => void;
+  readonly onRequestEndBeta: (trigger: HTMLElement | null) => void;
+  readonly onRequestRevoke: (trigger: HTMLElement | null) => void;
+  readonly onToggleExpand: () => void;
+  readonly switchRef: (node: HTMLElement | null) => void;
+}) => {
+  const verify = useSetBillingAccountHighVolumeVerification();
+  const toasts = useConfirmationToast();
+  const editorId = `billing-account-editor-${account.id}`;
+  const switchId = `billing-account-hv-${account.id}`;
+  const label = accountPrimaryLabel(account);
+  const verifyBusy = verify.isPending;
+
+  const verifiedChecked = verifyBusy
+    ? true
+    : account.highVolumeVerifiedAt !== null;
+
+  return (
+    <div>
+      <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-base font-medium break-words text-kumo-strong">
+              <Breakable value={label} />
+            </span>
+            <ExceptionBadge status={account.status} />
+            {hasPendingHighVolumeVerification(account) ? (
+              <SquareChip tone="warn">Verification requested</SquareChip>
+            ) : null}
+          </div>
+          <span className="text-xs break-words text-kumo-subtle tabular-nums">
+            <span className="mq-inline-mono">{account.id}</span>,{" "}
+            {accountMetadataSummary(account)}
+          </span>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:justify-end">
+          <div className="flex items-center gap-2">
+            <label
+              className="cursor-pointer text-sm text-kumo-subtle select-none"
+              htmlFor={switchId}
+            >
+              &gt;10M verified
+            </label>
+            <Switch
+              aria-disabled={verifyBusy || undefined}
+              aria-label={`>10M verified for ${label}`}
+              checked={verifiedChecked}
+              className="relative after:absolute after:-inset-x-2 after:-inset-y-2.5"
+              id={switchId}
+              onCheckedChange={(next) => {
+                if (verifyBusy) {
+                  return;
+                }
+
+                if (!next) {
+                  onRequestRevoke(null);
+
+                  return;
+                }
+
+                onApproveStart(account.id);
+                verify.mutate(
+                  {
+                    billingAccountId: account.id,
+                    verified: true,
+                  },
+                  {
+                    onError: (error) => {
+                      onApproveError(account.id, error);
+                    },
+                    onSuccess: () => {
+                      toasts.add({
+                        title: `Approved >10M volume for ${label}`,
+                      });
+                    },
+                  }
+                );
+              }}
+              ref={switchRef}
+              transitioning={verifyBusy}
+            />
+          </div>
+
+          {hasPendingHighVolumeVerification(account) ? (
+            <Button
+              aria-label={`Decline >10M verification request for ${label}`}
+              className="max-sm:h-9"
+              disabled={verifyBusy}
+              onClick={(event) => onRequestRevoke(event.currentTarget)}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              Decline
+            </Button>
+          ) : null}
+
+          <Button
+            aria-controls={isExpanded ? editorId : undefined}
+            aria-expanded={isExpanded}
+            aria-label={
+              isExpanded
+                ? `Close billing controls for ${label}`
+                : `Manage ${label}`
+            }
+            className="max-sm:h-9 max-sm:px-3"
+            onClick={onToggleExpand}
+            ref={manageButtonRef}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {isExpanded ? "Close" : "Manage"}
+          </Button>
+        </div>
+      </div>
+
+      {isExpanded ? (
+        <InlineBetaEditor
+          account={account}
+          editorId={editorId}
+          key={`${account.id}-${account.status}-${account.betaMonthlyLimit ?? "unlimited"}`}
+          onCancel={onCloseEditor}
+          onRequestEndBeta={onRequestEndBeta}
+          onSaved={onCloseEditor}
+        />
+      ) : null}
+    </div>
+  );
+};
+
 /**
  * Instance Settings → Billing accounts section (hosted installs only).
  * Lists every hosted Billing Account with search, status filtering, `>10M
@@ -509,16 +665,14 @@ const InlineBetaEditor = ({
  */
 export const InstanceBillingAccountsSection = () => {
   const accountsQuery = useInstanceBillingAccounts(true);
-  const setHighVolume = useSetBillingAccountHighVolumeVerification();
-  const toasts = useConfirmationToast();
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [page, setPage] = useState(0);
   const [expandedId, setExpandedId] = useState<BillingAccountId | null>(null);
 
-  const [pendingVerifyIds, setPendingVerifyIds] = useState(
-    () => new Map<string, boolean>()
+  const [verifyErrors, setVerifyErrors] = useState(
+    () => new Map<string, Error>()
   );
 
   const [endBetaTarget, setEndBetaTarget] =
@@ -712,17 +866,18 @@ export const InstanceBillingAccountsSection = () => {
           </div>
         </div>
 
-        {setHighVolume.isError ? (
+        {[...verifyErrors.entries()].map(([accountId, error]) => (
           <Banner
             icon={<WarningCircleIcon />}
+            key={accountId}
             role="alert"
             title={instanceBillingErrorMessage(
-              setHighVolume.error,
+              error,
               "Mailquilt couldn’t update high-volume verification. Check your connection, then try again."
             )}
             variant="error"
           />
-        ) : null}
+        ))}
 
         {filtered.length === 0 ? (
           <TableRegion bordered label="Billing accounts">
@@ -751,170 +906,61 @@ export const InstanceBillingAccountsSection = () => {
             <div className="divide-y divide-kumo-hairline">
               {pageRows.map((account) => {
                 const isExpanded = expandedId === account.id;
-                const editorId = `billing-account-editor-${account.id}`;
-                const switchId = `billing-account-hv-${account.id}`;
-                const label = accountPrimaryLabel(account);
-                const pendingVerify = pendingVerifyIds.get(account.id);
-
-                const verifiedChecked =
-                  pendingVerify ?? account.highVolumeVerifiedAt !== null;
-
-                const verifyBusy = pendingVerify !== undefined;
 
                 return (
-                  <div key={account.id}>
-                    <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-base font-medium break-words text-kumo-strong">
-                            <Breakable value={label} />
-                          </span>
-                          <ExceptionBadge status={account.status} />
-                          {hasPendingHighVolumeVerification(account) ? (
-                            <SquareChip tone="warn">
-                              Verification requested
-                            </SquareChip>
-                          ) : null}
-                        </div>
-                        <span className="text-xs break-words text-kumo-subtle tabular-nums">
-                          <span className="mq-inline-mono">{account.id}</span>,{" "}
-                          {accountMetadataSummary(account)}
-                        </span>
-                      </div>
+                  <BillingAccountRow
+                    account={account}
+                    isExpanded={isExpanded}
+                    key={account.id}
+                    manageButtonRef={(node) => {
+                      manageButtonRefs.current.set(account.id, node);
+                    }}
+                    onApproveError={(accountId, error) => {
+                      focusSearchWhenBelowRef.current = null;
+                      setVerifyErrors((current) => {
+                        const updated = new Map(current);
+                        updated.set(accountId, error);
 
-                      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:justify-end">
-                        <div className="flex items-center gap-2">
-                          <label
-                            className="cursor-pointer text-sm text-kumo-subtle select-none"
-                            htmlFor={switchId}
-                          >
-                            &gt;10M verified
-                          </label>
-                          <Switch
-                            aria-busy={verifyBusy}
-                            aria-label={`>10M verified for ${label}`}
-                            checked={verifiedChecked}
-                            className="relative after:absolute after:-inset-x-2 after:-inset-y-2.5"
-                            id={switchId}
-                            onCheckedChange={(next) => {
-                              if (verifyBusy) {
-                                return;
-                              }
+                        return updated;
+                      });
+                    }}
+                    onApproveStart={(accountId) => {
+                      setVerifyErrors((current) => {
+                        if (!current.has(accountId)) {
+                          return current;
+                        }
 
-                              if (!next) {
-                                revokeTriggerRef.current =
-                                  switchRefs.current.get(account.id) ?? null;
-                                setRevokeTarget(account);
-                                revokeDialog.setOpen(true);
+                        const updated = new Map(current);
+                        updated.delete(accountId);
 
-                                return;
-                              }
+                        return updated;
+                      });
 
-                              if (setHighVolume.isError) {
-                                setHighVolume.reset();
-                              }
-
-                              focusSearchWhenBelowRef.current =
-                                statusFilter === "verification_requested" ||
-                                normalizedQuery !== ""
-                                  ? filtered.length
-                                  : null;
-
-                              setPendingVerifyIds((current) => {
-                                const updated = new Map(current);
-                                updated.set(account.id, true);
-
-                                return updated;
-                              });
-
-                              setHighVolume.mutate(
-                                {
-                                  billingAccountId: account.id,
-                                  verified: true,
-                                },
-                                {
-                                  onError: () => {
-                                    focusSearchWhenBelowRef.current = null;
-                                  },
-                                  onSettled: () => {
-                                    setPendingVerifyIds((current) => {
-                                      const updated = new Map(current);
-                                      updated.delete(account.id);
-
-                                      return updated;
-                                    });
-                                  },
-                                  onSuccess: () => {
-                                    toasts.add({
-                                      title: `Approved >10M volume for ${label}`,
-                                    });
-                                  },
-                                }
-                              );
-                            }}
-                            ref={(node) => {
-                              switchRefs.current.set(account.id, node);
-                            }}
-                          />
-                        </div>
-
-                        {hasPendingHighVolumeVerification(account) ? (
-                          <Button
-                            aria-label={`Decline >10M verification request for ${label}`}
-                            className="max-sm:h-9"
-                            disabled={verifyBusy}
-                            onClick={(event) => {
-                              revokeTriggerRef.current = event.currentTarget;
-                              setRevokeTarget(account);
-                              revokeDialog.setOpen(true);
-                            }}
-                            size="sm"
-                            type="button"
-                            variant="ghost"
-                          >
-                            Decline
-                          </Button>
-                        ) : null}
-
-                        <Button
-                          aria-controls={isExpanded ? editorId : undefined}
-                          aria-expanded={isExpanded}
-                          aria-label={
-                            isExpanded
-                              ? `Close billing controls for ${label}`
-                              : `Manage ${label}`
-                          }
-                          className="max-sm:h-9 max-sm:px-3"
-                          onClick={() => {
-                            setExpandedId(isExpanded ? null : account.id);
-                          }}
-                          ref={(node) => {
-                            manageButtonRefs.current.set(account.id, node);
-                          }}
-                          size="sm"
-                          type="button"
-                          variant="secondary"
-                        >
-                          {isExpanded ? "Close" : "Manage"}
-                        </Button>
-                      </div>
-                    </div>
-
-                    {isExpanded ? (
-                      <InlineBetaEditor
-                        account={account}
-                        editorId={editorId}
-                        key={`${account.id}-${account.status}-${account.betaMonthlyLimit ?? "unlimited"}`}
-                        onCancel={() => closeEditor(account.id, true)}
-                        onRequestEndBeta={(trigger) => {
-                          endBetaTriggerRef.current = trigger;
-                          setEndBetaTarget(account);
-                          endBetaDialog.setOpen(true);
-                        }}
-                        onSaved={() => closeEditor(account.id, true)}
-                      />
-                    ) : null}
-                  </div>
+                      focusSearchWhenBelowRef.current =
+                        statusFilter === "verification_requested" ||
+                        normalizedQuery !== ""
+                          ? filtered.length
+                          : null;
+                    }}
+                    onCloseEditor={() => closeEditor(account.id, true)}
+                    onRequestEndBeta={(trigger) => {
+                      endBetaTriggerRef.current = trigger;
+                      setEndBetaTarget(account);
+                      endBetaDialog.setOpen(true);
+                    }}
+                    onRequestRevoke={(trigger) => {
+                      revokeTriggerRef.current =
+                        trigger ?? switchRefs.current.get(account.id) ?? null;
+                      setRevokeTarget(account);
+                      revokeDialog.setOpen(true);
+                    }}
+                    onToggleExpand={() => {
+                      setExpandedId(isExpanded ? null : account.id);
+                    }}
+                    switchRef={(node) => {
+                      switchRefs.current.set(account.id, node);
+                    }}
+                  />
                 );
               })}
             </div>

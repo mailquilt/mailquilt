@@ -7,6 +7,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,6 +22,8 @@ import {
   useDeleteOrganization,
   useOrganizations,
   useUpdateOrganizationName,
+  useUpdateTrackingDomain,
+  useVerifyTrackingDomain,
 } from "./organizations.tsx";
 import { ACME, BOLT, renderInAppRouter } from "./test-organizations.tsx";
 
@@ -190,6 +193,26 @@ const ActiveOrgDisplay = () => {
   const { active } = useOrganizations();
 
   return <p>Active: {active?.name ?? "none"}</p>;
+};
+
+const ACME_ID = Schema.decodeUnknownSync(OrganizationIdSchema)(ACME.id);
+
+const TrackingRaceHarness = () => {
+  const { active } = useOrganizations();
+  const verify = useVerifyTrackingDomain(ACME_ID);
+  const update = useUpdateTrackingDomain(ACME_ID);
+
+  return (
+    <div>
+      <p>Domain: {active?.trackingDomain ?? "none"}</p>
+      <button onClick={() => verify.mutate()} type="button">
+        Verify
+      </button>
+      <button onClick={() => update.mutate("new.acme.example")} type="button">
+        Update domain
+      </button>
+    </div>
+  );
 };
 
 describe("organizations", () => {
@@ -538,5 +561,128 @@ describe("organizations", () => {
     await expect(
       screen.findByText(`Active: ${ACME.name}`)
     ).resolves.toBeDefined();
+  });
+
+  it("clears remembered organization when the organizations list becomes empty", async () => {
+    localStorage.setItem(
+      "mailquilt.organization",
+      JSON.stringify({ organizationId: BOLT.id, userId: "ada-user" })
+    );
+    sessionStorage.setItem(
+      "mailquilt.organization",
+      JSON.stringify({ organizationId: BOLT.id, userId: "ada-user" })
+    );
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "s2", token: "t2" },
+          user: {
+            email: "ada@example.com",
+            id: "ada-user",
+            instanceAdmin: false,
+            name: "Ada",
+          },
+        })
+      ),
+      http.get("*/api/organizations", () => HttpResponse.json([])),
+      ...DEFAULT_HANDLERS
+    );
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routeTree: createRootRoute({
+        component: () => (
+          <SignedInApp>
+            <ActiveOrgDisplay />
+          </SignedInApp>
+        ),
+      }),
+    });
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await expect(screen.findByText("Active: none")).resolves.toBeDefined();
+    await expect
+      .poll(() => localStorage.getItem("mailquilt.organization"))
+      .toBeNull();
+    expect(sessionStorage.getItem("mailquilt.organization")).toBeNull();
+  });
+
+  it("drops a stale verifyTrackingDomain response after updateTrackingDomain changes the domain", async () => {
+    const verifyPending = Promise.withResolvers<Response>();
+
+    const orgWithOldDomain = {
+      ...ACME,
+      trackingDomain: "old.acme.example",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    };
+
+    const orgWithNewDomain = {
+      ...ACME,
+      trackingDomain: "new.acme.example",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "s2", token: "t2" },
+          user: {
+            email: "ada@example.com",
+            id: "ada-user",
+            instanceAdmin: false,
+            name: "Ada",
+          },
+        })
+      ),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([orgWithOldDomain])
+      ),
+      http.post(
+        `*/api/organizations/${ACME.id}/tracking-domain/verify`,
+        () => verifyPending.promise
+      ),
+      http.put(`*/api/organizations/${ACME.id}/tracking-domain`, () =>
+        HttpResponse.json(orgWithNewDomain)
+      ),
+      ...DEFAULT_HANDLERS
+    );
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routeTree: createRootRoute({
+        component: () => (
+          <SignedInApp>
+            <TrackingRaceHarness />
+          </SignedInApp>
+        ),
+      }),
+    });
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await screen.findByText("Domain: old.acme.example");
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update domain" }));
+    await screen.findByText("Domain: new.acme.example");
+
+    verifyPending.resolve(HttpResponse.json(orgWithOldDomain));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.getByText("Domain: new.acme.example")).toBeDefined();
   });
 });

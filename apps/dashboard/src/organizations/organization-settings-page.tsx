@@ -15,6 +15,7 @@ import {
   matchApiError,
   recentSignInMessage,
 } from "../api-errors.ts";
+import { sentenceEnd } from "../audience/format.ts";
 import {
   RecentSignInDisclosure,
   RecentSignInErrorBanner,
@@ -502,9 +503,6 @@ const confirmOrganizationNameSchema = (name: string) =>
       })
     ),
   });
-
-const TRAILING_PERIOD = /\.+$/u;
-const sentenceEnd = (name: string) => `${name.replace(TRAILING_PERIOD, "")}.`;
 
 const EMPTY_SECURITY_FILTER: SecurityEventsFilter = {};
 

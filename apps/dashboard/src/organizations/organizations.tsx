@@ -383,6 +383,10 @@ const reconcileSelection = ({
     return null;
   }
 
+  if (organizations.length === 0) {
+    return chosenId === null ? null : { kind: "clear" as const };
+  }
+
   const chosenMissing =
     active !== null &&
     chosenId !== null &&
@@ -401,7 +405,12 @@ const reconcileSelection = ({
   }
 
   const mergedNames = mergeKnownOrganizationNames(knownNames, organizations);
-  const nextChosenId = chosenId === null && active !== null ? active.id : null;
+
+  let nextChosenId: string | null = null;
+
+  if ((chosenId === null || chosenMissing) && active !== null) {
+    nextChosenId = active.id;
+  }
 
   if (mergedNames !== knownNames || nextChosenId !== null) {
     return {
@@ -412,6 +421,40 @@ const reconcileSelection = ({
   }
 
   return null;
+};
+
+const syncReconciliation = (
+  reconciliation: ReturnType<typeof reconcileSelection>,
+  setters: {
+    readonly setChosenId: (next: string | null) => void;
+    readonly setFallbackNotice: (notice: OrganizationFallbackNotice) => void;
+    readonly setKnownNames: (names: ReadonlyMap<string, string>) => void;
+  }
+) => {
+  if (reconciliation === null) {
+    return;
+  }
+
+  if (reconciliation.kind === "clear") {
+    setters.setChosenId(null);
+
+    return;
+  }
+
+  if (reconciliation.kind === "fallback") {
+    setters.setFallbackNotice(reconciliation.fallbackNotice);
+    setters.setChosenId(reconciliation.nextChosenId);
+
+    return;
+  }
+
+  if (reconciliation.nextChosenId !== null) {
+    setters.setChosenId(reconciliation.nextChosenId);
+  }
+
+  if (reconciliation.mergedNames !== null) {
+    setters.setKnownNames(reconciliation.mergedNames);
+  }
 };
 
 /**
@@ -529,26 +572,22 @@ export const useOrganizationsController = (
     suppressedFallbackIds,
   });
 
-  if (reconciliation?.kind === "fallback") {
-    setFallbackNotice(reconciliation.fallbackNotice);
-    setChosenId(reconciliation.nextChosenId);
-  } else if (reconciliation?.kind === "sync") {
-    if (reconciliation.nextChosenId !== null) {
-      setChosenId(reconciliation.nextChosenId);
-    }
-
-    if (reconciliation.mergedNames !== null) {
-      setKnownNames(reconciliation.mergedNames);
-    }
-  }
+  syncReconciliation(reconciliation, {
+    setChosenId,
+    setFallbackNotice,
+    setKnownNames,
+  });
 
   const activeId = active?.id;
+  const organizationCount = organizations?.length;
 
   useEffect(() => {
     if (accountId !== null && activeId !== undefined) {
       keepForThisTab(accountId, activeId);
+    } else if (accountId !== null && organizationCount === 0) {
+      clearRemembered();
     }
-  }, [accountId, activeId]);
+  }, [accountId, activeId, organizationCount]);
 
   useEffect(() => {
     if (
@@ -638,7 +677,7 @@ export const useOrganizationsStatus = () => {
 /** Creates an Organization and switches this tab to it. */
 export const useCreateOrganization = () => {
   const queryClient = useQueryClient();
-  const { choose } = useOrganizationsState();
+  const { choose, clearChoice } = useOrganizationsState();
   const queryKey = organizationsQueryKey(useAccount().id);
 
   return useMutation({
@@ -657,16 +696,6 @@ export const useCreateOrganization = () => {
     onSuccess: async (created) => {
       // WARNING: record that the new Organization has no Provider Connections, Sending Domains, Contacts, or Campaigns before choosing it, or Home swaps to its loader and loses the setup step's focus move.
       await Promise.all([
-        updateQueryData<readonly Organization[]>(
-          queryClient,
-          queryKey,
-          (organizations = []) =>
-            organizations.some((organization) => organization.id === created.id)
-              ? organizations.map((organization) =>
-                  organization.id === created.id ? created : organization
-                )
-              : [...organizations, created]
-        ),
         updateQueryData<readonly ProviderConnection[]>(
           queryClient,
           connectionsKey(created.id),
@@ -721,6 +750,25 @@ export const useCreateOrganization = () => {
           }
         ),
       ]);
+
+      // WARNING: clear a missing/empty choice before inserting the new Organization so no intermediate render sees the new org alongside a stale missing chosenId.
+      const existing =
+        queryClient.getQueryData<readonly Organization[]>(queryKey) ?? [];
+
+      if (existing.length === 0) {
+        clearChoice();
+      }
+
+      await updateQueryData<readonly Organization[]>(
+        queryClient,
+        queryKey,
+        (organizations = []) =>
+          organizations.some((organization) => organization.id === created.id)
+            ? organizations.map((organization) =>
+                organization.id === created.id ? created : organization
+              )
+            : [...organizations, created]
+      );
       choose(created.id);
       // WARNING: don't await the reload, or the dialog stays busy, and can't be closed, after the Organization already exists.
       void queryClient.invalidateQueries({ queryKey });
@@ -831,6 +879,18 @@ export const useUpdatePostalAddress = (organizationId: OrganizationId) => {
   });
 };
 
+const trackingDomainWriteGenerations = new Map<string, number>();
+
+const currentTrackingDomainGeneration = (organizationId: OrganizationId) =>
+  trackingDomainWriteGenerations.get(organizationId) ?? 0;
+
+const bumpTrackingDomainGeneration = (organizationId: OrganizationId) => {
+  const next = currentTrackingDomainGeneration(organizationId) + 1;
+  trackingDomainWriteGenerations.set(organizationId, next);
+
+  return next;
+};
+
 /**
  * Saves or clears the custom hostname used for open and click tracking links,
  * and writes the saved Organization into the cached list so the Campaign form
@@ -847,6 +907,9 @@ export const useUpdateTrackingDomain = (organizationId: OrganizationId) => {
           payload: { trackingDomain },
         })
       ),
+    onMutate: () => {
+      bumpTrackingDomainGeneration(organizationId);
+    },
     onSuccess: keep,
   });
 };
@@ -856,7 +919,8 @@ export const useUpdateTrackingDomain = (organizationId: OrganizationId) => {
  * Domain and writes the updated Organization into the cached list.
  */
 export const useVerifyTrackingDomain = (organizationId: OrganizationId) => {
-  const keep = useKeepOrganization();
+  const queryClient = useQueryClient();
+  const queryKey = organizationsQueryKey(useAccount().id);
 
   return useMutation({
     mutationFn: () =>
@@ -865,7 +929,33 @@ export const useVerifyTrackingDomain = (organizationId: OrganizationId) => {
           params: { organizationId },
         })
       ),
-    onSuccess: keep,
+    onMutate: () => ({
+      generation: currentTrackingDomainGeneration(organizationId),
+    }),
+    onSuccess: async (verified, _variables, context) => {
+      if (
+        context.generation !== currentTrackingDomainGeneration(organizationId)
+      ) {
+        return;
+      }
+
+      await updateQueryData<readonly Organization[]>(
+        queryClient,
+        queryKey,
+        (organizations = []) =>
+          organizations.map((organization) => {
+            if (organization.id !== verified.id) {
+              return organization;
+            }
+
+            if (organization.trackingDomain !== verified.trackingDomain) {
+              return organization;
+            }
+
+            return verified;
+          })
+      );
+    },
   });
 };
 
