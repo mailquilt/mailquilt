@@ -775,4 +775,134 @@ describe("ContactTagsCard and Contacts page tag workflows", () => {
       });
     });
   });
+
+  it("moves focus to the next remaining chip remove button or Add tag when removing a tag chip", async () => {
+    const { useState } = await import("react");
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
+
+    const firstTag = Schema.decodeUnknownSync(Tag)({
+      contactCount: 1,
+      createdAt: CREATED_AT,
+      id: "tag_01h455vb4pex5vsknk084sn0a1",
+      name: "Alpha",
+    });
+
+    const secondTag = Schema.decodeUnknownSync(Tag)({
+      contactCount: 1,
+      createdAt: CREATED_AT,
+      id: "tag_01h455vb4pex5vsknk084sn0a2",
+      name: "Beta",
+    });
+
+    const ada = Schema.decodeUnknownSync(Contact)({
+      ...ADA_RAW,
+      createdAt: CREATED_AT,
+      tags: [
+        { id: firstTag.id, name: firstTag.name },
+        { id: secondTag.id, name: secondTag.name },
+      ],
+    });
+
+    const Harness = () => {
+      const [stagedTags, setStagedTags] = useState(ada.tags);
+
+      return (
+        <ContactTagsCard
+          contact={ada}
+          organization={organization}
+          staged={{
+            onAttach: () => {},
+            onDetach: (tagId) =>
+              setStagedTags((current) =>
+                current.filter((item) => item.id !== tagId)
+              ),
+            tags: stagedTags,
+          }}
+          tags={[firstTag, secondTag]}
+        />
+      );
+    };
+
+    renderWithOrganizations(<Harness />);
+
+    const removeAlpha = await screen.findByRole("button", {
+      name: "Remove Alpha tag",
+    });
+
+    const removeBeta = screen.getByRole("button", { name: "Remove Beta tag" });
+
+    removeAlpha.focus();
+    fireEvent.click(removeAlpha);
+    expect(document.activeElement).toBe(removeBeta);
+
+    const remainingBeta = await screen.findByRole("button", {
+      name: "Remove Beta tag",
+    });
+
+    const addTagButton = screen.getByRole("button", { name: "Add tag" });
+
+    remainingBeta.focus();
+    fireEvent.click(remainingBeta);
+    expect(document.activeElement).toBe(addTagButton);
+  });
+
+  it("caps BulkTagsDialog selection at MAX_TAGS_PER_CONTACT and disables unchecked options", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
+
+    const manyTags = Array.from({ length: 52 }, (_, index) =>
+      Schema.decodeUnknownSync(Tag)({
+        contactCount: index,
+        createdAt: CREATED_AT,
+        id: `tag_01h455vb4pex5vsknk084sn${String(index).padStart(3, "0")}`,
+        name: `Tag ${String(index + 1).padStart(2, "0")}`,
+      })
+    );
+
+    const ada = Schema.decodeUnknownSync(Contact)({
+      ...ADA_RAW,
+      createdAt: CREATED_AT,
+    });
+
+    const finalFocus = { current: null };
+
+    renderWithOrganizations(
+      <BulkTagsDialog
+        contactIds={[ada.id]}
+        finalFocus={finalFocus}
+        mode="attach"
+        onOpenChange={() => {}}
+        open
+        organization={organization}
+        tags={manyTags}
+      />
+    );
+
+    const searchInput = await screen.findByRole("combobox", {
+      name: "Search tags",
+    });
+
+    for (let index = 0; index < 50; index += 1) {
+      const label = `Tag ${String(index + 1).padStart(2, "0")}`;
+
+      fireEvent.change(searchInput, { target: { value: label } });
+      fireEvent.click(
+        screen.getByRole("option", { name: new RegExp(`^${label}\\b`, "u") })
+      );
+    }
+
+    await screen.findByText("50 of 50 tags selected");
+
+    fireEvent.change(searchInput, { target: { value: "Tag 51" } });
+
+    const fiftyFirstOption = await screen.findByRole("option", {
+      name: /^Tag 51\b/u,
+    });
+
+    expect(fiftyFirstOption.getAttribute("aria-disabled")).toBe("true");
+  });
 });

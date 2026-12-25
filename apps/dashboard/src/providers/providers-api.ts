@@ -578,7 +578,9 @@ export const useSesSetupSession = (
       setupSessionId ?? "",
     ],
     refetchInterval: (query) =>
-      poll && query.state.data?.snsConfirmedAt === null
+      poll &&
+      query.state.error === null &&
+      query.state.data?.snsConfirmedAt === null
         ? SETUP_SESSION_POLL_MS
         : false,
     retry: false,

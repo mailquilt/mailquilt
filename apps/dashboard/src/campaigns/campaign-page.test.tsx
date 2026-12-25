@@ -292,7 +292,9 @@ describe("one campaign's page", () => {
     );
     renderPage();
 
-    const sendNow = await screen.findByRole("button", { name: "Send now" });
+    const sendNow = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Send now",
+    });
 
     sendNow.focus();
     server.use(...ready({ domains: [] }));
@@ -2357,7 +2359,10 @@ describe("one campaign's page", () => {
 
     renderPage();
 
-    const sendNow = await screen.findByRole("button", { name: "Send now" });
+    const sendNow = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Send now",
+    });
+
     const schedule = screen.getByRole("button", { name: "Schedule" });
 
     expect(sendNow).toHaveProperty("disabled", false);
@@ -2377,9 +2382,7 @@ describe("one campaign's page", () => {
     ).resolves.toBeDefined();
     expect({
       sendAttempts,
-      sendDisabled: screen.getByRole<HTMLButtonElement>("button", {
-        name: "Send now",
-      }).disabled,
+      sendDisabled: sendNow.disabled,
     }).toStrictEqual({
       sendAttempts: 1,
       sendDisabled: true,

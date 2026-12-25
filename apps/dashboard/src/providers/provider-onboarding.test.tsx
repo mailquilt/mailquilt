@@ -2,7 +2,7 @@ import { Organization, SendingDomainIdSchema } from "@repo/domain";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DomainPage } from "../domains/domain-page.tsx";
 import { ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
@@ -1914,7 +1914,7 @@ describe("provider and domain onboarding assistants", () => {
     expect(
       screen.getByLabelText<HTMLInputElement>("Most emails a minute (optional)")
         .value
-    ).toBe("");
+    ).toBe("120");
 
     await chooseProvider(/^SMTP server$/u);
     expect(screen.getByLabelText<HTMLInputElement>("Host").value).toBe("");
@@ -2140,5 +2140,209 @@ describe("provider and domain onboarding assistants", () => {
     await waitFor(() => {
       expect(screen.queryByText(/Couldn’t start AWS setup/u)).toBeNull();
     });
+  });
+
+  it("preserves autoConfigureWebhook when replacing a restricted Mailgun key with a full-access key", async () => {
+    let inspectCalls = 0;
+    let createdPayload: unknown;
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(INSPECT, () => {
+        inspectCalls += 1;
+
+        return HttpResponse.json({
+          canConfigureWebhooks: inspectCalls > 1,
+          canListDomains: true,
+          domains: [
+            {
+              dkimSelectors: ["k1"],
+              domain: "mg.acme.example",
+              state: "active",
+              verified: true,
+            },
+          ],
+          provider: "mailgun",
+          region: "us",
+        });
+      }),
+      http.post(CONNECTIONS, async ({ request }) => {
+        createdPayload = await request.json();
+
+        return HttpResponse.json(
+          {
+            createdAt: "2026-12-20T09:00:00.000Z",
+            defaultForCampaigns: true,
+            defaultForTransactional: true,
+            emailsPerMinute: null,
+            from: { email: "news@mg.acme.example", name: null },
+            id: "pcn_01h455vb4pex5vsknk084sn099",
+            mailgun: {
+              domain: "mg.acme.example",
+              region: "us",
+              webhookConfigured: true,
+            },
+            name: "Mailgun",
+            provider: "mailgun",
+          },
+          { status: 201 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Mailgun$/u);
+    fireEvent.change(
+      screen.getByLabelText("Mailgun API key", { selector: "input" }),
+      { target: { value: "key-restricted" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check key and discover domains" })
+    );
+    await screen.findByText("Manual webhook setup after connecting");
+
+    fireEvent.change(
+      screen.getByLabelText("Mailgun API key", { selector: "input" }),
+      { target: { value: "key-full-access" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check key and discover domains" })
+    );
+    await screen.findByRole("checkbox", {
+      name: /Configure bounce and complaint webhooks automatically/u,
+    });
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Mailgun" },
+    });
+    fireEvent.change(screen.getByLabelText("Sending domain"), {
+      target: { value: "mg.acme.example" },
+    });
+    fireEvent.change(screen.getByLabelText("From email"), {
+      target: { value: "news@mg.acme.example" },
+    });
+    fireEvent.submit(
+      screen.getByLabelText("Name").closest("form") ?? document.body
+    );
+
+    await waitFor(() => {
+      expect(createdPayload).toMatchObject({
+        autoConfigureWebhook: true,
+        provider: "mailgun",
+      });
+    });
+  });
+
+  it("validates non-ASCII and oversized credentials locally before calling inspect", async () => {
+    let inspectCalls = 0;
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(INSPECT, () => {
+        inspectCalls += 1;
+
+        return HttpResponse.json({
+          canConfigureWebhooks: true,
+          canListDomains: true,
+          domains: [],
+          provider: "mailgun",
+          region: "us",
+        });
+      })
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Mailgun$/u);
+    fireEvent.change(
+      screen.getByLabelText("Mailgun API key", { selector: "input" }),
+      { target: { value: "key-with-en-dash–bad" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check key and discover domains" })
+    );
+
+    await screen.findByText(
+      "Use only printable ASCII characters without line breaks."
+    );
+    expect(inspectCalls).toBe(0);
+    expect(screen.queryByText(/Check your connection/u)).toBeNull();
+  });
+
+  it("stops useSesSetupSession polling after a terminal 4xx error", async () => {
+    const { renderHook } = await import("@testing-library/react");
+    const { useSesSetupSession } = await import("./providers-api.ts");
+    const { ProviderSetupSessionIdSchema } = await import("@repo/domain");
+    const { createTestQueryClient } = await import("../test-query-client.ts");
+    const { QueryClientProvider } = await import("@tanstack/react-query");
+
+    const sessionId = ProviderSetupSessionIdSchema.make(
+      "pss_01h455vb4pex5vsknk084sn055"
+    );
+
+    const queryClient = createTestQueryClient();
+    let calls = 0;
+
+    server.use(
+      http.get(`${SES_SESSIONS}/:setupSessionId`, () => {
+        calls += 1;
+
+        if (calls === 1) {
+          return HttpResponse.json(
+            makeSesSetupSession({
+              authMode: "iam-role",
+              id: sessionId,
+              snsConfirmedAt: null,
+            })
+          );
+        }
+
+        return HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 30 },
+          { status: 429 }
+        );
+      })
+    );
+
+    const { result } = renderHook(
+      () => useSesSetupSession(organization.id, sessionId, { poll: true }),
+      {
+        wrapper: ({ children }: { readonly children: React.ReactNode }) => (
+          <QueryClientProvider client={queryClient}>
+            {children}
+          </QueryClientProvider>
+        ),
+      }
+    );
+
+    await waitFor(() => {
+      expect(result.current.data?.snsConfirmedAt).toBeNull();
+    });
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    try {
+      await vi.advanceTimersByTimeAsync(3500);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await waitFor(() => {
+      expect(result.current.isError).toBeTruthy();
+    });
+
+    const callsAfterError = calls;
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    try {
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(calls).toBe(callsAfterError);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

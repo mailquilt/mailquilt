@@ -348,6 +348,16 @@ const SignupFormEditor = ({
     slugInput.current?.focus();
   };
 
+  const clearSlugSubmitError = () => {
+    form.setFieldMeta("slug", (meta) => ({
+      ...meta,
+      errorMap: {
+        ...meta.errorMap,
+        onSubmit: undefined,
+      },
+    }));
+  };
+
   const form = useForm({
     defaultValues: {
       buttonLabel: synced.draft.buttonLabel,
@@ -450,7 +460,10 @@ const SignupFormEditor = ({
           className="flex flex-col gap-5"
           id={formId}
           noValidate
-          onSubmit={(event) => submitForm(event, form)}
+          onSubmit={(event) => {
+            clearSlugSubmitError();
+            submitForm(event, form);
+          }}
         >
           <div className="flex items-start justify-between gap-6 border-b border-kumo-hairline pb-4">
             <div className="flex flex-col gap-1">
@@ -481,6 +494,11 @@ const SignupFormEditor = ({
                     ...current,
                     enabled: checked,
                   }));
+
+                  if (!checked) {
+                    clearSlugSubmitError();
+                  }
+
                   clearUpdateError();
                 }}
               />

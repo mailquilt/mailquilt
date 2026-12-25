@@ -1214,7 +1214,7 @@ const addOrReuseTestContact = async (
             if (result.leftUnsubscribed > 0) {
               return yield* Effect.fail(
                 testContactError(
-                  `This contact previously unsubscribed from ${targetList.name}. Resubscribe them manually or use another email address.`
+                  `This contact previously unsubscribed from ${targetList.name}. Use another email address or pick a different list.`
                 )
               );
             }

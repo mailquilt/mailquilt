@@ -1691,4 +1691,58 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     );
     expect(screen.queryByText(/Too many requests/u)).toBeNull();
   });
+
+  it("keeps BounceMailboxForm open with unsaved edits when a background refetch updates updatedAt", async () => {
+    const queryClient = createTestQueryClient();
+
+    let currentMailbox = {
+      ...SMTP_MAILBOX_HEALTHY,
+      updatedAt: "2026-12-20T09:00:00.000Z",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () =>
+        HttpResponse.json([
+          {
+            ...POSTMARK,
+            bounceMailbox: currentMailbox,
+          },
+        ])
+      ),
+      http.get(SMTP_ADDRESS_URL, () => HttpResponse.json({ url: SMTP_ADDRESS }))
+    );
+
+    renderWithOrganizations(
+      <BouncesPage
+        organization={organization}
+        providerConnectionId={ProviderConnectionIdSchema.make(POSTMARK.id)}
+      />,
+      { queryClient }
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit settings" })
+    );
+
+    const folderInput =
+      await screen.findByLabelText<HTMLInputElement>("Folder");
+
+    folderInput.focus();
+    fireEvent.change(folderInput, { target: { value: "Bounces" } });
+
+    currentMailbox = {
+      ...currentMailbox,
+      updatedAt: "2026-12-20T09:02:00.000Z",
+    };
+
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", organization.id, "provider-connections"],
+    });
+
+    await waitFor(() => {
+      expect(folderInput.value).toBe("Bounces");
+      expect(document.activeElement).toBe(folderInput);
+    });
+  });
 });

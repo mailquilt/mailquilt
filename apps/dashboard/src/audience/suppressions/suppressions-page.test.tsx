@@ -930,4 +930,39 @@ describe("suppressions page", () => {
 
     expect(exportButton.hasAttribute("disabled")).toBeTruthy();
   });
+
+  it("calls notifySignInRequired when direct-API CSV export receives 401 SignInRequired", async () => {
+    const authClient = await import("../../auth/auth-client.ts");
+    const spy = vi.spyOn(authClient, "notifySignInRequired");
+
+    let firstList = true;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
+      http.get(SUPPRESSIONS, () => {
+        if (firstList) {
+          firstList = false;
+
+          return HttpResponse.json(page([ADA]));
+        }
+
+        return HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 });
+      })
+    );
+
+    try {
+      renderPage();
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Export CSV" })
+      );
+
+      await waitFor(() => {
+        expect(spy).toHaveBeenCalledOnce();
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

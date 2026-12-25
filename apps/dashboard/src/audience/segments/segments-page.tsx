@@ -246,6 +246,37 @@ export const SegmentsPage = ({
     </LinkButton>
   );
 
+  const missingNames: string[] = [];
+
+  if (lists.data === undefined) {
+    missingNames.push("lists");
+  }
+
+  if (tags.data === undefined) {
+    missingNames.push("tags");
+  }
+
+  if (fields.data === undefined) {
+    missingNames.push("custom fields");
+  }
+
+  const retryMissing = () => {
+    if (lists.data === undefined) {
+      lists.refetch();
+    }
+
+    if (tags.data === undefined) {
+      tags.refetch();
+    }
+
+    if (fields.data === undefined) {
+      fields.refetch();
+    }
+  };
+
+  const retryingMissing =
+    lists.isFetching || tags.isFetching || fields.isFetching;
+
   const body = () => {
     if (segments.data === undefined) {
       return (
@@ -254,6 +285,18 @@ export const SegmentsPage = ({
             onRetry={() => segments.refetch()}
             retrying={segments.isFetching}
             title="Your segments didn’t load"
+          />
+        </TableRegion>
+      );
+    }
+
+    if (missingNames.length > 0) {
+      return (
+        <TableRegion bordered label="Segments">
+          <LoadFailed
+            onRetry={retryMissing}
+            retrying={retryingMissing}
+            title={`Couldn’t load ${missingNames.join(", ")}`}
           />
         </TableRegion>
       );

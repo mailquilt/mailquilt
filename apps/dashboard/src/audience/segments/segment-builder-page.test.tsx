@@ -1,8 +1,8 @@
 import { Organization, SegmentIdSchema } from "@repo/domain";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
@@ -1046,5 +1046,219 @@ describe("Segment builder pages", () => {
     expect(
       screen.queryByRole("link", { name: "ada@lovelace.example" })
     ).toBeNull();
+  });
+
+  it("wires aria-describedby on invalid SearchablePicker value and attribute triggers", async () => {
+    const missingTagSegment = {
+      ...SAVED_SEGMENT,
+      definition: {
+        match: "all" as const,
+        rules: [
+          {
+            kind: "tag" as const,
+            operator: "has" as const,
+            tagId: "tag_01h455vb4pex5vsknk084sn0zz",
+          },
+          {
+            fieldKey: "deleted_field",
+            kind: "field" as const,
+            operator: "is_set" as const,
+          },
+        ],
+      },
+    };
+
+    server.use(
+      ...mockBuilderEndpoints(),
+      http.get(
+        `*/api/organizations/:organizationId/segments/${missingTagSegment.id}`,
+        () => HttpResponse.json(missingTagSegment)
+      )
+    );
+
+    renderWithOrganizations(
+      <SegmentDetailPage
+        organization={organization}
+        segmentId={SegmentIdSchema.make(missingTagSegment.id)}
+      />
+    );
+
+    await screen.findByLabelText("Name");
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    const tagTrigger = await screen.findByRole("button", {
+      name: /^Tag Choose tag/u,
+    });
+
+    const tagErrorId = tagTrigger.getAttribute("aria-describedby");
+
+    expect(tagErrorId).toBeTruthy();
+    expect(
+      document.querySelector(`[id="${tagErrorId ?? ""}"]`)?.textContent
+    ).toBe("This tag no longer exists. Replace or remove this condition.");
+
+    const attributeTriggers = screen.getAllByRole("button", {
+      name: /^Attribute /u,
+    });
+
+    const [, unknownAttrTrigger] = attributeTriggers;
+    const attrErrorId = unknownAttrTrigger?.getAttribute("aria-describedby");
+
+    expect(attrErrorId).toBeTruthy();
+    expect(
+      document.querySelector(`[id="${attrErrorId ?? ""}"]`)?.textContent
+    ).toContain("deleted_field");
+  });
+
+  it("disables Remove group when the sole top-level item is a sub-group with multiple rules", async () => {
+    server.use(...mockBuilderEndpoints());
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByRole("link", { name: "ada@lovelace.example" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add group" }));
+    fireEvent.click(screen.getByRole("button", { name: "Condition" }));
+
+    const removeButtons = screen.getAllByRole("button", {
+      name: "Remove condition",
+    });
+
+    fireEvent.click(removeButtons[0] ?? document.body);
+
+    const removeGroupButton = screen.getByRole("button", {
+      name: "Remove group",
+    });
+
+    expect(removeGroupButton.hasAttribute("disabled")).toBeTruthy();
+  });
+
+  it("preserves edits typed while saving and adopts server-trimmed name when unchanged", async () => {
+    const firstSaveGate = Effect.runSync(Deferred.make<boolean>());
+    let firstSaveStarted = false;
+    let saveCount = 0;
+
+    server.use(
+      ...mockBuilderEndpoints(),
+      http.get(
+        `*/api/organizations/:organizationId/segments/${SAVED_SEGMENT.id}`,
+        () => HttpResponse.json(SAVED_SEGMENT)
+      ),
+      http.put(
+        `*/api/organizations/:organizationId/segments/${SAVED_SEGMENT.id}`,
+        async ({ request }) => {
+          saveCount += 1;
+
+          const body = Schema.decodeUnknownSync(
+            Schema.Struct({
+              definition: Schema.Unknown,
+              name: Schema.String,
+            })
+          )(await request.json());
+
+          if (saveCount === 1) {
+            firstSaveStarted = true;
+            await Effect.runPromise(Deferred.await(firstSaveGate));
+          }
+
+          return HttpResponse.json({
+            ...SAVED_SEGMENT,
+            definition: body.definition,
+            name: body.name.trim(),
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <SegmentDetailPage
+        organization={organization}
+        segmentId={SegmentIdSchema.make(SAVED_SEGMENT.id)}
+      />
+    );
+
+    const nameInput = await screen.findByLabelText<HTMLInputElement>("Name");
+
+    fireEvent.change(nameInput, { target: { value: "  First save  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await waitFor(() => {
+      expect(firstSaveStarted).toBeTruthy();
+    });
+
+    fireEvent.change(nameInput, { target: { value: "Typed while saving" } });
+    await Effect.runPromise(Deferred.succeed(firstSaveGate, true));
+
+    await screen.findByText("Saved First save");
+    expect(nameInput.value).toBe("Typed while saving");
+
+    fireEvent.change(nameInput, { target: { value: "  Trimmed save  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await screen.findByText("Saved Trimmed save");
+    expect(nameInput.value).toBe("Trimmed save");
+  });
+
+  it("keeps MatchingContactsCard pagination cursor on referential-only context refetches", async () => {
+    const queryClientModule = await import("../../test-query-client.ts");
+    const queryClient = queryClientModule.createTestQueryClient();
+
+    let previewCalls = 0;
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/segments/${SAVED_SEGMENT.id}`,
+        () => HttpResponse.json(SAVED_SEGMENT)
+      ),
+      http.post("*/api/organizations/:organizationId/segments/preview", () => {
+        previewCalls += 1;
+
+        return HttpResponse.json({
+          contacts: [ADA_CONTACT],
+          emailable: 2,
+          next: "cnt_01h455vb4pex5vsknk084sn02r",
+          previous:
+            previewCalls === 1 ? null : "cnt_01h455vb4pex5vsknk084sn02q",
+          start: previewCalls === 1 ? 0 : 1,
+          total: 2,
+        });
+      }),
+      ...mockBuilderEndpoints()
+    );
+
+    renderWithOrganizations(
+      <SegmentDetailPage
+        organization={organization}
+        segmentId={SegmentIdSchema.make(SAVED_SEGMENT.id)}
+      />,
+      { queryClient }
+    );
+
+    await screen.findByRole("link", { name: "ada@lovelace.example" });
+
+    const pager = screen.getByRole("navigation", {
+      name: "Pages of matching contacts",
+    });
+
+    const nextButton = [...pager.querySelectorAll("button")].at(-1);
+
+    fireEvent.click(nextButton ?? document.body);
+
+    await waitFor(() => {
+      expect(previewCalls).toBe(2);
+    });
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    try {
+      await queryClient.invalidateQueries({
+        queryKey: ["organizations", organization.id, "audience", "lists"],
+      });
+      await vi.advanceTimersByTimeAsync(500);
+
+      expect(previewCalls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

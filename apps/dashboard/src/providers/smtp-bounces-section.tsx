@@ -940,7 +940,7 @@ const BounceMailboxSection = ({
       return (
         <BounceMailboxForm
           connection={connection}
-          key={`${mode}-${mailbox?.updatedAt ?? "new"}`}
+          key={`${mode}-${mailbox === null ? "new" : "existing"}`}
           mailbox={mode === "edit" ? mailbox : null}
           onCancel={() => {
             setMode("view");

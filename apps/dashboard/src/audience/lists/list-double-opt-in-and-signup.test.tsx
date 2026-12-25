@@ -1081,4 +1081,82 @@ describe("List double opt-in and signup form pages", () => {
       expect(headingInput.value).toBe("Server refreshed heading");
     });
   });
+
+  it("clears manual slug errorMap.onSubmit when disabling the signup form or retrying after 409 SignupFormSlugTaken", async () => {
+    let putCount = 0;
+    let returnTaken = true;
+    let currentSignup = { ...SIGNUP_FORM, enabled: true, slug: "taken-slug" };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(`*/api/organizations/${ACME.id}/lists/${LIST_ID}`, () =>
+        HttpResponse.json(NEWS)
+      ),
+      http.get(
+        `*/api/organizations/${ACME.id}/lists/${LIST_ID}/signup-form`,
+        () => HttpResponse.json(currentSignup)
+      ),
+      http.put(
+        `*/api/organizations/${ACME.id}/lists/${LIST_ID}/signup-form`,
+        async ({ request }) => {
+          putCount += 1;
+
+          const body = Schema.decodeUnknownSync(
+            Schema.Struct({
+              enabled: Schema.Boolean,
+              slug: Schema.NullOr(Schema.String),
+            })
+          )(await request.json());
+
+          if (body.enabled && returnTaken) {
+            return HttpResponse.json(
+              { _tag: "SignupFormSlugTaken" },
+              { status: 409 }
+            );
+          }
+
+          currentSignup = {
+            ...currentSignup,
+            enabled: body.enabled,
+            slug: body.slug ?? "",
+          };
+
+          return HttpResponse.json(currentSignup);
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <SignupFormPage listId={LIST_ID} organization={organization} />
+    );
+
+    const slugInput =
+      await screen.findByLabelText<HTMLInputElement>("Page address");
+
+    fireEvent.submit(slugInput.closest("form") ?? document.body);
+    await screen.findByText(
+      "That page address is already in use. Choose another."
+    );
+
+    returnTaken = false;
+    fireEvent.submit(slugInput.closest("form") ?? document.body);
+    await screen.findByText("Saved signup form");
+    expect(putCount).toBe(2);
+
+    returnTaken = true;
+    fireEvent.submit(slugInput.closest("form") ?? document.body);
+    await screen.findByText(
+      "That page address is already in use. Choose another."
+    );
+
+    fireEvent.click(screen.getByRole("switch", { name: "Enable signup form" }));
+    expect(
+      screen.queryByText("That page address is already in use. Choose another.")
+    ).toBeNull();
+
+    fireEvent.submit(slugInput.closest("form") ?? document.body);
+    await waitFor(() => {
+      expect(putCount).toBe(4);
+    });
+  });
 });
