@@ -76,7 +76,7 @@ const importFailureMessage = (error: Error) =>
     fallback: "The import stopped: Mailquilt couldn’t reach its server.",
     overrides: {
       InsufficientRole:
-        "The import stopped: only an organization owner or admin can import suppressions.",
+        "The import stopped: you don’t have permission to import suppressions.",
       InsufficientScope:
         "The import stopped: you don’t have permission to import suppressions.",
       OrganizationNotFound:

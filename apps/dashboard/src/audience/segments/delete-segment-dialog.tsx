@@ -47,6 +47,8 @@ const deleteSegmentFailureMessage = (error: Error, name: string) =>
       InsufficientScope:
         "You don’t have permission to delete segments in this organization.",
       OrganizationNotFound: "This organization is no longer available.",
+      SegmentInUse:
+        "This segment is still used by active campaigns. Cancel or finish them first, then try deleting again.",
       SegmentNotFound:
         "This segment no longer exists. Someone may have already deleted it.",
     },
@@ -126,8 +128,7 @@ export const DeleteSegmentDialog = ({
     }
   };
 
-  const unexpectedError =
-    remove.isError && !isApiErrorTag(remove.error, "SegmentInUse");
+  const unexpectedError = remove.isError && !isBlocked;
 
   const blockedDescription =
     blockingCampaigns?.length === 1
@@ -137,13 +138,13 @@ export const DeleteSegmentDialog = ({
   return (
     <ActionDialog
       actionLabel={isBlocked ? undefined : "Delete segment"}
+      actionVariant="destructive"
       busy={remove.isPending}
       description={
         isBlocked
           ? blockedDescription
           : "Contacts and lists stay untouched. Draft campaigns that use this segment will no longer reference it. This can’t be undone."
       }
-      destructive={!isBlocked}
       dismissLabel={isBlocked ? "Close" : "Cancel"}
       finalFocus={finalFocus}
       formId={isBlocked ? undefined : formId}

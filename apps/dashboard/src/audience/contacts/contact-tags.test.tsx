@@ -15,6 +15,7 @@ import {
   renderWithOrganizations,
 } from "../../organizations/test-organizations.tsx";
 import { server } from "../../test-setup.ts";
+import { BulkTagsDialog } from "../tags/bulk-tags-dialog.tsx";
 import type { ContactSearch } from "./contact-search.ts";
 import { ContactTagsCard } from "./contact-tags-card.tsx";
 import { ContactsPage } from "./contacts-page.tsx";
@@ -485,5 +486,112 @@ describe("ContactTagsCard and Contacts page tag workflows", () => {
         detached: [VIP_RAW.id],
       });
     });
+  });
+
+  it("stages inline tag creation in EditContactDialog until Save changes and reports partial-save errors", async () => {
+    const createdNames: string[] = [];
+    let attachCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.post(
+        "*/api/organizations/:organizationId/tags",
+        async ({ request }) => {
+          const body = Schema.decodeUnknownSync(NameBody)(await request.json());
+          createdNames.push(body.name);
+
+          return HttpResponse.json(
+            {
+              contactCount: 0,
+              createdAt: "2026-11-12T09:00:00.000Z",
+              id: "tag_01h455vb4pex5vsknk084sn099",
+              name: body.name,
+            },
+            { status: 201 }
+          );
+        }
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contacts/tags/attach",
+        () => {
+          attachCalls += 1;
+
+          return HttpResponse.json(
+            { _tag: "ContactTagLimitReached" },
+            { status: 409 }
+          );
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <EditContactDialog
+        contact={ADA}
+        customFields={[]}
+        finalFocus={{ current: null }}
+        onOpenChange={() => {}}
+        open
+        organization={organization}
+        tags={[VIP]}
+      />
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Edit contact" });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add tag" }));
+
+    const search = await screen.findByPlaceholderText("Search or create tag");
+
+    fireEvent.change(search, { target: { value: "Early adopter" } });
+    fireEvent.click(
+      await screen.findByRole("option", { name: /\+ Create “Early adopter”/u })
+    );
+
+    await screen.findByRole("button", { name: "Remove Early adopter tag" });
+    expect(createdNames).toStrictEqual([]);
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    );
+
+    await waitFor(() => {
+      expect(createdNames).toStrictEqual(["Early adopter"]);
+      expect(attachCalls).toBe(1);
+    });
+
+    await expect(
+      screen.findByText(/Saved new tags, but couldn’t finish saving:/u)
+    ).resolves.toBeDefined();
+  });
+
+  it("restores focus to the search input when clicking Clear selection in BulkTagsDialog", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
+
+    renderWithOrganizations(
+      <BulkTagsDialog
+        contactIds={[ADA.id]}
+        finalFocus={{ current: null }}
+        mode="attach"
+        onOpenChange={() => {}}
+        open
+        organization={organization}
+        tags={[VIP]}
+      />
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Tag 1 contact" });
+
+    const searchInput = within(dialog).getByRole("combobox", {
+      name: "Search tags",
+    });
+
+    fireEvent.click(within(dialog).getByRole("option", { name: /VIP/u }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Clear selection" })
+    );
+
+    expect(document.activeElement).toBe(searchInput);
   });
 });

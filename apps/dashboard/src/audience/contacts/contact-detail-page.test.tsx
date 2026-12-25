@@ -1386,4 +1386,50 @@ describe("Contact detail page", () => {
       screen.queryByRole("button", { name: /Resend confirmation/u })
     ).toBeNull();
   });
+
+  it("keeps previous events visible and shows an error banner when refreshing events fails", async () => {
+    let failEvents = false;
+
+    setupHandlers({ contact: ACTIVE_CONTACT });
+    server.use(
+      http.get(
+        "*/api/organizations/:organizationId/contacts/:contactId/events",
+        () => {
+          if (failEvents) {
+            return HttpResponse.json(
+              { _tag: "OrganizationNotFound" },
+              { status: 500 }
+            );
+          }
+
+          return HttpResponse.json({
+            events: [
+              {
+                contactId: ACTIVE_CONTACT.id,
+                id: "evt_01h455vb4pex5vsknk084sn02q",
+                name: "order_placed",
+                occurredAt: "2026-12-19T10:00:00.000Z",
+                properties: { total: 42 },
+                source: "api",
+              },
+            ],
+            next: null,
+            previous: null,
+            start: 0,
+            total: 1,
+          });
+        }
+      )
+    );
+
+    renderPage();
+    fireEvent.click(await screen.findByRole("tab", { name: /Events/u }));
+    await screen.findByText("order_placed");
+
+    failEvents = true;
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
+    await screen.findByText("Couldn’t load the latest events");
+    expect(screen.getByText("order_placed")).toBeDefined();
+  });
 });

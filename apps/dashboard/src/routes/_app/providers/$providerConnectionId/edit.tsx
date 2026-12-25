@@ -29,7 +29,7 @@ const Edit = () => {
 
   return (
     <EditPage
-      key={active.id}
+      key={`${active.id}:${providerConnectionId}`}
       organization={active}
       providerConnectionId={providerConnectionId}
     />

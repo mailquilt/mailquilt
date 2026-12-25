@@ -42,6 +42,11 @@ const resolveFinalFocus = (target: HTMLElement | null) =>
     ? target
     : document.querySelector<HTMLElement>("#main");
 
+const resolveActionVariant = (
+  actionVariant: "primary" | "destructive" | undefined,
+  destructive: boolean
+) => actionVariant ?? (destructive ? "destructive" : "primary");
+
 const SHEET_MOTION = "mq-sheet-motion";
 
 /**
@@ -91,6 +96,8 @@ interface ActionDialogProps {
   readonly actionLabel?: string;
   /** The button that closes it without acting. @default "Cancel" */
   readonly dismissLabel?: string;
+  /** The visual style of the action button; defaults to `"destructive"` when `destructive` is true. */
+  readonly actionVariant?: "primary" | "destructive";
   /** The `id` of the form in `children` that the action submits. */
   readonly formId?: string;
   /** While the action runs: the button shows progress and nothing closes the dialog. */
@@ -122,6 +129,7 @@ interface ActionDialogProps {
  */
 export const ActionDialog = ({
   actionLabel,
+  actionVariant,
   busy,
   children,
   description,
@@ -213,6 +221,7 @@ export const ActionDialog = ({
     };
 
     const hasAction = actionLabel !== undefined;
+    const buttonVariant = resolveActionVariant(actionVariant, destructive);
 
     const Root =
       destructive && hasAction ? LayerDialog.Alert : LayerDialog.Root;
@@ -249,7 +258,7 @@ export const ActionDialog = ({
                 form={formId}
                 loading={busy}
                 type="submit"
-                variant={destructive ? "destructive" : "primary"}
+                variant={buttonVariant}
               >
                 {actionLabel}
               </LayerDialog.Action>
@@ -321,7 +330,7 @@ export const ActionDialog = ({
                   form={formId}
                   loading={busy}
                   type="submit"
-                  variant={destructive ? "destructive" : "primary"}
+                  variant={resolveActionVariant(actionVariant, destructive)}
                 >
                   {actionLabel}
                 </Button>

@@ -14,7 +14,13 @@ import type {
   SesSetupSession,
   SmtpSecurity,
 } from "@repo/domain";
-import { DomainName, SendFailed } from "@repo/domain";
+import {
+  AwsRoleArn,
+  DomainName,
+  SendFailed,
+  SesConfigurationSetName,
+  SmtpHost,
+} from "@repo/domain";
 import { Option, Redacted, Schema } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -211,6 +217,13 @@ export const SmtpPresetStrip = ({
   );
 };
 
+const decodeSmtpHost = Schema.decodeUnknownOption(SmtpHost);
+const decodeAwsRoleArn = Schema.decodeUnknownOption(AwsRoleArn);
+
+const decodeSesConfigurationSetName = Schema.decodeUnknownOption(
+  SesConfigurationSetName
+);
+
 /** Live SMTP handshake verification button (via `OutboundGuard`) before saving. */
 export const SmtpVerifyControl = ({
   getValues,
@@ -232,6 +245,7 @@ export const SmtpVerifyControl = ({
   const { isPending: inspectPending, reset: resetInspect } = inspect;
   const [localError, setLocalError] = useState<string>();
   const [verifiedMessage, setVerifiedMessage] = useState<string>();
+  const [inspectedResetKey, setInspectedResetKey] = useState<string>();
   const lastResetKey = useRef(resetKey);
 
   useEffect(() => {
@@ -239,6 +253,7 @@ export const SmtpVerifyControl = ({
       lastResetKey.current = resetKey;
       setLocalError(undefined);
       setVerifiedMessage(undefined);
+      setInspectedResetKey(undefined);
 
       if (!inspectPending) {
         resetInspect();
@@ -252,10 +267,15 @@ export const SmtpVerifyControl = ({
     }
 
     const values = getValues();
-    const host = values.host.trim();
+    const parsedHost = decodeSmtpHost(values.host.trim());
     const port = Number(values.port.trim());
 
-    if (host === "" || !Number.isInteger(port) || port < 1 || port > 65_535) {
+    if (
+      Option.isNone(parsedHost) ||
+      !Number.isInteger(port) ||
+      port < 1 ||
+      port > 65_535
+    ) {
       setLocalError("Enter a valid SMTP host and port first.");
       setVerifiedMessage(undefined);
 
@@ -275,9 +295,11 @@ export const SmtpVerifyControl = ({
     setLocalError(undefined);
     setVerifiedMessage(undefined);
 
+    const startedResetKey = resetKey;
+
     const payload: SmtpInspectPayload = {
       provider: "smtp",
-      smtp: { host, port, security: values.security },
+      smtp: { host: parsedHost.value, port, security: values.security },
     };
 
     if (requiresCredentials) {
@@ -291,10 +313,18 @@ export const SmtpVerifyControl = ({
       ? "Server handshake and sign-in passed"
       : "Server handshake passed";
 
+    setInspectedResetKey(startedResetKey);
     inspect.mutate(payload, {
-      onSuccess: () => setVerifiedMessage(successText),
+      onSuccess: () => {
+        if (lastResetKey.current === startedResetKey) {
+          setVerifiedMessage(successText);
+        }
+      },
     });
   };
+
+  const visibleInspectError =
+    inspectedResetKey === resetKey ? inspect.error : null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -317,9 +347,9 @@ export const SmtpVerifyControl = ({
           {localError}
         </p>
       )}
-      {inspect.error === null ? null : (
+      {visibleInspectError === null ? null : (
         <Banner
-          description={inspectErrorText(inspect.error)}
+          description={inspectErrorText(visibleInspectError)}
           role="alert"
           title="SMTP check failed"
           variant="error"
@@ -449,21 +479,41 @@ const buildSesSessionPayload = (values: {
   readonly fromEmail: string;
   readonly region: string;
 }) => {
-  const domainPart = values.fromEmail.includes("@")
-    ? values.fromEmail.slice(values.fromEmail.lastIndexOf("@") + 1).trim()
-    : "";
-
   const sessionPayload: SesSessionPayload = { region: values.region };
+  const rawConfigSet = values.configurationSetName.trim();
 
-  if (values.configurationSetName.trim() !== "") {
-    sessionPayload.configurationSetName = values.configurationSetName.trim();
+  if (rawConfigSet !== "") {
+    const parsedConfigSet = decodeSesConfigurationSetName(rawConfigSet);
+
+    if (Option.isNone(parsedConfigSet)) {
+      return {
+        error:
+          "Enter a valid SES configuration set name (letters, numbers, hyphens, or underscores).",
+        ok: false as const,
+      };
+    }
+
+    sessionPayload.configurationSetName = parsedConfigSet.value;
   }
 
-  if (domainPart !== "" && domainPart.includes(".")) {
-    sessionPayload.domain = domainPart.toLowerCase();
+  const rawDomain = values.fromEmail.includes("@")
+    ? values.fromEmail.slice(values.fromEmail.lastIndexOf("@") + 1).trim()
+    : values.fromEmail.trim();
+
+  if (rawDomain !== "") {
+    const parsedDomain = decodeOptionalDomain(rawDomain);
+
+    if (Option.isNone(parsedDomain)) {
+      return {
+        error: "Enter a valid sending domain (for example, example.com).",
+        ok: false as const,
+      };
+    }
+
+    sessionPayload.domain = parsedDomain.value.toLowerCase();
   }
 
-  return sessionPayload;
+  return { ok: true as const, payload: sessionPayload };
 };
 
 const SesGuidedSetupBody = ({
@@ -663,8 +713,19 @@ export const SesGuidedSetupCard = ({
   const shouldFocusLaunch = useRef(false);
   const shouldFocusStart = useRef(false);
   const handledFocusStartRequest = useRef(focusStartRequest);
+  const mountedRef = useRef(true);
+  const startRequestSequence = useRef(0);
   const [localError, setLocalError] = useState<string>();
   const domainFieldId = `ses-guided-domain-${organizationId}`;
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      startRequestSequence.current += 1;
+    };
+  }, []);
 
   const polled = useSesSetupSession(organizationId, setupSession?.id, {
     poll: setupSession !== undefined,
@@ -720,6 +781,7 @@ export const SesGuidedSetupCard = ({
   }, [focusStartRequest, setupSession]);
 
   const handleReset = () => {
+    startRequestSequence.current += 1;
     setLocalError(undefined);
 
     if (!startSession.isPending) {
@@ -743,16 +805,32 @@ export const SesGuidedSetupCard = ({
       return;
     }
 
+    const built = buildSesSessionPayload(values);
+
+    if (!built.ok) {
+      setLocalError(built.error);
+
+      return;
+    }
+
     setLocalError(undefined);
     onStartSession?.();
 
-    const sessionPayload = buildSesSessionPayload(values);
+    const startedSequence = startRequestSequence.current + 1;
+    startRequestSequence.current = startedSequence;
 
     const triggeredFromButton =
       document.activeElement === startButtonRef.current;
 
-    startSession.mutate(sessionPayload, {
+    startSession.mutate(built.payload, {
       onSuccess: (created) => {
+        if (
+          !mountedRef.current ||
+          startRequestSequence.current !== startedSequence
+        ) {
+          return;
+        }
+
         shouldFocusLaunch.current = triggeredFromButton;
         onSessionReady(created);
       },
@@ -898,8 +976,20 @@ export const SesVerifyAndDiscover = ({
     const startedResetKey = resetKey;
 
     if (setupSession?.authMode === "iam-role") {
-      if (values.roleArn.trim() === "") {
+      const rawRoleArn = values.roleArn.trim();
+
+      if (rawRoleArn === "") {
         setLocalError("Paste the IAM role ARN from CloudFormation Outputs.");
+
+        return;
+      }
+
+      const parsedRoleArn = decodeAwsRoleArn(rawRoleArn);
+
+      if (Option.isNone(parsedRoleArn)) {
+        setLocalError(
+          "Enter a valid IAM role ARN (for example, arn:aws:iam::123456789012:role/mailquilt-ses)."
+        );
 
         return;
       }
@@ -914,7 +1004,7 @@ export const SesVerifyAndDiscover = ({
           ses: {
             authMode: "iam-role",
             region: values.region,
-            roleArn: values.roleArn.trim(),
+            roleArn: parsedRoleArn.value,
           },
           setupSessionId: inspectedSessionId,
         },
@@ -1195,6 +1285,17 @@ export const MailgunVerifyAndDiscover = ({
       return;
     }
 
+    const rawDomain = values.domain.trim();
+    const parsedDomain = decodeOptionalDomain(rawDomain);
+
+    if (rawDomain !== "" && Option.isNone(parsedDomain)) {
+      setLocalError(
+        "Enter a valid sending domain (for example, mg.example.com)."
+      );
+
+      return;
+    }
+
     setLocalError(undefined);
     setInspection(undefined);
     setSelectedDomain(undefined);
@@ -1202,7 +1303,6 @@ export const MailgunVerifyAndDiscover = ({
     onResetDiscovery?.();
 
     const startedResetKey = resetKey;
-    const parsedDomain = decodeOptionalDomain(values.domain.trim());
 
     setInspectedResetKey(startedResetKey);
     inspect.mutate(

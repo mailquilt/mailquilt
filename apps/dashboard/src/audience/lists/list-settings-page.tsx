@@ -12,12 +12,13 @@ import type {
 } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import { Schema } from "effect";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 
 import { matchApiError } from "../../api-errors.ts";
 import { loadingFirstTime } from "../../api.ts";
 import { FormField } from "../../forms/form-field.tsx";
 import { submitForm } from "../../forms/submit-form.ts";
+import { useSyncedDraft } from "../../forms/use-synced-draft.ts";
 import { BusyButton } from "../../layout/busy-button.tsx";
 import {
   EmptyState,
@@ -256,20 +257,20 @@ const pendingDoubleOptInNote = (doubleOptIn: boolean, list: List) => {
   }
 };
 
-const listSettingsSnapshot = (values: {
+interface DoubleOptInDraft {
   readonly body: string;
   readonly buttonLabel: string;
   readonly doubleOptIn: boolean;
   readonly providerConnectionId: ProviderConnectionId | null;
   readonly subject: string;
-}) =>
-  JSON.stringify([
-    values.doubleOptIn,
-    values.subject,
-    values.body,
-    values.buttonLabel,
-    values.providerConnectionId,
-  ]);
+}
+
+const listSettingsEqual = (left: DoubleOptInDraft, right: DoubleOptInDraft) =>
+  left.doubleOptIn === right.doubleOptIn &&
+  left.subject === right.subject &&
+  left.body === right.body &&
+  left.buttonLabel === right.buttonLabel &&
+  left.providerConnectionId === right.providerConnectionId;
 
 const DoubleOptInSection = ({
   connectionsQuery,
@@ -287,12 +288,39 @@ const DoubleOptInSection = ({
   const doubleOptInId = useId();
   const doubleOptInLabelId = useId();
   const doubleOptInDescId = useId();
-  const [doubleOptIn, setDoubleOptIn] = useState(list.doubleOptIn);
 
-  const [providerConnectionId, setProviderConnectionId] =
-    useState<ProviderConnectionId | null>(
-      list.confirmationEmail.providerConnectionId
-    );
+  const sourceDraft = useMemo<DoubleOptInDraft>(() => {
+    const rawConnId = list.confirmationEmail.providerConnectionId;
+
+    const normalizedConnId =
+      rawConnId !== null &&
+      connectionsQuery.data !== undefined &&
+      !connectionsQuery.data.some((item) => item.id === rawConnId)
+        ? null
+        : rawConnId;
+
+    return {
+      body: list.confirmationEmail.body,
+      buttonLabel: list.confirmationEmail.buttonLabel,
+      doubleOptIn: list.doubleOptIn,
+      providerConnectionId: normalizedConnId,
+      subject: list.confirmationEmail.subject,
+    };
+  }, [
+    connectionsQuery.data,
+    list.confirmationEmail.body,
+    list.confirmationEmail.buttonLabel,
+    list.confirmationEmail.providerConnectionId,
+    list.confirmationEmail.subject,
+    list.doubleOptIn,
+  ]);
+
+  const synced = useSyncedDraft(sourceDraft, {
+    isEqual: listSettingsEqual,
+    resetKey: list.id,
+  });
+
+  const { doubleOptIn, providerConnectionId } = synced.draft;
 
   const clearUpdateError = () => {
     if (update.isError) {
@@ -322,21 +350,11 @@ const DoubleOptInSection = ({
   const previewSender = previewSenderOf(connectionsQuery, previewConnection);
   const pendingNote = pendingDoubleOptInNote(doubleOptIn, list);
 
-  const [savedSnapshot, setSavedSnapshot] = useState(() =>
-    listSettingsSnapshot({
-      body: list.confirmationEmail.body,
-      buttonLabel: list.confirmationEmail.buttonLabel,
-      doubleOptIn: list.doubleOptIn,
-      providerConnectionId: list.confirmationEmail.providerConnectionId,
-      subject: list.confirmationEmail.subject,
-    })
-  );
-
   const form = useForm({
     defaultValues: {
-      body: list.confirmationEmail.body,
-      buttonLabel: list.confirmationEmail.buttonLabel,
-      subject: list.confirmationEmail.subject,
+      body: synced.draft.body,
+      buttonLabel: synced.draft.buttonLabel,
+      subject: synced.draft.subject,
     },
     onSubmit: ({ value }) => {
       if (update.isPending) {
@@ -358,16 +376,13 @@ const DoubleOptInSection = ({
         },
         {
           onSuccess: () => {
-            setProviderConnectionId(effectiveProviderConnectionId);
-            setSavedSnapshot(
-              listSettingsSnapshot({
-                body: value.body,
-                buttonLabel: value.buttonLabel,
-                doubleOptIn,
-                providerConnectionId: effectiveProviderConnectionId,
-                subject: value.subject,
-              })
-            );
+            synced.markSaved({
+              body: value.body,
+              buttonLabel: value.buttonLabel,
+              doubleOptIn,
+              providerConnectionId: effectiveProviderConnectionId,
+              subject: value.subject,
+            });
             toasts.add({
               title: doubleOptIn
                 ? `Saved double opt-in for ${list.name}`
@@ -380,30 +395,38 @@ const DoubleOptInSection = ({
     validators: { onSubmit: Schema.toStandardSchemaV1(DoubleOptInFormSchema) },
   });
 
+  useEffect(() => {
+    if (synced.isDirty) {
+      return;
+    }
+
+    const current = form.state.values;
+
+    if (
+      current.body !== synced.draft.body ||
+      current.buttonLabel !== synced.draft.buttonLabel ||
+      current.subject !== synced.draft.subject
+    ) {
+      form.reset({
+        body: synced.draft.body,
+        buttonLabel: synced.draft.buttonLabel,
+        subject: synced.draft.subject,
+      });
+    }
+  }, [form, synced.draft, synced.isDirty]);
+
   const formValues = useStore(form.store, (state) => state.values);
 
-  const normalizedSavedSnapshot =
-    effectiveProviderConnectionId === null &&
-    providerConnectionId !== null &&
-    connectionsQuery.data !== undefined &&
-    !connectionsQuery.data.some((item) => item.id === providerConnectionId)
-      ? listSettingsSnapshot({
-          body: list.confirmationEmail.body,
-          buttonLabel: list.confirmationEmail.buttonLabel,
-          doubleOptIn: list.doubleOptIn,
-          providerConnectionId: null,
-          subject: list.confirmationEmail.subject,
-        })
-      : savedSnapshot;
-
-  const isDirty =
-    listSettingsSnapshot({
+  const isDirty = !listSettingsEqual(
+    {
       body: formValues.body,
       buttonLabel: formValues.buttonLabel,
       doubleOptIn,
       providerConnectionId: effectiveProviderConnectionId,
       subject: formValues.subject,
-    }) !== normalizedSavedSnapshot;
+    },
+    sourceDraft
+  );
 
   const guard = useUnsavedChangesGuard(isDirty);
 
@@ -452,7 +475,10 @@ const DoubleOptInSection = ({
                 checked={doubleOptIn}
                 id={doubleOptInId}
                 onCheckedChange={(checked) => {
-                  setDoubleOptIn(checked);
+                  synced.setDraft((current) => ({
+                    ...current,
+                    doubleOptIn: checked,
+                  }));
 
                   if (update.isError) {
                     update.reset();
@@ -466,7 +492,15 @@ const DoubleOptInSection = ({
           )}
         </div>
 
-        <form.Field listeners={{ onChange: clearUpdateError }} name="subject">
+        <form.Field
+          listeners={{
+            onChange: ({ value }) => {
+              synced.setDraft((current) => ({ ...current, subject: value }));
+              clearUpdateError();
+            },
+          }}
+          name="subject"
+        >
           {(field) => (
             <FormField
               className="w-full"
@@ -476,7 +510,15 @@ const DoubleOptInSection = ({
           )}
         </form.Field>
 
-        <form.Field listeners={{ onChange: clearUpdateError }} name="body">
+        <form.Field
+          listeners={{
+            onChange: ({ value }) => {
+              synced.setDraft((current) => ({ ...current, body: value }));
+              clearUpdateError();
+            },
+          }}
+          name="body"
+        >
           {(field) => (
             <FormField
               className="w-full"
@@ -488,7 +530,15 @@ const DoubleOptInSection = ({
         </form.Field>
 
         <form.Field
-          listeners={{ onChange: clearUpdateError }}
+          listeners={{
+            onChange: ({ value }) => {
+              synced.setDraft((current) => ({
+                ...current,
+                buttonLabel: value,
+              }));
+              clearUpdateError();
+            },
+          }}
           name="buttonLabel"
         >
           {(field) => (
@@ -500,7 +550,10 @@ const DoubleOptInSection = ({
           connectionsQuery={connectionsQuery}
           fallbackFocusRef={saveButtonRef}
           onChange={(next) => {
-            setProviderConnectionId(next);
+            synced.setDraft((current) => ({
+              ...current,
+              providerConnectionId: next,
+            }));
             clearUpdateError();
           }}
           value={effectiveProviderConnectionId}

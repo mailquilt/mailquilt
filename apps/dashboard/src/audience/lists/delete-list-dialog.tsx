@@ -126,6 +126,8 @@ const deleteListFailureMessage = (error: Error, name: string) =>
     overrides: {
       InsufficientScope:
         "You don’t have permission to delete lists in this organization.",
+      ListInUse:
+        "This list is still in use. Finish, update, or remove the items using it, then try deleting it again.",
       ListNotFound:
         "This list no longer exists. Someone may have already deleted it.",
       OrganizationNotFound: "This organization is no longer available.",
@@ -205,19 +207,18 @@ export const DeleteListDialog = ({
     }
   };
 
-  const unexpectedError =
-    remove.isError && !isApiErrorTag(remove.error, "ListInUse");
+  const unexpectedError = remove.isError && !isBlocked;
 
   return (
     <ActionDialog
       actionLabel={isBlocked ? undefined : "Delete list"}
+      actionVariant="destructive"
       busy={remove.isPending}
       description={
         isBlocked
           ? blockedDescription(blockers)
           : "Contacts themselves stay in your organization. Subscriptions to this list and its signup form are permanently removed. This can’t be undone."
       }
-      destructive={!isBlocked}
       dismissLabel={isBlocked ? "Close" : "Cancel"}
       finalFocus={finalFocus}
       formId={isBlocked ? undefined : formId}

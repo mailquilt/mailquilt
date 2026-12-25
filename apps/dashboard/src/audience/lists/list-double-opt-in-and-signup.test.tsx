@@ -1,4 +1,5 @@
 import { ListIdSchema, Organization } from "@repo/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
@@ -47,6 +48,24 @@ const SIGNUP_FORM = {
   listId: LIST_ID,
   slug: "roast-month",
   successMessage: null,
+};
+
+const Refreshable = ({ children }: { readonly children: React.ReactNode }) => {
+  const queryClient = useQueryClient();
+
+  return (
+    <>
+      <button
+        onClick={() => {
+          void queryClient.invalidateQueries();
+        }}
+        type="button"
+      >
+        Refresh data
+      </button>
+      {children}
+    </>
+  );
 };
 
 describe("List double opt-in and signup form pages", () => {
@@ -834,6 +853,64 @@ describe("List double opt-in and signup form pages", () => {
     }).toStrictEqual({
       previewText: true,
       triggerLabel: true,
+    });
+  });
+
+  it("syncs clean DoubleOptInSection and SignupFormEditor drafts on background refetch while preserving dirty edits", async () => {
+    let currentList = { ...NEWS, doubleOptIn: false };
+    let currentSignup = { ...SIGNUP_FORM, heading: "Original heading" };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(`*/api/organizations/${ACME.id}/lists/${LIST_ID}`, () =>
+        HttpResponse.json(currentList)
+      ),
+      http.get(
+        `*/api/organizations/${ACME.id}/lists/${LIST_ID}/signup-form`,
+        () => HttpResponse.json(currentSignup)
+      ),
+      http.get(`*/api/organizations/${ACME.id}/provider-connections`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(
+      <Refreshable>
+        <ListSettingsPage listId={LIST_ID} organization={organization} />
+      </Refreshable>
+    );
+
+    const confirmSwitch = await screen.findByRole("switch", {
+      name: "Require email confirmation",
+    });
+
+    expect(confirmSwitch.getAttribute("aria-checked")).toBe("false");
+
+    currentList = { ...NEWS, doubleOptIn: true };
+    fireEvent.click(screen.getByRole("button", { name: "Refresh data" }));
+
+    await waitFor(() => {
+      expect(confirmSwitch.getAttribute("aria-checked")).toBe("true");
+    });
+
+    cleanup();
+
+    renderWithOrganizations(
+      <Refreshable>
+        <SignupFormPage listId={LIST_ID} organization={organization} />
+      </Refreshable>
+    );
+
+    const headingInput =
+      await screen.findByLabelText<HTMLInputElement>("Heading");
+
+    expect(headingInput.value).toBe("Original heading");
+
+    currentSignup = { ...SIGNUP_FORM, heading: "Refetched heading" };
+    fireEvent.click(screen.getByRole("button", { name: "Refresh data" }));
+
+    await waitFor(() => {
+      expect(headingInput.value).toBe("Refetched heading");
     });
   });
 });

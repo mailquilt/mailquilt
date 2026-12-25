@@ -9,12 +9,13 @@ import {
 import type { List, ListId, Organization, SignupForm } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import { Schema, SchemaTransformation } from "effect";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 
 import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
 import { loadingFirstTime } from "../../api.ts";
 import { FormField } from "../../forms/form-field.tsx";
 import { submitForm } from "../../forms/submit-form.ts";
+import { useSyncedDraft } from "../../forms/use-synced-draft.ts";
 import { ArrowSquareOutIcon, CopyIcon } from "../../icons/icons.tsx";
 import { BusyButton } from "../../layout/busy-button.tsx";
 import { EmptyState, LoadFailed } from "../../layout/empty-state.tsx";
@@ -263,22 +264,22 @@ const EmbedSignupSection = ({
   </SettingsSection>
 );
 
-const signupFormSnapshot = (values: {
+interface SignupFormDraft {
   readonly buttonLabel: string;
   readonly description: string;
   readonly enabled: boolean;
   readonly heading: string;
   readonly slug: string;
   readonly successMessage: string;
-}) =>
-  JSON.stringify([
-    values.enabled,
-    values.slug,
-    values.heading,
-    values.description,
-    values.buttonLabel,
-    values.successMessage,
-  ]);
+}
+
+const signupFormsEqual = (left: SignupFormDraft, right: SignupFormDraft) =>
+  left.enabled === right.enabled &&
+  left.slug === right.slug &&
+  left.heading === right.heading &&
+  left.description === right.description &&
+  left.buttonLabel === right.buttonLabel &&
+  left.successMessage === right.successMessage;
 
 const SignupFormEditor = ({
   list,
@@ -296,7 +297,32 @@ const SignupFormEditor = ({
   const enableSwitchId = useId();
   const enableSwitchLabelId = useId();
   const enableSwitchDescId = useId();
-  const [enabled, setEnabled] = useState(signupForm.enabled);
+
+  const sourceDraft = useMemo<SignupFormDraft>(
+    () => ({
+      buttonLabel: signupForm.buttonLabel,
+      description: signupForm.description ?? "",
+      enabled: signupForm.enabled,
+      heading: signupForm.heading ?? "",
+      slug: signupForm.slug ?? "",
+      successMessage: signupForm.successMessage ?? "",
+    }),
+    [
+      signupForm.buttonLabel,
+      signupForm.description,
+      signupForm.enabled,
+      signupForm.heading,
+      signupForm.slug,
+      signupForm.successMessage,
+    ]
+  );
+
+  const synced = useSyncedDraft(sourceDraft, {
+    isEqual: signupFormsEqual,
+    resetKey: list.id,
+  });
+
+  const { enabled } = synced.draft;
 
   const clearUpdateError = () => {
     if (update.isError) {
@@ -315,24 +341,13 @@ const SignupFormEditor = ({
     slugInput.current?.focus();
   };
 
-  const [savedSnapshot, setSavedSnapshot] = useState(() =>
-    signupFormSnapshot({
-      buttonLabel: signupForm.buttonLabel,
-      description: signupForm.description ?? "",
-      enabled: signupForm.enabled,
-      heading: signupForm.heading ?? "",
-      slug: signupForm.slug ?? "",
-      successMessage: signupForm.successMessage ?? "",
-    })
-  );
-
   const form = useForm({
     defaultValues: {
-      buttonLabel: signupForm.buttonLabel,
-      description: signupForm.description ?? "",
-      heading: signupForm.heading ?? "",
-      slug: signupForm.slug ?? "",
-      successMessage: signupForm.successMessage ?? "",
+      buttonLabel: synced.draft.buttonLabel,
+      description: synced.draft.description,
+      heading: synced.draft.heading,
+      slug: synced.draft.slug,
+      successMessage: synced.draft.successMessage,
     },
     onSubmit: ({ value }) => {
       submitSignupFormValues(
@@ -343,12 +358,10 @@ const SignupFormEditor = ({
         () =>
           setSlugError("That page address is already in use. Choose another."),
         () =>
-          setSavedSnapshot(
-            signupFormSnapshot({
-              ...value,
-              enabled,
-            })
-          ),
+          synced.markSaved({
+            ...value,
+            enabled,
+          }),
         update,
         toasts
       );
@@ -356,10 +369,33 @@ const SignupFormEditor = ({
     validators: { onSubmit: Schema.toStandardSchemaV1(SignupFormSchema) },
   });
 
+  useEffect(() => {
+    if (synced.isDirty) {
+      return;
+    }
+
+    const current = form.state.values;
+
+    if (
+      current.buttonLabel !== synced.draft.buttonLabel ||
+      current.description !== synced.draft.description ||
+      current.heading !== synced.draft.heading ||
+      current.slug !== synced.draft.slug ||
+      current.successMessage !== synced.draft.successMessage
+    ) {
+      form.reset({
+        buttonLabel: synced.draft.buttonLabel,
+        description: synced.draft.description,
+        heading: synced.draft.heading,
+        slug: synced.draft.slug,
+        successMessage: synced.draft.successMessage,
+      });
+    }
+  }, [form, synced.draft, synced.isDirty]);
+
   const formValues = useStore(form.store, (state) => state.values);
 
-  const isDirty =
-    signupFormSnapshot({ ...formValues, enabled }) !== savedSnapshot;
+  const isDirty = !signupFormsEqual({ ...formValues, enabled }, sourceDraft);
 
   const guard = useUnsavedChangesGuard(isDirty);
 
@@ -433,7 +469,10 @@ const SignupFormEditor = ({
                 checked={enabled}
                 id={enableSwitchId}
                 onCheckedChange={(checked) => {
-                  setEnabled(checked);
+                  synced.setDraft((current) => ({
+                    ...current,
+                    enabled: checked,
+                  }));
                   clearUpdateError();
                 }}
               />
@@ -441,7 +480,15 @@ const SignupFormEditor = ({
           </div>
 
           <div className="flex flex-col gap-2">
-            <form.Field listeners={{ onChange: clearUpdateError }} name="slug">
+            <form.Field
+              listeners={{
+                onChange: ({ value }) => {
+                  synced.setDraft((current) => ({ ...current, slug: value }));
+                  clearUpdateError();
+                },
+              }}
+              name="slug"
+            >
               {(field) => (
                 <FormField
                   autoComplete="off"
@@ -464,7 +511,15 @@ const SignupFormEditor = ({
             )}
           </div>
 
-          <form.Field listeners={{ onChange: clearUpdateError }} name="heading">
+          <form.Field
+            listeners={{
+              onChange: ({ value }) => {
+                synced.setDraft((current) => ({ ...current, heading: value }));
+                clearUpdateError();
+              },
+            }}
+            name="heading"
+          >
             {(field) => (
               <FormField
                 className="w-full"
@@ -476,7 +531,15 @@ const SignupFormEditor = ({
           </form.Field>
 
           <form.Field
-            listeners={{ onChange: clearUpdateError }}
+            listeners={{
+              onChange: ({ value }) => {
+                synced.setDraft((current) => ({
+                  ...current,
+                  description: value,
+                }));
+                clearUpdateError();
+              },
+            }}
             name="description"
           >
             {(field) => (
@@ -491,7 +554,15 @@ const SignupFormEditor = ({
           </form.Field>
 
           <form.Field
-            listeners={{ onChange: clearUpdateError }}
+            listeners={{
+              onChange: ({ value }) => {
+                synced.setDraft((current) => ({
+                  ...current,
+                  buttonLabel: value,
+                }));
+                clearUpdateError();
+              },
+            }}
             name="buttonLabel"
           >
             {(field) => (
@@ -504,7 +575,15 @@ const SignupFormEditor = ({
           </form.Field>
 
           <form.Field
-            listeners={{ onChange: clearUpdateError }}
+            listeners={{
+              onChange: ({ value }) => {
+                synced.setDraft((current) => ({
+                  ...current,
+                  successMessage: value,
+                }));
+                clearUpdateError();
+              },
+            }}
             name="successMessage"
           >
             {(field) => (

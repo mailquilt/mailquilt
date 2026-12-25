@@ -277,7 +277,7 @@ describe("lists page", () => {
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-    const confirmDialog = await screen.findByRole("alertdialog", {
+    const confirmDialog = await screen.findByRole("dialog", {
       name: "Delete Weekly news?",
     });
 
@@ -286,6 +286,9 @@ describe("lists page", () => {
     await expect(
       screen.findByText("Can’t delete Weekly news yet")
     ).resolves.toBeTruthy();
+    expect(
+      screen.getByRole("dialog", { name: "Can’t delete Weekly news yet" })
+    ).toBe(confirmDialog);
     expect(
       screen.getByRole("link", { name: "Open" }).getAttribute("href")
     ).toBe("/campaigns/cmp_01h455vb4pex5vsknk084sn02q");
@@ -303,7 +306,7 @@ describe("lists page", () => {
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-    const secondConfirm = await screen.findByRole("alertdialog", {
+    const secondConfirm = await screen.findByRole("dialog", {
       name: "Delete Weekly news?",
     });
 
@@ -346,7 +349,7 @@ describe("lists page", () => {
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-    const confirmDialog = await screen.findByRole("alertdialog", {
+    const confirmDialog = await screen.findByRole("dialog", {
       name: "Delete Weekly news?",
     });
 
@@ -355,6 +358,9 @@ describe("lists page", () => {
     await expect(
       screen.findByText("Can’t delete Weekly news yet")
     ).resolves.toBeTruthy();
+    expect(
+      screen.getByRole("dialog", { name: "Can’t delete Weekly news yet" })
+    ).toBe(confirmDialog);
     expect(screen.getByText("Active wholesale readers")).toBeDefined();
     expect(
       screen.getByRole("link", { name: "Open" }).getAttribute("href")
@@ -498,13 +504,11 @@ describe("lists page", () => {
 
     fireEvent.click(deleteItem);
 
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: `Delete ${NEWS.name}?`,
     });
 
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Delete list" })
-    );
+    fireEvent.submit(dialog.querySelector("form") ?? document.body);
 
     const blockersList = await screen.findByRole("list", {
       name: "Blocking automations",
@@ -522,5 +526,44 @@ describe("lists page", () => {
         "Active or paused automations still trigger on this list. Archive them or change their trigger first, then try deleting this list again."
       )
     ).toBeDefined();
+  });
+
+  it("sets aria-rowindex on virtualized rows and shows delete errors clearly", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS, SMALL])
+      ),
+      http.delete("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json({ _tag: "ListNotFound" }, { status: 404 })
+      )
+    );
+
+    renderWithOrganizations(<ListsPage organization={organization} />);
+
+    const firstRow = await screen.findByRole("row", { name: /Weekly news/u });
+    const secondRow = screen.getByRole("row", { name: /Small news/u });
+
+    expect([
+      firstRow.getAttribute("aria-rowindex"),
+      secondRow.getAttribute("aria-rowindex"),
+    ]).toStrictEqual(["2", "3"]);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `More for ${NEWS.name}` })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: `Delete ${NEWS.name}?`,
+    });
+
+    fireEvent.submit(dialog.querySelector("form") ?? document.body);
+
+    await expect(
+      screen.findByText(
+        "This list no longer exists. Someone may have already deleted it."
+      )
+    ).resolves.toBeDefined();
   });
 });

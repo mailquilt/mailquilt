@@ -12,6 +12,7 @@ import { notifySignInRequired } from "../../auth/auth-client.ts";
 import { RecentSignInErrorBanner } from "../../auth/recent-sign-in-notice.tsx";
 import { ActionDialog } from "../../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../../layout/toast.tsx";
+import { triggerDownload } from "../csv-download.ts";
 import { formatCappedCount } from "../format.ts";
 import { STATUS_LABELS } from "../subscription-status.tsx";
 import type { ContactSearch } from "./contact-search.ts";
@@ -28,7 +29,7 @@ const buildExportUrl = (organizationId: string, search: ContactSearch) => {
   const params = new URLSearchParams();
 
   if (search.listId !== undefined) {
-    params.set("list", search.listId);
+    params.set("listId", search.listId);
 
     if (search.status !== undefined) {
       params.set("status", search.status);
@@ -187,17 +188,6 @@ const downloadExport = async (url: string, signal: AbortSignal) => {
     FILENAME_PATTERN.exec(disposition)?.groups?.filename ?? "contacts.csv";
 
   return { blob: await response.blob(), filename, ok: true as const };
-};
-
-const triggerDownload = (blob: Blob, filename: string) => {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
 };
 
 /**

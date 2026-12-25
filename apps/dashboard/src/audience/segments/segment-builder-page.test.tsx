@@ -301,7 +301,7 @@ describe("Segment builder pages", () => {
     await screen.findByDisplayValue("Active wholesale readers");
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Delete “Active wholesale readers”?",
     });
 
@@ -1002,5 +1002,49 @@ describe("Segment builder pages", () => {
     } finally {
       window.happyDOM?.setViewport({ height: 768, width: 1024 });
     }
+  });
+
+  it("clears stale save error on edit, warns when supporting suggestion queries fail, and drops stale preview when rules become invalid", async () => {
+    server.use(
+      http.get("*/api/organizations/:organizationId/incoming-webhooks", () =>
+        HttpResponse.json(
+          { _tag: "InsufficientRole", required: "admin" },
+          { status: 403 }
+        )
+      ),
+      http.post("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json(
+          {
+            _tag: "InvalidSegmentDefinition",
+            detail: "Server rejected segment.",
+          },
+          { status: 422 }
+        )
+      ),
+      ...mockBuilderEndpoints()
+    );
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText(
+      /Couldn’t load event name suggestions from incoming webhooks/u
+    );
+    await screen.findByRole("link", { name: "ada@lovelace.example" });
+
+    const nameInput = screen.getByLabelText("Name");
+
+    fireEvent.change(nameInput, { target: { value: "Broken segment" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await screen.findByText("Server rejected segment.");
+
+    fireEvent.change(nameInput, { target: { value: "Fixed segment" } });
+    expect(screen.queryByText("Server rejected segment.")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
+    await screen.findByText(/Finish the rules above to preview/u);
+    expect(
+      screen.queryByRole("link", { name: "ada@lovelace.example" })
+    ).toBeNull();
   });
 });

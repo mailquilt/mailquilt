@@ -1711,4 +1711,29 @@ describe("providers page", () => {
     ).toBeNull();
     expect(screen.queryByText("Sandbox, 200/day")).toBeNull();
   });
+
+  it("maps BillingAccountReadOnly in TestEmailDialog via matchApiError", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.post(`${CONNECTIONS}/:providerConnectionId/test-emails`, () =>
+        HttpResponse.json({ _tag: "BillingAccountReadOnly" }, { status: 403 })
+      )
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send test for Postmark" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Send a test email",
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+
+    await expect(
+      within(dialog).findByText(/This organization is read-only/u)
+    ).resolves.toBeDefined();
+  });
 });

@@ -705,6 +705,11 @@ const MailgunBounces = ({
       }
 
       setSetupOutcome(undefined);
+
+      if (!configure.isPending) {
+        configure.reset();
+      }
+
       saveKey.mutate(Redacted.make(value.httpSigningKey.trim()), {
         onSuccess: () => {
           formApi.reset();
@@ -724,6 +729,11 @@ const MailgunBounces = ({
     }
 
     setSetupOutcome(undefined);
+
+    if (!saveKey.isPending) {
+      saveKey.reset();
+    }
+
     configure.mutate(undefined, {
       onSuccess: (result) => {
         setSetupOutcome(result);
@@ -744,6 +754,13 @@ const MailgunBounces = ({
       onSubmit={(event) => submitForm(event, form)}
     >
       <form.Field
+        listeners={{
+          onChange: () => {
+            if (saveKey.isError) {
+              saveKey.reset();
+            }
+          },
+        }}
         name="httpSigningKey"
         validators={{
           onSubmit: ({ value }) =>
@@ -948,6 +965,11 @@ const PostmarkBounces = ({
       }
 
       setSetupOutcome(undefined);
+
+      if (!configure.isPending) {
+        configure.reset();
+      }
+
       saveSecret.mutate(Redacted.make(value.webhookSecret.trim()), {
         onSuccess: () => {
           formApi.reset();
@@ -965,6 +987,11 @@ const PostmarkBounces = ({
     }
 
     setSetupOutcome(undefined);
+
+    if (!saveSecret.isPending) {
+      saveSecret.reset();
+    }
+
     configure.mutate(undefined, {
       onSuccess: (result) => {
         setSetupOutcome(result);
@@ -985,6 +1012,13 @@ const PostmarkBounces = ({
       onSubmit={(event) => submitForm(event, form)}
     >
       <form.Field
+        listeners={{
+          onChange: () => {
+            if (saveSecret.isError) {
+              saveSecret.reset();
+            }
+          },
+        }}
         name="webhookSecret"
         validators={{
           onSubmit: ({ value }) =>
@@ -1212,6 +1246,11 @@ const SendGridBounces = ({
       }
 
       setSetupOutcome(undefined);
+
+      if (!configure.isPending) {
+        configure.reset();
+      }
+
       saveKey.mutate(
         Redacted.make(
           normalizeSendGridWebhookPublicKey(value.webhookPublicKey)
@@ -1234,6 +1273,11 @@ const SendGridBounces = ({
     }
 
     setSetupOutcome(undefined);
+
+    if (!saveKey.isPending) {
+      saveKey.reset();
+    }
+
     configure.mutate(undefined, {
       onSuccess: (result) => {
         setSetupOutcome(result);
@@ -1254,6 +1298,13 @@ const SendGridBounces = ({
       onSubmit={(event) => submitForm(event, form)}
     >
       <form.Field
+        listeners={{
+          onChange: () => {
+            if (saveKey.isError) {
+              saveKey.reset();
+            }
+          },
+        }}
         name="webhookPublicKey"
         validators={{
           onSubmit: ({ value }) => sendGridPublicKeyIssue(value),
@@ -1561,6 +1612,7 @@ const BouncesBody = ({
         <Steps
           address={sesAddress}
           connection={connection}
+          key={connection.id}
           onRefresh={() => {
             void connections.refetch();
           }}
@@ -1574,6 +1626,7 @@ const BouncesBody = ({
         <MailgunBounces
           address={mailgunAddress}
           connection={connection}
+          key={connection.id}
           onManualOpenChange={onManualOpenChange}
           organization={organization}
         />
@@ -1585,6 +1638,7 @@ const BouncesBody = ({
         <PostmarkBounces
           address={postmarkAddress}
           connection={connection}
+          key={connection.id}
           onManualOpenChange={onManualOpenChange}
           organization={organization}
         />
@@ -1595,6 +1649,7 @@ const BouncesBody = ({
       <SendGridBounces
         address={sendGridAddress}
         connection={connection}
+        key={connection.id}
         onManualOpenChange={onManualOpenChange}
         organization={organization}
       />

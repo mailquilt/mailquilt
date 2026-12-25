@@ -24,6 +24,7 @@ import { QuiltStatusBlock } from "../../brand/quilt-block.tsx";
 import { BusyButton } from "../../layout/busy-button.tsx";
 import { useConfirmationToast } from "../../layout/toast.tsx";
 import { useMediaQuery, VirtualList } from "../../layout/virtual-list.tsx";
+import { triggerDownload } from "../csv-download.ts";
 import { formatDateTime } from "../format.ts";
 import { StatusBlock } from "../subscription-status.tsx";
 
@@ -170,17 +171,6 @@ const exportContactFailureMessage = (error: Error) =>
         "You’ve been signed out. Sign in again to export contact data.",
     },
   });
-
-const triggerDownload = (blob: Blob, filename: string) => {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-};
 
 /**
  * Downloads a single Contact's GDPR JSON export attachment without requiring a

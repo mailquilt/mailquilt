@@ -406,7 +406,7 @@ export const RecentImportsCard = ({
     );
 
   return (
-    <>
+    <div className="border-t border-kumo-hairline pt-7">
       <LayerCard>
         <LayerCard.Secondary className="flex-wrap justify-between gap-2">
           <h2 className="text-sm font-semibold text-kumo-strong">
@@ -427,6 +427,6 @@ export const RecentImportsCard = ({
         open={discardDialog.open}
         organization={organization}
       />
-    </>
+    </div>
   );
 };

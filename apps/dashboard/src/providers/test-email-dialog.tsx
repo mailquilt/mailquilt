@@ -1,12 +1,7 @@
 import { ClipboardText, Collapsible, LinkButton } from "@cloudflare/kumo";
 import {
-  InsufficientRole,
   MailAddress,
-  OrganizationSuspended,
-  ProviderConnectionNotFound,
-  RateLimited,
   SendFailed,
-  SignInRequired,
   TEST_EMAIL_LIMIT,
   TEST_EMAIL_SUBJECT,
 } from "@repo/domain";
@@ -17,9 +12,10 @@ import type {
   TestEmailSent,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import { useId, useRef, useState } from "react";
 
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { QuiltSlot } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -341,10 +337,16 @@ const failureOf = (connection: ProviderConnection, error: Error) => {
     return sendFailure(connection, error.reason, error.detail);
   }
 
-  if (error instanceof RateLimited) {
+  if (isApiErrorTag(error, "RateLimited")) {
+    const retryAfterSeconds =
+      Predicate.hasProperty(error, "retryAfterSeconds") &&
+      Predicate.isNumber(error.retryAfterSeconds)
+        ? error.retryAfterSeconds
+        : SECONDS_PER_MINUTE;
+
     const minutes = Math.max(
       1,
-      Math.ceil(error.retryAfterSeconds / SECONDS_PER_MINUTE)
+      Math.ceil(retryAfterSeconds / SECONDS_PER_MINUTE)
     );
 
     return {
@@ -354,42 +356,38 @@ const failureOf = (connection: ProviderConnection, error: Error) => {
     } satisfies Failure;
   }
 
-  if (error instanceof OrganizationSuspended) {
-    return {
-      canEdit: false,
-      fix: "Contact your instance administrator to lift the suspension before sending test emails.",
-      title: "Sending for this organization is suspended",
-    } satisfies Failure;
-  }
+  const title = matchApiError(error, {
+    fallback: "Mailquilt couldn’t reach the server",
+    overrides: {
+      BillingAccountReadOnly:
+        "This organization is read-only. Go to Billing to pick or reactivate a plan.",
+      InsufficientRole:
+        "Only an organization owner or admin can send test emails",
+      OrganizationSuspended: "Sending for this organization is suspended",
+      ProviderConnectionNotFound: "This connection no longer exists",
+      SignInRequired: "You’ve been signed out",
+    },
+  });
 
-  if (error instanceof ProviderConnectionNotFound) {
-    return {
-      canEdit: false,
-      fix: "Someone deleted it. Reload the page to see your connections.",
-      title: "This connection no longer exists",
-    } satisfies Failure;
-  }
-
-  if (error instanceof InsufficientRole) {
-    return {
-      canEdit: false,
-      fix: "Ask an organization admin or owner to send test emails through this provider.",
-      title: "Only an organization owner or admin can send test emails",
-    } satisfies Failure;
-  }
-
-  if (error instanceof SignInRequired) {
-    return {
-      canEdit: false,
-      fix: "Sign in again, then try again.",
-      title: "You’ve been signed out",
-    } satisfies Failure;
-  }
+  const fixByTag = matchApiError(error, {
+    fallback: "Check your connection, then try again.",
+    overrides: {
+      BillingAccountReadOnly:
+        "Ask an organization owner to update billing before sending test emails.",
+      InsufficientRole:
+        "Ask an organization admin or owner to send test emails through this provider.",
+      OrganizationSuspended:
+        "Contact your instance administrator to lift the suspension before sending test emails.",
+      ProviderConnectionNotFound:
+        "Someone deleted it. Reload the page to see your connections.",
+      SignInRequired: "Sign in again, then try again.",
+    },
+  });
 
   return {
     canEdit: false,
-    fix: "Check your connection, then try again.",
-    title: "Mailquilt couldn’t reach the server",
+    fix: fixByTag,
+    title,
   } satisfies Failure;
 };
 

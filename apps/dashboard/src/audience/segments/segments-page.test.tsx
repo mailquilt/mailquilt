@@ -170,7 +170,7 @@ describe(SegmentsPage, () => {
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-    const confirmDialog = await screen.findByRole("alertdialog", {
+    const confirmDialog = await screen.findByRole("dialog", {
       name: "Delete “Active wholesale readers”?",
     });
 
@@ -179,6 +179,11 @@ describe(SegmentsPage, () => {
     await expect(
       screen.findByText("Can’t delete “Active wholesale readers”")
     ).resolves.toBeTruthy();
+    expect(
+      screen.getByRole("dialog", {
+        name: "Can’t delete “Active wholesale readers”",
+      })
+    ).toBe(confirmDialog);
     expect(screen.getByText("December wholesale restock")).toBeDefined();
     expect(
       screen.getByRole("link", { name: "Open" }).getAttribute("href")
@@ -199,16 +204,20 @@ describe(SegmentsPage, () => {
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-    const secondConfirm = await screen.findByRole("alertdialog", {
+    const secondConfirm = await screen.findByRole("dialog", {
       name: "Delete “Active wholesale readers”?",
     });
 
     fireEvent.submit(secondConfirm.querySelector("form") ?? document.body);
 
-    await expect(
-      screen.findByText("Deleted Active wholesale readers")
-    ).resolves.toBeTruthy();
-    await expect(screen.findByText("No segments yet")).resolves.toBeTruthy();
+    expect({
+      deletedToast:
+        (await screen.findByText("Deleted Active wholesale readers")) !== null,
+      emptyState: (await screen.findByText("No segments yet")) !== null,
+    }).toStrictEqual({
+      deletedToast: true,
+      emptyState: true,
+    });
   });
 
   it("navigates to /campaigns/new?segmentId=<id> from Use in campaign menu item", async () => {

@@ -130,6 +130,7 @@ const ListVirtualRow = ({
   onCopySignupLink,
   onDelete,
   onRename,
+  rowIndex,
 }: {
   biggest: number;
   isLast: boolean;
@@ -137,11 +138,13 @@ const ListVirtualRow = ({
   onCopySignupLink: (url: string) => void;
   onDelete: (list: List, trigger: HTMLButtonElement | null) => void;
   onRename: (list: List, trigger: HTMLButtonElement | null) => void;
+  rowIndex: number;
 }) => {
   const { pending, subscribed, unsubscribed } = list.subscriptions;
 
   return (
     <div
+      aria-rowindex={rowIndex}
       className={[
         "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 bg-kumo-base px-4 py-3 hover:bg-kumo-elevated sm:grid-cols-[minmax(0,1fr)_6.5rem_5.5rem_7rem_3.5rem] sm:gap-x-4 xl:h-12 xl:grid-cols-[minmax(0,1fr)_minmax(10rem,22%)_6.5rem_5.5rem_7rem_8rem_3.5rem] xl:py-0",
         isLast ? "" : "border-b border-kumo-hairline",
@@ -297,6 +300,7 @@ const ListsTable = ({
             onCopySignupLink={onCopySignupLink}
             onDelete={onDelete}
             onRename={onRename}
+            rowIndex={index + 2}
           />
         )}
         role="rowgroup"
