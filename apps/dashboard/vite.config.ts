@@ -283,6 +283,7 @@ const config = defineConfig({
       "^/health$": DEV_API_URL,
       "^/images/": DEV_API_URL,
       "^/legal/": DEV_API_URL,
+      "^/onboarding-unsubscribe": DEV_API_URL,
       "^/preferences": DEV_API_URL,
       "^/public-signup-typo\\.": DEV_API_URL,
       "^/subscribe": DEV_API_URL,

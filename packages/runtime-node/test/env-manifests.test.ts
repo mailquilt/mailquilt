@@ -630,7 +630,17 @@ describe("server environment variable manifests", () => {
     assert.include(yaml, "@pgbouncer:6432/mailquilt");
     assert.include(yaml, "@postgres:5432/mailquilt");
     assert.match(yaml, /DATABASE_PREPARE:\s*\$\{DATABASE_PREPARE:-false\}/u);
-    assert.include(yaml, "REDIS_URL: redis://valkey:6379");
+    assert.match(
+      yaml,
+      /REDIS_URL:\s*redis:\/\/:\$\{VALKEY_PASSWORD:\?Set VALKEY_PASSWORD\}@valkey:6379/u
+    );
+    assert.match(
+      yaml,
+      /image:\s+edoburu\/pgbouncer:[^\s@]+@sha256:[a-f0-9]{64}/u
+    );
+    assert.match(yaml, /image:\s+valkey\/valkey:[^\s@]+@sha256:[a-f0-9]{64}/u);
+    assert.include(yaml, "--requirepass");
+    assert.include(yaml, "REDISCLI_AUTH");
     assert.match(
       yaml,
       /IMAGE_CACHE_MAX_BYTES:\s*\$\{IMAGE_CACHE_MAX_BYTES:-0\}/u

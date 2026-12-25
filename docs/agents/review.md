@@ -21,6 +21,17 @@ A broad review of the whole codebase runs only at the checkpoints in `ROADMAP.md
 - When adding or removing an environment variable, confirm it is classified in `compose.yaml`, `compose.coolify.yaml`, or `compose.hosted.yaml`, covered by `packages/runtime-node/test/env-manifests.test.ts`, and listed in `turbo.json` `server#dev.passThroughEnv`.
 - When changing `Dockerfile` or build outputs, confirm the runtime image copies only production runtime artifacts (no `*.map` sourcemaps or unused build directories like `apps/dashboard/dist/server`).
 - Check response domain schemas against their input schemas and Postgres `CHECK` constraints so stored columns and API responses reuse input rules without optional keys (L-40).
+- Post-`v0.7.0` audit shift-left checks (`L-1`–`L-10`):
+  - **Picker naming & validation (`L-1`):** custom picker triggers compose `aria-labelledby` (label + value IDs), forward `name` and `aria-invalid`, and keep combobox `aria-controls` pointing only to a mounted listbox.
+  - **Client schema decoding (`L-2`):** decode dashboard form payloads through shared `@repo/domain` schemas before calling `HttpApiClient` so trimming and validation rules match the API.
+  - **Clean-draft sync (`L-3`):** reconcile clean local editor drafts (`!isDirty`) with TanStack Query background refetches through `useSyncedDraft`.
+  - **Cross-Org billing cache & role errors (`L-4`):** call `invalidateAllBillingQueries` on Organization create/delete/rename or `PlanVolumeLimitReached`, and format `InsufficientRole` with the required role.
+  - **ARIA ownership & layering (`L-5`):** avoid un-roled intermediate `<div>` wrappers inside `role="listbox"`, `role="rowgroup"`, and `role="menu"` widgets (use `role="presentation"` / `role="none"`), and ensure floating popovers layer above fixed bottom sheets.
+  - **Import consent & magic-byte sniffing (`L-6`):** keep monotonic consent precedence (`opted_out` / `unsubscribed` > `pending` > `subscribed`) within and across import batches, preserve existing address hygiene flags, and buffer at least 4 magic bytes before sniffing ZIP signatures.
+  - **Billing Account owner auth (`L-7`):** verify `billingAccount.ownerUserId === currentUser.id` (not just Organization `owner` role) on every mutating hosted Billing Account operation.
+  - **Billing Account cross-Org isolation (`L-8`):** restrict cross-Organization fields (`organizationCount`, `ownerUserId`, `combinedSentCount`) and account-wide alert emails strictly to the Billing Account owner.
+  - **Shutdown layer ordering (`L-9`):** layer `pg-boss` worker lifecycle above batched flushers, `AsyncSystemMailer`, and dedicated direct Postgres pools so `SIGTERM` drains in-flight jobs before teardown.
+  - **Zero-downtime migration safety (`L-10`):** avoid non-concurrent hot-table index DDL, live `SET UNLOGGED` rewrites, and unbounded single-transaction backfills; scope `lock_timeout = '0'` strictly around `CONCURRENTLY` index statements.
 - For a change to the dashboard, also run the checklist in `docs/agents/design.md` and verify any newly settled visual or UX pattern is recorded in `docs/agents/design-decisions.md` in the same pull request.
 - Check for CodeQL's two recurring hits before pushing: polynomial trailing-quantifier regexes (e.g., `/\.+$/`) and substring `.includes()` URL checks in tests (parse URLs with `new URL(...)` or assert exact `href` attributes instead).
 - A change to the public API contract, a stored format, or a migration that isn't expand-then-contract is a breaking change, and the pull request says "Breaking".

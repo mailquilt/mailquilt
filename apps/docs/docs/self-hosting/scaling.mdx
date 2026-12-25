@@ -118,7 +118,7 @@ That leaves headroom on PostgreSQL's `max_connections` for direct `pg-boss` work
 When `REDIS_URL` is unset, Mailquilt runs 100% on PostgreSQL and executes zero Redis code. On multi-replica deployments, set `REDIS_URL` (pointing to Valkey 8 or Redis 7+) to offload three hot paths from PostgreSQL:
 
 ```bash
-REDIS_URL=redis://valkey:6379
+REDIS_URL=redis://:<password>@valkey:6379
 # Use rediss:// with TLS when crossing a network boundary
 ```
 
