@@ -1297,9 +1297,13 @@ html[data-theme="mailquilt"]:has(.mq-frame-bar) {
   transform-origin: var(--transform-origin);
 }
 
-/* Kumo sizes a select's popup to its longest option, so a long List or connection name wraps at this width instead. */
+/* Kumo sizes a select's popup to its longest option and full viewport height, so cap both cleanly. */
 [data-theme="mailquilt"] :has(> [role="listbox"]) {
   max-width: min(var(--container-md), var(--available-width));
+}
+
+[data-theme="mailquilt"] [data-side]:has(> [role="listbox"]) {
+  max-height: min(20rem, var(--available-height));
 }
 
 /* Tabs indicator: scoped to transform and width (never Kumo's transition-all). */
