@@ -2493,5 +2493,151 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           );
         })
     );
+
+    test.effect(
+      "pauses Sample-first evaluation with sample-failed when accepted sends equal zero despite mixed sync bounces",
+      () =>
+        Effect.gen(function* verifyZeroAcceptedSampleFails() {
+          const { repos } = yield* setupDatabase;
+          const listId = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn0c1");
+
+          const contactId = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk084sn0c1"
+          );
+
+          yield* Effect.gen(function* seedAndEvaluateSample() {
+            const sql = yield* SqlClient.SqlClient;
+            const organizations = yield* Organizations;
+            const connections = yield* ProviderConnections;
+            const campaigns = yield* Campaigns;
+
+            yield* organizations.updatePostalAddress("1 High Street");
+
+            const connection = yield* connections.create({
+              credentials: Option.none(),
+              emailsPerMinute: Option.none(),
+              from: { email: "news@zerosample.example", name: "Zero Sample" },
+              name: "Zero Sample SMTP",
+              provider: "smtp",
+              smtp: {
+                host: "localhost",
+                port: 1025,
+                security: "none",
+              },
+            });
+
+            yield* sql`
+              insert into lists (id, organization_id, name)
+              values (${listId}, ${ORG_ID}, 'Zero Sample List')
+            `;
+
+            yield* sql`
+              insert into contacts (id, organization_id, email)
+              values (${contactId}, ${ORG_ID}, 'only@zerosample.example')
+            `;
+
+            yield* sql`
+              insert into subscriptions (id, organization_id, list_id, contact_id, status)
+              values ('sub_01h455vb4pex5vsknk084sn0c1', ${ORG_ID}, ${listId}, ${contactId}, 'subscribed')
+            `;
+
+            const draft = yield* campaigns.create({
+              excludedListIds: [],
+              excludedSegmentIds: [],
+              from: { email: "news@zerosample.example", name: "Zero Sample" },
+              html: "<p>Sample</p>",
+              listIds: [listId],
+              providerConnectionId: connection.id,
+              segmentIds: [],
+              subject: "Zero sample subject",
+              trackClicks: false,
+              trackOpens: false,
+            });
+
+            yield* campaigns.startSending(
+              draft.id,
+              100,
+              {
+                fromEmail: "news@zerosample.example",
+                trackClicks: false,
+                trackOpens: false,
+              },
+              () => Effect.void
+            );
+
+            const evaluateAt = DateTime.makeUnsafe("2026-12-25T12:30:00.000Z");
+
+            yield* sql`
+              update campaigns
+              set sample_first = true,
+                sample_size = 100,
+                sample_evaluate_at = ${DateTime.formatIso(evaluateAt)}::timestamptz,
+                sample_evaluated_at = null,
+                status = 'sending'
+              where organization_id = ${ORG_ID}
+                and id = ${draft.id}
+            `;
+
+            yield* sql`
+              insert into campaign_totals (
+                organization_id,
+                campaign_id,
+                sent,
+                bounced,
+                sync_bounced,
+                hard_bounced,
+                soft_bounced,
+                complained
+              )
+              values (
+                ${ORG_ID},
+                ${draft.id},
+                0,
+                22,
+                22,
+                1,
+                21,
+                0
+              )
+              on conflict (campaign_id) do update
+                set sent = 0,
+                  bounced = 22,
+                  sync_bounced = 22,
+                  hard_bounced = 1,
+                  soft_bounced = 21,
+                  complained = 0
+            `;
+
+            yield* sql`
+              update campaign_recipients
+              set status = 'queued', batch = 1, is_sample = false
+              where organization_id = ${ORG_ID}
+                and campaign_id = ${draft.id}
+                and contact_id = ${contactId}
+            `;
+
+            const enqueuedBatches: number[] = [];
+
+            const paused = yield* campaigns.evaluateSample(
+              draft.id,
+              evaluateAt,
+              (batches) =>
+                Effect.sync(() => {
+                  enqueuedBatches.push(...batches);
+                })
+            );
+
+            assert.strictEqual(
+              Option.getOrNull(paused)?.reason,
+              "sample-failed"
+            );
+            assert.deepStrictEqual(enqueuedBatches, []);
+          }).pipe(
+            asMemberOf(ORG_ID, "owner"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
+        })
+    );
   }
 );

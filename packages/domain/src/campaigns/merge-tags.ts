@@ -63,6 +63,11 @@ const SUBJECT_LIMITS: MergeTagLimits = {
   maxSubstitutions: MAX_MERGE_TAG_SUBSTITUTIONS,
 };
 
+const TEXT_LIMITS: MergeTagLimits = {
+  maxOutputLength: MAX_MERGE_TAG_HTML_LENGTH,
+  maxSubstitutions: MAX_MERGE_TAG_SUBSTITUTIONS,
+};
+
 const isSpace = (code: number) => code === 0x20 || code === 0x09;
 
 const isAsciiLetter = (code: number) =>
@@ -474,6 +479,19 @@ export const renderMergeTagsSubject = (
     SUBJECT_LIMITS
   ).replaceAll(LINE_BREAKS, "");
 
+/**
+ * Renders non-executable merge tags in a plain-text email body using raw
+ * unescaped Contact values (preserving line breaks).
+ *
+ * At most `MAX_MERGE_TAG_SUBSTITUTIONS` tags are substituted and expansion
+ * stops once substituting a tag would push the rendered text (including the
+ * remaining template) past `MAX_MERGE_TAG_HTML_LENGTH`.
+ */
+export const renderMergeTagsText = (
+  template: string,
+  context: MergeTagContext
+) => renderMergeTags(template, context, (value) => value, TEXT_LIMITS);
+
 const STATE_INVARIANT_HTML_MODES = new Set<HtmlScanState["mode"]>([
   "dq-attr",
   "outside",
@@ -653,10 +671,14 @@ export interface CompiledSubjectMergeTemplate {
   readonly tags: readonly CompiledSubjectMergeTag[];
 }
 
-/** Pre-parses merge-tag spans once for an email subject line template. */
-export const compileSubjectMergeTags = (template: string) => {
+/** Pre-parsed plain-text merge-tag template, computed once and reused across recipients. */
+export interface CompiledTextMergeTemplate {
+  readonly tags: readonly CompiledSubjectMergeTag[];
+}
+
+const compilePlainMergeTags = (template: string) => {
   if (!template.includes("{{")) {
-    return { tags: [] } satisfies CompiledSubjectMergeTemplate;
+    return { tags: [] };
   }
 
   const tags: CompiledSubjectMergeTag[] = [];
@@ -687,29 +709,23 @@ export const compileSubjectMergeTags = (template: string) => {
     cursor = parsed.end;
   }
 
-  return { tags } satisfies CompiledSubjectMergeTemplate;
+  return { tags };
 };
 
-/**
- * Renders a pre-compiled subject merge-tag template for one Contact context
- * with exact parity against `renderMergeTagsSubject`.
- */
-export const renderCompiledSubjectMergeTags = (
+const renderCompiledPlainMergeTags = (
   template: string,
-  compiled: CompiledSubjectMergeTemplate,
-  context: MergeTagContext
+  tags: readonly CompiledSubjectMergeTag[],
+  context: MergeTagContext,
+  limits: MergeTagLimits,
+  formatValueText: (value: string) => string
 ) => {
-  if (compiled.tags.length === 0) {
-    return template.replaceAll(LINE_BREAKS, "");
-  }
-
   const parts: string[] = [];
   let cursor = 0;
   let outputLength = 0;
   let substitutions = 0;
   let expansionLimitReached = false;
 
-  for (const tag of compiled.tags) {
+  for (const tag of tags) {
     if (tag.start > cursor) {
       const literal = template.slice(cursor, tag.start);
 
@@ -717,20 +733,13 @@ export const renderCompiledSubjectMergeTags = (
       outputLength += literal.length;
     }
 
-    if (
-      !expansionLimitReached &&
-      substitutions < SUBJECT_LIMITS.maxSubstitutions
-    ) {
-      const candidate = resolveTagValue(tag, context).replaceAll(
-        LINE_BREAKS,
-        ""
-      );
-
+    if (!expansionLimitReached && substitutions < limits.maxSubstitutions) {
+      const candidate = formatValueText(resolveTagValue(tag, context));
       const remainingTemplateLength = template.length - tag.end;
 
       if (
         outputLength + candidate.length + remainingTemplateLength <=
-        SUBJECT_LIMITS.maxOutputLength
+        limits.maxOutputLength
       ) {
         substitutions += 1;
 
@@ -752,5 +761,57 @@ export const renderCompiledSubjectMergeTags = (
     parts.push(template.slice(cursor));
   }
 
-  return parts.join("").replaceAll(LINE_BREAKS, "");
+  return parts.join("");
+};
+
+/** Pre-parses merge-tag spans once for an email subject line template. */
+export const compileSubjectMergeTags = (template: string) =>
+  compilePlainMergeTags(template) satisfies CompiledSubjectMergeTemplate;
+
+/**
+ * Renders a pre-compiled subject merge-tag template for one Contact context
+ * with exact parity against `renderMergeTagsSubject`.
+ */
+export const renderCompiledSubjectMergeTags = (
+  template: string,
+  compiled: CompiledSubjectMergeTemplate,
+  context: MergeTagContext
+) => {
+  if (compiled.tags.length === 0) {
+    return template.replaceAll(LINE_BREAKS, "");
+  }
+
+  return renderCompiledPlainMergeTags(
+    template,
+    compiled.tags,
+    context,
+    SUBJECT_LIMITS,
+    (value) => value.replaceAll(LINE_BREAKS, "")
+  ).replaceAll(LINE_BREAKS, "");
+};
+
+/** Pre-parses merge-tag spans once for an explicit plain-text email template. */
+export const compileTextMergeTags = (template: string) =>
+  compilePlainMergeTags(template) satisfies CompiledTextMergeTemplate;
+
+/**
+ * Renders a pre-compiled plain-text merge-tag template for one Contact
+ * context with exact parity against `renderMergeTagsText`.
+ */
+export const renderCompiledTextMergeTags = (
+  template: string,
+  compiled: CompiledTextMergeTemplate,
+  context: MergeTagContext
+) => {
+  if (compiled.tags.length === 0) {
+    return template;
+  }
+
+  return renderCompiledPlainMergeTags(
+    template,
+    compiled.tags,
+    context,
+    TEXT_LIMITS,
+    (value) => value
+  );
 };

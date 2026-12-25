@@ -21,6 +21,7 @@ import {
   postalAddressLine,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
+  renderMergeTagsText,
   TemplateDocument,
   templateContentBytes,
   withFooterText,
@@ -1060,12 +1061,18 @@ const SendStepPreviewFrame = ({
         ? ADDRESS_SLOT
         : postalAddressLine(organization.name, organization.postalAddress);
 
-    return withFooterText(text, {
+    return withFooterText(renderMergeTagsText(text, clientContext), {
       addressLine,
       preferencesUrl: "#",
       unsubscribeUrl: "#",
     });
-  }, [format, organization.name, organization.postalAddress, text]);
+  }, [
+    clientContext,
+    format,
+    organization.name,
+    organization.postalAddress,
+    text,
+  ]);
 
   const mobile = format === "html" && viewport === "mobile";
 

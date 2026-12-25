@@ -183,12 +183,15 @@ export {
 export {
   compileHtmlMergeTags,
   compileSubjectMergeTags,
+  compileTextMergeTags,
   MAX_MERGE_TAG_HTML_LENGTH,
   MAX_MERGE_TAG_SUBSTITUTIONS,
   renderCompiledHtmlMergeTags,
   renderCompiledSubjectMergeTags,
+  renderCompiledTextMergeTags,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
+  renderMergeTagsText,
   resolveCompiledHtmlMergeTag,
   resolveCompiledHtmlMergeTagValue,
 } from "./campaigns/merge-tags.ts";
@@ -197,6 +200,7 @@ export type {
   CompiledHtmlMergeTag,
   CompiledHtmlMergeTemplate,
   CompiledSubjectMergeTemplate,
+  CompiledTextMergeTemplate,
 } from "./campaigns/merge-tags.ts";
 
 export {

@@ -712,4 +712,77 @@ describe("advanceAutomationRun retry semantics", () => {
         assert.deepStrictEqual(yield* Ref.get(released), []);
       })
   );
+
+  it.effect(
+    "loads Contact custom fields and renders raw merge tags when explicit step.text is the only field containing merge tags",
+    () =>
+      Effect.gen(function* testExplicitTextOnlyMergeTags() {
+        let sawLoadContactFields: boolean | undefined;
+        let sentText = "";
+
+        const run = {
+          ...makeRun(),
+          steps: [
+            {
+              document: null,
+              fromEmail: "news@acme.example",
+              fromName: "Acme",
+              html: "<p>Static HTML</p>",
+              id: SEND_STEP_ID,
+              kind: "send" as const,
+              nextStepId: null,
+              providerConnectionId: CONNECTION_ID,
+              replyTo: null,
+              subject: "Static subject",
+              text: "Hi {{ first_name | default: 'there' }}!",
+              trackClicks: false,
+              trackOpens: false,
+            },
+          ],
+        } satisfies LoadedAutomationRun;
+
+        const automationsLayer = Layer.mock(Automations, {
+          claimSendStep: (input) => {
+            sawLoadContactFields = input.loadContactFields;
+
+            return Effect.succeed({
+              _tag: "claimed" as const,
+              contactEmail: "ada@example.com",
+              contactFields: { first_name: "Ada & Co <VIP>" },
+              organizationName: "Acme",
+              postalAddress: "123 Main St",
+              trackingDomain: null,
+              trackingDomainVerifiedAt: null,
+            });
+          },
+          loadRun: () => Effect.succeed(Option.some(run)),
+          preflightSendStep: () => Effect.succeed({ _tag: "ready" as const }),
+          recordSendStepSent: () => Effect.succeed(true),
+        });
+
+        const sesLayer = Layer.mock(SesProvider, {
+          maxSendRate: () => Effect.succeed(Option.none()),
+          send: (_settings, email) => {
+            sentText = email.text ?? "";
+
+            return Effect.succeed({ messageId: "msg-text-only" });
+          },
+        });
+
+        const message = new AdvanceAutomationRun({
+          expectedStepId: SEND_STEP_ID,
+          expectedWakeAt: null,
+          organizationId: ORG_ID,
+          runId: RUN_ID,
+        });
+
+        yield* advanceAutomationRun(message, 1).pipe(
+          Effect.provide(baseLayers(automationsLayer, sesLayer))
+        );
+
+        assert.isTrue(sawLoadContactFields);
+        assert.include(sentText, "Hi Ada & Co <VIP>!");
+        assert.notInclude(sentText, "{{");
+      })
+  );
 });

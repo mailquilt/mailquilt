@@ -21,7 +21,10 @@ import { Organizations } from "../organizations/organizations.ts";
 import { recordSecurityEvent } from "../organizations/security-events.ts";
 import { consumeRateLimit } from "../security/rate-limiter.ts";
 import { checkSendingDomainDns } from "../sending-domains/sending-domain-check.ts";
-import { SendingDomains } from "../sending-domains/sending-domains.ts";
+import {
+  invalidateSendingDomainReadyCache,
+  SendingDomains,
+} from "../sending-domains/sending-domains.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 
 /** One existing Cloudflare DNS record returned when inspecting a zone before writing. */
@@ -542,6 +545,12 @@ export const publishSendingDomainToCloudflare = (
         })
       ),
       Effect.orElseSucceed(() => domain)
+    );
+
+    yield* invalidateSendingDomainReadyCache(
+      domains,
+      organizationId,
+      refreshed.domain
     );
 
     return {

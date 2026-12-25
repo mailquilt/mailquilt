@@ -4,7 +4,7 @@ export { BillingProviderFromEnv } from "./billing.ts";
 
 export {
   RedisCacheInvalidationLive,
-  RedisCacheInvalidationPublisherLive,
+  RedisWorkerCacheInvalidationLive,
 } from "./cache-invalidation-redis.ts";
 
 export { CloudflareDnsLive } from "./cloudflare-dns.ts";

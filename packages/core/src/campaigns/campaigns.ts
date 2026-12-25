@@ -514,12 +514,17 @@ export class Campaigns extends Context.Service<
      * Records a completed micro-batch of recipient outcomes atomically in one
      * transaction, preserving `campaign_recipients` -> `campaign_totals` ->
      * `campaigns` lock ordering to prevent deadlocks with `DeliveryFeedback`.
+     * Returns the newly recorded accepted send count alongside any triggered
+     * auto-pause so callers never double-bill stale or cut-off rows.
      */
     readonly recordOutcomesBatch: (
       id: CampaignId,
       outcomes: readonly RecipientOutcome[]
     ) => Effect.Effect<
-      Option.Option<AutoPausedCampaign>,
+      {
+        readonly autoPaused: Option.Option<AutoPausedCampaign>;
+        readonly recordedSent: number;
+      },
       never,
       CurrentOrganization
     >;
@@ -1592,21 +1597,16 @@ const collectDeliveryResults = (
   outcomes: RecipientOutcome[]
 ) => {
   const putBackIds: ContactId[] = [];
-  let acceptedCount = 0;
 
   for (const result of results) {
     if (result._tag === "put_back") {
       putBackIds.push(result.contactId);
     } else {
       outcomes.push(result.outcome);
-
-      if ("sent" in result.outcome) {
-        acceptedCount += 1;
-      }
     }
   }
 
-  return { acceptedCount, putBackIds };
+  return { putBackIds };
 };
 
 const mapDeliveryFailure = (
@@ -1846,7 +1846,10 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
     const stopped = yield* Ref.make(false);
 
     // WARNING: the slot lease is acquired and awaited before the micro-batch is claimed, so however long the wait, claims are never old enough for another delivery to take them as cut off.
-    const reserveChunkSlots = (count: number) =>
+    const reserveChunkSlots = <R = never>(
+      count: number,
+      onBeforeSleep?: () => Effect.Effect<void, never, R>
+    ) =>
       Effect.gen(function* reserveSlotsForChunk() {
         if (Option.isNone(interval) || batch.providerConnectionId === null) {
           return null;
@@ -1892,6 +1895,14 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
         if (DateTime.isGreaterThan(firstSlot, reserved)) {
           const waitDuration = DateTime.distance(reserved, firstSlot);
+
+          if (onBeforeSleep !== undefined) {
+            yield* onBeforeSleep();
+          }
+
+          if (yield* Ref.get(stopped)) {
+            return null;
+          }
 
           yield* Effect.sleep(waitDuration);
 
@@ -2131,8 +2142,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
     const persistChunkOutcomes = (
       outcomes: readonly RecipientOutcome[],
-      putBackIds: readonly ContactId[],
-      acceptedCount: number
+      putBackIds: readonly ContactId[]
     ) =>
       Effect.gen(function* persistOutcomes() {
         if (putBackIds.length > 0) {
@@ -2141,18 +2151,16 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         }
 
         if (outcomes.length > 0) {
-          const autoPaused = yield* campaigns.recordOutcomesBatch(
-            message.campaignId,
-            outcomes
-          );
+          const { autoPaused, recordedSent } =
+            yield* campaigns.recordOutcomesBatch(message.campaignId, outcomes);
 
-          if (acceptedCount > 0) {
-            yield* recordHostedAcceptedSends(acceptedCount).pipe(
+          if (recordedSent > 0) {
+            yield* recordHostedAcceptedSends(recordedSent).pipe(
               catchNonInterruptCause((cause) =>
                 Effect.logWarning(
                   "Failed to record hosted send usage after campaign outcomes committed",
                   {
-                    acceptedCount,
+                    acceptedCount: recordedSent,
                     campaignId: message.campaignId,
                     cause: scrubLogText(Cause.pretty(cause)),
                     organizationId: message.organizationId,
@@ -2195,16 +2203,12 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           { concurrency: Math.min(chunkSize, Math.max(1, chunk.length)) }
         );
 
-        const { acceptedCount, putBackIds } = collectDeliveryResults(
+        const { putBackIds } = collectDeliveryResults(
           deliveryResults,
           partitioned.outcomes
         );
 
-        yield* persistChunkOutcomes(
-          partitioned.outcomes,
-          putBackIds,
-          acceptedCount
-        );
+        yield* persistChunkOutcomes(partitioned.outcomes, putBackIds);
       });
 
     const deliverNativeBatch = (
@@ -2315,7 +2319,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         }
 
         if (partitioned.deliverables.length === 0) {
-          yield* persistChunkOutcomes(partitioned.outcomes, [], 0);
+          yield* persistChunkOutcomes(partitioned.outcomes, []);
 
           return;
         }
@@ -2355,16 +2359,12 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           );
         }
 
-        const { acceptedCount, putBackIds } = collectDeliveryResults(
+        const { putBackIds } = collectDeliveryResults(
           deliveryResults,
           partitioned.outcomes
         );
 
-        yield* persistChunkOutcomes(
-          partitioned.outcomes,
-          putBackIds,
-          acceptedCount
-        );
+        yield* persistChunkOutcomes(partitioned.outcomes, putBackIds);
       });
 
     const processStreamingPool = (recipients: readonly QueuedRecipient[]) =>
@@ -2382,6 +2382,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
         const pendingOutcomes: RecipientOutcome[] = [];
         const pendingPutBacks: ContactId[] = [];
+        let waitingForSlots = false;
 
         const flushPending = (force: boolean) =>
           flushLock.withPermits(1)(
@@ -2402,19 +2403,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
                 return;
               }
 
-              let acceptedCount = 0;
-
-              for (const outcome of outcomesToFlush) {
-                if ("sent" in outcome) {
-                  acceptedCount += 1;
-                }
-              }
-
-              yield* persistChunkOutcomes(
-                outcomesToFlush,
-                putBacksToFlush,
-                acceptedCount
-              );
+              yield* persistChunkOutcomes(outcomesToFlush, putBacksToFlush);
             })
           );
 
@@ -2427,6 +2416,16 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
             }
           }
         };
+
+        const flushBeforeSlotSleep = () =>
+          Effect.gen(function* flushBeforeWait() {
+            waitingForSlots = true;
+            yield* flushPending(true);
+          });
+
+        const clearWaitingForSlots = Effect.sync(() => {
+          waitingForSlots = false;
+        });
 
         const pullNextDeliverable = claimLock.withPermits(1)(
           Effect.gen(function* claimNextDeliverable() {
@@ -2460,8 +2459,15 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
               nextUnclaimedIndex += slice.length;
 
               const firstSlot = Option.isNone(yield* Ref.get(serverFailure))
-                ? yield* reserveChunkSlots(slice.length)
+                ? yield* reserveChunkSlots(
+                    slice.length,
+                    flushBeforeSlotSleep
+                  ).pipe(Effect.ensuring(clearWaitingForSlots))
                 : null;
+
+              if ((yield* Ref.get(stopped)) || (yield* Ref.get(serverPutOff))) {
+                return null;
+              }
 
               const claims = yield* campaigns.claimBatch(
                 message.campaignId,
@@ -2511,11 +2517,14 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
               pendingOutcomes.push(result.outcome);
             }
 
+            const shouldForceFlush = waitingForSlots;
+
             if (
+              shouldForceFlush ||
               pendingPutBacks.length >= chunkSize ||
               pendingOutcomes.length >= chunkSize
             ) {
-              yield* flushPending(false);
+              yield* flushPending(shouldForceFlush);
             }
           }
         });
@@ -2718,7 +2727,7 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
         connection.value.bounceMailbox !== null
       ) {
         yield* pollSmtpBounceMailbox(connection.value.id).pipe(
-          Effect.catchCause((cause) =>
+          catchNonInterruptCause((cause) =>
             Effect.logWarning(
               "Pre-sample IMAP bounce mailbox poll failed; continuing evaluation",
               { cause: scrubLogText(Cause.pretty(cause)) }

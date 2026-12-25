@@ -25,6 +25,7 @@ import {
 import type { CampaignStatus, MissedScheduleReason } from "@repo/domain";
 import {
   DateTime,
+  Deferred,
   Duration,
   Effect,
   Fiber,
@@ -74,7 +75,11 @@ import { SendingDomains } from "../sending-domains/sending-domains.ts";
 import { plainTextOf } from "../shared/plain-text.ts";
 import { TransactionalMessages } from "../transactional/transactional-messages.ts";
 import { CampaignChanged } from "./campaign-errors.ts";
-import { SendCampaignBatch, StartScheduledCampaign } from "./campaign-jobs.ts";
+import {
+  EvaluateCampaignSample,
+  SendCampaignBatch,
+  StartScheduledCampaign,
+} from "./campaign-jobs.ts";
 import {
   compileAutomationStepTemplate,
   compileCampaignTemplate,
@@ -666,7 +671,11 @@ describe("campaign sending and resume reliability", () => {
                   Effect.sync(() => {
                     outcomes.push(...batchOutcomes);
 
-                    return Option.none();
+                    return {
+                      autoPaused: Option.none(),
+                      recordedSent: batchOutcomes.filter((o) => "sent" in o)
+                        .length,
+                    };
                   }),
                 report: unused,
                 resume: unused,
@@ -810,7 +819,11 @@ describe("campaign sending and resume reliability", () => {
                 putBackBatch: unused,
                 queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
                 recordOutcome: () => Effect.succeed(Option.none()),
-                recordOutcomesBatch: () => Effect.succeed(Option.none()),
+                recordOutcomesBatch: (_id, outcomes) =>
+                  Effect.succeed({
+                    autoPaused: Option.none(),
+                    recordedSent: outcomes.filter((o) => "sent" in o).length,
+                  }),
                 report: unused,
                 resume: unused,
                 schedule: unused,
@@ -944,7 +957,11 @@ describe("campaign sending and resume reliability", () => {
                 putBackBatch: unused,
                 queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
                 recordOutcome: () => Effect.succeed(Option.none()),
-                recordOutcomesBatch: () => Effect.succeed(Option.none()),
+                recordOutcomesBatch: (_id, outcomes) =>
+                  Effect.succeed({
+                    autoPaused: Option.none(),
+                    recordedSent: outcomes.filter((o) => "sent" in o).length,
+                  }),
                 report: unused,
                 resume: unused,
                 schedule: unused,
@@ -1393,7 +1410,10 @@ describe("campaign sending and resume reliability", () => {
                   Effect.sync(() => {
                     recordedBatchSizes.push(outcomes.length);
 
-                    return Option.none();
+                    return {
+                      autoPaused: Option.none(),
+                      recordedSent: outcomes.filter((o) => "sent" in o).length,
+                    };
                   }),
                 report: unused,
                 resume: unused,
@@ -1681,7 +1701,7 @@ describe("campaign sending and resume reliability", () => {
           canTrack: true,
           html,
           subject: "Auto {{ first_name }}",
-          text: null,
+          text: 'Hello {{ first_name | default: "there" }}!',
           trackClicks: true,
           trackingDomain: null,
           trackOpens: true,
@@ -1692,7 +1712,7 @@ describe("campaign sending and resume reliability", () => {
           canTrack: true,
           html,
           subject: "Auto {{ first_name }}",
-          text: null,
+          text: 'Hello {{ first_name | default: "there" }}!',
           trackClicks: true,
           trackingDomain: null,
           trackOpens: true,
@@ -1706,19 +1726,17 @@ describe("campaign sending and resume reliability", () => {
           automationStepId: stepId,
           contactId: CONTACT_1,
           email: "ada@example.com",
-          fields: { first_name: "Ada" },
+          fields: { first_name: "Ada & Co" },
           organizationId: ORG_ID,
           preferencesUrl: "https://pages.acme.example/preferences?token=p1",
           unsubscribeUrl: "https://pages.acme.example/unsubscribe?token=u1",
         });
 
-        assert.strictEqual(rendered.subject, "Auto Ada");
+        assert.strictEqual(rendered.subject, "Auto Ada & Co");
         assert.include(rendered.html, "/t/c?token=");
         assert.include(rendered.html, "/t/o?token=");
-        assert.include(
-          rendered.text,
-          "Hello Ada, visit Docs [https://example.com/docs]."
-        );
+        assert.include(rendered.text, "Hello Ada & Co!");
+        assert.notInclude(rendered.text, "{{");
       }).pipe(Effect.provide(commonBatchLayers))
   );
 
@@ -1831,7 +1849,10 @@ describe("campaign sending and resume reliability", () => {
                   Effect.sync(() => {
                     recordedBatchSizes.push(outcomes.length);
 
-                    return Option.none();
+                    return {
+                      autoPaused: Option.none(),
+                      recordedSent: outcomes.filter((o) => "sent" in o).length,
+                    };
                   }),
                 report: unused,
                 resume: unused,
@@ -2021,7 +2042,11 @@ describe("campaign sending and resume reliability", () => {
                     Effect.sync(() => {
                       recordedOutcomes.push(...outcomes);
 
-                      return Option.none();
+                      return {
+                        autoPaused: Option.none(),
+                        recordedSent: outcomes.filter((o) => "sent" in o)
+                          .length,
+                      };
                     }),
                   report: unused,
                   resume: unused,
@@ -2442,7 +2467,10 @@ describe("campaign sending and resume reliability", () => {
                 recordOutcomesBatch: (_id, outcomes) => {
                   recorded += outcomes.length;
 
-                  return Effect.succeed(Option.none());
+                  return Effect.succeed({
+                    autoPaused: Option.none(),
+                    recordedSent: outcomes.filter((o) => "sent" in o).length,
+                  });
                 },
                 report: unused,
                 resume: unused,
@@ -2461,6 +2489,253 @@ describe("campaign sending and resume reliability", () => {
 
         assert.isAbove(recorded, 0);
         assert.isTrue(settled);
+      })
+  );
+
+  it.effect(
+    "flushes buffered delivered outcomes before sleeping on subsequent rate-limit slots and bills recordedSent",
+    () =>
+      Effect.gen(function* flushBeforeSlotSleepAndBillRecordedSent() {
+        const recipients = Array.from({ length: 9 }, (_, index) => ({
+          contactId: ContactIdSchema.make(
+            `cnt_01h455vb4pex5vsknk084sn02${String(index)}`
+          ),
+          email: `user${index}@example.com`,
+          fields: {},
+        }));
+
+        const events: string[] = [];
+        const billedCounts: number[] = [];
+        let expectedBilled = 0;
+        let slotCalls = 0;
+        const sleepRequested = yield* Deferred.make<boolean>();
+
+        const batch = {
+          ...makeBatch("sending"),
+          recipients,
+        } satisfies CampaignBatch;
+
+        const fiber = yield* handleQueueMessage(BATCH_MESSAGE, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              commonBatchLayers,
+              Layer.succeed(DeploymentMode, { hosted: true }),
+              Layer.mock(BillingAccounts, {
+                isCurrentOrganizationReadOnly: Effect.succeed(false),
+                planStatusForOrganization: () => Effect.succeed(Option.none()),
+                recordAcceptedSends: (count) =>
+                  Effect.sync(() => {
+                    billedCounts.push(count);
+
+                    return Option.none();
+                  }),
+              }),
+              Layer.mock(ProviderConnections, {
+                takeSendSlot: (_id, _interval, now) =>
+                  Effect.succeed(Option.some(now)),
+                takeSendSlots: (_id, _interval, count, now) =>
+                  Effect.gen(function* nextLease() {
+                    slotCalls += 1;
+
+                    if (slotCalls === 2) {
+                      events.push("reserve-sleep");
+                      yield* Deferred.succeed(sleepRequested, true);
+
+                      return Option.some({
+                        count,
+                        firstSlot: DateTime.addDuration(
+                          now,
+                          Duration.minutes(3)
+                        ),
+                      });
+                    }
+
+                    return Option.some({ count, firstSlot: now });
+                  }),
+                withCredentials: () =>
+                  Effect.succeed({
+                    ...smtpOpened("secret-password"),
+                    connection: new SmtpConnection({
+                      bounceMailbox: null,
+                      createdAt: CREATED_AT,
+                      defaultForCampaigns: true,
+                      defaultForTransactional: true,
+                      emailsPerMinute: 600,
+                      from: { email: "news@acme.example", name: "Acme" },
+                      id: CONN_ID,
+                      name: "SMTP",
+                      provider: "smtp",
+                      signsIn: true,
+                      smtp: {
+                        host: "smtp.example.com",
+                        port: 587,
+                        security: "starttls",
+                      },
+                      webhookConfigured: false,
+                    }),
+                  }),
+              }),
+              Layer.mock(SesProvider, {}),
+              Layer.mock(MailgunProvider, {}),
+              Layer.mock(PostmarkProvider, {}),
+              Layer.mock(SendGridProvider, {}),
+              Layer.succeed(SmtpProvider, {
+                send: () => Effect.succeed({ messageId: "smtp-msg" }),
+                verify: unused,
+              }),
+              Layer.succeed(Campaigns, {
+                cancel: unused,
+                cancelSchedule: unused,
+                claim: () => Effect.succeed("consents" as const),
+                claimBatch: (_id, ids) =>
+                  Effect.succeed(
+                    new Map(ids.map((id) => [id, "consents" as const]))
+                  ),
+                countRecipients: unused,
+                create: unused,
+                delete: unused,
+                deliveryIssues: unused,
+                duplicate: unused,
+                evaluateSample: unused,
+                get: () => Effect.succeed(makeCampaign("sending")),
+                missSchedule: unused,
+                overview: unused,
+                page: unused,
+                pause: unused,
+                prepareSnapshotChunk: unused,
+                pruneExpiredRecipients: unused,
+                putBack: () => Effect.void,
+                putBackBatch: () => Effect.void,
+                queuedBatch: () => Effect.succeed(Option.some(batch)),
+                recordOutcome: () => {
+                  expectedBilled += 1;
+
+                  return Effect.succeed(Option.none());
+                },
+                recordOutcomesBatch: (_id, outcomes) =>
+                  Effect.sync(() => {
+                    events.push(`flush:${outcomes.length}`);
+
+                    const recordedSent = Math.max(0, outcomes.length - 1);
+
+                    expectedBilled += recordedSent;
+
+                    return {
+                      autoPaused: Option.none(),
+                      recordedSent,
+                    };
+                  }),
+                report: unused,
+                resume: unused,
+                schedule: unused,
+                settleBatch: () => Effect.succeed({ unsettled: false }),
+                startSending: unused,
+                update: unused,
+              })
+            )
+          ),
+          Effect.forkChild
+        );
+
+        yield* Deferred.await(sleepRequested);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+
+        const sleepIndex = events.indexOf("reserve-sleep");
+
+        assert.isAtLeast(sleepIndex, 0);
+        assert.isAbove(
+          events.slice(sleepIndex).filter((e) => e.startsWith("flush:")).length,
+          0
+        );
+
+        yield* TestClock.adjust(Duration.minutes(4));
+        yield* Fiber.join(fiber);
+
+        assert.strictEqual(
+          billedCounts.reduce((a, b) => a + b, 0),
+          expectedBilled
+        );
+        assert.isBelow(expectedBilled, recipients.length);
+      })
+  );
+
+  it.effect(
+    "propagates fiber interruption from pre-sample IMAP bounce polling without calling evaluateSample",
+    () =>
+      Effect.gen(function* propagatePreSampleInterrupt() {
+        let evaluateCalled = false;
+
+        const evaluateMessage = new EvaluateCampaignSample({
+          campaignId: CAMPAIGN_ID,
+          evaluateAt: DateTime.makeUnsafe("2026-12-25T12:30:00.000Z"),
+          organizationId: ORG_ID,
+        });
+
+        const exit = yield* handleQueueMessage(evaluateMessage, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              commonBatchLayers,
+              Layer.mock(MailgunProvider, {}),
+              Layer.mock(PostmarkProvider, {}),
+              Layer.mock(SendGridProvider, {}),
+              Layer.mock(SesProvider, {}),
+              Layer.mock(SmtpProvider, {}),
+              Layer.mock(ProviderConnections, {
+                get: () =>
+                  Effect.succeed(
+                    new SmtpConnection({
+                      bounceMailbox: {
+                        consecutiveFailures: 0,
+                        createdAt: CREATED_AT,
+                        folder: "INBOX",
+                        host: "imap.example.com",
+                        lastError: null,
+                        lastPolledAt: null,
+                        nextPollAt: null,
+                        port: 993,
+                        returnPath: null,
+                        security: "tls",
+                        updatedAt: CREATED_AT,
+                        useVerp: false,
+                      },
+                      createdAt: CREATED_AT,
+                      defaultForCampaigns: true,
+                      defaultForTransactional: true,
+                      emailsPerMinute: null,
+                      from: { email: "news@acme.example", name: "Acme" },
+                      id: CONN_ID,
+                      name: "SMTP",
+                      provider: "smtp",
+                      signsIn: true,
+                      smtp: {
+                        host: "smtp.example.com",
+                        port: 587,
+                        security: "starttls",
+                      },
+                      webhookConfigured: false,
+                    })
+                  ),
+              }),
+              Layer.mock(SmtpBounceMailboxes, {
+                loadWithCredentials: () => Effect.interrupt,
+              }),
+              Layer.mock(Campaigns, {
+                evaluateSample: () =>
+                  Effect.sync(() => {
+                    evaluateCalled = true;
+
+                    return Option.none();
+                  }),
+                get: () => Effect.succeed(makeCampaign("sending")),
+              })
+            )
+          ),
+          Effect.exit
+        );
+
+        assert.strictEqual(exit._tag, "Failure");
+        assert.isFalse(evaluateCalled);
       })
   );
 });

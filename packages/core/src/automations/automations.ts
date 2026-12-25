@@ -21,6 +21,7 @@ import {
   ProviderConnectionNotFound,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
+  renderMergeTagsText,
   SendFailed,
   TemplateDocument,
   templateContentBytes,
@@ -611,7 +612,10 @@ export const sendAutomationStepTest = (
       unsubscribeUrl: "#unsubscribe-preview",
     };
 
-    const plainBody = rawText ?? plainTextOf(renderedBody);
+    const plainBody =
+      rawText === null
+        ? plainTextOf(renderedBody)
+        : renderMergeTagsText(rawText, mergeContext);
 
     const email: Types.Mutable<OutgoingEmail> = {
       from: {
@@ -1026,7 +1030,9 @@ const executeSendStep = (
           automationId: run.automationId,
           contactId: run.contactId,
           loadContactFields:
-            step.html.includes("{{") || step.subject.includes("{{"),
+            step.html.includes("{{") ||
+            step.subject.includes("{{") ||
+            (step.text?.includes("{{") ?? false),
           runId: run.runId,
           stepId: step.id,
           trigger: run.trigger,

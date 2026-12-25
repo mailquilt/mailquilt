@@ -3,13 +3,16 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   compileHtmlMergeTags,
   compileSubjectMergeTags,
+  compileTextMergeTags,
   MAX_MERGE_TAG_HTML_LENGTH,
   MAX_MERGE_TAG_SUBJECT_LENGTH,
   MAX_MERGE_TAG_SUBSTITUTIONS,
   renderCompiledHtmlMergeTags,
   renderCompiledSubjectMergeTags,
+  renderCompiledTextMergeTags,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
+  renderMergeTagsText,
 } from "./merge-tags.ts";
 
 describe("merge-tag rendering", () => {
@@ -365,5 +368,44 @@ describe("merge-tag rendering", () => {
         );
       }
     }
+  });
+
+  it("renders plain-text merge tags raw and enforces length limits with compiled parity", () => {
+    const context = {
+      email: "ada@example.com",
+      fields: {
+        first_name: "Ada & Grace <VIP>\nLine 2",
+        plan: "a".repeat(120_000),
+      },
+    };
+
+    const template =
+      "Hello {{ first_name | default: 'there' }} ({{ email }})\nPlan: {{ missing | default: 'free' }}";
+
+    const expected =
+      "Hello Ada & Grace <VIP>\nLine 2 (ada@example.com)\nPlan: free";
+
+    assert.strictEqual(renderMergeTagsText(template, context), expected);
+    assert.strictEqual(
+      renderCompiledTextMergeTags(
+        template,
+        compileTextMergeTags(template),
+        context
+      ),
+      expected
+    );
+
+    const amplified = "{{ plan }}".repeat(6);
+    const renderedAmplified = renderMergeTagsText(amplified, context);
+
+    assert.isAtMost(renderedAmplified.length, MAX_MERGE_TAG_HTML_LENGTH);
+    assert.strictEqual(
+      renderCompiledTextMergeTags(
+        amplified,
+        compileTextMergeTags(amplified),
+        context
+      ),
+      renderedAmplified
+    );
   });
 });

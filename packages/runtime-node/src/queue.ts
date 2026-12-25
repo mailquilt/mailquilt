@@ -73,6 +73,7 @@ import {
   queueRetryDelaySeconds,
   Scheduler,
   SEND_BATCH_SIZE,
+  SendingDomainReadyCache,
   sendTelemetryHeartbeat,
   SignupPageCache,
   Telemetry,
@@ -2107,6 +2108,18 @@ export const makeQueueWorkersLive = (options?: {
 
       if (Option.isSome(imageCache)) {
         ports = Context.add(ports, ImageCache, imageCache.value);
+      }
+
+      const sendingDomainReadyCache = yield* Effect.serviceOption(
+        SendingDomainReadyCache
+      );
+
+      if (Option.isSome(sendingDomainReadyCache)) {
+        ports = Context.add(
+          ports,
+          SendingDomainReadyCache,
+          sendingDomainReadyCache.value
+        );
       }
 
       const signupPageCache = yield* Effect.serviceOption(SignupPageCache);

@@ -1,6 +1,8 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { ListIdSchema, ProviderConnectionIdSchema } from "../ids.ts";
+import { CampaignFromTemplateDraft } from "../templates/template-content.ts";
 import {
   CampaignHtml,
   CampaignSubject,
@@ -75,5 +77,42 @@ describe("duplicating a Campaign's subject", () => {
 
     expect(result).toBe(expected);
     expect(validSubject(result)).toBeTruthy();
+  });
+});
+
+describe("CampaignFromTemplateDraft parity", () => {
+  const listId = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
+
+  const connectionId = ProviderConnectionIdSchema.make(
+    "pcn_01h455vb4pex5vsknk084sn02q"
+  );
+
+  it("preserves sampleFirst and enforces shared audience targeting rules", () => {
+    const decode = Schema.decodeUnknownSync(CampaignFromTemplateDraft);
+
+    const parsed = decode({
+      from: { email: "news@acme.example" },
+      listIds: [listId],
+      providerConnectionId: connectionId,
+      sampleFirst: true,
+    });
+
+    expect(parsed.sampleFirst).toBeTruthy();
+
+    expect(() =>
+      decode({
+        excludedListIds: [listId],
+        from: { email: "news@acme.example" },
+        listIds: [listId],
+        providerConnectionId: connectionId,
+      })
+    ).toThrow(/both sent to and left out/u);
+
+    expect(() =>
+      decode({
+        from: { email: "news@acme.example" },
+        providerConnectionId: connectionId,
+      })
+    ).toThrow(/at least one list or segment/u);
   });
 });

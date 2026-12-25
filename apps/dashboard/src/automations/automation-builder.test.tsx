@@ -3254,7 +3254,10 @@ describe("automation flowchart builder", () => {
         ...ACTIVE_AUTOMATION.draftDefinition,
         steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
           step.id === "send_1"
-            ? { ...step, text: "Custom plain-text body line" }
+            ? {
+                ...step,
+                text: "Hello {{ first_name | default: 'there' }} <{{ email }}>",
+              }
             : step
         ),
       },
@@ -3288,7 +3291,7 @@ describe("automation flowchart builder", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Plain text" }));
 
     await expect(
-      within(dialog).findByText(/Custom plain-text body line/u)
+      within(dialog).findByText(/Hello there <preview@example\.com>/u)
     ).resolves.toBeTruthy();
   });
 

@@ -25,6 +25,7 @@ import {
   ObservabilityFromEnv,
   parseOptionalBooleanFlag,
   RateLimiterConfigFromEnv,
+  sendingDomainReadyCacheLayer,
   SesSetupConfigFromEnv,
   signupPageCacheLayer,
   SystemMailerAfterResponding,
@@ -56,7 +57,7 @@ import {
   QueueConfigFromEnv,
   QueueWorkersLive,
   RedisCacheInvalidationLive,
-  RedisCacheInvalidationPublisherLive,
+  RedisWorkerCacheInvalidationLive,
   SendGridProviderLive,
   SesNotificationsLive,
   SesProviderLive,
@@ -229,6 +230,7 @@ const SynchronizedCachesLive = RedisCacheInvalidationLive.pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       ImageCacheLive,
+      sendingDomainReadyCacheLayer(),
       signupPageCacheLayer(),
       trackingDomainCacheLayer()
     )
@@ -290,7 +292,7 @@ const ApiRuntimePortsLive = Layer.mergeAll(
 const WorkerRuntimePortsLive = Layer.mergeAll(
   BillingCampaignDispatchLaneLive,
   makeRateLimiterPrunerLive(),
-  RedisCacheInvalidationPublisherLive,
+  RedisWorkerCacheInvalidationLive,
   TelemetryLive
 ).pipe(
   Layer.provideMerge(

@@ -560,8 +560,34 @@ export const makeCampaignLookups = (db: EffectPgDatabase) => {
       return yield* new CampaignNotDraft();
     });
 
-  // WARNING: run after the outcomes it counts commit, never in their transaction, or it would miss another batch's outcomes committing at the same time, and the Campaign would stay sending.
-  const finishIfDone = (organization: OrganizationId, id: CampaignId) =>
+  const stampListsLastSentAt = (organization: OrganizationId, id: CampaignId) =>
+    db.execute(sql`
+      with target_lists as (
+        select l.id
+        from ${listsTable} l
+        join ${campaignLists} cl
+          on cl.organization_id = l.organization_id
+          and cl.list_id = l.id
+        where cl.organization_id = ${organization}
+          and cl.campaign_id = ${id}
+          and not cl.excluded
+        order by l.id asc
+        for no key update of l
+      )
+      update ${listsTable} l
+      set last_sent_at = greatest(coalesce(l.last_sent_at, now()), now()),
+        updated_at = now()
+      from target_lists t
+      where l.organization_id = ${organization}
+        and l.id = t.id
+    `);
+
+  // WARNING: run after the outcomes it counts commit, never in their transaction, or it would miss another batch's outcomes committing at the same time, and the Campaign would stay sending. Pass `deferListStamp: true` when already holding `campaigns FOR UPDATE` and call `stampListsLastSentAt` after commit to preserve `lists -> campaigns` lock ordering.
+  const finishIfDone = (
+    organization: OrganizationId,
+    id: CampaignId,
+    options?: { readonly deferListStamp?: boolean }
+  ) =>
     Effect.gen(function* finishCampaign() {
       const rows = yield* db
         .update(campaigns)
@@ -592,19 +618,8 @@ export const makeCampaignLookups = (db: EffectPgDatabase) => {
           sentAt: campaigns.sentAt,
         });
 
-      if (rows.length > 0) {
-        yield* db.execute(sql`
-        update ${listsTable}
-        set last_sent_at = greatest(coalesce(last_sent_at, now()), now()),
-          updated_at = now()
-        where organization_id = ${organization}
-          and id in (
-            select list_id from ${campaignLists}
-            where organization_id = ${organization}
-              and campaign_id = ${id}
-              and not excluded
-          )
-      `);
+      if (rows.length > 0 && options?.deferListStamp !== true) {
+        yield* stampListsLastSentAt(organization, id);
       }
 
       return rows;
@@ -616,6 +631,7 @@ export const makeCampaignLookups = (db: EffectPgDatabase) => {
     notDraftOrMissing,
     one,
     refusedOrMissing,
+    stampListsLastSentAt,
   };
 };
 
