@@ -10,6 +10,8 @@ import {
   pruneExpiredRateLimits,
   ProviderConnections,
   RateLimiter,
+  SendingDomainReadyCache,
+  sendingDomainReadyCacheLayer,
   SignupPageCache,
   signupPageCacheLayer,
   TrackingDomainCache,
@@ -29,6 +31,7 @@ import {
 } from "@repo/domain";
 import {
   Cause,
+  Clock,
   ConfigProvider,
   Context,
   DateTime,
@@ -51,7 +54,10 @@ import {
   IMAGE_CACHE_EVICT_CHANNEL,
   makeRedisBillingGuardInvalidation,
   makeRedisCacheInvalidationLayer,
+  makeRedisSendingDomainReadyCacheInvalidationLayer,
   RedisCacheInvalidationPublisherLive,
+  RedisWorkerCacheInvalidationLive,
+  SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL,
   SIGNUP_PAGE_CACHE_EVICT_CHANNEL,
   TRACKING_CACHE_EVICT_CHANNEL,
 } from "../src/cache-invalidation-redis.ts";
@@ -122,6 +128,9 @@ const captureWarnings = () => {
 };
 
 const sleepRealMs = (ms: number) => Effect.promise(() => delay(ms));
+
+const futureReadyDomainExpiresAt = () =>
+  Clock.currentTimeMillis.pipe(Effect.map((now) => now + 60_000));
 
 const envFor = (url: string, extraEnv?: Record<string, string>) =>
   ConfigProvider.layer(
@@ -587,6 +596,237 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
             TRACKING_CACHE_EVICT_CHANNEL,
           ].toSorted()
         );
+      })
+  );
+
+  vitestIt.live(
+    "RedisWorkerCacheInvalidationLive subscribes only to sending-domain readiness and caches checkOrLoad while keeping other caches publish-only",
+    () =>
+      Effect.gen(function* verifiesWorkerInvalidationMode() {
+        const subscribedChannels: string[] = [];
+
+        const listeners = new Map<
+          string,
+          ((message: string, channel: string) => void)[]
+        >();
+
+        const published: { readonly channel: string; readonly body: string }[] =
+          [];
+
+        const makeHubConnection = () =>
+          ({
+            eval: () => Promise.resolve("0"),
+            evalSha: () => Promise.resolve("0"),
+            openSubscriber: () =>
+              Effect.succeed({
+                close: () => Promise.resolve(),
+                subscribe: (channel, listener) => {
+                  subscribedChannels.push(channel);
+                  const list = listeners.get(channel) ?? [];
+                  list.push(listener);
+                  listeners.set(channel, list);
+
+                  return Promise.resolve();
+                },
+              }),
+            publish: (channel, body) => {
+              published.push({ body, channel });
+
+              for (const listener of listeners.get(channel) ?? []) {
+                listener(body, channel);
+              }
+
+              return Promise.resolve(1);
+            },
+          }) satisfies RedisConnection;
+
+        const orgB = yield* newOrganizationId.pipe(
+          Effect.provide(SecureRandom.layerWebCrypto)
+        );
+
+        const passthroughLoads = { count: 0 };
+
+        const loadPassthrough = () =>
+          Effect.sync(() => {
+            passthroughLoads.count += 1;
+          }).pipe(Effect.andThen(futureReadyDomainExpiresAt()));
+
+        yield* Effect.gen(function* checkPassthrough() {
+          const cache = yield* SendingDomainReadyCache;
+
+          yield* cache.checkOrLoad(ORG_A, "news.example", loadPassthrough);
+          yield* cache.checkOrLoad(ORG_A, "news.example", loadPassthrough);
+        }).pipe(
+          Effect.provide(
+            makeRedisSendingDomainReadyCacheInvalidationLayer().pipe(
+              Layer.provideMerge(sendingDomainReadyCacheLayer()),
+              Layer.provide(Layer.succeed(OptionalRedisClient, Option.none()))
+            )
+          )
+        );
+
+        assert.strictEqual(passthroughLoads.count, 1);
+
+        const workerScope = yield* Scope.make();
+        const replicaScope = yield* Scope.make();
+
+        try {
+          const workerCtx = yield* Layer.build(
+            RedisWorkerCacheInvalidationLive.pipe(
+              Layer.provide(
+                Layer.succeed(
+                  OptionalRedisClient,
+                  Option.some(makeHubConnection())
+                )
+              )
+            )
+          ).pipe(Scope.provide(workerScope));
+
+          const replicaCtx = yield* Layer.build(
+            makeRedisSendingDomainReadyCacheInvalidationLayer({
+              originId: "replica-b",
+            }).pipe(
+              Layer.provideMerge(sendingDomainReadyCacheLayer()),
+              Layer.provide(
+                Layer.succeed(
+                  OptionalRedisClient,
+                  Option.some(makeHubConnection())
+                )
+              )
+            )
+          ).pipe(Scope.provide(replicaScope));
+
+          assert.deepStrictEqual(subscribedChannels, [
+            SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL,
+            SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL,
+          ]);
+
+          const workerImages = Context.get(workerCtx, ImageCache);
+          const workerTracking = Context.get(workerCtx, TrackingDomainCache);
+          const workerSignup = Context.get(workerCtx, SignupPageCache);
+
+          const workerReady = Context.get(workerCtx, SendingDomainReadyCache);
+          const replicaReady = Context.get(replicaCtx, SendingDomainReadyCache);
+
+          workerImages.evictOrganization(ORG_A);
+          workerTracking.invalidateOrganization(ORG_A);
+          workerSignup.invalidateOrganization(ORG_A);
+
+          let workerDomain1Loads = 0;
+          let workerDomain2Loads = 0;
+          let workerOrgBLoads = 0;
+          let replicaDomain1Loads = 0;
+
+          const loadWorkerDomain1 = () =>
+            workerReady.checkOrLoad(ORG_A, "one.example", () =>
+              Effect.sync(() => {
+                workerDomain1Loads += 1;
+              }).pipe(Effect.andThen(futureReadyDomainExpiresAt()))
+            );
+
+          const loadWorkerDomain2 = () =>
+            workerReady.checkOrLoad(ORG_A, "two.example", () =>
+              Effect.sync(() => {
+                workerDomain2Loads += 1;
+              }).pipe(Effect.andThen(futureReadyDomainExpiresAt()))
+            );
+
+          const loadWorkerOrgB = () =>
+            workerReady.checkOrLoad(orgB, "other.example", () =>
+              Effect.sync(() => {
+                workerOrgBLoads += 1;
+              }).pipe(Effect.andThen(futureReadyDomainExpiresAt()))
+            );
+
+          const loadReplicaDomain1 = () =>
+            replicaReady.checkOrLoad(ORG_A, "one.example", () =>
+              Effect.sync(() => {
+                replicaDomain1Loads += 1;
+              }).pipe(Effect.andThen(futureReadyDomainExpiresAt()))
+            );
+
+          yield* loadWorkerDomain1();
+          yield* loadWorkerDomain1();
+          yield* loadWorkerDomain2();
+          yield* loadWorkerOrgB();
+          yield* loadReplicaDomain1();
+
+          assert.strictEqual(workerDomain1Loads, 1);
+          assert.strictEqual(workerDomain2Loads, 1);
+          assert.strictEqual(workerOrgBLoads, 1);
+          assert.strictEqual(replicaDomain1Loads, 1);
+
+          for (const listener of listeners.get(
+            SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL
+          ) ?? []) {
+            listener("bad json {{{", SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL);
+            listener(
+              JSON.stringify({
+                domain: "one.example",
+                kind: "domain",
+                organizationId: ORG_A,
+                originId: "replica-b",
+              }),
+              SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL
+            );
+          }
+
+          yield* loadReplicaDomain1();
+          assert.strictEqual(replicaDomain1Loads, 1);
+
+          yield* loadWorkerDomain1();
+          assert.strictEqual(workerDomain1Loads, 2);
+
+          yield* loadWorkerDomain2();
+          assert.strictEqual(workerDomain2Loads, 1);
+
+          replicaReady.invalidateOrganization(ORG_A);
+
+          const orgInvalidated = yield* waitUntil(() =>
+            Effect.gen(function* checkOrgInvalidation() {
+              yield* loadWorkerDomain2();
+
+              return workerDomain2Loads === 2;
+            })
+          );
+
+          assert.isTrue(orgInvalidated);
+
+          yield* loadWorkerOrgB();
+          assert.strictEqual(workerOrgBLoads, 1);
+
+          replicaReady.clear();
+
+          const cleared = yield* waitUntil(() =>
+            Effect.gen(function* checkClear() {
+              yield* loadWorkerOrgB();
+
+              return workerOrgBLoads === 2;
+            })
+          );
+
+          assert.isTrue(cleared);
+
+          const allChannelsPublished = yield* waitUntil(() =>
+            Effect.sync(() => {
+              const publishedChannels = new Set(
+                published.map((item) => item.channel)
+              );
+
+              return (
+                publishedChannels.has(IMAGE_CACHE_EVICT_CHANNEL) &&
+                publishedChannels.has(TRACKING_CACHE_EVICT_CHANNEL) &&
+                publishedChannels.has(SIGNUP_PAGE_CACHE_EVICT_CHANNEL) &&
+                publishedChannels.has(SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL)
+              );
+            })
+          );
+
+          assert.isTrue(allChannelsPublished);
+        } finally {
+          yield* Scope.close(workerScope, Exit.void);
+          yield* Scope.close(replicaScope, Exit.void);
+        }
       })
   );
 

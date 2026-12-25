@@ -78,6 +78,19 @@ import type { CampaignLookups } from "./shared.ts";
 
 const MAX_DUPLICATE_ATTEMPTS = 3;
 
+const sameIdSet = (
+  lockedIds: readonly string[],
+  currentIds: readonly string[]
+) => {
+  if (lockedIds.length !== currentIds.length) {
+    return false;
+  }
+
+  const lockedSet = new Set(lockedIds);
+
+  return currentIds.every((item) => lockedSet.has(item));
+};
+
 const decodePage = Schema.decodeUnknownEffect(CampaignPage);
 
 const decodeOverview = Schema.decodeUnknownEffect(CampaignOverview);
@@ -450,15 +463,21 @@ export const makeCampaignCrudMethods = (deps: {
           Effect.provideService(SecureRandom.SecureRandom, random)
         );
 
-        const tryDuplicate = (hintConnectionId: string | null | undefined) =>
+        interface DuplicateHint {
+          readonly listIds: string[];
+          readonly providerConnectionId: string | null;
+          readonly segmentIds: string[];
+        }
+
+        const tryDuplicate = (hint: DuplicateHint | undefined) =>
           db
             .transaction(() =>
               Effect.gen(function* copyCampaign() {
-                // WARNING: lock `provider_connections` before `campaigns` to match `update` and `deleteProviderConnection` lock ordering and prevent deadlocks.
-                let nextHintConnectionId: string | null;
+                // WARNING: lock `lists -> segments -> provider_connections -> campaigns` to match `create` and `update` lock ordering and prevent deadlocks.
+                let nextHint: DuplicateHint;
 
-                if (hintConnectionId === undefined) {
-                  const [hint] = yield* db
+                if (hint === undefined) {
+                  const [sourceHint] = yield* db
                     .select({
                       providerConnectionId: campaigns.providerConnectionId,
                     })
@@ -466,24 +485,86 @@ export const makeCampaignCrudMethods = (deps: {
                     .where(inOrganization(organization, id))
                     .pipe(Effect.orDie);
 
-                  if (hint === undefined) {
+                  if (sourceHint === undefined) {
                     return yield* new CampaignNotFound();
                   }
 
-                  nextHintConnectionId = hint.providerConnectionId;
+                  const hintLists = yield* db
+                    .select({ listId: campaignLists.listId })
+                    .from(campaignLists)
+                    .where(
+                      and(
+                        eq(campaignLists.organizationId, organization),
+                        eq(campaignLists.campaignId, id)
+                      )
+                    )
+                    .orderBy(asc(campaignLists.listId))
+                    .pipe(Effect.orDie);
+
+                  const hintSegments = yield* db
+                    .select({ segmentId: campaignSegments.segmentId })
+                    .from(campaignSegments)
+                    .where(
+                      and(
+                        eq(campaignSegments.organizationId, organization),
+                        eq(campaignSegments.campaignId, id)
+                      )
+                    )
+                    .orderBy(asc(campaignSegments.segmentId))
+                    .pipe(Effect.orDie);
+
+                  nextHint = {
+                    listIds: hintLists.map((row) => row.listId),
+                    providerConnectionId: sourceHint.providerConnectionId,
+                    segmentIds: hintSegments.map((row) => row.segmentId),
+                  };
                 } else {
-                  nextHintConnectionId = hintConnectionId;
+                  nextHint = hint;
                 }
+
+                const lockedLists =
+                  nextHint.listIds.length === 0
+                    ? []
+                    : yield* db
+                        .select({ id: listsTable.id })
+                        .from(listsTable)
+                        .where(
+                          and(
+                            eq(listsTable.organizationId, organization),
+                            inArray(listsTable.id, nextHint.listIds)
+                          )
+                        )
+                        .orderBy(asc(listsTable.id))
+                        .for("key share")
+                        .pipe(Effect.orDie);
+
+                const lockedSegments =
+                  nextHint.segmentIds.length === 0
+                    ? []
+                    : yield* db
+                        .select({ id: segmentsTable.id })
+                        .from(segmentsTable)
+                        .where(
+                          and(
+                            eq(segmentsTable.organizationId, organization),
+                            inArray(segmentsTable.id, nextHint.segmentIds)
+                          )
+                        )
+                        .orderBy(asc(segmentsTable.id))
+                        .for("key share")
+                        .pipe(Effect.orDie);
 
                 let lockedConnection: Option.Option<
                   Effect.Success<ReturnType<typeof requireConnection>>
                 > = Option.none();
 
-                if (nextHintConnectionId !== null) {
+                if (nextHint.providerConnectionId !== null) {
                   lockedConnection = yield* requireConnection(
                     db,
                     organization,
-                    ProviderConnectionIdSchema.make(nextHintConnectionId)
+                    ProviderConnectionIdSchema.make(
+                      nextHint.providerConnectionId
+                    )
                   ).pipe(Effect.option);
                 }
 
@@ -508,13 +589,64 @@ export const makeCampaignCrudMethods = (deps: {
                   return yield* new CampaignNotFound();
                 }
 
-                if (
+                const currentLists = yield* db
+                  .select({
+                    excluded: campaignLists.excluded,
+                    listId: campaignLists.listId,
+                  })
+                  .from(campaignLists)
+                  .where(
+                    and(
+                      eq(campaignLists.organizationId, organization),
+                      eq(campaignLists.campaignId, id)
+                    )
+                  )
+                  .orderBy(asc(campaignLists.listId))
+                  .pipe(Effect.orDie);
+
+                const currentSegments = yield* db
+                  .select({
+                    excluded: campaignSegments.excluded,
+                    segmentId: campaignSegments.segmentId,
+                  })
+                  .from(campaignSegments)
+                  .where(
+                    and(
+                      eq(campaignSegments.organizationId, organization),
+                      eq(campaignSegments.campaignId, id)
+                    )
+                  )
+                  .orderBy(asc(campaignSegments.segmentId))
+                  .pipe(Effect.orDie);
+
+                const currentListIds = currentLists.map((row) => row.listId);
+
+                const currentSegmentIds = currentSegments.map(
+                  (row) => row.segmentId
+                );
+
+                const connectionChanged =
                   source.providerConnectionId !== null &&
-                  source.providerConnectionId !== nextHintConnectionId
-                ) {
+                  source.providerConnectionId !== nextHint.providerConnectionId;
+
+                const listsChanged = !sameIdSet(
+                  lockedLists.map((row) => row.id),
+                  currentListIds
+                );
+
+                const segmentsChanged = !sameIdSet(
+                  lockedSegments.map((row) => row.id),
+                  currentSegmentIds
+                );
+
+                if (connectionChanged || listsChanged || segmentsChanged) {
                   return {
                     _tag: "retry" as const,
-                    providerConnectionId: source.providerConnectionId,
+                    hint: {
+                      listIds: currentListIds,
+                      providerConnectionId: source.providerConnectionId,
+                      segmentIds: currentSegmentIds,
+                    },
                   };
                 }
 
@@ -562,43 +694,33 @@ export const makeCampaignCrudMethods = (deps: {
                   })
                   .pipe(Effect.orDie);
 
-                yield* db
-                  .execute(sql`
-                with locked_lists as (
-                  select l.id, cl.excluded
-                  from ${campaignLists} cl
-                  join ${listsTable} l
-                    on l.organization_id = cl.organization_id
-                    and l.id = cl.list_id
-                  where cl.organization_id = ${organization}
-                    and cl.campaign_id = ${id}
-                  order by l.id asc
-                  for key share of l
-                )
-                insert into ${campaignLists} (organization_id, campaign_id, list_id, excluded)
-                select ${organization}, ${copyId}, id, excluded
-                from locked_lists
-              `)
-                  .pipe(Effect.orDie);
+                if (currentLists.length > 0) {
+                  yield* db
+                    .insert(campaignLists)
+                    .values(
+                      currentLists.map((row) => ({
+                        campaignId: copyId,
+                        excluded: row.excluded,
+                        listId: row.listId,
+                        organizationId: organization,
+                      }))
+                    )
+                    .pipe(Effect.orDie);
+                }
 
-                yield* db
-                  .execute(sql`
-                with locked_segments as (
-                  select s.id, cs.excluded
-                  from ${campaignSegments} cs
-                  join ${segmentsTable} s
-                    on s.organization_id = cs.organization_id
-                    and s.id = cs.segment_id
-                  where cs.organization_id = ${organization}
-                    and cs.campaign_id = ${id}
-                  order by s.id asc
-                  for key share of s
-                )
-                insert into ${campaignSegments} (organization_id, campaign_id, segment_id, excluded)
-                select ${organization}, ${copyId}, id, excluded
-                from locked_segments
-              `)
-                  .pipe(Effect.orDie);
+                if (currentSegments.length > 0) {
+                  yield* db
+                    .insert(campaignSegments)
+                    .values(
+                      currentSegments.map((row) => ({
+                        campaignId: copyId,
+                        excluded: row.excluded,
+                        organizationId: organization,
+                        segmentId: row.segmentId,
+                      }))
+                    )
+                    .pipe(Effect.orDie);
+                }
 
                 return {
                   _tag: "copied" as const,
@@ -610,20 +732,20 @@ export const makeCampaignCrudMethods = (deps: {
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
 
-        let hintConnectionId: string | null | undefined;
+        let hint: DuplicateHint | undefined;
 
         for (let attempt = 0; attempt < MAX_DUPLICATE_ATTEMPTS; attempt += 1) {
-          const outcome = yield* tryDuplicate(hintConnectionId);
+          const outcome = yield* tryDuplicate(hint);
 
           if (outcome._tag === "copied") {
             return outcome.campaign;
           }
 
-          hintConnectionId = outcome.providerConnectionId;
+          ({ hint } = outcome);
         }
 
         return yield* Effect.die(
-          new Error("Campaign connection changed repeatedly while duplicating")
+          new Error("Campaign changed repeatedly while duplicating")
         );
       }),
 

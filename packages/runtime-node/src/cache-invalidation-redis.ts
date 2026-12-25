@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   ImageCache,
   SendingDomainReadyCache,
+  sendingDomainReadyCacheLayer,
   SignupPageCache,
   TrackingDomainCache,
 } from "@repo/core";
@@ -44,7 +45,8 @@ export const TRACKING_CACHE_EVICT_CHANNEL = "mailquilt:cache:tracking:evict";
 export const SIGNUP_PAGE_CACHE_EVICT_CHANNEL =
   "mailquilt:cache:signup-page:evict";
 
-const SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL =
+/** Redis Pub/Sub channel for cross-replica `SendingDomainReadyCache` invalidations. */
+export const SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL =
   "mailquilt:cache:sending-domain-ready:evict";
 
 /** Redis Pub/Sub channel for cross-replica Billing Account guard-cache invalidations. */
@@ -146,6 +148,112 @@ const decodeSignupPageEvictMessage = Schema.decodeUnknownOption(
 const decodeSendingDomainReadyEvictMessage = Schema.decodeUnknownOption(
   Schema.fromJsonString(SendingDomainReadyEvictMessageSchema)
 );
+
+const dispatchSendingDomainReadyMessage = (
+  raw: string,
+  originId: string,
+  cache: SendingDomainReadyCacheService
+) => {
+  const decoded = decodeSendingDomainReadyEvictMessage(raw);
+
+  if (Option.isNone(decoded) || decoded.value.originId === originId) {
+    return;
+  }
+
+  if (decoded.value.kind === "domain") {
+    cache.invalidateDomain(decoded.value.organizationId, decoded.value.domain);
+
+    return;
+  }
+
+  if (decoded.value.kind === "organization") {
+    cache.invalidateOrganization(decoded.value.organizationId);
+
+    return;
+  }
+
+  cache.clear();
+};
+
+const makeBestEffortPublisher =
+  (
+    connection: RedisConnection,
+    commandTimeoutMs: number,
+    runFork: ReturnType<typeof Effect.runForkWith<never>>,
+    isClosing: () => boolean
+  ) =>
+  (channel: string, payload: CacheInvalidationPayload) => {
+    if (isClosing()) {
+      return;
+    }
+
+    const serialized = JSON.stringify(payload);
+
+    runFork(
+      Effect.tryPromise({
+        catch: (cause) => cause,
+        try: (signal) => connection.publish(channel, serialized, signal),
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(commandTimeoutMs),
+          orElse: () =>
+            Effect.fail(
+              new Error("Redis cache invalidation publish timed out")
+            ),
+        }),
+        Effect.matchEffect({
+          onFailure: (error) =>
+            isClosing()
+              ? Effect.void
+              : Effect.logWarning(
+                  "Redis cache invalidation publish failed; relying on local cache TTLs"
+                ).pipe(
+                  Effect.annotateLogs({
+                    channel,
+                    reason: scrubRedisError(error),
+                  })
+                ),
+          onSuccess: () => Effect.void,
+        })
+      )
+    );
+  };
+
+const wrapSendingDomainReadyCache = (
+  localCache: SendingDomainReadyCacheService,
+  originId: string,
+  publishBestEffort: (
+    channel: string,
+    payload: CacheInvalidationPayload
+  ) => void
+) =>
+  ({
+    checkOrLoad: localCache.checkOrLoad,
+    clear: () => {
+      localCache.clear();
+      publishBestEffort(SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL, {
+        kind: "clear",
+        originId,
+      });
+    },
+    invalidateDomain: (organizationId, domain) => {
+      localCache.invalidateDomain(organizationId, domain);
+      publishBestEffort(SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL, {
+        domain,
+        kind: "domain",
+        organizationId,
+        originId,
+      });
+    },
+    invalidateOrganization: (organizationId) => {
+      localCache.invalidateOrganization(organizationId);
+      publishBestEffort(SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL, {
+        kind: "organization",
+        organizationId,
+        originId,
+      });
+    },
+  }) satisfies SendingDomainReadyCacheService;
 
 /** Optional settings for Redis Pub/Sub cache invalidation layers. */
 export interface RedisCacheInvalidationOptions {
@@ -286,30 +394,11 @@ export const makeRedisCacheInvalidationLayer = (
           return;
         }
 
-        const decoded = decodeSendingDomainReadyEvictMessage(raw);
-
-        if (Option.isNone(decoded) || decoded.value.originId === originId) {
-          return;
-        }
-
-        if (decoded.value.kind === "domain") {
-          localSendingDomainReadyCache.value.invalidateDomain(
-            decoded.value.organizationId,
-            decoded.value.domain
-          );
-
-          return;
-        }
-
-        if (decoded.value.kind === "organization") {
-          localSendingDomainReadyCache.value.invalidateOrganization(
-            decoded.value.organizationId
-          );
-
-          return;
-        }
-
-        localSendingDomainReadyCache.value.clear();
+        dispatchSendingDomainReadyMessage(
+          raw,
+          originId,
+          localSendingDomainReadyCache.value
+        );
       };
 
       const publishOnly = options?.publishOnly ?? false;
@@ -395,45 +484,12 @@ export const makeRedisCacheInvalidationLayer = (
               }).pipe(Effect.ignore)
           );
 
-      const publishBestEffort = (
-        channel: string,
-        payload: CacheInvalidationPayload
-      ) => {
-        if (closing) {
-          return;
-        }
-
-        const serialized = JSON.stringify(payload);
-
-        runFork(
-          Effect.tryPromise({
-            catch: (cause) => cause,
-            try: (signal) => connection.publish(channel, serialized, signal),
-          }).pipe(
-            Effect.timeoutOrElse({
-              duration: Duration.millis(commandTimeoutMs),
-              orElse: () =>
-                Effect.fail(
-                  new Error("Redis cache invalidation publish timed out")
-                ),
-            }),
-            Effect.matchEffect({
-              onFailure: (error) =>
-                closing
-                  ? Effect.void
-                  : Effect.logWarning(
-                      "Redis cache invalidation publish failed; relying on local cache TTLs"
-                    ).pipe(
-                      Effect.annotateLogs({
-                        channel,
-                        reason: scrubRedisError(error),
-                      })
-                    ),
-              onSuccess: () => Effect.void,
-            })
-          )
-        );
-      };
+      const publishBestEffort = makeBestEffortPublisher(
+        connection,
+        commandTimeoutMs,
+        runFork,
+        () => closing
+      );
 
       const imageCache: ImageCacheService = {
         evict: (organizationId, imageId) => {
@@ -529,35 +585,11 @@ export const makeRedisCacheInvalidationLayer = (
       }
 
       if (Option.isSome(localSendingDomainReadyCache)) {
-        const localSendingDomainReady = localSendingDomainReadyCache.value;
-
-        const sendingDomainReadyCache: SendingDomainReadyCacheService = {
-          checkOrLoad: localSendingDomainReady.checkOrLoad,
-          clear: () => {
-            localSendingDomainReady.clear();
-            publishBestEffort(SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL, {
-              kind: "clear",
-              originId,
-            });
-          },
-          invalidateDomain: (organizationId, domain) => {
-            localSendingDomainReady.invalidateDomain(organizationId, domain);
-            publishBestEffort(SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL, {
-              domain,
-              kind: "domain",
-              organizationId,
-              originId,
-            });
-          },
-          invalidateOrganization: (organizationId) => {
-            localSendingDomainReady.invalidateOrganization(organizationId);
-            publishBestEffort(SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL, {
-              kind: "organization",
-              organizationId,
-              originId,
-            });
-          },
-        };
+        const sendingDomainReadyCache = wrapSendingDomainReadyCache(
+          localSendingDomainReadyCache.value,
+          originId,
+          publishBestEffort
+        );
 
         wrapped = wrapped.pipe(
           Context.add(SendingDomainReadyCache, sendingDomainReadyCache)
@@ -650,6 +682,110 @@ const makePublishOnlyInvalidationLayer = () =>
   );
 
 /**
+ * Wraps `SendingDomainReadyCache` with best-effort cross-replica invalidation
+ * subscribed only to `SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL`.
+ */
+export const makeRedisSendingDomainReadyCacheInvalidationLayer = (
+  options?: RedisCacheInvalidationOptions
+) =>
+  Layer.effect(
+    SendingDomainReadyCache,
+    Effect.gen(function* buildSendingDomainReadyInvalidation() {
+      const localCache = yield* SendingDomainReadyCache;
+      const maybeRedis = yield* OptionalRedisClient;
+
+      if (Option.isNone(maybeRedis)) {
+        return localCache;
+      }
+
+      const connection = maybeRedis.value;
+      const originId = options?.originId ?? randomUUID();
+
+      const commandTimeoutMs =
+        options?.commandTimeoutMs ?? REDIS_COMMAND_TIMEOUT_MS;
+
+      const context = yield* Effect.context<never>();
+      const runFork = Effect.runForkWith(context);
+      let closing = false;
+
+      const publishOnly = options?.publishOnly ?? false;
+
+      yield* publishOnly
+        ? Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              closing = true;
+            })
+          )
+        : Effect.acquireRelease(
+            connection.openSubscriber().pipe(
+              Effect.flatMap((subscriber) =>
+                Effect.tryPromise({
+                  catch: (cause) => cause,
+                  try: async () => {
+                    await subscriber.subscribe(
+                      SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL,
+                      (message) => {
+                        dispatchSendingDomainReadyMessage(
+                          message,
+                          originId,
+                          localCache
+                        );
+                      }
+                    );
+
+                    return subscriber;
+                  },
+                }).pipe(
+                  Effect.timeoutOrElse({
+                    duration: Duration.millis(commandTimeoutMs),
+                    orElse: () =>
+                      Effect.fail(
+                        new Error(
+                          `Redis Pub/Sub subscribe timed out after ${commandTimeoutMs}ms`
+                        )
+                      ),
+                  }),
+                  Effect.onError(() =>
+                    Effect.promise(() => subscriber.close().catch(Fn.constVoid))
+                  )
+                )
+              ),
+              Effect.map(Option.some),
+              Effect.catch((error) =>
+                Effect.logWarning(
+                  "Redis Pub/Sub sending domain readiness invalidation subscriber failed to start; falling back to local cache TTLs"
+                ).pipe(
+                  Effect.annotateLogs({ reason: scrubRedisError(error) }),
+                  Effect.as(Option.none())
+                )
+              )
+            ),
+            (maybeSubscriber) =>
+              Effect.promise(async () => {
+                closing = true;
+
+                if (Option.isSome(maybeSubscriber)) {
+                  await maybeSubscriber.value.close();
+                }
+              }).pipe(Effect.ignore)
+          );
+
+      const publishBestEffort = makeBestEffortPublisher(
+        connection,
+        commandTimeoutMs,
+        runFork,
+        () => closing
+      );
+
+      return wrapSendingDomainReadyCache(
+        localCache,
+        originId,
+        publishBestEffort
+      );
+    })
+  );
+
+/**
  * Publish-only Redis Pub/Sub cache invalidation layer for `worker` replicas.
  * Never opens a Pub/Sub subscriber socket or caches entries in memory, while
  * letting background maintenance jobs (`maintainBillingLifecycle`) broadcast
@@ -657,6 +793,55 @@ const makePublishOnlyInvalidationLayer = () =>
  */
 export const RedisCacheInvalidationPublisherLive =
   makePublishOnlyInvalidationLayer();
+
+const makeWorkerInvalidationLayer = () =>
+  Layer.effectContext(
+    Effect.gen(function* buildWorkerInvalidation() {
+      const base = yield* Layer.build(
+        makeRedisCacheInvalidationLayer({ publishOnly: true }).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(ImageCache, noOpImageCache),
+              Layer.succeed(TrackingDomainCache, noOpTrackingDomainCache),
+              Layer.succeed(SignupPageCache, noOpSignupPageCache)
+            )
+          )
+        )
+      );
+
+      const sendingDomainReady = yield* Layer.build(
+        makeRedisSendingDomainReadyCacheInvalidationLayer().pipe(
+          Layer.provideMerge(sendingDomainReadyCacheLayer())
+        )
+      );
+
+      return Context.make(ImageCache, Context.get(base, ImageCache)).pipe(
+        Context.add(
+          TrackingDomainCache,
+          Context.get(base, TrackingDomainCache)
+        ),
+        Context.add(
+          SignupPageCache,
+          Option.getOrElse(
+            Context.getOption(base, SignupPageCache),
+            () => noOpSignupPageCache
+          )
+        ),
+        Context.add(
+          SendingDomainReadyCache,
+          Context.get(sendingDomainReady, SendingDomainReadyCache)
+        )
+      );
+    })
+  );
+
+/**
+ * Cache invalidation layer for `worker` replicas: keeps `ImageCache`,
+ * `TrackingDomainCache`, and `SignupPageCache` publish-only/no-op while
+ * running a real `SendingDomainReadyCache` subscribed only to
+ * `SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL` when `OptionalRedisClient` is present.
+ */
+export const RedisWorkerCacheInvalidationLive = makeWorkerInvalidationLayer();
 
 const logBillingGuardSubscribeFailure = (reason: string) =>
   Effect.logWarning(

@@ -55,7 +55,7 @@ import {
   QueueConfigFromEnv,
   QueueWorkersLive,
   RedisCacheInvalidationLive,
-  RedisCacheInvalidationPublisherLive,
+  RedisWorkerCacheInvalidationLive,
   SendGridProviderLive,
   SesNotificationsLive,
   SesProviderLive,
@@ -280,7 +280,7 @@ const ApiRuntimePortsLive = Layer.mergeAll(
 const WorkerRuntimePortsLive = Layer.mergeAll(
   BillingCampaignDispatchLaneLive,
   makeRateLimiterPrunerLive(),
-  RedisCacheInvalidationPublisherLive,
+  RedisWorkerCacheInvalidationLive,
   TelemetryLive
 ).pipe(
   Layer.provideMerge(

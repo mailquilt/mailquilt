@@ -2569,7 +2569,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
             yield* sql`
               update campaigns
-              set sample_size = 100,
+              set sample_first = true,
+                sample_size = 100,
                 sample_evaluate_at = ${DateTime.formatIso(evaluateAt)}::timestamptz,
                 sample_evaluated_at = null,
                 status = 'sending'
