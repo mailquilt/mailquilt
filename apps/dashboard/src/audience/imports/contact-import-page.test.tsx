@@ -581,9 +581,13 @@ describe("Contact import page", () => {
       name: "listmonk status & consent mapping",
     });
 
-    const emailTrigger = screen.getByRole("button", { name: "Map email" });
-    const attrTrigger = screen.getByRole("button", { name: "Map attributes" });
-    const notesTrigger = screen.getByRole("button", { name: "Map notes" });
+    const emailTrigger = screen.getByRole("button", { name: /^Map email /u });
+
+    const attrTrigger = screen.getByRole("button", {
+      name: /^Map attributes /u,
+    });
+
+    const notesTrigger = screen.getByRole("button", { name: /^Map notes /u });
 
     expect({
       attrText: attrTrigger.textContent,
@@ -1059,7 +1063,7 @@ describe("Contact import page", () => {
     expect(mountedListOptions.length).toBeGreaterThan(0);
     expect(mountedListOptions.length).toBeLessThan(35);
 
-    fireEvent.click(screen.getByRole("button", { name: "Map plan" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Map plan /u }));
 
     const fieldSearch = await screen.findByRole("combobox", {
       name: "Search map plan",
@@ -1079,7 +1083,7 @@ describe("Contact import page", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "Map plan" }).textContent
+      screen.getByRole("button", { name: /^Map plan /u }).textContent
     ).toContain("Custom field 094");
   });
 
@@ -1359,10 +1363,10 @@ describe("Contact import page", () => {
       hasPreMappedHeading:
         screen.queryByRole("heading", { name: "Columns" }) !== null,
       hasStatePicker:
-        screen.queryByRole("button", { name: "Map state" }) !== null,
+        screen.queryByRole("button", { name: /^Map state /u }) !== null,
       hasStateStatusLabel:
         screen
-          .getByRole("button", { name: "Map state" })
+          .getByRole("button", { name: /^Map state /u })
           .textContent?.includes("Mapped as status") ?? false,
       hasWithoutListCopy:
         screen.queryByText(
@@ -1769,19 +1773,19 @@ describe("Contact import page", () => {
     const hasWarningAfterList =
       screen.queryByText("Unsubscribed rows won’t be recorded") !== null;
 
-    const statePicker = screen.getByRole("button", { name: "Map state" });
+    const statePicker = screen.getByRole("button", { name: /^Map state /u });
     fireEvent.click(statePicker);
     fireEvent.click(await screen.findByRole("option", { name: /Plan/u }));
 
     const labelAfterMappingToField = screen.getByRole("button", {
-      name: "Map state",
+      name: /^Map state /u,
     }).textContent;
 
-    fireEvent.click(screen.getByRole("button", { name: "Map state" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Map state /u }));
     fireEvent.click(await screen.findByText("Mapped as status"));
 
     const labelAfterReturningToStatus = screen.getByRole("button", {
-      name: "Map state",
+      name: /^Map state /u,
     }).textContent;
 
     expect({
@@ -1919,12 +1923,12 @@ describe("Contact import page", () => {
       expect({
         ignoredLabels: ignoredHeaders.map((header) =>
           screen
-            .getByRole("button", { name: `Map ${header}` })
+            .getByRole("button", { name: new RegExp(`^Map ${header} `, "u") })
             .textContent?.includes("Skip column")
         ),
         statusLabels: statusHeaders.map((header) =>
           screen
-            .getByRole("button", { name: `Map ${header}` })
+            .getByRole("button", { name: new RegExp(`^Map ${header} `, "u") })
             .textContent?.includes("Mapped as status")
         ),
       }).toStrictEqual({
@@ -2290,7 +2294,7 @@ describe("Contact import page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByText("ZeroBounce verification estimate");
 
-    const mapTagsButton = screen.getByRole("button", { name: "Map tags" });
+    const mapTagsButton = screen.getByRole("button", { name: /^Map tags /u });
     fireEvent.click(mapTagsButton);
     fireEvent.click(
       await screen.findByRole("option", { name: /Import as Tags/u })

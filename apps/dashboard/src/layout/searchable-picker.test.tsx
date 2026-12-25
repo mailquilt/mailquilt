@@ -1,11 +1,15 @@
+/* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: verifies VirtualList presentation wrappers inside ARIA table and rowgroup roles. */
+import { useForm } from "@tanstack/react-form";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { submitForm } from "../forms/submit-form.ts";
 import {
   SearchablePicker,
   SearchablePickerList,
 } from "./searchable-picker.tsx";
 import type { SearchablePickerOption } from "./searchable-picker.tsx";
+import { VirtualList } from "./virtual-list.tsx";
 
 const FIVE_HUNDRED_OPTIONS: readonly SearchablePickerOption[] = Array.from(
   { length: 500 },
@@ -20,6 +24,49 @@ const textOfDescendant = (id: string | null) =>
   id === null
     ? undefined
     : document.querySelector(`#${CSS.escape(id)}`)?.textContent;
+
+const InvalidPickerForm = () => {
+  const form = useForm({
+    defaultValues: { connectionId: "" },
+    onSubmit: () => {},
+  });
+
+  return (
+    <form
+      aria-label="Draft form"
+      noValidate
+      onSubmit={(event) => submitForm(event, form)}
+    >
+      <form.Field
+        name="connectionId"
+        validators={{
+          onSubmit: ({ value }) =>
+            value === "" ? "Choose a connection." : undefined,
+        }}
+      >
+        {(field) => (
+          <>
+            <label htmlFor="draft-conn" id="draft-conn-label">
+              Provider connection
+            </label>
+            <SearchablePicker
+              aria-labelledby="draft-conn-label"
+              id="draft-conn"
+              invalid={field.state.meta.errors.length > 0}
+              label="Provider connection"
+              mode="single"
+              name={field.name}
+              onSelect={(value) => field.handleChange(value)}
+              options={FIVE_HUNDRED_OPTIONS.slice(0, 2)}
+              triggerValue="Choose a connection"
+            />
+          </>
+        )}
+      </form.Field>
+      <button type="submit">Save</button>
+    </form>
+  );
+};
 
 describe("SearchablePickerList and SearchablePicker", () => {
   it("virtualizes 500 options into a windowed DOM subset and filters cleanly", () => {
@@ -128,7 +175,7 @@ describe("SearchablePickerList and SearchablePicker", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Tag" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tag All tags" }));
 
     const option = await screen.findByRole("option", {
       name: /Segment tag 002/u,
@@ -173,5 +220,130 @@ describe("SearchablePickerList and SearchablePicker", () => {
 
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onCreate).toHaveBeenCalledOnce();
+  });
+
+  it("exposes both field label and value/placeholder in the trigger accessible name with and without aria-labelledby", () => {
+    render(
+      <>
+        <label htmlFor="conn-picker" id="conn-label">
+          Provider connection
+        </label>
+        <SearchablePicker
+          aria-labelledby="conn-label"
+          id="conn-picker"
+          label="Provider connection"
+          mode="single"
+          onSelect={() => {}}
+          options={FIVE_HUNDRED_OPTIONS.slice(0, 2)}
+          triggerValue="Postmark"
+          value="tag_0000"
+        />
+        <SearchablePicker
+          label="Attribute"
+          mode="single"
+          onSelect={() => {}}
+          options={FIVE_HUNDRED_OPTIONS.slice(0, 2)}
+          triggerValue="Event"
+        />
+        <SearchablePicker
+          label="List"
+          mode="single"
+          onSelect={() => {}}
+          options={FIVE_HUNDRED_OPTIONS.slice(0, 2)}
+          triggerPrefix="List"
+          triggerValue="All contacts"
+        />
+      </>
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Provider connection Postmark" })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Attribute Event" })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "List All contacts" })
+    ).toBeTruthy();
+  });
+
+  it("forwards aria-invalid and name so submitForm focuses an invalid SearchablePicker trigger", async () => {
+    render(<InvalidPickerForm />);
+
+    const trigger = screen.getByRole("button", {
+      name: "Provider connection Choose a connection",
+    });
+
+    expect(trigger.getAttribute("aria-invalid")).toBeNull();
+    expect(trigger.getAttribute("name")).toBe("connectionId");
+
+    fireEvent.submit(screen.getByRole("form", { name: "Draft form" }));
+
+    await waitFor(() => {
+      expect(trigger.getAttribute("aria-invalid")).toBe("true");
+      expect(document.activeElement).toBe(trigger);
+    });
+  });
+
+  it("omits aria-controls when the filtered listbox is unmounted and marks VirtualList wrappers as presentation", () => {
+    const { container } = render(
+      <>
+        <SearchablePickerList
+          label="Tags"
+          mode="single"
+          onSelect={() => {}}
+          options={FIVE_HUNDRED_OPTIONS.slice(0, 3)}
+        />
+        <div role="table">
+          <VirtualList
+            aria-label="Rows"
+            estimateSize={36}
+            items={[{ id: "r1", label: "Row 1" }]}
+            renderItem={(item) => (
+              <div role="row">
+                <span role="cell">{item.label}</span>
+              </div>
+            )}
+            role="rowgroup"
+          />
+        </div>
+      </>
+    );
+
+    const input = screen.getByRole("combobox", { name: "Search tags" });
+    const listbox = screen.getByRole("listbox", { name: "Tags" });
+    const rowgroup = container.querySelector('[role="rowgroup"]');
+
+    expect({
+      ariaControlsMounted: input.getAttribute("aria-controls"),
+      listboxInnerRole: listbox
+        .querySelector(".mq-vlist-inner")
+        ?.getAttribute("role"),
+      listboxRowRole: listbox
+        .querySelector(".mq-vlist-row")
+        ?.getAttribute("role"),
+      rowgroupInnerRole: rowgroup
+        ?.querySelector(".mq-vlist-inner")
+        ?.getAttribute("role"),
+      rowgroupRowRole: rowgroup
+        ?.querySelector(".mq-vlist-row")
+        ?.getAttribute("role"),
+    }).toStrictEqual({
+      ariaControlsMounted: listbox.id,
+      listboxInnerRole: "presentation",
+      listboxRowRole: "presentation",
+      rowgroupInnerRole: "presentation",
+      rowgroupRowRole: "presentation",
+    });
+
+    fireEvent.change(input, { target: { value: "does-not-match" } });
+
+    expect({
+      ariaControlsUnmounted: input.getAttribute("aria-controls"),
+      listboxAfterFilter: screen.queryByRole("listbox", { name: "Tags" }),
+    }).toStrictEqual({
+      ariaControlsUnmounted: null,
+      listboxAfterFilter: null,
+    });
   });
 });

@@ -50,6 +50,38 @@ describe("sign-up form", () => {
     expect(callbackURL).toBe("/email-verified");
   });
 
+  it("trims leading and trailing whitespace in the name before sending the sign-up request", async () => {
+    let submittedName: unknown;
+    server.use(
+      http.post("*/api/auth/sign-up/email", async ({ request }) => {
+        // SAFETY: the sign-up form sends Better Auth a JSON body.
+        ({ name: submittedName } = (await request.json()) as {
+          name: string;
+        });
+
+        return HttpResponse.json({ token: null, user: {} });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SignUpForm onSignedUp={() => {}} />
+      </QueryClientProvider>
+    );
+    fireEvent.change(screen.getByLabelText("Your name"), {
+      target: { value: "  Ada Lovelace  " },
+    });
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "ada@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct horse battery staple" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+    await expect.poll(() => submittedName).toBe("Ada Lovelace");
+  });
+
   it("asks for a longer password instead of creating the account", async () => {
     let requested = false;
     server.use(

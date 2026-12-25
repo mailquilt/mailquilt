@@ -498,7 +498,7 @@ export const SearchablePickerList = ({
         <Input
           aria-activedescendant={activeDescendant}
           aria-autocomplete="list"
-          aria-controls={listboxId}
+          aria-controls={rows.length > 0 ? listboxId : undefined}
           aria-expanded
           aria-invalid={invalid || undefined}
           aria-label={`Search ${label.toLowerCase()}`}
@@ -594,6 +594,7 @@ export interface SearchablePickerProps extends Omit<
   readonly disabled?: boolean;
   readonly id?: string;
   readonly invalid?: boolean;
+  readonly name?: string;
   readonly onOpenChange?: (open: boolean) => void;
   readonly open?: boolean;
   readonly side?: "top" | "bottom" | "left" | "right";
@@ -613,11 +614,14 @@ const renderDefaultTrigger = ({
   id,
   invalid,
   label,
+  labelId,
+  name,
   triggerClassName,
   triggerDataEmpty,
   triggerPrefix,
   triggerRef,
   triggerValue,
+  valueId,
 }: {
   activeHighlight: boolean;
   ariaDescribedBy: string | undefined;
@@ -626,41 +630,71 @@ const renderDefaultTrigger = ({
   id: string | undefined;
   invalid: boolean;
   label: string;
+  labelId: string;
+  name: string | undefined;
   triggerClassName: string | undefined;
   triggerDataEmpty: boolean;
   triggerPrefix: string | undefined;
   triggerRef: React.Ref<HTMLButtonElement> | undefined;
   triggerValue: string | undefined;
-}) => (
-  <button
-    aria-describedby={ariaDescribedBy}
-    aria-label={ariaLabelledBy === undefined ? label : undefined}
-    aria-labelledby={ariaLabelledBy}
-    className={[
-      "mq-picker-button inline-flex h-9 cursor-pointer items-center justify-between gap-2 rounded-lg bg-kumo-control px-3 text-base text-kumo-strong ring ring-kumo-line hover:bg-kumo-tint disabled:cursor-not-allowed disabled:opacity-50",
-      activeHighlight ? "bg-kumo-elevated font-medium" : "",
-      invalid ? "!ring-kumo-danger" : "",
-      triggerClassName ?? "",
-    ].join(" ")}
-    data-empty={triggerDataEmpty ? "" : undefined}
-    data-invalid={invalid ? "" : undefined}
-    disabled={disabled}
-    id={id}
-    ref={triggerRef}
-    type="button"
-  >
-    <span className="min-w-0 truncate">
-      {triggerPrefix === undefined ? null : (
-        <span className="font-normal text-kumo-subtle">{triggerPrefix} </span>
-      )}
-      {triggerValue ?? label}
-    </span>
-    <CaretUpDownIcon
-      aria-hidden="true"
-      className="size-4 shrink-0 text-kumo-subtle"
-    />
-  </button>
-);
+  valueId: string;
+}) => {
+  const prefixMatchesLabel =
+    triggerPrefix !== undefined &&
+    triggerPrefix.trim().toLowerCase() === label.trim().toLowerCase();
+
+  const needsHiddenLabel =
+    ariaLabelledBy === undefined &&
+    triggerValue !== undefined &&
+    triggerValue !== label &&
+    !prefixMatchesLabel;
+
+  let resolvedLabelledBy: string | undefined;
+
+  if (ariaLabelledBy !== undefined) {
+    resolvedLabelledBy = `${ariaLabelledBy} ${valueId}`;
+  } else if (needsHiddenLabel) {
+    resolvedLabelledBy = `${labelId} ${valueId}`;
+  }
+
+  return (
+    <button
+      aria-describedby={ariaDescribedBy}
+      // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- WARNING: form-bound picker triggers expose invalid validation state alongside data-invalid so assistive tech announces field errors.
+      aria-invalid={invalid || undefined}
+      aria-labelledby={resolvedLabelledBy}
+      className={[
+        "mq-picker-button inline-flex h-9 cursor-pointer items-center justify-between gap-2 rounded-lg bg-kumo-control px-3 text-base text-kumo-strong ring ring-kumo-line hover:bg-kumo-tint disabled:cursor-not-allowed disabled:opacity-50",
+        activeHighlight ? "bg-kumo-elevated font-medium" : "",
+        invalid ? "!ring-kumo-danger" : "",
+        triggerClassName ?? "",
+      ].join(" ")}
+      data-empty={triggerDataEmpty ? "" : undefined}
+      data-invalid={invalid ? "" : undefined}
+      disabled={disabled}
+      id={id}
+      name={name}
+      ref={triggerRef}
+      type="button"
+    >
+      {needsHiddenLabel ? (
+        <span className="sr-only" id={labelId}>
+          {label}
+        </span>
+      ) : null}
+      <span className="min-w-0 truncate">
+        {triggerPrefix === undefined ? null : (
+          <span className="font-normal text-kumo-subtle">{triggerPrefix} </span>
+        )}
+        <span id={valueId}>{triggerValue ?? label}</span>
+      </span>
+      <CaretUpDownIcon
+        aria-hidden="true"
+        className="size-4 shrink-0 text-kumo-subtle"
+      />
+    </button>
+  );
+};
 
 /**
  * Floating searchable virtualized picker built on Kumo's `Popover` and
@@ -686,6 +720,7 @@ export const SearchablePicker = ({
   label,
   maxHeight,
   mode,
+  name,
   onClear,
   onOpenChange,
   onSelect,
@@ -703,6 +738,8 @@ export const SearchablePicker = ({
   value,
   values,
 }: SearchablePickerProps) => {
+  const labelId = useId();
+  const valueId = useId();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
   const shouldCloseOnSelect = closeOnSelect ?? mode === "single";
@@ -723,11 +760,14 @@ export const SearchablePicker = ({
     id,
     invalid,
     label,
+    labelId,
+    name,
     triggerClassName,
     triggerDataEmpty,
     triggerPrefix,
     triggerRef,
     triggerValue,
+    valueId,
   });
 
   return (

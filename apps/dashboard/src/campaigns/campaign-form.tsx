@@ -464,6 +464,7 @@ const ConnectionField = ({
         itemSingular="connection"
         label={label}
         mode="single"
+        name={field.name}
         onSelect={(value) => field.handleChange(value)}
         options={options}
         searchPlaceholder="Search connections"

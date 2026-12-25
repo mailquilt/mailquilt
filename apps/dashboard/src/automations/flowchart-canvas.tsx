@@ -189,7 +189,7 @@ const StepPickerList = ({
   };
 
   return (
-    <div className="flex flex-col gap-0.5" ref={listRef}>
+    <div className="flex flex-col gap-0.5" ref={listRef} role="presentation">
       {STEP_PICKER_OPTIONS.map((option) => (
         <button
           className="flex w-full cursor-pointer items-start gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-kumo-tint focus-visible:bg-kumo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-h-13 max-sm:py-2.5"
@@ -328,7 +328,10 @@ const DesktopPickerPopover = ({
       ref={popoverRef}
       role="menu"
     >
-      <div className="px-2.5 py-1.5 text-xs font-medium text-kumo-subtle">
+      <div
+        className="px-2.5 py-1.5 text-xs font-medium text-kumo-subtle"
+        role="presentation"
+      >
         Add a step
       </div>
       {children}
@@ -1030,31 +1033,38 @@ export const FlowchartCanvas = ({
         return;
       }
 
-      if (
-        event.key === "Tab" &&
-        window.matchMedia("(max-width: 639px)").matches &&
-        mobileSheetRef.current !== null
-      ) {
-        const focusable = [
-          ...mobileSheetRef.current.querySelectorAll<HTMLElement>(
-            FOCUSABLE_SELECTOR
-          ),
-        ];
+      if (event.key === "Tab") {
+        if (
+          window.matchMedia("(max-width: 639px)").matches &&
+          mobileSheetRef.current !== null
+        ) {
+          const focusable = [
+            ...mobileSheetRef.current.querySelectorAll<HTMLElement>(
+              FOCUSABLE_SELECTOR
+            ),
+          ];
 
-        if (focusable.length === 0) {
+          if (focusable.length === 0) {
+            return;
+          }
+
+          const [first] = focusable;
+          const last = focusable.at(-1);
+
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last?.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first?.focus();
+          }
+
           return;
         }
 
-        const [first] = focusable;
-        const last = focusable.at(-1);
-
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first?.focus();
-        }
+        event.preventDefault();
+        setOpenPicker(null);
+        pickerTriggerRef.current?.focus();
       }
     };
 

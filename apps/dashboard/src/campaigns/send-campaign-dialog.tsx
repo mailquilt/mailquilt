@@ -19,6 +19,7 @@ import { useId } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
+import { invalidateAllBillingQueries } from "../billing/billing-api.ts";
 import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { AudienceLines } from "./campaign-lists.tsx";
@@ -171,9 +172,7 @@ export const SendCampaignDialog = ({
     send.mutate(undefined, {
       onError: (error) => {
         if (error instanceof PlanVolumeLimitReached) {
-          void queryClient.invalidateQueries({
-            queryKey: ["organizations", organization.id, "billing"],
-          });
+          void invalidateAllBillingQueries(queryClient);
 
           return;
         }
