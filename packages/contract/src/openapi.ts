@@ -1,4 +1,5 @@
 import type { ApiKeyScope } from "@repo/domain";
+import { Option, Schema } from "effect";
 import { OpenApi } from "effect/http-api";
 
 import { MailquiltApi } from "./api.ts";
@@ -396,7 +397,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "incomingWebhooks.create",
     {
       description:
-        "Creates a new Incoming Webhook, seals its write-only signing secret under ADR 0009, and records an incoming_webhook_created security event. Requires admin or owner role.",
+        "Creates a new Incoming Webhook, encrypts its write-only signing secret at rest, and records an incoming_webhook_created security event. Requires admin or owner role.",
       summary: "Create an Incoming Webhook",
     },
   ],
@@ -704,7 +705,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contactImports.list",
     {
       description:
-        "Returns a cursor-paged list of Contact CSV import jobs, newest first.",
+        "Returns a cursor-paged list of Contact import jobs, newest first.",
       summary: "List Contact imports",
     },
   ],
@@ -744,7 +745,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contactImports.skippedRows",
     {
       description:
-        "Returns a cursor-paged list of rows skipped during a Contact CSV import along with their validation reasons.",
+        "Returns a cursor-paged list of rows skipped during a Contact import along with their validation reasons.",
       summary: "List skipped import rows",
     },
   ],
@@ -752,7 +753,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contactImports.verificationEstimate",
     {
       description:
-        "Computes the exact pre-import count of unique valid addresses in a staged CSV import that will be sent to the Organization's configured third-party address verification vendor, accounting for deduplication, 90-day result caching, and `onlyUnmailed`.",
+        "Computes the exact pre-import count of unique valid addresses in a staged Contact import that will be sent to the Organization's configured third-party address verification vendor, accounting for deduplication, 90-day result caching, and `onlyUnmailed`.",
       summary: "Estimate import address verification",
     },
   ],
@@ -768,7 +769,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "integrations.connectAddressVerification",
     {
       description:
-        "Validates and connects a customer-owned third-party address verification Integration (ZeroBounce, MillionVerifier, or Bouncer), sealing the write-only API key under ADR 0009. Requires admin or owner role.",
+        "Validates and connects a customer-owned third-party address verification Integration (ZeroBounce, MillionVerifier, or Bouncer), encrypting the write-only API key at rest. Requires admin or owner role.",
       summary: "Connect address verification integration",
     },
   ],
@@ -1396,7 +1397,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "providerConnections.saveSmtpBounceMailbox",
     {
       description:
-        "Creates or updates an SMTP Provider Connection's IMAP bounce and complaint mailbox after live verification, sealing credentials under ADR 0009. Requires admin or owner role and a sign-in within the last 10 minutes.",
+        "Creates or updates an SMTP Provider Connection's IMAP bounce and complaint mailbox after live verification, encrypting its credentials at rest. Requires admin or owner role and a sign-in within the last 10 minutes.",
       summary: "Save SMTP bounce mailbox",
     },
   ],
@@ -1436,7 +1437,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "providerConnections.saveSmtpWebhookSecret",
     {
       description:
-        "Saves or rotates an SMTP Provider Connection's HMAC-SHA256 webhook signing secret under ADR 0009. Requires admin or owner role and a sign-in within the last 10 minutes.",
+        "Saves or rotates an SMTP Provider Connection's write-only HMAC-SHA256 webhook signing secret, encrypted at rest. Requires admin or owner role and a sign-in within the last 10 minutes.",
       summary: "Save SMTP webhook signing secret",
     },
   ],
@@ -1738,7 +1739,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "images.upload",
     {
       description:
-        "Uploads a PNG, JPEG, GIF, or WebP image (up to 5 MiB, validated via magic bytes; SVG rejected) to the configured S3-compatible store.",
+        "Uploads a PNG, JPEG, GIF, or WebP image (up to 5 MiB, validated via magic bytes; SVG rejected) to the configured local disk or S3-compatible image store.",
       summary: "Upload an image",
     },
   ],
@@ -1746,7 +1747,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "images.remove",
     {
       description:
-        "Deletes an uploaded image's metadata and object from S3-compatible storage.",
+        "Deletes an uploaded image's metadata and file from local disk or S3-compatible storage.",
       summary: "Delete an image",
     },
   ],
@@ -1851,7 +1852,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
 const TAG_DESCRIPTIONS = new Map<string, string>([
   [
     "account",
-    "Signed-in account self-service endpoints for in-place step-up re-authentication.",
+    "Signed-in account self-service endpoints for in-place step-up re-authentication and hosted onboarding email preferences.",
   ],
   [
     "organizations",
@@ -1859,7 +1860,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "billing",
-    "Hosted Billing Accounts (`bac_…`), Plans (`pro`, `scale`, `agency`), checkout/portal sessions, and add-on management (ADR 0028).",
+    "Hosted Billing Accounts (`bac_…`), Plans (`pro`, `scale`, `agency`), checkout/portal sessions, and add-on management.",
   ],
   [
     "apiKeys",
@@ -1879,7 +1880,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "contactImports",
-    "Two-step background CSV Contact imports (up to 10 MiB and 100,000 rows) with column mapping and skipped-row reports.",
+    "Two-step background Contact imports from CSV files, Mailchimp export ZIP archives, and switcher exports (Kit, Substack, Sendy, listmonk; up to 10 MiB and 100,000 rows) with column mapping, consent previews, and skipped-row reports.",
   ],
   [
     "contacts",
@@ -1923,7 +1924,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "transactional",
-    "Application-triggered single-recipient Transactional Messages validated synchronously and delivered on a dedicated high-priority queue with 24-hour idempotency keys and Amazon SES / Mailgun / Postmark / SendGrid bounce and complaint feedback.",
+    "Application-triggered single-recipient Transactional Messages validated synchronously and delivered on a dedicated high-priority queue with 24-hour idempotency keys and bounce and complaint feedback across Amazon SES, Mailgun, Postmark, SendGrid, and SMTP.",
   ],
   [
     "templates",
@@ -1931,11 +1932,11 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "images",
-    "Magic-byte-validated PNG, JPEG, GIF, and WebP assets stored in an S3-compatible object store.",
+    "Magic-byte-validated PNG, JPEG, GIF, and WebP assets stored in built-in local disk storage or an optional S3-compatible object store.",
   ],
   [
     "instance",
-    "First-run setup and instance-admin settings for sign-up policy, System Mailer, telemetry, updates, and suspensions.",
+    "First-run setup and instance-admin settings for sign-up policy, System Mailer, telemetry, updates, Organization suspensions, and hosted Billing Account controls (beta access and high-volume verification).",
   ],
   [
     "integrations",
@@ -1951,6 +1952,888 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   ["system", "Process and database health endpoints."],
 ]);
+
+const SAMPLE_ULID = "01h455vb4pex5vsknk084sn02q";
+const PREFIXED_ID_PATTERN = /^\^(?<prefix>[a-z]+)_/u;
+const ENCODED_SUFFIX = /Encoded$/u;
+const NOT_FOUND_SUFFIX = /NotFoundEncoded$/u;
+const ALREADY_EXISTS_SUFFIX = /AlreadyExistsEncoded$/u;
+const PAGE_SUFFIX = /PageEncoded$/u;
+const CAMEL_CASE_BOUNDARY = /(?<lower>[a-z0-9])(?<upper>[A-Z])/gu;
+
+interface ParameterAnnotation {
+  readonly description: string;
+  readonly example: unknown;
+}
+
+interface AnnotatedOpenAPISpecParameter extends OpenApi.OpenAPISpecParameter {
+  example?: unknown;
+}
+
+const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
+  [
+    "header:idempotency-key",
+    {
+      description:
+        "Optional client-generated idempotency key deduplicated per Organization for 24 hours so retries do not send duplicate emails.",
+      example: "welcome-order-1042",
+    },
+  ],
+  [
+    "path:apiKeyId",
+    {
+      description: "Organization API key identifier (`key_…`).",
+      example: `key_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:automationId",
+    {
+      description: "Automation identifier (`aut_…`).",
+      example: `aut_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:billingAccountId",
+    {
+      description: "Hosted Billing Account identifier (`bac_…`).",
+      example: `bac_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:campaignId",
+    {
+      description: "Campaign identifier (`cmp_…`).",
+      example: `cmp_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:contactFieldId",
+    {
+      description: "Contact custom field definition identifier (`fld_…`).",
+      example: `fld_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:contactId",
+    {
+      description: "Contact identifier (`cnt_…`).",
+      example: `cnt_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:imageId",
+    {
+      description: "Uploaded image identifier (`img_…`).",
+      example: `img_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:importId",
+    {
+      description: "Contact import job identifier (`imp_…`).",
+      example: `imp_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:invitationId",
+    {
+      description: "Organization invitation identifier (`inv_…`).",
+      example: `inv_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:listId",
+    {
+      description: "List identifier (`lst_…`).",
+      example: `lst_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:memberId",
+    {
+      description: "Organization Member identifier (`mem_…`).",
+      example: `mem_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:messageId",
+    {
+      description: "Transactional Message identifier (`trx_…`).",
+      example: `trx_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:organizationId",
+    {
+      description: "Organization identifier (`org_…`).",
+      example: `org_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:providerConnectionId",
+    {
+      description: "Provider Connection identifier (`pcn_…`).",
+      example: `pcn_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:runId",
+    {
+      description: "Automation Run identifier (`aur_…`).",
+      example: `aur_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:segmentId",
+    {
+      description: "Saved Segment identifier (`seg_…`).",
+      example: `seg_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:sendingDomainId",
+    {
+      description: "Sending Domain identifier (`sdm_…`).",
+      example: `sdm_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:setupSessionId",
+    {
+      description:
+        "Guided Amazon SES CloudFormation setup session identifier (`pss_…`).",
+      example: `pss_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:suppressionId",
+    {
+      description: "Suppression record identifier (`sup_…`).",
+      example: `sup_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:tagId",
+    {
+      description: "Tag identifier (`tag_…`).",
+      example: `tag_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:templateId",
+    {
+      description: "Template identifier (`tpl_…`).",
+      example: `tpl_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:webhookId",
+    {
+      description: "Incoming Webhook identifier (`whk_…`).",
+      example: `whk_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "query:email",
+    {
+      description:
+        "Case-insensitive substring filter matched against Contact email addresses.",
+      example: "ada@example.com",
+    },
+  ],
+  [
+    "query:emailColumn",
+    {
+      description:
+        "Zero-based column index in the uploaded CSV containing recipient email addresses.",
+      example: "0",
+    },
+  ],
+  [
+    "query:excludedListIds",
+    {
+      description:
+        "Up to 20 List IDs (`lst_…`) whose subscribed Contacts are excluded from the recipient count.",
+      example: [`lst_${SAMPLE_ULID}`],
+    },
+  ],
+  [
+    "query:excludedSegmentIds",
+    {
+      description:
+        "Up to 10 Segment IDs (`seg_…`) whose matching Contacts are excluded from the recipient count.",
+      example: [`seg_${SAMPLE_ULID}`],
+    },
+  ],
+  [
+    "query:fieldKey",
+    {
+      description:
+        "Custom field `key` to filter Contacts by (pair with `fieldOp` and, except for `exists`, `fieldValue`).",
+      example: "plan",
+    },
+  ],
+  [
+    "query:fieldOp",
+    {
+      description:
+        "Comparison operator applied to `fieldKey` (`eq`, `contains`, `gt`, `gte`, `lt`, `lte`, or `exists`).",
+      example: "eq",
+    },
+  ],
+  [
+    "query:fieldValue",
+    {
+      description:
+        "Comparison value for `fieldKey` and `fieldOp` (omitted when `fieldOp` is `exists`).",
+      example: "pro",
+    },
+  ],
+  [
+    "query:filename",
+    {
+      description: "Original filename of the uploaded file.",
+      example: "subscribers.csv",
+    },
+  ],
+  [
+    "query:kind",
+    {
+      description:
+        "Filter audit trail entries to a single security event kind.",
+      example: "api_key_created",
+    },
+  ],
+  [
+    "query:list",
+    {
+      description:
+        "Backwards-compatible alias for `listId` (`lst_…`) filtering exported Contacts to one List.",
+      example: `lst_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "query:listId",
+    {
+      description:
+        "Filter Contacts to those with a Subscription on this List (`lst_…`).",
+      example: `lst_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "query:listIds",
+    {
+      description:
+        "Up to 20 List IDs (`lst_…`) whose subscribed Contacts are included in the recipient count.",
+      example: [`lst_${SAMPLE_ULID}`],
+    },
+  ],
+  [
+    "query:reason",
+    {
+      description:
+        "Filter Suppressions by reason (`hard-bounce`, `soft-bounce`, `complaint`, `unsubscribed`, or `manual`).",
+      example: "hard-bounce",
+    },
+  ],
+  [
+    "query:search",
+    {
+      description:
+        "Case-insensitive substring filter matched against Contact email addresses.",
+      example: "ada@example.com",
+    },
+  ],
+  [
+    "query:segmentIds",
+    {
+      description:
+        "Up to 10 Segment IDs (`seg_…`) whose matching Contacts are included in the recipient count.",
+      example: [`seg_${SAMPLE_ULID}`],
+    },
+  ],
+  [
+    "query:sourcePlatform",
+    {
+      description:
+        "Optional source platform hint (`csv`, `mailchimp`, `kit`, `substack`, `sendy`, or `listmonk`) for preset column and consent detection.",
+      example: "mailchimp",
+    },
+  ],
+  [
+    "query:status",
+    {
+      description:
+        "Filter Contacts by List Subscription status (`subscribed`, `pending`, or `unsubscribed`). Requires `listId`.",
+      example: "subscribed",
+    },
+  ],
+  [
+    "query:stepId",
+    {
+      description:
+        "Filter Automation Runs currently at or last executed on this Step ID.",
+      example: "send_welcome",
+    },
+  ],
+  [
+    "query:tagId",
+    {
+      description: "Filter Contacts to those carrying this Tag (`tag_…`).",
+      example: `tag_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "query:templateId",
+    {
+      description:
+        "Filter Transactional Messages rendered from this Template (`tpl_…`).",
+      example: `tpl_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "query:token",
+    {
+      description: "Signed invitation token from the invitation email link.",
+      example: "inv_tok_example",
+    },
+  ],
+  [
+    "query:type",
+    {
+      description:
+        "Filter Campaign delivery issues by category (`hard-bounce`, `soft-bounce`, `complaint`, or `failed`).",
+      example: "hard-bounce",
+    },
+  ],
+  [
+    "query:versionId",
+    {
+      description:
+        "Filter to a specific published Automation version (`auv_…`); defaults to the latest published version when omitted on step counts.",
+      example: `auv_${SAMPLE_ULID}`,
+    },
+  ],
+]);
+
+const OPERATION_PARAMETER_OVERRIDES = new Map<string, ParameterAnnotation>([
+  [
+    "contactImports.upload:query:filename",
+    {
+      description:
+        "Original filename of the uploaded CSV file or Mailchimp export ZIP archive.",
+      example: "subscribers.csv",
+    },
+  ],
+  [
+    "images.upload:query:filename",
+    {
+      description:
+        "Original filename of the uploaded PNG, JPEG, GIF, or WebP image.",
+      example: "hero-banner.png",
+    },
+  ],
+  [
+    "suppressions.list:query:search",
+    {
+      description:
+        "Case-insensitive substring filter matched against suppressed email addresses.",
+      example: "bounced@example.com",
+    },
+  ],
+  [
+    "transactional.list:query:search",
+    {
+      description:
+        "Case-insensitive substring filter matched against recipient email addresses, subjects, or message IDs.",
+      example: "ada@example.com",
+    },
+  ],
+  [
+    "automations.listRuns:query:status",
+    {
+      description:
+        "Filter Automation Runs by execution status (`running`, `waiting`, `paused`, `completed`, `exited`, or `failed`).",
+      example: "waiting",
+    },
+  ],
+  [
+    "transactional.list:query:status",
+    {
+      description:
+        "Filter Transactional Messages by delivery status (`queued`, `sending`, `sent`, or `failed`).",
+      example: "sent",
+    },
+  ],
+]);
+
+const RATE_LIMITED_RESPONSE_HEADERS = {
+  "RateLimit-Limit": {
+    description:
+      "Maximum number of requests permitted in the current rate-limit window.",
+    required: false,
+    schema: { type: "integer" },
+  },
+  "RateLimit-Remaining": {
+    description:
+      "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+    required: false,
+    schema: { type: "integer" },
+  },
+  "RateLimit-Reset": {
+    description:
+      "Seconds remaining until the current rate-limit window resets.",
+    required: false,
+    schema: { type: "integer" },
+  },
+  "Retry-After": {
+    description: "Seconds to wait before retrying the request.",
+    required: true,
+    schema: { type: "integer" },
+  },
+} satisfies Record<string, OpenApi.OpenAPISpecHeader>;
+
+const SCHEMA_DESCRIPTIONS = new Map<string, string>([
+  [
+    "AddressCheckSettings",
+    "Organization policy controlling built-in email address checks (`mx`, `disposableSignup`, `disposableImport`, `role`).",
+  ],
+  [
+    "AddressVerificationIntegrationEncoded",
+    "Configured third-party address verification Integration (ZeroBounce, MillionVerifier, or Bouncer) without its write-only API key.",
+  ],
+  [
+    "AddressVerificationSettings",
+    "Policy flags controlling when the connected third-party address verification vendor runs on imports and public signups.",
+  ],
+  [
+    "ApiKeyEncoded",
+    "Organization API key metadata without the secret token (returned only on creation).",
+  ],
+  [
+    "AutomationDefinition",
+    "Validated immutable Automation Trigger and acyclic Step graph.",
+  ],
+  [
+    "AutomationDefinitionDraft",
+    "Editable Automation Trigger and Step graph draft validated on save.",
+  ],
+  [
+    "AutomationDraft",
+    "Request payload for creating or updating an Automation draft.",
+  ],
+  [
+    "AutomationEncoded",
+    "Automation resource with its editable draft definition and latest immutable published version.",
+  ],
+  [
+    "AutomationRunEncoded",
+    "Single Contact execution instance of a published Automation version.",
+  ],
+  [
+    "AutomationRunStepEncoded",
+    "Chronological step execution record inside an Automation Run.",
+  ],
+  [
+    "AutomationSimulationRequest",
+    "Request payload for dry-running an Automation against a single Contact.",
+  ],
+  [
+    "AutomationSimulationResultEncoded",
+    "Dry-run trace of Steps an Automation would execute for a Contact without sending email or mutating state.",
+  ],
+  [
+    "AutomationStepCountEncoded",
+    "Aggregate per-step entry, waiting, sent, exited, and failed counts for an Automation version.",
+  ],
+  [
+    "AutomationSummaryEncoded",
+    "Summary view of an Automation returned in list responses.",
+  ],
+  [
+    "AutomationVersionEncoded",
+    "Immutable published snapshot of an Automation definition pinned to in-flight Runs.",
+  ],
+  [
+    "BillingAccountEncoded",
+    "Hosted Billing Account summary, active Plan, trial state, and add-on quantities.",
+  ],
+  [
+    "BillingAccountReadOnlyEncoded",
+    "Returned with `403` when a hosted Billing Account is past due or cancelled and mutating writes are frozen.",
+  ],
+  [
+    "CampaignDeliveryIssueEncoded",
+    "Recipient-level bounce, complaint, or delivery failure recorded for a Campaign.",
+  ],
+  [
+    "CampaignEncoded",
+    "Full Campaign record including subject, content, audience Lists and Segments, schedule, and delivery state.",
+  ],
+  [
+    "CampaignOverviewEncoded",
+    "Aggregate Campaign counts and recent delivery overview metrics for an Organization.",
+  ],
+  [
+    "CampaignPreviewEncoded",
+    "Rendered Campaign subject, HTML, and plain-text output with merge tags and required footer applied.",
+  ],
+  [
+    "CampaignReportEncoded",
+    "Aggregate delivery, engagement, privacy-protection open flag, and per-link click totals for a Campaign.",
+  ],
+  [
+    "CampaignSummaryEncoded",
+    "Summary view of a Campaign returned in paginated list responses.",
+  ],
+  [
+    "ConsentEventEncoded",
+    "Append-only consent audit entry recording a Contact's opt-in, opt-out, or Subscription transition.",
+  ],
+  [
+    "ContactEncoded",
+    "Contact profile including email address, custom fields, List Subscriptions, Tags, Suppression state, and engagement summary.",
+  ],
+  [
+    "ContactEventEncoded",
+    "Recorded Contact Event (`evt_…`) with name, shallow JSON properties, and timestamp.",
+  ],
+  [
+    "ContactFieldEncoded",
+    "Organization-level typed custom field definition (`text`, `number`, `date`, or `boolean`).",
+  ],
+  [
+    "ContactGdprExportEncoded",
+    "Complete single-Contact JSON export containing profile, consent history, delivery events, and retained Events.",
+  ],
+  [
+    "ContactImportEncoded",
+    "Contact import job status, detected source files, consent preview, headers, sample rows, and processing counts.",
+  ],
+  [
+    "ContactImportSkippedRowEncoded",
+    "Row skipped during a Contact import along with its 1-based row number and validation reason.",
+  ],
+  [
+    "ContactImportSummaryEncoded",
+    "Summary view of a Contact import job returned in paginated list responses.",
+  ],
+  [
+    "CreatedApiKeyEncoded",
+    "Newly created API key metadata together with its one-time plaintext `mq_…` bearer token.",
+  ],
+  [
+    "HealthEncoded",
+    "Server liveness and PostgreSQL readiness status returned by `/health`.",
+  ],
+  [
+    "ImageEncoded",
+    "Uploaded image asset metadata, content type, byte size, and public URL.",
+  ],
+  [
+    "IncomingWebhookDeliveryEncoded",
+    "Diagnostic log entry for a recent Incoming Webhook HTTP delivery without secrets or raw payload bodies.",
+  ],
+  [
+    "IncomingWebhookEncoded",
+    "Incoming Webhook configuration, ingestion URL, verification mode, and JSON-path mapping without its signing secret.",
+  ],
+  [
+    "IncomingWebhookSampleEncoded",
+    "Scrubbed sample HTTP payload captured during Incoming Webhook setup for visual JSON-path mapping.",
+  ],
+  [
+    "InstanceSettingsEncoded",
+    "Instance-wide configuration for sign-up policy, System Mailer, and anonymous telemetry.",
+  ],
+  [
+    "InstanceStatusEncoded",
+    "Public instance bootstrap status, sign-up policy, enabled OAuth providers, and Turnstile site key.",
+  ],
+  [
+    "InsufficientRoleEncoded",
+    "Returned with `403` when the signed-in Member's Organization role lacks permission for the operation.",
+  ],
+  [
+    "InsufficientScopeEncoded",
+    "Returned with `403` when the Organization API key does not grant the required scope.",
+  ],
+  [
+    "InvitationEncoded",
+    "Pending Organization invitation addressed to an email address with its assigned role and expiry.",
+  ],
+  [
+    "ListEncoded",
+    "Consent List with Subscription counts, double opt-in mode, and confirmation email settings.",
+  ],
+  [
+    "MailgunConnectionEncoded",
+    "Mailgun Provider Connection configuration without stored API keys or webhook signing secrets.",
+  ],
+  [
+    "MemberEncoded",
+    "Organization Member profile and assigned role (`owner`, `admin`, or `member`).",
+  ],
+  [
+    "OnboardingEmailPreferencesEncoded",
+    "Signed-in user's hosted onboarding lifecycle email preference state.",
+  ],
+  [
+    "OrganizationBillingEncoded",
+    "Hosted Billing Account state and current-period usage returned for an Organization.",
+  ],
+  [
+    "OrganizationEncoded",
+    "Organization tenant settings including name, role, postal address, and Tracking Domain state.",
+  ],
+  [
+    "PostmarkConnectionEncoded",
+    "Postmark Provider Connection configuration without stored Server API tokens or webhook secrets.",
+  ],
+  [
+    "RateLimitedEncoded",
+    "Returned with `429` when a per-key, per-user, or per-IP rate limit is exceeded; inspect `Retry-After` and `RateLimit-*` headers.",
+  ],
+  [
+    "RecentSignInRequiredEncoded",
+    "Returned with `403` when a sensitive action requires step-up re-authentication within the last 10 minutes.",
+  ],
+  [
+    "RecordEventPayload",
+    "Request payload for recording a named Contact Event (`evt_…`) with shallow JSON properties.",
+  ],
+  [
+    "SecurityEventEncoded",
+    "Organization security audit log entry retained for 90 days.",
+  ],
+  [
+    "SegmentDefinition",
+    "Two-level boolean rule tree evaluated live against Contacts in SQL.",
+  ],
+  ["SegmentDraft", "Request payload for creating or updating a saved Segment."],
+  [
+    "SegmentEncoded",
+    "Saved Segment definition with its name, rule tree, and timestamps.",
+  ],
+  [
+    "SegmentPreviewRequest",
+    "Request payload for live-evaluating an unsaved Segment rule tree.",
+  ],
+  [
+    "SendGridConnectionEncoded",
+    "SendGrid Provider Connection configuration without stored API keys or ECDSA verification keys.",
+  ],
+  [
+    "SendingDomainEncoded",
+    "Sending Domain with DKIM selectors, return path, detected DNS host, and latest DNS check results.",
+  ],
+  [
+    "SesConnectionEncoded",
+    "Amazon SES Provider Connection configuration without stored AWS credentials.",
+  ],
+  [
+    "SignInRequiredEncoded",
+    "Returned with `401` when credentials are missing, invalid, revoked, or an API key is sent to a session-only endpoint.",
+  ],
+  [
+    "SignupFormEncoded",
+    "Public List signup form copy, enabled state, and published slug.",
+  ],
+  [
+    "SmtpConnectionEncoded",
+    "SMTP Provider Connection configuration without stored SMTP, IMAP, or webhook secrets.",
+  ],
+  [
+    "StepId",
+    "Unique identifier for a Step within an Automation graph (1–64 alphanumeric, `_`, or `-` characters).",
+  ],
+  [
+    "SuppressionEncoded",
+    "Organization-wide email address Suppression record with reason and creation timestamp.",
+  ],
+  ["TagEncoded", "Organization-scoped Tag label and attached Contact count."],
+  [
+    "TemplateEncoded",
+    "Reusable email Template (`visual`, `mjml`, or `html`) with editor source and rendered HTML/plain-text bodies.",
+  ],
+  [
+    "TransactionalMessageAcceptedEncoded",
+    "Accepted Transactional Message receipt returned with `202 Accepted` once queued for delivery.",
+  ],
+  [
+    "TransactionalMessageEncoded",
+    "Transactional Message record with delivery status, provider message ID, timestamps, and bounce/failure details.",
+  ],
+]);
+
+const humanizeSchemaName = (name: string) =>
+  name
+    .replace(ENCODED_SUFFIX, "")
+    .replaceAll(CAMEL_CASE_BOUNDARY, "$<lower> $<upper>");
+
+const describeSchemaByName = (name: string) => {
+  const explicit = SCHEMA_DESCRIPTIONS.get(name);
+
+  if (explicit !== undefined) {
+    return explicit;
+  }
+
+  if (NOT_FOUND_SUFFIX.test(name)) {
+    const resource = name
+      .replace(NOT_FOUND_SUFFIX, "")
+      .replaceAll(CAMEL_CASE_BOUNDARY, "$<lower> $<upper>");
+
+    return `Returned with \`404\` when the requested ${resource} does not exist in this scope.`;
+  }
+
+  if (ALREADY_EXISTS_SUFFIX.test(name)) {
+    const resource = name
+      .replace(ALREADY_EXISTS_SUFFIX, "")
+      .replaceAll(CAMEL_CASE_BOUNDARY, "$<lower> $<upper>");
+
+    return `Returned with \`409\` when a conflicting ${resource} already exists.`;
+  }
+
+  if (PAGE_SUFFIX.test(name)) {
+    const resource = name
+      .replace(PAGE_SUFFIX, "")
+      .replaceAll(CAMEL_CASE_BOUNDARY, "$<lower> $<upper>");
+
+    return `Cursor-paginated page of ${resource} records with next/previous pagination cursors.`;
+  }
+
+  return `${humanizeSchemaName(name)} schema.`;
+};
+
+const decodePatternField = Schema.decodeUnknownOption(
+  Schema.Struct({ pattern: Schema.String })
+);
+
+const decodeDescriptionField = Schema.decodeUnknownOption(
+  Schema.Struct({ description: Schema.String })
+);
+
+const extractCursorExample = (
+  operationId: string,
+  parameter: OpenApi.OpenAPISpecParameter
+) => {
+  if (operationId === "contactImports.skippedRows") {
+    return "50";
+  }
+
+  const patternField = decodePatternField(parameter.schema);
+
+  if (Option.isSome(patternField)) {
+    const match = PREFIXED_ID_PATTERN.exec(patternField.value.pattern);
+
+    if (match?.groups?.prefix !== undefined) {
+      return `${match.groups.prefix}_${SAMPLE_ULID}`;
+    }
+  }
+
+  return `cnt_${SAMPLE_ULID}`;
+};
+
+const lookupParameterAnnotation = (
+  operationId: string,
+  parameter: OpenApi.OpenAPISpecParameter
+) => {
+  if (
+    parameter.in === "query" &&
+    (parameter.name === "after" || parameter.name === "before")
+  ) {
+    const example = extractCursorExample(operationId, parameter);
+
+    if (operationId === "contactImports.skippedRows") {
+      return {
+        description:
+          parameter.name === "after"
+            ? "Forward pagination cursor (1-based CSV row number); returns skipped rows after this row number. Cannot be combined with `before`."
+            : "Backward pagination cursor (1-based CSV row number); returns skipped rows before this row number. Cannot be combined with `after`.",
+        example,
+      } satisfies ParameterAnnotation;
+    }
+
+    return {
+      description:
+        parameter.name === "after"
+          ? "Forward pagination cursor (last item ID from the previous page); returns the next page of older records. Cannot be combined with `before`."
+          : "Backward pagination cursor (first item ID from the current page); returns the previous page of newer records. Cannot be combined with `after`.",
+      example,
+    } satisfies ParameterAnnotation;
+  }
+
+  return (
+    OPERATION_PARAMETER_OVERRIDES.get(
+      `${operationId}:${parameter.in}:${parameter.name}`
+    ) ?? PARAMETER_METADATA.get(`${parameter.in}:${parameter.name}`)
+  );
+};
+
+const annotateParameter = (
+  operationId: string,
+  parameter: OpenApi.OpenAPISpecParameter
+) => {
+  const annotation = lookupParameterAnnotation(operationId, parameter);
+
+  if (annotation === undefined) {
+    return parameter;
+  }
+
+  const updated: AnnotatedOpenAPISpecParameter = { ...parameter };
+
+  if (updated.description === undefined || updated.description.trim() === "") {
+    updated.description = annotation.description;
+  }
+
+  if (updated.example === undefined) {
+    updated.example = annotation.example;
+  }
+
+  return updated;
+};
+
+const annotateResponses = (responses: OpenApi.OpenAPISpecResponses) => {
+  const { 429: rateLimited } = responses;
+
+  if (rateLimited === undefined) {
+    return responses;
+  }
+
+  return {
+    ...responses,
+    429: {
+      ...rateLimited,
+      headers: {
+        ...RATE_LIMITED_RESPONSE_HEADERS,
+        ...rateLimited.headers,
+      },
+    },
+  };
+};
+
+const annotateSchemas = (schemas: OpenApi.OpenAPIComponents["schemas"]) => {
+  const updated: OpenApi.OpenAPIComponents["schemas"] = {};
+
+  for (const [name, schema] of Object.entries(schemas)) {
+    const existing = decodeDescriptionField(schema);
+
+    const existingDescription = Option.isSome(existing)
+      ? existing.value.description.trim()
+      : "";
+
+    updated[name] =
+      existingDescription.length > 0
+        ? schema
+        : {
+            ...schema,
+            description: describeSchemaByName(name),
+          };
+  }
+
+  return updated;
+};
 
 const appendDescription = (existing: string | undefined, note: string) =>
   existing ? `${existing}\n\n${note}` : note;
@@ -1987,7 +2870,14 @@ const annotateOperation = (operation: OpenApi.OpenAPISpecOperation) => {
       : appendDescription(operation.description, metadata.description);
 
   const auth = API_KEY_OPERATION_SCOPES.get(operation.operationId);
-  const updated: OpenApi.OpenAPISpecOperation = { ...operation };
+
+  const updated: OpenApi.OpenAPISpecOperation = {
+    ...operation,
+    parameters: operation.parameters.map((parameter) =>
+      annotateParameter(operation.operationId, parameter)
+    ),
+    responses: annotateResponses(operation.responses),
+  };
 
   if (summary !== undefined) {
     updated.summary = summary;
@@ -2008,7 +2898,7 @@ const annotateOperation = (operation: OpenApi.OpenAPISpecOperation) => {
       baseDescription,
       "Session-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
     );
-    updated.security = [];
+    updated.security = [{ cookieAuth: [] }];
 
     return updated;
   }
@@ -2056,9 +2946,9 @@ const annotatePaths = (paths: OpenApi.OpenAPISpecPaths) => {
 
 /**
  * Generates the OpenAPI 3.1 document for `MailquiltApi`, including the
- * `bearerAuth` HTTP security scheme for `mq_…` API keys and per-operation
- * security metadata distinguishing API-key operations from session-only
- * and public operations.
+ * `bearerAuth` HTTP security scheme for `mq_…` API keys, the `cookieAuth`
+ * session cookie scheme, parameter documentation/examples, rate-limit headers,
+ * and schema descriptions.
  */
 export const mailquiltOpenApiDocument = () => {
   const spec = OpenApi.fromApi(MailquiltApi);
@@ -2067,6 +2957,7 @@ export const mailquiltOpenApiDocument = () => {
     ...spec,
     components: {
       ...spec.components,
+      schemas: annotateSchemas(spec.components.schemas),
       securitySchemes: {
         ...spec.components.securitySchemes,
         bearerAuth: {
@@ -2075,6 +2966,13 @@ export const mailquiltOpenApiDocument = () => {
             "Organization-scoped API key prefixed with `mq_`. Server-to-server only (no CORS); rate-limited to 600 requests per minute per key. Only operations declaring `bearerAuth` accept API keys; session-only endpoints reject API keys with `401 SignInRequired`.",
           scheme: "bearer",
           type: "http",
+        },
+        cookieAuth: {
+          description:
+            "Signed browser session cookie (`__Secure-mailquilt.session_token`, `HttpOnly`, `Secure`, `SameSite=Lax`) issued on sign-in. Required on session-only endpoints (which reject API keys with `401 SignInRequired`) and also accepted on `bearerAuth` endpoints from same-origin browser sessions.",
+          in: "cookie",
+          name: "__Secure-mailquilt.session_token",
+          type: "apiKey",
         },
       },
     },

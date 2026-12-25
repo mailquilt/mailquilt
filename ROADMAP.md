@@ -183,18 +183,29 @@ P2 Core ships in three incremental minor releases so self-hosters and hosted bet
 
 ## P2b: Post-launch expansion
 
-Shipped after Paid Hosted Launch (`v0.4.0`), in priority order driven by hosted and self-hoster feedback.
+Shipped incrementally after Paid Hosted Launch (`v0.4.0`), in priority order driven by hosted and self-hoster feedback.
+
+### Shipped in `v0.5.0` – `v0.8.1`
+
+- **`v0.5.0` — Bun 1.5 runtime & dual images** _(shipped 2026-12-20)_: migrated `apps/server` and the workspace toolchain to Bun 1.5 with default JIT and opt-in low-RAM `-aot` multi-arch Docker images ([ADR 0029](docs/adr/0029-mailquilt-runs-on-bun-1-5-aot.md)) plus native Bun S3 and `pg-boss` SQL adapters.
+- **`v0.6.0` — Native providers, SMTP bounce feedback & BYO verifiers** _(shipped 2026-12-21)_: native Mailgun, Postmark, and SendGrid adapters with bounce/complaint webhooks; three-channel SMTP delivery feedback (sync `5xx` classification, IMAP DSN/ARF polling with opt-in VERP, and signed `POST /api/webhooks/smtp`, [ADR 0030](docs/adr/0030-smtp-delivery-feedback-and-metrics.md)); MillionVerifier and Bouncer BYO address verification; split self-host and hosted Compose overlays.
+- **`v0.7.0` — Five-provider System Mailer, onboarding & starter libraries** _(shipped 2026-12-23)_: five-provider System Mailer parity (SMTP, SES, Mailgun, Postmark, SendGrid); top-level `/billing` and `/transactional` workflows; hosted onboarding lifecycle emails with RFC 8058 one-click unsubscribe and one-time 7-day trial extension before first send; `@mailquilt/templates` starter Template browser, Automation starter blueprints, and Automation dry-run simulator.
+- **`v0.8.0` — Horizontal scaling, Redis, PgBouncer & metrics** _(shipped 2026-12-24)_: `MAILQUILT_RUNTIME_MODE` (`all`/`api`/`worker`) split, optional `REDIS_URL` backend (atomic rate limiting, Lua `send_slots`, Pub/Sub cache invalidation), PgBouncer (`DATABASE_DIRECT_URL`, `DATABASE_PREPARE=false`) and `compose.cloud.yaml`, async `preparing` snapshotting for Campaigns over 20,000 recipients, OTLP `/v1/metrics` and Bearer-protected Prometheus `GET /api/internal/metrics`, performance budgets, and bounded retention pruning.
+- **`v0.8.1` — Local disk image storage & hardening** _(shipped 2026-12-25)_: zero-config local disk image storage for single-node self-hosting with built-in `sync-local-to-s3` migration ([ADR 0031](docs/adr/0031-local-disk-image-storage-for-single-node-self-hosting.md)), plus post-v0.8.0 security, database, billing, runtime, and dashboard hardening.
+
+### Up next in P2b
 
 **Audience**
 
 - Timeline per Contact (every email, open, click, List change and Event)
 - Optional live-API importers for Mailchimp, Kit and listmonk
+- Additional BYO address verification vendors _(ZeroBounce shipped in `v0.2.0`; MillionVerifier and Bouncer shipped in `v0.6.0`)_
 
 **Content**
 
 - Markdown editor
 - Saved blocks; brand kit (logo, colors, fonts)
-- Starter Template gallery _(shipped in `v0.7.0`: `@mailquilt/templates` split-pane browser for starter Templates and Automation blueprints)_
+- Starter Template gallery & Automation blueprints _(shipped in `v0.7.0`: `@mailquilt/templates` split-pane browser for starter Templates and Automation blueprints, plus Automation dry-run simulator)_
 - Link checker; size and spam checks
 - Public web archive with an RSS feed (rendered on the server so search engines can index it)
 

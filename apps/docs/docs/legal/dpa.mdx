@@ -1,6 +1,6 @@
 ---
 title: Data Processing Agreement (DPA)
-description: GDPR Data Processing Agreement for Mailquilt Cloud covering data retention windows, technical and organizational security controls, subprocessors, and breach notification.
+description: GDPR Data Processing Agreement for Mailquilt Cloud covering retention windows, security controls, subprocessors, and breach notification.
 ---
 
 **Effective date:** December 21, 2026
@@ -29,14 +29,14 @@ Each Customer acts as the data controller (or processor on behalf of its own cli
 | Data category | Mailquilt Cloud retention window |
 | --- | --- |
 | Contacts, Lists, Subscriptions, Tags, Segments, Templates, Campaigns, Automations, Suppressions, aggregate Campaign totals, and Contact engagement summaries | Retained while the hosted Plan remains active. |
-| Raw delivery events (`delivery_events`) and Contact Events (`contact_events`) | **13 months**, after which monthly database partitions are dropped automatically. |
-| Organization security event log | **90 days**, pruned daily. |
+| Raw delivery events (`delivery_events`), Contact Events (`contact_events`), per-recipient Campaign delivery records (`campaign_recipients`), `transactional_messages`, `campaign_recipient_link_clicks`, terminal `automation_deliveries`, and `automation_run_steps` | **13 months**, after which monthly partitions are dropped and terminal operational rows are pruned automatically. |
+| Organization security event log, `confirmation_deliveries`, `contact_import_skipped_rows`, and `billing_webhook_events` | **90 days**, pruned daily. |
 | All Organization data after Plan cancellation | **30-day read-only export window**, followed by permanent deletion of database records and uploaded object-storage images. |
 
 ## Technical and organizational security controls
 
 - **Strict tenant isolation:** Every Organization endpoint and database repository query is scoped to a single Organization (`CurrentOrganization`), backed by automated cross-Organization isolation tests in CI.
-- **Encryption in transit and at rest:** HTTPS with HSTS (`max-age=31536000; includeSubDomains`) for web and API traffic; AES-256-GCM row-bound encryption under versioned `ENCRYPTION_KEYS` for Provider Connection credentials and Incoming Webhook signing secrets, which are write-only and never logged.
+- **Encryption in transit and at rest:** HTTPS with HSTS (`max-age=31536000; includeSubDomains`) for web and API traffic; AES-256-GCM row-bound encryption under versioned `ENCRYPTION_KEYS` for Provider Connection credentials, Incoming Webhook signing secrets, and BYO address verification API keys, which are write-only and never logged.
 - **Authentication and access controls:** Role-based access control (`owner`, `admin`, `member`), optional TOTP two-factor authentication with backup codes, 10-minute recent sign-in re-confirmation on sensitive actions, scoped SHA-256-hashed `mq_` API keys, and SSRF protection blocking private, loopback, link-local, and cloud metadata networks on outbound connections.
 - **Cookieless public pages:** Unsubscribe, preference center, double opt-in confirmation, signup, tracking, and legal pages run on a separate domain (`PUBLIC_PAGES_URL`) without session cookies and with strict Content Security Policy headers.
 - **Scrubbed logs and zero Contact telemetry:** Application logs exclude email addresses and message content, and server-side product telemetry contains zero Contact data or IP addresses.
@@ -46,7 +46,7 @@ Each Customer acts as the data controller (or processor on behalf of its own cli
 Mailquilt Cloud provides built-in tools enabling Customers to fulfill GDPR data subject requests directly:
 
 - **Single-Contact GDPR JSON export:** Exports a Contact’s profile, typed custom fields, Subscriptions, Tags, append-only consent history, Contact Events, and delivery history.
-- **Append-only consent records:** Tracks subscription sources and opt-out changes per Contact.
+- **Append-only consent records:** Tracks Subscription sources and Opt-out changes per Contact.
 - **Recipient self-service:** Every Campaign and Automation email includes signed one-click unsubscribe (`RFC 8058`), preference center, and Opt-out controls.
 - **Contact deletion:** Atomically clears personal attributes (`campaign_recipients.email`, custom fields, Subscriptions, and engagement rows) while preserving a non-removable `unsubscribed` Suppression whenever required to keep honoring an Opt-out or unsubscribe.
 

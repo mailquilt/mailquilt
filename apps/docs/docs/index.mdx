@@ -1,6 +1,6 @@
 ---
-title: Mailquilt Documentation
-description: Documentation for Mailquilt covering self-hosting on Docker and Coolify, connecting Amazon SES, Mailgun, Postmark, SendGrid, and SMTP, Sending Domain DNS setup, and the OpenAPI 3.1 HTTP API.
+title: Documentation
+description: Self-host Mailquilt on Docker or Coolify, connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP, verify Sending Domains, and use the OpenAPI 3.1 API.
 sidebar:
   label: Introduction
   icon: book-open
@@ -8,6 +8,8 @@ sidebar:
 ---
 
 **Mailquilt** is an open-source, flat-price email marketing platform that sends through your own Provider—**Amazon SES**, **Mailgun**, **Postmark**, **SendGrid**, or **SMTP**. Run the AGPL-3.0 core yourself on Docker and PostgreSQL, or use Mailquilt Cloud.
+
+Browse by section: [Self-Hosting](/self-hosting) · [Providers](/providers) · [Deliverability](/deliverability) · [Migrating](/migrating) · [Product Guides](/guides) · [API](/api-reference) · [Legal & Privacy](/legal).
 
 ## Where to start
 
@@ -23,6 +25,30 @@ sidebar:
   <Card title="Deploy on Coolify" href="/self-hosting/coolify" icon="layers">
     One-stack deployment using `compose.coolify.yaml` with automatic secrets and
     Traefik HTTPS.
+  </Card>
+  <Card
+    title="Configuration Reference"
+    href="/self-hosting/configuration"
+    icon="sliders-horizontal"
+  >
+    Every environment variable for networking, PostgreSQL, Valkey, System
+    Mailer, S3 storage, OAuth, Turnstile, and OpenTelemetry.
+  </Card>
+  <Card
+    title="Operations & Troubleshooting"
+    href="/self-hosting/operations-and-troubleshooting"
+    icon="wrench"
+  >
+    Backups and restores, upgrades, `ENCRYPTION_KEYS` rotation, Prometheus
+    metrics, proxy hardening, and common fixes.
+  </Card>
+  <Card
+    title="Scaling & Multi-Replica"
+    href="/self-hosting/scaling"
+    icon="network"
+  >
+    Split `api` and `worker` roles with PgBouncer, Valkey, Cloudflare R2 edge
+    caching, and WAL-G PITR backups.
   </Card>
   <Card title="Connect a Provider" href="/providers" icon="plug">
     Wire native Amazon SES, Mailgun, Postmark, or SendGrid API connections with
@@ -45,17 +71,41 @@ sidebar:
     Verify custom CNAME Tracking Domains and automate HTTPS certificates with
     Caddy `on_demand_tls`.
   </Card>
+  <Card
+    title="Consent & Suppressions"
+    href="/deliverability/consent-and-suppressions"
+    icon="shield-alert"
+  >
+    Double opt-in, RFC 8058 one-click unsubscribe, Opt-outs, and automatic
+    bounce and complaint Suppressions.
+  </Card>
   <Card title="Migrate Your Audience" href="/migrating" icon="upload">
     Switch from Mailchimp, Kit, Substack, Sendy, or listmonk while preserving
     Subscriptions, Tags, and Suppressions.
   </Card>
   <Card
-    title="Templates, Merge Tags & Campaigns"
+    title="Contacts, Lists & Signup Forms"
+    href="/guides/contacts-lists-and-signup-forms"
+    icon="contact"
+  >
+    Manage Contacts, typed custom fields, CSV imports, double opt-in Lists, and
+    hosted or embeddable signup forms.
+  </Card>
+  <Card
+    title="Templates, Images & Merge Tags"
     href="/guides/templates-merge-tags-and-campaigns"
     icon="mail"
   >
-    Author Visual, MJML, or HTML Templates, insert Liquid merge tags with
-    fallbacks, and send safely with Sample-first and Auto-pause guardrails.
+    Author Visual, MJML, or HTML Templates from starter layouts, upload images
+    to local disk or S3/R2, and personalize with Liquid merge tags.
+  </Card>
+  <Card
+    title="Campaigns & Reports"
+    href="/guides/campaigns-and-reports"
+    icon="bar-chart-3"
+  >
+    Schedule, pause, resume, or cancel Campaigns and interpret delivery, Apple
+    MPP-flagged open, click, bounce, and complaint metrics.
   </Card>
   <Card
     title="Address Checks & Verification"
@@ -104,9 +154,17 @@ sidebar:
     Understand Mailquilt Cloud Billing Accounts, Pro/Scale/Agency Plans,
     metering, soft buffers, and self-hosted bypass.
   </Card>
-  <Card title="Public HTTP API" href="/api-reference" icon="code">
-    Authenticate with scoped `mq_…` API keys and browse all 198 endpoints in the
-    OpenAPI 3.1 reference.
+  <Card title="Public API Guide" href="/api-reference" icon="key-round">
+    Authenticate server-to-server requests with scoped `mq_…` API keys, TypeIDs,
+    cursor pagination, and rate limits.
+  </Card>
+  <Card
+    title="API Endpoints Reference (198 endpoints)"
+    href="/reference"
+    icon="code"
+  >
+    Browse all 198 OpenAPI 3.1 operations with request/response schemas and
+    cURL, JavaScript, and Python samples.
   </Card>
 </CardGroup>
 

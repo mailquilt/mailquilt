@@ -7,7 +7,7 @@
     "build": "bun --bun blume build",
     "check-types": "bun check --no-script && bun --bun blume check --isolated --strict",
     "doctor": "bun --bun blume doctor",
-    "sync-openapi": "bun scripts/sync-openapi.ts",
+    "sync-openapi": "bun scripts/sync-openapi.ts && bun fmt openapi.json public/specs/openapi.json",
     "test": "bun --bun vitest run"
   },
   "dependencies": {

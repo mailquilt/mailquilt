@@ -1,18 +1,18 @@
 ---
 title: Migrating to Mailquilt
-description: Switch from Mailchimp, Kit, Substack, Sendy, or listmonk using Mailquilt's platform-aware importers that preserve Subscriptions, Tags, custom fields, Opt-outs, and bounce/complaint Suppressions.
+description: Switch from Mailchimp, Kit, Substack, Sendy, or listmonk while preserving Subscriptions, Tags, custom fields, Opt-outs, and Suppressions.
 sidebar:
   label: Overview
 ---
 
-Mailquilt includes dedicated file-export importers for **Mailchimp**, **Kit**, **Substack**, **Sendy**, and **listmonk** (plus standard CSV), available in the dashboard under **Audience → Contacts → Import** and through the HTTP API (`POST /api/organizations/:organizationId/contact-imports`).
+Mailquilt includes dedicated file-export importers for **Mailchimp**, **Kit**, **Substack**, **Sendy**, and **listmonk** (plus standard CSV), available in the dashboard under **Audience → Contacts → Import CSV** and through the HTTP API (`POST /api/organizations/:organizationId/contact-imports`).
 
-Unlike generic CSV uploads, platform importers preserve your audience’s consent and deliverability history—so unsubscribed contacts, opt-outs, hard bounces, and spam complaints are never accidentally re-emailed after you switch.
+Unlike generic CSV uploads, platform importers preserve your audience’s consent and deliverability history—so unsubscribed Contacts, Opt-outs, hard bounces, and spam complaints are never accidentally re-emailed after you switch.
 
 <CardGroup cols={2}>
   <Card title="Switch from Mailchimp" href="/migrating/mailchimp" icon="mail">
     Upload a full Mailchimp audience ZIP (or CSV) to import subscribed,
-    unsubscribed, cleaned bounces, non-subscribed contacts, and Tags in one
+    unsubscribed, cleaned bounces, non-subscribed Contacts, and Tags in one
     pass.
   </Card>
   <Card title="Switch from Kit" href="/migrating/kit" icon="tag">
@@ -45,7 +45,7 @@ Every staged row is classified into one of six dispositions based on the source 
 | --- | --- |
 | `subscribed` | Creates or updates the Contact, attaches mapped custom fields and Tags, and subscribes them to your chosen target Lists (creating `pending` Subscriptions if a target List has double opt-in enabled; never overwriting an existing `unsubscribed` or `pending` Subscription). |
 | `non_subscribed` | Creates or updates the Contact with mapped custom fields and Tags, without subscribing them to any target List. |
-| `unsubscribed` | Creates or updates the Contact and marks them `unsubscribed` on your chosen target Lists. Enable **Opt out unsubscribed contacts** (`optOutUnsubscribed: true`) to also record an Organization-wide **Opt-out**. |
+| `unsubscribed` | Creates or updates the Contact and marks them `unsubscribed` on your chosen target Lists. Enable the **Also mark unsubscribed rows as organization-wide opt-out** switch (`optOutUnsubscribed: true`) to also record an Organization-wide **Opt-out**. |
 | `opted_out` | Creates or updates the Contact and records an Organization-wide **Opt-out** (`opted_out_at`). |
 | `hard_bounce` | Creates a non-removable Organization-wide `hard-bounce` **Suppression** without subscribing the address. |
 | `complaint` | Creates a non-removable Organization-wide `complaint` **Suppression** without subscribing the address. |
@@ -56,28 +56,57 @@ When the same email address appears more than once in an upload (for example acr
 complaint > hard_bounce > opted_out > unsubscribed > non_subscribed > subscribed
 ```
 
+<Callout type="warning" title="HTTP API default for optOutUnsubscribed">
+  In the dashboard, Mailquilt automatically turns **Also mark unsubscribed rows
+  as organization-wide opt-out** on when an import has unsubscribed rows and
+  either comes from Mailchimp or has no target Lists selected. In the HTTP API,
+  `optOutUnsubscribed` defaults to `false`. If you start an import via `POST
+  /api/organizations/:organizationId/contact-imports/:importId/start` without
+  target `listIds`, you **must** pass `"optOutUnsubscribed": true` or
+  unsubscribed rows will not be recorded as Opt-outs.
+</Callout>
+
 <Callout
   type="note"
   title="Suppressions and Opt-outs are never blocked by hygiene checks"
 >
   Built-in address checks (MX, disposable, or role-address rules) and optional
   third-party verification (ZeroBounce, MillionVerifier, or Bouncer) apply only
-  to `subscribed` and `non_subscribed` rows. Hard bounces, complaints, opt-outs,
+  to `subscribed` and `non_subscribed` rows. Hard bounces, complaints, Opt-outs,
   and unsubscribes are always recorded so your protection history is never
   skipped.
 </Callout>
 
-## Limits and ZIP safety checks
+## Mapping columns and inline custom fields
 
-- **Upload size:** up to **10 MiB** per upload (CSV or Mailchimp ZIP), **100 columns**, **100,000 data rows**, and up to **20 target Lists** per import.
-- **ZIP archive defenses (Mailchimp):** Mailquilt validates ZIP uploads in memory with strict safety limits—at most **64 entries**, **25 MiB** uncompressed per entry, **50 MiB** total uncompressed across the archive, a **100×** compression-ratio ceiling (checked on entries over 64 KiB), and rejection of path traversal (`..`), absolute paths, symlinks, NUL bytes, and nested archives (`.zip`, `.gz`, `.tar`, etc.).
-- **Pending mapping expiry:** Uploaded imports waiting in `pending_mapping` are retained for **24 hours** before daily maintenance cleans up their staged rows.
-- **Double opt-in tip during migration:** If you are migrating Contacts who already opted in on your previous platform, make sure your target List has **double opt-in turned off** before starting the import—otherwise every imported `subscribed` row enters `pending` and sends a confirmation email. Re-enable double opt-in for new signups after the migration finishes.
-- **Optional third-party address verification:** If you connected your own ZeroBounce, MillionVerifier, or Bouncer API key under **Organization settings → Address checks**, Mailquilt shows an exact pre-import credit estimate (`GET /contact-imports/:importId/verification-estimate`) accounting for deduplication, 90-day cached verdicts, and `onlyUnmailed`, and lets you skip verification on a specific import (`skipAddressVerification: true`).
+Pre-creating [custom fields](/guides/contacts-lists-and-signup-forms) under **Audience → Contacts → Custom fields** lets Mailquilt auto-suggest column mappings as soon as your upload finishes. You do not have to create every field ahead of time: during Step 2 (column mapping), pick **`+ Create custom field`** inside any column’s dropdown to define a new typed field inline without leaving the import flow. For listmonk exports, Mailquilt also surfaces a 1-click **Create custom field** button for unmapped JSON `attributes` keys detected in sample rows.
+
+When re-importing an existing Contact (matched case-insensitively by email), non-empty mapped cells update that Contact's custom field values while blank cells leave existing values untouched—empty cells never clear stored data.
+
+## Limits, encoding, and ZIP safety checks
+
+- **Upload and structural limits:** up to **10 MiB** per upload (CSV or Mailchimp ZIP), **100 columns**, **100,000 data rows**, **4,096 characters per cell**, and up to **20 target Lists** per import.
+- **UTF-8 encoding required:** CSV files must be valid UTF-8 (a leading UTF-8 BOM is stripped automatically). Non-UTF-8 exports—such as Excel Windows-1252 CSVs—are rejected with `422 InvalidCsvFile`. Re-save as **CSV UTF-8** before uploading.
+- **Tag limits:** up to **50 Tags per Contact**, **64 characters per Tag name**, and **500 Tags per Organization**.
+- **Upload throttling and active import caps:** each Organization is limited to **10 uploads per 10 minutes**, **2 concurrent uploads**, and **5 active imports** (`pending_mapping`, `queued`, or `processing`). Exceeding any of these returns `429 RateLimited`.
+- **ZIP archive rules (Mailchimp):** standard ZIP archives only, validated in memory with strict safety limits—at most **64 entries**, **25 MiB** uncompressed per entry, **50 MiB** total uncompressed across the archive, and a **100×** compression-ratio ceiling (checked on entries over 64 KiB). Password-protected archives, **ZIP64**, **multi-disk** archives, **non-UTF-8 filenames**, path traversal (`..`), absolute paths, symlinks, special file types, NUL bytes, and nested archives (`.zip`, `.gz`, `.tgz`, `.tar`, `.rar`, `.7z`, `.bz2`, `.xz`) are rejected.
+- **Pending mapping expiry and discard:** uploaded imports waiting in `pending_mapping` are kept for **24 hours** before daily maintenance cleans up their staged rows. You can discard a staged `pending_mapping` import immediately from the dashboard or via `DELETE /api/organizations/:organizationId/contact-imports/:importId`.
+- **Double opt-in tip during migration:** if you are migrating Contacts who already opted in on your previous platform, make sure your target List has **double opt-in turned off** before starting the import—otherwise every imported `subscribed` row enters `pending` and sends a confirmation email. Re-enable double opt-in for new signups after the migration finishes.
+- **Optional third-party address verification:** if you connected your own ZeroBounce, MillionVerifier, or Bouncer API key under **Settings → Address checks**, Mailquilt shows an exact pre-import credit estimate (`GET /api/organizations/:organizationId/contact-imports/:importId/verification-estimate?emailColumn=<0-based-int>`) accounting for deduplication, 90-day cached verdicts, and `onlyUnmailed`, and lets you skip verification on a specific import (`skipAddressVerification: true`).
+
+## Import history, counts, and skipped rows
+
+Every completed or in-progress import stays visible in your Organization’s import history (`GET /api/organizations/:organizationId/contact-imports`), showing summary counts (`createdCount`, `updatedCount`, `taggedCount`, `pendingCount`, `unsubscribedCount`, `optedOutCount`, `suppressedCount`, `skippedCount`) and row-level skip reasons. When rows are skipped, click **Download skipped rows CSV** on the import progress screen (or paginate `GET /api/organizations/:organizationId/contact-imports/:importId/skipped-rows`) to inspect and fix rejected rows.
 
 ## Recommended migration checklist
 
-1. Create any [custom fields](/quickstart) (`Audience → Contacts → Custom fields`) you want to map before uploading your export so Mailquilt can auto-suggest column mappings.
+1. Create any [custom fields](/guides/contacts-lists-and-signup-forms) (`Audience → Contacts → Custom fields`) you want auto-suggested before uploading—or add missing ones inline with **`+ Create custom field`** during Step 2.
 2. Create your target **List(s)** (`Audience → Lists`) and confirm whether double opt-in should be off during historical import.
-3. Run the platform importer (`Audience → Contacts → Import`) and inspect the summary counts (`createdCount`, `updatedCount`, `taggedCount`, `unsubscribedCount`, `optedOutCount`, `suppressedCount`, `skippedCount`) plus any skipped-row reasons.
+3. Run the platform importer (**Audience → Contacts → Import CSV**) and inspect the summary counts (`createdCount`, `updatedCount`, `taggedCount`, `pendingCount`, `unsubscribedCount`, `optedOutCount`, `suppressedCount`, `skippedCount`).
 4. Connect your sending [Provider](/providers) and verify your [Sending Domain](/deliverability/sending-domains) and [Tracking Domain](/deliverability/tracking-domains) before sending your first Campaign.
+
+## Post-import verification checklist
+
+- **Check Suppressions:** open **Audience → Suppressions** and confirm that imported hard bounces and spam complaints appear as non-removable Suppressions.
+- **Review skipped rows:** if `skippedCount` is non-zero, click **Download skipped rows CSV** to inspect why rows were rejected (invalid email format, custom field type mismatch, or blocked address policy).
+- **Start with a Sample-first Campaign:** send your first [Campaign](/guides/campaigns-and-reports) with Sample-first enabled (on a feedback-capable Provider Connection) to verify deliverability and bounce rates on a small sample before releasing to the full List.

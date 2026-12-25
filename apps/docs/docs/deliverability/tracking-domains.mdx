@@ -1,6 +1,6 @@
 ---
 title: Tracking Domains & On-Demand TLS
-description: Configure a custom Tracking Domain CNAME for branded open and click tracking, publish DNS records in one click via Cloudflare, and automate HTTPS certificates with Caddy on_demand_tls and /api/internal/tls-allow.
+description: Configure a custom Tracking Domain CNAME for branded open and click tracking, publish via Cloudflare, and automate HTTPS with Caddy on_demand_tls.
 ---
 
 A **Tracking Domain** is an Organization-owned custom hostname (such as `track.example.com` or `links.example.com`) that serves open-tracking pixels (`/t/o`) and signed click-tracking redirects (`/t/c`). Using your own subdomain aligns link domains with your Sending Domain, improves inbox placement, and ensures one tenant’s links never share a reputation with another Organization.
@@ -9,6 +9,7 @@ A **Tracking Domain** is an Organization-owned custom hostname (such as `track.e
 
 - **Hosted mode (`MAILQUILT_HOSTED=true`):** A verified custom Tracking Domain is **required** before sending or scheduling any Campaign—or publishing any Automation—with open or click tracking enabled (`409 TrackingDomainRequired`). Tracking links on `/t/o` and `/t/c` are served **only** on that Organization’s verified Tracking Domain and return `404` on any other hostname or if verification is later lost.
 - **Self-hosted mode (`MAILQUILT_HOSTED=false`):** Custom Tracking Domains are optional. When unset, tracking links use `PUBLIC_PAGES_URL` (which defaults to `APP_URL`). Once an Organization saves a Tracking Domain, `/t/o` and `/t/c` accept only that configured hostname.
+- **Public-pages host isolation:** When `PUBLIC_PAGES_URL` is configured on a separate domain from `APP_URL`, `/t/o` and `/t/c` requests are rejected on `APP_URL`—they are served only on the Organization's configured Tracking Domain (or on `PUBLIC_PAGES_URL` on self-hosted installs without a custom Tracking Domain).
 
 <Callout type="note" title="Unsubscribe and preference links">
   Tracking Domains serve `/t/o` (open pixel) and `/t/c` (click redirects).
@@ -21,7 +22,7 @@ A **Tracking Domain** is an Organization-owned custom hostname (such as `track.e
 
 <Steps>
   <Step title="Choose and save your Tracking Domain">
-    Open **Organization settings → General → Tracking domain** (or call `PUT /api/organizations/:organizationId/tracking-domain` as an **admin** or **owner**).
+    Open **Deliverability → Tracking domain** (also reachable from **Settings → Tracking domain**, or call `PUT /api/organizations/:organizationId/tracking-domain` as an **admin** or **owner**).
 
     Enter a dedicated subdomain such as `track.example.com` (never use your apex domain or a hostname already serving a website, because a `CNAME` cannot coexist with other DNS records at the same name). Mailquilt rejects hostnames already claimed by another Organization or reserved for `TRACKING_CNAME_TARGET` (`409 TrackingDomainUnavailable`).
 
@@ -37,14 +38,25 @@ A **Tracking Domain** is an Organization-owned custom hostname (such as `track.e
     Proxy: DNS only        (do not enable Cloudflare orange-cloud proxy)
     ```
 
-    If your domain’s authoritative DNS is on **Cloudflare**, click **Add record to Cloudflare** to preview and publish the DNS-only (`proxied: false`) `CNAME` in one click using an ephemeral API token (`Zone: Read`, `DNS: Edit`). Mailquilt discards the token immediately, never overwrites conflicting records, and rate-limits pushes to 10 per 10 minutes per user.
+    Click **Add CNAME to Cloudflare** (always available, and highlighted as the primary action when Cloudflare name servers are detected) to preview and publish the DNS-only (`proxied: false`) `CNAME` in one click using an ephemeral API token (`Zone: Read`, `DNS: Edit`). Mailquilt discards the token immediately, never overwrites conflicting records, and rate-limits pushes to 10 per 10 minutes per user.
 
   </Step>
 
   <Step title="Verify DNS">
-    Click **Check DNS** (`POST /api/organizations/:organizationId/tracking-domain/verify`). Mailquilt resolves live `CNAME` records against `TRACKING_CNAME_TARGET` (case-insensitive, trailing-dot normalized) and marks the Tracking Domain **Verified** once it matches. Changing or clearing the Tracking Domain resets verification atomically.
+    Click **Check now** (`POST /api/organizations/:organizationId/tracking-domain/verify`)—Mailquilt also re-checks automatically every 60 seconds while the page stays open. Mailquilt resolves live `CNAME` records against `TRACKING_CNAME_TARGET` (case-insensitive, trailing-dot normalized) and marks the Tracking Domain **Verified** once it matches. Changing or clearing the Tracking Domain resets verification atomically.
   </Step>
 </Steps>
+
+<Callout
+  type="warning"
+  title="Changing or clearing breaks links in sent emails"
+>
+  Changing or clearing a Tracking Domain **immediately breaks all `/t/o` open
+  pixels and `/t/c` click-tracking links in previously sent emails**. Mailquilt
+  only accepts tracking requests on the Organization's currently configured
+  (and, on hosted installs, verified) Tracking Domain—existing links pointing to
+  an old hostname return `404`.
+</Callout>
 
 ## Operator setup: Caddy `on_demand_tls` and `/api/internal/tls-allow`
 
@@ -77,7 +89,7 @@ Every response carries `Cache-Control: no-store`, `Referrer-Policy: no-referrer`
 # Public origin for the dashboard & API
 APP_URL=https://app.example.com
 
-# Separate cookieless origin for recipient pages & images
+# Separate cookieless origin for public Contact pages & images
 PUBLIC_PAGES_URL=https://pages.example.com
 
 # Hostname Organizations CNAME their custom Tracking Domains to
@@ -155,3 +167,31 @@ curl -i "http://127.0.0.1:9001/api/internal/tls-allow?domain=track.customer.exam
 # Should return 403 Forbidden for any unknown or unverified hostname
 curl -i "http://127.0.0.1:9001/api/internal/tls-allow?domain=unverified.example"
 ```
+
+## Next steps
+
+<CardGroup cols={3}>
+  <Card
+    title="Sending Domain DNS Setup"
+    href="/deliverability/sending-domains"
+    icon="shield-check"
+  >
+    Publish DKIM, DMARC, and SPF records for the domain you send email from.
+  </Card>
+  <Card
+    title="Configuration Reference"
+    href="/self-hosting/configuration"
+    icon="sliders"
+  >
+    Review `APP_URL`, `PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`, and
+    `TLS_ALLOW_SECRET` environment variables.
+  </Card>
+  <Card
+    title="Scaling & High Availability"
+    href="/self-hosting/scaling"
+    icon="server"
+  >
+    Run multiple Mailquilt replicas behind Caddy with Redis caching and shared
+    rate limiting.
+  </Card>
+</CardGroup>

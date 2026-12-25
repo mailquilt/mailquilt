@@ -10,20 +10,21 @@ Set either environment variable to disable telemetry completely (zero outbound r
 DISABLE_TELEMETRY=true
 ```
 
-Mailquilt also honors the standard [`DO_NOT_TRACK=1`](https://consoledonottrack.com/) environment variable.
+Mailquilt also honors the standard [`DO_NOT_TRACK=1`](https://consoledonottrack.com/) (or `DO_NOT_TRACK=true`) environment variable.
 
 You can also turn telemetry off during first-run setup or anytime in **Instance settings → Usage telemetry** (backed by `POST /api/instance/setup` and `PUT /api/instance/settings/telemetry`) without restarting the server. Environment variables always take precedence over the saved setting.
 
 Telemetry is also automatically disabled when:
 
-- `NODE_ENV=test` or `CI=true`
+- `NODE_ENV=test` or any truthy `CI` environment variable (any non-empty value other than `0` or `false`)
+- `MAILQUILT_HOSTED=true` without `POSTHOG_API_KEY` set (so hosted traffic never mixes into the self-hosted project)
 - `MAILQUILT_VERSION` is not a release semver (such as `dev` or `latest` local builds)
 - First-run setup has not completed yet
 
 ## What is never collected
 
 - No browser JavaScript, cookies, or session replay—telemetry is **100% server-side**
-- Nothing from public recipient pages (`/unsubscribe`, `/preferences`, `/confirm`, `/subscribe/:slug`, `/t/*`, `/legal/*`, `/abuse`, `/images/*`)
+- Nothing from public recipient pages (`/unsubscribe`, `/preferences`, `/confirm`, `/subscribe/:slug`, `/t/*`, `/legal/*`, `/abuse`, `/images/*`); on hosted installs (`MAILQUILT_HOSTED=true`), `POST /onboarding-unsubscribe` is the sole public-route exception and emits an anonymous `onboarding_email_unsubscribed` count event (`source: "one_click_link"`), whereas self-hosted installs return `404` on `/onboarding-unsubscribe` and emit nothing
 - No email addresses (neither accounts nor Contacts)
 - No names, Organization names, List names, Template names, or Campaign subjects
 - No email HTML, MJML, plain text, images, or custom field values
@@ -84,9 +85,9 @@ Numeric totals are grouped into coarse buckets (`0`, `1`, `2-5`, `6-20`, `21-100
 - **Instance & accounts:** `instance_set_up`, `system_mailer_configured`, `account_signed_up`, `email_verified`, `onboarding_goal_set`, `two_factor_toggled`
 - **Organizations & team:** `organization_created`, `organization_deleted`, `organization_postal_address_set`, `organization_tracking_domain_set`, `member_invited`, `member_joined`, `api_key_created`
 - **Providers & Sending Domains:** `provider_inspected`, `ses_setup_session_started`, `provider_connection_created`, `provider_connection_deleted`, `provider_test_email_sent`, `sending_domain_added`, `sending_domain_checked`, `sending_domain_dns_published`
-- **Audience:** `list_created`, `signup_form_toggled`, `contact_field_created`, `contact_import_completed`, `contacts_exported`, `suppressions_added_manually`
+- **Audience:** `list_created`, `signup_form_toggled`, `contact_field_created`, `contact_import_completed`, `contacts_exported`, `suppressions_added_manually`, `test_contact_added` (emitted on both self-hosted and hosted installs when a Contact is created via the setup test-contact shortcut)
 - **Content & Campaigns:** `template_created`, `template_updated`, `image_uploaded`, `campaign_created`, `campaign_test_sent`, `campaign_scheduled`, `campaign_schedule_missed`, `campaign_started`, `campaign_interrupted`, `campaign_completed`
 - **Transactional & Automations:** `transactional_message_sent` (activation milestone deduplicated per Organization via `first-transactional:${organizationId}`, never emitted per recipient send), `automation_activated` (`via`: `"publish"` or `"resume"`, emitted only on transition into `active`)
-- **Hosted billing (`MAILQUILT_HOSTED=true`):** `billing_checkout_started`, `billing_trial_converted` (deduplicated per Billing Account), `billing_trial_expired` (deduplicated per Billing Account)
+- **Hosted billing & onboarding (`MAILQUILT_HOSTED=true` only):** `billing_checkout_started`, `billing_trial_converted` (deduplicated per Billing Account), `billing_trial_expired` (deduplicated per Billing Account), `billing_trial_extended` (one-time 7-day trial extension, deduplicated per Billing Account), `onboarding_email_sent` (`email_kind` for hosted onboarding lifecycle emails), `onboarding_email_unsubscribed` (`source`: `"one_click_link"` from `POST /onboarding-unsubscribe` or `"account_settings"` from Account Settings)
 
-Read/list requests, health checks, routine sign-ins, public recipient pages, and per-recipient delivery events are never sent.
+Read/list requests, health checks, routine sign-ins, public recipient pages (aside from hosted `POST /onboarding-unsubscribe` count events), and per-recipient delivery events are never sent.

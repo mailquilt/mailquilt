@@ -1,16 +1,16 @@
 ---
 title: Sending Domain DNS Setup
-description: Add a Sending Domain in Mailquilt, publish DKIM, DMARC, SPF, and custom return-path records, use 1-click ephemeral Cloudflare DNS publishing or BIND export, and pass pre-send DNS checks.
+description: Add a Sending Domain, publish DKIM, DMARC, SPF, and return-path DNS records with Cloudflare or BIND export, and pass Mailquilt's pre-send DNS checks.
 ---
 
-Gmail, Yahoo, and Microsoft reject bulk mail that fails DKIM or lacks a DMARC policy. Mailquilt enforces this before any email leaves your Provider: every **Send now**, **Schedule**, and **Scheduled start** runs live DNS lookups against your Campaign's `From` domain rather than trusting an older stored check.
+Gmail, Yahoo, and Microsoft reject bulk mail that fails DKIM or lacks a DMARC policy. Mailquilt enforces this before any email leaves your Provider: every Campaign **Send now**, **Schedule**, and **Scheduled start** runs live DNS lookups against your `From` domain rather than trusting an older stored check. Transactional Messages and Automations enforce the same Sending Domain requirements using a **15-minute cached DNS check** (backed by a 60-second in-memory cache, falling back to a live lookup on cache miss, expiry, or previous failure).
 
 ## What blocks sending vs. what warns
 
 | Record | Required? | What passes | What warns (allows send) | What blocks sending |
 | --- | --- | --- | --- | --- |
 | **DKIM** | Yes (1–5 selectors) | Every configured selector resolves to a valid DKIM record and at least one publishes a non-empty public key (`p=…`). | — | Any selector is missing or invalid, or every selector publishes an empty (`p=`) key. |
-| **DMARC** | Yes | One valid DMARC TXT record at `_dmarc.<domain>` (or a parent domain up to 8 levels up) with `p=quarantine` or `p=reject`. | Policy is `p=none` (Gmail and Yahoo accept it, but `quarantine` protects your domain). | Missing DMARC record, multiple DMARC records, or missing/invalid `p=` tag. |
+| **DMARC** | Yes | One valid DMARC TXT record at `_dmarc.<domain>` or up to 6 parent domains (`MAX_DMARC_LABELS = 7`, short of the TLD) with `p=quarantine` or `p=reject`. | Policy is `p=none` (Gmail and Yahoo accept it, but `quarantine` protects your domain). | Missing DMARC record, multiple DMARC records, or missing/invalid `p=` tag. |
 | **SPF** | Recommended | Single valid `v=spf1` TXT record on the return path (or the Sending Domain if no return path is set), aligned with DMARC. | Missing SPF, multiple SPF records, or an unaligned return path (outside your Sending Domain, or any subdomain under strict DMARC `aspf=s`). | Never blocks. |
 | **Return path MX** | Recommended (when custom return path is set) | At least one MX record on the custom return path so bounces reach your Provider. | Missing MX record on the custom return path. | Never blocks. |
 
@@ -23,14 +23,14 @@ Gmail, Yahoo, and Microsoft reject bulk mail that fails DKIM or lacks a DMARC po
 
 ## Add a Sending Domain
 
-If you connected [Amazon SES](/providers/amazon-ses) and picked a discovered domain identity, Mailquilt registers your Sending Domain with its DKIM selectors and custom `MAIL FROM` return path automatically. Otherwise, add it manually:
+If you connected [Amazon SES](/providers/amazon-ses), [Mailgun](/providers/mailgun), or [SendGrid](/providers/sendgrid) and picked a discovered domain, Mailquilt registers your Sending Domain with its DKIM selectors (and SES custom `MAIL FROM` return path) automatically. Otherwise, add it manually:
 
 <Steps>
   <Step title="Open Domains and add your domain">
     As an Organization **admin** or **owner**, go to **Deliverability → Domains → Add a domain**.
 
-    - **Domain:** the part after `@` in your Campaign `From` address (for example `example.com` or `news.example.com`).
-    - **DKIM selectors:** enter the 1–5 selectors your Provider signs under (for Amazon SES Easy DKIM, enter the three token strings before `._domainkey.<domain>`; for SMTP providers, copy the selector(s) from your provider's domain authentication screen).
+    - **Domain:** the part after `@` in your `From` address (for example `example.com` or `news.example.com`).
+    - **DKIM selectors:** enter the 1–5 selectors your Provider signs under (for Amazon SES Easy DKIM, enter the three token strings before `._domainkey.<domain>`; for Mailgun, Postmark, SendGrid, or SMTP providers, copy the selector(s) from your provider's domain authentication screen).
     - **Return path (optional):** the subdomain your Provider sends bounces to (for example `mail.example.com`, configured as your custom `MAIL FROM` domain in Amazon SES).
 
     <Callout type="note" title="DNS name length limit">
@@ -44,19 +44,45 @@ If you connected [Amazon SES](/providers/amazon-ses) and picked a discovered dom
 
     1. **DKIM (`<selector>._domainkey.<domain>`)**
        - **Amazon SES:** `CNAME` pointing to `<selector>.dkim.amazonses.com`
-       - **SMTP providers:** `CNAME` or `TXT` value supplied by your SMTP provider (or published automatically when Cloudflare Email Sending is enabled on that zone)
+       - **Other providers:** `CNAME` or `TXT` value supplied by your Provider (or published automatically when Cloudflare Email Sending is enabled on that zone)
     2. **DMARC (`_dmarc.<domain>`)**
-       - Type: `TXT`
-       - Suggested value: `v=DMARC1; p=none` (start here to monitor safely, then tighten to `p=quarantine` or `p=reject` once verified)
+       - Use the interactive **DMARC policy** picker right on the Sending Domain page to toggle between **Monitor only (`p=none`)** (recommended safe start) and **Quarantine failing mail (`p=quarantine`)**. Mailquilt updates the copyable `TXT` value immediately and suggests an optional `; rua=mailto:dmarc@<domain>` aggregate reporting tag.
        - If you send email from other services on the same domain (such as Google Workspace or Microsoft 365), make sure those services sign with DKIM before tightening `p=none` to `p=quarantine` or `p=reject`.
     3. **SPF and optional Return Path MX**
        - **Without a custom return path:** publish a single `v=spf1` `TXT` record on your Sending Domain (for Amazon SES: `v=spf1 include:amazonses.com ~all`). If an SPF record already exists on that domain, merge `include:…` into it—never create two SPF TXT records.
        - **With a custom return path** (for example `mail.example.com`): publish both the `TXT` SPF record (`v=spf1 include:amazonses.com ~all`) and the `MX` record (`10 feedback-smtp.<region>.amazonses.com` for SES) on the return-path subdomain. Never replace your apex domain's MX records if you receive regular mail there.
+    4. **Hosted installs — Tracking Domain (Step 4):** on hosted installs, Step 4 appears directly below SPF/Return Path so you can configure and copy your Organization's custom Tracking Domain `CNAME` alongside your Sending Domain records.
+
+    For example, an Amazon SES Sending Domain (`news.example.com`) with a custom return path (`mail.news.example.com`) looks like this in DNS:
+
+    ```text
+    # DKIM (3 Easy DKIM CNAMEs from SES)
+    abc123._domainkey.news.example.com.   CNAME  abc123.dkim.amazonses.com.
+    def456._domainkey.news.example.com.   CNAME  def456.dkim.amazonses.com.
+    ghi789._domainkey.news.example.com.   CNAME  ghi789.dkim.amazonses.com.
+
+    # DMARC
+    _dmarc.news.example.com.              TXT    "v=DMARC1; p=none"
+
+    # Custom Return Path SPF + MX
+    mail.news.example.com.                TXT    "v=spf1 include:amazonses.com ~all"
+    mail.news.example.com.                MX 10  feedback-smtp.us-east-1.amazonses.com.
+    ```
+
+    Typical DKIM selector patterns across Providers (always copy the exact selector names from your Provider's domain screen or Mailquilt's provider discovery):
+
+    | Provider | Typical DKIM selector(s) | Record type |
+    | --- | --- | --- |
+    | **Amazon SES** | Three random 32-char Easy DKIM selectors (1 active + 2 standby) | `CNAME` → `<selector>.dkim.amazonses.com` |
+    | **Mailgun** | Provider-assigned selector such as `k1`, `pic`, or `smtp` | `TXT` |
+    | **Postmark** | Timestamp-prefixed selector such as `20261201120000pm` | `TXT` |
+    | **SendGrid** | Automated security pair `s1` and `s2` (or custom prefix) | `CNAME` → `s1.domainkey.u<id>.wl...sendgrid.net` |
+    | **Cloudflare Email** | Managed automatically on your Cloudflare zone (`cf2024-1`, etc.) | `TXT` / `CNAME` |
 
   </Step>
 
   <Step title="Verify live DNS">
-    Click **Check now** on the Sending Domain page once your records are published. Once DKIM and DMARC pass, the domain status changes to **Ready** (or **Ready, with warnings** if only non-blocking SPF/DMARC-`none` warnings remain), and Campaigns can send from any address at that domain.
+    While the Sending Domain page stays open in the foreground, Mailquilt automatically re-checks DNS every **60 seconds** until the domain is ready (or click **Check now** at any time). Once DKIM and DMARC pass, the domain status changes to **Ready**—or **Ready, with `<N>` warning(s)** (for example **Ready, with 1 warning**) if only non-blocking SPF or DMARC-`none` warnings remain—and Campaigns can send from any address at that domain.
   </Step>
 </Steps>
 
@@ -65,17 +91,21 @@ If you connected [Amazon SES](/providers/amazon-ses) and picked a discovered dom
 Mailquilt detects your domain's DNS host automatically via `NS` lookups (walking parent domains for subdomains) and adapts the copy-paste experience to your registrar:
 
 - **Host-aware record names:** For hosts that append your zone automatically (**Cloudflare**, **Namecheap**, **Porkbun**, **GoDaddy**, **DigitalOcean**, **Vercel**), Mailquilt strips `.<zone>` (and displays `@` for the apex) so you never accidentally create `selector._domainkey.example.com.example.com`. Hosts that expect full names (**Amazon Route 53**, **Hetzner**) show the full hostname. You can toggle full hostnames at any time.
-- **1-click ephemeral Cloudflare DNS publishing:** When Mailquilt detects Cloudflare name servers, click **Add records to Cloudflare**:
-  1. Click **Create one-time token in Cloudflare** (pre-selects `Zone: Read` and `DNS: Edit`).
+- **1-click ephemeral Cloudflare DNS publishing:** **Add records to Cloudflare** is always shown in the DNS helper bar on your Sending Domain page (and highlighted as the primary action whenever Mailquilt detects Cloudflare name servers):
+  1. Choose your desired **DMARC policy** (`p=none` or `p=quarantine`) and click **Create one-time token in Cloudflare** (pre-selects `Zone: Read` and `DNS: Edit`).
   2. Paste the token and click **Preview changes** to inspect every planned record, value, and MX priority.
-  3. Click **Add records** to create only the missing records and re-check DNS automatically. For **Amazon SES** Sending Domains this publishes missing DKIM, DMARC, SPF, and custom return-path MX records; for **non-SES** providers (SMTP, including Cloudflare Email) Mailquilt creates only the missing **DMARC** record, so add your provider's DKIM records separately.
+  3. Click **Add `<N>` record(s)** to create only the missing records and re-check DNS automatically:
+     - When an **Amazon SES** Provider Connection's default `From` domain matches the Sending Domain, Mailquilt auto-populates missing SES DKIM, DMARC, SPF, and custom return-path MX records.
+     - For **non-SES** providers (Mailgun, Postmark, SendGrid, SMTP), Mailquilt publishes the missing **DMARC** record—add your provider's DKIM records separately.
+     - On **hosted installs**, if your Organization has a pending custom Tracking Domain in the same Cloudflare zone, Mailquilt automatically includes its `CNAME` record in both the Cloudflare push and the BIND zone export.
   4. Revoke the token in Cloudflare if desired—Mailquilt discards it immediately after the request and never stores it. Every created record uses **DNS only (`proxied: false`)**, and Mailquilt never overwrites existing DMARC, SPF, or apex MX records.
 - **BIND zone file export:** Click **Download BIND file** to save an RFC 1035 BIND zone file (`<domain>-mailquilt-dns.txt`) containing only missing, non-conflicting records with known values (never including existing DMARC/SPF records or apex MX records) for bulk import at registrars that support zone files.
 
 ## Pre-send DNS enforcement and scheduling
 
-- **Send now / Schedule:** A draft whose `From` domain is not registered as a Sending Domain fails with `409 SendingDomainRequired`. One failing DKIM or DMARC fails with `409 SendingDomainNotReady`. A resolver timeout returns `502 DnsLookupFailed`.
+- **Campaign Send now / Schedule:** A draft whose `From` domain is not registered as a Sending Domain fails with `409 SendingDomainRequired`. One failing DKIM or DMARC fails with `409 SendingDomainNotReady`. A resolver timeout returns `502 DnsLookupFailed`.
 - **Scheduled Campaign start:** Mailquilt checks DNS again at the scheduled send minute. If DKIM or DMARC fails (or the Sending Domain was removed), the Campaign reverts to **Draft** with a missed-schedule reason (`no-sending-domain` or `sending-domain-not-ready`). Transient DNS timeouts are retried automatically by the background queue.
+- **Transactional Messages and Automations:** Verified against the Sending Domain's stored check when it passed within the last **15 minutes** (with a 60-second in-memory cache); expired, missing, or previously failing checks trigger a live DNS lookup.
 
 ## Troubleshooting DNS checks
 
@@ -83,3 +113,20 @@ Mailquilt detects your domain's DNS host automatically via `NS` lookups (walking
 - **Double domain suffix:** If you pasted `<selector>._domainkey.example.com` into a registrar that appends `.example.com`, inspect the record with `dig TXT <selector>._domainkey.example.com`—you may have created `<selector>._domainkey.example.com.example.com`.
 - **Custom resolvers on self-hosted installs:** By default, Mailquilt uses the container's system DNS resolvers (up to 5 seconds per lookup, 2 tries). Set `DNS_SERVERS=1.1.1.1,8.8.8.8` in `.env` if your host's local resolver caches aggressively or drops UDP queries.
 - **Subdomain DMARC inheritance:** If you send from `news.example.com` and publish `_dmarc.example.com`, Mailquilt's DMARC tree walk finds the parent record automatically (applying `sp=` if present, otherwise `p=`).
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Tracking Domains & On-Demand TLS"
+    href="/deliverability/tracking-domains"
+    icon="globe"
+  >
+    Align open and click tracking links on your own subdomain with a CNAME
+    record.
+  </Card>
+  <Card title="Provider Connections" href="/providers" icon="plug">
+    Connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP and wire automatic
+    bounce and complaint feedback.
+  </Card>
+</CardGroup>

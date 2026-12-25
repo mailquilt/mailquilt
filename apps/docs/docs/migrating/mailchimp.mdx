@@ -1,55 +1,57 @@
 ---
 title: Switching from Mailchimp
-description: Import a Mailchimp audience export ZIP or CSV into Mailquilt while preserving subscribed, unsubscribed, cleaned hard-bounce, non-subscribed statuses, custom fields, and Tags.
+description: Import a Mailchimp audience export ZIP or CSV into Mailquilt while preserving Subscriptions, Opt-outs, hard-bounce Suppressions, custom fields, and Tags.
 ---
 
-Mailquilt’s Mailchimp importer (`sourcePlatform=mailchimp`) accepts either a **full Mailchimp audience export `.zip`** or an individual `.csv` file—importing active subscribers, unsubscribes, cleaned bounces, non-subscribed contacts, and Tags in one pass.
+Mailquilt’s Mailchimp importer (`sourcePlatform=mailchimp`) accepts either a **full Mailchimp audience export `.zip`** or an individual `.csv` file—importing active subscribers, unsubscribes, cleaned bounces, non-subscribed Contacts, and Tags in one pass.
 
 ## Export your audience from Mailchimp
 
 1. In Mailchimp, open **Audience → All contacts**.
 2. Click **Export Audience**, then download the exported `.zip` archive once Mailchimp finishes generating it.
-3. Keep the `.zip` intact (up to 10 MiB)—you do not need to unzip it before uploading to Mailquilt.
+3. Keep the `.zip` intact (standard ZIP up to 10 MiB)—you do not need to unzip it before uploading to Mailquilt.
 
 ## How Mailchimp files and columns map
 
-Mailquilt recognizes Mailchimp’s standard audience export CSV filenames inside a `.zip` (or when uploaded individually):
+Mailquilt recognizes Mailchimp’s standard audience export CSV filenames inside a `.zip` (or when uploaded individually). Suffixed filenames require an underscore (`_`) after the base name (for example `subscribed_members_export_abc.csv`; a hyphenated suffix like `subscribed_members-2026.csv` does not match and falls back to the status column):
 
 | Mailchimp file | Disposition in Mailquilt | Result |
 | --- | --- | --- |
-| `subscribed_members*.csv` | `subscribed` | Imported and subscribed to your selected target Lists. |
-| `unsubscribed_members*.csv` | `unsubscribed` | Imported and marked `unsubscribed` on target Lists (or also Organization-wide **Opt-out** if **Opt out unsubscribed contacts** is enabled). |
-| `cleaned_members*.csv` | `hard_bounce` | Recorded as a non-removable `hard-bounce` **Suppression**. |
-| `nonsubscribed_members*.csv` | `non_subscribed` | Imported as a Contact with mapped fields and Tags, with zero List Subscriptions. |
+| `subscribed_members.csv` or `subscribed_members_*.csv` | `subscribed` | Imported and subscribed to your selected target Lists. |
+| `unsubscribed_members.csv` or `unsubscribed_members_*.csv` | `unsubscribed` | Imported and marked `unsubscribed` on target Lists (and Organization-wide **Opt-out** when **Also mark unsubscribed rows as organization-wide opt-out** is enabled). |
+| `cleaned_members.csv` or `cleaned_members_*.csv` | `hard_bounce` | Recorded as a non-removable `hard-bounce` **Suppression**. |
+| `nonsubscribed_members.csv` or `nonsubscribed_members_*.csv` | `non_subscribed` | Imported as a Contact with mapped fields and Tags, with zero List Subscriptions. |
 
 If you upload a single CSV whose filename does not match one of the patterns above, Mailquilt falls back to a `status` / `state` / `member_status` column (`unsubscribed` → `unsubscribed`, `cleaned`/`bounced` → `hard_bounce`, `non-subscribed`/`nonsubscribed`/`transactional` → `non_subscribed`, otherwise `subscribed`).
 
 ### Auto-detected columns and Tags
 
 - **Email column:** Automatically matches `Email Address` (and common `email` variants).
-- **Tags (`TAGS` column):** Parses Mailchimp’s quoted comma-separated format (for example `"VIP","Press"`), creates missing Tags up to the 500-Tag Organization limit, and attaches them to each Contact (case-insensitively deduplicated).
-- **Custom field suggestions:** Automatically suggests Organization custom fields for `FNAME` → `first_name`, `LNAME` → `last_name`, `ADDRESS` → `address`, and `PHONE_NUMBER` → `phone_number` / `phone` (plus any exact matching custom field key). Create those custom fields under **Audience → Contacts → Custom fields** first if you want to keep them.
+- **Tags (`TAGS` column):** Parses Mailchimp’s quoted comma-separated format (for example `"VIP","Press"`), creates missing Tags up to the 500-Tag Organization limit (up to 50 Tags per Contact, 64 characters per Tag), and attaches them to each Contact (case-insensitively deduplicated).
+- **Custom field suggestions:** Automatically suggests Organization custom fields for `FNAME` → `first_name`, `LNAME` → `last_name`, `ADDRESS` → `address`, and `PHONE_NUMBER` → `phone_number` / `phone` (plus any exact matching custom field key). You can pre-create these under **Audience → Contacts → Custom fields** or create them inline during Step 2 via **`+ Create custom field`**.
 
 ## Import into Mailquilt
 
 <Steps>
   <Step title="Prepare custom fields and target List">
-    Create any custom fields you want to preserve (such as `first_name` and `last_name`) under **Audience → Contacts → Custom fields**, and create your target List under **Audience → Lists** (with double opt-in off while importing existing subscribers).
+    Optionally create custom fields you want auto-suggested (such as `first_name` and `last_name`) under **Audience → Contacts → Custom fields**, and create your target List under **Audience → Lists** (with double opt-in off while importing existing subscribers).
   </Step>
 
 <Step title="Upload the Mailchimp ZIP or CSV">
-  Go to **Audience → Contacts → Import**, select **Mailchimp**, and drop your
-  exported `.zip` (or `.csv`). Mailquilt inspects all recognized CSVs inside the
-  archive and shows a preview breakdown of subscribed, unsubscribed, cleaned
-  bounce, non-subscribed rows, and detected Tags.
+  Go to **Audience → Contacts → Import CSV**, select **Mailchimp**, and drop
+  your exported `.zip` (or `.csv`). Mailquilt inspects all recognized CSVs
+  inside the archive and shows a preview breakdown of subscribed, unsubscribed,
+  cleaned bounce, non-subscribed rows, and detected Tags.
 </Step>
 
   <Step title="Review mapping and start">
-    Confirm the `email`, `TAGS`, and custom field column mappings, pick your target List(s), decide whether to enable **Opt out unsubscribed contacts** (`optOutUnsubscribed`), and click **Start import**.
+    Confirm the `email`, `TAGS`, and custom field column mappings (use **`+ Create custom field`** in any column dropdown to add missing custom fields inline), pick your target List(s), review the **Also mark unsubscribed rows as organization-wide opt-out** switch (turned on by default for Mailchimp imports), and click **Start import**.
   </Step>
 </Steps>
 
 ### Importing via the HTTP API
+
+Upload the Mailchimp ZIP (or CSV) first to stage rows and receive the `importId` and `headers` array:
 
 ```bash
 curl -X POST "https://mail.example.com/api/organizations/org_.../contact-imports?sourcePlatform=mailchimp&filename=audience-export.zip" \
@@ -58,4 +60,38 @@ curl -X POST "https://mail.example.com/api/organizations/org_.../contact-imports
   --data-binary @audience-export.zip
 ```
 
-Then start the staged import with `POST /api/organizations/:organizationId/contact-imports/:importId/start` passing `listIds`, `mapping` (`emailColumn`, `fields`, `tagsColumn`), and optional `optOutUnsubscribed`.
+Start the staged import using **0-based column indices** matching the returned `headers` array. Unlike the dashboard, the HTTP API defaults `optOutUnsubscribed` to `false`—pass `"optOutUnsubscribed": true` to record Mailchimp unsubscribes as Organization-wide Opt-outs:
+
+```bash
+curl -X POST "https://mail.example.com/api/organizations/org_.../contact-imports/imp_.../start" \
+  -H "Authorization: Bearer mq_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "listIds": ["lst_..."],
+    "mapping": {
+      "emailColumn": 0,
+      "fields": {
+        "first_name": 1,
+        "last_name": 2
+      },
+      "tagsColumn": 6
+    },
+    "optOutUnsubscribed": true
+  }'
+```
+
+Poll import progress until `status` is `completed` (or `failed`), then fetch any skipped rows:
+
+```bash
+curl "https://mail.example.com/api/organizations/org_.../contact-imports/imp_..." \
+  -H "Authorization: Bearer mq_..."
+
+curl "https://mail.example.com/api/organizations/org_.../contact-imports/imp_.../skipped-rows" \
+  -H "Authorization: Bearer mq_..."
+```
+
+## Next steps
+
+- Organize imported Tags and custom fields into live [Segments & Tags](/guides/segments-and-tags).
+- Verify your [Sending Domain](/deliverability/sending-domains) before sending.
+- Run your first Sample-first [Campaign](/guides/campaigns-and-reports).

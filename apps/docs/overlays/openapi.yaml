@@ -3,6 +3,9 @@ info:
   title: Mailquilt Docs OpenAPI Overlay
   version: 1.0.0
 actions:
+  - target: $.info
+    update:
+      title: API Reference
   - target: $
     update:
       servers:

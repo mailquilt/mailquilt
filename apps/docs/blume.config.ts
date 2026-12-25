@@ -52,15 +52,21 @@ export default defineConfig({
       { label: "Agencies", path: "/agencies" },
       { label: "Roadmap", path: "/roadmap" },
       { label: "Docs", path: "/docs" },
+      { label: "API", path: "/docs/reference" },
     ],
   },
   reference: [
     openapi({
       codeSamples: ["curl", "js", "python"],
-      overlays: ["./overlays/openapi.yaml"],
       playground: false,
       route: "/reference",
-      spec: "./openapi.json",
+      sources: [
+        {
+          overlays: ["./overlays/openapi.yaml"],
+          seoDescriptionSuffix: false,
+          spec: "./openapi.json",
+        },
+      ],
     }),
   ],
   seo: {

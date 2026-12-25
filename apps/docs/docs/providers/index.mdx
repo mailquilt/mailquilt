@@ -1,6 +1,6 @@
 ---
 title: Provider Connections
-description: How Mailquilt sends Campaigns through your own Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider Connections with encrypted credentials and per-connection throttling.
+description: Send Campaigns, Automations, and Transactional Messages through Amazon SES, Mailgun, Postmark, SendGrid, or SMTP with encrypted credentials.
 sidebar:
   label: Overview
 ---
@@ -11,16 +11,16 @@ Mailquilt never operates shared sending infrastructure. Every Organization conne
 
 <CardGroup cols={2}>
   <Card title="Amazon SES" href="/providers/amazon-ses" icon="cloud">
-    1-click CloudFormation setup, automatic `MaxSendRate` throttling, and
-    automatic SNS bounce and complaint Suppressions.
+    1-click CloudFormation setup, cached `MaxSendRate` throttling, and automatic
+    SNS bounce and complaint Suppressions.
   </Card>
   <Card title="Mailgun" href="/providers/mailgun" icon="send">
-    US and EU REST API, verified domain and DKIM discovery, and automatic
-    HMAC-SHA256 bounce and complaint webhooks.
+    US and EU REST API, verified Provider domain and DKIM discovery, and
+    automatic HMAC-SHA256 bounce and complaint webhooks.
   </Card>
   <Card title="Postmark" href="/providers/postmark" icon="inbox">
     Broadcast and Transactional Message Streams, 1-click Broadcast stream
-    creation, and automatic bounce and spam complaint webhooks.
+    creation, native batch sending, and automatic bounce and complaint webhooks.
   </Card>
   <Card title="SendGrid" href="/providers/sendgrid" icon="send">
     Email API v3, API key scope and authenticated domain discovery, and
@@ -38,9 +38,9 @@ Mailquilt never operates shared sending infrastructure. Every Organization conne
 | Provider | Setup | Delayed bounces & complaints | Sample-first & Auto-pause |
 | --- | --- | --- | --- |
 | **Amazon SES** | 1-click CloudFormation or IAM key | Amazon SNS webhook | Yes |
-| **Mailgun** | API key + domain discovery | HMAC-SHA256 webhook | Yes |
-| **Postmark** | Server/Account token + stream discovery | Secret-header webhook (`X-Mailquilt-Webhook-Secret`) | Yes |
-| **SendGrid** | API key + domain discovery | ECDSA-signed Event Webhook | Yes |
+| **Mailgun** | API key + domain discovery | HMAC-SHA256 webhook | Yes (when webhook is configured) |
+| **Postmark** | Server API token + stream discovery | Secret-header webhook (`X-Mailquilt-Webhook-Secret`) | Yes (when webhook is configured) |
+| **SendGrid** | API key + domain discovery | ECDSA-signed Event Webhook | Yes (when webhook is configured) |
 | **SMTP** | Host, port, encryption, optional login | Immediate `5xx` out of the box; async bounces & complaints via IMAP mailbox polling or signed `POST /api/webhooks/smtp` | Sync 5xx auto-pause; Sample-first and async Auto-pause with IMAP mailbox or feedback webhook |
 
 <Callout type="tip" title="Using a hosted SMTP relay?">
@@ -54,24 +54,26 @@ Mailquilt never operates shared sending infrastructure. Every Organization conne
 
 Keep these two sending paths distinct:
 
-- **Provider Connections** belong to an **Organization** (configured under **Deliverability → Providers** by an Organization **admin** or **owner**). They send Campaigns, double opt-in confirmation emails, and Provider/Campaign test emails.
-- **System Mailer** belongs to the **instance** (configured under **Instance settings → Account emails** or `SYSTEM_MAILER_*` by the Instance admin). It sends Mailquilt's own account emails: email verification, magic links, password resets, security alerts, and Organization invitations.
+- **Provider Connections** belong to an **Organization** (configured under **Deliverability → Providers** by an Organization **admin** or **owner**). They send [Campaigns](/guides/campaigns-and-reports), Automations, [Transactional Messages](/guides/transactional-messages), double opt-in confirmation emails, and Provider/Campaign test emails.
+- **System Mailer** belongs to the **instance** (configured under **Instance settings → Account emails** or `SYSTEM_MAILER_*` by the Instance admin). It sends Mailquilt's own account emails: email verification, magic links, password resets, security alerts, Organization invitations, Campaign auto-pause alerts, IMAP bounce polling failure alerts, and hosted billing emails.
+
+On a self-hosted install where Account emails are not yet configured, an Instance admin connecting an Organization's first Provider Connection sees an **Also use these credentials for Account emails** checkbox to save the same credentials for the System Mailer in one step.
 
 ## Multiple connections and defaults
 
-An Organization can hold several Provider Connections at once, with separate defaults for marketing **Campaigns** and **Transactional Messages**:
+An Organization can hold several Provider Connections at once, with separate defaults for marketing [Campaigns](/guides/campaigns-and-reports) and [Transactional Messages](/guides/transactional-messages):
 
-- The first connection created automatically becomes the **default for Campaigns** (`Campaigns default` badge).
-- An admin or owner can move either default from a connection's **`⋯` menu** on **Deliverability → Providers** — choose **Make default for new Campaigns** (`Campaigns default` badge) or **Make default for Transactional** (`Transactional default` badge).
+- The first connection created automatically becomes the default for **both** Campaigns and Transactional Messages and displays a single **`Default`** badge.
+- An admin or owner can move either default from a connection's **`⋯` menu** on **Deliverability → Providers** — choose **Make default for new Campaigns** or **Make default for Transactional**. Once split across different connections, Mailquilt displays separate **`Campaigns default`** and **`Transactional default`** badges.
 - Moving a default never changes existing Campaign drafts — every Campaign keeps the specific Provider Connection selected on it as its override.
 - Each double opt-in List can also override the Organization's default Provider Connection for its confirmation emails.
-- Deleting a Provider Connection leaves its draft Campaigns without one (they cannot be sent until another connection is chosen) and records remaining unsent recipients on any actively sending Campaign as failed.
+- Deleting a Provider Connection leaves its draft Campaigns without one (they cannot be sent until another connection is chosen) and records remaining unsent Contacts on any actively sending Campaign as failed.
 
 ## Sending rates and batching
 
-Every Provider Connection supports an optional **sending rate** between **`10` and `60,000` emails per minute** (whole numbers). Mailquilt enforces each connection's rate across every Campaign and batch using send slots in PostgreSQL, and sends in batches of up to 100 recipients.
+Every Provider Connection supports an optional **sending rate** between **`10` and `60,000` emails per minute** (whole numbers). Mailquilt enforces each connection's rate across Campaigns, Automations, Transactional Messages, and double opt-in confirmations using send slots in PostgreSQL by default—or an atomic **Redis Lua script** (with automatic PostgreSQL fallback) when `REDIS_URL` is configured—and sends Campaign batches of up to 100 Contacts.
 
-- **Amazon SES:** Leave the sending rate empty to follow your AWS account's live `MaxSendRate` automatically (read via `ses:GetAccount` before each batch; defaults to 1 email/second if your IAM key cannot call `ses:GetAccount`). Set an explicit rate if you want a lower ceiling or if multiple SES connections share one AWS account and Region.
+- **Amazon SES:** Leave the sending rate empty to follow your AWS account's live `MaxSendRate` automatically (read via `ses:GetAccount` and cached in memory for **10 minutes**; defaults to 1 email/second if your IAM key cannot call `ses:GetAccount`). Set an explicit rate if you want a lower ceiling or if multiple SES connections share one AWS account and Region.
 - **SMTP:** Set an explicit rate whenever your relay enforces a cap (for example `30` emails/minute for Microsoft 365).
 - Test emails do not wait for a sending slot and are rate-limited separately to 10 per 10 minutes per user.
 
@@ -81,5 +83,5 @@ All Provider Connection credentials are:
 
 - **Encrypted at rest** with AES-256-GCM under your versioned `ENCRYPTION_KEYS`, cryptographically bound to their database row.
 - **Write-only**—no API endpoint or UI screen ever returns a stored secret, password, access key, or API token.
-- **Bound to their destination**—editing an SMTP server's host, port, or encryption, an access-key Amazon SES connection's Region, a Mailgun connection's region or sending domain, or a Postmark connection's Message Stream ID requires re-entering credentials (`422 CredentialsRequired`) so a saved secret can never be redirected to another server or stream. (Hosted IAM-role SES connections cannot change Region or Role ARN in place; connect a new SES provider instead.)
+- **Bound to their destination**—editing an SMTP server's host, port, or encryption, an access-key Amazon SES connection's Region, a Mailgun connection's region or Sending Domain, or a Postmark connection's Message Stream ID requires re-entering credentials (`422 CredentialsRequired`) so a saved secret can never be redirected to another server or stream. (Hosted IAM-role SES connections cannot change Region or Role ARN in place; connect a new SES Provider instead.)
 - **Protected by recent sign-in**—creating, editing, deleting, or changing the default on a Provider Connection requires a sign-in within the last 10 minutes (`403 RecentSignInRequired`), logs a security event, and emails Organization owners.

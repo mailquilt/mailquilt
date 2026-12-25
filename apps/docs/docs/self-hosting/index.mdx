@@ -1,0 +1,64 @@
+---
+title: Self-Hosting Mailquilt
+description: Choose between single-VPS Docker Compose, Coolify, or multi-replica scaling, and manage configuration, backups, upgrades, and troubleshooting.
+sidebar:
+  label: Overview
+---
+
+Mailquilt's AGPL-3.0 core runs on your own infrastructure with no license keys, no per-Contact limits, and no billing walls (`MAILQUILT_HOSTED=false`). A single Bun 1.5 container and PostgreSQL 18 cover the dashboard, JSON API, public recipient pages, local disk image storage, and `pg-boss` background sending workers—no Redis or separate worker container needed until you scale out.
+
+## Choose your deployment path
+
+| Deployment path | Best for | Moving parts | Guide |
+| --- | --- | --- | --- |
+| **Single-VPS Docker Compose** | Most self-hosters (`≥ 512 MB` RAM with AOT or `≥ 1 GB` with default JIT) | `app` + `postgres` + your reverse proxy (Caddy, Nginx, or Traefik) | [Self-Host with Docker Compose](/self-hosting/docker) |
+| **Coolify** | Managed VPS deployments with automatic secrets and Traefik HTTPS | `compose.coolify.yaml` (`mailquilt` + `postgres`) | [Deploy on Coolify](/self-hosting/coolify) |
+| **Multi-replica horizontal scaling** | High send volume, zero-downtime rolling deploys, or multi-tenant hosting | `compose.cloud.yaml` (`api`, `worker`, PgBouncer, Valkey, PostgreSQL, S3/R2) | [Scaling & Multi-Replica Architecture](/self-hosting/scaling) |
+
+## Self-hosting guides
+
+<CardGroup cols={2}>
+  <Card
+    title="Self-Host with Docker Compose"
+    href="/self-hosting/docker"
+    icon="server"
+  >
+    Deploy Mailquilt and PostgreSQL with `compose.yaml`, HTTPS reverse proxy
+    hardening, JIT vs AOT images, and Cosign verification.
+  </Card>
+  <Card title="Deploy on Coolify" href="/self-hosting/coolify" icon="layers">
+    One-stack deployment using `compose.coolify.yaml` with automatic secret
+    generation, HTTPS routing, and volume backups.
+  </Card>
+  <Card
+    title="Configuration Reference"
+    href="/self-hosting/configuration"
+    icon="sliders-horizontal"
+  >
+    Every environment variable, validation rule, Compose forwarding map, System
+    Mailer setup, S3/local storage, and telemetry control.
+  </Card>
+  <Card
+    title="Operations & Troubleshooting"
+    href="/self-hosting/operations-and-troubleshooting"
+    icon="wrench"
+  >
+    PostgreSQL and storage backups, upgrades, `ENCRYPTION_KEYS` and
+    `AUTH_SECRET` rotation, Prometheus metrics catalog, and common fixes.
+  </Card>
+  <Card
+    title="Scaling & Multi-Replica Architecture"
+    href="/self-hosting/scaling"
+    icon="network"
+  >
+    Split `api` and `worker` roles with PgBouncer transaction pooling, Valkey
+    coordination, Cloudflare R2 edge caching, and WAL-G PITR backups.
+  </Card>
+</CardGroup>
+
+## What every self-hosted install needs
+
+- **PostgreSQL 18** — Mailquilt runs Drizzle and `pg-boss` migrations automatically on boot behind an advisory lock.
+- **HTTPS off `localhost`** — Browsers drop Mailquilt's `Secure` sign-in cookie over plain HTTP on any non-localhost hostname. Always terminate TLS in a reverse proxy and set `APP_URL=https://…`.
+- **Backed-up secrets** — Store `.env` (especially `ENCRYPTION_KEYS` and `AUTH_SECRET`) alongside PostgreSQL backups. Losing `ENCRYPTION_KEYS` makes saved Provider Connection credentials unreadable and invalidates existing signed email and webhook links.
+- **System Mailer (optional on single-user installs)** — Configure under **Instance settings → Account emails** (or via `SYSTEM_MAILER_*`) whenever you need verification emails, magic links, password resets, or Organization invitations.

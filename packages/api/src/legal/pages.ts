@@ -291,17 +291,25 @@ export const renderDpaPage = (footer?: PublicPageFooter) =>
             h(
               "tr",
               null,
-              h("td", null, "Raw delivery events and Contact Events"),
               h(
                 "td",
                 null,
-                "13 months, after which monthly database partitions are dropped automatically."
+                "Raw delivery events, Contact Events, per-recipient Campaign delivery records, Transactional Message records, per-link click records, terminal Automation delivery records, and Automation Run step history"
+              ),
+              h(
+                "td",
+                null,
+                "13 months, after which monthly database partitions are dropped and terminal operational rows are pruned automatically."
               )
             ),
             h(
               "tr",
               null,
-              h("td", null, "Organization security event log"),
+              h(
+                "td",
+                null,
+                "Organization security event log, double opt-in confirmation delivery logs, Contact import skipped rows, and billing webhook deduplication records"
+              ),
               h("td", null, "90 days, pruned daily.")
             ),
             h(
@@ -329,7 +337,7 @@ export const renderDpaPage = (footer?: PublicPageFooter) =>
         h(
           "li",
           null,
-          "Encryption in transit and at rest: HTTPS with HSTS for web and API traffic; AES-256-GCM row-bound encryption under versioned keys for Provider Connection credentials and Incoming Webhook signing secrets, which are write-only and never logged."
+          "Encryption in transit and at rest: HTTPS with HSTS for web and API traffic; AES-256-GCM row-bound encryption under versioned keys for Provider Connection credentials, Incoming Webhook signing secrets, and BYO address verification API keys, which are write-only and never logged."
         ),
         h(
           "li",
@@ -463,7 +471,7 @@ export const renderSubprocessorsPage = (footer?: PublicPageFooter) =>
               h(
                 "td",
                 null,
-                "Anonymous, non-PII server-side product telemetry (PostHog US Cloud, IP discarding enabled)"
+                "Anonymous, non-PII server-side product telemetry (PostHog US Cloud, $geoip_disable: true, IP discarding enabled)"
               ),
               h(
                 "td",

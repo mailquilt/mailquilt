@@ -6,16 +6,31 @@ import { describe, expect, it } from "vitest";
 
 const DOCS_ROOT = nodePath.resolve(import.meta.dirname, "..");
 const OPENAPI_PATH = nodePath.resolve(DOCS_ROOT, "openapi.json");
+
+const PUBLIC_OPENAPI_PATH = nodePath.resolve(
+  DOCS_ROOT,
+  "public/specs/openapi.json"
+);
+
 const OVERLAY_PATH = nodePath.resolve(DOCS_ROOT, "overlays/openapi.yaml");
 
 describe("OpenAPI documentation sync", () => {
-  it("keeps apps/docs/openapi.json in sync with mailquiltOpenApiDocument()", () => {
+  it("keeps apps/docs/openapi.json and public/specs/openapi.json in sync with mailquiltOpenApiDocument()", () => {
     const expected = mailquiltOpenApiDocument();
     const actual: unknown = JSON.parse(readFileSync(OPENAPI_PATH, "utf-8"));
+
+    const actualPublic: unknown = JSON.parse(
+      readFileSync(PUBLIC_OPENAPI_PATH, "utf-8")
+    );
 
     expect(
       actual,
       "apps/docs/openapi.json is out of date; run `bun run --filter docs sync-openapi`."
+    ).toStrictEqual(expected);
+
+    expect(
+      actualPublic,
+      "apps/docs/public/specs/openapi.json is out of date; run `bun run --filter docs sync-openapi`."
     ).toStrictEqual(expected);
   });
 

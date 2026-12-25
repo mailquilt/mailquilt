@@ -31,7 +31,7 @@ Mailquilt checks each row in priority order:
 
 ### Custom field suggestions
 
-- `name` automatically suggests `name`, `full_name`, or `first_name` if defined under **Audience → Contacts → Custom fields**, and any other Sendy custom field column matches by normalized key name.
+- `name` automatically suggests `name`, `full_name`, or `first_name` if defined under **Audience → Contacts → Custom fields**, and any other Sendy custom field column matches by normalized key name. You can also create missing custom fields inline during Step 2 via **`+ Create custom field`**.
 
 ## Recommended import order for Sendy
 
@@ -40,22 +40,30 @@ When uploading separate Sendy CSVs for the same list, upload them in any order�
 - Importing a `subscribed` row never re-subscribes an address already marked `unsubscribed` on that List, and never overrides a `hard-bounce` or `complaint` Suppression.
 - If you manage multiple Sendy brands for different clients, create one isolated **Organization** per brand in Mailquilt so Contacts, Sending Domains, Provider Connections, and Suppressions stay completely separated.
 
+<Callout type="tip" title="Migrating many separate Sendy CSVs">
+  Each Organization allows up to **5 active imports** (`pending_mapping`,
+  `queued`, or `processing`) and **10 uploads per 10 minutes** (max 2
+  concurrent). When migrating many separate Sendy list exports, let each batch
+  finish before uploading the next—or discard unused `pending_mapping` drafts so
+  you do not hit `429 RateLimited`.
+</Callout>
+
 ## Import into Mailquilt
 
 <Steps>
   <Step title="Prepare custom fields and target List">
-    Create any custom fields you want to preserve (such as `name`) under **Audience → Contacts → Custom fields**, and create your target List under **Audience → Lists** (with double opt-in off while importing existing subscribers).
+    Optionally create custom fields you want auto-suggested (such as `name`) under **Audience → Contacts → Custom fields**, and create your target List under **Audience → Lists** (with double opt-in off while importing existing subscribers).
   </Step>
 
 <Step title="Upload your Sendy CSV exports">
-  Open **Audience → Contacts → Import**, choose **Sendy**, and upload your
+  Open **Audience → Contacts → Import CSV**, choose **Sendy**, and upload your
   exported `.csv` files. Upload **bounced**, **complained**, and
   **unsubscribed** CSVs first so Suppressions and unsubscribes are recorded
   before active subscribers.
 </Step>
 
   <Step title="Confirm mapping and start">
-    Verify the email and custom field mappings, select your target List(s), and click **Start import**. Repeat for each remaining Sendy CSV export.
+    Verify the email and custom field mappings (or pick **`+ Create custom field`** in any column dropdown to add missing fields inline), select your target List(s), and click **Start import**. Repeat for each remaining Sendy CSV export.
   </Step>
 </Steps>
 

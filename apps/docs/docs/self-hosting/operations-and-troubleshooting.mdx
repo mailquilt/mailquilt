@@ -1,0 +1,278 @@
+---
+title: Operations & Troubleshooting
+description: Back up and restore Mailquilt, run upgrades, rotate ENCRYPTION_KEYS and AUTH_SECRET, inspect Prometheus metrics, harden proxies, and fix common errors.
+---
+
+Day-two runbooks for operating a self-hosted Mailquilt install—covering backups, upgrades, secret rotation, the exported Prometheus metrics catalog, reverse-proxy hardening, and common error fixes.
+
+## Backups and restore
+
+A complete single-node backup has three parts: the **PostgreSQL 18 database**, your **`.env` secrets file** (especially `ENCRYPTION_KEYS` and `AUTH_SECRET`), and the **`storage` Docker volume** (if you use built-in local disk image storage instead of `S3_*`).
+
+### Take a backup
+
+```bash
+BACKUP_DIR="./backups/$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$BACKUP_DIR"
+
+# 1. Logical PostgreSQL dump (custom compressed format)
+docker compose exec -T postgres pg_dump -U mailquilt -Fc mailquilt \
+  > "$BACKUP_DIR/mailquilt.dump"
+
+# 2. Local disk image storage volume (skip if using S3_*)
+docker compose exec -T app tar czf - -C /var/lib/mailquilt/storage . \
+  > "$BACKUP_DIR/storage.tar.gz"
+
+# 3. Copy .env (store encrypted in your password manager or secrets vault)
+cp .env "$BACKUP_DIR/.env"
+chmod 600 "$BACKUP_DIR/.env"
+```
+
+<Callout type="warning" title="Never lose ENCRYPTION_KEYS">
+  A PostgreSQL backup without the matching `ENCRYPTION_KEYS` cannot decrypt
+  saved Provider Connection, System Mailer, or Integration credentials and
+  invalidates existing signed unsubscribe, preference center, double opt-in,
+  tracking, and Amazon SNS webhook links.
+</Callout>
+
+On Coolify, replace the service name `app` with `mailquilt`. For high-volume or multi-tenant deployments, use continuous WAL archiving with [WAL-G PITR backups](/self-hosting/scaling#wal-g-point-in-time-recovery-pitr-backups).
+
+### Restore into a fresh PostgreSQL 18 container
+
+```bash
+# 1. Restore .env and bring up only PostgreSQL 18
+cp "$BACKUP_DIR/.env" .env
+chmod 600 .env
+docker compose stop app
+docker compose up -d postgres
+
+# Wait for postgres to report healthy
+docker compose exec postgres pg_isready -U mailquilt -d mailquilt
+
+# 2. Restore the database dump
+docker compose exec -T postgres pg_restore \
+  -U mailquilt -d mailquilt --clean --if-exists --no-owner \
+  < "$BACKUP_DIR/mailquilt.dump"
+
+# 3. Restore local disk image uploads (skip if using S3_*)
+docker compose run --rm --no-deps -T app \
+  sh -c 'find /var/lib/mailquilt/storage -mindepth 1 -delete && tar xzf - -C /var/lib/mailquilt/storage' \
+  < "$BACKUP_DIR/storage.tar.gz"
+
+# 4. Start Mailquilt and verify health
+docker compose up -d app
+docker compose logs -f app
+```
+
+## Upgrades and rollbacks
+
+Mailquilt runs Drizzle schema migrations and `pg-boss` schema/index upgrades automatically on boot behind a PostgreSQL session advisory lock. Multi-replica rolling deploys serialize cleanly on that lock.
+
+### Upgrade steps
+
+1. **Back up PostgreSQL first** using the `pg_dump` command above.
+2. **Check the release notes** on GitHub for any new environment variables or breaking changes.
+3. **Pin the new release tag** in `.env` (for example `MAILQUILT_VERSION=0.8.1`, or `0.8.1-aot` for the experimental Bun AOT image).
+4. **Pull and recreate** the application container:
+
+   ```bash
+   docker compose pull app
+   docker compose up -d app
+   docker compose ps
+   curl -fsS https://mail.example.com/health
+   ```
+
+### Rollbacks
+
+Mailquilt uses expand-then-contract migrations and does **not** run automatic down-migrations on startup. If a release includes a schema migration and you need to roll back to an older image tag, **restore the pre-upgrade PostgreSQL backup** before starting the older container—pointing an older binary at a migrated schema can fail on renamed or tightened columns and constraints.
+
+## Key rotation (`ENCRYPTION_KEYS` and `AUTH_SECRET`)
+
+### Rotating `ENCRYPTION_KEYS`
+
+`ENCRYPTION_KEYS` accepts a comma-separated list of `<version>:<32-byte-base64-key>` entries (`<version>` is a positive integer from `1` to `999999999`, and each base64 key decodes to exactly 32 bytes). Mailquilt always encrypts new credentials (AES-256-GCM with row-binding AAD) and signs new tokens (HKDF-SHA-256) with the **highest version number** in the list, while continuing to decrypt stored credentials and verify existing signed links using any older version still present.
+
+1. Generate a new 32-byte key and prepend it with a higher version number while keeping version `1`:
+
+   ```bash
+   NEW_KEY=$(openssl rand -base64 32)
+   # In .env, update ENCRYPTION_KEYS to:
+   # ENCRYPTION_KEYS=2:<NEW_KEY>,1:<OLD_KEY>
+   ```
+
+2. Restart Mailquilt (`docker compose up -d app` — or roll `api` and `worker` replicas on `compose.cloud.yaml`). Every newly saved Provider Connection, System Mailer, Integration key, and newly generated email/webhook link now uses version `2`.
+
+<Callout type="warning" title="Do not remove key version 1 prematurely">
+  Keep `1:<OLD_KEY>` in `ENCRYPTION_KEYS` until **every** existing Provider
+  Connection, saved System Mailer, and BYO address-verifier Integration has been
+  re-saved under version `2`, **and** any still-active signed links signed with
+  version `1` (unsubscribe links, preference center links, double opt-in
+  confirmations, click-tracking redirects, and Amazon SNS webhook URLs) have
+  expired or been re-issued. Removing an in-use key version causes decryption to
+  fail with `CredentialsUnreadable` and breaks old signed links.
+</Callout>
+
+### Rotating `AUTH_SECRET`
+
+`AUTH_SECRET` is a single string (at least 32 characters) used by Better Auth to sign session cookies and encrypt stored two-factor authentication (2FA) secrets.
+
+- Rotating `AUTH_SECRET` immediately **signs out every active browser session** (all users must sign in again).
+- Better Auth also encrypts stored 2FA authenticator secrets with `AUTH_SECRET`. Rotating it breaks decryption of existing 2FA enrollments, so have users disable 2FA before rotation (or clear their 2FA records during a planned maintenance window) and re-enroll afterward.
+
+## Exported Prometheus metrics catalog
+
+When `METRICS_SECRET` is configured, Mailquilt exposes 11 Prometheus metrics at `GET /api/internal/metrics` (with `Authorization: Bearer <METRICS_SECRET>`). All label sets are fixed or bounded (capped at 128 dynamic handles for `provider`/`queue`), so PII, email addresses, tokens, and raw IDs never appear in metrics. See [Prometheus scraping](/self-hosting/scaling#prometheus-scraping-get-apiinternalmetrics) for scrape configuration.
+
+| Metric name | Type | Labels | Description |
+| --- | --- | --- | --- |
+| `mailquilt_http_requests_total` | Counter | `method`, `route_group`, `status_class` | Total HTTP requests handled (`method`: `GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD`/`OPTIONS`/`OTHER`; `route_group`: `api`, `auth`, `tracking_open`, `tracking_click`, `webhook`, `public_page`, `image`, `health`, `static`, `internal`; `status_class`: `2xx`, `3xx`, `4xx`, `5xx`, `other`). |
+| `mailquilt_http_request_duration_ms` | Histogram | `route_group` | HTTP request duration in milliseconds (buckets: `1, 2.5, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000`). |
+| `mailquilt_email_sends_total` | Counter | `provider`, `outcome` | Total Provider email send attempts (`outcome`: `sent`, `deferred`, `bounced`, `failed`). |
+| `mailquilt_provider_send_duration_ms` | Histogram | `provider` | Email Provider send latency in milliseconds (buckets: `5` to `30000`). |
+| `mailquilt_queue_jobs_total` | Counter | `queue`, `outcome` | Total `pg-boss` queue jobs processed (`outcome`: `completed`, `deferred`, `failed`, `interrupted`). |
+| `mailquilt_queue_job_duration_ms` | Histogram | `queue` | Queue job execution duration in milliseconds (buckets: `5` to `60000`). |
+| `mailquilt_event_loop_lag_ms` | Gauge | — | Sampled JavaScript event-loop lag in milliseconds. |
+| `mailquilt_process_memory_rss_bytes` | Gauge | — | Process resident set size (RSS) in bytes. |
+| `mailquilt_process_memory_heap_used_bytes` | Gauge | — | Process heap memory used in bytes. |
+| `mailquilt_process_memory_heap_total_bytes` | Gauge | — | Process total heap memory in bytes. |
+| `mailquilt_process_memory_external_bytes` | Gauge | — | Process external memory in bytes. |
+
+## Traefik and split-domain reverse proxy hardening
+
+Internal endpoints (`/api/internal/metrics` and `/api/internal/tls-allow`) require constant-time Bearer secrets and are automatically blocked with `404` on `PUBLIC_PAGES_URL`. As defense in depth, also block `/api/internal/*` on your public reverse proxy so internal endpoints are reachable only over loopback or your private Docker/VPC network (see [Docker Compose reverse proxy](/self-hosting/docker#deploy-with-docker-compose) for Caddy and Nginx blocks).
+
+### Traefik dynamic configuration
+
+On Traefik (including Coolify deployments), add a higher-priority router matching `/api/internal/` that routes to a `404` error/noop service (or restricts access with an `ipAllowList` middleware) while forwarding `X-Real-IP` on normal traffic:
+
+```yaml traefik-dynamic.yml
+http:
+  routers:
+    mailquilt-block-internal:
+      rule: "Host(`mail.example.com`) && PathPrefix(`/api/internal/`)"
+      entryPoints:
+        - websecure
+      priority: 100
+      middlewares:
+        - internal-only
+      service: mailquilt
+      tls: {}
+
+    mailquilt:
+      rule: "Host(`mail.example.com`)"
+      entryPoints:
+        - websecure
+      priority: 10
+      service: mailquilt
+      tls: {}
+
+  middlewares:
+    internal-only:
+      ipAllowList:
+        sourceRange:
+          - "127.0.0.1/32"
+          - "10.0.0.0/8"
+          - "172.16.0.0/12"
+          - "192.168.0.0/16"
+
+  services:
+    mailquilt:
+      loadBalancer:
+        servers:
+          - url: "http://app:3000"
+```
+
+### Split-domain checklist (`APP_URL` + `PUBLIC_PAGES_URL` + Tracking Domains)
+
+- Route `APP_URL` (dashboard and API), `PUBLIC_PAGES_URL` (cookieless recipient pages and `/images/*`), and verified custom Tracking Domains (`/t/o`, `/t/c`) to the same Mailquilt backend (`app:3000` or `api:3000`), preserving the original `Host` header.
+- Block `/api/internal/*` on **every** public hostname. Keep Prometheus scraping and Caddy `on_demand_tls` checks on the internal Docker network or `127.0.0.1:3000` (see [Tracking Domains & On-Demand TLS](/deliverability/tracking-domains#operator-setup-caddy-on_demand_tls-and-apiinternaltls-allow)).
+- Configure the same `CLIENT_IP_HEADER` consistently across every public hostname so rate limits apply per visitor everywhere.
+
+## Troubleshooting common issues
+
+### Immediate sign-out or login loop over `http://`
+
+**Symptom:** First-run setup or sign-in succeeds, then the dashboard immediately redirects back to the sign-in screen.
+
+**Cause:** Mailquilt sets `Secure` session cookies. Browsers refuse to store `Secure` cookies over plain `http://` on any host other than `localhost` (including IP addresses, `.local` hostnames, and `http://…sslip.io` preview URLs).
+
+**Fix:** Terminate TLS in your reverse proxy, set `APP_URL=https://mail.example.com` in `.env`, and recreate the container (`docker compose up -d app`).
+
+### Container exits immediately during boot validation
+
+**Symptom:** `docker compose ps` shows `app` restarting and `docker compose logs app` logs a startup configuration error before migrations run.
+
+**Cause:** Mailquilt validates every environment variable strictly on startup and fails fast on partial groups or typos—for example setting only one of `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, omitting one of the 4 required `S3_*` variables, mixing two `SYSTEM_MAILER_*` providers, setting both `S3_*` and `STORAGE_LOCAL_DIR`, or passing `yes` instead of `true`/`1` to a boolean flag.
+
+**Fix:** Run `docker compose logs --tail=50 app`, read the exact scrubbed error message, fix `.env` (or `compose.override.yaml`), and start the container again. See [Configuration Reference](/self-hosting/configuration) for required pairs and allowed values.
+
+### Shared rate limits or proxy IP in security logs
+
+**Symptom:** Multiple users hit `429 Too Many Requests` together, or Organization security events all show `127.0.0.1` or your reverse proxy's Docker bridge IP.
+
+**Cause:** `CLIENT_IP_HEADER` is unset or does not match the header your reverse proxy overwrites (for example leaving it unset behind Caddy or Traefik, or setting `X-Real-IP` when Cloudflare proxies in front).
+
+**Fix:** Configure your proxy to overwrite `X-Real-IP` with the peer IP and set `CLIENT_IP_HEADER=X-Real-IP` (or `CLIENT_IP_HEADER=CF-Connecting-IP` behind Cloudflare). Never use `X-Forwarded-For` unless your proxy strips client-supplied headers.
+
+### UID `1000` permission errors on `/var/lib/mailquilt/storage`
+
+**Symptom:** Mailquilt fails on startup with `Mounted image storage volume at /var/lib/mailquilt/storage is not writable by uid 1000` (or `STORAGE_LOCAL_DIR (…) is not writable by uid 1000`).
+
+**Cause:** Both official images run as a non-root UID `1000` user (`bun` in the default JIT image, `mailquilt` in the `-aot` image). Host bind mounts owned by `root:root` fail Mailquilt's startup write probe.
+
+**Fix:** Either use the named Docker volume from `compose.yaml` (`storage:/var/lib/mailquilt/storage`), set host directory ownership to UID `1000` (`sudo chown -R 1000:1000 /path/to/mailquilt-storage`), or configure `S3_*` object storage instead.
+
+### `409 SystemMailerFromEnvironment`
+
+**Symptom:** Editing or saving **Instance settings → Account emails** returns HTTP `409 SystemMailerFromEnvironment`.
+
+**Cause:** One or more `SYSTEM_MAILER_*` environment variables are set on the container. Environment-configured System Mailer settings take precedence over the database and lock dashboard edits so config and UI never drift.
+
+**Fix:** Either update the `SYSTEM_MAILER_*` variables in `.env` and restart the container, or remove all `SYSTEM_MAILER_*` variables and restart if you want to manage the System Mailer in the dashboard instead.
+
+### `409 PostalAddressRequired`
+
+**Symptom:** Sending or scheduling a Campaign, or publishing an Automation, fails with HTTP `409 PostalAddressRequired`.
+
+**Cause:** Mailquilt requires every Organization to save a physical postal address so it can be appended automatically to both HTML and plain-text marketing footers.
+
+**Fix:** Open **Settings → Postal address** (or click **Add postal address** inline in the Campaign draft), save your Organization's postal address, and retry.
+
+### Startup warning: `DATABASE_PREPARE=false` without `DATABASE_DIRECT_URL`
+
+**Symptom:** In `all` or `worker` runtime mode, startup logs warn that `DATABASE_PREPARE=false is set without DATABASE_DIRECT_URL`.
+
+**Cause:** `DATABASE_PREPARE=false` indicates `DATABASE_URL` points to transaction-mode PgBouncer, which breaks session-level operations (`pg-boss` `LISTEN`/`NOTIFY`, advisory locks for boot migrations, and monthly partition detachment).
+
+**Fix:** Set `DATABASE_DIRECT_URL` to a direct PostgreSQL URL bypassing PgBouncer (for example `postgres://mailquilt:<password>@postgres:5432/mailquilt`), as shown in [PgBouncer transaction pooling](/self-hosting/scaling#pgbouncer-transaction-pooling). If your hosted PostgreSQL provider does not expose a direct URL, set `QUEUE_LISTEN_NOTIFY=false` so `pg-boss` polls instead of using `LISTEN`/`NOTIFY`.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Self-Host with Docker Compose"
+    href="/self-hosting/docker"
+    icon="server"
+  >
+    Review single-VPS `compose.yaml` setup, local-to-S3 migration, and Cosign
+    verification.
+  </Card>
+  <Card
+    title="Configuration Reference"
+    href="/self-hosting/configuration"
+    icon="sliders-horizontal"
+  >
+    Look up every environment variable, validation rule, and default value.
+  </Card>
+  <Card
+    title="Scaling & Multi-Replica Architecture"
+    href="/self-hosting/scaling"
+    icon="network"
+  >
+    Scale out with `compose.cloud.yaml`, PgBouncer, Valkey, Prometheus, and
+    WAL-G PITR backups.
+  </Card>
+  <Card title="Deploy on Coolify" href="/self-hosting/coolify" icon="layers">
+    Coolify-specific setup, automatic secrets, and service naming notes.
+  </Card>
+</CardGroup>

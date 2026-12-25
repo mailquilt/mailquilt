@@ -25,4 +25,4 @@
 - **Shipped (Phases 1 & 2, v0.1.0 – v0.8.1):** Isolated Organizations under one sign-in, Owner/Admin/Member roles with email invitations, per-Organization Contacts/Lists/Suppressions/Templates/Provider Connections/Sending Domains/Tracking Domains, switcher importers (Mailchimp, Kit, Substack, Sendy, listmonk), Tags, dynamic Segments, Events API, Incoming Webhooks, Core Automations, Transactional Messages, Cloud Billing, DPA & Subprocessors, CSV export, and zero per-Member fees.
 - **Phase 2b (Next):** Unified Contact timelines, outbound webhooks, Zapier/Make/n8n/Activepieces, EmDash/WordPress/Stripe Integrations, TypeScript SDK, and public web archive.
 - **Phase 3:** Draft comments for stakeholder review, Shopify & WooCommerce store sync and revenue attribution.
-- **Phase 4:** White-label branding, SSO/SAML, pre-send Campaign approval workflow, combined agency billing, and SIEM audit log.
+- **Phase 4:** White-label branding, SSO/SAML, pre-send Campaign approval workflow, agency-wide governance & consolidated reporting, and SIEM audit log.

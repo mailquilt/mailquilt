@@ -1,42 +1,52 @@
 ---
 title: Public API Guide
-description: Authenticate server-to-server requests with scoped Mailquilt API keys, understand TypeIDs, cursor pagination, rate limits, and explore the OpenAPI 3.1 reference.
+description: Authenticate Mailquilt HTTP API requests with scoped API keys, handle errors, paginate with cursors, and download the OpenAPI 3.1 specification.
 sidebar:
   label: Public API Guide
-  icon: key-round
-  order: 40
 ---
 
 Mailquilt exposes a typed HTTP API under `/api` backed by an OpenAPI 3.1 document generated directly from `@repo/contract`.
 
 <CardGroup cols={2}>
   <Card title="Browse API Endpoints" href="/reference" icon="code">
-    Explore every endpoint, parameter, request/response schema, error type, and
-    generated cURL, JavaScript, and Python code samples.
+    Explore all 198 operations, parameters, request/response schemas, error
+    types, and generated cURL, JavaScript, and Python code samples.
   </Card>
   <Card
-    title="Live OpenAPI 3.1 Schema"
-    href="#openapi-specification"
+    title="Download OpenAPI 3.1 Spec"
+    href="https://mailquilt.com/specs/openapi.json"
     icon="file-json"
   >
-    Every Mailquilt deployment also serves the live machine-readable document at
-    `GET /api/openapi.json`.
+    Download the static Product OpenAPI 3.1 JSON (or fetch live `GET
+    /api/openapi.json` from any running Mailquilt instance).
   </Card>
 </CardGroup>
 
-## OpenAPI specification
+### Common endpoints
 
-Every Mailquilt deployment serves its machine-readable OpenAPI 3.1 schema at:
+Jump straight to the interactive reference for the most frequently integrated API-key operations:
 
-```text
-GET /api/openapi.json
-```
+- [Create a Contact](/reference/contacts/contacts-create) — `POST /api/organizations/:organizationId/contacts`
+- [Send a Transactional Message](/reference/transactional/transactional-send) — `POST /api/organizations/:organizationId/transactional/send`
+- [Record a Contact Event](/reference/events/events-create) — `POST /api/organizations/:organizationId/events`
+- [Create a Campaign](/reference/campaigns/campaigns-create) — `POST /api/organizations/:organizationId/campaigns`
+- [Create an Automation](/reference/automations/automations-create) — `POST /api/organizations/:organizationId/automations`
 
-Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 198 operations directly in the [API Endpoints Reference](/reference).
+## OpenAPI specification & code generation
+
+You can retrieve Mailquilt’s machine-readable OpenAPI 3.1 schema (198 operations) from either location:
+
+- **Live per-instance schema:** `GET /api/openapi.json` on your Mailquilt deployment
+- **Static Product schema:** [https://mailquilt.com/specs/openapi.json](https://mailquilt.com/specs/openapi.json)
+
+Use either document with OpenAPI code generators, Postman, or Insomnia to generate typed clients and inspect exact request, response, and error schemas. An official TypeScript SDK is planned for Phase 2b.
+
+- **Authentication in OpenAPI:** API-key-compatible operations (94 operations) declare `security: [{ bearerAuth: [] }]`. Session-only dashboard endpoints (99 operations) declare `security: [{ cookieAuth: [] }]` (signed browser session cookie, not `bearerAuth`) and reject API keys with `401 SignInRequired`. Public endpoints (5 operations) declare `security: []`.
+- **Webhook ingestion routes:** Signed webhook ingestion endpoints under `/api/webhooks/*` (Incoming Webhooks at `/api/webhooks/incoming/:token`, provider webhooks at `/api/webhooks/ses`, `/api/webhooks/mailgun`, `/api/webhooks/postmark`, `/api/webhooks/sendgrid`, `/api/webhooks/smtp`, and hosted billing webhooks at `/api/webhooks/creem`) are transport-level ingestion routes and live outside `/api/openapi.json`. See [Events API & Incoming Webhooks](/guides/events-and-incoming-webhooks) and [Providers](/providers).
 
 ## Authentication
 
-Create an API key for an Organization in **Organization settings → API keys** (from the Organization switcher in the sidebar) as an **admin** or **owner** (requires a sign-in within the last 10 minutes). Each key:
+Create an API key for an Organization in **Settings → API keys** as an **admin** or **owner** (requires a sign-in within the last 10 minutes). Each key:
 
 - Starts with the `mq_` prefix so GitHub secret scanning and other scanners catch accidental leaks.
 - Is shown **once** at creation time and stored only as a SHA-256 hash.
@@ -56,43 +66,65 @@ API keys are strictly for **server-to-server** use. Mailquilt does not send `Acc
 
 ### Scopes
 
+Each API key only accesses operations whose required scopes it holds. Operations that touch multiple resources require **all** listed scopes (or conditionally require an extra scope when an optional parameter is supplied).
+
 | Scope | Grants access to |
 | --- | --- |
-| `contacts:read` | List and read Contacts (filtering by `listId` also requires `lists:read`; filtering by `tagId` also requires `tags:read`), Contact consent history, single-Contact GDPR JSON exports, Contact custom fields, Contact imports, pre-import verification estimates, and import skipped rows; also required alongside `campaigns:read` for Contact-based Campaign previews (`contactId`) and alongside `segments:read` for Segment Contact listings and previews |
-| `contacts:write` | Create and update Contacts (passing non-empty `listIds` also requires `lists:write`), attach/detach existing Tags on Contacts (individually or in bulk), create/update/remove Contact custom fields, upload and start Contact imports (passing non-empty `listIds` also requires `lists:write`) |
+| `contacts:read` | List and read Contacts (filtering by `listId` also requires `lists:read`; filtering by `tagId` also requires `tags:read`), Contact consent history, Contact custom fields, Contact imports, pre-import verification estimates, and import skipped rows; required alongside `events:read` for single-Contact GDPR JSON exports (`contacts.exportContact`), alongside `campaigns:read` for Campaign issues (`campaigns.issues`) and Contact-based Campaign previews (`contactId`), alongside `segments:read` for Segment Contact listings (`segments.contacts`) and previews (`segments.preview`), and alongside `automations:read` for Automation Runs (`automations.listRuns`) and simulations (`automations.simulate`) |
+| `contacts:write` | Create, update, delete (`contacts.remove`), and unsubscribe (`contacts.unsubscribe`) Contacts (passing non-empty `listIds` on create also requires `lists:write`), attach/detach existing Tags on Contacts (individually or in bulk), create/update/remove Contact custom fields, upload, start, and discard (`contactImports.discard`) Contact imports (passing non-empty `listIds` on start also requires `lists:write`) |
 | `lists:read` | List and read Lists and List signup forms; also required alongside `contacts:read` when filtering Contacts by `listId` |
-| `lists:write` | Create, update, and delete Lists, add Contacts to Lists (including via `listIds` when creating Contacts or starting Contact imports), update List signup forms |
+| `lists:write` | Create, update, and delete Lists, add Contacts to Lists (including via `listIds` when creating Contacts or starting Contact imports), resend double opt-in confirmations (`lists.resendConfirmation`), and update List signup forms |
 | `segments:read` | List and read saved Segments; combined with `contacts:read`, evaluate saved Segments (`GET /segments/:segmentId/contacts`) and preview unsaved Segment rules (`POST /segments/preview`) |
 | `segments:write` | Create, update, and delete saved Segments |
 | `tags:read` | List and read Tags; also required alongside `contacts:read` when filtering Contacts by `tagId` |
 | `tags:write` | Create, rename, and delete Tags; attach and detach existing Tags on Contacts (individually or in bulk) |
-| `events:read` | List retained Contact Events (`GET /api/organizations/:organizationId/contacts/:contactId/events`) |
-| `events:write` | Record Contact Events (`POST /api/organizations/:organizationId/events`), including auto-creating unknown email addresses with zero List Subscriptions |
-| `campaigns:read` | List and read Campaigns, Campaign reports, recipient counts, and Campaign previews (Contact-based previews using `contactId` also require `contacts:read`); list and read Templates; list uploaded Images |
-| `campaigns:write` | Create, update, duplicate, send, schedule, cancel Campaign schedules, pause, resume, and cancel Campaigns; create, update, and delete Templates and create a Campaign from a Template; upload and delete Images |
+| `events:read` | List retained Contact Events (`GET .../contacts/:contactId/events`) and distinct Event names (`events.listNames`); also required alongside `contacts:read` for single-Contact GDPR JSON exports (`contacts.exportContact`) |
+| `events:write` | Record Contact Events (`POST .../events`), including auto-creating unknown email addresses with zero List Subscriptions |
+| `campaigns:read` | List and read Campaigns, Campaign overview stats (`campaigns.overview`), Campaign reports, recipient counts, Campaign issues (`campaigns.issues`, also requires `contacts:read`), and Campaign previews (Contact-based previews using `contactId` also require `contacts:read`); list and read Templates; list uploaded Images |
+| `campaigns:write` | Create, update, delete, duplicate, send, schedule, cancel Campaign schedules, pause, resume, and cancel Campaigns; create, update, and delete Templates and create a Campaign from a Template; upload and delete Images |
 | `suppressions:read` | List Suppressions |
 | `suppressions:write` | Add manual Suppressions and remove manual Suppressions |
-| `transactional:send` | Send single-recipient Transactional Messages (`POST /api/organizations/:organizationId/transactional/send`) |
-| `transactional:read` | Read delivery status and timestamps for a Transactional Message (`GET /api/organizations/:organizationId/transactional/:messageId`) |
-| `automations:read` | List and read Automations, list Automation Runs, read Run step histories, and read per-step counts |
-| `automations:write` | Create, update, delete draft, publish, pause, resume, and archive Automations |
+| `transactional:send` | Send single-recipient Transactional Messages (`POST .../transactional/send`) |
+| `transactional:read` | List Transactional Messages (`transactional.list`) and read delivery status and timestamps for one Transactional Message (`GET .../transactional/:messageId`) |
+| `automations:read` | List and read Automations, read Run step histories (`automations.getRunSteps`), read per-step counts (`automations.getStepCounts`), list Automation Runs (`automations.listRuns`, also requires `contacts:read`), and simulate Automations (`automations.simulate`, also requires `contacts:read`) |
+| `automations:write` | Create, update, delete draft, publish, pause, resume, archive, and send test emails for (`automations.testSend`) Automations |
+
+#### Multi-scope operations at a glance
+
+| Operation | Endpoint | Required scopes |
+| --- | --- | --- |
+| `contacts.exportContact` | `GET .../contacts/:contactId/export` | `contacts:read` + `events:read` |
+| `automations.listRuns` | `GET .../automations/:automationId/runs` | `automations:read` + `contacts:read` |
+| `automations.simulate` | `POST .../automations/:automationId/simulate` | `automations:read` + `contacts:read` |
+| `campaigns.issues` | `GET .../campaigns/:campaignId/issues` | `campaigns:read` + `contacts:read` |
+| `segments.contacts` | `GET .../segments/:segmentId/contacts` | `segments:read` + `contacts:read` |
+| `segments.preview` | `POST .../segments/preview` | `segments:read` + `contacts:read` |
 
 ### Session-only endpoints
 
-The following endpoints require a signed-in browser session and reject API keys with `401 SignInRequired`:
+The following 99 dashboard operations require a signed-in browser session (`cookieAuth`, not `bearerAuth`) and reject API keys with `401 SignInRequired`:
 
-- **Contacts and Campaigns**: Exporting Contacts (`contacts.export`) and sending Campaign test emails (`campaigns.testSend`).
-- **Organizations**: Listing, creating, and reading Organizations, updating postal address or tracking domain, reading or updating built-in address check settings, and deleting an Organization.
-- **Billing**: Reading Organization billing status and monthly usage (`billing.get`), creating Creem checkout or customer portal sessions, updating active Plans/add-ons, and requesting `>10M/month` high-volume verification.
-- **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST /api/organizations/:organizationId/provider-connections/inspect`), setting the Campaign or Transactional default, configuring native provider webhooks and SMTP bounce mailboxes or feedback webhook secrets, creating SES domain identities and Postmark Broadcast streams, creating and reading SES setup sessions, and sending provider test emails.
+- **Account**: Reading step-up re-authentication methods, confirming password step-up re-authentication, and reading or updating hosted onboarding email preferences.
+- **Contacts and Campaigns**: Bulk CSV Contact exports (`contacts.export`) and sending Campaign test emails (`campaigns.testSend`).
+- **Organizations**: Listing, creating, reading, and deleting Organizations, reading sidebar counts (`organizations.sidebarCounts`), updating Organization name (`organizations.updateName`), onboarding goal (`organizations.updateOnboardingGoal`), postal address, or Tracking Domain (`organizations.updateTrackingDomain`, `organizations.verifyTrackingDomain`, `organizations.publishTrackingDomainCloudflareDns`), and reading or updating built-in address check settings.
+- **Billing**: Reading Organization billing status and monthly usage (`billing.get`), creating Creem checkout or customer portal sessions, updating active Plans/add-ons, requesting `>10M/month` high-volume verification, and claiming a one-time 7-day trial extension (`billing.extendTrial`).
+- **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST .../provider-connections/inspect`), setting the Campaign or Transactional default, configuring native provider webhooks and SMTP bounce mailboxes or feedback webhook secrets, creating SES domain identities and Postmark Broadcast streams, creating and reading SES setup sessions, and sending provider test emails.
 - **Integrations**: Reading, connecting, updating, rotating API keys for, and disconnecting optional customer-owned third-party integrations (ZeroBounce, MillionVerifier, and Bouncer address verification).
-- **Incoming Webhooks**: Listing, reading, creating, updating, rotating signing secrets for, deleting, and listing captured samples for Incoming Webhooks.
+- **Incoming Webhooks**: Listing, reading, creating, updating, rotating signing secrets for, deleting, listing captured samples, and listing delivery diagnostic logs (`incomingWebhooks.listDeliveries`) for Incoming Webhooks.
 - **Sending Domains**: Listing, reading, adding, updating DKIM selectors or return path, checking, previewing or applying Cloudflare DNS records, and removing Sending Domains.
-- **Members and Invitations**: Listing Members, changing roles, removing Members, and listing, creating, resending, revoking, or accepting invitations.
+- **Members and Invitations**: Listing Members, changing roles, removing Members, and listing, creating, resending, revoking, or accepting invitations as a signed-in user (`invitations.accept`, `invitations.listPending`, `invitations.acceptPending`).
 - **API Keys and Security Events**: Listing, creating, and revoking API keys, and viewing Organization security events.
 - **Instance Administration**: Viewing and updating instance settings, sign-up policy, System Mailer, telemetry, update checks, listing, suspending, or unsuspending Organizations, and listing hosted Billing Accounts or toggling `beta` and `>10M/month` high-volume verification.
 
-In `GET /api/openapi.json` and the [API Endpoints Reference](/reference), API-key-compatible operations declare `security: [{ bearerAuth: [] }]`, while session-only and public endpoints omit `bearerAuth`.
+### Public (unauthenticated) endpoints
+
+These 5 operations require neither an API key nor a browser session:
+
+- `GET /health` — process and database health check (`system.health`).
+- `GET /api/instance` — instance status and setup state (`instance.status`).
+- `POST /api/instance/setup` — one-time first-run instance admin setup (`instance.setUp`).
+- `GET /api/invitations/preview` — preview a pending invitation by token (`invitations.preview`).
+- `POST /api/invitations/accept-new-account` — create a new user account and accept an invitation in one step (`invitations.acceptNewAccount`).
 
 ## Conventions
 
@@ -100,46 +132,186 @@ In `GET /api/openapi.json` and the [API Endpoints Reference](/reference), API-ke
 
 Every Organization-scoped endpoint names the Organization in its path (`/api/organizations/:organizationId/…`). IDs follow the [TypeID](https://github.com/jetify-com/typeid) format (a resource prefix plus a UUIDv7 encoded in 26 lowercase Crockford base32 characters):
 
-| Prefix | Resource             | Prefix | Resource               |
-| ------ | -------------------- | ------ | ---------------------- |
-| `org_` | Organization         | `cmp_` | Campaign               |
-| `mem_` | Member               | `tpl_` | Template               |
-| `inv_` | Invitation           | `img_` | Image                  |
-| `key_` | API Key              | `pcn_` | Provider Connection    |
-| `cnt_` | Contact              | `pss_` | Provider Setup Session |
-| `fld_` | Contact custom field | `sdm_` | Sending Domain         |
-| `imp_` | Contact CSV import   | `sup_` | Suppression            |
-| `lst_` | List                 | `sec_` | Security Event         |
-| `seg_` | Segment              | `tag_` | Tag                    |
-| `int_` | Integration          | `trx_` | Transactional Message  |
-| `evt_` | Contact Event        | `whk_` | Incoming Webhook       |
-| `whs_` | Webhook Sample       | `aut_` | Automation             |
-| `auv_` | Automation Version   | `aur_` | Automation Run         |
-| `bac_` | Billing Account      |        |                        |
+| Prefix | Resource             | Prefix | Resource                  |
+| ------ | -------------------- | ------ | ------------------------- |
+| `org_` | Organization         | `cmp_` | Campaign                  |
+| `mem_` | Member               | `tpl_` | Template                  |
+| `inv_` | Invitation           | `img_` | Image                     |
+| `key_` | API Key              | `pcn_` | Provider Connection       |
+| `cnt_` | Contact              | `pss_` | Provider Setup Session    |
+| `fld_` | Contact custom field | `sdm_` | Sending Domain            |
+| `imp_` | Contact CSV import   | `sup_` | Suppression               |
+| `lst_` | List                 | `sec_` | Security Event            |
+| `seg_` | Segment              | `tag_` | Tag                       |
+| `int_` | Integration          | `trx_` | Transactional Message     |
+| `evt_` | Contact Event        | `whk_` | Incoming Webhook          |
+| `whs_` | Webhook Sample       | `whd_` | Incoming Webhook Delivery |
+| `aut_` | Automation           | `auv_` | Automation Version        |
+| `aur_` | Automation Run       | `bac_` | Billing Account           |
 
 ### Cursor pagination
 
-Collections that grow with your audience (**Contacts**, **Contact Events**, **Contact Imports**, **Suppressions**, **Campaigns**, **Automation Runs**, **Templates**, **Images**, and **Security Events**) return up to **50 items per page**, newest first, with:
+Collections that grow with your audience return up to **50 items per page** with a consistent cursor envelope:
 
-- `total` — total matching items
+- `total` — matching row count, capped at **10,000** (`PAGE_TOTAL_CAP`)
+- `totalCapped` — optional boolean set to `true` when more than 10,000 matching rows exist
 - `start` — how many matching items come before this page (`0` on the first page)
-- `next` — cursor ID to pass as `?after=<id>` for older items (`null` on the last page)
-- `previous` — cursor ID to pass as `?before=<id>` for newer items (`null` on the first page)
+- `next` — cursor to pass as `?after=<cursor>` for the next page (`null` on the last page)
+- `previous` — cursor to pass as `?before=<cursor>` for the previous page (`null` on the first page)
 
 Pass either `after` or `before`, never both in the same request. **Lists**, **Segments**, **Tags**, and **Organizations** are returned whole.
 
+**Newest-first TypeID cursor collections:** Contacts (`contacts.list`), Contact Events (`events.listForContact`), Contact Imports (`contactImports.list`), Suppressions (`suppressions.list`), Campaigns (`campaigns.list`), Campaign Issues (`campaigns.issues`), Transactional Messages (`transactional.list`), Automation Runs (`automations.listRuns`), Segment Contacts (`segments.contacts`), Segment Preview (`segments.preview`), Templates (`templates.list`), Images (`images.list`), and Security Events (`securityEvents.list`).
+
+**Ascending integer cursor collection:** Contact Import Skipped Rows (`contactImports.skippedRows`) is ordered **ascending by 1-based integer `rowNumber`** (`?after=50`, `?before=51`) rather than newest-first TypeIDs.
+
+```ts
+const contacts = [];
+let after: string | null = null;
+
+do {
+  const url = new URL(
+    "https://mail.example.com/api/organizations/org_01h455vb4pex5vsknk084sn02q/contacts"
+  );
+  if (after !== null) {
+    url.searchParams.set("after", after);
+  }
+
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${process.env.MAILQUILT_API_KEY}` },
+  });
+  if (!res.ok) {
+    throw new Error(`Mailquilt API ${res.status}: ${await res.text()}`);
+  }
+
+  const page = await res.json();
+  contacts.push(...page.contacts);
+  after = page.next;
+} while (after !== null);
+```
+
+### Idempotency
+
+Mailquilt supports **24-hour per-Organization replay deduplication** on its two highest-volume write endpoints—note that one uses an HTTP header and the other uses a JSON body field:
+
+| Endpoint | Idempotency parameter | Format & window |
+| --- | --- | --- |
+| `POST /api/organizations/:organizationId/transactional/send` | `Idempotency-Key` HTTP header | 1–255 printable ASCII chars; 24-hour per-Organization deduplication |
+| `POST /api/organizations/:organizationId/events` | `idempotencyKey` JSON body field | 1–255 chars (no NUL bytes); 24-hour per-Organization deduplication |
+
+```bash
+# Transactional send: pass Idempotency-Key as an HTTP header
+curl -X POST "https://mail.example.com/api/organizations/org_.../transactional/send" \
+  -H "Authorization: Bearer mq_..." \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: invoice-2026-04-001" \
+  -d '{"to":"alex@example.com","fromEmail":"billing@yourdomain.com","subject":"Invoice ready","html":"<p>Your invoice is ready.</p>"}'
+
+# Events API: pass idempotencyKey in the JSON request body
+curl -X POST "https://mail.example.com/api/organizations/org_.../events" \
+  -H "Authorization: Bearer mq_..." \
+  -H "Content-Type: application/json" \
+  -d '{"email":"alex@example.com","name":"order_paid","idempotencyKey":"order_98421","properties":{"total":49}}'
+```
+
 ### Request size limits
 
-- Standard JSON API requests: **64 KiB** (Campaign HTML and Template content are capped at **60 KiB** UTF-8 JSON)
-- Image uploads (`POST /api/organizations/:organizationId/images`): **5 MiB** (PNG, JPEG, GIF, WebP validated via magic bytes; SVG rejected)
-- Contact imports (`POST /api/organizations/:organizationId/contact-imports`): **10 MiB** (standard CSV, Mailchimp audience ZIP/CSV, Kit, Substack, Sendy, or listmonk exports), up to 100 columns and 100,000 rows
+- Standard JSON API requests: **64 KiB** (Campaign HTML and Template content are capped at **60 KiB** UTF-8 JSON); oversized bodies are rejected with `413 Payload Too Large` before authentication.
+- Image uploads (`POST /api/organizations/:organizationId/images`): **5 MiB** (PNG, JPEG, GIF, WebP validated via magic bytes; SVG rejected).
+- Contact imports (`POST /api/organizations/:organizationId/contact-imports`): **10 MiB** (UTF-8 CSV or standard Mailchimp audience ZIP), up to 100 columns, 100,000 rows, and 4,096 characters per cell.
+
+## Error handling & status codes
+
+Domain errors return structured JSON envelopes tagged with `_tag` plus error-specific fields:
+
+```json
+// 403 InsufficientScope
+{ "_tag": "InsufficientScope", "required": "contacts:write" }
+
+// 403 BillingAccountReadOnly
+{ "_tag": "BillingAccountReadOnly" }
+
+// 409 PlanVolumeLimitReached (account-scoped figures are null for API keys)
+{
+  "_tag": "PlanVolumeLimitReached",
+  "plan": "pro",
+  "scope": "account",
+  "allowance": null,
+  "limit": null,
+  "sentCount": null
+}
+
+// 429 RateLimited
+{ "_tag": "RateLimited", "retryAfterSeconds": 12 }
+```
+
+| HTTP status | Meaning & common `_tag` values |
+| --- | --- |
+| `400` | Malformed JSON, invalid query/path parameters, or request schema decode failure |
+| `401` | `SignInRequired` — missing/invalid/revoked API key, browser `Origin` header sent with an API key, or API key used on a session-only endpoint |
+| `403` | `InsufficientScope` (includes `required`), `BillingAccountReadOnly` (hosted Billing Account is in read-only mode; reads/exports stay open while writes and sends are blocked), `OrganizationSuspended`, or `InsufficientRole` |
+| `404` | Resource does not exist in this Organization (or caller is not authorized for the Organization ID), such as `OrganizationNotFound`, `ContactNotFound`, `CampaignNotFound`, `ListNotFound`, `TransactionalMessageNotFound` |
+| `409` | State conflict or quota limit, such as `ContactAlreadyExists`, `CampaignNotDraft`, `PlanVolumeLimitReached`, `SendingDomainRequired`, `SendingDomainNotReady`, `PostalAddressRequired`, `TagLimitReached`, `ContactTagLimitReached`, `ListInUse`, `SegmentInUse`, `ContactImportNotStartable` |
+| `413` | Request body exceeded the route’s byte limit (64 KiB JSON, 5 MiB image, or 10 MiB Contact import) |
+| `422` | Semantic or file validation failure, such as `InvalidCsvFile` (`detail`), `InvalidContactImportMapping` (`detail`), `InvalidContactFieldValue`, `InvalidSegmentDefinition`, `InvalidTemplateContent`, `AddressBlocked`, `RecipientSuppressed` (`reason`: `hard-bounce` \| `soft-bounce` \| `complaint`), `ScheduleInPast` |
+| `429` | `RateLimited` (`retryAfterSeconds`, plus `Retry-After` header) |
+| `502` / `503` | Upstream or infrastructure failure: `502` (`SendFailed`, `DnsLookupFailed`, `AddressVerificationUnavailable`, `BillingProviderUnavailable`) or `503` (`DatabaseUnreachable`, `StorageUnavailable`, `BillingNotConfigured`) |
 
 ## Rate limits
 
-Each API key is limited to **600 requests per minute**. Every authenticated API-key response includes standard rate-limit headers:
+Each API key is limited to **600 requests per minute**. Authenticated API-key responses include standard rate-limit headers:
 
 - `RateLimit-Limit` — maximum requests allowed in the current window (`600`).
 - `RateLimit-Remaining` — requests remaining in the current window.
 - `RateLimit-Reset` — seconds until the window resets.
 
-When the limit is exceeded, Mailquilt responds with HTTP `429 Too Many Requests` and includes a `Retry-After` header indicating how many seconds to wait before retrying.
+In addition to the global 600 rpm per-key budget, resource-intensive endpoints enforce stricter caps that also return `429 RateLimited` with `Retry-After` and `retryAfterSeconds`:
+
+| Endpoint | Limit |
+| --- | --- |
+| `contactImports.upload` (`POST .../contact-imports`) | **10 uploads per 10 minutes** per Organization, max **2 concurrent uploads**, max **5 active imports** (`pending_mapping`, `queued`, `processing`) per Organization |
+| `images.upload` (`POST .../images`) | **30 uploads per 10 minutes** per Organization, max **2 concurrent uploads** per Organization |
+| `automations.testSend` (`POST .../automations/:automationId/test-send`) | **10 requests per 10 minutes** (per Organization for API keys; per user for browser sessions) |
+
+## End-to-end example: create a Contact and send a Campaign
+
+Chain an API key carrying `contacts:write`, `lists:write`, `campaigns:read`, and `campaigns:write` to subscribe a Contact, create and preview a Campaign, send it, and read its delivery report:
+
+```bash
+export MQ_BASE="https://mail.example.com/api/organizations/org_..."
+export MQ_KEY="mq_..."
+
+# 1. Create a Contact subscribed to a List
+curl -sS -X POST "$MQ_BASE/contacts" \
+  -H "Authorization: Bearer $MQ_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"ada@example.com","listIds":["lst_..."],"fields":{"first_name":"Ada"}}'
+
+# 2. Create a Campaign draft targeting that List
+CAMPAIGN_ID=$(curl -sS -X POST "$MQ_BASE/campaigns" \
+  -H "Authorization: Bearer $MQ_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "subject": "December product update",
+    "from": { "email": "news@yourdomain.com", "name": "Acme" },
+    "listIds": ["lst_..."],
+    "providerConnectionId": "pvc_...",
+    "html": "<p>Hi {{ first_name | \"there\" }}, here is what shipped this month.</p>",
+    "trackOpens": true,
+    "trackClicks": true
+  }' | jq -r '.id')
+
+# 3. Preview rendered HTML, text, and footer before sending
+curl -sS -X POST "$MQ_BASE/campaigns/$CAMPAIGN_ID/preview" \
+  -H "Authorization: Bearer $MQ_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"ada@example.com","fields":{"first_name":"Ada"}}'
+
+# 4. Start sending (returns status "sending", or "preparing" above 20,000 recipients)
+curl -sS -X POST "$MQ_BASE/campaigns/$CAMPAIGN_ID/send" \
+  -H "Authorization: Bearer $MQ_KEY"
+
+# 5. Poll the Campaign delivery report
+curl -sS "$MQ_BASE/campaigns/$CAMPAIGN_ID/report" \
+  -H "Authorization: Bearer $MQ_KEY"
+```

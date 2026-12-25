@@ -1,0 +1,75 @@
+---
+title: Campaigns, Guardrails & Reports
+description: Target Lists and Segments, schedule across time zones, snapshot large Campaigns asynchronously, use Sample-first and Auto-pause, and inspect Reports.
+---
+
+A **Campaign** is a one-time email that holds its own copy of its subject and content, targets a chosen set of **Lists** and **Segments**, and sends immediately or at a scheduled time through your Organization's **Provider Connection**.
+
+## Prerequisites
+
+Before sending or scheduling a Campaign, ensure your Organization has:
+
+- A configured [Provider Connection](/providers) (defaults to your **Campaigns default** connection, or select an override per Campaign).
+- A verified [Sending Domain](/deliverability/sending-domains) passing live **DKIM** and **DMARC** checks for the Campaign's `From` address.
+- An Organization physical **postal address** set under **Settings → Postal address** (appended automatically to every Campaign footer; missing it returns `409 PostalAddressRequired`).
+- On Mailquilt Cloud (`MAILQUILT_HOSTED=true`), a verified [Tracking Domain](/deliverability/tracking-domains) whenever open or click tracking is enabled (`409 TrackingDomainRequired`).
+
+## Targeting, exclusions, preview, and lifecycle
+
+Create a Campaign under **Send → Campaigns → New campaign** (or start from a [Template](/guides/templates-merge-tags-and-campaigns) via [POST /templates/:templateId/campaigns](/reference/templates/templates-create-campaign)):
+
+- **Lists and Segments:** Include up to **20 Lists** (`listIds`) and up to **10 Segments** (`segmentIds`), and exclude up to **20 Lists** (`excludedListIds`) and up to **10 Segments** (`excludedSegmentIds`). No List or Segment can be both included and excluded. Every eligible Contact receives the Campaign at most once; Contacts with an **Opt-out** or **Suppression** are always skipped.
+- **Preview and test send:** Use **Preview** (`POST .../preview`) to inspect desktop, mobile, dark mode, the required postal-address and unsubscribe footer, and merge tags rendered for a real Contact. Use **Send test** (`POST .../test-send`) to send a live copy through your Provider Connection (rate-limited to 10 test emails per 10 minutes per user; never counts toward hosted monthly volume).
+- **Duplication and draft deletion:** Duplicate any Campaign (`POST .../duplicate`) into a fresh draft. Only `draft` Campaigns can be edited or deleted (`DELETE .../campaigns/:campaignId`); non-draft Campaigns return `409 CampaignNotDraft`.
+
+## Scheduling and time zones
+
+Schedule a draft under **Schedule** (`PUT .../campaigns/:campaignId/schedule`) with a local date-time (`YYYY-MM-DDTHH:MM`) and an explicit **IANA time zone** (such as `America/New_York` or `Europe/London`):
+
+- **Daylight saving time (DST):** If a scheduled local time is skipped when clocks spring forward, Mailquilt moves it later by the length of the skip. If a local time occurs twice when clocks fall back, Mailquilt uses the first occurrence.
+- **Pre-checks and missed schedules:** Mailquilt validates send prerequisites both when scheduling and again at the scheduled send time. If a prerequisite fails when due (for example, the Provider Connection was deleted, Sending Domain DNS broke, no subscribed Contacts remain, or the Billing Account is `read_only` / at volume limit), the Campaign returns to `draft` with `schedule.missed` recording the exact reason.
+- **Unschedule:** Calling **Cancel schedule** (`DELETE .../schedule`) returns a scheduled Campaign to `draft` and clears any missed schedule notice.
+
+## Async `preparing` snapshotting and mid-flight controls
+
+When you send a Campaign (`POST .../send`), Mailquilt snapshots the eligible recipients before dispatching batches:
+
+- **Small Campaigns (`<= 20,000` recipients):** Snapshot inline and transition directly to `sending`.
+- **Large Campaigns (`> 20,000` recipients):** Transition to **`preparing`** and build the recipient snapshot asynchronously in **20,000-row chunks** before automatically moving to `sending`.
+- **While `preparing`:** You can **Cancel** (`POST .../cancel`) to halt preparation immediately or **Duplicate** (`POST .../duplicate`) into a new draft. Editing, deleting, sending again, unscheduling, pausing, and resuming are blocked until snapshotting finishes (`409 CampaignNotDraft` / `409 CampaignNotSending`).
+- **Mid-flight controls:** Once `sending`, you can **Pause** (`POST .../pause`) to hold remaining unsent batches, **Resume** (`POST .../resume`) to continue sending (re-checking Sending Domain and Tracking Domain readiness), or **Cancel** (`POST .../cancel`) to stop remaining unsent recipients permanently.
+
+## Deliverability guardrails
+
+### Sample-first sending
+
+On feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid with webhooks configured, or SMTP with an IMAP bounce mailbox or signed feedback webhook), you can enable **Sample-first sending** for Campaigns with **200 or more** recipients. Mailquilt automatically defaults Sample-first **on** when targeting a newly imported List on a feedback-capable connection:
+
+1. Mailquilt randomly selects **5%** of recipients (clamped between **100 and 1,000**) and dispatches only that sample first.
+2. Once the sample finishes sending, Mailquilt waits **30 minutes** for delayed bounces and complaints to arrive.
+3. If the sample has at least one accepted send, complaints stay `< 0.2%`, and hard bounces stay `< 5%`, Mailquilt automatically sends the remaining **95%**. Otherwise, the Campaign pauses (`sample-failed`) and emails Organization owners via the System Mailer.
+
+### Live Auto-pause
+
+Once any sending Campaign has delivered at least **100** accepted emails (`sent >= 100`), Mailquilt monitors incoming hard-bounce and complaint rates continuously:
+
+- **Complaint ceiling:** **`>= 0.2%`** (below Gmail and Yahoo's `0.3%` spam threshold)
+- **Hard-bounce ceiling:** **`>= 5%`**
+
+Crossing either threshold atomically pauses the Campaign before the next batch claim and notifies Organization **owners**. Explicitly clicking **Resume** records a manual override so the next single bounce or complaint does not immediately re-pause the Campaign.
+
+## Campaign Reports and Delivery Issues
+
+Open any sent, sending, paused, or cancelled Campaign to view its **Report** (`GET /api/organizations/:organizationId/campaigns/:campaignId/report`). Aggregate counts and per-link totals are stored separately from raw delivery events so they survive event retention.
+
+- **Core delivery metrics:** `sent` (accepted by your Provider), `failed` (permanent pre-acceptance failures), `delivered` (derived as `sent - (bounced - syncBounced)`, clamped at `0`), `bounced` (distinct bounced recipients; `hardBounced` and `softBounced` are tracked separately), `complained`, `unsubscribed`, `opened`, and `clicked`.
+- **Apple MPP inflation notice:** `opensInflatedByPrivacyProtection` flags that Apple Mail Privacy Protection and similar email proxies pre-fetch tracking pixels, inflating reported opens beyond confirmed human opens.
+- **Per-link click reporting:** `links` lists every tracked URL with both `uniqueClicks` and `totalClicks`, sorted by `uniqueClicks` descending.
+- **Async feedback indicator (`feedbackTracked`):** `true` when the Campaign's Provider Connection can report delayed bounces and complaints (SES, webhook-configured Mailgun/Postmark/SendGrid, or SMTP with IMAP bounce polling or a feedback webhook).
+- **Per-recipient Delivery Issues drill-down:** Inspect affected recipients by category (`hard-bounce`, `soft-bounce`, `complaint`, or `failed`) in the report UI or via [GET /campaigns/:campaignId/issues](/reference/campaigns/campaigns-issues), including each failure `reason`, whether the address is currently `suppressed`, and `recordedAt` (`email` is `null` if the Contact was later deleted and anonymized).
+
+## Next steps
+
+- [Templates, Images & Merge Tags](/guides/templates-merge-tags-and-campaigns) — build reusable Templates and Liquid merge tags.
+- [Deliverability Overview](/deliverability) — verify Sending Domains, Tracking Domains, and Suppression handling.
+- [Campaigns API reference](/reference/campaigns/campaigns-create) — inspect schemas for creating, scheduling, pausing, and reporting on Campaigns.

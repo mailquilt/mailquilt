@@ -1,57 +1,86 @@
 ---
-title: Templates, Merge Tags & Campaigns
-description: Author reusable Templates in Visual, MJML, or raw HTML mode, use Liquid merge tags with safe fallbacks, and protect sends with Sample-first and Auto-pause guardrails.
+title: Templates, Images & Merge Tags
+description: Author reusable Visual, MJML, or raw HTML Templates from starters, manage local or S3/R2 images, and personalize emails with Liquid merge tags.
 ---
 
-A **Template** is a reusable email design. When you create or send a **Campaign**, Mailquilt copies the Template's content independently—editing a Template later never changes an already-created or sent Campaign.
+A **Template** is a reusable email design. When you create a **Campaign** from a Template, Mailquilt copies the Template's rendered HTML independently—editing or deleting a Template later never changes an existing or sent Campaign.
 
-## Authoring modes
+<Callout type="info" title="Looking for Campaigns, Guardrails & Reports?">
+  Campaign targeting, scheduling, Sample-first sending, Live Auto-pause, and
+  Campaign Reports now live in [Campaigns, Guardrails &
+  Reports](/guides/campaigns-and-reports).
+</Callout>
 
-Create a Template under **Send → Templates → New template** and choose one of three formats:
+## Prerequisites
+
+- An Organization with Member access (or an API key with `campaigns:read` / `campaigns:write`).
+
+## Authoring modes and starter Templates
+
+Create a Template under **Send → Templates → New template**, or click **Browse starters** to start from Mailquilt's built-in **Starter Template gallery** (newsletters, announcements, and transactional layouts that automatically pre-fill your Organization's name).
 
 | Mode | Best for | Notes |
 | --- | --- | --- |
-| **Visual** | Newsletters and everyday announcements | Drag-and-drop block editor with optional S3-backed image uploads (PNG, JPEG, GIF, WebP up to 5 MiB; SVG rejected). |
+| **Visual** | Newsletters and everyday announcements | Drag-and-drop block editor with built-in image uploads and Starter Templates. |
 | **MJML** | Responsive custom layouts | Compiled directly in the browser before saving. |
 | **HTML** | Existing hand-coded emails | Full raw HTML control. |
-
-Every Template and Campaign payload is kept within **60 KiB** UTF-8 JSON so requests stay inside the 64 KiB API body limit. The editor displays a live budget meter as you work, and Mailquilt generates the plain-text part automatically at send time.
 
 <Callout type="note" title="Format is locked after saving">
   Choose Visual, MJML, or HTML before saving a new Template. To switch formats
   later, create a new Template.
 </Callout>
 
-## Liquid merge tags and fallbacks
+### Size budget and automatic plain text
 
-Use the **Insert merge tag** popover in the Template subject line or body editor to insert `email` or any Organization custom field (`text`, `number`, `date`, or `boolean`):
+- **60 KiB combined budget:** Every Template's combined UTF-8 JSON size (`document + mjml + html + text`) must fit within **60 KiB** so create and update requests stay inside the API's 64 KiB body limit. The editor displays a live budget meter as you work.
+- **Automatic plain-text generation:** When `text` is omitted or `null` at save time, Mailquilt automatically generates a clean plain-text version from the rendered `html` and saves it alongside the Template.
+
+### Example: MJML Template with Liquid merge tags
+
+```xml
+<mjml>
+  <mj-body background-color="#f8f7f4">
+    <mj-section background-color="#ffffff" padding="24px">
+      <mj-column>
+        <mj-text font-size="16px" line-height="24px">
+          Hi {{ first_name | "there" }},
+        </mj-text>
+        <mj-text font-size="15px" line-height="22px">
+          Your {{ field.plan_tier | default: "Standard" }} summary is ready.
+        </mj-text>
+        <mj-button href="https://app.example.com/dashboard">
+          Open dashboard
+        </mj-button>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>
+```
+
+## Image storage and the Media Library
+
+Upload and browse Organization assets inside the Visual Template editor's **Media Library**, or manage them programmatically via `/api/organizations/:organizationId/images` (uploaded images are served publicly at `/images/:organizationId/:imageId`):
+
+- **Validation and limits:** Maximum **5 MiB** per image. Mailquilt sniffs true file types from **magic bytes** only (accepting **PNG**, **JPEG**, **GIF**, and **WebP**; **SVG** and unrecognized formats are always rejected).
+- **Local disk storage (single-node self-hosted):** When `S3_*` is unset on a single-node self-hosted install (`MAILQUILT_HOSTED=false`, `MAILQUILT_RUNTIME_MODE=all`), Mailquilt automatically stores images on local disk in `/var/lib/mailquilt/storage` when backed by a persistent mountpoint (pre-wired in `compose.yaml` and `compose.coolify.yaml`), or at the path set in `STORAGE_LOCAL_DIR`.
+- **Optional S3 / R2 object storage:** Configure `S3_*` environment variables for Cloudflare R2, Amazon S3, MinIO, or any S3-compatible bucket (required on hosted and split `api`/`worker` deployments). See [Configuration Reference](/self-hosting/configuration) for exact variables.
+
+## Liquid merge tags and safety caps
+
+Use the **Insert merge tag** popover in any Template, Campaign, or Automation subject line or body to insert `email` or any Organization custom field (`text`, `number`, `date`, or `boolean`):
 
 ```liquid
 Hello {{ first_name | default: 'there' }},
+Welcome back, {{ first_name | "there" }} ({{ field.company | default: "Acme" }}).
 ```
 
-- **Basic tag:** `{{ first_name }}` renders the Contact's field value (blank if unset).
-- **Fallback tag:** `{{ first_name | default: 'there' }}` substitutes the fallback string when a Contact's field is empty or null.
-- **Automatic escaping:** Merge-tag values are HTML-escaped inside the email body and stripped of CR/LF characters inside the subject line.
-- **Campaign preview:** On a Campaign draft, use **Preview** to inspect desktop, mobile, dark mode, the required postal-address and unsubscribe footer, and merge tags rendered for a real Contact.
+- **Basic and explicit field tags:** `{{ email }}`, `{{ first_name }}`, and explicit `{{ field.first_name }}` render the Contact's value (blank if unset).
+- **Fallback syntax:** Both Liquid-style `{{ first_name | default: 'there' }}` and shorthand `{{ first_name | "there" }}` substitute the fallback string whenever the Contact's field is empty or `null`.
+- **Context-aware escaping:** Merge-tag values and fallbacks are HTML-escaped inside the email body (with extra attribute escaping inside unquoted HTML attributes) and stripped of CR/LF line breaks inside subject lines to prevent header injection.
+- **Expansion caps:** Each render pass allows at most **500 merge-tag substitutions** and caps expanded output at **512 KiB** for HTML/plain-text bodies and **1,000 characters** for subject lines; tags beyond the cap render as empty strings while keeping surrounding markup intact.
 
-## Campaigns and safety guardrails
+## Next steps
 
-Under **Send → Campaigns → New campaign**, choose your **Provider Connection**, `From` address (at a verified [Sending Domain](/deliverability/sending-domains)), target **Lists** and/or **Segments**, and any excluded Lists or Segments (up to 20 included/excluded Lists and 10 included/excluded Segments). Send immediately or **Schedule** with an explicit IANA time zone. While sending, you can **Pause**, **Resume**, or **Cancel** mid-flight.
-
-### Live Auto-pause on bounce or complaint spikes
-
-Once a sending Campaign has delivered at least **100** accepted emails (`sent >= 100`), Mailquilt checks incoming hard-bounce and complaint rates continuously:
-
-- **Complaint ceiling:** **`>= 0.2%`** (below Gmail and Yahoo's `0.3%` spam threshold)
-- **Hard-bounce ceiling:** **`>= 5%`**
-
-Crossing either threshold atomically pauses the Campaign, stops remaining batches before their next claim, and emails Organization **owners** via the System Mailer. If you explicitly **Resume** an auto-paused Campaign, Mailquilt records the override so the next single event does not immediately re-pause it.
-
-### Sample-first sending
-
-On feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid with webhooks configured, or SMTP with an IMAP bounce mailbox or feedback webhook), you can enable **Sample-first sending** for Campaigns with **200 or more** recipients (defaulted on for newly imported Lists):
-
-1. Mailquilt randomly selects **5%** of recipients (clamped between **100 and 1,000**) and sends only that sample first.
-2. After the sample settles, Mailquilt waits **30 minutes** for delayed bounces and complaints to arrive.
-3. If the sample has at least one accepted send, complaints `< 0.2%`, and hard bounces `< 5%`, Mailquilt automatically dispatches the remaining **95%**. Otherwise, the Campaign pauses (`sample-failed`) and emails Organization owners.
+- [Campaigns, Guardrails & Reports](/guides/campaigns-and-reports) — turn a Template into a Campaign, preview with a real Contact, and send safely.
+- [Contacts, Lists & Signup Forms](/guides/contacts-lists-and-signup-forms) — define typed custom fields to use in merge tags.
+- [Templates API reference](/reference/templates/templates-create) — create and manage Templates programmatically.

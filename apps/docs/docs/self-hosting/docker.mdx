@@ -1,6 +1,6 @@
 ---
 title: Self-Host with Docker Compose
-description: Run Mailquilt and PostgreSQL on any Linux server or local machine with Docker Compose, HTTPS, release signature verification, and automatic boot migrations.
+description: Deploy Mailquilt and PostgreSQL with Docker Compose, HTTPS, signed GHCR images, local or S3 image storage, and automatic boot migrations.
 ---
 
 Mailquilt runs as a single Bun 1.5 container backed by PostgreSQL, with built-in local disk image storage (and optional S3-compatible object storage). It serves the dashboard, the JSON API, public recipient pages, and background `pg-boss` sending workers from one process—no Redis or separate worker container required.
@@ -33,35 +33,60 @@ Mailquilt runs as a single Bun 1.5 container backed by PostgreSQL, with built-in
   </Step>
 
   <Step title="Generate secrets and create .env">
-    Generate the three required secrets with `openssl`:
+    Generate the three required secrets with `openssl` and create `.env`:
 
-    ```bash
-    cat <<EOF > .env
-    # Pin a specific release tag (for example 0.8.1, or 0.8.1-aot for experimental AOT) in production
-    MAILQUILT_VERSION=latest
+    <Tabs>
+      <Tab title="Production (HTTPS server)">
+        ```bash
+        cat <<EOF > .env
+        # Pin a specific release tag (for example 0.8.1, or 0.8.1-aot for experimental AOT) in production
+        MAILQUILT_VERSION=0.8.1
 
-    # Public origin people open Mailquilt at (use https:// on a server)
-    APP_URL=https://mail.example.com
+        # Public HTTPS origin people open Mailquilt at
+        APP_URL=https://mail.example.com
 
-    # At least 32 random characters for Better Auth session signing
-    AUTH_SECRET=$(openssl rand -base64 32)
+        # At least 32 random characters for Better Auth session signing
+        AUTH_SECRET=$(openssl rand -base64 32)
 
-    # Versioned 32-byte base64 key sealing Provider credentials and signed email links
-    ENCRYPTION_KEYS=1:$(openssl rand -base64 32)
+        # Versioned 32-byte base64 key sealing Provider credentials and signed email links
+        ENCRYPTION_KEYS=1:$(openssl rand -base64 32)
 
-    # Alphanumeric only, embedded into DATABASE_URL
-    POSTGRES_PASSWORD=$(openssl rand -hex 32)
+        # Alphanumeric only, embedded into DATABASE_URL
+        POSTGRES_PASSWORD=$(openssl rand -hex 32)
 
-    # Header your reverse proxy overwrites with the real client IP
-    CLIENT_IP_HEADER=X-Real-IP
-    EOF
-    chmod 600 .env
-    ```
+        # Header your reverse proxy overwrites with the real client IP
+        CLIENT_IP_HEADER=X-Real-IP
+        EOF
+        chmod 600 .env
+        ```
+      </Tab>
 
-    To try Mailquilt locally on your own machine without a reverse proxy, set `APP_URL=http://localhost:3000` and leave `CLIENT_IP_HEADER` unset.
+      <Tab title="Local trial (http://localhost:3000)">
+        ```bash
+        cat <<EOF > .env
+        MAILQUILT_VERSION=0.8.1
+
+        # Local evaluation without a reverse proxy (browsers allow Secure cookies on localhost)
+        APP_URL=http://localhost:3000
+
+        # At least 32 random characters for Better Auth session signing
+        AUTH_SECRET=$(openssl rand -base64 32)
+
+        # Versioned 32-byte base64 key sealing Provider credentials and signed email links
+        ENCRYPTION_KEYS=1:$(openssl rand -base64 32)
+
+        # Alphanumeric only, embedded into DATABASE_URL
+        POSTGRES_PASSWORD=$(openssl rand -hex 32)
+        EOF
+        chmod 600 .env
+        ```
+
+        Leave `CLIENT_IP_HEADER` unset for local testing so Mailquilt reads the direct peer IP instead of trusting an unstripped header.
+      </Tab>
+    </Tabs>
 
     <Callout type="info" title="Forwarding extra environment variables">
-      The default `compose.yaml` only forwards the standard self-host variables (such as `APP_URL`, `AUTH_SECRET`, `ENCRYPTION_KEYS`, `POSTGRES_PASSWORD`, `CLIENT_IP_HEADER`, `S3_*`, and `MAILQUILT_VERSION`). To set additional optional variables such as `SYSTEM_MAILER_*`, `PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`, `TLS_ALLOW_SECRET`, or `OTEL_*`, add them under `services.app.environment:` in a `compose.override.yaml` (see the [configuration reference](/self-hosting/configuration)).
+      The default `compose.yaml` forwards the 21 core self-host variables (`APP_URL`, `AUTH_SECRET`, `ENCRYPTION_KEYS`, `DATABASE_URL`, `CLIENT_IP_HEADER`, `BLOCK_PRIVATE_NETWORKS`, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, `DISABLE_UPDATE_CHECK`, `DISABLE_TELEMETRY`, `S3_*`, `GOOGLE_CLIENT_*`, `GITHUB_CLIENT_*`, and `TURNSTILE_*`). To set additional optional variables such as `SYSTEM_MAILER_*`, `PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`, `TLS_ALLOW_SECRET`, `METRICS_SECRET`, or `OTEL_*`, add them under `services.app.environment:` in a `compose.override.yaml` (see the [configuration reference](/self-hosting/configuration)).
     </Callout>
 
   </Step>
@@ -83,12 +108,17 @@ Mailquilt runs as a single Bun 1.5 container backed by PostgreSQL, with built-in
   </Step>
 
   <Step title="Configure your reverse proxy">
-    Forward HTTPS traffic for `APP_URL` to `127.0.0.1:3000` (or the `PORT` you configured) and pass the real client IP in the header you named in `CLIENT_IP_HEADER`:
+    Forward HTTPS traffic for `APP_URL` to `127.0.0.1:3000` (or the `PORT` you configured), pass the real client IP in the header you named in `CLIENT_IP_HEADER`, and block `/api/internal/*` at the public proxy so internal metrics and TLS-allow endpoints are never publicly reachable:
 
     <Tabs>
       <Tab title="Caddy">
         ```text Caddyfile
         mail.example.com {
+          # Keep internal metrics and TLS-allow endpoints off the public internet
+          handle /api/internal/* {
+            respond 404
+          }
+
           reverse_proxy 127.0.0.1:3000 {
             header_up X-Real-IP {remote_host}
           }
@@ -104,8 +134,15 @@ Mailquilt runs as a single Bun 1.5 container backed by PostgreSQL, with built-in
 
           client_max_body_size 11m;
 
+          # Keep internal metrics and TLS-allow endpoints off the public internet
+          location /api/internal/ {
+            return 404;
+          }
+
           location / {
             proxy_pass http://127.0.0.1:3000;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
             proxy_set_header Host $host;
             proxy_set_header X-Forwarded-Proto $scheme;
             proxy_set_header X-Real-IP $remote_addr;
@@ -115,8 +152,14 @@ Mailquilt runs as a single Bun 1.5 container backed by PostgreSQL, with built-in
       </Tab>
     </Tabs>
 
+    Verify your proxy and TLS setup before opening the dashboard:
+
+    ```bash
+    curl -fsS https://mail.example.com/health
+    ```
+
     <Callout type="tip" title="Client IP header behind Cloudflare">
-      If Cloudflare proxies traffic in front of your reverse proxy, set `CLIENT_IP_HEADER=CF-Connecting-IP` instead of `X-Real-IP` so rate limits apply per visitor instead of per proxy node. Mailquilt ignores `X-Forwarded-For` by default because clients can forge it.
+      If Cloudflare proxies traffic in front of your reverse proxy, set `CLIENT_IP_HEADER=CF-Connecting-IP` instead of `X-Real-IP` so rate limits apply per visitor instead of per proxy node. Mailquilt ignores `X-Forwarded-For` by default because clients can forge it. For Traefik and split-domain hardening examples, see [Operations & Troubleshooting](/self-hosting/operations-and-troubleshooting#traefik-and-split-domain-reverse-proxy-hardening).
     </Callout>
 
   </Step>
@@ -177,7 +220,7 @@ S3_SECRET_ACCESS_KEY=<your-s3-secret-access-key>
 `S3_*` automatically takes precedence over the mounted `storage` volume (and logs a startup warning if local files remain in `/var/lib/mailquilt/storage`). Because both backends use the exact same key layout (`organizations/<organizationId>/images/<imageId>`) and public `/images/…` URLs, moving existing uploads from local disk to S3/R2 keeps every sent email working:
 
 1. Add the `S3_*` variables above to `.env` and restart the container (`docker compose up -d app`).
-2. Run Mailquilt's built-in idempotent sync command inside the container (copies any missing files to S3 without deleting local files):
+2. Run Mailquilt's built-in idempotent sync command inside the container (copies any missing files to S3 without deleting local files; pass `--source /absolute/path` if your files are outside `/var/lib/mailquilt/storage`):
 
 ```bash
 # Default Bun JIT image:
@@ -185,7 +228,12 @@ docker compose exec app bun apps/server/dist/main.mjs sync-local-to-s3
 
 # Bun AOT image (-aot tags):
 docker compose exec app ./mailquilt-server sync-local-to-s3
+
+# Custom local directory (for example a migrated STORAGE_LOCAL_DIR mount):
+docker compose exec app bun apps/server/dist/main.mjs sync-local-to-s3 --source /custom/storage/path
 ```
+
+When all objects sync with zero failures, `sync-local-to-s3` writes a `.mailquilt-synced-to-s3` marker file in the source directory containing a SHA-256 fingerprint of your `S3_ENDPOINT` and `S3_BUCKET` (best-effort, so read-only volumes still finish cleanly). That marker silences the startup warning about leftover local files until you switch to a different bucket or endpoint.
 
 3. Verify existing images load from S3, then remove the old `storage` volume when ready.
 
@@ -215,9 +263,9 @@ cosign verify-attestation \
 ## Health checks, backups, and upgrades
 
 - **Health endpoint:** `GET /health` returns HTTP `200` when the server and PostgreSQL are healthy. `compose.yaml` checks it every 10 seconds with a 30-second start period.
-- **Graceful shutdown:** `compose.yaml` sets `stop_grace_period: 90s` so queue workers (20s), HTTP (10s), tracking events (15s), queue SQL close (5s), billing usage (5s), the System Mailer (10s), Redis (2s), and automations/API-key flushers (5s) can drain cleanly (up to 72s sequential worst case) before exit.
-- **Backups:** Back up both your PostgreSQL database (`pg_dump`) and your `.env` file. Losing `ENCRYPTION_KEYS` makes stored Provider Connection credentials unreadable and invalidates existing signed unsubscribe, preferences, confirmation, and Amazon SNS webhook links.
-- **Upgrades:** Pin `MAILQUILT_VERSION` to the new release tag, pull the image, and recreate the `app` container. Migrations are expand-then-contract and run automatically on boot:
+- **Graceful shutdown:** `compose.yaml` sets `stop_grace_period: 90s` so queue workers (20s), HTTP (10s), tracking events (15s), queue SQL close (5s), billing usage (5s), the System Mailer (10s), Redis (2s), and Automations/API-key flushers (5s) can drain cleanly (up to 72s sequential worst case) before exit.
+- **Backups:** Back up your PostgreSQL database (`pg_dump`), your `.env` file, and the `storage` volume (if using local disk storage). Losing `ENCRYPTION_KEYS` makes stored Provider Connection credentials unreadable and invalidates existing signed unsubscribe, preferences, confirmation, and Amazon SNS webhook links. See [Operations & Troubleshooting](/self-hosting/operations-and-troubleshooting) for full backup, restore, and key rotation commands.
+- **Upgrades:** Pin `MAILQUILT_VERSION` to the new release tag, back up PostgreSQL, pull the image, and recreate the `app` container. Migrations are expand-then-contract and run automatically on boot:
 
 ```bash
 docker compose pull app
@@ -235,20 +283,24 @@ docker compose up -d app
     Every environment variable for networking, System Mailer, S3, OAuth,
     Turnstile, OpenTelemetry, and telemetry.
   </Card>
+  <Card
+    title="Operations & Troubleshooting"
+    href="/self-hosting/operations-and-troubleshooting"
+    icon="wrench"
+  >
+    Copy-pasteable backup/restore, upgrade, key rotation, Prometheus metrics,
+    and troubleshooting runbooks.
+  </Card>
+  <Card
+    title="Scaling & Multi-Replica"
+    href="/self-hosting/scaling"
+    icon="network"
+  >
+    Move to split `api`/`worker` containers with PgBouncer, Valkey, and S3/R2
+    when you outgrow a single VPS.
+  </Card>
   <Card title="Connect Amazon SES" href="/providers/amazon-ses" icon="cloud">
     Connect your Organization's first Provider Connection with 1-click
     CloudFormation or an IAM access key.
-  </Card>
-  <Card title="Connect SMTP" href="/providers/smtp" icon="mail">
-    Send through Postmark, Mailgun, Resend, Brevo, SendGrid, Microsoft 365, or a
-    custom relay.
-  </Card>
-  <Card
-    title="Sending Domain DNS"
-    href="/deliverability/sending-domains"
-    icon="shield-check"
-  >
-    Publish DKIM, DMARC, and SPF records so Campaigns pass inbox authentication
-    checks.
   </Card>
 </CardGroup>

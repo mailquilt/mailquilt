@@ -1,0 +1,56 @@
+---
+title: Deliverability Overview
+description: Protect sender reputation with Sending Domain DNS checks, custom Tracking Domains, List consent rules, Suppressions, and email address checks.
+sidebar:
+  label: Overview
+---
+
+Mailquilt treats deliverability as a set of enforced guardrails rather than optional advice. Before an email leaves your Provider Connection, Mailquilt verifies your Sending Domain's DNS authentication, aligns tracked links on your own Tracking Domain, and checks each Contact's Subscription, Opt-out, and Suppression status inside PostgreSQL.
+
+## Deliverability guides
+
+<CardGroup cols={2}>
+  <Card
+    title="Sending Domain DNS Setup"
+    href="/deliverability/sending-domains"
+    icon="shield-check"
+  >
+    Publish DKIM, DMARC, SPF, and custom return-path records—manually, via
+    1-click ephemeral Cloudflare DNS publishing, or BIND zone export.
+  </Card>
+  <Card
+    title="Tracking Domains & On-Demand TLS"
+    href="/deliverability/tracking-domains"
+    icon="globe"
+  >
+    Serve open pixels and click redirects from your own CNAME subdomain and
+    automate HTTPS certificates with Caddy `on_demand_tls`.
+  </Card>
+  <Card
+    title="Consent, Opt-outs & Suppressions"
+    href="/deliverability/consent-and-suppressions"
+    icon="shield-alert"
+  >
+    Understand List Subscriptions, double opt-in, RFC 8058 one-click
+    unsubscribe, Organization Opt-outs, and permanent bounce/complaint
+    Suppressions.
+  </Card>
+  <Card
+    title="Address Checks & Verification"
+    href="/guides/address-checks-and-verification"
+    icon="check-circle"
+  >
+    Block or flag disposable, role-based, or invalid MX addresses on signup and
+    import—or connect BYO ZeroBounce, MillionVerifier, or Bouncer.
+  </Card>
+</CardGroup>
+
+## How the guardrails fit together
+
+| Layer | What Mailquilt enforces | Where to configure |
+| --- | --- | --- |
+| **Sending Domains** | Live DKIM and DMARC DNS checks before every Campaign send/schedule, and 15-minute cached DNS checks for Transactional Messages and Automations. | [Sending Domain DNS Setup](/deliverability/sending-domains) |
+| **Tracking Domains** | Branded `/t/o` and `/t/c` tracking links on your own subdomain (required on hosted installs when tracking is enabled). | [Tracking Domains & On-Demand TLS](/deliverability/tracking-domains) |
+| **Consent & Suppressions** | Just-in-time PostgreSQL checks for List Subscriptions, Organization Opt-outs, and monotonic bounce/complaint Suppressions. | [Consent, Opt-outs & Suppressions](/deliverability/consent-and-suppressions) |
+| **Address Checks** | Built-in syntax, MX, disposable, and role-address checks plus optional external verification before bad addresses enter your Lists. | [Address Checks & Verification](/guides/address-checks-and-verification) |
+| **Sample-first & Auto-pause** | Live bounce and complaint rate guardrails that pause unhealthy Campaigns automatically before reputation damage spreads. | [Campaigns & Reports](/guides/campaigns-and-reports) and [Provider Connections](/providers) |

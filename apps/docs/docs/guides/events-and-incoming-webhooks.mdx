@@ -1,20 +1,25 @@
 ---
 title: Events API & Incoming Webhooks
-description: Report Contact Events from your backend with 24-hour idempotency or ingest signed JSON webhooks from Typeform, Tally, Cal.com, Calendly, and custom tools using safe JSON-path mapping.
+description: Report Contact Events with 24-hour idempotency or ingest signed webhooks from Typeform, Tally, Cal.com, Calendly, and custom tools via JSON-path maps.
 ---
 
 Mailquilt gives you two ways to feed external activity into your audience:
 
-1. **Events API:** Push structured Contact Events (`evt_…`) directly from your application backend using a scoped `mq_` API key.
+1. **Events API:** Push structured Contact **Events** (`evt_…`) directly from your application backend using a scoped `mq_` API key.
 2. **Incoming Webhooks:** Receive signed HTTP POST webhooks (`whk_…`) from form builders, booking tools, or custom systems and map JSON payloads to Contacts, Lists, Tags, and Events—no middleware required.
 
-Events recorded through either path appear on each Contact’s timeline, power `event` predicates in [Segments](/guides/segments-and-tags), and fire `event_recorded` Triggers in [Core Automations](/guides/automations).
+Events recorded through either path appear in each Contact’s **Events** tab (and can trigger [Segments](/guides/segments-and-tags) and [Core Automations](/guides/automations)).
+
+## Prerequisites
+
+- **Events API:** A Member session or a scoped `mq_…` API key carrying `events:write` (and `events:read` for listing Events and discovering Event names).
+- **Incoming Webhooks:** Organization **admin** or **owner** role on a signed-in session (webhook management endpoints are session-only and never accessible via API keys).
 
 ## Events API
 
 ### Recording an Event
 
-Send `POST /api/organizations/:organizationId/events` with an API key carrying `events:write` (or a signed-in Member session):
+Send [POST /organizations/:organizationId/events](/reference/events/events-create) with an API key carrying `events:write` (or a signed-in Member session):
 
 ```bash
 curl -X POST https://mail.example.com/api/organizations/org_.../events \
@@ -42,9 +47,10 @@ curl -X POST https://mail.example.com/api/organizations/org_.../events \
 - **24-hour replay deduplication (`idempotencyKey`):** Optional string (up to 255 characters). Re-sending the same `idempotencyKey` within **24 hours** for the same Organization returns the original `ContactEvent` without creating a duplicate Event or firing Automation Triggers a second time.
 - **Retention:** Stored in monthly `contact_events` partitions controlled by `EVENT_RETENTION_MONTHS` (**13 months** on Mailquilt Cloud; configurable `1`–`1200` or `forever` on self-hosted installs).
 
-### Listing Events for a Contact
+### Discovering Event names and listing Contact Events
 
-Read retained Events newest-first with cursor pagination (up to 50 per page, requires `events:read`):
+- **Event name discovery:** Call [GET /organizations/:organizationId/events/names](/reference/events/events-list-names) (`events:read`) to list distinct retained Event names in your Organization—useful for populating Segment rules and Automation Triggers without guessing exact names.
+- **Contact Events:** Read retained Events for one Contact newest-first with cursor pagination (up to 50 per page, requires `events:read`):
 
 ```bash
 curl "https://mail.example.com/api/organizations/org_.../contacts/cnt_.../events" \
@@ -53,7 +59,7 @@ curl "https://mail.example.com/api/organizations/org_.../contacts/cnt_.../events
 
 ## Incoming Webhooks
 
-Create and configure Incoming Webhooks as an Organization **admin** or **owner** under **Organization settings → Incoming webhooks** (webhook management endpoints are session-only and never accessible via API keys).
+Create and configure Incoming Webhooks as an Organization **admin** or **owner** under **Settings → Incoming webhooks** (webhook management endpoints are session-only and never accessible via API keys).
 
 Every Incoming Webhook receives a unique signed ingestion URL:
 
@@ -82,7 +88,10 @@ Mailquilt verifies every request in constant time before parsing JSON or writing
 
 <Steps>
   <Step title="Create the webhook in capture mode">
-    Under **Organization settings → Incoming webhooks → New webhook**, give the webhook a name, pick a signature mode, and paste the signing secret from your external tool. New webhooks without an `emailPath` start with **Capture mode** enabled.
+    Under **Settings → Incoming webhooks**, click **Add incoming webhook**, give
+    the webhook a name, pick a signature mode, paste the signing secret from
+    your external tool, and click **Create webhook**. New webhooks without an
+    `emailPath` start with **Capture mode** enabled.
   </Step>
 
 <Step title="Send a test payload">
@@ -106,6 +115,18 @@ Mailquilt verifies every request in constant time before parsing JSON or writing
   </Step>
 </Steps>
 
+### Delivery diagnostics log
+
+Mailquilt keeps a rolling **20-entry delivery diagnostics log** (`whd_…`) for every Incoming Webhook, visible on the webhook's detail page and via [GET /organizations/:organizationId/incoming-webhooks/:webhookId/deliveries](/reference/incoming-webhooks/incoming-webhooks-list-deliveries):
+
+| Outcome | Meaning |
+| --- | --- |
+| `processed` | Signature verified, JSON parsed, and mapped Contact/List/Tag/Event updates applied. |
+| `captured` | Signature verified and payload saved as a capture sample (before enabling or while capture mode is on). |
+| `skipped` | Request verified and parsed, but no Contact update was applied (for example, webhook disabled or email path missing/invalid). |
+| `auth_failed` | Signature or shared-secret verification failed (`401`). |
+| `invalid_json` | Request body could not be parsed as a valid JSON object (`400`). |
+
 ### JSON-path syntax
 
 Mailquilt evaluates JSON paths using a strict own-property parser (max **256 characters**, max **16 traversal segments**, prototype keys `__proto__`, `constructor`, and `prototype` always blocked):
@@ -114,3 +135,8 @@ Mailquilt evaluates JSON paths using a strict own-property parser (max **256 cha
 - **Array index:** `form_response.answers[0].email` (index `0`–`10000`)
 - **Quoted keys (for keys with hyphens or spaces):** `data["first-name"]`
 - **Equality array filters:** `data.fields[?key=="email"].value` or `form_response.answers[?field.ref=="work_email"].email` (supports string, number, boolean, and `null` literals)
+
+## Next steps
+
+- [Core Automations](/guides/automations) — trigger multi-step flows automatically when an Event is recorded.
+- [Segments & Tags](/guides/segments-and-tags) — filter Contacts by Event history and Event properties.
