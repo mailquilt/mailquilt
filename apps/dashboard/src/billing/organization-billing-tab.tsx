@@ -1660,8 +1660,8 @@ const OverOrgLimitAlert = ({
             </p>
             <p className="text-sm leading-snug text-pretty">
               Sending and writes stay paused for this organization until the
-              billing account owner adds extra organizations or removes excess
-              ones.
+              billing account owner updates the plan or removes excess
+              organizations.
             </p>
           </div>
         </div>

@@ -3006,7 +3006,7 @@ describe("trial extension CTA", () => {
     ).resolves.toBeDefined();
     expect(
       screen.getByText(
-        "Sending and writes stay paused for this organization until the billing account owner adds extra organizations or removes excess ones."
+        "Sending and writes stay paused for this organization until the billing account owner updates the plan or removes excess organizations."
       )
     ).toBeDefined();
     expect(

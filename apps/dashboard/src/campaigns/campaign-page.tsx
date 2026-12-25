@@ -873,7 +873,8 @@ const AlreadySentBanner = ({
 };
 
 const isBillingReadOnly = (billing: OrganizationBilling | undefined) =>
-  billing?.hosted === true && billing.billingAccount?.status === "read_only";
+  billing?.hosted === true &&
+  billing.billingAccount?.organizationReadOnly === true;
 
 const isVolumeLimitReached = (billing: OrganizationBilling | undefined) => {
   if (billing?.hosted !== true || billing.usage === null) {

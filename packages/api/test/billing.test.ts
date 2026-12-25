@@ -2109,12 +2109,30 @@ layer(
           return yield* Effect.die(new Error("Expected Billing Account ID"));
         }
 
-        const admin = yield* adminClient;
-
-        yield* admin.instance.setBillingAccountBeta({
-          params: { billingAccountId },
-          payload: { betaMonthlyLimit: null, enabled: true },
+        const activateRes = yield* postCreemWebhook({
+          eventType: "checkout.completed",
+          id: "evt_excess_agency_activate",
+          object: {
+            customer: { id: "cust_excess_agency_1" },
+            metadata: { billingAccountId },
+            product: { id: "prod_agency_mo" },
+            subscription: { id: "sub_excess_agency_1" },
+          },
         });
+
+        assert.strictEqual(activateRes.status, 200);
+
+        const upgraded = yield* owner.billing.updatePlan({
+          params: params1,
+          payload: {
+            billingInterval: "monthly",
+            extraOrganizations: 1,
+            extraVolumeBlocks: 0,
+            plan: "agency",
+          },
+        });
+
+        assert.strictEqual(upgraded.billingAccount?.organizationLimit, 6);
 
         let sixthOrgId = org1.id;
 
@@ -2131,23 +2149,44 @@ layer(
         const org1Member = yield* inviteAndJoin(owner, org1.id, "member");
         const org6Member = yield* inviteAndJoin(owner, sixthOrgId, "member");
 
-        yield* admin.instance.setBillingAccountBeta({
-          params: { billingAccountId },
-          payload: { betaMonthlyLimit: null, enabled: false },
+        const cancelRes = yield* postCreemWebhook({
+          eventType: "subscription.canceled",
+          id: "evt_excess_agency_cancel",
+          object: {
+            customer: "cust_excess_agency_1",
+            id: "sub_excess_agency_1",
+          },
         });
 
-        const activateRes = yield* postCreemWebhook({
+        assert.strictEqual(cancelRes.status, 200);
+
+        const reactivateRes = yield* postCreemWebhook({
           eventType: "checkout.completed",
-          id: "evt_excess_agency_1",
+          id: "evt_excess_agency_reactivate",
           object: {
             customer: { id: "cust_excess_agency_1" },
             metadata: { billingAccountId },
             product: { id: "prod_agency_mo" },
-            subscription: { id: "sub_excess_agency_1" },
+            subscription: { id: "sub_excess_agency_2" },
           },
         });
 
-        assert.strictEqual(activateRes.status, 200);
+        assert.strictEqual(reactivateRes.status, 200);
+
+        const afterReactivate = yield* owner.billing.get({ params: params1 });
+        assert.strictEqual(afterReactivate.billingAccount?.status, "active");
+        assert.strictEqual(
+          afterReactivate.billingAccount?.extraOrganizations,
+          0
+        );
+        assert.strictEqual(
+          afterReactivate.billingAccount?.organizationLimit,
+          5
+        );
+        assert.strictEqual(
+          afterReactivate.billingAccount?.organizationCount,
+          6
+        );
 
         const org1MemberBilling = yield* org1Member.client.billing.get({
           params: params1,
