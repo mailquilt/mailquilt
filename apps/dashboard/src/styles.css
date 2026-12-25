@@ -1157,6 +1157,14 @@ aside.mq-frame {
   max-width: calc(var(--mq-form-width) + var(--gutter) * 2);
 }
 
+.mq-page:has(.mq-setup-column) .mq-shell-banner {
+  max-width: calc(44rem + var(--gutter) * 2);
+}
+
+.mq-page:has(.mq-shell-banner) .mq-setup-column {
+  padding-top: 0;
+}
+
 /*
  * A page that reads as one column, such as Instance settings or a form:
  * capped at the form width and centred, so a wide window doesn't leave a
@@ -1441,10 +1449,19 @@ aside.mq-frame {
   }
 }
 
-/* Kumo's warning banner, readable in light mode (WCAG 1.4.3): text, icon and its action's ring. */
-:root[data-theme="mailquilt"]:not([data-mode="dark"]) .bg-kumo-warning-tint {
+/* Mailquilt warning & danger banner palette across light and dark mode (WCAG 1.4.3). */
+:root[data-theme="mailquilt"] .bg-kumo-warning-tint {
+  background-color: var(--mq-warning-bg);
+  border: 1px solid var(--mq-warning-border);
   --text-color-kumo-warning: var(--mq-warning-text);
   --color-kumo-warning: var(--mq-warning-text);
+}
+
+:root[data-theme="mailquilt"] .bg-kumo-danger-tint {
+  background-color: var(--mq-danger-bg);
+  border: 1px solid var(--mq-danger-border);
+  --text-color-kumo-danger: var(--mq-danger-text);
+  --color-kumo-danger: var(--mq-danger-text);
 }
 
 /* Banner messages never end on one word. */

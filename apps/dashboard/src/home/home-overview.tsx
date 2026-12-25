@@ -1,4 +1,4 @@
-import { Banner, Button, LinkButton } from "@cloudflare/kumo";
+import { Button, LinkButton } from "@cloudflare/kumo";
 import { hasRole } from "@repo/domain";
 import type {
   ApiKey,
@@ -28,7 +28,6 @@ import {
 } from "../audience/format.ts";
 import type { SuppressionSearch } from "../audience/suppressions/suppression-search.ts";
 import { useAutomations } from "../automations/automations-api.ts";
-import { TrialEndingNotice } from "../billing/global-billing-banner.tsx";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { formatSince, formatTime } from "../campaigns/campaign-dates.ts";
 import type { CampaignSearch } from "../campaigns/campaign-search.ts";
@@ -45,15 +44,14 @@ import {
 } from "../domains/dns-records.ts";
 import { DomainStatusLabel } from "../domains/domain-status.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
-import {
-  CaretRightIcon,
-  PlusIcon,
-  WarningIcon,
-  XIcon,
-} from "../icons/icons.tsx";
+import { CaretRightIcon, PlusIcon, XIcon } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { LoadFailed } from "../layout/empty-state.tsx";
+import {
+  BANNER_SINGLE_ACTION_CLASS,
+  NoticeBanner,
+} from "../layout/notice-banner.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
@@ -303,25 +301,27 @@ const MissingProviderBanner = ({
 }: {
   readonly canManage: boolean;
 }) => (
-  <Banner icon={<WarningIcon />} variant="alert">
-    <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="leading-snug font-medium">
-          No sending provider connected
-        </p>
-        <p className="text-sm leading-snug">
-          {canManage
-            ? "Connect a sending provider so campaigns and test emails can send."
-            : "Ask an organization admin or owner to connect a sending provider before sending campaigns."}
-        </p>
-      </div>
-      {canManage ? (
-        <LinkButton href="/providers/new" size="sm" variant="secondary">
+  <NoticeBanner
+    actions={
+      canManage ? (
+        <LinkButton
+          className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
+          href="/providers/new"
+          size="sm"
+          variant="secondary"
+        >
           Connect provider
         </LinkButton>
-      ) : null}
-    </div>
-  </Banner>
+      ) : undefined
+    }
+    description={
+      canManage
+        ? "Connect a sending provider so campaigns and test emails can send."
+        : "Ask an organization admin or owner to connect a sending provider before sending campaigns."
+    }
+    title="No sending provider connected"
+    variant="alert"
+  />
 );
 
 const MissingPostalAddressBanner = ({
@@ -333,20 +333,11 @@ const MissingPostalAddressBanner = ({
   readonly onAdd: () => void;
   readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => (
-  <Banner icon={<WarningIcon />} variant="alert">
-    <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="leading-snug font-medium">
-          Postal address required before sending
-        </p>
-        <p className="text-sm leading-snug">
-          {canManage
-            ? "Add your organization’s postal address. Campaigns can’t be sent without it."
-            : "Ask an organization admin or owner to add a postal address before sending campaigns."}
-        </p>
-      </div>
-      {canManage ? (
+  <NoticeBanner
+    actions={
+      canManage ? (
         <Button
+          className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
           onClick={onAdd}
           ref={triggerRef}
           size="sm"
@@ -355,9 +346,16 @@ const MissingPostalAddressBanner = ({
         >
           Add postal address
         </Button>
-      ) : null}
-    </div>
-  </Banner>
+      ) : undefined
+    }
+    description={
+      canManage
+        ? "Add your organization’s postal address. Campaigns can’t be sent without it."
+        : "Ask an organization admin or owner to add a postal address before sending campaigns."
+    }
+    title="Postal address required before sending"
+    variant="alert"
+  />
 );
 
 const DomainAlertBanner = ({
@@ -373,23 +371,27 @@ const DomainAlertBanner = ({
 }) => {
   if (domainCount === 0) {
     return (
-      <Banner icon={<WarningIcon />} variant="alert">
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="leading-snug font-medium">No sending domain added</p>
-            <p className="text-sm leading-snug">
-              {canManage
-                ? "Add and verify a sending domain with passing DKIM and DMARC records so campaigns can send."
-                : "Ask an organization admin or owner to add and verify a sending domain before sending campaigns."}
-            </p>
-          </div>
-          {canManage ? (
-            <LinkButton href="/domains/new" size="sm" variant="secondary">
+      <NoticeBanner
+        actions={
+          canManage ? (
+            <LinkButton
+              className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
+              href="/domains/new"
+              size="sm"
+              variant="secondary"
+            >
               Add sending domain
             </LinkButton>
-          ) : null}
-        </div>
-      </Banner>
+          ) : undefined
+        }
+        description={
+          canManage
+            ? "Add and verify a sending domain with passing DKIM and DMARC records so campaigns can send."
+            : "Ask an organization admin or owner to add and verify a sending domain before sending campaigns."
+        }
+        title="No sending domain added"
+        variant="alert"
+      />
     );
   }
 
@@ -420,21 +422,21 @@ const DomainAlertBanner = ({
   );
 
   return (
-    <Banner icon={<WarningIcon />} variant="alert">
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="leading-snug font-medium wrap-anywhere">{title}</p>
-          <p className="text-sm leading-snug wrap-anywhere">{description}</p>
-        </div>
+    <NoticeBanner
+      actions={
         <LinkButton
+          className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
           href={single ? `/domains/${first.id}` : "/domains"}
           size="sm"
           variant="secondary"
         >
           Fix DNS records
         </LinkButton>
-      </div>
-    </Banner>
+      }
+      description={description}
+      title={title}
+      variant="alert"
+    />
   );
 };
 
@@ -1278,7 +1280,6 @@ const TransactionalHomeOverview = ({
       />
 
       <div className="flex flex-col gap-6">
-        <TrialEndingNotice organization={organization} />
         {connections.length === 0 ? (
           <MissingProviderBanner canManage={canManage} />
         ) : null}
@@ -1427,7 +1428,6 @@ const CampaignHomeOverview = ({
       />
 
       <div className="flex flex-col gap-6">
-        <TrialEndingNotice organization={organization} />
         {data.connections.length === 0 ? (
           <MissingProviderBanner canManage={canManage} />
         ) : null}

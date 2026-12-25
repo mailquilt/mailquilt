@@ -1,4 +1,4 @@
-import { Banner, Sidebar } from "@cloudflare/kumo";
+import { Sidebar } from "@cloudflare/kumo";
 import type { Organization, OrganizationId } from "@repo/domain";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
@@ -8,11 +8,7 @@ import { AccountMenu } from "../auth/account-menu.tsx";
 import { useOrganizationBilling } from "../billing/billing-api.ts";
 import { daysRemainingUntil } from "../billing/billing-plans.ts";
 import { GlobalBillingBanner } from "../billing/global-billing-banner.tsx";
-import {
-  CreditCardIcon,
-  GearSixIcon,
-  WarningCircleIcon,
-} from "../icons/icons.tsx";
+import { CreditCardIcon, GearSixIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { UpdateAvailableBanner } from "../instance/update-available-banner.tsx";
 import { OrganizationSwitcher } from "../organizations/organization-switcher.tsx";
@@ -26,6 +22,7 @@ import {
 import { useSidebarCounts } from "../organizations/sidebar-counts-api.ts";
 import { CrashPlaceContext } from "./crash-place.ts";
 import { Frame, Navigation } from "./frame.tsx";
+import { ShellBanner } from "./notice-banner.tsx";
 import { useAccount } from "./session-gates.tsx";
 import { useConfirmationToast } from "./toast.tsx";
 
@@ -203,15 +200,12 @@ const OrganizationSuspendedBanner = ({
       : `Reason: ${sentenceEnd(reason)} Sending and team invitations are paused until an instance administrator lifts the suspension.`;
 
   return (
-    <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-      <Banner
-        description={description}
-        icon={<WarningCircleIcon />}
-        role="alert"
-        title="This organization is suspended"
-        variant="error"
-      />
-    </div>
+    <ShellBanner
+      description={description}
+      role="alert"
+      title="This organization is suspended"
+      variant="error"
+    />
   );
 };
 
