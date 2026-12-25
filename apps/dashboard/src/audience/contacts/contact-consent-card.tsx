@@ -459,54 +459,55 @@ export const ContactConsentCard = ({
       </div>
     );
   } else {
-    ledgerContent = (
+    const headerRowGroup = (
+      <div
+        className={`mq-consent-head ${useVirtual ? "sticky top-0 z-20" : ""}`}
+        role="rowgroup"
+      >
+        <div className="contents" role="row">
+          <div role="columnheader">Action</div>
+          <div role="columnheader">List &amp; source</div>
+          <div role="columnheader">Recorded proof</div>
+          <div className="text-right" role="columnheader">
+            When
+          </div>
+        </div>
+      </div>
+    );
+
+    ledgerContent = useVirtual ? (
+      <VirtualList
+        aria-label="Consent history"
+        aria-rowcount={filteredEvents.length + 1}
+        estimateSize={
+          isDesktop ? DESKTOP_ROW_ESTIMATE_PX : PHONE_ROW_ESTIMATE_PX
+        }
+        getItemKey={(item) => item.id}
+        header={headerRowGroup}
+        items={filteredEvents}
+        maxHeight={VIRTUAL_LIST_MAX_HEIGHT}
+        measureRows
+        renderItem={(event) => (
+          <ConsentEventRow event={event} isPendingList={isPendingRow(event)} />
+        )}
+        role="table"
+      />
+    ) : (
       <div
         aria-label="Consent history"
         aria-rowcount={filteredEvents.length + 1}
         role="table"
       >
-        <div
-          className={`mq-consent-head ${useVirtual ? "[scrollbar-gutter:stable] overflow-y-auto" : ""}`}
-          role="rowgroup"
-        >
-          <div className="contents" role="row">
-            <div role="columnheader">Action</div>
-            <div role="columnheader">List &amp; source</div>
-            <div role="columnheader">Recorded proof</div>
-            <div className="text-right" role="columnheader">
-              When
-            </div>
-          </div>
+        {headerRowGroup}
+        <div role="rowgroup">
+          {filteredEvents.map((event) => (
+            <ConsentEventRow
+              event={event}
+              isPendingList={isPendingRow(event)}
+              key={event.id}
+            />
+          ))}
         </div>
-        {useVirtual ? (
-          <VirtualList
-            className="[scrollbar-gutter:stable]"
-            estimateSize={
-              isDesktop ? DESKTOP_ROW_ESTIMATE_PX : PHONE_ROW_ESTIMATE_PX
-            }
-            getItemKey={(item) => item.id}
-            items={filteredEvents}
-            maxHeight={VIRTUAL_LIST_MAX_HEIGHT}
-            measureRows
-            renderItem={(event) => (
-              <ConsentEventRow
-                event={event}
-                isPendingList={isPendingRow(event)}
-              />
-            )}
-            role="rowgroup"
-          />
-        ) : (
-          <div role="rowgroup">
-            {filteredEvents.map((event) => (
-              <ConsentEventRow
-                event={event}
-                isPendingList={isPendingRow(event)}
-                key={event.id}
-              />
-            ))}
-          </div>
-        )}
       </div>
     );
   }

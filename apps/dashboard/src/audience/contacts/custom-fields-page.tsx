@@ -657,42 +657,39 @@ const FieldsTable = ({
   const isDesktop = useMediaQuery(MIN_SM_QUERY);
 
   return (
-    <div
+    <VirtualList
       aria-label="Custom fields"
       aria-rowcount={fields.length + 1}
-      role="table"
-    >
-      <div
-        className="hidden [scrollbar-gutter:stable] grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_7rem_3.5rem] items-center gap-x-4 overflow-y-auto border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
-        role="rowgroup"
-      >
-        <div className="contents" role="row">
-          <div role="columnheader">Field</div>
-          <div role="columnheader">Merge tag</div>
-          <div role="columnheader">Type</div>
-          <div role="columnheader">
-            <span className="sr-only">Actions</span>
+      estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
+      getItemKey={(field) => field.id}
+      header={
+        <div
+          className="sticky top-0 z-20 hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_7rem_3.5rem] items-center gap-x-4 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
+          role="rowgroup"
+        >
+          <div className="contents" role="row">
+            <div role="columnheader">Field</div>
+            <div role="columnheader">Merge tag</div>
+            <div role="columnheader">Type</div>
+            <div role="columnheader">
+              <span className="sr-only">Actions</span>
+            </div>
           </div>
         </div>
-      </div>
-      <VirtualList
-        className="[scrollbar-gutter:stable]"
-        estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
-        getItemKey={(field) => field.id}
-        items={fields}
-        maxHeight={FIELDS_MAX_HEIGHT}
-        measureRows={!isDesktop}
-        renderItem={(field, index) => (
-          <FieldVirtualRow
-            field={field}
-            isLast={index === fields.length - 1}
-            onDelete={onDelete}
-            onEdit={onEdit}
-          />
-        )}
-        role="rowgroup"
-      />
-    </div>
+      }
+      items={fields}
+      maxHeight={FIELDS_MAX_HEIGHT}
+      measureRows={!isDesktop}
+      renderItem={(field, index) => (
+        <FieldVirtualRow
+          field={field}
+          isLast={index === fields.length - 1}
+          onDelete={onDelete}
+          onEdit={onEdit}
+        />
+      )}
+      role="table"
+    />
   );
 };
 

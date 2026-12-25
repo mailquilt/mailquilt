@@ -261,54 +261,55 @@ const ListsTable = ({
   }
 
   return (
-    <div aria-label="Lists" aria-rowcount={lists.length + 1} role="table">
-      <div
-        className="hidden [scrollbar-gutter:stable] grid-cols-[minmax(0,1fr)_6.5rem_5.5rem_7rem_3.5rem] items-center gap-x-4 overflow-y-auto border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid xl:grid-cols-[minmax(0,1fr)_minmax(10rem,22%)_6.5rem_5.5rem_7rem_8rem_3.5rem]"
-        role="rowgroup"
-      >
-        <div className="contents" role="row">
-          <div role="columnheader">Name</div>
-          <div className="hidden xl:block" role="columnheader">
-            <span className="sr-only">Make-up</span>
-          </div>
-          <div className="text-right" role="columnheader">
-            Subscribed
-          </div>
-          <div className="text-right" role="columnheader">
-            Pending
-          </div>
-          <div className="text-right" role="columnheader">
-            Unsubscribed
-          </div>
-          <div className="hidden xl:block" role="columnheader">
-            Created
-          </div>
-          <div role="columnheader">
-            <span className="sr-only">Actions</span>
+    <VirtualList
+      aria-label="Lists"
+      aria-rowcount={lists.length + 1}
+      estimateSize={estimateSize}
+      getItemKey={(list) => list.id}
+      header={
+        <div
+          className="sticky top-0 z-20 hidden grid-cols-[minmax(0,1fr)_6.5rem_5.5rem_7rem_3.5rem] items-center gap-x-4 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid xl:grid-cols-[minmax(0,1fr)_minmax(10rem,22%)_6.5rem_5.5rem_7rem_8rem_3.5rem]"
+          role="rowgroup"
+        >
+          <div className="contents" role="row">
+            <div role="columnheader">Name</div>
+            <div className="hidden xl:block" role="columnheader">
+              <span className="sr-only">Make-up</span>
+            </div>
+            <div className="text-right" role="columnheader">
+              Subscribed
+            </div>
+            <div className="text-right" role="columnheader">
+              Pending
+            </div>
+            <div className="text-right" role="columnheader">
+              Unsubscribed
+            </div>
+            <div className="hidden xl:block" role="columnheader">
+              Created
+            </div>
+            <div role="columnheader">
+              <span className="sr-only">Actions</span>
+            </div>
           </div>
         </div>
-      </div>
-      <VirtualList
-        className="[scrollbar-gutter:stable]"
-        estimateSize={estimateSize}
-        getItemKey={(list) => list.id}
-        items={lists}
-        maxHeight={LISTS_MAX_HEIGHT}
-        measureRows={!isWide}
-        renderItem={(list, index) => (
-          <ListVirtualRow
-            biggest={biggest}
-            isLast={index === lists.length - 1}
-            list={list}
-            onCopySignupLink={onCopySignupLink}
-            onDelete={onDelete}
-            onRename={onRename}
-            rowIndex={index + 2}
-          />
-        )}
-        role="rowgroup"
-      />
-    </div>
+      }
+      items={lists}
+      maxHeight={LISTS_MAX_HEIGHT}
+      measureRows={!isWide}
+      renderItem={(list, index) => (
+        <ListVirtualRow
+          biggest={biggest}
+          isLast={index === lists.length - 1}
+          list={list}
+          onCopySignupLink={onCopySignupLink}
+          onDelete={onDelete}
+          onRename={onRename}
+          rowIndex={index + 2}
+        />
+      )}
+      role="table"
+    />
   );
 };
 
