@@ -892,5 +892,206 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
           assert.isNull(resubscribedContact.optedOutAt);
         })
     );
+
+    it.effect(
+      "suppresses a deleted Contact on Postmark SubscriptionChange, opts out a re-created Contact without suppressing, and ignores bracketed verification probes",
+      () =>
+        Effect.gen(function* deletedAndRecreatedSubscriptionChange() {
+          const owner = yield* ownOrganization;
+          const { client, params } = owner;
+          const outbox = yield* PostmarkOutbox;
+
+          yield* client.organizations.updatePostalAddress({
+            params,
+            payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
+          });
+
+          yield* addReadySendingDomain(owner, "del.acme.example");
+
+          const created = yield* client.providerConnections.create({
+            params,
+            payload: {
+              credentials: { serverToken: Redacted.make("test-pm-del1") },
+              from: { email: "news@del.acme.example", name: "Acme News" },
+              name: "Postmark Deleted SubSync",
+              postmark: {
+                messageStream: "broadcast",
+                streamType: "broadcast",
+              },
+              provider: "postmark",
+            },
+          });
+
+          assert.strictEqual(created.provider, "postmark");
+
+          if (created.provider !== "postmark") {
+            return;
+          }
+
+          const { url: webhookUrl } =
+            yield* client.providerConnections.postmarkNotificationsUrl({
+              params: { ...params, providerConnectionId: created.id },
+            });
+
+          const setups = yield* outbox.webhookSetups;
+
+          const matchingSetup = setups.find(
+            (setup) =>
+              setup.messageStream === "broadcast" &&
+              setup.webhookUrl === webhookUrl
+          );
+
+          assert.isDefined(matchingSetup);
+
+          const webhookSecret = Redacted.value(
+            matchingSetup?.webhookSecret ?? Redacted.make("")
+          );
+
+          const list = yield* client.lists.create({
+            params,
+            payload: { name: "Deleted SubSync Audience" },
+          });
+
+          const deletedContact = yield* client.contacts.create({
+            params,
+            payload: { email: "deleted-pm@example.com", listIds: [list.id] },
+          });
+
+          const recreatedOriginal = yield* client.contacts.create({
+            params,
+            payload: { email: "recreated-pm@example.com", listIds: [list.id] },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@del.acme.example" },
+              html: "<p>Postmark deleted contact subsync</p>",
+              listIds: [list.id],
+              providerConnectionId: created.id,
+              subject: "Postmark Deleted SubSync Issue",
+            },
+          });
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+          yield* TestClock.withLive((yield* QueueWorker).deliverAll);
+
+          const sentEmails = yield* outbox.sent;
+
+          const deletedSendIdx = sentEmails.findIndex(
+            (entry) =>
+              entry.email.subject === "Postmark Deleted SubSync Issue" &&
+              entry.email.to === "deleted-pm@example.com"
+          );
+
+          const recreatedSendIdx = sentEmails.findIndex(
+            (entry) =>
+              entry.email.subject === "Postmark Deleted SubSync Issue" &&
+              entry.email.to === "recreated-pm@example.com"
+          );
+
+          assert.isAtLeast(deletedSendIdx, 0);
+          assert.isAtLeast(recreatedSendIdx, 0);
+
+          const deletedMsgId = `postmark-msg-${deletedSendIdx + 1}`;
+          const recreatedMsgId = `postmark-msg-${recreatedSendIdx + 1}`;
+
+          yield* client.contacts.remove({
+            params: { ...params, contactId: deletedContact.id },
+          });
+          yield* client.contacts.remove({
+            params: { ...params, contactId: recreatedOriginal.id },
+          });
+
+          const recreatedContact = yield* client.contacts.create({
+            params,
+            payload: { email: "recreated-pm@example.com", listIds: [list.id] },
+          });
+
+          const bracketedProbeStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            JSON.stringify({
+              ChangedAt: "2026-12-20T10:00:00Z",
+              MessageID: "<00000000-0000-0000-0000-000000000000>",
+              Origin: "Recipient",
+              Recipient: "probe-bracketed@example.com",
+              RecordType: "SubscriptionChange",
+              SuppressSending: true,
+              SuppressionReason: "ManualSuppression",
+            }),
+            webhookSecret
+          );
+
+          assert.strictEqual(bracketedProbeStatus, 200);
+
+          const deletedUnsubStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            JSON.stringify({
+              ChangedAt: "2026-12-20T10:01:00Z",
+              MessageID: `<${deletedMsgId}>`,
+              Origin: "Recipient",
+              Recipient: "deleted-pm@example.com",
+              RecordType: "SubscriptionChange",
+              SuppressSending: true,
+              SuppressionReason: "ManualSuppression",
+            }),
+            webhookSecret
+          );
+
+          assert.strictEqual(deletedUnsubStatus, 200);
+
+          const recreatedUnsubStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            JSON.stringify({
+              ChangedAt: "2026-12-20T10:02:00Z",
+              MessageID: `<${recreatedMsgId}>`,
+              Origin: "Recipient",
+              Recipient: "recreated-pm@example.com",
+              RecordType: "SubscriptionChange",
+              SuppressSending: true,
+              SuppressionReason: "ManualSuppression",
+            }),
+            webhookSecret
+          );
+
+          assert.strictEqual(recreatedUnsubStatus, 200);
+
+          const report = yield* client.campaigns.report({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.strictEqual(report.unsubscribed, 2);
+          assert.strictEqual(report.bounced, 0);
+          assert.strictEqual(report.complained, 0);
+
+          const suppressions = yield* client.suppressions.list({
+            params,
+            query: {},
+          });
+
+          const byEmail = new Map(
+            suppressions.suppressions.map((entry) => [
+              entry.email,
+              entry.reason,
+            ])
+          );
+
+          assert.strictEqual(
+            byEmail.get("deleted-pm@example.com"),
+            "unsubscribed"
+          );
+          assert.isUndefined(byEmail.get("recreated-pm@example.com"));
+          assert.isUndefined(byEmail.get("probe-bracketed@example.com"));
+
+          const updatedRecreated = yield* client.contacts.get({
+            params: { ...params, contactId: recreatedContact.id },
+          });
+
+          assert.isNotNull(updatedRecreated.optedOutAt);
+        })
+    );
   }
 );

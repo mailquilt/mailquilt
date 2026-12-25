@@ -45,7 +45,7 @@ Postmark is a native Provider Connection in Mailquilt. Mailquilt connects direct
 
 By default, every Postmark Broadcast Message Stream uses **`Postmark`** unsubscribe handling, which injects Postmark's own unsubscribe footer and `List-Unsubscribe` header alongside Mailquilt's link.
 
-- **Default (`Postmark`) mode:** Mailquilt detects this during stream discovery and shows a subtle notice when you select that stream. Any unsubscribe performed through Postmark is synced back into Mailquilt automatically via the `SubscriptionChange` webhook so the contact stays opted out and suppressed everywhere.
+- **Default (`Postmark`) mode:** Mailquilt detects this during stream discovery and shows a subtle notice when you select that stream. Any unsubscribe performed through Postmark is synced back into Mailquilt automatically via the `SubscriptionChange` webhook so existing contacts are opted out everywhere without adding a permanent Suppression (allowing them to re-subscribe through `/preferences`). If the matched contact was deleted, an `unsubscribed` Suppression is recorded instead.
 - **Custom (`Custom`) mode:** to use only Mailquilt's unsubscribe link and headers with no duplicate Postmark footer, ask Postmark Support to enable _"Manage unsubscribes on your own"_ on your account or Broadcast stream. Once enabled, Mailquilt detects `Custom` mode and hides the notice automatically.
 
 ## Manual webhook setup or repair
@@ -69,7 +69,7 @@ Verified events map cleanly into Mailquilt's deliverability guardrails:
 | `Bounce` (`Type: "HardBounce"` or `TypeCode: 1`) | Hard bounce — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
 | `Bounce` (`SoftBounce`, `Transient`, `DnsError`, `Blocked`, etc.) | Soft bounce — Suppresses the address after 3 soft bounces within 7 days |
 | `SpamComplaint` | Complaint — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
-| `SubscriptionChange` (`SuppressSending: true`, `SuppressionReason: "ManualSuppression"`) | Unsubscribe — Marks the matched delivery unsubscribed, opts out the Contact (`source: "incoming-webhook"`), and adds an `unsubscribed` Suppression without downgrading existing bounces/complaints or polluting Suppressions with Postmark's verification probes. `HardBounce`, `SpamComplaint`, and `SuppressSending: false` reactivation events are ignored cleanly. |
+| `SubscriptionChange` (`SuppressSending: true`, `SuppressionReason: "ManualSuppression"`) | Unsubscribe — Marks the matched delivery unsubscribed and opts out the Contact (`source: "incoming-webhook"`) without adding an `unsubscribed` Suppression, so existing Contacts can re-subscribe via `/preferences`. Only if the matched Contact was deleted (and no Contact exists for that address) does Mailquilt insert an `unsubscribed` Suppression, without downgrading existing bounces/complaints. Unknown addresses, Postmark verification probes, `HardBounce`, `SpamComplaint`, and `SuppressSending: false` reactivation events are ignored cleanly. |
 
 When Postmark blocks a send to an inactive or suppressed recipient on a Message Stream, it returns **`ErrorCode: 406`** (rejected without consuming monthly sending quota). Mailquilt records the send as rejected with a clear message explaining the inactive recipient.
 

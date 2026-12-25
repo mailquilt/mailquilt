@@ -2,13 +2,18 @@ import {
   currentOrganizationId,
   DeliveryFeedback,
   messageIdCandidates,
+  normalizeMessageId,
 } from "@repo/core";
 import type {
   AutoPausedCampaign,
   DeliveryFeedbackBatchItem,
   ProviderFeedbackKind,
 } from "@repo/core";
-import { CampaignIdSchema, evaluateDeliveryHealth } from "@repo/domain";
+import {
+  CampaignIdSchema,
+  evaluateDeliveryHealth,
+  newSuppressionId,
+} from "@repo/domain";
 import type { OrganizationId } from "@repo/domain";
 import { sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
@@ -1577,9 +1582,66 @@ export const DeliveryFeedbackLive = Layer.effect(
         }
       });
 
+    const insertUnsubscribedSuppression = (
+      organization: OrganizationId,
+      email: string
+    ) =>
+      Effect.gen(function* suppressUnsubscribedAddress() {
+        const normalizedEmail = email.trim();
+
+        if (normalizedEmail === "") {
+          return;
+        }
+
+        const id = yield* newSuppressionId.pipe(
+          Effect.provideService(SecureRandom.SecureRandom, random)
+        );
+
+        yield* db.execute(sql`
+          insert into suppressions (id, organization_id, email, reason)
+          values (${id}, ${organization}, ${normalizedEmail}, 'unsubscribed')
+          on conflict (organization_id, lower(email)) do nothing
+        `);
+      });
+
+    const resolveExistingContactId = (
+      organization: OrganizationId,
+      contactId: string,
+      recipientEmail: string
+    ) =>
+      Effect.gen(function* resolveContact() {
+        const { rows: lockedContacts } = yield* lockContactForUpdate(
+          organization,
+          contactId
+        );
+
+        if (lockedContacts.length > 0) {
+          return contactId;
+        }
+
+        if (recipientEmail === "") {
+          return;
+        }
+
+        const { rows: contactRows } = yield* db.execute<{
+          readonly id: string;
+        }>(sql`
+          select id
+          from contacts
+          where organization_id = ${organization}
+            and lower(email) = lower(${recipientEmail})
+          limit 1
+          for no key update
+        `);
+
+        return contactRows[0]?.id;
+      });
+
     const recordUnsubscribeForCampaign = (
       organization: OrganizationId,
-      recipient: UnsubscribeRecipientRow
+      recipient: UnsubscribeRecipientRow,
+      resolvedContactId: string | undefined,
+      recipientEmail: string
     ) =>
       Effect.gen(function* recordCampaignUnsubscribe() {
         if (recipient.unsubscribed_at === null) {
@@ -1616,12 +1678,16 @@ export const DeliveryFeedbackLive = Layer.effect(
           `);
         }
 
-        yield* optOutContactById(organization, recipient.contact_id);
+        yield* resolvedContactId === undefined
+          ? insertUnsubscribedSuppression(organization, recipientEmail)
+          : optOutContactById(organization, resolvedContactId);
       });
 
     const recordUnsubscribeForAutomation = (
       organization: OrganizationId,
-      delivery: UnsubscribeAutomationDeliveryRow
+      delivery: UnsubscribeAutomationDeliveryRow,
+      resolvedContactId: string | undefined,
+      recipientEmail: string
     ) =>
       Effect.gen(function* recordAutomationUnsubscribe() {
         if (delivery.unsubscribed_at === null) {
@@ -1664,7 +1730,9 @@ export const DeliveryFeedbackLive = Layer.effect(
           `);
         }
 
-        yield* optOutContactById(organization, delivery.contact_id);
+        yield* resolvedContactId === undefined
+          ? insertUnsubscribedSuppression(organization, recipientEmail)
+          : optOutContactById(organization, resolvedContactId);
       });
 
     return {
@@ -1754,7 +1822,10 @@ export const DeliveryFeedbackLive = Layer.effect(
                 unsubscribe.providerMessageId?.trim() ?? "";
 
               // WARNING: Postmark sends synchronous verification probes with this all-zero MessageID and dummy `john@example.com`; never fall through to contact lookup or suppression inserts for it.
-              if (providerMessageId === POSTMARK_TEST_PROBE_MESSAGE_ID) {
+              if (
+                normalizeMessageId(providerMessageId) ===
+                POSTMARK_TEST_PROBE_MESSAGE_ID
+              ) {
                 return;
               }
 
@@ -1789,9 +1860,10 @@ export const DeliveryFeedbackLive = Layer.effect(
                 const [campaignMatch] = campaignMatches;
 
                 if (campaignMatch !== undefined) {
-                  yield* lockContactForUpdate(
+                  const resolvedContactId = yield* resolveExistingContactId(
                     organization,
-                    campaignMatch.contact_id
+                    campaignMatch.contact_id,
+                    recipientEmail
                   );
 
                   const { rows: recipients } =
@@ -1814,7 +1886,9 @@ export const DeliveryFeedbackLive = Layer.effect(
                   if (recipient !== undefined) {
                     yield* recordUnsubscribeForCampaign(
                       organization,
-                      recipient
+                      recipient,
+                      resolvedContactId,
+                      recipientEmail
                     );
                   }
 
@@ -1838,9 +1912,10 @@ export const DeliveryFeedbackLive = Layer.effect(
                 const [automationMatch] = automationMatches;
 
                 if (automationMatch !== undefined) {
-                  yield* lockContactForUpdate(
+                  const resolvedContactId = yield* resolveExistingContactId(
                     organization,
-                    automationMatch.contact_id
+                    automationMatch.contact_id,
+                    recipientEmail
                   );
 
                   const { rows: automationRows } =
@@ -1864,7 +1939,9 @@ export const DeliveryFeedbackLive = Layer.effect(
                   if (delivery !== undefined) {
                     yield* recordUnsubscribeForAutomation(
                       organization,
-                      delivery
+                      delivery,
+                      resolvedContactId,
+                      recipientEmail
                     );
                   }
 
