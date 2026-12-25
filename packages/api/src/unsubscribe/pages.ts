@@ -71,7 +71,7 @@ export const confirmPage = (
   });
 };
 
-/** Asks whether to unsubscribe from all marketing email when a recipient was matched only via a Segment. */
+/** Asks whether to unsubscribe from all marketing email when a Campaign includes a Segment or an Automation has no List trigger. */
 export const confirmOptOutPage = (
   unsubscription: UnsubscribePage,
   action: string,

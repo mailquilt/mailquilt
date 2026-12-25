@@ -43,9 +43,9 @@ export interface Unsubscription {
   /** The Campaign's Lists (or Automation Trigger List) the Contact has a Subscription to; a recipient never sees the others' names. */
   readonly listNames: readonly string[];
   /**
-   * True when the Contact was matched via a Segment-only Campaign or a
-   * non-List Automation, so clicking Unsubscribe records an Organization-wide
-   * Opt-out (ADR 0026).
+   * True when the Campaign includes a Segment (Segment-only or hybrid
+   * List+Segment) or the Automation has no List trigger, so clicking
+   * Unsubscribe records an Organization-wide Opt-out (ADR 0026).
    */
   readonly optOutOnUnsubscribe: boolean;
   readonly subscribed: boolean;

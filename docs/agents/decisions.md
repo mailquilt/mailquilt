@@ -7,7 +7,7 @@ The larger decisions are ADRs in `docs/adr/`: Postgres only (0001), customers br
 ## Consent and sending
 
 - A Campaign goes only to Contacts with a subscribed Subscription to a targeted List. It leaves out anyone on an excluded List, with an Opt-out, or with a Suppressed address. Each Contact gets it once.
-- "Unsubscribe", both the link and the one-click header, unsubscribes the Contact from every List the Campaign targeted, not just one.
+- "Unsubscribe", both the link and the one-click header, unsubscribes the Contact from every List a List-only Campaign targeted, not just one. For any Campaign that includes a Segment (Segment-only or hybrid List+Segment), it records an Organization-wide Opt-out instead, because Segments evaluate across all subscribed Lists in the Organization and a List-scoped unsubscribe would let the Contact keep matching the Segment on subsequent sends.
 - "Stop all marketing email", on the unsubscribe page, records an Opt-out. Only the Contact can lift it, through the preference center (#13). Public signup forms (#30) skip opted-out Contacts without lifting Opt-out, and an import or the API never can.
 - An import never subscribes again a Contact who unsubscribed or has an Opt-out.
 - A Transactional Message ignores Subscriptions and Opt-outs but respects Suppressions from bounces and complaints.
