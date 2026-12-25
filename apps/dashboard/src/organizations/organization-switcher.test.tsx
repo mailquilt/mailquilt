@@ -63,6 +63,8 @@ const billingPayload = (
     highVolumeVerificationRequestedAt: null,
     highVolumeVerifiedAt: null,
     id: "bac_01jq8m4k9v2x7m3n5p8q1r2s3t",
+    isBillingAccountOwner:
+      (overrides.ownerUserId ?? OWNER_USER_ID) === OWNER_USER_ID,
     monthlySendLimit: 1_000_000,
     organizationCount: overrides.organizationCount ?? 1,
     organizationLimit: overrides.organizationLimit ?? 1,

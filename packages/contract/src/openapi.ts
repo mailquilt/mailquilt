@@ -313,7 +313,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "billing.createCheckout",
     {
       description:
-        "Creates a Creem checkout session URL for the Organization's hosted Billing Account (owner only).",
+        "Creates a Creem checkout session URL for the Organization's hosted Billing Account (Billing Account owner only).",
       summary: "Create billing checkout session",
     },
   ],
@@ -321,7 +321,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "billing.createPortal",
     {
       description:
-        "Creates a Creem customer billing portal URL for the Organization's hosted Billing Account (owner only).",
+        "Creates a Creem customer billing portal URL for the Organization's hosted Billing Account (Billing Account owner only).",
       summary: "Create billing portal session",
     },
   ],
@@ -329,7 +329,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "billing.updatePlan",
     {
       description:
-        "Updates an active hosted subscription's Plan, billing interval, extra Organizations, or extra 10M send-volume blocks (owner only).",
+        "Updates an active hosted subscription's Plan, billing interval, extra Organizations, or extra 10M send-volume blocks (Billing Account owner only).",
       summary: "Update billing Plan and add-ons",
     },
   ],
@@ -337,7 +337,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "billing.requestHighVolumeVerification",
     {
       description:
-        "Records an owner's request for one-time >10M/month high-volume account verification so instance admins see pending requests (owner only).",
+        "Records an owner's request for one-time >10M/month high-volume account verification so instance admins see pending requests (Billing Account owner only).",
       summary: "Request high-volume verification",
     },
   ],
@@ -345,7 +345,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "billing.extendTrial",
     {
       description:
-        "Grants a one-time 7-day extension to an eligible hosted trial that has not yet sent an email or subscribed (owner only).",
+        "Grants a one-time 7-day extension to an eligible hosted trial that has not yet sent an email or subscribed (Billing Account owner only).",
       summary: "Extend trial by 7 days",
     },
   ],

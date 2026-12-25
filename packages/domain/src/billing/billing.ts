@@ -250,11 +250,15 @@ export const perOrganizationMonthlySendLimitFor = (account: {
   return null;
 };
 
-/** Request payload for starting a hosted Plan checkout session. */
+/**
+ * Request payload for starting a hosted Plan checkout session.
+ * Add-ons (`extraOrganizations`, `extraVolumeBlocks`) are applied after
+ * checkout through `PUT /billing/plan`, so checkout only accepts `0` or omitted.
+ */
 export const CreateBillingCheckoutInput = Schema.Struct({
   billingInterval: BillingIntervalSchema,
-  extraOrganizations: Schema.optionalKey(ExtraOrganizations),
-  extraVolumeBlocks: Schema.optionalKey(ExtraVolumeBlocks),
+  extraOrganizations: Schema.optionalKey(Schema.Literal(0)),
+  extraVolumeBlocks: Schema.optionalKey(Schema.Literal(0)),
   plan: PlanSchema,
 });
 

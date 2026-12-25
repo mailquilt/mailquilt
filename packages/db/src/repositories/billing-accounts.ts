@@ -1,5 +1,6 @@
 import { BillingAccounts } from "@repo/core";
 import { Duration, Effect, Layer } from "effect";
+import type { Scope } from "effect";
 
 import { Database } from "../database.ts";
 import { makeBillingAccountMethods } from "./billing-accounts/account-methods.ts";
@@ -28,6 +29,14 @@ export const makeBillingAccountsLive = (options?: {
   readonly coalesceUsage?: boolean | undefined;
   readonly flushInterval?: Duration.Duration | undefined;
   readonly guardCacheTtl?: Duration.Duration | undefined;
+  readonly onInvalidateAccount?:
+    | ((billingAccountId: string) => void)
+    | undefined;
+  readonly registerRemoteInvalidator?:
+    | ((
+        invalidateLocal: (billingAccountId: string) => void
+      ) => Effect.Effect<void, never, Scope.Scope>)
+    | undefined;
 }) => {
   const coalesceUsage = options?.coalesceUsage ?? false;
 
@@ -50,9 +59,16 @@ export const makeBillingAccountsLive = (options?: {
         db,
         flushInterval,
         guardCacheTtlMs,
+        onInvalidateAccount: options?.onInvalidateAccount,
         shared,
         usageAlerts,
       });
+
+      if (options?.registerRemoteInvalidator !== undefined) {
+        yield* options.registerRemoteInvalidator(
+          usageFlusher.invalidateAccountCacheLocal
+        );
+      }
 
       const webhookMethods = makeBillingWebhookMethods({
         db,

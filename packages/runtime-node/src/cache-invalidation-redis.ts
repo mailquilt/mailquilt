@@ -6,7 +6,11 @@ import type {
   SignupPageCacheService,
   TrackingDomainCacheService,
 } from "@repo/core";
-import { ImageIdSchema, OrganizationIdSchema } from "@repo/domain";
+import {
+  BillingAccountIdSchema,
+  ImageIdSchema,
+  OrganizationIdSchema,
+} from "@repo/domain";
 import {
   Context,
   Duration,
@@ -22,6 +26,7 @@ import {
   REDIS_COMMAND_TIMEOUT_MS,
   scrubRedisError,
 } from "./redis.ts";
+import type { RedisConnection } from "./redis.ts";
 
 /** Redis Pub/Sub channel for cross-replica `ImageCache` evictions. */
 export const IMAGE_CACHE_EVICT_CHANNEL = "mailquilt:cache:image:evict";
@@ -32,6 +37,19 @@ export const TRACKING_CACHE_EVICT_CHANNEL = "mailquilt:cache:tracking:evict";
 /** Redis Pub/Sub channel for cross-replica `SignupPageCache` invalidations. */
 export const SIGNUP_PAGE_CACHE_EVICT_CHANNEL =
   "mailquilt:cache:signup-page:evict";
+
+/** Redis Pub/Sub channel for cross-replica Billing Account guard-cache invalidations. */
+export const BILLING_GUARD_CACHE_EVICT_CHANNEL =
+  "mailquilt:cache:billing-guard:evict";
+
+const BillingGuardEvictMessageSchema = Schema.Struct({
+  billingAccountId: BillingAccountIdSchema,
+  originId: Schema.String,
+});
+
+const decodeBillingGuardEvictMessage = Schema.decodeUnknownOption(
+  Schema.fromJsonString(BillingGuardEvictMessageSchema)
+);
 
 const ImageEvictMessageSchema = Schema.Union([
   Schema.Struct({
@@ -499,3 +517,139 @@ const makePublishOnlyInvalidationLayer = () =>
  */
 export const RedisCacheInvalidationPublisherLive =
   makePublishOnlyInvalidationLayer();
+
+const logBillingGuardSubscribeFailure = (reason: string) =>
+  Effect.logWarning(
+    "Redis Pub/Sub billing guard invalidation subscriber failed to start; relying on local cache TTL"
+  ).pipe(Effect.annotateLogs({ reason }), Effect.as(Option.none()));
+
+const decodeBillingGuardInvalidationMessage = (
+  message: string,
+  originId: string,
+  invalidateLocal: (billingAccountId: string) => void
+) => {
+  const decoded = decodeBillingGuardEvictMessage(message);
+
+  if (Option.isNone(decoded) || decoded.value.originId === originId) {
+    return;
+  }
+
+  invalidateLocal(decoded.value.billingAccountId);
+};
+
+/**
+ * Builds best-effort Redis Pub/Sub invalidation hooks for the per-process
+ * `BillingAccounts` guard cache. Messages are tagged with `originId` so
+ * replicas ignore their own echoes, and subscribe/publish failures fail open
+ * to the local guard cache TTL.
+ */
+export const makeRedisBillingGuardInvalidation = (
+  connection: RedisConnection,
+  options?: RedisCacheInvalidationOptions
+) => {
+  const originId = options?.originId ?? randomUUID();
+
+  const commandTimeoutMs =
+    options?.commandTimeoutMs ?? REDIS_COMMAND_TIMEOUT_MS;
+
+  return Effect.gen(function* buildBillingGuardInvalidation() {
+    const context = yield* Effect.context<never>();
+    const runFork = Effect.runForkWith(context);
+    let closing = false;
+
+    const registerRemoteInvalidator = (
+      invalidateLocal: (billingAccountId: string) => void
+    ) =>
+      Effect.acquireRelease(
+        connection.openSubscriber().pipe(
+          Effect.flatMap((subscriber) =>
+            Effect.tryPromise({
+              catch: (cause) => cause,
+              try: async () => {
+                await subscriber.subscribe(
+                  BILLING_GUARD_CACHE_EVICT_CHANNEL,
+                  (message) => {
+                    decodeBillingGuardInvalidationMessage(
+                      message,
+                      originId,
+                      invalidateLocal
+                    );
+                  }
+                );
+
+                return subscriber;
+              },
+            }).pipe(
+              Effect.timeoutOrElse({
+                duration: Duration.millis(commandTimeoutMs),
+                orElse: () =>
+                  Effect.fail(
+                    new Error(
+                      `Redis Pub/Sub subscribe timed out after ${commandTimeoutMs}ms`
+                    )
+                  ),
+              }),
+              Effect.onError(() =>
+                Effect.promise(() => subscriber.close().catch(Fn.constVoid))
+              )
+            )
+          ),
+          Effect.map(Option.some),
+          Effect.mapError(scrubRedisError),
+          Effect.catch(logBillingGuardSubscribeFailure)
+        ),
+        (maybeSubscriber) =>
+          Effect.promise(async () => {
+            closing = true;
+
+            if (Option.isSome(maybeSubscriber)) {
+              await maybeSubscriber.value.close();
+            }
+          }).pipe(Effect.ignore)
+      ).pipe(Effect.asVoid);
+
+    const onInvalidateAccount = (billingAccountId: string) => {
+      if (closing) {
+        return;
+      }
+
+      const serialized = JSON.stringify({ billingAccountId, originId });
+
+      runFork(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: (signal) =>
+            connection.publish(
+              BILLING_GUARD_CACHE_EVICT_CHANNEL,
+              serialized,
+              signal
+            ),
+        }).pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.millis(commandTimeoutMs),
+            orElse: () =>
+              Effect.fail(
+                new Error("Redis billing guard invalidation publish timed out")
+              ),
+          }),
+          Effect.matchEffect({
+            onFailure: (error) =>
+              closing
+                ? Effect.void
+                : Effect.logWarning(
+                    "Redis billing guard invalidation publish failed; relying on local cache TTL"
+                  ).pipe(
+                    Effect.annotateLogs({
+                      channel: BILLING_GUARD_CACHE_EVICT_CHANNEL,
+                      reason: scrubRedisError(error),
+                    })
+                  ),
+            onSuccess: () => Effect.void,
+          })
+        )
+      );
+    };
+
+    return { onInvalidateAccount, registerRemoteInvalidator };
+  });
+};

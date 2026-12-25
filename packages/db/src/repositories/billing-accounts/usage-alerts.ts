@@ -11,6 +11,7 @@ import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { Cause, Effect, Option } from "effect";
 
 import { billingAccounts } from "../../schema.ts";
+import { AGENCY_COMBINED_ALERT_ORG_ID } from "./shared.ts";
 import type { BillingSharedQueries, RawBillingAccountRow } from "./shared.ts";
 
 export const makeBillingUsageAlerts = (deps: {
@@ -99,7 +100,6 @@ export const makeBillingUsageAlerts = (deps: {
             }
 
             const ownerEmails = yield* shared.ownerEmailsForBillingAccount(
-              input.accountRow.id,
               input.accountRow.ownerUserId
             );
 
@@ -122,91 +122,83 @@ export const makeBillingUsageAlerts = (deps: {
       readonly combinedAllowance: number;
       readonly combinedSent: number;
       readonly nowDate: Date;
+      readonly periodEnd: Date;
       readonly periodStart: Date;
-      readonly perOrgAllowance: number;
       readonly plan: Plan;
       readonly threshold: 80 | 100;
     }) =>
       db
         .transaction(() =>
           Effect.gen(function* claimAgencyCombinedTx() {
-            yield* db
-              .select({ id: billingAccounts.id })
-              .from(billingAccounts)
-              .where(eq(billingAccounts.id, input.accountRow.id))
-              .for("no key update")
-              .pipe(Effect.orDie);
-
-            const priorCombinedClaimed =
+            const claimed =
               input.threshold === 100
                 ? yield* db
-                    .execute<{ readonly exists: boolean }>(sql`
-                    select exists(
-                      select 1
-                      from billing_usage_periods
-                      where billing_account_id = ${input.accountRow.id}
-                        and period_start = ${input.periodStart}
-                        and alert_100_sent_at is not null
-                        and sent_count < ${input.perOrgAllowance}
-                    ) as exists
+                    .execute<{ readonly billing_account_id: string }>(sql`
+                    insert into billing_usage_periods (
+                      billing_account_id,
+                      organization_id,
+                      period_start,
+                      period_end,
+                      sent_count,
+                      alert_80_sent_at,
+                      alert_100_sent_at
+                    )
+                    values (
+                      ${input.accountRow.id},
+                      ${AGENCY_COMBINED_ALERT_ORG_ID},
+                      ${input.periodStart},
+                      ${input.periodEnd},
+                      0,
+                      ${input.nowDate},
+                      ${input.nowDate}
+                    )
+                    on conflict (billing_account_id, organization_id, period_start)
+                    do update set
+                      period_end = greatest(billing_usage_periods.period_end, excluded.period_end),
+                      alert_80_sent_at = coalesce(billing_usage_periods.alert_80_sent_at, ${input.nowDate}),
+                      alert_100_sent_at = coalesce(billing_usage_periods.alert_100_sent_at, ${input.nowDate})
+                    where billing_usage_periods.alert_100_sent_at is null
+                    returning billing_account_id
                   `)
                     .pipe(
-                      Effect.map(({ rows }) => rows[0]?.exists === true),
+                      Effect.map(({ rows }) => rows.length > 0),
                       Effect.orDie
                     )
                 : yield* db
-                    .execute<{ readonly exists: boolean }>(sql`
-                    select exists(
-                      select 1
-                      from billing_usage_periods
-                      where billing_account_id = ${input.accountRow.id}
-                        and period_start = ${input.periodStart}
-                        and alert_80_sent_at is not null
-                        and sent_count * 5 < ${input.perOrgAllowance} * 4
-                    ) as exists
-                  `)
-                    .pipe(
-                      Effect.map(({ rows }) => rows[0]?.exists === true),
-                      Effect.orDie
-                    );
-
-            const updatedCount =
-              input.threshold === 100
-                ? yield* db
-                    .execute<{ readonly organization_id: string }>(sql`
-                    update billing_usage_periods
-                    set
-                      alert_100_sent_at = coalesce(alert_100_sent_at, ${input.nowDate}),
-                      alert_80_sent_at = coalesce(alert_80_sent_at, ${input.nowDate})
-                    where billing_account_id = ${input.accountRow.id}
-                      and period_start = ${input.periodStart}
-                      and alert_100_sent_at is null
-                    returning organization_id
-                  `)
-                    .pipe(
-                      Effect.map(({ rows }) => rows.length),
-                      Effect.orDie
+                    .execute<{ readonly billing_account_id: string }>(sql`
+                    insert into billing_usage_periods (
+                      billing_account_id,
+                      organization_id,
+                      period_start,
+                      period_end,
+                      sent_count,
+                      alert_80_sent_at
                     )
-                : yield* db
-                    .execute<{ readonly organization_id: string }>(sql`
-                    update billing_usage_periods
-                    set alert_80_sent_at = coalesce(alert_80_sent_at, ${input.nowDate})
-                    where billing_account_id = ${input.accountRow.id}
-                      and period_start = ${input.periodStart}
-                      and alert_80_sent_at is null
-                    returning organization_id
+                    values (
+                      ${input.accountRow.id},
+                      ${AGENCY_COMBINED_ALERT_ORG_ID},
+                      ${input.periodStart},
+                      ${input.periodEnd},
+                      0,
+                      ${input.nowDate}
+                    )
+                    on conflict (billing_account_id, organization_id, period_start)
+                    do update set
+                      period_end = greatest(billing_usage_periods.period_end, excluded.period_end),
+                      alert_80_sent_at = coalesce(billing_usage_periods.alert_80_sent_at, ${input.nowDate})
+                    where billing_usage_periods.alert_80_sent_at is null
+                    returning billing_account_id
                   `)
                     .pipe(
-                      Effect.map(({ rows }) => rows.length),
+                      Effect.map(({ rows }) => rows.length > 0),
                       Effect.orDie
                     );
 
-            if (priorCombinedClaimed || updatedCount === 0) {
+            if (!claimed) {
               return Option.none<BillingUsageAlert>();
             }
 
             const ownerEmails = yield* shared.ownerEmailsForBillingAccount(
-              input.accountRow.id,
               input.accountRow.ownerUserId
             );
 
@@ -301,6 +293,7 @@ export const makeBillingUsageAlerts = (deps: {
       readonly organizationId: OrganizationId;
       readonly organizationName: string;
       readonly orgSentCount: number;
+      readonly periodEnd: Date;
       readonly periodStart: Date;
       readonly perOrgAllowance: number;
       readonly plan: Plan;
@@ -318,8 +311,8 @@ export const makeBillingUsageAlerts = (deps: {
             combinedAllowance: input.combinedAllowance,
             combinedSent: input.combinedSentCount,
             nowDate: input.nowDate,
+            periodEnd: input.periodEnd,
             periodStart: input.periodStart,
-            perOrgAllowance: input.perOrgAllowance,
             plan: input.plan,
             threshold: 100,
           });
@@ -362,8 +355,8 @@ export const makeBillingUsageAlerts = (deps: {
             combinedAllowance: input.combinedAllowance,
             combinedSent: input.combinedSentCount,
             nowDate: input.nowDate,
+            periodEnd: input.periodEnd,
             periodStart: input.periodStart,
-            perOrgAllowance: input.perOrgAllowance,
             plan: input.plan,
             threshold: 80,
           });

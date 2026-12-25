@@ -182,7 +182,8 @@ describe("hosted billing volume allowances and usage periods", () => {
     assert.strictEqual(alert100.subject, billingUsageAlertEmailSubject(100));
     assert.notInclude(alert100.html, "<One>");
     assert.include(alert100.html, "Client &lt;One&gt;");
-    assert.include(alert100.html, "+$150/mo");
+    assert.notInclude(alert100.html, "+$150/mo");
+    assert.include(alert100.html, "fixed 1M emails/month cap");
     assert.include(alert100.text, "https://app.mailquilt.example/billing");
   });
 

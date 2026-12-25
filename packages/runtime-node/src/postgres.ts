@@ -13,10 +13,12 @@ import {
   DatabaseLive,
   DatabasePortsLive,
   DeliveryEventPartitionsLive,
+  makeBillingAccountsLive,
 } from "@repo/db";
 import { Config, Duration, Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { makeRedisBillingGuardInvalidation } from "./cache-invalidation-redis.ts";
 import { CredentialCipherFromEnv } from "./credential-cipher.ts";
 import {
   readDatabaseDirectUrl,
@@ -137,16 +139,41 @@ const BatchedAutomationsOverrideLive = AutomationsBatchedLive.pipe(
   Layer.provide(SecureRandom.layerWebCrypto)
 );
 
+const DEFAULT_BILLING_GUARD_CACHE_TTL = Duration.seconds(20);
+
 /**
  * Batched `BillingAccounts` repository override backed by the shared Postgres
  * `PgClient`. Layered above `SystemMailer` in the server entrypoint so
- * coalesced background usage flushes deliver 80%/100% owner alert emails.
+ * coalesced background usage flushes deliver 80%/100% owner alert emails, and
+ * subscribes to Redis Pub/Sub guard-cache invalidation when
+ * `OptionalRedisClient` is configured.
  */
-export const BillingAccountsBatchedOverrideLive =
-  BillingAccountsBatchedLive.pipe(
-    Layer.provide(DatabaseLive),
-    Layer.provide(SecureRandom.layerWebCrypto)
-  );
+export const BillingAccountsBatchedOverrideLive = Layer.unwrap(
+  Effect.gen(function* buildBillingAccountsOverride() {
+    const maybeRedisOption = yield* Effect.serviceOption(OptionalRedisClient);
+    const maybeRedis = Option.flatten(maybeRedisOption);
+
+    if (Option.isNone(maybeRedis)) {
+      return BillingAccountsBatchedLive.pipe(
+        Layer.provide(DatabaseLive),
+        Layer.provide(SecureRandom.layerWebCrypto)
+      );
+    }
+
+    const { onInvalidateAccount, registerRemoteInvalidator } =
+      yield* makeRedisBillingGuardInvalidation(maybeRedis.value);
+
+    return makeBillingAccountsLive({
+      coalesceUsage: true,
+      guardCacheTtl: DEFAULT_BILLING_GUARD_CACHE_TTL,
+      onInvalidateAccount,
+      registerRemoteInvalidator,
+    }).pipe(
+      Layer.provide(DatabaseLive),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    );
+  })
+);
 
 /**
  * Builds the Postgres ports, the Queue on pg-boss, optional Redis overrides
@@ -177,17 +204,23 @@ export const makePostgresPortsLive = (options?: {
     DatabasePortsLive,
     batchedApiKeys ? BatchedApiKeysOverrideLive : Layer.empty,
     batchedCounters ? BatchedAutomationsOverrideLive : Layer.empty,
-    batchedBillingAccounts ? BillingAccountsBatchedOverrideLive : Layer.empty,
     makeDirectPartitionsOverrideLive(queueEnqueueOnly)
   );
 
-  // WARNING: layer pg-boss above dataPorts so graceful worker drain completes before batched flushers and the direct partition pool close (SIGTERM ordering).
-  const basePorts = makePgBossLive({ enqueueOnly: queueEnqueueOnly }).pipe(
-    Layer.provideMerge(dataPorts)
+  const portsWithRedis = RedisOverridesLive.pipe(Layer.provideMerge(dataPorts));
+
+  const portsWithBilling = batchedBillingAccounts
+    ? BillingAccountsBatchedOverrideLive.pipe(
+        Layer.provideMerge(portsWithRedis)
+      )
+    : portsWithRedis;
+
+  // WARNING: layer pg-boss above dataPorts, RedisOverridesLive, and BillingAccountsBatchedOverrideLive so graceful worker drain completes before batched flushers, Redis subscribers, and the direct partition pool close (SIGTERM ordering).
+  const composedPorts = makePgBossLive({ enqueueOnly: queueEnqueueOnly }).pipe(
+    Layer.provideMerge(portsWithBilling)
   );
 
-  return RedisOverridesLive.pipe(
-    Layer.provideMerge(basePorts),
+  return composedPorts.pipe(
     Layer.provideMerge(PostgresLive),
     Layer.provide(CredentialCipherFromEnv)
   );
