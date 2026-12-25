@@ -1,9 +1,9 @@
 ---
 title: Cloud Billing & Plans
-description: How Mailquilt Cloud Billing Accounts, Pro/Scale/Agency Plans, cardless 14-day trials, monthly send-volume metering, soft buffers, >10M verification, Creem webhooks, and self-hosted bypass work.
+description: How Mailquilt Cloud Billing Accounts, Pro/Scale/Agency Plans, 14-day trials with 7-day extensions, volume soft buffers, and self-hosted bypass work.
 ---
 
-Mailquilt Cloud uses flat, predictable Plan pricing with **no core feature gating**, **unlimited Contacts and Members**, and **zero per-email markup**. You connect your own sending Provider (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP) and pay wholesale delivery rates directly to your Provider.
+Mailquilt Cloud uses flat, predictable **Plan** pricing with **no core feature gating**, **unlimited Contacts and Members**, and **zero per-email markup**. You connect your own sending Provider (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP) and pay wholesale delivery rates directly to your Provider.
 
 <Callout
   type="note"
@@ -19,10 +19,10 @@ Mailquilt Cloud uses flat, predictable Plan pricing with **no core feature gatin
 
 On Mailquilt Cloud (`MAILQUILT_HOSTED=true`), billing attaches to a **Billing Account (`bac_…`)** rather than directly to a single Organization:
 
-- **Pro and Scale (1:1):** When you create your first Organization on Mailquilt Cloud, Mailquilt automatically creates a 14-day `trialing` Billing Account linked to it (supporting up to 2 Organizations during the trial so teams and agencies can evaluate multi-Organization isolation).
+- **Pro and Scale (1:1):** Creating your first Organization on Mailquilt Cloud automatically creates a 14-day `trialing` Billing Account linked to it (allowing up to **2 Organizations** during the trial so teams and agencies can evaluate multi-Organization isolation).
 - **Agency (N:1):** One Billing Account owns **5 included isolated Organizations** (plus optional extra Organizations) under one Creem invoice and one combined send pool.
 - **Strict tenant isolation preserved:** Even when multiple client Organizations share an Agency Billing Account, every Organization keeps complete data isolation—zero shared Contacts, Lists, Tags, Segments, Templates, Campaigns, Automations, or Provider Credentials.
-- **Scoped usage visibility:** Any Member of an Organization can view billing status (`GET /api/organizations/:organizationId/billing`). On Agency Plans, the Billing Account owner sees the per-Organization `organizationBreakdown` across all Organizations in the account, while a Member invited to only one client Organization sees only Organizations they belong to. Only the **Billing Account owner** (who must also be an Organization owner) can open checkout, open the customer portal, change Plans, or request high-volume verification.
+- **Scoped usage visibility:** Any Member of an Organization can view billing status ([GET /organizations/:organizationId/billing](/reference/billing/billing-get)). On Agency Plans, the Billing Account owner sees the per-Organization `organizationBreakdown` across all Organizations in the account, while a Member invited to one client Organization sees only Organizations they belong to. Only the **Billing Account owner** (who must also be an Organization owner) can open checkout, open the customer portal, change Plans, extend a trial, or request high-volume verification.
 
 ## Plans and allowances
 
@@ -44,31 +44,46 @@ Every hosted Billing Account is in one of five states:
 
 | Status | How it starts | Sending & write access | Period & expiration |
 | --- | --- | --- | --- |
-| `trialing` | Automatically when you create your first Organization on hosted (no credit card required) | Full access up to **10,000 sends** across the entire 14-day trial and **2 Organizations** | Lasts **14 days** (`trialEndsAt`); transitions to `read_only` if not upgraded |
-| `beta` | Enabled by an instance admin (`PUT /api/instance/billing-accounts/:billingAccountId/beta`) | Full access up to **1,000,000 sends/month** by default, or a custom positive `betaMonthlyLimit` (up to 1B/mo) | Monthly UTC calendar periods; disabling `beta` restores `active` (if subscribed), `trialing` (if trial remains), or `read_only` |
+| `trialing` | Automatically when you create your first Organization on hosted (no credit card required) | Full access up to **10,000 sends** across the entire trial and **2 Organizations** | Lasts **14 days** (`trialEndsAt`, eligible for one 7-day extension before first send); transitions to `read_only` if not upgraded |
+| `beta` | Enabled by an Instance admin (`PUT /api/instance/billing-accounts/:billingAccountId/beta`) | Full access up to **1,000,000 sends/month** by default (or a custom `betaMonthlyLimit` up to 1B/mo) and at least **2 Organizations** (`Math.max(2, planLimit)`) | Monthly UTC calendar periods; disabling `beta` restores `active` (if subscribed), `trialing` (if trial remains), or `read_only` |
 | `active` | Creem `checkout.completed`, `subscription.active`, or `subscription.paid` webhook | Full access per Plan, interval, and add-ons | Monthly UTC calendar periods (`YYYY-MM-01T00:00:00Z` to next month) |
-| `past_due` | Creem `subscription.payment_failed` or `subscription.past_due` webhook | **Sending and writes preserved** (including Scale’s priority lane) while the billing account owner fixes payment; the billing account owner receives a payment-failure email via the System Mailer | **7-day grace window** (`graceEndsAt`); transitions to `read_only` if payment is still unresolved |
-| `read_only` | Expired trial, expired 7-day `past_due` grace, or Creem `subscription.canceled` / `subscription.expired` / `subscription.unpaid` webhook | **Read-only export window:** active Campaigns and Automations are paused; authenticated mutating API endpoints (sends, imports, and writes) fail with `403 BillingAccountReadOnly`, while public signup forms and Incoming Webhooks return `404`. Reports, CSV Contact exports, GDPR JSON exports, owner Organization deletion (so 2-Organization trials can step down to Pro or Scale), and reactivation checkout stay open | **30-day retention window** (`deleteAfter`) with reminder emails sent to the billing account owner on **Day 1, Day 23, and Day 29** (when at least one Organization remains); daily maintenance permanently deletes Organizations and S3/R2 images after `deleteAfter` |
+| `past_due` | Creem `subscription.payment_failed` or `subscription.past_due` webhook | **Sending and writes preserved** (including Scale’s priority lane) while the Billing Account owner fixes payment; receives a payment-failure email via the System Mailer | **7-day grace window** (`graceEndsAt`); transitions to `read_only` if payment is still unresolved |
+| `read_only` | Expired trial, expired 7-day `past_due` grace, or canceled/expired/unpaid subscription | **Read-only export window:** active Campaigns and Automations pause, mutating API endpoints return `403 BillingAccountReadOnly`, and public signup forms/Incoming Webhooks return `404`. Reports, CSV/GDPR exports, owner Organization deletion, and checkout stay open | **30-day retention window** (`deleteAfter`) with Billing Account owner reminders on **Day 1, Day 23, and Day 29** before permanent deletion of database records and S3/R2 images |
 
-Reactivating a `read_only` Billing Account through Creem checkout (`POST /api/organizations/:organizationId/billing/checkout`) returns the account to `active`, clears `readOnlySince` and `deleteAfter`, and resets `extraOrganizations` and `extraVolumeBlocks` to `0`. For Agency accounts with more than 5 Organizations, Organizations beyond the 5-Organization base limit stay read-only (with active sends paused) until the billing account owner re-adds `extraOrganizations` via `PUT /api/organizations/:organizationId/billing/plan` (or under **Add-ons** in Billing).
+### One-time 7-day trial extension
+
+Need more time to finish DNS verification or import your audience before sending? The **Billing Account owner** can request a **one-time 7-day trial extension** from **Billing** (`/billing`) or via [POST /organizations/:organizationId/billing/extend-trial](/reference/billing/billing-extend-trial).
+
+Eligibility rules (violations return `409 TrialExtensionNotEligible`):
+
+- **Before first send:** No email has been sent yet on the Billing Account (`firstSendAt === null` and zero metered sends).
+- **One time only:** The trial has not already been extended (`trialExtendedAt === null`).
+- **No paid subscription:** The Billing Account does not have an existing Creem subscription.
+- **Trialing or recoverable read-only trial:** Status must be `trialing`, or an expired `read_only` trial still inside its 30-day recovery window (`deleteAfter` in the future). Extending an expired `read_only` trial adds 7 days from `now` and returns the account to `trialing`.
+
+### Reactivating a `read_only` Billing Account
+
+Starting checkout (`POST /api/organizations/:organizationId/billing/checkout`) returns a `read_only` Billing Account to `active`, clears `readOnlySince` and `deleteAfter`, and resets `extraOrganizations` and `extraVolumeBlocks` to `0`.
+
+For **Agency** accounts with more than 5 Organizations, Organizations beyond the 5-Organization base limit stay read-only (with active sends paused) until the Billing Account owner re-adds `extraOrganizations` via `PUT /api/organizations/:organizationId/billing/plan` (or under **Add-ons** in **Billing**).
 
 ## Monthly send-volume metering, alerts, and soft buffers
 
-Mailquilt meters accepted sends atomically in PostgreSQL (`billing_usage_periods`) without surprising overage invoices or abrupt mid-send breakage:
+Mailquilt meters accepted sends atomically in PostgreSQL (`billing_usage_periods`) without surprising overage invoices or abrupt mid-send breakage.
 
-### What counts toward monthly volume
+### What counts and metering windows
 
 - **Counted (once accepted by your Provider):** Campaign emails, Automation Send Step emails, Transactional Messages, and double opt-in confirmation emails.
 - **Never counted:** Provider Connection test emails, Campaign test sends, and Mailquilt’s own System Mailer account emails.
-
-### Metering window
-
-- **`trialing`:** One window spanning the full 14-day trial (`[createdAt, trialEndsAt]`), so the 10,000-send cap applies across the entire trial even if it crosses a calendar month boundary.
+- **`trialing` window:** One window spanning the full trial (`[createdAt, trialEndsAt]`), so the 10,000-send cap applies across the entire trial even if it crosses a calendar month boundary.
 - **All other statuses (`beta`, `active`, `past_due`, `read_only`):** Resets automatically at `00:00:00 UTC` on the 1st of each calendar month.
 
 ### Owner alerts at 80% and 100%
 
-When accepted sends cross **80%** or **100%** of the active allowance (either an Agency Organization’s 1M/month cap or the Billing Account’s combined allowance), Mailquilt atomically claims the threshold once per period and sends an alert email via the System Mailer with a direct link to `/billing` (the legacy `/settings?tab=billing` URL redirects to `/billing`). Account-wide and combined-pool alerts (plus payment-failure, cancellation, and Day 1/23/29 deletion reminder emails) are sent strictly to the Billing Account owner; Agency per-Organization 1M/month alerts also notify that Organization’s owners. Upgrading to a higher allowance clears alert flags for thresholds that are now below your new cap.
+When accepted sends cross **80%** or **100%** of the active allowance (an Agency Organization’s 1M/month cap or the Billing Account’s combined allowance), Mailquilt atomically claims the threshold once per period and sends an alert email via the System Mailer linking directly to `/billing`.
+
+- **Who gets notified:** Account-wide and combined-pool alerts (plus payment-failure, cancellation, and Day 1/23/29 deletion reminders) go strictly to the **Billing Account owner**. Agency per-Organization 1M/month alerts also notify that Organization’s owners.
+- **Upgrading resets thresholds:** Moving to a higher allowance clears alert flags for thresholds that are now below your new cap.
 
 ### In-flight Campaigns and the 10% soft buffer
 
@@ -88,30 +103,35 @@ Before purchasing extra 10M/month send-volume blocks (`extraVolumeBlocks > 0`) o
 
 1. Attempting a Plan upgrade (`PUT /api/organizations/:organizationId/billing/plan`) with `extraVolumeBlocks > 0` before verification returns `409 HighVolumeVerificationRequired`.
 2. The Billing Account owner (who must also be an Organization owner) requests verification from **Billing** (`/billing`, or `POST /api/organizations/:organizationId/billing/high-volume-verification-request`), which idempotently stamps `highVolumeVerificationRequestedAt`.
-3. An instance admin reviews pending accounts (`GET /api/instance/billing-accounts`) and marks the account verified (`PUT /api/instance/billing-accounts/:billingAccountId/high-volume-verification`), setting `highVolumeVerifiedAt`. Mailquilt emails the Billing Account owner when verification is approved, declined, or revoked.
+3. An Instance admin reviews pending accounts (`GET /api/instance/billing-accounts`) and marks the account verified (`PUT /api/instance/billing-accounts/:billingAccountId/high-volume-verification`), setting `highVolumeVerifiedAt`. Mailquilt emails the Billing Account owner when verification is approved, declined, or revoked.
 4. Once verified, the Billing Account owner can add 10M/month blocks cleanly through `PUT /api/organizations/:organizationId/billing/plan`.
 
-## Creem Merchant of Record integration
+## Operator & Creem internals
 
-Mailquilt Cloud uses **Creem** as Merchant of Record for checkout, customer billing portal, invoicing, and global VAT/sales tax compliance behind a vendor-neutral `BillingProvider` port:
+The sections below document how Mailquilt Cloud integrates with **Creem** as Merchant of Record and how self-hosted deployments bypass billing entirely.
 
-- **Checkout & portal sessions:** Owners start checkout via `POST /api/organizations/:organizationId/billing/checkout` (redirecting back to `/billing?checkout=success`; legacy `/settings?tab=billing&checkout=success` URLs redirect cleanly to `/billing?checkout=success`) and manage payment methods, invoices, or cancellations in the Creem portal via `POST /api/organizations/:organizationId/billing/portal`.
+### Creem Merchant of Record integration
+
+Mailquilt Cloud uses **Creem** for checkout, customer billing portal, invoicing, and global VAT/sales tax compliance behind a vendor-neutral `BillingProvider` port:
+
+- **Checkout & portal sessions:** Owners start checkout via `POST /api/organizations/:organizationId/billing/checkout` (redirecting back to `/billing?checkout=success`; legacy `/settings?tab=billing` links redirect to `/billing`) and manage payment methods, invoices, or cancellations in the Creem portal via `POST /api/organizations/:organizationId/billing/portal`.
 - **Plan & add-on upgrades:** `PUT /api/organizations/:organizationId/billing/plan` updates an active subscription via Creem with immediate proration (`proration-charge-immediately`) and synchronizes local allowances immediately.
 - **Signed webhooks (`POST /api/webhooks/creem`):**
   - Enforces a **256 KiB** payload limit (`413` if exceeded) and responds with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
   - Verifies the `creem-signature` header against `CREEM_WEBHOOK_SECRET` using constant-time HMAC-SHA256 (`401` on invalid or missing signatures).
+  - Enforces a **7-day freshness window** and **15-minute future clock-skew limit** on webhook event timestamps so replayed stale events outside `billing_webhook_events` retention are rejected.
   - Atomically records `(provider, event_id)` in `billing_webhook_events` inside the same database transaction as the Billing Account update, so replayed webhooks return `200 { "status": "duplicate" }` without duplicating state changes or emails.
   - Handles `checkout.completed`, `subscription.active`, `subscription.paid`, `subscription.update`, `subscription.past_due`, `subscription.payment_failed`, `subscription.canceled`, `subscription.expired`, and `subscription.unpaid`.
 - **Outbound hardening:** Outbound Creem API requests target only `https://api.creem.io` (or `https://test-api.creem.io` for `creem_test_` API keys), pass through `OutboundGuard`, refuse HTTP redirects (`redirect: "manual"`), enforce a 15-second timeout and 128 KiB response cap, validate HTTPS checkout/portal URLs, and never leak `CREEM_API_KEY` or `CREEM_WEBHOOK_SECRET` in error messages.
 - **Configuration:** Hosted operators set all required `CREEM_*` environment variables together (`CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET`, and the 6 Plan product IDs) plus optional paired add-on product IDs; see the [Configuration Reference](/self-hosting/configuration#hosted-mode-billing-and-aws-cloudformation-overrides).
 
-## Self-hosted bypass (`MAILQUILT_HOSTED=false`)
+### Self-hosted bypass (`MAILQUILT_HOSTED=false`)
 
 Self-hosted Mailquilt instances never require a Billing Account, Creem credentials, or license key:
 
 - `organizations.billing_account_id` stays `null` and no rows are inserted into `billing_accounts` or `billing_usage_periods`.
 - Creating Organizations has no Plan limit, and sending emails performs zero billing or send-volume database queries.
 - `GET /api/organizations/:organizationId/billing` returns `{ "hosted": false, "billingConfigured": false, "billingAccount": null, "usage": null }`.
-- Billing mutations (`checkout`, `portal`, `plan`, `high-volume-verification-request`) return `503 BillingNotConfigured`.
+- Billing mutations (`checkout`, `portal`, `plan`, `high-volume-verification-request`, `extend-trial`) return `503 BillingNotConfigured`.
 - `POST /api/webhooks/creem` returns `404`.
 - The daily 03:00 UTC `maintainBillingLifecycle` job returns immediately as a no-op.

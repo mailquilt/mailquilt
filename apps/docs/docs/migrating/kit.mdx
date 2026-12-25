@@ -1,6 +1,6 @@
 ---
 title: Switching from Kit
-description: Import a Kit (ConvertKit) subscriber CSV export into Mailquilt preserving active, cancelled, bounced, and complained statuses, custom fields, and Tags.
+description: Import a Kit (ConvertKit) subscriber CSV into Mailquilt preserving active, cancelled, bounced, and complained statuses, custom fields, and Tags.
 ---
 
 Mailquilt’s Kit importer (`sourcePlatform=kit`) reads a Kit subscriber `.csv` export and preserves every subscriber’s status, bounce/complaint Suppressions, and comma-separated Tags.
@@ -23,30 +23,31 @@ Mailquilt reads the `status` / `state` column on every row:
 | Kit status value | Disposition in Mailquilt | Result |
 | --- | --- | --- |
 | `active` / `subscribed` (or blank) | `subscribed` | Imported and subscribed to your selected target Lists. |
-| `cancelled`, `canceled`, `unsubscribed`, `inactive` | `unsubscribed` | Imported and marked `unsubscribed` on target Lists (or also Organization-wide **Opt-out** if **Opt out unsubscribed contacts** is enabled). |
+| `cancelled`, `canceled`, `unsubscribed`, `inactive` | `unsubscribed` | Imported and marked `unsubscribed` on target Lists (and Organization-wide **Opt-out** if **Also mark unsubscribed rows as organization-wide opt-out** is enabled). |
 | `bounced`, `hard_bounced`, `hard-bounce`, `hard bounce` | `hard_bounce` | Recorded as a non-removable `hard-bounce` **Suppression**. |
 | `complained`, `complaint`, `spam` | `complaint` | Recorded as a non-removable `complaint` **Suppression**. |
 
 ### Auto-detected columns and Tags
 
 - **Email column:** Automatically matches `email` / `email_address`.
-- **Tags (`tags` / `tag` column):** Splits comma-separated or quoted Tag names (for example `newsletter, buyer`), creates missing Tags in your Organization, and attaches them to each Contact.
-- **Custom field suggestions:** Automatically suggests `first_name` (or `name`) for `first_name` and `last_name` for `last_name`, plus exact key matches for any custom fields defined under **Audience → Contacts → Custom fields**.
+- **Tags (`tags` / `tag` column):** Splits comma-separated or quoted Tag names (for example `newsletter, buyer`), creates missing Tags in your Organization (up to 500 per Organization and 50 per Contact), and attaches them to each Contact.
+- **Custom field suggestions:** A Kit CSV column named `first_name` automatically suggests your Organization’s `first_name` custom field (or falls back to `name` if `first_name` does not exist), and `last_name` suggests `last_name`—plus exact key matches for any custom fields defined under **Audience → Contacts → Custom fields**. You can also create missing custom fields inline during Step 2 via **`+ Create custom field`**.
 - **ISO-8601 timestamps:** Any column mapped to a `date` custom field automatically accepts ISO-8601 timestamps (`YYYY-MM-DDTHH:MM...`) and stores the `YYYY-MM-DD` date.
 
 ## Import into Mailquilt
 
 <Steps>
   <Step title="Prepare custom fields and target List">
-    Create any custom fields you want to carry over (such as `first_name`) under **Audience → Contacts → Custom fields**, and create your target List under **Audience → Lists** (turning double opt-in off while importing existing subscribers).
+    Optionally create custom fields you want auto-suggested (such as `first_name`) under **Audience → Contacts → Custom fields**, and create your target List under **Audience → Lists** (turning double opt-in off while importing existing subscribers).
   </Step>
 
 <Step title="Upload the Kit CSV">
-  Open **Audience → Contacts → Import**, choose **Kit**, and upload your `.csv`
-  file. Mailquilt previews row dispositions and detected Tags before processing.
+  Open **Audience → Contacts → Import CSV**, choose **Kit**, and upload your
+  `.csv` file. Mailquilt previews row dispositions and detected Tags before
+  processing.
 </Step>
 
   <Step title="Confirm mapping and start">
-    Verify the email, Tags, and custom field mappings, select your target List(s), and start the import. After importing, recreate any Kit Rules or Visual Automations in [Core Automations](/guides/automations) and use [Segments & Tags](/guides/segments-and-tags) to target Contacts by Tag.
+    Verify the email, Tags, and custom field mappings (or pick **`+ Create custom field`** in any column dropdown to add missing fields inline), select your target List(s), toggle **Also mark unsubscribed rows as organization-wide opt-out** if desired, and click **Start import**. After importing, recreate any Kit Rules or Visual Automations in [Core Automations](/guides/automations) and use [Segments & Tags](/guides/segments-and-tags) to target Contacts by Tag.
   </Step>
 </Steps>

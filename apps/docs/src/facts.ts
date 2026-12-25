@@ -7,7 +7,7 @@
 export const SITE_URL = "https://mailquilt.com";
 export const GITHUB_REPO_URL = "https://github.com/mailquilt/mailquilt";
 export const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.en.html";
-export const SITE_LAST_MODIFIED = "2026-12-21";
+export const SITE_LAST_MODIFIED = "2026-12-25";
 
 export const SITE_TAGLINE = "Flat-price email marketing on your own Provider.";
 
@@ -427,7 +427,7 @@ export type DashboardAssetKey = keyof typeof DASHBOARD_ASSETS;
 export const PRICING_FAQS = [
   {
     answer:
-      "Every new Mailquilt Cloud account starts with a 14-day free trial when you create your first Organization — no credit card required, up to 10,000 emails and 2 Organizations. Existing invite-only beta accounts stay at $0/month while enabled.",
+      "Every new Mailquilt Cloud account starts with a 14-day free trial when you create your first Organization — no credit card required, up to 10,000 emails and 2 Organizations, plus a one-time 7-day extension available before your first send. Existing invite-only beta accounts stay at $0/month while enabled.",
     question: "How does the 14-day free trial work on Mailquilt Cloud?",
   },
   {
@@ -743,7 +743,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         items: [
           "White-label branding",
           "Pre-send Campaign approval workflow & advanced roles",
-          "Combined billing across an agency’s Organizations",
+          "Agency-wide governance & consolidated reporting",
         ],
       },
       {

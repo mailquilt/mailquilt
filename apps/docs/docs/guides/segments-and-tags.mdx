@@ -1,6 +1,6 @@
 ---
 title: Segments & Tags
-description: Organize Contacts with flat Tags and build live SQL-evaluated Segments over custom fields, Tags, List Subscriptions, engagement metrics, address flags, and Events.
+description: Organize Contacts with flat Tags and build live SQL-evaluated Segments over custom fields, Tags, Subscriptions, engagement, address flags, and Events.
 ---
 
 Mailquilt separates **consent** from **classification**:
@@ -52,7 +52,7 @@ Every Segment is a two-level rule tree (`definition`):
 
 ### Previewing and evaluating Segments via API
 
-Test unsaved rules live without saving a Segment using `POST /api/organizations/:organizationId/segments/preview` (requires `segments:read` and `contacts:read`):
+Test unsaved rules live without saving a Segment using [POST /organizations/:organizationId/segments/preview](/reference/segments/segments-preview) (requires `segments:read` and `contacts:read`):
 
 ```bash
 curl -X POST https://mail.example.com/api/organizations/org_.../segments/preview \
@@ -78,7 +78,13 @@ To browse Contacts matching a saved Segment, call `GET /api/organizations/:organ
 
 ## Targeting Segments in Campaigns
 
-A Campaign can target up to **20 Lists** (`listIds`) and up to **10 Segments** (`segmentIds`), and exclude up to **20 Lists** (`excludedListIds`) and up to **10 Segments** (`excludedSegmentIds`). No List or Segment may be both targeted and excluded.
+A Campaign can target up to **20 Lists** (`listIds`) and up to **10 Segments** (`segmentIds`), and exclude up to **20 Lists** (`excludedListIds`) and up to **10 Segments** (`excludedSegmentIds`). No List or Segment may be both targeted and excluded. See [Campaigns, Guardrails & Reports](/guides/campaigns-and-reports) for the full send lifecycle.
 
 - **Consent invariant for Segment-only Campaigns:** When a Campaign targets a Segment without an explicit List, Mailquilt includes only matching Contacts who hold **at least one `subscribed` List Subscription** and have no Opt-out or Suppression. Contacts with zero Subscriptions (for example, auto-created by the Events API) are never mailed by a marketing Campaign until they subscribe to a List.
-- **Deletion protection:** A Segment referenced by an active or draft Campaign cannot be deleted (`409 SegmentInUse`) until it is removed from those Campaigns.
+- **Deletion protection:** A Segment referenced by an **active Campaign** (`scheduled`, `preparing`, `sending`, or `paused`) cannot be deleted (`409 SegmentInUse`) until those Campaigns finish or are cancelled. `draft` Campaigns do not block Segment deletion.
+
+## Next steps
+
+- [Contacts, Lists & Signup Forms](/guides/contacts-lists-and-signup-forms) — manage Contacts, typed custom fields, and Lists.
+- [Campaigns, Guardrails & Reports](/guides/campaigns-and-reports) — target and exclude Segments in Campaigns.
+- [Address Checks & Verification](/guides/address-checks-and-verification) — filter `address_flag` values in Segments.

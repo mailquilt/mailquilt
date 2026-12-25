@@ -256,6 +256,11 @@ describe("OpenAPI security metadata", () => {
     const operations = collectOperations(spec);
 
     expect(spec.components.securitySchemes).toHaveProperty("bearerAuth");
+    expect(spec.components.securitySchemes.cookieAuth).toMatchObject({
+      in: "cookie",
+      name: "__Secure-mailquilt.session_token",
+      type: "apiKey",
+    });
     expect(spec.security).toStrictEqual([]);
 
     const actualOperationIds = [...operations.keys()].toSorted();
@@ -302,8 +307,8 @@ describe("OpenAPI security metadata", () => {
 
       expect(
         operation?.security,
-        `${operationId} is session-only and must omit bearerAuth`
-      ).toStrictEqual([]);
+        `${operationId} is session-only and must require cookieAuth`
+      ).toStrictEqual([{ cookieAuth: [] }]);
       expect(
         operation?.description,
         `${operationId} should document that it is session-only`
@@ -526,6 +531,87 @@ describe("OpenAPI security metadata", () => {
       expect(
         tag.description?.trim(),
         `tag ${tag.name} should have a non-empty description`
+      ).toBeTruthy();
+      expect(
+        tag.description ?? "",
+        `tag ${tag.name} must not leak internal ADR numbers`
+      ).not.toMatch(/\bADR\s+\d+\b/u);
+    }
+  });
+
+  it("annotates every parameter, 429 response header, and component schema without leaking internal ADR numbers", () => {
+    const spec = mailquiltOpenApiDocument();
+    const operations = collectOperations(spec);
+    const decodeStringExample = Schema.decodeUnknownOption(Schema.String);
+
+    const decodePattern = Schema.decodeUnknownOption(
+      Schema.Struct({ pattern: Schema.String })
+    );
+
+    const decodeDescription = Schema.decodeUnknownOption(
+      Schema.Struct({ description: Schema.String })
+    );
+
+    const patternMismatches: string[] = [];
+    const missingRateLimitHeaders: string[] = [];
+
+    for (const [operationId, operation] of operations) {
+      expect(
+        operation.description ?? "",
+        `${operationId} must not leak internal ADR numbers`
+      ).not.toMatch(/\bADR\s+\d+\b/u);
+
+      for (const parameter of operation.parameters) {
+        expect(
+          parameter.description?.trim(),
+          `${operationId} parameter ${parameter.in}:${parameter.name} should have a non-empty description`
+        ).toBeTruthy();
+
+        const example = "example" in parameter ? parameter.example : undefined;
+
+        expect(
+          example,
+          `${operationId} parameter ${parameter.in}:${parameter.name} should have an example`
+        ).toBeDefined();
+
+        const stringExample = decodeStringExample(example);
+        const pattern = decodePattern(parameter.schema);
+
+        if (
+          Option.isSome(stringExample) &&
+          Option.isSome(pattern) &&
+          !new RegExp(pattern.value.pattern, "u").test(stringExample.value)
+        ) {
+          patternMismatches.push(
+            `${operationId} ${parameter.in}:${parameter.name} example "${stringExample.value}" failed ${pattern.value.pattern}`
+          );
+        }
+      }
+
+      const { 429: rateLimited } = operation.responses;
+
+      if (
+        rateLimited !== undefined &&
+        (rateLimited.headers?.["Retry-After"] === undefined ||
+          rateLimited.headers?.["RateLimit-Limit"] === undefined)
+      ) {
+        missingRateLimitHeaders.push(operationId);
+      }
+    }
+
+    expect(patternMismatches).toStrictEqual([]);
+    expect(missingRateLimitHeaders).toStrictEqual([]);
+
+    for (const [name, schema] of Object.entries(spec.components.schemas)) {
+      const decoded = decodeDescription(schema);
+
+      const description = Option.isSome(decoded)
+        ? decoded.value.description.trim()
+        : "";
+
+      expect(
+        description,
+        `component schema ${name} should have a non-empty description`
       ).toBeTruthy();
     }
   });

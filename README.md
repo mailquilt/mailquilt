@@ -18,7 +18,7 @@ What works today:
 - Visual, MJML, and raw HTML Templates with built-in local disk or S3-compatible image uploads.
 - Campaigns targeting Lists and Segments (with exclusions), duplication, immediate or time-zone scheduled sends, Sample-first sending and automatic bounce/complaint pause guardrails, pause/resume/cancel, unsubscribe and preference-center public pages, open/click tracking, delivery reports, and per-link click reporting.
 - Contact Events API (`evt_…`), Incoming Webhooks (`whk_…`) with HMAC presets (Typeform, Tally, Cal.com, Calendly, custom) and visual JSON-path mapping, priority Transactional Messages API (`trx_…`), and Core Automations (`aut_…`) with an acyclic visual flowchart builder, immutable versions, and Run reporting.
-- Priority `pg-boss` sending queues (`send-transactional`, `send-automation`, `send-campaign-scale`, `send-campaign`) with bounded 4-batch sliding-window Campaign dispatch, plus hosted-only Billing Accounts (`bac_…`), Creem billing, monthly send-volume metering, and GDPR DPA/subprocessor pages (completely bypassed when self-hosted).
+- Priority `pg-boss` sending queues (`send-transactional`, `send-automation`, `send-campaign-scale`, `send-campaign`) with bounded sliding-window Campaign dispatch (4 batches on the standard lane, 12 on the hosted Scale lane), plus hosted-only Billing Accounts (`bac_…`), Creem billing, monthly send-volume metering, and GDPR DPA/subprocessor pages (completely bypassed when self-hosted).
 
 Next up in Phase 2b (post-launch expansion): Contact timelines, additional native Provider adapters (Resend, Brevo), outbound webhooks, public web archive, TypeScript SDK, and ecosystem plugins.
 
@@ -60,7 +60,7 @@ Set `CLIENT_IP_HEADER` to `X-Real-IP` behind Coolify's Traefik proxy, or `CF-Con
 
 ### Verify a release
 
-Each tagged release publishes multi-arch images to `ghcr.io/mailquilt/mailquilt` with BuildKit OCI SBOM/provenance attestations, keyless [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) signatures, and per-architecture SPDX SBOMs (`mailquilt-<tag>-linux-{amd64,arm64}.spdx.json` with `.sigstore.json` bundles and `SHA256SUMS`) on the GitHub Release.
+Each tagged release publishes multi-arch images to `ghcr.io/mailquilt/mailquilt` with BuildKit OCI SBOM/provenance attestations, keyless [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) signatures, and per-architecture SPDX SBOMs (`mailquilt-<tag>-linux-{amd64,arm64}.spdx.json` and `mailquilt-<tag>-aot-linux-{amd64,arm64}.spdx.json` with `.sigstore.json` bundles, plus `SHA256SUMS` and `SHA256SUMS.sigstore.json`) on the GitHub Release.
 
 Verify an image digest:
 

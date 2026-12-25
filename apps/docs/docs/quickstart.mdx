@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Set up an Organization, connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP, verify your Sending Domain DNS, import Contacts, and send your first Campaign in Mailquilt.
+description: Create an Organization, connect a Provider, verify Sending Domain DNS, import Contacts, and send your first Campaign in Mailquilt.
 sidebar:
   icon: rocket
   order: 2
@@ -10,7 +10,7 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a Mailquilt 
 
 ## Before you begin
 
-- **Self-hosting?** Start Mailquilt first with [Docker Compose](/self-hosting/docker) or [Coolify](/self-hosting/coolify) and complete first-run setup.
+- **Self-hosting?** Start Mailquilt first with [Docker Compose](/self-hosting/docker) or [Coolify](/self-hosting/coolify) and complete first-run setup. If you plan to invite Members or send password resets and magic links, also configure the instance **System Mailer** (see [Accounts, Roles & Instance Admin](/guides/accounts-roles-and-instance-admin)).
 - **Using Mailquilt Cloud?** Start your **14-day free trial** (no credit card required, up to 10,000 emails and 2 Organizations) and sign in.
 
 ## Send your first Campaign
@@ -18,6 +18,9 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a Mailquilt 
 <Steps>
   <Step title="Create your Organization">
     Name your first **Organization** on Home to hold one brand's Contacts, Campaigns, and sending settings. You can optionally pick what you are starting with (**Migrate a list**, **Start a newsletter**, **Client brands**, or **Transactional API**) so Home tailors Steps 4 and 5 to your workflow.
+
+    On self-hosted installs, if you want to invite teammates to this Organization right away, make sure the Instance admin has configured the **System Mailer** under **Instance settings → Account emails** (see [Accounts, Roles & Instance Admin](/guides/accounts-roles-and-instance-admin)).
+
   </Step>
 
   <Step title="Connect a sending Provider">
@@ -52,21 +55,23 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a Mailquilt 
     - Enable a hosted signup page (`/subscribe/<slug>`) from **Audience → Lists → `<list>` → Signup form**, or
     - Sync Contacts from your backend with the [Public HTTP API](/api-reference).
 
+    See [Contacts, Lists & Signup Forms](/guides/contacts-lists-and-signup-forms) for custom field types, double opt-in settings, and embeddable signup forms.
+
   </Step>
 
   <Step title="Design a Template">
     Open **Send → Templates → New template** (or click **Browse starters** to pick a starter layout) and pick your authoring mode:
 
-    - **Visual:** drag-and-drop email builder (`@mailquilt/editor`) with Liquid merge tags (for example `{{ first_name | default: "there" }}`) and optional S3-backed image uploads.
+    - **Visual:** drag-and-drop email builder (`@mailquilt/editor`) with Liquid merge tags (for example `{{ first_name | default: "there" }}`) and built-in local disk image storage (single-node self-hosted) or optional S3/R2 object storage.
     - **MJML:** write responsive MJML compiled directly in the browser.
     - **HTML:** paste or edit raw HTML.
 
-    Mailquilt automatically generates the plain-text version and keeps each Template within the 60 KiB payload budget.
+    Mailquilt automatically generates the plain-text version and keeps each Template within the 60 KiB payload budget. See [Templates, Merge Tags & Campaigns](/guides/templates-merge-tags-and-campaigns) for merge tag syntax, fallbacks, and authoring details.
 
   </Step>
 
   <Step title="Add your postal address, preview, and send a Campaign">
-    Every Campaign email includes your Organization's name and physical postal address in both the HTML and plain-text footers (`409 PostalAddressRequired` until saved). If you haven't added one yet, Mailquilt prompts you inline at Home Step 5 and on your Campaign draft via **Add postal address** (also available anytime under **Organization settings → General → Postal address**).
+    Every Campaign email includes your Organization's name and physical postal address in both the HTML and plain-text footers (`409 PostalAddressRequired` until saved). If you haven't added one yet, Mailquilt prompts you inline at Home Step 5 and on your Campaign draft via **Add postal address** (also available anytime under **Settings → Postal address**).
 
     From your Template, click **Use in campaign** (or go to **Send → Campaigns → New campaign**):
 
@@ -75,10 +80,12 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a Mailquilt 
     3. Use **Preview** to inspect desktop, mobile, dark mode, merge tags for a real Contact, and the automatic unsubscribe/preferences/postal-address footer, then send a **Test email** to your own inbox.
     4. Click **Send now** or **Schedule** (with an IANA time zone). While sending, you can **Pause**, **Resume**, or **Cancel** mid-flight.
 
+    See [Campaigns & Reports](/guides/campaigns-and-reports) for scheduling, Sample-first sends, Auto-pause guardrails, and delivery metrics.
+
   </Step>
 
   <Step title="Read your Campaign report">
-    Open the Campaign after sending to view **Sent**, **Delivered** (`sent - bounced`), **Opened** (with a clear notice noting Apple Mail Privacy Protection inflation), **Clicked**, **Bounced** (`hardBounced` / `softBounced`), **Complained**, and **Unsubscribed** totals.
+    Open the Campaign after sending to view **Sent**, **Delivered** (`sent - (bounced - syncBounced)`), **Opened** (with a clear notice noting Apple Mail Privacy Protection inflation), **Clicked**, **Bounced** (distinct bounced recipients, plus `hardBounced` / `softBounced`), **Complained**, and **Unsubscribed** totals.
   </Step>
 </Steps>
 
@@ -94,7 +101,7 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a Mailquilt 
     Suppressions work.
   </Card>
   <Card title="API Endpoints Reference" href="/reference" icon="code">
-    Browse all 180 OpenAPI 3.1 endpoints with request/response schemas and cURL,
+    Browse all 198 OpenAPI 3.1 endpoints with request/response schemas and cURL,
     JavaScript, and Python samples.
   </Card>
 </CardGroup>

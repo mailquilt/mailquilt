@@ -1,9 +1,9 @@
 ---
 title: Scaling & Multi-Replica Architecture
-description: Run Mailquilt across split API and worker replicas with PgBouncer transaction pooling, Valkey, Cloudflare R2 edge caching, custom Tracking Domain TLS, WAL-G PITR backups, and Prometheus/OTLP metrics.
+description: Scale Mailquilt across split API and worker replicas with PgBouncer, Valkey, Cloudflare R2 edge caching, custom Tracking Domain TLS, and PITR backups.
 ---
 
-A single Mailquilt container (`MAILQUILT_RUNTIME_MODE=all`) with PostgreSQL handles tens of thousands of contacts and modest campaign traffic without extra moving parts. When you run multiple replicas, push high sustained send volume, or operate a multi-tenant install, split HTTP serving from queue workers and add PgBouncer and Valkey so connection counts, rate limits, and send-rate pacing stay predictable across nodes.
+A single Mailquilt container (`MAILQUILT_RUNTIME_MODE=all`) with PostgreSQL handles tens of thousands of Contacts and modest Campaign traffic without extra moving parts. When you run multiple replicas, push high sustained send volume, or operate a multi-tenant install, split HTTP serving from queue workers and add PgBouncer and Valkey so connection counts, rate limits, and send-rate pacing stay predictable across nodes.
 
 ## Split `api` and `worker` roles
 
@@ -19,18 +19,59 @@ Both roles run the same `ghcr.io/mailquilt/mailquilt` image. On boot, every repl
 
 ### Deploy with `compose.cloud.yaml`
 
-The repository includes [`compose.cloud.yaml`](https://github.com/mailquilt/mailquilt/blob/main/compose.cloud.yaml) for a multi-service stack (`api`, `worker`, `pgbouncer`, `valkey`, and `postgres`):
+The repository includes [`compose.cloud.yaml`](https://github.com/mailquilt/mailquilt/blob/main/compose.cloud.yaml) for a multi-service stack (`api`, `worker`, `pgbouncer`, `valkey`, and `postgres`). Create `.env` with all 8 required variables first:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/mailquilt/mailquilt/main/compose.cloud.yaml
+
+cat <<EOF > .env
+MAILQUILT_VERSION=0.8.1
+
+# Dashboard & API origin and distinct cookieless public pages origin
+APP_URL=https://app.example.com
+PUBLIC_PAGES_URL=https://pages.example.com
+
+# Secrets (POSTGRES_PASSWORD and VALKEY_PASSWORD must be alphanumeric only)
+AUTH_SECRET=$(openssl rand -base64 32)
+ENCRYPTION_KEYS=1:$(openssl rand -base64 32)
+POSTGRES_PASSWORD=$(openssl rand -hex 32)
+VALKEY_PASSWORD=$(openssl rand -hex 32)
+
+# Required by compose.cloud.yaml (Cloudflare Turnstile keys)
+TURNSTILE_SITE_KEY=<your-turnstile-site-key>
+TURNSTILE_SECRET_KEY=<your-turnstile-secret-key>
+
+# Reverse proxy client IP header and S3/R2 storage (required for multi-replica uploads)
+CLIENT_IP_HEADER=X-Real-IP
+S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+S3_BUCKET=mailquilt-images
+S3_REGION=auto
+S3_ACCESS_KEY_ID=<your-r2-access-key-id>
+S3_SECRET_ACCESS_KEY=<your-r2-secret-access-key>
+EOF
+chmod 600 .env
+
 docker compose -f compose.cloud.yaml up -d --scale api=2 --scale worker=2
 ```
+
+<Callout type="warning" title="Self-hosting with compose.cloud.yaml">
+  `compose.cloud.yaml` defaults `MAILQUILT_HOSTED=true`, which enables
+  multi-tenant Cloud Billing, requires Turnstile on sign-in/sign-up, requires
+  custom verified Tracking Domains, and forces `PUBLIC_PAGES_URL` onto a
+  distinct hostname from `APP_URL`. If you are **self-hosting** horizontally
+  without hosted billing, add `MAILQUILT_HOSTED=false` to `.env`. (Because
+  `compose.cloud.yaml` still uses `:?` checks for `PUBLIC_PAGES_URL` and
+  `TURNSTILE_*` in its shared `x-mailquilt-env` anchor, either keep Turnstile
+  keys and a second public-pages hostname configured, or copy
+  `compose.cloud.yaml` locally and change those three `:?` expressions to `:-`.)
+</Callout>
 
 In `compose.cloud.yaml`:
 
 - `postgres`, `pgbouncer`, and `valkey` stay on the internal Docker bridge network with no host ports published.
 - `api` and `worker` use `expose: ["3000"]` instead of fixed host port bindings so `--scale api=N` and `--scale worker=N` never collide. Attach your HTTPS reverse proxy (Caddy, Traefik, or Nginx) to the same Docker network and route `APP_URL`, `PUBLIC_PAGES_URL`, and custom Tracking Domains to `http://api:3000`.
 - `api` sets `IMAGE_CACHE_MAX_BYTES=0` by default assuming a CDN caches `PUBLIC_PAGES_URL/images/*` at the edge. Set `IMAGE_CACHE_MAX_BYTES=33554432` in `.env` if you serve images directly from `api` without a CDN.
+- `worker` defaults `QUEUE_POOL_MAX=10` (instead of the single-node default of `5`).
 
 ### Multi-host deploys (Hetzner + Kamal 2)
 
@@ -72,7 +113,7 @@ spec:
         name: mailquilt-postgres-trigger-auth
 ```
 
-Keep `terminationGracePeriodSeconds: 60` on both `api` and `worker` Deployments so active HTTP requests and in-flight Campaign batches finish draining before `SIGKILL`.
+Set `terminationGracePeriodSeconds: 90` on both `api` and `worker` Deployments (matching `stop_grace_period: 90s` in Compose and Mailquilt's 72-second worst-case sequential drain across workers, HTTP, tracking, billing, System Mailer, Redis, and flushers) so in-flight requests and Campaign batches finish cleanly before `SIGKILL`.
 
 ## PgBouncer transaction pooling
 
@@ -97,7 +138,7 @@ DATABASE_DIRECT_URL=postgres://mailquilt:<password>@postgres:5432/mailquilt
 - **`DATABASE_DIRECT_URL`** routes session-level and DDL operations straight to PostgreSQL while keeping normal request and batch queries on PgBouncer:
   - **Boot migrations (`migrateOnBoot`):** Drizzle schema migrations and `pg-boss` schema/BAM index builds run behind session advisory locks with `statement_timeout = 0`.
   - **`pg-boss` queue runtime (`BossLive`):** Keeps `LISTEN`/`NOTIFY` wakeups working (`QUEUE_LISTEN_NOTIFY=true`) without breaking on transaction-pooled sockets.
-  - **Out-of-band index maintenance (`REINDEX INDEX CONCURRENTLY`):** Runs outside transactions with `statement_timeout = 0` and a bounded `lock_timeout`.
+  - **Out-of-band index maintenance (`REINDEX INDEX CONCURRENTLY`):** Runs outside transactions with `statement_timeout = '10min'` and `lock_timeout = '5s'` so a stalled reindex never outlives the maintenance job deadline and never blocks normal writes.
   - **Monthly partition maintenance (`DeliveryEventPartitions`, `ContactEventPartitions`):** In `all` and `worker` modes, Mailquilt opens a tiny dedicated direct pool (`max: 2, min: 0`) for `pg_advisory_lock` + `DETACH PARTITION CONCURRENTLY`. In `api` mode, no partition pool is created.
 - Leaving `DATABASE_DIRECT_URL` unset falls back to `DATABASE_URL` with zero extra pools—single-node self-hosted installs need no changes.
 
@@ -124,7 +165,7 @@ REDIS_URL=redis://:<password>@valkey:6379
 
 1. **Atomic rate limiting:** Setting `REDIS_URL` automatically selects `RATE_LIMITER_BACKEND=redis` (atomic fail-closed fixed-window Lua counters). You can still override `RATE_LIMITER_BACKEND=postgres` or `memory` explicitly if needed.
 2. **Provider send-slot pacing (`send_slots`):** Atomic Redis Lua pacing coordinates per-minute Provider Connection rate limits across all `worker` replicas without row-lock contention on PostgreSQL, falling back automatically to PostgreSQL if Redis is briefly unreachable.
-3. **Cross-replica cache invalidation:** `all` and `api` replicas broadcast best-effort Pub/Sub invalidations for uploaded images, signup pages, and verified Tracking Domains whenever a record is deleted or updated. `worker` replicas skip those HTTP cache subscribers, while still opening one Pub/Sub subscriber for Billing Account guard invalidation (`mailquilt:cache:billing-guard:evict`) whenever `REDIS_URL` is set.
+3. **Cross-replica cache invalidation:** `all` and `api` replicas broadcast and subscribe to best-effort Pub/Sub invalidations for uploaded images (`mailquilt:cache:image:evict`), Tracking Domains (`mailquilt:cache:tracking:evict`), signup pages (`mailquilt:cache:signup-page:evict`), Sending Domain readiness (`mailquilt:cache:sending-domain-ready:evict`), and Billing Account guards (`mailquilt:cache:billing-guard:evict`). `worker` replicas skip HTTP cache subscribers (keeping them publish-only), while opening **two** Pub/Sub subscribers: `mailquilt:cache:sending-domain-ready:evict` and `mailquilt:cache:billing-guard:evict`.
 
 Run Valkey as an ephemeral cache with persistence disabled (`--save "" --appendonly no --maxmemory 256mb --maxmemory-policy volatile-lru`) because PostgreSQL remains the source of truth for all durable state.
 
@@ -140,7 +181,7 @@ S3_ACCESS_KEY_ID=<r2-access-key-id>
 S3_SECRET_ACCESS_KEY=<r2-secret-access-key>
 ```
 
-Uploaded images are served under `<PUBLIC_PAGES_URL>/images/<organizationId>/<imageId>` with immutable content headers and `X-Content-Type-Options: nosniff`. When you send a large campaign, thousands of recipients open the same images within minutes. Place Cloudflare in front of `PUBLIC_PAGES_URL` with a **Cache Rule** matching `/images/*`:
+Uploaded images are served under `<PUBLIC_PAGES_URL>/images/<organizationId>/<imageId>` with immutable content headers and `X-Content-Type-Options: nosniff`. When you send a large Campaign, thousands of recipients open the same images within minutes. Place Cloudflare in front of `PUBLIC_PAGES_URL` with a **Cache Rule** matching `/images/*`:
 
 - **Match:** `Hostname equals <PUBLIC_PAGES_URL hostname>` AND `URI Path starts with /images/`
 - **Cache eligibility:** Eligible for cache
@@ -182,30 +223,34 @@ Nightly `pg_dump` snapshots are fine for small self-hosted installs, but multi-t
 
 ## Metrics and OpenTelemetry
 
-Mailquilt exposes both Prometheus-format pull metrics and OpenTelemetry OTLP push export:
+Mailquilt exposes both Prometheus-format pull metrics and OpenTelemetry OTLP push export. See the [exported Prometheus metrics catalog](/self-hosting/operations-and-troubleshooting#exported-prometheus-metrics-catalog) for all 11 `mailquilt_*` metrics and their labels.
 
 ### Prometheus scraping (`GET /api/internal/metrics`)
 
-Set `METRICS_SECRET` to a random high-entropy secret (`openssl rand -hex 32`) on `api` and `worker` replicas. Both roles expose `GET /api/internal/metrics` on port `3000` (blocked with `404` on `PUBLIC_PAGES_URL`) requiring `Authorization: Bearer <METRICS_SECRET>`:
+Set `METRICS_SECRET` to a random high-entropy secret (`openssl rand -hex 32`) on `api` and `worker` replicas. Both roles expose `GET /api/internal/metrics` on port `3000` (blocked with `404` on `PUBLIC_PAGES_URL`) requiring `Authorization: Bearer <METRICS_SECRET>`.
 
-```yaml
+Prometheus does not interpolate environment variables inside `prometheus.yml`—mount the secret into Prometheus at `/run/secrets/metrics_secret` and use `credentials_file`. With scaled Docker Compose replicas (`--scale api=N --scale worker=N`), use `dns_sd_configs` so Prometheus discovers and scrapes every replica IP individually instead of round-robinning behind a single DNS name:
+
+```yaml prometheus.yml
 scrape_configs:
   - job_name: mailquilt
     metrics_path: /api/internal/metrics
     authorization:
       type: Bearer
-      credentials: ${METRICS_SECRET}
-    static_configs:
-      - targets:
-          - api:3000
-          - worker:3000
+      credentials_file: /run/secrets/metrics_secret
+    dns_sd_configs:
+      - names:
+          - api
+          - worker
+        type: A
+        port: 3000
 ```
 
-Keep port `3000` internal (or block `/api/internal/*` at your public reverse proxy) so metrics are only scraped from inside your private network.
+Keep port `3000` internal (and block `/api/internal/*` at your public reverse proxy) so metrics are only scraped from inside your private network.
 
-### OpenTelemetry OTLP traces and logs
+### OpenTelemetry OTLP traces, logs, and metrics
 
-Point `OTEL_EXPORTER_OTLP_ENDPOINT` at an OpenTelemetry Collector (Grafana Tempo/Loki, Honeycomb, Axiom, or SigNoz):
+Point `OTEL_EXPORTER_OTLP_ENDPOINT` at an OpenTelemetry Collector (Grafana Tempo/Loki/Mimir, Honeycomb, Axiom, or SigNoz) to export gzip-compressed OTLP/HTTP JSON traces (`/v1/traces`), logs (`/v1/logs`), and metrics (`/v1/metrics`):
 
 ```bash
 OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
@@ -220,6 +265,14 @@ Mailquilt scrubs email addresses, credentials, query tokens, and password-reset 
 
 <CardGroup cols={2}>
   <Card
+    title="Operations & Troubleshooting"
+    href="/self-hosting/operations-and-troubleshooting"
+    icon="wrench"
+  >
+    Inspect the full Prometheus metrics catalog, rotate `ENCRYPTION_KEYS`,
+    harden Traefik, and diagnose common errors.
+  </Card>
+  <Card
     title="Configuration Reference"
     href="/self-hosting/configuration"
     icon="sliders-horizontal"
@@ -231,7 +284,7 @@ Mailquilt scrubs email addresses, credentials, query tokens, and password-reset 
     href="/deliverability/tracking-domains"
     icon="shield-check"
   >
-    Configure custom Tracking Domain CNAMEs and Caddy on_demand_tls with
-    /api/internal/tls-allow.
+    Configure custom Tracking Domain CNAMEs and Caddy `on_demand_tls` with
+    `/api/internal/tls-allow`.
   </Card>
 </CardGroup>

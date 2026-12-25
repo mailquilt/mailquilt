@@ -12,7 +12,7 @@ Mailquilt is an open-source email platform for newsletters, automations and tran
 
 **Instance admin**: The person who runs a Mailquilt install and manages its settings, such as the System Mailer and who may sign up; first-run setup makes them. Being one gives no access to any Organization's data. _Avoid_: Site admin, root
 
-**Billing Account**: The hosted billing owner that holds a Creem customer record, one **Plan**, and one or more Organizations (one on Pro or Scale, five or more on Agency). _Avoid_: Customer, workspace group, subscription account
+**Billing Account**: The hosted billing owner that holds a Creem customer record, one **Plan**, and one or more Organizations (up to two during `trialing` and `beta`, one on Pro or Scale, five or more on Agency). _Avoid_: Customer, workspace group, subscription account
 
 **Plan**: A hosted Billing Account's paid tier (Pro, Scale or Agency), billing status and monthly email allowance on Mailquilt Cloud. _Avoid_: Subscription, tier, license
 
@@ -32,6 +32,10 @@ Mailquilt is an open-source email platform for newsletters, automations and tran
 
 **Suppression**: An Organization-wide block on an email address (from a hard bounce, repeated soft bounces, a complaint, a deleted unsubscribed or opted-out Contact, or a manual action) that overrides every Subscription. _Avoid_: Blocklist, blacklist, unsubscribe
 
+**Custom Field**: A typed Organization-defined attribute on Contacts (`text`, `number`, `date`, or `boolean`) used in merge tags, Segments, and Automation conditions. _Avoid_: Attribute, property, metadata field
+
+**Consent Event**: An append-only record on a Contact capturing when and how they subscribed, confirmed, unsubscribed, opted out, or were imported. _Avoid_: Consent log entry, opt-in receipt
+
 ### Content and sending
 
 **Campaign**: One email, holding its own copy of its content, sent once to a chosen set of Lists and Segments, immediately or at a scheduled time. _Avoid_: Newsletter, broadcast, blast, issue
@@ -39,6 +43,10 @@ Mailquilt is an open-source email platform for newsletters, automations and tran
 **Transactional Message**: One email sent through the API to one Contact from a Template; it ignores Subscriptions but respects bounce and complaint Suppressions. _Avoid_: Transactional email, notification, triggered email
 
 **Template**: A reusable email design that a Campaign or other message starts from. _Avoid_: Layout, theme
+
+**Sample-first sending**: A Campaign guardrail on feedback-capable Provider Connections that sends to a 5% sample (100–1,000 Contacts) first and checks bounces and complaints after 30 minutes before sending the remainder. _Avoid_: Canary send, pilot batch, test slice
+
+**Auto-pause**: Automatic Campaign suspension after 100 sends when hard bounces reach 5% or complaints reach 0.2%, alerting Organization owners for manual resume or cancellation. _Avoid_: Circuit breaker, safety stop, reputation halt
 
 ### Automations and events
 

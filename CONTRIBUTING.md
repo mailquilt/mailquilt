@@ -16,12 +16,20 @@ You need Bun (the version in `packageManager` in `package.json`) and Docker, whi
 
 ```sh
 bun install
-bun run dev          # run the apps
-bun run check        # format and lint (bun fmt --check && bun lint)
-bun run fix          # fix what can be fixed automatically (bun fmt && bun lint --fix)
-bun run check-types  # type-check every package (bun check)
-bun run test         # run the tests
+bun run dev              # run the apps
+bun run verify:pr        # format, lint, knip, migrations, types, dashboard build/budgets/tests
+bun run check            # format and lint (bun fmt --check && bun lint)
+bun run fix              # fix what can be fixed automatically (bun fmt && bun lint --fix)
+bun run knip             # detect unused files, exports, and dependencies
+bun run check:migrations # validate migration hygiene and schema parity
+bun run check:budgets    # verify bundle and asset size budgets
+bun run check-types      # type-check every package (bun check)
+bun run build            # build all apps and packages
+bun run test             # run the tests
+bun --filter docs build && bun --filter docs doctor # build and validate the docs site
 ```
+
+In a non-TTY shell (such as CI or automation), `turbo run` can hang after finishing because `turbo.json` uses the interactive UI. Run `./node_modules/.bin/turbo run <task> --ui=stream` instead.
 
 `bun run dev` runs each app's dev task, including the Bun server on port 3000 and the dashboard's dev server on port 3001, which sends `/api` to it. Open the dashboard at http://localhost:3001. The server needs a Postgres and the settings `compose.yaml` describes, in your shell before you run it. For example:
 
@@ -50,7 +58,7 @@ Read [docs/agents/testing.md](docs/agents/testing.md) before you write or change
 
 - One behaviour per pull request. A second behaviour is a second pull request.
 - Fill in the pull request template, including how you know the change works.
-- Every CI check must pass before a merge: lint, type-check, tests, the Docker smoke test, `bun audit`, CodeQL, the secret scan and the CLA check. Nobody merges around a failed or unfinished check.
+- Every CI check must pass before a merge: format and lint (`bun run check`), `bun run knip`, `bun run check:migrations`, type-check, app builds and `bun run check:budgets`, `Docs build` (`bun --filter docs build && bun --filter docs doctor`), unit/API/DB/dashboard tests, the Docker and AOT smoke test, `bun audit`, CodeQL, the secret scan and the CLA check. Nobody merges around a failed or unfinished check.
 - A maintainer reviews the change as [docs/agents/review.md](docs/agents/review.md) describes.
 
 ## Contributor License Agreement

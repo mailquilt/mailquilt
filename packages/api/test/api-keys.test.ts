@@ -157,8 +157,8 @@ layer(TestApp, { timeout: "2 minutes" })(
         } else if (auth.access === "session-only") {
           assert.deepStrictEqual(
             operation.security,
-            [],
-            `${openApiKey} is session-only and must omit bearerAuth`
+            [{ cookieAuth: [] }],
+            `${openApiKey} is session-only and must require cookieAuth`
           );
           assert.include(
             operation.description ?? "",

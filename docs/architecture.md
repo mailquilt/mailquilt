@@ -2,23 +2,23 @@
 
 How Mailquilt is built to run on Docker (Bun 1.5 — JIT default, opt-in AOT) with Postgres and local disk or S3-compatible image storage ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md), [ADR 0031](adr/0031-local-disk-image-storage-for-single-node-self-hosting.md)). Capitalized terms are defined in [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs are in [docs/adr](adr/).
 
-This is the design P1 builds toward. Where a part isn't built yet, it says **planned** and names the issue that builds it.
+This is Mailquilt's current `v0.8.x` architecture across single-node self-hosted installs and horizontally scaled Cloud stacks. Where a part isn't built yet, it says **planned**.
 
 ## Deployment
 
 | Component | Docker (Coolify or any container host) |
 | --- | --- |
-| Entry app | `apps/server` (one Bun 1.5 process — JIT default on Alpine, or opt-in `-aot` single binary, [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md)) |
-| Database | Postgres (in `compose.yaml`, or managed Postgres) |
+| Entry app | `apps/server` (Bun 1.5 — JIT default on Alpine, or opt-in `-aot` single binary, [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md)); `MAILQUILT_RUNTIME_MODE` selects `all` (default single-process), `api` (HTTP + enqueue-only `pg-boss`), or `worker` (queue workers + rate-limit pruner + minimal `/health` and `/api/internal/metrics` probe server) |
+| Database | Postgres (in `compose.yaml`, or managed Postgres); `compose.cloud.yaml` adds transaction-mode PgBouncer (`DATABASE_PREPARE=false`) with `DATABASE_DIRECT_URL` routing boot migrations, `pg-boss` `LISTEN`/`NOTIFY`, reindexing, and partition maintenance directly to Postgres |
 | Storage | S3-compatible object storage (AWS S3, Cloudflare R2, MinIO) via `S3_*`, or automatic local disk volume (`/var/lib/mailquilt/storage` / `STORAGE_LOCAL_DIR`) on single-node self-hosted installs ([ADR 0031](adr/0031-local-disk-image-storage-for-single-node-self-hosting.md)) |
 | Queue | `pg-boss` on Postgres ([ADR 0014](adr/0014-queued-work-acts-in-the-organization-its-message-names.md)) |
 | Scheduler | `pg-boss` jobs with `startAfter` ([ADR 0017](adr/0017-a-scheduled-campaign-starts-from-a-delayed-queue-message.md)) |
-| Rate limiting | Postgres counters by default; optional Valkey/Redis backend via `REDIS_URL` for multi-replica atomic rate limiting, send-slot pacing (with Postgres fallback), and cross-replica cache invalidation |
+| Rate limiting & caching | Postgres counters by default; optional Valkey/Redis backend via `REDIS_URL` (in `compose.cloud.yaml`) for multi-replica atomic rate limiting (`RATE_LIMITER_BACKEND`), Lua `send_slots` pacing (with Postgres fallback), and Pub/Sub cache invalidation for public images and Tracking Domains |
 | DNS for Sending Domain checks | Node's resolver using the system's name servers, or `DNS_SERVERS` ([ADR 0020](adr/0020-sending-domains-are-checked-through-effects-dns-just-before-a-send.md)) |
 | Inbound bounces | SES through SNS webhooks (#19, [ADR 0019](adr/0019-a-provider-webhook-url-carries-a-signed-token-naming-its-connection.md)); Mailgun, Postmark, and SendGrid webhooks; SMTP via sync `5xx` classification, IMAP DSN/ARF polling (`poll-smtp-bounces` / `schedule-smtp-bounce-polls`), and signed `POST /api/webhooks/smtp` ([ADR 0030](adr/0030-smtp-delivery-feedback-and-metrics.md)) |
 | Migrations | Run on boot behind a Postgres advisory lock |
 
-`apps/server` serves the JSON API, the public pages, and the dashboard's static files. The compose file holds only the app and Postgres.
+`apps/server` serves the JSON API, the public pages, and the dashboard's static files. For single-node self-hosting, [compose.yaml](../compose.yaml) holds only the app (with its local image storage volume) and Postgres; for multi-replica deployments, [compose.cloud.yaml](../compose.cloud.yaml) splits `api` and `worker` services alongside PgBouncer, Valkey, and Postgres.
 
 ## Packages
 
@@ -32,7 +32,7 @@ This is the design P1 builds toward. Where a part isn't built yet, it says **pla
 | `providers` | One adapter per Provider, implementing its Provider port from `core`: SMTP through Nodemailer (with sync `5xx` `SendBounced` classification), a zero-dependency Bun-native RFC 3501 IMAP client (`EXAMINE` and bounded `BODY.PEEK`), SES through `node:crypto` SigV4 signing and Effect's `HttpClient`, and native REST adapters. Use cases reach them through `sendThrough` ([ADR 0015](adr/0015-use-cases-send-through-a-provider-connection-with-one-function.md)). Provider bounces and complaints arrive through verified webhooks or IMAP polling ([ADR 0019](adr/0019-a-provider-webhook-url-carries-a-signed-token-naming-its-connection.md), [ADR 0030](adr/0030-smtp-delivery-feedback-and-metrics.md)) | `domain`, ports in `core` |
 | `runtime-node` | Layers for each runtime port (Postgres, `pg-boss`, DNS, S3/local storage, providers) | `domain`, ports in `core`, `db`, `providers` |
 
-Apps only assemble Layers. `apps/server` builds one Postgres pool per process and provides every port as a request requirement of `ApiLive` via `HttpRouter.provideRequest` ([ADR 0003](adr/0003-ports-are-provided-per-request.md), [ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md)). Better Auth is built per request on the same `SqlClient` ([ADR 0005](adr/0005-better-auth-runs-per-request-on-the-sql-client.md)).
+Apps only assemble Layers. `apps/server` builds one Postgres pool per process and provides every port as a request requirement of `ApiLive` via `HttpRouter.provideRequest` ([ADR 0003](adr/0003-ports-are-provided-per-request.md), [ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md)). Since `v0.8.0`, Better Auth is hoisted to a server-level `BetterAuthLive` singleton sharing the process `SqlClient` rather than constructed per request (superseding the per-request construction in [ADR 0005](adr/0005-better-auth-runs-per-request-on-the-sql-client.md)).
 
 ## Data
 
@@ -55,10 +55,10 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
    - Include Contacts subscribed to any targeted List or matching a targeted Segment.
    - Drop excluded Lists and Segments, pending or unsubscribed Subscriptions, Contacts with an Opt-out, and Suppressed addresses.
    - Remove duplicates.
-3. **Snapshot** the recipients for the Campaign.
-4. **Enqueue** batches across four priority `pg-boss` queues (`send-transactional`, `send-automation`, `send-campaign-scale`, `send-campaign`) using a bounded sliding window of at most 4 in-flight batches per Campaign tracked by `campaigns.next_dispatch_batch` (ADR 0027). Separate `schedule-smtp-bounce-polls` (every 2 minutes) and `poll-smtp-bounces` queues poll configured SMTP IMAP bounce mailboxes. Consumers keep to each Provider Connection's sending rate by taking its next send slot in Postgres before each email (ADR 0018), claim each recipient, call the Provider adapter, and record the outcome right away, so no one is sent it twice (ADR 0014). An email the Provider puts off goes back in the queue for the batch's next delivery, up to the queue's last: through SMTP, a 4xx reply or a connection that never opened; through SES, a 429, a 503, a throttling error or a request that never connected. An SES 403 or a signing error is a refusal of the credentials, recorded failed, not put off. A batch holds 100 recipients across SMTP and SES (ADR 0022).
+3. **Snapshot** the recipients for the Campaign: Campaigns up to 20,000 recipients snapshot inline into `"sending"`, while Campaigns over 20,000 recipients return `status: "preparing"` and build their snapshot asynchronously in background chunks before transitioning to `"sending"`.
+4. **Enqueue** batches across four priority `pg-boss` queues (`send-transactional`, `send-automation`, `send-campaign-scale`, `send-campaign`) using a bounded sliding window of at most 4 in-flight batches per Campaign on the standard lane (12 on the hosted Scale lane) tracked by `campaigns.next_dispatch_batch` (ADR 0027). Separate background queues handle SMTP bounce polling (`schedule-smtp-bounce-polls` every 2 minutes and `poll-smtp-bounces`), scheduled upkeep (`maintenance` for partition management, retention pruning, billing lifecycle, telemetry heartbeat, and index maintenance), SNS/webhook dedupe cleanup (`prune-sns-messages`), and a drain-only legacy `mailquilt` queue for zero-downtime upgrades. Consumers keep to each Provider Connection's sending rate by leasing send slots in Postgres—or via an atomic Redis Lua `send_slots` script with automatic Postgres fallback when `REDIS_URL` is configured (ADR 0018)—claim each recipient, call the Provider adapter, and record the outcome right away, so no one is sent it twice (ADR 0014). An email the Provider puts off goes back in the queue for the batch's next delivery, up to the queue's last: through SMTP, a 4xx reply or a connection that never opened; through SES, a 429, a 503, a throttling error or a request that never connected. An SES 403 or a signing error is a refusal of the credentials, recorded failed, not put off. A batch holds 100 recipients across SMTP and SES (ADR 0022).
 5. **Update state:** SES's bounces and complaints (through SNS), native API webhooks, and SMTP feedback (sync `5xx` `SendBounced` rejections, IMAP DSN/ARF polling with opt-in VERP, and signed `POST /api/webhooks/smtp`) record delivery events and Suppress addresses through `DeliveryFeedback` ([ADR 0019](adr/0019-a-provider-webhook-url-carries-a-signed-token-naming-its-connection.md), [ADR 0030](adr/0030-smtp-delivery-feedback-and-metrics.md)). Sends, bounces, complaints and unsubscribes update Campaign totals and Contact engagement summaries in the same transaction (#22).
-6. **Pause, resume and cancel** act on the snapshot. A batch stops before its next email once its Campaign isn't sending and does not refill the dispatch window; resume refills up to 4 unfinished batches and resets `next_dispatch_batch` cleanly, and cancel leaves them unsent.
+6. **Pause, resume and cancel** act on the snapshot (and `cancel` also stops a `preparing` Campaign). A batch stops before its next email once its Campaign isn't sending and does not refill the dispatch window; resume refills up to the lane's dispatch window (4 standard / 12 hosted Scale) of unfinished batches and resets `next_dispatch_batch` cleanly, and cancel leaves them unsent.
 
 **Transactional Messages** skip step 2's Subscription and Opt-out checks. They still respect bounce and complaint Suppressions.
 
@@ -72,8 +72,8 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 
 ## Public pages
 
-- Built: unsubscribe (`/unsubscribe`, `packages/api/src/unsubscribe/`), with the one-click post and the Opt-out (#12), the preference center (`/preferences`, `packages/api/src/preferences/`) (#13), double opt-in confirmation (`/confirm`, `packages/api/src/confirm/`) (#29), public signup forms (`/subscribe/:slug`, `packages/api/src/signup/`) (#30), open-tracking pixels (`/t/o`) and click-tracking redirects (`/t/c`, `packages/api/src/tracking/`) (#23), and hosted abuse/legal pages (`/abuse`, `/legal/*`, `packages/api/src/legal/`) (#38). They share one shell and their response headers (`packages/api/src/public-pages/`).
-- Planned: web archive (P2).
+- Built: unsubscribe (`/unsubscribe`, `packages/api/src/unsubscribe/`), with the one-click post and the Opt-out (#12), hosted onboarding email unsubscribe (`/onboarding-unsubscribe`, `packages/api/src/onboarding-unsubscribe/`, returns `404` when self-hosted), the preference center (`/preferences`, `packages/api/src/preferences/`) (#13), double opt-in confirmation (`/confirm`, `packages/api/src/confirm/`) (#29), public signup forms (`/subscribe/:slug`, `packages/api/src/signup/`) (#30), open-tracking pixels (`/t/o`) and click-tracking redirects (`/t/c`, `packages/api/src/tracking/`) (#23), and hosted abuse/legal pages (`/abuse`, `/legal/*`, `packages/api/src/legal/`) (#38). They share one shell and their response headers (`packages/api/src/public-pages/`).
+- Planned: web archive (P2b).
 - Rendered on the server by `apps/server` with React and Kumo (`renderToStaticMarkup`), with no client JavaScript needed; only a theme script, allowed by its hash, picks light or dark. They're written in `.ts` with `createElement` and link the dashboard's own stylesheet, which its build also publishes as `/public-pages.css` (`apps/dashboard/vite.config.ts`), so Kumo and the Mailquilt theme look the same as in the dashboard.
 - On hosted, they are served from a separate domain (`PUBLIC_PAGES_URL`) that never receives cookies. On a single-domain self-host, archive pages will be served with `Content-Security-Policy: sandbox`.
 
@@ -81,9 +81,10 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 
 - `/health` for Docker and Coolify health checks (`Dockerfile`, `compose.yaml`, `compose.coolify.yaml`).
 - Structured JSON logs by default (`Logger.consoleJson`, keeping `Logger.tracerLogger`). Logs never include email addresses, message content or secrets.
-- OpenTelemetry traces (`/v1/traces`) and logs (`/v1/logs`) through Effect's OTLP/HTTP JSON exporter, exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (and `OTEL_SDK_DISABLED` is not `true`).
+- OpenTelemetry traces (`/v1/traces`), logs (`/v1/logs`), and metrics (`/v1/metrics`) through Effect's OTLP/HTTP JSON exporter, exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (and `OTEL_SDK_DISABLED` is not `true`).
+- Internal Prometheus metrics endpoint (`GET /api/internal/metrics`), enabled only when `METRICS_SECRET` is set (authenticated via `Authorization: Bearer <secret>`, returning `404` when unset or accessed on `PUBLIC_PAGES_URL`, and also exposed on the minimal `worker` probe server).
 - The update check (`GET /api/instance/update`, instance admin only) fetches GitHub's latest release with no version or instance metadata, caches results in memory for 24 hours (1 hour on failure), and is turned off completely by `DISABLE_UPDATE_CHECK=true`. The dashboard displays an update-notice banner (`UpdateAvailableBanner`) to instance admins when a newer release is available.
-- Anonymous server-side usage telemetry ([ADR 0024](adr/0024-anonymous-usage-telemetry.md), [docs/telemetry.md](telemetry.md)) batches non-PII lifecycle milestones and a daily `instance_heartbeat` to PostHog US Cloud (`https://us.i.posthog.com/batch/`) over Effect's `HttpClient` on release builds, with zero browser scripts and zero hot-path DB queries. Turned off completely by `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1`, and automatically off in dev/unversioned/CI/test runs. Hosted installs configure a separate PostHog project via `POSTHOG_API_KEY` (and optional `POSTHOG_HOST`).
+- Anonymous server-side usage telemetry ([ADR 0024](adr/0024-anonymous-usage-telemetry.md), [docs/telemetry.md](telemetry.md)) batches non-PII lifecycle milestones and a daily `instance_heartbeat` to PostHog US Cloud (`https://us.i.posthog.com/batch/`) over Effect's `HttpClient` on release builds, with zero browser scripts and zero hot-path DB queries. Turned off completely by `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1`/`true`, and automatically off in dev/unversioned/CI/test runs or on hosted installs without `POSTHOG_API_KEY`. Hosted installs configure a separate PostHog project via `POSTHOG_API_KEY` (and optional `POSTHOG_HOST`).
 
 ## Testing
 
@@ -98,7 +99,7 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 ## Versions
 
 - Every dependency version is pinned exactly in one `workspaces.catalog` in `package.json`. Upgrades are separate, deliberate changes.
-- Baseline (2026-11-21): Effect 4.1.x (`HttpApi` and SQL modules are marked unstable), Drizzle `1.0.0-rc.6`, Better Auth 1.7.x, TypeScript 7, Vitest 5, Bun 1.5.0.
+- Baseline (`v0.8.1`): Effect `4.2.x` (pinned `4.2.1`, with `HttpApi` and SQL modules marked unstable), Drizzle `1.0.0-rc.6`, Better Auth `1.7.x`, TypeScript `7`, Vitest `5`, Bun `1.5.0`.
 - `minimumReleaseAge` is 7 days (`bunfig.toml`). Exceptions are listed in `minimumReleaseAgeExcludes`, reviewed one by one. The first is `drizzle-orm` (and `drizzle-kit`), because the Effect integration exists only in its newest release candidates.
 
 ## Lessons from the earlier prototypes

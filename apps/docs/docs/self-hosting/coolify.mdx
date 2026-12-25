@@ -1,6 +1,6 @@
 ---
 title: Deploy on Coolify
-description: Deploy Mailquilt and PostgreSQL on Coolify using compose.coolify.yaml with automatic secret generation, HTTPS routing, and Traefik client IP forwarding.
+description: Deploy Mailquilt and PostgreSQL on Coolify with compose.coolify.yaml, automatic secrets, Traefik HTTPS routing, and persistent storage.
 ---
 
 Mailquilt ships a dedicated [`compose.coolify.yaml`](https://github.com/mailquilt/mailquilt/blob/main/compose.coolify.yaml) tailored for [Coolify](https://coolify.io). Coolify evaluates its `SERVICE_*` magic variables on first deploy to generate `AUTH_SECRET`, `ENCRYPTION_KEYS`, and the PostgreSQL password, and configures Traefik HTTPS routing automatically.
@@ -33,7 +33,11 @@ Mailquilt ships a dedicated [`compose.coolify.yaml`](https://github.com/mailquil
     | --- | --- |
     | Coolify default (Traefik) | `X-Real-IP` |
     | Cloudflare proxy in front of Coolify | `CF-Connecting-IP` |
-    | Caddy (unless configured to overwrite `X-Real-IP`) | Leave empty |
+    | Coolify with Caddy (recommended) | `X-Real-IP` after adding `header_up X-Real-IP {remote_host}` in Caddy |
+
+    <Callout type="info" title="Using Coolify's Caddy proxy">
+      If you run Coolify with Caddy instead of Traefik, leaving `CLIENT_IP_HEADER` empty causes Mailquilt to see Caddy's container IP for every request—meaning all visitors share a single rate-limit bucket and security logs record the proxy IP. Add `header_up X-Real-IP {remote_host}` to your Caddy reverse proxy directives for the `mailquilt` service so Caddy overwrites any client-supplied header, then set `CLIENT_IP_HEADER=X-Real-IP`.
+    </Callout>
 
     You can also pin `MAILQUILT_VERSION` to a release tag (such as `0.8.1` for the default Bun JIT image, or `0.8.1-aot` / `latest-aot` for the experimental low-RAM AOT image—see [Choosing a runtime variant](/self-hosting/docker#choosing-a-runtime-variant-jit-vs-aot)) and set any pre-wired optional variables—`S3_*` to use object storage instead of the built-in `storage` volume, Google/GitHub OAuth credentials, `TURNSTILE_*`, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, or `DISABLE_TELEMETRY`. To pass advanced overrides such as `SYSTEM_MAILER_*`, `OTEL_*`, or `PUBLIC_PAGES_URL`, add them to the `mailquilt` service's `environment:` section in Coolify's compose editor (see [Configuration Reference](/self-hosting/configuration)).
 
@@ -55,8 +59,19 @@ Mailquilt ships a dedicated [`compose.coolify.yaml`](https://github.com/mailquil
 
 - **Keep your generated `ENCRYPTION_KEYS` backed up.** Copy the evaluated value of `ENCRYPTION_KEYS` from Coolify's environment tab into your password manager or backup vault. Losing it makes saved Provider Connection credentials unreadable and invalidates existing signed links and Amazon SNS webhook URLs.
 - **Persistent PostgreSQL and storage volumes.** `compose.coolify.yaml` mounts a named `postgres` volume at `/var/lib/postgresql` (with `pg_isready` health checks) and a named `storage` volume at `/var/lib/mailquilt/storage` for zero-config local uploads. Enable Coolify's scheduled PostgreSQL backups and back up the `storage` volume alongside it unless you configure `S3_*`.
+- **Migrating local uploads to S3/R2 on Coolify.** After adding `S3_*` variables and redeploying, run `sync-local-to-s3` against the **`mailquilt`** service name (not `app`) from Coolify's container terminal or via `docker compose exec`:
+
+  ```bash
+  # Default Bun JIT image:
+  docker compose exec mailquilt bun apps/server/dist/main.mjs sync-local-to-s3
+
+  # Bun AOT image (-aot tags):
+  docker compose exec mailquilt ./mailquilt-server sync-local-to-s3
+  ```
+
 - **Graceful stops.** `stop_grace_period: 90s` lets queue workers, HTTP requests, buffered flushers, and System Mailer sends drain cleanly (up to 72s sequential worst case) during redeployments.
 - **Separate public domain (optional).** To serve unsubscribe, preferences, confirmation, signup pages, and uploaded images from a cookieless domain (for example `https://pages.example.com`), point a second HTTPS domain at the same `mailquilt` service, add `PUBLIC_PAGES_URL=${PUBLIC_PAGES_URL:-}` under `mailquilt.environment` in Coolify's compose editor, and set `PUBLIC_PAGES_URL=https://pages.example.com`.
+- **Backups, key rotation, and proxy hardening.** See [Operations & Troubleshooting](/self-hosting/operations-and-troubleshooting) for PostgreSQL restore procedures, rotating `ENCRYPTION_KEYS` or `AUTH_SECRET`, and blocking `/api/internal/*` at Traefik.
 
 ## Next steps
 
@@ -68,6 +83,14 @@ Mailquilt ships a dedicated [`compose.coolify.yaml`](https://github.com/mailquil
   >
     Configure S3 image storage, System Mailer, OAuth sign-in, Turnstile,
     retention, and telemetry.
+  </Card>
+  <Card
+    title="Operations & Troubleshooting"
+    href="/self-hosting/operations-and-troubleshooting"
+    icon="wrench"
+  >
+    Backups, upgrades, key rotation, Prometheus metrics, Traefik hardening, and
+    common fixes.
   </Card>
   <Card title="Quickstart" href="/quickstart" icon="rocket">
     Connect a Provider, verify a Sending Domain, import Contacts, and send your

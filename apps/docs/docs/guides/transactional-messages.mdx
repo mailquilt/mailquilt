@@ -1,18 +1,24 @@
 ---
 title: Transactional Messages API
-description: Send single-recipient application emails (password resets, receipts, alerts) through your own Provider Connection with synchronous validation, 24-hour idempotency, and high-priority queue delivery.
+description: Send single-recipient app emails through your Provider Connection with synchronous validation, 24-hour idempotency, and high-priority queue delivery.
 ---
 
 The Transactional Messages API lets your application send single-recipient emails—password resets, magic links, invoices, security alerts—through your Organization’s own **Provider Connection** using the same Templates and Sending Domains you already manage in Mailquilt.
 
+## Prerequisites
+
+- A verified [Sending Domain](/deliverability/sending-domains) passing DKIM and DMARC for your `From` address.
+- A configured [Provider Connection](/providers) marked as your **Transactional default**, or passed explicitly via `providerConnectionId`.
+- A scoped `mq_…` API key carrying `transactional:send` (and `transactional:read` to inspect delivery status or list messages).
+
 ## How it works
 
-1. Your backend calls `POST /api/organizations/:organizationId/transactional/send` with an API key carrying `transactional:send`.
+1. Your backend calls [POST /organizations/:organizationId/transactional/send](/reference/transactional/transactional-send) with an API key carrying `transactional:send`.
 2. Mailquilt validates the request **synchronously**:
    - Checks Organization suspension (`403 OrganizationSuspended`)
    - Checks optional `Idempotency-Key` (deduplicated per Organization for **24 hours**)
    - Resolves the Provider Connection and Template or inline HTML, rendering Liquid merge tags and generating the plain-text part
-   - Checks `hard-bounce`, `soft-bounce`, and `complaint` Suppressions (`409 RecipientSuppressed`)
+   - Checks `hard-bounce`, `soft-bounce`, and `complaint` Suppressions (`422 RecipientSuppressed`)
    - Verifies the `From` address’s Sending Domain DKIM and DMARC using a **15-minute cached check** (falling back to live DNS lookup on cache miss or expiry)
 3. Mailquilt persists the `trx_…` record and enqueues it onto the dedicated high-priority `send-transactional` queue in one transaction, returning **`202 Accepted`**.
 4. Workers deliver the email through your Provider Connection (honoring its sending rate) and record the `providerMessageId`. Provider bounces and complaints (Amazon SES SNS, Mailgun/Postmark/SendGrid webhooks, and SMTP bounce polling or feedback webhooks) automatically match `transactional_messages` and update both the message timestamps and Organization Suppressions.
@@ -86,9 +92,24 @@ You can send either from a saved **Template** (`templateId`) or with **inline `s
 - **Variables:** Up to **100** key/value pairs (`string` up to 4,096 chars, `number`, `boolean`, or `null`). Keys are matched case-insensitively in Liquid merge tags (`{{ first_name }}`), HTML-escaped in the HTML body, stripped of CR/LF in the subject, and rendered cleanly in the auto-generated plain-text part.
 - **`Idempotency-Key` header:** Optional printable ASCII string (1–255 characters). Replays with the same key within **24 hours** return the existing accepted message instead of sending a duplicate.
 
-## Check delivery status
+## Dashboard activity feed, lookup, and API listing
 
-Poll `GET /api/organizations/:organizationId/transactional/:messageId` with `transactional:read` to inspect delivery progress and bounce/complaint feedback:
+Inspect and troubleshoot Transactional Messages in the dashboard under **Send → Transactional**:
+
+- **Filterable activity feed:** Search by recipient email, subject, or `trx_…` ID, and filter by `status` (`queued`, `sending`, `sent`, `failed`) or `templateId`.
+- **Message inspector:** Click any row to open the inspector pane with delivery timestamps, `providerMessageId`, bounce/complaint timestamps, and failure remediation details.
+- **Developer quickstart & in-browser test send:** Copy Organization-scoped `curl` snippets or send a live test Transactional Message directly from the **API quickstart** view to verify your default Provider Connection and Sending Domain.
+
+### Listing and polling via API
+
+List Transactional Messages with cursor pagination using [GET /organizations/:organizationId/transactional](/reference/transactional/transactional-list) (accepts optional `status`, `search`, `templateId`, `after`, and `before` query parameters; requires `transactional:read`):
+
+```bash
+curl "https://mail.example.com/api/organizations/org_.../transactional?status=failed&search=ada@example.com" \
+  -H "Authorization: Bearer mq_..."
+```
+
+Or poll a single message via `GET /api/organizations/:organizationId/transactional/:messageId`:
 
 ```bash
 curl https://mail.example.com/api/organizations/org_.../transactional/trx_... \
@@ -106,6 +127,13 @@ Transactional Messages intentionally follow stricter deliverability rules and a 
 | Creates a marketing Contact? | No—accepts any valid `to` address | Requires existing subscribed Contact |
 | Checks List Subscriptions & Opt-outs? | No—receipts and password resets still deliver to opted-out users | Yes—always blocked |
 | Checks `manual` / `unsubscribed` Suppressions? | No | Yes—always blocked |
-| Checks `hard-bounce`, `soft-bounce`, `complaint` Suppressions? | **Yes** (`409 RecipientSuppressed`) | **Yes** |
+| Checks `hard-bounce`, `soft-bounce`, `complaint` Suppressions? | **Yes** (`422 RecipientSuppressed`) | **Yes** |
 | Adds `List-Unsubscribe` header & marketing footer? | No | Yes |
 | Checks Sending Domain DKIM & DMARC? | **Yes** (15-minute cache) | **Yes** (live check at send/schedule) |
+
+## Next steps
+
+- [Provider Connections](/providers) — configure your default Transactional Provider Connection.
+- [Sending Domains](/deliverability/sending-domains) — verify DKIM and DMARC before sending.
+- [Public HTTP API](/api-reference) — create scoped `mq_…` API keys and review rate limits.
+- [Transactional Send API reference](/reference/transactional/transactional-send) — inspect full request, response, and error schemas.

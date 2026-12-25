@@ -14,7 +14,7 @@ Only the maintainers can see the report. We reply in the report's thread, work o
 
 ## Supported versions
 
-The latest release (`0.1.x`) receives security fixes. When reporting an issue, please confirm whether it reproduces on the newest release if you can.
+The latest release series (currently `0.8.x`) receives security fixes. When reporting an issue, please confirm whether it reproduces on the newest release if you can.
 
 ## What we protect
 

@@ -1,0 +1,123 @@
+---
+title: Contacts, Lists & Signup Forms
+description: Manage Contacts, typed custom fields, single and double opt-in Lists, hosted signup forms, append-only consent logs, and CSV or GDPR JSON exports.
+---
+
+Mailquilt stores every person once per **Organization** as a **Contact**, tracks their marketing permission through **List Subscriptions**, and keeps an append-only consent log for GDPR compliance.
+
+## Prerequisites
+
+- An Organization with at least one Member session or a scoped `mq_…` API key (`contacts:read`, `contacts:write`, `lists:read`, `lists:write`).
+- For double opt-in confirmation emails: a configured [Provider Connection](/providers) and a verified [Sending Domain](/deliverability/sending-domains).
+
+## Contacts
+
+Manage Contacts under **Audience → Contacts** or through the [Contacts API](/reference/contacts/contacts-create).
+
+- **Unique per Organization:** Each Contact is identified by one case-insensitive email address (`lower(email)`). Creating a duplicate email returns `409 ContactAlreadyExists`.
+- **Contact detail page:** Open any Contact to edit their email address or typed custom fields, inspect and manage their List **Subscriptions**, attach or detach **Tags**, view retained **Events**, and review their **Consent history**.
+- **Manual Subscription changes:** You can add Contacts to Lists (entering as `pending` on double opt-in Lists or `subscribed` on single opt-in Lists) and manually unsubscribe a Contact from a List (`POST .../subscriptions/:listId/unsubscribe`). Mailquilt never flips an `unsubscribed` Subscription back to `subscribed` on add and never lifts a Contact's **Opt-out** through admin actions.
+- **Contact deletion and Opt-out preservation:** Permanently deleting a Contact (`DELETE .../contacts/:contactId`) removes their profile, custom fields, Subscriptions, and engagement summary, and sets `campaign_recipients.email = NULL` on past Campaigns. If the Contact had an **Opt-out** or any `unsubscribed` Subscription, Mailquilt atomically records a non-removable `unsubscribed` **Suppression** so re-importing the address later cannot resume marketing emails.
+
+## Typed custom fields
+
+Define up to **100 custom fields** per Organization under **Audience → Contacts → Custom fields** (or `/api/organizations/:organizationId/contact-fields`).
+
+| Field `type` | Allowed values | Notes |
+| --- | --- | --- |
+| `text` | UTF-8 string up to **500 characters** | Supports `eq`, `contains`, and `exists` filtering. |
+| `number` | Any finite JSON number | Supports `eq`, `gt`, `gte`, `lt`, `lte`, and `exists`. |
+| `date` | Gregorian calendar date in `YYYY-MM-DD` format | Rejects impossible dates (such as `2026-02-29`); supports range filtering. |
+| `boolean` | `true` or `false` | Supports `eq` and `exists` filtering. |
+
+- **Immutable key and type:** A field's `key` (1–64 chars, starting with a letter, lowercase ASCII letters, digits, and underscores) and `type` are fixed once created. The keys `email`, `created_at`, and `opted_out_at` are reserved. You can rename a field's display `name` at any time; deleting a field removes its definition and all stored values for it.
+- **Merge update semantics:** Updating a Contact's `fields` (`PUT .../contacts/:contactId`) merges only the keys you include—omitted keys stay unchanged, and passing `null` clears that field's value.
+
+### Example: create a Contact with custom fields
+
+Create a Contact and subscribe them to a List in one request using [POST /organizations/:organizationId/contacts](/reference/contacts/contacts-create):
+
+```bash
+curl -X POST https://mail.example.com/api/organizations/org_.../contacts \
+  -H "Authorization: Bearer mq_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "ada@example.com",
+    "listIds": ["lst_..."],
+    "fields": {
+      "first_name": "Ada",
+      "seats": 5,
+      "signup_date": "2026-12-01",
+      "annual_billing": true
+    }
+  }'
+```
+
+## Lists and double opt-in
+
+Create and configure Lists under **Audience → Lists** (or `/api/organizations/:organizationId/lists`).
+
+- **Single vs. double opt-in:** Single opt-in Lists mark new Subscriptions `subscribed` immediately. Double opt-in Lists mark them `pending` and queue a confirmation email containing a signed link; the Subscription flips to `subscribed` only after the recipient confirms.
+- **Editable confirmation email:** Customize each double opt-in List's confirmation subject, body, and button label, and optionally choose a **per-List Provider Connection override** for confirmation emails instead of the Organization's default Campaigns connection.
+- **Resend confirmation:** For a `pending` Subscription, resend the confirmation email from the dashboard or via `POST /api/organizations/:organizationId/lists/:listId/subscriptions/:contactId/resend-confirmation` (returns `409 SubscriptionNotPending` if the Contact is already `subscribed` or `unsubscribed`).
+- **Deletion protection (`409 ListInUse`):** Mailquilt refuses to delete a List while any active Campaign (`scheduled`, `preparing`, `sending`, or `paused`), **Segment**, active or paused **Automation**, or **Incoming Webhook** still references it, returning the blocking resources in the error response.
+
+## Hosted and embeddable signup forms
+
+Every List includes a cookieless public signup page served on your public pages origin at `/subscribe/:slug`, configured under **Audience → Lists → your List → Signup form** (or `GET`/`PUT .../lists/:listId/signup-form`):
+
+- **Hosted page and embed code:** Publish a standalone hosted form with a custom URL slug, or paste the generated HTML `<form>` snippet directly into your own site. Embedded forms use a standard browser `POST` to `/subscribe/:slug` and redirect to Mailquilt's confirmation page (`/subscribe/:slug?submitted=1`), so no CORS configuration is required.
+- **Bot protection:** Public signup forms enforce **Cloudflare Turnstile** when configured, or fall back automatically to a built-in **honeypot** field (`website`) alongside per-IP rate limiting (10 submissions per minute per IP).
+- **Email typo hints:** A lightweight, progressively enhanced client script (`0` network calls, never revealing whether an address already exists) detects common domain typos (such as `gmial.com`) and offers one-click correction or a **Keep** option before submitting.
+- **Address checks:** Built-in syntax, MX, and disposable-domain policies run on submission, and optional BYO verification runs asynchronously in the background so vendor latency never breaks signups (see [Address Checks & Verification](/guides/address-checks-and-verification)).
+
+### Example: embeddable signup form HTML
+
+```html
+<!-- Honeypot mode (when Turnstile is enabled, Mailquilt outputs the Turnstile widget instead) -->
+<form action="https://pages.example.com/subscribe/weekly-updates" method="post">
+  <label for="mailquilt-email">Email address</label>
+  <input
+    id="mailquilt-email"
+    type="email"
+    name="email"
+    autocomplete="email"
+    required
+    placeholder="you@example.com"
+  />
+  <div
+    style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden"
+    aria-hidden="true"
+  >
+    <label>
+      Leave this field empty
+      <input type="text" name="website" tabindex="-1" autocomplete="off" />
+    </label>
+  </div>
+  <button type="submit">Subscribe</button>
+</form>
+```
+
+## Consent history
+
+Mailquilt records every Subscription transition, confirmation, unsubscribe, and Opt-out in the append-only `contact_consent_events` log. View a Contact's consent trail on their detail page or fetch it via `GET /api/organizations/:organizationId/contacts/:contactId/consent-events`.
+
+## Exports
+
+### Bulk CSV export
+
+Export your entire audience or any filtered view (by List, Subscription status, Tag, email search, or custom field filter) from **Audience → Contacts → Export CSV** or `GET /api/organizations/:organizationId/contacts/export`:
+
+- **Step-up protection:** Bulk CSV export requires a sign-in within the last **10 minutes** (`403 RecentSignInRequired`), is session-only, and records an entry in the Organization security log.
+- **Spreadsheet-safe RFC 4180 CSV:** Streams in cursor-bounded batches and prefixes cells starting with `=`, `+`, `-`, `@`, tab, or carriage return with a single quote (`'`) to prevent spreadsheet formula injection.
+
+### Single-Contact GDPR JSON export
+
+Fulfill individual GDPR data subject access requests from a Contact's detail page or via `GET /api/organizations/:organizationId/contacts/:contactId/export` (requires both `contacts:read` and `events:read` scopes for API keys, and does not require 10-minute step-up re-authentication). The JSON export bundles the Contact's profile, typed custom fields, Subscriptions, Tags, append-only consent history, retained Contact Events, and delivery history.
+
+## Next steps
+
+- [Migrate Your Audience](/migrating) — import CSV files or migrate from Mailchimp, Kit, Substack, Sendy, or listmonk.
+- [Segments & Tags](/guides/segments-and-tags) — organize Contacts with Tags and build dynamic Segments.
+- [Consent, Opt-Outs & Suppressions](/deliverability/consent-and-suppressions) — understand unsubscribe headers, preference centers, and Suppression rules.
+- [Contacts API reference](/reference/contacts/contacts-create) — inspect request and response schemas for every Contact and List endpoint.

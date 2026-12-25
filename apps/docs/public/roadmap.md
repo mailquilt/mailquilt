@@ -38,7 +38,7 @@
 ## Phase 4 · Planned — Business & Scale
 
 - **Exit bar:** Agency governance & self-host Business license.
-- White-label branding, pre-send Campaign approval workflow, combined agency billing, SSO/SAML, SIEM-exportable audit log, commercial self-host Business license, external penetration test.
+- White-label branding, pre-send Campaign approval workflow, agency-wide governance & consolidated reporting, SSO/SAML, SIEM-exportable audit log, commercial self-host Business license, external penetration test.
 
 ## Deliberate Non-Goals
 

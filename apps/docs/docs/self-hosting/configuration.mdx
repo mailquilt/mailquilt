@@ -1,6 +1,6 @@
 ---
 title: Configuration Reference
-description: Complete reference of every Mailquilt environment variable for Docker, Coolify, PostgreSQL, System Mailer, S3 storage, OAuth, Turnstile, observability, and telemetry.
+description: Reference for every Mailquilt environment variable across Docker, Coolify, PostgreSQL, Valkey, System Mailer, S3, OAuth, Turnstile, and OpenTelemetry.
 ---
 
 Mailquilt validates every environment variable on startup before running database migrations or accepting HTTP traffic. Partial or malformed configuration stops the process immediately with a clear scrubbed error in the JSON logs so an install never boots in a half-configured state.
@@ -14,24 +14,17 @@ Mailquilt validates every environment variable on startup before running databas
   default to `false`.
 </Callout>
 
-<Callout type="info" title="Which Compose file forwards which variables">
-  `compose.yaml` and `compose.coolify.yaml` forward the 21 core self-host
-  essentials out of the box (`APP_URL`, `AUTH_SECRET`, `ENCRYPTION_KEYS`,
-  `DATABASE_URL`, `CLIENT_IP_HEADER`, `BLOCK_PRIVATE_NETWORKS`, `DNS_SERVERS`,
-  `EVENT_RETENTION_MONTHS`, `DISABLE_UPDATE_CHECK`, `DISABLE_TELEMETRY`, `S3_*`,
-  `GOOGLE_CLIENT_*`, `GITHUB_CLIENT_*`, and `TURNSTILE_*`). Hosted and operator
-  variables (`MAILQUILT_HOSTED`, `PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`,
-  `TLS_ALLOW_SECRET`, `METRICS_SECRET`, `ABUSE_EMAIL`,
-  `OPERATOR_POSTAL_ADDRESS`, `POSTHOG_*`, `HOSTED_AWS_*`,
-  `SES_CFN_ROLE_TEMPLATE_URL`, `CREEM_*`, `SYSTEM_MAILER_*`,
-  `MAILQUILT_RUNTIME_MODE`, `DATABASE_DIRECT_URL`, `DATABASE_PREPARE`,
-  `DATABASE_POOL_*`, `QUEUE_*`, `REDIS_URL`, `RATE_LIMITER_BACKEND`,
-  `IMAGE_CACHE_*`, and `OTEL_*`) live in `compose.hosted.yaml` (`docker compose
-  -f compose.yaml -f compose.hosted.yaml up -d`) and the multi-service
-  `compose.cloud.yaml` (`docker compose -f compose.cloud.yaml up -d`).
-  Self-hosters enabling any of those—or `SES_CFN_USER_TEMPLATE_URL`—can add them
-  to `environment:` in a `compose.override.yaml` or Coolify's compose editor.
-</Callout>
+## Compose variable forwarding
+
+Each Compose file forwards a specific set of variables from `.env` into the Mailquilt container:
+
+| Compose file | Usage | Variables forwarded |
+| --- | --- | --- |
+| `compose.yaml` & `compose.coolify.yaml` | Single-node self-hosted (`app` or `mailquilt` service) | The 21 self-host essentials: `APP_URL`, `AUTH_SECRET`, `ENCRYPTION_KEYS`, `DATABASE_URL` (built from `POSTGRES_PASSWORD` or Coolify's `SERVICE_PASSWORD_POSTGRES`), `CLIENT_IP_HEADER`, `BLOCK_PRIVATE_NETWORKS`, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, `DISABLE_UPDATE_CHECK`, `DISABLE_TELEMETRY`, `S3_*`, `GOOGLE_CLIENT_*`, `GITHUB_CLIENT_*`, and `TURNSTILE_*` (plus `SERVICE_URL_MAILQUILT_3000` on Coolify). |
+| `compose.hosted.yaml` | Overlay on `compose.yaml` (`docker compose -f compose.yaml -f compose.hosted.yaml up -d`) | Adds hosted and operator variables: `MAILQUILT_HOSTED`, `PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`, `TLS_ALLOW_SECRET`, `METRICS_SECRET`, `ABUSE_EMAIL`, `OPERATOR_POSTAL_ADDRESS`, `POSTHOG_*`, `HOSTED_AWS_*`, `SES_CFN_ROLE_TEMPLATE_URL`, `CREEM_*`, `SYSTEM_MAILER_*`, `MAILQUILT_RUNTIME_MODE`, `DATABASE_DIRECT_URL`, `DATABASE_PREPARE`, `DATABASE_POOL_*`, `QUEUE_*`, `REDIS_URL`, `RATE_LIMITER_BACKEND`, `IMAGE_CACHE_*`, and `OTEL_*`, and marks `PUBLIC_PAGES_URL` and `TURNSTILE_*` required. |
+| `compose.cloud.yaml` | Multi-service stack (`api`, `worker`, `pgbouncer`, `valkey`, `postgres`) | Forwards all self-host and hosted/operator variables above to both `api` and `worker`, builds `DATABASE_URL` / `DATABASE_DIRECT_URL` from `POSTGRES_PASSWORD`, builds `REDIS_URL` from `VALKEY_PASSWORD`, and defaults `MAILQUILT_HOSTED=true`. |
+
+To enable hosted/operator variables—or advanced overrides (`STORAGE_LOCAL_DIR`, `SES_CFN_USER_TEMPLATE_URL`)—on a single-node self-hosted install, add them under `environment:` in a `compose.override.yaml` or Coolify's compose editor.
 
 ## Core settings
 
@@ -39,21 +32,23 @@ Mailquilt validates every environment variable on startup before running databas
 | --- | --- | --- | --- |
 | `APP_URL` | Yes | `http://localhost:3000` in `compose.yaml` | Exact `http://` or `https://` origin where the dashboard is served (used for Better Auth `trustedOrigins`, cookies, and signed email links). Must be `https://` anywhere except `localhost`. |
 | `DATABASE_URL` | Yes | Set by Compose | PostgreSQL connection URL (for example `postgres://mailquilt:<password>@postgres:5432/mailquilt`). Behind PgBouncer, point this at PgBouncer (`@pgbouncer:6432/mailquilt`) and set `DATABASE_PREPARE=false` plus `DATABASE_DIRECT_URL`. |
+| `POSTGRES_PASSWORD` | Yes (Compose) | — | Required (`:?`) by `compose.yaml` and `compose.cloud.yaml` to initialize PostgreSQL and interpolate `DATABASE_URL` (and `DATABASE_DIRECT_URL` / PgBouncer in `compose.cloud.yaml`). Use **alphanumeric characters only** (for example `openssl rand -hex 32`) because it is embedded unescaped in connection URLs. |
+| `VALKEY_PASSWORD` | Yes (`compose.cloud.yaml`) | — | Required (`:?`) by `compose.cloud.yaml` to set Valkey's `--requirepass` / `REDISCLI_AUTH` and interpolate `REDIS_URL`. Use **alphanumeric characters only** (for example `openssl rand -hex 32`). |
 | `DATABASE_DIRECT_URL` | No | Falls back to `DATABASE_URL` | Optional direct `postgres://` or `postgresql://` URL bypassing transaction-mode PgBouncer for session-level and DDL operations: boot migrations (`migrateOnBoot`), `pg-boss` `LISTEN`/`NOTIFY` sessions, out-of-band `REINDEX INDEX CONCURRENTLY`, and monthly partition detachment (`DETACH PARTITION CONCURRENTLY` + advisory locks) in `all`/`worker` modes. Validated before boot migrations run. Leaving it unset opens zero extra pools. |
-| `DATABASE_PREPARE` | No | `true` | Enables named prepared statements on the pooled `DATABASE_URL` PostgreSQL client (and on the `pg-boss` SQL client when `DATABASE_DIRECT_URL` is unset). Set to `false` behind transaction-mode PgBouncer to avoid `42P05` prepared-statement collisions across pooled backends. |
+| `DATABASE_PREPARE` | No | `true` (`false` in `compose.cloud.yaml`) | Enables named prepared statements on the pooled `DATABASE_URL` PostgreSQL client (and on the `pg-boss` SQL client when `DATABASE_DIRECT_URL` is unset). Set to `false` behind transaction-mode PgBouncer to avoid `42P05` prepared-statement collisions across pooled backends. |
 | `DATABASE_POOL_MAX` | No | `25` | Maximum connections in the application PostgreSQL pool (`2`–`200`). |
 | `DATABASE_POOL_MIN` | No | `2` | Minimum warm connections in the application PostgreSQL pool (`0`–`50`, must be `<= DATABASE_POOL_MAX`). |
-| `QUEUE_POOL_MAX` | No | `5` | Maximum connections in the `pg-boss` SQL pool (`2`–`50`; unused on `MAILQUILT_RUNTIME_MODE=api`, which shares the pooled application client). |
+| `QUEUE_POOL_MAX` | No | `5` (`10` on `compose.cloud.yaml` `worker`) | Maximum connections in the `pg-boss` SQL pool (`2`–`50`; unused on `MAILQUILT_RUNTIME_MODE=api`, which shares the pooled application client). |
 | `QUEUE_LISTEN_NOTIFY` | No | `true` | Enables PostgreSQL `LISTEN`/`NOTIFY` wakeups for active delivery queues. When `DATABASE_DIRECT_URL` is configured, `pg-boss` routes directly to PostgreSQL so `QUEUE_LISTEN_NOTIFY` can stay `true`; set `false` only if `pg-boss` itself connects through transaction-mode PgBouncer without `DATABASE_DIRECT_URL`. |
 | `QUEUE_CONCURRENCY_TRANSACTIONAL` | No | `8` | Worker concurrency for `send-transactional` (`1`–`64`). |
 | `QUEUE_CONCURRENCY_AUTOMATION` | No | `8` | Worker concurrency for `send-automation` (`1`–`64`). |
 | `QUEUE_CONCURRENCY_CAMPAIGN_SCALE` | No | `8` | Worker concurrency for `send-campaign-scale` (`1`–`64`). |
 | `QUEUE_CONCURRENCY_CAMPAIGN` | No | `4` | Worker concurrency for `send-campaign` (`1`–`64`). |
 | `AUTH_SECRET` | Yes | — | At least 32 random characters (`openssl rand -base64 32`) used by Better Auth to sign sessions and encrypt 2FA secrets. |
-| `ENCRYPTION_KEYS` | Yes | — | Comma-separated `<version>:<32-byte-base64-key>` list, such as `1:$(openssl rand -base64 32)`. Seals Provider Connection credentials (AES-256-GCM, row-bound) and derives HMAC-SHA-256 keys for signed email and webhook links. Add a higher version (`2:<new>,1:<old>`) to rotate keys without breaking existing secrets or links. |
+| `ENCRYPTION_KEYS` | Yes | — | Comma-separated `<version>:<32-byte-base64-key>` list, such as `1:$(openssl rand -base64 32)`. Seals Provider Connection credentials (AES-256-GCM, row-bound) and derives HKDF-SHA-256 keys for signed email and webhook links. Add a higher version (`2:<new>,1:<old>`) to rotate keys without breaking existing secrets or links (see [Key Rotation](/self-hosting/operations-and-troubleshooting#key-rotation-encryption_keys-and-auth_secret)). |
 | `PORT` | No | `3000` | TCP port the HTTP server listens on inside the container (in `compose.yaml`, sets only the `127.0.0.1` host port mapped to container port `3000`). |
 | `MAILQUILT_RUNTIME_MODE` | No | `all` | Process role for horizontal scaling: `all` (default: full HTTP server plus `pg-boss` queue workers and rate-limit pruner), `api` (full HTTP server and enqueue-only `pg-boss` without queue workers, `LISTEN` connections, supervision, cron scheduling, or rate-limit pruner), or `worker` (`pg-boss` queue workers and rate-limit pruner plus a minimal HTTP probe server on `PORT` serving only `GET /health` and `GET /api/internal/metrics`). |
-| `REDIS_URL` | No | Unset (Postgres-only) | Optional `redis://` or `rediss://` URL for multi-replica Valkey/Redis coordination. When unset, Mailquilt runs 100% Postgres-only and executes zero Redis code. When set, automatically selects `RATE_LIMITER_BACKEND=redis` (atomic fail-closed rate limiting), offloads Provider Connection `send_slots` pacing to atomic Redis Lua with automatic Postgres fallback on transient Redis outages, and broadcasts best-effort Pub/Sub invalidations for public images, signup pages, and Tracking Domains across `all`/`api` replicas (`worker` replicas skip those HTTP cache subscribers, but still open one Pub/Sub subscriber for Billing Account guard invalidation on `mailquilt:cache:billing-guard:evict` whenever `REDIS_URL` is set). |
+| `REDIS_URL` | No | Unset (Postgres-only) | Optional `redis://` or `rediss://` URL for multi-replica Valkey/Redis coordination. When unset, Mailquilt runs 100% Postgres-only and executes zero Redis code. When set, automatically selects `RATE_LIMITER_BACKEND=redis` (atomic fail-closed rate limiting), offloads Provider Connection `send_slots` pacing to atomic Redis Lua with automatic Postgres fallback on transient Redis outages, and coordinates best-effort Pub/Sub invalidations: `all`/`api` replicas publish and subscribe across public images (`mailquilt:cache:image:evict`), Tracking Domains (`mailquilt:cache:tracking:evict`), signup pages (`mailquilt:cache:signup-page:evict`), Sending Domain readiness (`mailquilt:cache:sending-domain-ready:evict`), and Billing Account guards (`mailquilt:cache:billing-guard:evict`); `worker` replicas skip HTTP cache subscribers (keeping them publish-only) and open **two** Pub/Sub subscribers (`mailquilt:cache:sending-domain-ready:evict` and `mailquilt:cache:billing-guard:evict`). |
 | `RATE_LIMITER_BACKEND` | No | `postgres` (`redis` when `REDIS_URL` is set) | Rate limiter storage backend: `postgres` (default when `REDIS_URL` is unset), `memory` (opt-in bounded single-replica in-memory counters with zero database writes), or `redis` (atomic fail-closed fixed-window Lua counters; selected automatically when `REDIS_URL` is set and fails fast on startup if `REDIS_URL` is unset). Explicit `postgres` or `memory` is honored even when `REDIS_URL` is set. |
 | `MAILQUILT_VERSION` | No | `latest` | Docker image tag used by `compose.yaml`, `compose.coolify.yaml`, and `compose.cloud.yaml`. Pin a release tag such as `0.8.1` in production (or `0.8.1-aot` for the experimental low-RAM Bun AOT image). |
 
@@ -61,10 +56,10 @@ Mailquilt validates every environment variable on startup before running databas
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `CLIENT_IP_HEADER` | Unset (direct peer IP) | Single header name overwritten by your trusted reverse proxy with the visitor's IP (for example `X-Real-IP` behind Traefik or Nginx, or `CF-Connecting-IP` behind Cloudflare). Never set `X-Forwarded-For` unless your proxy strips client-supplied values. |
-| `BLOCK_PRIVATE_NETWORKS` | `false` (`true` when `MAILQUILT_HOSTED=true`) | Blocks outbound SMTP connections to RFC 1918 private networks and loopback addresses in addition to cloud metadata, link-local, and reserved ranges (which are always blocked). Leave `false` if you send through an internal SMTP relay. |
+| `CLIENT_IP_HEADER` | Unset (direct peer IP) | Single header name overwritten by your trusted reverse proxy with the visitor's IP (for example `X-Real-IP` behind Traefik, Nginx, or Caddy, or `CF-Connecting-IP` behind Cloudflare). Never set `X-Forwarded-For` unless your proxy strips client-supplied values. |
+| `BLOCK_PRIVATE_NETWORKS` | `false` (always forced `true` when `MAILQUILT_HOSTED=true`) | Enforced by Mailquilt's outbound guard across **all** outbound providers and clients—SMTP, IMAP, Amazon SES/STS, Mailgun, Postmark, SendGrid, Cloudflare DNS, BYO address verifiers, Amazon SNS, and Creem. When `true`, blocks RFC 1918 private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), loopback (`0.0.0.0/8`, `127.0.0.0/8`, `::/128`, `::1/128`), CGNAT (`100.64.0.0/10`), benchmarking (`198.18.0.0/15`), and IPv6 ULA (`fc00::/7`) in addition to cloud metadata, link-local, and reserved ranges (which are always blocked). Cannot be overridden to `false` when `MAILQUILT_HOSTED=true`. Leave `false` on self-hosted installs if you send through an internal SMTP relay. |
 | `DNS_SERVERS` | System resolvers | Comma-separated DNS resolver IPs used for Sending Domain checks (for example `1.1.1.1,8.8.8.8`). Each lookup waits up to 5 seconds and tries twice. |
-| `PUBLIC_PAGES_URL` | Falls back to `APP_URL` | Separate `http://` or `https://` origin serving public recipient pages (`/unsubscribe`, `/preferences`, `/confirm`, `/subscribe/:slug`, `/t/*`, `/legal/*`, `/abuse`) and uploaded images (`/images/*`) without session cookies. **Required** with a distinct hostname from `APP_URL` when `MAILQUILT_HOSTED=true`. |
+| `PUBLIC_PAGES_URL` | Falls back to `APP_URL` | Separate `http://` or `https://` origin serving public recipient pages (`/unsubscribe`, `/onboarding-unsubscribe`, `/preferences`, `/confirm`, `/subscribe/:slug`, `/t/*`, `/legal/*`, `/abuse`) and uploaded images (`/images/*`) without session cookies. **Required** with a distinct hostname from `APP_URL` when `MAILQUILT_HOSTED=true`. |
 | `TRACKING_CNAME_TARGET` | `PUBLIC_PAGES_URL` hostname | Hostname Organizations point their custom Tracking Domain CNAME records to (for example `track.mailquilt.app`). Verified by `POST /api/organizations/:organizationId/tracking-domain/verify` and used by 1-click Cloudflare CNAME publishing. |
 | `TLS_ALLOW_SECRET` | Unset (endpoint disabled) | Shared Bearer secret (`Authorization: Bearer <secret>`, compared in constant time) authenticating reverse-proxy certificate checks at `GET /api/internal/tls-allow?domain=<hostname>` (such as Caddy `on_demand_tls`). Returns `200` only for `APP_URL`, `PUBLIC_PAGES_URL`, or active Organizations with a verified Tracking Domain. |
 | `ABUSE_EMAIL` | Unset | Contact email displayed on the public `/abuse` page. |
@@ -89,7 +84,7 @@ Setting `SYSTEM_MAILER_*` variables takes precedence over the dashboard and disa
 | `SYSTEM_MAILER_SES_ACCESS_KEY_ID` | Amazon SES | IAM access key ID with `ses:SendEmail`. |
 | `SYSTEM_MAILER_SES_SECRET_ACCESS_KEY` | Amazon SES | IAM secret access key. |
 | `SYSTEM_MAILER_MAILGUN_REGION` | Mailgun | Mailgun API region: `us` (`api.mailgun.net`) or `eu` (`api.eu.mailgun.net`). |
-| `SYSTEM_MAILER_MAILGUN_DOMAIN` | Mailgun | Verified Mailgun sending domain. |
+| `SYSTEM_MAILER_MAILGUN_DOMAIN` | Mailgun | Verified Mailgun Sending Domain. |
 | `SYSTEM_MAILER_MAILGUN_API_KEY` | Mailgun | Mailgun sending API key. |
 | `SYSTEM_MAILER_POSTMARK_SERVER_TOKEN` | Postmark | Postmark Server API token. |
 | `SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM` | Postmark | Postmark Message Stream ID (for example `outbound`). |
@@ -111,7 +106,7 @@ Image uploads in the visual Template editor (`POST /api/organizations/:organizat
 | `S3_ACCESS_KEY_ID` | Yes (S3) | — | S3 access key ID. |
 | `S3_SECRET_ACCESS_KEY` | Yes (S3) | — | S3 secret access key. |
 | `STORAGE_LOCAL_DIR` | No | `/var/lib/mailquilt/storage` (when mounted) | Optional absolute directory path for local disk storage on bare-metal or custom single-node self-hosted installs (`MAILQUILT_HOSTED=false` and `MAILQUILT_RUNTIME_MODE=all`). Mutually exclusive with `S3_*`. |
-| `IMAGE_CACHE_MAX_BYTES` | No | `33554432` (32 MiB) | Maximum in-memory LRU cache size in bytes for public email-embeddable image reads (`0`–`536870912`). Set to `0` to bypass in-memory image caching completely. |
+| `IMAGE_CACHE_MAX_BYTES` | No | `33554432` (32 MiB; `0` on `compose.cloud.yaml` `api`) | Maximum in-memory LRU cache size in bytes for public email-embeddable image reads (`0`–`536870912`). Set to `0` to bypass in-memory image caching completely. |
 | `IMAGE_CACHE_TTL_MS` | No | `300000` (5 minutes) | Fixed TTL in milliseconds (`1000`–`86400000`) for entries stored in the in-memory public image cache so deletions propagate across multi-replica deployments. |
 
 ## OAuth sign-in and CAPTCHA
@@ -128,16 +123,16 @@ Set both variables in a pair, or leave both unset. On invite-only installs, OAut
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `EVENT_RETENTION_MONTHS` | `13` | Number of months (`1`–`1200`) to keep raw monthly `delivery_events` and `contact_events` partitions and per-recipient `campaign_recipients` rows from completed or cancelled Campaigns before the daily 03:00 UTC maintenance job drops or prunes them, or `forever` to keep them all. Aggregate Campaign totals, per-link click counts, and Contact engagement summaries never expire. |
-| `METRICS_SECRET` | Unset (endpoint disabled) | Shared Bearer secret (`Authorization: Bearer <secret>`, compared in constant time) authenticating internal Prometheus scrapes at `GET /api/internal/metrics`. Served on `APP_URL`, loopback `127.0.0.1:3000`, and `worker` probe servers; blocked (`404`) on `PUBLIC_PAGES_URL`. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Unset | Base `http://` or `https://` URL of an OTLP/HTTP collector (for example `http://otel-collector:4318`). Exports traces to `/v1/traces` and logs to `/v1/logs` while keeping structured JSON logs on stdout. |
+| `EVENT_RETENTION_MONTHS` | `13` | Number of months (`1`–`1200`) to keep raw monthly `delivery_events` and `contact_events` partitions, per-recipient `campaign_recipients` rows from completed or cancelled Campaigns, `transactional_messages`, `campaign_recipient_link_clicks`, terminal `automation_deliveries`, and `automation_run_steps` before the daily 03:00 UTC maintenance job drops or prunes them, or `forever` to keep those tables indefinitely. Aggregate Campaign totals, per-link click counts, and Contact engagement summaries never expire. Fixed-TTL operational rows (`confirmation_deliveries`, `contact_import_skipped_rows`, and `billing_webhook_events`) are always pruned after 90 days—and expired `sessions` and `verifications` are always pruned—even when `EVENT_RETENTION_MONTHS=forever`. |
+| `METRICS_SECRET` | Unset (endpoint disabled) | Shared Bearer secret (`Authorization: Bearer <secret>`, compared in constant time) authenticating internal Prometheus scrapes at `GET /api/internal/metrics`. Served on `APP_URL`, loopback `127.0.0.1:3000`, and `worker` probe servers; blocked (`404`) on `PUBLIC_PAGES_URL`. See the [exported metrics catalog](/self-hosting/operations-and-troubleshooting#exported-prometheus-metrics-catalog). |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Unset | Base `http://` or `https://` URL of an OTLP/HTTP collector (for example `http://otel-collector:4318`). Exports gzip-compressed OTLP/HTTP JSON traces (`/v1/traces`), logs (`/v1/logs`), and metrics (`/v1/metrics`) while keeping structured JSON logs on stdout. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Unset | Comma-separated `key=value` headers sent to the OTLP collector (URL-encode spaces, e.g. `Authorization=Bearer%20<token>`). |
 | `OTEL_SERVICE_NAME` | `mailquilt` | OpenTelemetry `service.name` resource attribute. |
-| `OTEL_SDK_DISABLED` | `false` | Set to `true` to disable OTLP export even when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. |
+| `OTEL_SDK_DISABLED` | `false` | Set to `true` to disable OTLP trace, log, and metric export even when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. |
 | `OTEL_TRACES_SAMPLER` | Unset | Optional head-based trace sampler (`always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`). |
 | `OTEL_TRACES_SAMPLER_ARG` | `1` | Optional sampling ratio from `0` to `1` for `traceidratio` and `parentbased_traceidratio` samplers. |
 | `DISABLE_UPDATE_CHECK` | `false` | Set to `true` to disable the 24-hour cached GitHub release check shown to Instance admins. |
-| `DISABLE_TELEMETRY` | `false` | Set to `true` to disable anonymous server-side usage telemetry completely (zero outbound requests, timers, or reads). Mailquilt also honors `DO_NOT_TRACK=1` and lets you toggle telemetry in **Instance settings → Usage telemetry**. |
+| `DISABLE_TELEMETRY` | `false` | Set to `true` to disable anonymous server-side usage telemetry completely (zero outbound requests, timers, or reads). Mailquilt also honors `DO_NOT_TRACK` (`1` or `true`) and lets you toggle telemetry in **Instance settings → Usage telemetry**. |
 | `POSTHOG_API_KEY` | Built-in self-hosted key | Overrides the write-only PostHog project API key. When `MAILQUILT_HOSTED=true`, telemetry stays disabled unless you set `POSTHOG_API_KEY` to isolate hosted analytics. |
 | `POSTHOG_HOST` | `https://us.i.posthog.com` | Overrides the `https://` PostHog ingestion base URL. |
 
@@ -145,9 +140,42 @@ Set both variables in a pair, or leave both unset. On invite-only installs, OAut
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `MAILQUILT_HOSTED` | `false` | Enables multi-tenant hosted mode: requires `TURNSTILE_*` and `PUBLIC_PAGES_URL` on a distinct hostname from `APP_URL`, defaults new Lists to double opt-in, always blocks private networks, activates hosted [Cloud Billing & Plans](/guides/cloud-billing-and-plans), and keeps telemetry off unless `POSTHOG_API_KEY` is set. |
+| `MAILQUILT_HOSTED` | `false` (`true` in `compose.hosted.yaml` and `compose.cloud.yaml`) | Enables multi-tenant hosted mode: requires `TURNSTILE_*` and `PUBLIC_PAGES_URL` on a distinct hostname from `APP_URL`, defaults new Lists to double opt-in, always blocks private networks, activates hosted [Cloud Billing & Plans](/guides/cloud-billing-and-plans), and keeps telemetry off unless `POSTHOG_API_KEY` is set. |
 | `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET`, `CREEM_PRODUCT_PRO_MONTHLY`, `CREEM_PRODUCT_PRO_ANNUAL`, `CREEM_PRODUCT_SCALE_MONTHLY`, `CREEM_PRODUCT_SCALE_ANNUAL`, `CREEM_PRODUCT_AGENCY_MONTHLY`, `CREEM_PRODUCT_AGENCY_ANNUAL` | Unset | Optional hosted Creem Merchant of Record credentials and Plan product IDs. Set all 8 required variables together or leave all `CREEM_*` variables unset (partial configuration stops startup). Keys prefixed `creem_test_` target `https://test-api.creem.io`; live keys target `https://api.creem.io`. |
 | `CREEM_PRODUCT_EXTRA_ORG_MONTHLY`, `CREEM_PRODUCT_EXTRA_ORG_ANNUAL` | Unset | Optional paired Creem product IDs for Agency extra-Organization add-ons. Set both or neither. |
 | `CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY`, `CREEM_PRODUCT_EXTRA_VOLUME_ANNUAL` | Unset | Optional paired Creem product IDs for Scale/Agency extra 10M/month send-volume blocks. Set both or neither. |
-| `SES_CFN_ROLE_TEMPLATE_URL`, `SES_CFN_USER_TEMPLATE_URL` | Official Mailquilt v1 S3 URLs | Optional `https://` URLs overriding the CloudFormation templates launched by 1-click Amazon SES setup (the templates live in [`infra/cloudformation/`](https://github.com/mailquilt/mailquilt/tree/main/infra/cloudformation)). |
+| `SES_CFN_ROLE_TEMPLATE_URL`, `SES_CFN_USER_TEMPLATE_URL` | Official Mailquilt v1 S3 URLs | Optional `https://` URLs overriding the CloudFormation templates launched by 1-click Amazon SES setup (the templates live in [`infra/cloudformation/`](https://github.com/mailquilt/mailquilt/tree/main/infra/cloudformation)). `SES_CFN_USER_TEMPLATE_URL` is an advanced override not forwarded by default Compose files. |
 | `HOSTED_AWS_ACCOUNT_ID`, `HOSTED_AWS_ACCESS_KEY_ID`, `HOSTED_AWS_SECRET_ACCESS_KEY` | Unset | Optional 12-digit AWS account ID and credentials for cross-account IAM Role (`sts:AssumeRole`) Amazon SES setup on hosted installs. Set all three or leave all three unset. |
+
+## Runtime, platform, and development-only variables
+
+These variables are read directly by the process or by Coolify and are not forwarded through `compose.yaml` by default:
+
+| Variable | Behavior |
+| --- | --- |
+| `DO_NOT_TRACK` | Accepts `1` or `true` (case-insensitive) to disable anonymous server-side usage telemetry identically to `DISABLE_TELEMETRY=true`. |
+| `CI` | Any non-empty value other than `0` or `false` disables anonymous server-side usage telemetry automatically in CI environments. |
+| `NODE_ENV` | Set to `production` inside the official Docker images. Setting `NODE_ENV=test` disables server-side usage telemetry. |
+| `SERVICE_URL_MAILQUILT_3000` | Coolify magic variable declared in `compose.coolify.yaml` so Coolify binds HTTPS routing to container port `3000` and populates `APP_URL=${SERVICE_URL_MAILQUILT}`. |
+| `DEV_DNS_RECORDS` | **Development and smoke-test only — never set in production.** JSON map of static DNS answers (for example `{"_dmarc.acme.example": {"txt": ["v=DMARC1; p=reject"]}}`) that replaces real DNS lookups for Sending Domain checks and logs a startup warning whenever set. |
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Operations & Troubleshooting"
+    href="/self-hosting/operations-and-troubleshooting"
+    icon="wrench"
+  >
+    Backups, upgrades, key rotation, Prometheus metrics catalog, proxy
+    hardening, and common boot/runtime fixes.
+  </Card>
+  <Card
+    title="Scaling & Multi-Replica Architecture"
+    href="/self-hosting/scaling"
+    icon="network"
+  >
+    Configure split `api`/`worker` roles, PgBouncer transaction pooling, Valkey
+    coordination, and Cloudflare R2 edge caching.
+  </Card>
+</CardGroup>
