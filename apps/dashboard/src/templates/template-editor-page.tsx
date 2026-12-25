@@ -1917,7 +1917,7 @@ const TemplateStudio = ({
   );
 
   return (
-    <div className="mx-auto flex min-h-[calc(100dvh-2rem)] w-full max-w-[96rem] flex-col lg:min-h-[calc(100svh-1rem)]">
+    <div className="flex min-h-[calc(100dvh-2rem)] w-full flex-col lg:min-h-[calc(100svh-1rem)]">
       <StudioTopBar
         contentBytes={budget.contentBytes}
         format={format}
