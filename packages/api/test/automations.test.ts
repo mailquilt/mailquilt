@@ -3080,6 +3080,14 @@ layer(TestApp, { timeout: "3 minutes" })(
             },
           });
 
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: suppressedContact.id,
+              tagId: vipTag.id,
+            },
+          });
+
           yield* client.suppressions.add({
             params,
             payload: { emails: [suppressedEmail] },
@@ -3090,6 +3098,14 @@ layer(TestApp, { timeout: "3 minutes" })(
             payload: {
               email: uniqueEmail(),
               listIds: [list.id],
+            },
+          });
+
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: optedOutContact.id,
+              tagId: vipTag.id,
             },
           });
 
@@ -3199,6 +3215,19 @@ layer(TestApp, { timeout: "3 minutes" })(
           assert.strictEqual(draftSuppressed.eligible, false);
           assert.strictEqual(draftSuppressed.suppressedReason, "manual");
           assert.strictEqual(draftSuppressed.steps[0]?.outcome, "stopped");
+          assert.deepStrictEqual(
+            draftSuppressed.steps.map((entry) => ({
+              kind: entry.kind,
+              outcome: entry.outcome,
+              stepId: entry.stepId,
+            })),
+            [
+              { kind: "trigger", outcome: "stopped", stepId: null },
+              { kind: "wait", outcome: "waiting", stepId: "wait_1" },
+              { kind: "branch", outcome: "yes-branch", stepId: "branch_1" },
+              { kind: "send", outcome: "skipped", stepId: "send_vip" },
+            ]
+          );
 
           const draftOptedOut = yield* client.automations.simulate({
             params: { ...params, automationId: automation.id },
@@ -3208,6 +3237,8 @@ layer(TestApp, { timeout: "3 minutes" })(
           assert.strictEqual(draftOptedOut.eligible, false);
           assert.strictEqual(draftOptedOut.optedOut, true);
           assert.strictEqual(draftOptedOut.steps[0]?.outcome, "stopped");
+          assert.strictEqual(draftOptedOut.steps.at(-1)?.kind, "send");
+          assert.strictEqual(draftOptedOut.steps.at(-1)?.outcome, "skipped");
 
           const published = yield* client.automations.publish({
             params: { ...params, automationId: automation.id },
@@ -3509,6 +3540,388 @@ layer(TestApp, { timeout: "3 minutes" })(
           assert.strictEqual(waitCounts?.exited, 1);
           assert.isAtMost(waitCounts?.exited ?? 0, waitCounts?.entered ?? 0);
         })
+    );
+
+    test.effect(
+      "supports create, update, list, publish, simulate, and run for an Automation with a wait-until step",
+      () =>
+        Effect.gen(function* waitUntilEndToEnd() {
+          const nowMs = yield* startOwnClock;
+          const now = DateTime.makeUnsafe(nowMs);
+          const initialUntil = DateTime.addDuration(now, "2 hours");
+          const updatedUntil = DateTime.addDuration(now, "4 hours");
+
+          const { client, list, params } = yield* setUpAutomationOrg(
+            "wait-until-flow.example"
+          );
+
+          const worker = yield* QueueWorker;
+
+          const doneTag = yield* client.tags.create({
+            params,
+            payload: { name: "After Until" },
+          });
+
+          const created = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "wait_until_1",
+                steps: [
+                  {
+                    id: "wait_until_1",
+                    kind: "wait",
+                    nextStepId: "tag_1",
+                    schedule: { kind: "until", until: initialUntil },
+                  },
+                  {
+                    id: "tag_1",
+                    kind: "add_tag",
+                    nextStepId: null,
+                    tagId: doneTag.id,
+                  },
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Wait Until Launch",
+            },
+          });
+
+          const updated = yield* client.automations.update({
+            params: { ...params, automationId: created.id },
+            payload: {
+              definition: {
+                entryStepId: "wait_until_1",
+                steps: [
+                  {
+                    id: "wait_until_1",
+                    kind: "wait",
+                    nextStepId: "tag_1",
+                    schedule: { kind: "until", until: updatedUntil },
+                  },
+                  {
+                    id: "tag_1",
+                    kind: "add_tag",
+                    nextStepId: null,
+                    tagId: doneTag.id,
+                  },
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Wait Until Launch",
+            },
+          });
+
+          const [updatedWait] = updated.draftDefinition.steps;
+
+          assert.strictEqual(updatedWait?.kind, "wait");
+
+          if (
+            updatedWait?.kind === "wait" &&
+            updatedWait.schedule.kind === "until"
+          ) {
+            assert.strictEqual(
+              DateTime.toEpochMillis(updatedWait.schedule.until),
+              DateTime.toEpochMillis(updatedUntil)
+            );
+          }
+
+          const listed = yield* client.automations.list({ params });
+
+          assert.isTrue(listed.some((item) => item.id === created.id));
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: created.id },
+          });
+
+          const contact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              listIds: [list.id],
+            },
+          });
+
+          const simulated = yield* client.automations.simulate({
+            params: { ...params, automationId: created.id },
+            payload: { contactId: contact.id, version: "live" },
+          });
+
+          assert.strictEqual(simulated.eligible, true);
+          assert.strictEqual(simulated.steps[1]?.kind, "wait");
+          assert.strictEqual(simulated.steps[1]?.outcome, "waiting");
+
+          yield* worker.deliverAll;
+
+          const waitingRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: created.id },
+            query: {},
+          });
+
+          const [waitingRun] = waitingRuns.runs;
+
+          assert.strictEqual(waitingRuns.total, 1);
+          assert.strictEqual(waitingRun?.status, "waiting");
+          assert.strictEqual(
+            waitingRun?.wakeAt === null || waitingRun?.wakeAt === undefined
+              ? null
+              : DateTime.toEpochMillis(waitingRun.wakeAt),
+            DateTime.toEpochMillis(updatedUntil)
+          );
+
+          yield* TestClock.adjust("4 hours");
+          yield* worker.deliverAll;
+
+          const finishedRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: created.id },
+            query: {},
+          });
+
+          assert.strictEqual(finishedRuns.runs[0]?.status, "completed");
+
+          const refreshedContact = yield* client.contacts.get({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.isTrue(
+            refreshedContact.tags.some((tag) => tag.id === doneTag.id)
+          );
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "refuses deleting a List with 409 ListInUse when an older pinned version has an active waiting Run after republishing to another trigger",
+      () =>
+        Effect.gen(function* pinnedVersionBlocksListDelete() {
+          yield* startOwnClock;
+
+          const owner = yield* setUpAutomationOrg("pinned-list-delete.example");
+
+          const { client, list: oldList, params } = owner;
+
+          const otherList = yield* newList(owner, "New Trigger List");
+
+          const worker = yield* QueueWorker;
+
+          const automation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "wait_1",
+                steps: [
+                  {
+                    id: "wait_1",
+                    kind: "wait",
+                    nextStepId: null,
+                    schedule: { amount: 2, kind: "duration", unit: "days" },
+                  },
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: oldList.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Republished List Flow",
+            },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: automation.id },
+          });
+
+          yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              listIds: [oldList.id],
+            },
+          });
+
+          yield* worker.deliverAll;
+
+          const waitingRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: {},
+          });
+
+          assert.strictEqual(waitingRuns.total, 1);
+          assert.strictEqual(waitingRuns.runs[0]?.status, "waiting");
+
+          yield* client.automations.update({
+            params: { ...params, automationId: automation.id },
+            payload: {
+              definition: {
+                entryStepId: "wait_1",
+                steps: [
+                  {
+                    id: "wait_1",
+                    kind: "wait",
+                    nextStepId: null,
+                    schedule: { amount: 2, kind: "duration", unit: "days" },
+                  },
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: otherList.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Republished List Flow",
+            },
+          });
+
+          const republished = yield* client.automations.publish({
+            params: { ...params, automationId: automation.id },
+          });
+
+          assert.strictEqual(republished.publishedVersion?.versionNumber, 2);
+
+          const blocked = yield* client.lists
+            .remove({ params: { ...params, listId: oldList.id } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(blocked._tag, "ListInUse");
+
+          if (blocked._tag === "ListInUse") {
+            assert.deepStrictEqual(blocked.automations, [
+              {
+                id: automation.id,
+                name: "Republished List Flow",
+                status: "active",
+              },
+            ]);
+          }
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "does not re-trigger field_changed Automations when an update_field step writes the same non-null value already stored on the Contact",
+      () =>
+        Effect.gen(function* unchangedUpdateFieldDoesNotRetrigger() {
+          yield* startOwnClock;
+
+          const { client, params } = yield* setUpAutomationOrg(
+            "unchanged-field-step.example"
+          );
+
+          const worker = yield* QueueWorker;
+
+          const planField = yield* client.contactFields.create({
+            params,
+            payload: {
+              key: "plan",
+              name: "Plan",
+              type: "text",
+            },
+          });
+
+          const triggerTag = yield* client.tags.create({
+            params,
+            payload: { name: "Trigger Update" },
+          });
+
+          const watcherTag = yield* client.tags.create({
+            params,
+            payload: { name: "Field Changed" },
+          });
+
+          const watcher = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "tag_watched",
+                steps: [
+                  {
+                    id: "tag_watched",
+                    kind: "add_tag",
+                    nextStepId: null,
+                    tagId: watcherTag.id,
+                  },
+                ],
+                trigger: {
+                  fieldKey: planField.key,
+                  kind: "field_changed",
+                  reEntry: "always",
+                  value: null,
+                },
+              },
+              name: "Plan Change Watcher",
+            },
+          });
+
+          const updater = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "update_plan",
+                steps: [
+                  {
+                    fieldKey: planField.key,
+                    id: "update_plan",
+                    kind: "update_field",
+                    nextStepId: null,
+                    value: "pro",
+                  },
+                ],
+                trigger: {
+                  kind: "tag_added",
+                  reEntry: "once",
+                  tagId: triggerTag.id,
+                },
+              },
+              name: "Same Value Updater",
+            },
+          });
+
+          const contact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              fields: { [planField.key]: "pro" },
+            },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: watcher.id },
+          });
+          yield* client.automations.publish({
+            params: { ...params, automationId: updater.id },
+          });
+
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: contact.id,
+              tagId: triggerTag.id,
+            },
+          });
+
+          yield* worker.deliverAll;
+
+          const updaterRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: updater.id },
+            query: {},
+          });
+
+          assert.strictEqual(updaterRuns.total, 1);
+          assert.strictEqual(updaterRuns.runs[0]?.status, "completed");
+
+          const watcherRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: watcher.id },
+            query: {},
+          });
+
+          assert.strictEqual(watcherRuns.total, 0);
+        }).pipe(Effect.provide(TestClock.layer()))
     );
   }
 );

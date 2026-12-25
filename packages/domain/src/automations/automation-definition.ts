@@ -49,7 +49,12 @@ const MAX_STEP_ID_LENGTH = 64;
 
 const MAX_TRACKED_URL_LENGTH = 4096;
 
-const MAX_WAIT_DURATION_AMOUNT = 365 * 24 * 60;
+/** Maximum wait duration per unit so every `DurationWaitSchedule` stays within 365 days. */
+export const MAX_WAIT_DURATION_BY_UNIT = {
+  days: 365,
+  hours: 365 * 24,
+  minutes: 365 * 24 * 60,
+} as const;
 
 const STEP_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/u;
 
@@ -219,13 +224,23 @@ const WaitScheduleSchema = Schema.Union([
       Schema.isGreaterThanOrEqualTo(1, {
         message: "Wait duration must be at least 1.",
       }),
-      Schema.isLessThanOrEqualTo(MAX_WAIT_DURATION_AMOUNT, {
-        message: `Wait duration must be at most ${MAX_WAIT_DURATION_AMOUNT}.`,
+      Schema.isLessThanOrEqualTo(MAX_WAIT_DURATION_BY_UNIT.minutes, {
+        message: `Wait duration must be at most ${MAX_WAIT_DURATION_BY_UNIT.minutes} minutes (365 days).`,
       })
     ),
     kind: Schema.Literal("duration"),
     unit: WaitDurationUnitSchema,
-  }).annotate({ identifier: "DurationWaitSchedule" }),
+  })
+    .check(
+      Schema.makeFilter(
+        (schedule) =>
+          schedule.amount <= MAX_WAIT_DURATION_BY_UNIT[schedule.unit],
+        {
+          message: "Wait duration must be at most 365 days.",
+        }
+      )
+    )
+    .annotate({ identifier: "DurationWaitSchedule" }),
   Schema.Struct({
     kind: Schema.Literal("until"),
     until: Schema.DateTimeUtc,

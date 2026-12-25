@@ -34,7 +34,7 @@ const StoredCheckJson = Schema.toCodecJson(
   })
 );
 
-const encodeCheck = Schema.encodeEffect(CheckJson);
+export const encodeCheck = Schema.encodeEffect(CheckJson);
 
 /** Decodes a stored `last_check` JSONB payload, defaulting pre-existing rows without `dnsHost` to `"unknown"` and without `dnsZoneApex` to `null`. */
 export const decodeSendingDomainCheckJson =

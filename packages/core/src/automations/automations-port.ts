@@ -137,6 +137,15 @@ export interface LoadedAutomationRun {
   readonly wakeAt: DateTime.Utc | null;
 }
 
+/** Outcome of preflighting a Send Step before DNS, volume checks, or rate-limit waits (ADR 0018, ADR 0026). */
+export type SendStepPreflightResult =
+  | { readonly _tag: "ready" }
+  | { readonly _tag: "already_executed" }
+  | { readonly _tag: "in_flight" }
+  | { readonly _tag: "blocked_consent" }
+  | { readonly _tag: "not_runnable" }
+  | { readonly _tag: "suspended" };
+
 /** Outcome of atomically claiming a Send Step and verifying send-time consent (ADR 0026). */
 export type SendStepClaimResult =
   | {
@@ -410,6 +419,20 @@ export class Automations extends Context.Service<
       readonly triggerContext: AutomationTriggerContext;
     }) => Effect.Effect<boolean, never, CurrentOrganization>;
     /**
+     * Checks Organization active state, Run runnable state, existing step
+     * status, and ADR 0026 consent without inserting a `'waiting'` claim row,
+     * committing `blocked_consent` or stale-claim failure immediately so callers
+     * can skip DNS, volume, credential, and send-slot work.
+     */
+    readonly preflightSendStep: (input: {
+      readonly automationId: AutomationId;
+      readonly contactId: ContactId;
+      readonly runId: AutomationRunId;
+      readonly stepId: StepId;
+      readonly trigger: AutomationTrigger;
+      readonly versionId: AutomationVersionId;
+    }) => Effect.Effect<SendStepPreflightResult, never, CurrentOrganization>;
+    /**
      * Atomically verifies Organization active state, Run runnable state, and
      * ADR 0026 send-time consent boundary, then claims `(run_id, step_id)` via
      * PK insert so a Send Step can never execute twice in one Run.
@@ -456,6 +479,7 @@ export class Automations extends Context.Service<
      */
     readonly recordSendStepFailed: (input: {
       readonly automationId: AutomationId;
+      readonly claimedByCaller?: boolean;
       readonly detail: string;
       readonly runId: AutomationRunId;
       readonly stepId: StepId;

@@ -43,7 +43,11 @@ const ACTIVE_CAMPAIGN_STATUSES = [
 
 const decodeSegment = Schema.decodeUnknownEffect(Segment);
 const decodeSegments = Schema.decodeUnknownEffect(Schema.Array(Segment));
-const decodeDefinition = Schema.decodeUnknownEffect(SegmentDefinitionSchema);
+
+export const decodeDefinition = Schema.decodeUnknownEffect(
+  SegmentDefinitionSchema
+);
+
 const decodeContactPage = Schema.decodeUnknownEffect(SegmentContactPage);
 
 const decodeBlockingCampaigns = Schema.decodeUnknownEffect(

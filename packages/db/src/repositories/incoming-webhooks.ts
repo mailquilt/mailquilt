@@ -101,7 +101,9 @@ const decodeAuthMode = Schema.decodeUnknownEffect(
   IncomingWebhookAuthModeSchema
 );
 
-const decodeMapping = Schema.decodeUnknownEffect(IncomingWebhookMappingSchema);
+export const decodeMapping = Schema.decodeUnknownEffect(
+  IncomingWebhookMappingSchema
+);
 
 const decodeSample = Schema.decodeUnknownEffect(IncomingWebhookSample);
 

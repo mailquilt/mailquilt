@@ -14,7 +14,7 @@ export class AdvanceAutomationRun extends Schema.TaggedClass<AdvanceAutomationRu
   "AdvanceAutomationRun",
   {
     expectedStepId: Schema.NullOr(StepIdSchema),
-    expectedWakeAt: Schema.NullOr(Schema.DateTimeUtc),
+    expectedWakeAt: Schema.NullOr(Schema.DateTimeUtcFromString),
     organizationId: OrganizationIdSchema,
     runId: AutomationRunIdSchema,
   }

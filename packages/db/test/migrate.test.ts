@@ -48,6 +48,9 @@ const REMOVE_CLOUDFLARE_EMAIL_MIGRATION =
 
 const REMOVE_MAILTRAP_MIGRATION = "20261221042233_remove_mailtrap_provider";
 
+const CLAMP_WAIT_DURATION_MIGRATION =
+  "20261225070946_clamp_wait_duration_schedule";
+
 const MIGRATION_NAMES = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
@@ -2705,6 +2708,165 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         assert.deepStrictEqual(childIndexes, [
           { indisvalid: true, partition_name: "part_search_path_test_p1" },
         ]);
+      })
+  );
+
+  test.effect(
+    "clamps wait duration steps over 365 days or 8760 hours in automation drafts and versions idempotently",
+    () =>
+      Effect.gen(function* clampWaitDurations() {
+        const url = yield* emptyDatabase;
+        const client = PgClient.layer({ url: Redacted.make(url) });
+
+        const priorDir = mkdtempSync(
+          path.join(tmpdir(), "mailquilt-clamp-wait-duration-")
+        );
+
+        try {
+          for (const name of MIGRATION_NAMES) {
+            if (name < CLAMP_WAIT_DURATION_MIGRATION) {
+              cpSync(
+                path.join(MIGRATIONS_DIR, name),
+                path.join(priorDir, name),
+                {
+                  recursive: true,
+                }
+              );
+            }
+          }
+
+          yield* migrateFromOneReplica(url, priorDir);
+
+          yield* Effect.gen(function* seedLegacyWaits() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const legacyDraft = JSON.stringify({
+              entryStepId: "w_days",
+              steps: [
+                {
+                  id: "w_days",
+                  kind: "wait",
+                  nextStepId: "w_hours",
+                  schedule: { amount: 500, kind: "duration", unit: "days" },
+                },
+                {
+                  id: "w_hours",
+                  kind: "wait",
+                  nextStepId: "w_minutes",
+                  schedule: { amount: 10_000, kind: "duration", unit: "hours" },
+                },
+                {
+                  id: "w_minutes",
+                  kind: "wait",
+                  nextStepId: null,
+                  schedule: { amount: 45, kind: "duration", unit: "minutes" },
+                },
+              ],
+              trigger: {
+                eventName: "signed_up",
+                kind: "event_recorded",
+                reEntry: "once",
+              },
+            });
+
+            const legacySteps = JSON.stringify([
+              {
+                id: "w_days",
+                kind: "wait",
+                nextStepId: "w_hours",
+                schedule: { amount: 400, kind: "duration", unit: "days" },
+              },
+              {
+                id: "w_hours",
+                kind: "wait",
+                nextStepId: "w_ok",
+                schedule: { amount: 9000, kind: "duration", unit: "hours" },
+              },
+              {
+                id: "w_ok",
+                kind: "wait",
+                nextStepId: null,
+                schedule: { amount: 24, kind: "duration", unit: "hours" },
+              },
+            ]);
+
+            yield* sql`insert into organizations (id, name) values ('org_wait', 'Acme')`;
+            yield* sql`
+              insert into automations (id, organization_id, name, status, draft_definition)
+              values ('aut_wait', 'org_wait', 'Legacy Wait', 'draft', ${legacyDraft}::jsonb)
+            `;
+            yield* sql`
+              insert into automation_versions (id, organization_id, automation_id, version_number, trigger, entry_step_id, steps)
+              values (
+                'auv_wait',
+                'org_wait',
+                'aut_wait',
+                1,
+                '{"eventName":"signed_up","kind":"event_recorded","reEntry":"once"}'::jsonb,
+                'w_days',
+                ${legacySteps}::jsonb
+              )
+            `;
+            yield* sql`
+              update automations
+              set status = 'active', published_version_id = 'auv_wait'
+              where id = 'aut_wait'
+            `;
+          }).pipe(Effect.provide(client));
+
+          yield* migrateFromOneReplica(url);
+          yield* migrateFromOneReplica(url);
+
+          const result = yield* Effect.gen(function* readClamped() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const [autoRow] = yield* sql<{
+              readonly steps: readonly {
+                readonly id: string;
+                readonly schedule: {
+                  readonly amount: number;
+                  readonly unit: string;
+                };
+              }[];
+            }>`select draft_definition->'steps' as steps from automations where id = 'aut_wait'`;
+
+            const [verRow] = yield* sql<{
+              readonly steps: readonly {
+                readonly id: string;
+                readonly schedule: {
+                  readonly amount: number;
+                  readonly unit: string;
+                };
+              }[];
+            }>`select steps from automation_versions where id = 'auv_wait'`;
+
+            return {
+              draftAmounts: (autoRow?.steps ?? []).map((s) => ({
+                amount: s.schedule.amount,
+                id: s.id,
+                unit: s.schedule.unit,
+              })),
+              versionAmounts: (verRow?.steps ?? []).map((s) => ({
+                amount: s.schedule.amount,
+                id: s.id,
+                unit: s.schedule.unit,
+              })),
+            };
+          }).pipe(Effect.provide(client));
+
+          assert.deepStrictEqual(result.draftAmounts, [
+            { amount: 365, id: "w_days", unit: "days" },
+            { amount: 8760, id: "w_hours", unit: "hours" },
+            { amount: 45, id: "w_minutes", unit: "minutes" },
+          ]);
+          assert.deepStrictEqual(result.versionAmounts, [
+            { amount: 365, id: "w_days", unit: "days" },
+            { amount: 8760, id: "w_hours", unit: "hours" },
+            { amount: 24, id: "w_ok", unit: "hours" },
+          ]);
+        } finally {
+          rmSync(priorDir, { force: true, recursive: true });
+        }
       })
   );
 });

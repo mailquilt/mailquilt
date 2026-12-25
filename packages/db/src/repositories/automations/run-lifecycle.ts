@@ -884,6 +884,19 @@ export const makeRunLifecycleMethods = (deps: {
             Effect.gen(function* tagStepTx() {
               const organization = yield* currentOrganizationId;
 
+              // WARNING: lock the Contact row FOR NO KEY UPDATE before locking automation_runs FOR UPDATE to match ContactsLive.remove's contacts -> child-table lock order and serialize MAX_TAGS_PER_CONTACT checks (preventing 40P01 deadlocks).
+              const [foundContact] = yield* db
+                .select({ id: contacts.id })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, input.contactId)
+                  )
+                )
+                .for("no key update")
+                .pipe(Effect.orDie);
+
               const { rows: runRows } = yield* db
                 .execute<{
                   readonly current_step_id: string | null;
@@ -932,19 +945,6 @@ export const makeRunLifecycleMethods = (deps: {
                   _tag: "already_executed",
                 } satisfies MutationStepOutcome;
               }
-
-              // WARNING: lock the Contact row FOR NO KEY UPDATE before checking MAX_TAGS_PER_CONTACT so concurrent tag steps and Tag API writes serialize (matching TagsLive's contacts -> tags lock order).
-              const [foundContact] = yield* db
-                .select({ id: contacts.id })
-                .from(contacts)
-                .where(
-                  and(
-                    eq(contacts.organizationId, organization),
-                    eq(contacts.id, input.contactId)
-                  )
-                )
-                .for("no key update")
-                .pipe(Effect.orDie);
 
               const [foundTag] =
                 foundContact === undefined
@@ -1088,6 +1088,19 @@ export const makeRunLifecycleMethods = (deps: {
             Effect.gen(function* updateFieldStepTx() {
               const organization = yield* currentOrganizationId;
 
+              // WARNING: lock the Contact row FOR NO KEY UPDATE before locking automation_runs FOR UPDATE to match ContactsLive.remove's contacts -> child-table lock order (inserting into contact_field_values acquires FOR KEY SHARE on contacts via FK).
+              const [foundContact] = yield* db
+                .select({ id: contacts.id })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, input.contactId)
+                  )
+                )
+                .for("no key update")
+                .pipe(Effect.orDie);
+
               const { rows: runRows } = yield* db
                 .execute<{
                   readonly current_step_id: string | null;
@@ -1137,26 +1150,32 @@ export const makeRunLifecycleMethods = (deps: {
                 } satisfies MutationStepOutcome;
               }
 
-              const [field] = yield* db
-                .select({
-                  id: contactFields.id,
-                  type: contactFields.type,
-                })
-                .from(contactFields)
-                .where(
-                  and(
-                    eq(contactFields.organizationId, organization),
-                    eq(contactFields.key, input.fieldKey)
-                  )
-                )
-                .for("key share")
-                .pipe(Effect.orDie);
+              const [field] =
+                foundContact === undefined
+                  ? []
+                  : yield* db
+                      .select({
+                        id: contactFields.id,
+                        type: contactFields.type,
+                      })
+                      .from(contactFields)
+                      .where(
+                        and(
+                          eq(contactFields.organizationId, organization),
+                          eq(contactFields.key, input.fieldKey)
+                        )
+                      )
+                      .for("key share")
+                      .pipe(Effect.orDie);
 
               let stepStatus: "completed" | "skipped" = "completed";
               let detail: string | null = null;
               let changed = false;
 
-              if (field === undefined) {
+              if (foundContact === undefined) {
+                stepStatus = "skipped";
+                detail = "Contact no longer exists.";
+              } else if (field === undefined) {
                 stepStatus = "skipped";
                 detail = `Custom field "${input.fieldKey}" no longer exists.`;
               } else if (input.value === null) {
@@ -1191,25 +1210,27 @@ export const makeRunLifecycleMethods = (deps: {
                     validated.value
                   );
 
-                  yield* db
+                  const upserted = yield* db
                     .insert(contactFieldValues)
                     .values(rowValues)
                     .onConflictDoUpdate({
                       set: {
                         updatedAt: sql`now()`,
-                        valueBoolean: rowValues.valueBoolean,
-                        valueDate: rowValues.valueDate,
-                        valueNumber: rowValues.valueNumber,
-                        valueText: rowValues.valueText,
+                        valueBoolean: sql`excluded.value_boolean`,
+                        valueDate: sql`excluded.value_date`,
+                        valueNumber: sql`excluded.value_number`,
+                        valueText: sql`excluded.value_text`,
                       },
+                      setWhere: sql`${contactFieldValues.valueText} is distinct from excluded.value_text or ${contactFieldValues.valueNumber} is distinct from excluded.value_number or ${contactFieldValues.valueDate} is distinct from excluded.value_date or ${contactFieldValues.valueBoolean} is distinct from excluded.value_boolean`,
                       target: [
                         contactFieldValues.contactId,
                         contactFieldValues.fieldId,
                       ],
                     })
+                    .returning({ fieldId: contactFieldValues.fieldId })
                     .pipe(Effect.orDie);
 
-                  changed = true;
+                  changed = upserted.length > 0;
                 } else {
                   stepStatus = "skipped";
                   ({ detail } = validated);

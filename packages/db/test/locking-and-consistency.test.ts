@@ -2232,6 +2232,15 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             yield* automations.pause(automationId);
             yield* automations.recordSendStepFailed({
               automationId,
+              claimedByCaller: false,
+              detail: "Pre-claim check failed on another worker",
+              runId: pausedRunId,
+              stepId,
+              versionId,
+            });
+            yield* automations.recordSendStepFailed({
+              automationId,
+              claimedByCaller: true,
               detail: "550 5.1.1 User unknown",
               runId: pausedRunId,
               stepId,
@@ -2246,6 +2255,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             yield* automations.archive(automationId);
             yield* automations.recordSendStepFailed({
               automationId,
+              claimedByCaller: true,
               detail: "550 5.1.1 User unknown",
               runId: archivedRunId,
               stepId,
@@ -2321,17 +2331,22 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             ]);
 
             const [stepCounts] = yield* sql<{
+              readonly entered: number;
               readonly exited: number;
               readonly failed: number;
             }>`
-              select exited::int as exited, failed::int as failed
+              select entered::int as entered, exited::int as exited, failed::int as failed
               from automation_step_counts
               where organization_id = ${ORG_ID}
                 and version_id = ${versionId}
                 and step_id = ${stepId}
             `;
 
-            assert.deepStrictEqual(stepCounts, { exited: 2, failed: 2 });
+            assert.deepStrictEqual(stepCounts, {
+              entered: 2,
+              exited: 2,
+              failed: 2,
+            });
           }).pipe(
             asMemberOf(ORG_ID, "owner"),
             asSignedIn(),

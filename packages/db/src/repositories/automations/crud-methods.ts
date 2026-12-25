@@ -53,6 +53,7 @@ import {
   decodeAutomationStepCounts,
   decodeAutomationSummary,
   decodeNormalizedDefinition,
+  encodeAutomationDefinitionJson,
   loadAutomationById,
   normalizeDraftDefinition,
   persistPublishedVersion,
@@ -180,10 +181,14 @@ export const makeCrudMethods = (deps: {
 
             const id = yield* withRandom(newAutomationId);
 
+            const encodedDefinition = yield* encodeAutomationDefinitionJson(
+              normalizedDefinition
+            ).pipe(Effect.orDie);
+
             yield* db
               .insert(automations)
               .values({
-                draftDefinition: normalizedDefinition,
+                draftDefinition: encodedDefinition,
                 id,
                 name: draft.name,
                 organizationId: organization,
@@ -250,15 +255,19 @@ export const makeCrudMethods = (deps: {
               return yield* new AutomationArchived();
             }
 
+            const encodedDefinition = yield* encodeAutomationDefinitionJson(
+              normalizedDefinition
+            ).pipe(Effect.orDie);
+
             const updateValues =
               draft.providerConnectionId === undefined
                 ? {
-                    draftDefinition: normalizedDefinition,
+                    draftDefinition: encodedDefinition,
                     name: draft.name,
                     updatedAt: sql`now()`,
                   }
                 : {
-                    draftDefinition: normalizedDefinition,
+                    draftDefinition: encodedDefinition,
                     name: draft.name,
                     providerConnectionId: draft.providerConnectionId,
                     updatedAt: sql`now()`,

@@ -38,6 +38,7 @@ export type {
   PublishAutomationResult,
   ResumedAutomationRun,
   SendStepClaimResult,
+  SendStepPreflightResult,
 } from "./automations/automations.ts";
 
 export {

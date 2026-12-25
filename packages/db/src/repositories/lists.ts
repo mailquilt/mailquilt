@@ -292,6 +292,18 @@ const findBlockingAutomations = (
         sql`(
           (${automationVersions.trigger}->>'kind' = 'list_joined' and ${automationVersions.trigger}->>'listId' = ${listId})
           or (${automations.draftDefinition}->'trigger'->>'kind' = 'list_joined' and ${automations.draftDefinition}->'trigger'->>'listId' = ${listId})
+          or exists (
+            select 1
+            from automation_runs ar
+            join automation_versions av
+              on av.organization_id = ar.organization_id
+              and av.id = ar.version_id
+            where ar.organization_id = ${automations.organizationId}
+              and ar.automation_id = ${automations.id}
+              and ar.status in ('running', 'waiting', 'paused')
+              and av.trigger->>'kind' = 'list_joined'
+              and av.trigger->>'listId' = ${listId}
+          )
         )`
       )
     )

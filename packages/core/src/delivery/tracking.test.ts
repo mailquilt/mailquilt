@@ -914,6 +914,7 @@ describe("TrackingRecorderBatchedLive", () => {
           completeStepAndAdvance: unused,
           completeWaitStep: unused,
           create: unused,
+          preflightSendStep: unused,
           enrollMatching: (signal) =>
             Effect.sync(() => {
               enrolledSignals.push(`${signal.kind}:${signal.contactId}`);
@@ -1145,6 +1146,7 @@ describe("TrackingRecorderBatchedLive", () => {
           advancePastExecutedStep: unused,
           archive: unused,
           claimSendStep: unused,
+          preflightSendStep: unused,
           completeExitStep: unused,
           completeStepAndAdvance: unused,
           completeWaitStep: unused,

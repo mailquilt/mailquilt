@@ -13,7 +13,7 @@ export class EvaluateCampaignSample extends Schema.TaggedClass<EvaluateCampaignS
   {
     organizationId: OrganizationIdSchema,
     campaignId: CampaignIdSchema,
-    evaluateAt: Schema.DateTimeUtc,
+    evaluateAt: Schema.DateTimeUtcFromString,
   }
 ) {}
 

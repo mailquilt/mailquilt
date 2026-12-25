@@ -10,8 +10,18 @@ import {
   SendingDomainIdSchema,
   StepIdSchema,
 } from "@repo/domain";
-import { DateTime, Effect, Layer, Option, Redacted, Ref } from "effect";
+import {
+  DateTime,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+  Ref,
+} from "effect";
 import { Dns } from "effect/net";
+import { TestClock } from "effect/testing";
 
 import { BillingAccounts } from "../billing/billing.ts";
 import {
@@ -214,6 +224,7 @@ describe("advanceAutomationRun retry semantics", () => {
               trackingDomainVerifiedAt: null,
             }),
           loadRun: () => Effect.succeed(Option.some(makeRun())),
+          preflightSendStep: () => Effect.succeed({ _tag: "ready" as const }),
           releaseSendStepClaim: (input) =>
             Ref.update(released, (existing) => [...existing, input.stepId]),
         });
@@ -260,8 +271,9 @@ describe("advanceAutomationRun retry semantics", () => {
     () =>
       Effect.gen(function* inFlightRetry() {
         const automationsLayer = Layer.mock(Automations, {
-          claimSendStep: () => Effect.succeed({ _tag: "in_flight" as const }),
           loadRun: () => Effect.succeed(Option.some(makeRun())),
+          preflightSendStep: () =>
+            Effect.succeed({ _tag: "in_flight" as const }),
         });
 
         const sesLayer = Layer.mock(SesProvider, {
@@ -281,6 +293,423 @@ describe("advanceAutomationRun retry semantics", () => {
         );
 
         assert.strictEqual(error._tag, "BatchStillSending");
+      })
+  );
+
+  it.effect(
+    "wakes a waiting Run when expectedWakeAt matches even if the worker clock trails wakeAt",
+    () =>
+      Effect.gen(function* clockSkewWake() {
+        const wakeAt = DateTime.makeUnsafe("2026-12-25T12:00:05.000Z");
+        const completed = yield* Ref.make<readonly string[]>([]);
+
+        const waitingRun: LoadedAutomationRun = {
+          ...makeRun(),
+          currentStepId: TRIGGER_STEP_ID,
+          status: "waiting",
+          steps: [
+            {
+              id: TRIGGER_STEP_ID,
+              kind: "wait",
+              nextStepId: SEND_STEP_ID,
+              schedule: { amount: 5, kind: "duration", unit: "minutes" },
+            },
+            ...makeRun().steps,
+          ],
+          wakeAt,
+        };
+
+        const automationsLayer = Layer.mock(Automations, {
+          completeWaitStep: (input) =>
+            Ref.update(completed, (items) => [...items, input.stepId]).pipe(
+              Effect.as(false)
+            ),
+          loadRun: () => Effect.succeed(Option.some(waitingRun)),
+        });
+
+        const sesLayer = Layer.mock(SesProvider, {});
+
+        const matchingMessage = new AdvanceAutomationRun({
+          expectedStepId: TRIGGER_STEP_ID,
+          expectedWakeAt: wakeAt,
+          organizationId: ORG_ID,
+          runId: RUN_ID,
+        });
+
+        yield* advanceAutomationRun(matchingMessage, 1).pipe(
+          Effect.provide(baseLayers(automationsLayer, sesLayer))
+        );
+
+        assert.deepStrictEqual(yield* Ref.get(completed), [TRIGGER_STEP_ID]);
+
+        yield* Ref.set(completed, []);
+
+        const nullExpectedMessage = new AdvanceAutomationRun({
+          expectedStepId: TRIGGER_STEP_ID,
+          expectedWakeAt: null,
+          organizationId: ORG_ID,
+          runId: RUN_ID,
+        });
+
+        yield* advanceAutomationRun(nullExpectedMessage, 1).pipe(
+          Effect.provide(baseLayers(automationsLayer, sesLayer))
+        );
+
+        assert.deepStrictEqual(yield* Ref.get(completed), []);
+
+        const mismatchedMessage = new AdvanceAutomationRun({
+          expectedStepId: TRIGGER_STEP_ID,
+          expectedWakeAt: DateTime.makeUnsafe("2026-12-25T11:59:00.000Z"),
+          organizationId: ORG_ID,
+          runId: RUN_ID,
+        });
+
+        yield* advanceAutomationRun(mismatchedMessage, 1).pipe(
+          Effect.provide(baseLayers(automationsLayer, sesLayer))
+        );
+
+        assert.deepStrictEqual(yield* Ref.get(completed), []);
+      })
+  );
+
+  it.effect(
+    "preflights consent and run status before running DNS lookups, volume checks, credential loads, or send-slot reservations",
+    () =>
+      Effect.gen(function* preflightOrdering() {
+        const events = yield* Ref.make<readonly string[]>([]);
+
+        const automationsLayer = Layer.mock(Automations, {
+          claimSendStep: () =>
+            Ref.update(events, (items) => [...items, "claim"]).pipe(
+              Effect.andThen(Effect.die("should not claim after block"))
+            ),
+          loadRun: () => Effect.succeed(Option.some(makeRun())),
+          preflightSendStep: () =>
+            Ref.update(events, (items) => [...items, "preflight"]).pipe(
+              Effect.as({ _tag: "blocked_consent" as const })
+            ),
+        });
+
+        const trackingBilling = Layer.mock(BillingAccounts, {
+          checkSendVolume: () =>
+            Ref.update(events, (items) => [...items, "volume"]),
+          isCurrentOrganizationReadOnly: Effect.succeed(false),
+        });
+
+        const trackingSendingDomains = Layer.mock(SendingDomains, {
+          find: () =>
+            Ref.update(events, (items) => [...items, "dns"]).pipe(
+              Effect.as(Option.none())
+            ),
+        });
+
+        const trackingConnections = Layer.mock(ProviderConnections, {
+          takeSendSlot: () =>
+            Ref.update(events, (items) => [...items, "slot"]).pipe(
+              Effect.as(Option.some(DateTime.makeUnsafe(0)))
+            ),
+          withCredentials: () =>
+            Ref.update(events, (items) => [...items, "creds"]).pipe(
+              Effect.andThen(Effect.die("should not load credentials"))
+            ),
+        });
+
+        const message = new AdvanceAutomationRun({
+          expectedStepId: SEND_STEP_ID,
+          expectedWakeAt: null,
+          organizationId: ORG_ID,
+          runId: RUN_ID,
+        });
+
+        yield* advanceAutomationRun(message, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              baseLayers(automationsLayer, Layer.mock(SesProvider, {})),
+              Layer.succeed(DeploymentMode, { hosted: true }),
+              trackingBilling,
+              trackingSendingDomains,
+              trackingConnections
+            )
+          )
+        );
+
+        assert.deepStrictEqual(yield* Ref.get(events), ["preflight"]);
+      })
+  );
+
+  it.effect(
+    "claims the Send Step only after takeSendSlot and sleep so a Contact opting out during slot wait is not emailed",
+    () =>
+      Effect.gen(function* claimAfterSlotWait() {
+        const events = yield* Ref.make<readonly string[]>([]);
+        const slotAt = DateTime.makeUnsafe("2026-12-25T12:00:05.000Z");
+
+        yield* TestClock.setTime(
+          DateTime.toEpochMillis(
+            DateTime.makeUnsafe("2026-12-25T12:00:00.000Z")
+          )
+        );
+
+        const automationsLayer = Layer.mock(Automations, {
+          claimSendStep: () =>
+            Ref.update(events, (items) => [...items, "claim"]).pipe(
+              Effect.as({ _tag: "blocked_consent" as const })
+            ),
+          loadRun: () => Effect.succeed(Option.some(makeRun())),
+          preflightSendStep: () =>
+            Ref.update(events, (items) => [...items, "preflight"]).pipe(
+              Effect.as({ _tag: "ready" as const })
+            ),
+        });
+
+        const trackingSendingDomains = Layer.mock(SendingDomains, {
+          find: () =>
+            Effect.gen(function* findReadyDomain() {
+              yield* Ref.update(events, (items) => [...items, "dns"]);
+              const now = yield* DateTime.now;
+
+              return Option.some({
+                check: {
+                  checkedAt: now,
+                  dkim: [
+                    {
+                      name: "s1._domainkey.acme.example",
+                      problem: null,
+                      selector: "s1",
+                      status: "pass" as const,
+                    },
+                  ],
+                  dmarc: {
+                    name: "_dmarc.acme.example",
+                    policy: "reject",
+                    problem: null,
+                    record: "v=DMARC1; p=reject",
+                    status: "pass" as const,
+                  },
+                  dnsHost: "cloudflare" as const,
+                  dnsZoneApex: "acme.example",
+                  returnPath: null,
+                  spf: {
+                    name: "acme.example",
+                    problem: null,
+                    record: "v=spf1 include:_spf.acme.example -all",
+                    status: "pass" as const,
+                  },
+                  status: "ready" as const,
+                },
+                createdAt: now,
+                dkimSelectors: ["s1"] as const,
+                domain: "acme.example",
+                id: SendingDomainIdSchema.make(
+                  "sdm_01h455vb4pex5vsknk084sn02q"
+                ),
+                returnPath: null,
+              });
+            }),
+        });
+
+        const trackingConnections = Layer.mock(ProviderConnections, {
+          takeSendSlot: () =>
+            Ref.update(events, (items) => [...items, "slot"]).pipe(
+              Effect.as(Option.some(slotAt))
+            ),
+          withCredentials: () =>
+            Ref.update(events, (items) => [...items, "creds"]).pipe(
+              Effect.as({
+                connection: {
+                  createdAt: DateTime.makeUnsafe(0),
+                  defaultForCampaigns: true,
+                  defaultForTransactional: true,
+                  emailsPerMinute: 12,
+                  from: { email: "news@acme.example", name: "Acme" },
+                  id: CONNECTION_ID,
+                  name: "Test SES",
+                  provider: "ses" as const,
+                  ses: {
+                    authMode: "access-key" as const,
+                    configurationSetName: null,
+                    productionAccessEnabled: true,
+                    region: "us-east-1",
+                    roleArn: null,
+                    snsConfirmedAt: null,
+                  },
+                },
+                credentials: {
+                  accessKeyId: Redacted.make("test-key"),
+                  secretAccessKey: Redacted.make("test-secret"),
+                },
+                provider: "ses" as const,
+              })
+            ),
+        });
+
+        const trackingSes = Layer.mock(SesProvider, {
+          maxSendRate: () => Effect.succeed(Option.none()),
+          send: () =>
+            Ref.update(events, (items) => [...items, "send"]).pipe(
+              Effect.andThen(Effect.die("should not send after opt-out"))
+            ),
+        });
+
+        const message = new AdvanceAutomationRun({
+          expectedStepId: SEND_STEP_ID,
+          expectedWakeAt: null,
+          organizationId: ORG_ID,
+          runId: RUN_ID,
+        });
+
+        const fiber = yield* advanceAutomationRun(message, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              baseLayers(automationsLayer, trackingSes),
+              trackingSendingDomains,
+              trackingConnections
+            )
+          ),
+          Effect.forkChild
+        );
+
+        yield* TestClock.adjust(Duration.seconds(5));
+        yield* Fiber.join(fiber);
+
+        assert.deepStrictEqual(yield* Ref.get(events), [
+          "preflight",
+          "dns",
+          "creds",
+          "slot",
+          "creds",
+          "claim",
+        ]);
+      })
+  );
+
+  it.effect(
+    "releases the Send Step claim when rendering fails before sendThrough begins",
+    () =>
+      Effect.gen(function* releaseOnPreSendDefect() {
+        const released = yield* Ref.make<readonly string[]>([]);
+
+        const automationsLayer = Layer.mock(Automations, {
+          claimSendStep: () =>
+            Effect.succeed({
+              _tag: "claimed" as const,
+              contactEmail: "ada@example.com",
+              contactFields: {},
+              organizationName: "Acme",
+              postalAddress: "123 Main St",
+              trackingDomain: null,
+              trackingDomainVerifiedAt: null,
+            }),
+          loadRun: () => Effect.succeed(Option.some(makeRun())),
+          preflightSendStep: () => Effect.succeed({ _tag: "ready" as const }),
+          releaseSendStepClaim: (input) =>
+            Ref.update(released, (items) => [...items, input.stepId]),
+        });
+
+        const crashingTokens = Layer.mock(SignedTokens, {
+          sign: () => Effect.die(new Error("boom before send")),
+        });
+
+        const message = new AdvanceAutomationRun({
+          expectedStepId: SEND_STEP_ID,
+          expectedWakeAt: null,
+          organizationId: ORG_ID,
+          runId: RUN_ID,
+        });
+
+        const exit = yield* advanceAutomationRun(message, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              baseLayers(
+                automationsLayer,
+                Layer.mock(SesProvider, {
+                  maxSendRate: () => Effect.succeed(Option.none()),
+                })
+              ),
+              crashingTokens
+            )
+          ),
+          Effect.exit
+        );
+
+        assert.isTrue(exit._tag === "Failure");
+        assert.deepStrictEqual(yield* Ref.get(released), [SEND_STEP_ID]);
+      })
+  );
+
+  it.effect(
+    "fails with BatchDeferred on transient DNS error without claiming or releasing a Send Step",
+    () =>
+      Effect.gen(function* dnsRetryBeforeClaim() {
+        const claimed = yield* Ref.make<readonly string[]>([]);
+        const released = yield* Ref.make<readonly string[]>([]);
+
+        const automationsLayer = Layer.mock(Automations, {
+          claimSendStep: (input) =>
+            Ref.update(claimed, (items) => [...items, input.stepId]).pipe(
+              Effect.andThen(Effect.die("should not claim before DNS"))
+            ),
+          loadRun: () => Effect.succeed(Option.some(makeRun())),
+          preflightSendStep: () => Effect.succeed({ _tag: "ready" as const }),
+          releaseSendStepClaim: (input) =>
+            Ref.update(released, (items) => [...items, input.stepId]),
+        });
+
+        const failingDomain = Layer.mock(SendingDomains, {
+          find: () =>
+            Effect.gen(function* findUncheckedDomain() {
+              const now = yield* DateTime.now;
+
+              return Option.some({
+                check: null,
+                createdAt: now,
+                dkimSelectors: ["s1"] as const,
+                domain: "acme.example",
+                id: SendingDomainIdSchema.make(
+                  "sdm_01h455vb4pex5vsknk084sn02q"
+                ),
+                returnPath: null,
+              });
+            }),
+        });
+
+        const failingDns = Layer.succeed(
+          Dns.Dns,
+          Dns.make({
+            lookup: () => Effect.die("Unexpected lookup"),
+            resolve: (hostname, recordType) =>
+              Effect.fail(
+                new Dns.DnsError({
+                  hostname,
+                  method: "resolve",
+                  reason: "Timeout",
+                  recordType,
+                })
+              ),
+          })
+        );
+
+        const message = new AdvanceAutomationRun({
+          expectedStepId: SEND_STEP_ID,
+          expectedWakeAt: null,
+          organizationId: ORG_ID,
+          runId: RUN_ID,
+        });
+
+        const error = yield* advanceAutomationRun(message, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              baseLayers(automationsLayer, Layer.mock(SesProvider, {})),
+              failingDomain,
+              failingDns
+            )
+          ),
+          Effect.flip
+        );
+
+        assert.strictEqual(error._tag, "BatchDeferred");
+        assert.deepStrictEqual(yield* Ref.get(claimed), []);
+        assert.deepStrictEqual(yield* Ref.get(released), []);
       })
   );
 });

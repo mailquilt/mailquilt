@@ -363,6 +363,7 @@ const commonBatchLayers = Layer.mergeAll(
     getStepCounts: unused,
     list: unused,
     listRuns: unused,
+    preflightSendStep: unused,
     loadRun: unused,
     pause: unused,
     publish: unused,

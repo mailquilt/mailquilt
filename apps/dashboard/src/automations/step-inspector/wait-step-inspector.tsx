@@ -1,5 +1,5 @@
 import { Input } from "@cloudflare/kumo";
-import { isValidIsoDate } from "@repo/domain";
+import { isValidIsoDate, MAX_WAIT_DURATION_BY_UNIT } from "@repo/domain";
 import type { AutomationId, AutomationStep, Organization } from "@repo/domain";
 import { DateTime, Option, Predicate } from "effect";
 import { useEffect, useId, useMemo, useState } from "react";
@@ -32,10 +32,28 @@ const WAIT_UNIT_ITEMS: Record<"days" | "hours" | "minutes", string> = {
   minutes: "Minutes",
 };
 
-const MAX_WAIT_DURATION_AMOUNT = 365 * 24 * 60;
-
 const isWaitUnit = (value: string): value is "days" | "hours" | "minutes" =>
   value === "minutes" || value === "hours" || value === "days";
+
+const validateDuration = (raw: string, unit: "days" | "hours" | "minutes") => {
+  const maxAmount = MAX_WAIT_DURATION_BY_UNIT[unit];
+  const trimmed = raw.trim();
+  const parsed = Number(trimmed);
+
+  if (
+    trimmed === "" ||
+    !Number.isInteger(parsed) ||
+    parsed < 1 ||
+    parsed > maxAmount
+  ) {
+    return {
+      error: `Enter a whole number between 1 and ${maxAmount}.`,
+      ok: false as const,
+    };
+  }
+
+  return { amount: parsed, ok: true as const };
+};
 
 export const WaitStepInspectorBody = ({
   automationId,
@@ -91,6 +109,10 @@ export const WaitStepInspectorBody = ({
   const [durationText, setDurationText] = useState(
     step.schedule.kind === "duration" ? String(step.schedule.amount) : "3"
   );
+
+  const [durationUnit, setDurationUnit] = useState<
+    "days" | "hours" | "minutes"
+  >(step.schedule.kind === "duration" ? step.schedule.unit : "days");
 
   const [durationError, setDurationError] = useState<string | undefined>();
   const [untilError, setUntilError] = useState<string | undefined>();
@@ -199,6 +221,7 @@ export const WaitStepInspectorBody = ({
             label="For a duration"
             onSelect={() => {
               setDurationText("3");
+              setDurationUnit("days");
               setDurationError(undefined);
               setUntilError(undefined);
               onChange({
@@ -251,24 +274,16 @@ export const WaitStepInspectorBody = ({
               className={`${INPUT_CLASS} tabular-nums ${durationError === undefined ? "" : "!ring-kumo-danger"}`}
               disabled={readOnly}
               id={amountId}
-              max={MAX_WAIT_DURATION_AMOUNT}
+              max={MAX_WAIT_DURATION_BY_UNIT[durationUnit]}
               min={1}
               onChange={(event) => {
                 const raw = event.target.value;
                 setDurationText(raw);
 
-                const trimmed = raw.trim();
-                const parsed = Number(trimmed);
+                const checked = validateDuration(raw, durationUnit);
 
-                if (
-                  trimmed === "" ||
-                  !Number.isInteger(parsed) ||
-                  parsed < 1 ||
-                  parsed > MAX_WAIT_DURATION_AMOUNT
-                ) {
-                  setDurationError(
-                    `Enter a whole number between 1 and ${MAX_WAIT_DURATION_AMOUNT}.`
-                  );
+                if (!checked.ok) {
+                  setDurationError(checked.error);
 
                   return;
                 }
@@ -277,12 +292,9 @@ export const WaitStepInspectorBody = ({
                 onChange({
                   ...step,
                   schedule: {
-                    amount: parsed,
+                    amount: checked.amount,
                     kind: "duration",
-                    unit:
-                      step.schedule.kind === "duration"
-                        ? step.schedule.unit
-                        : "days",
+                    unit: durationUnit,
                   },
                 });
               }}
@@ -296,20 +308,28 @@ export const WaitStepInspectorBody = ({
               items={WAIT_UNIT_ITEMS}
               onValueChange={(value) => {
                 if (Predicate.isString(value) && isWaitUnit(value)) {
+                  setDurationUnit(value);
+
+                  const checked = validateDuration(durationText, value);
+
+                  if (!checked.ok) {
+                    setDurationError(checked.error);
+
+                    return;
+                  }
+
+                  setDurationError(undefined);
                   onChange({
                     ...step,
                     schedule: {
-                      amount:
-                        step.schedule.kind === "duration"
-                          ? step.schedule.amount
-                          : 1,
+                      amount: checked.amount,
                       kind: "duration",
                       unit: value,
                     },
                   });
                 }
               }}
-              value={step.schedule.unit}
+              value={durationUnit}
             >
               {WAIT_UNITS.map((unit) => (
                 <LabeledSelect.Option key={unit.value} value={unit.value}>
