@@ -7866,7 +7866,7 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "InsufficientScope | BillingAccountReadOnly | OrganizationSuspended",
             "content": {
               "application/json": {
                 "schema": {
@@ -7876,6 +7876,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     }
                   ]
                 }

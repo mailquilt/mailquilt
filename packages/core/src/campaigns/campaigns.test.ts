@@ -7,6 +7,7 @@ import {
   ContactIdSchema,
   ListIdSchema,
   OrganizationIdSchema,
+  PlanVolumeLimitReached,
   PostmarkConnection,
   ProviderConnectionIdSchema,
   ProviderConnectionNotFound,
@@ -37,6 +38,7 @@ import { TestClock } from "effect/testing";
 import { AddressVerifier } from "../address-checks/address-verifier.ts";
 import { Integrations } from "../address-checks/integrations.ts";
 import { Automations } from "../automations/automations.ts";
+import { BillingAccounts } from "../billing/billing.ts";
 import { ContactImports } from "../contacts/contact-imports.ts";
 import { DeliveryFeedback } from "../delivery/delivery-feedback.ts";
 import {
@@ -436,6 +438,7 @@ describe("campaign sending and resume reliability", () => {
                 update: unused,
               }),
               Layer.succeed(Queue, { enqueue: unused }),
+              Layer.succeed(Scheduler, { schedule: unused }),
               organizationsLayer,
               Layer.succeed(DeploymentMode, { hosted: false }),
               Layer.succeed(SendingDomains, {
@@ -1079,7 +1082,8 @@ describe("campaign sending and resume reliability", () => {
             get: unused,
             list: unused,
             remove: unused,
-            saveCheck: () => Effect.succeed(domain),
+            saveCheck: (_id, check) =>
+              Effect.succeed(new SendingDomain({ ...domain, check })),
             update: unused,
           }),
           Layer.succeed(Queue, {
@@ -1185,7 +1189,8 @@ describe("campaign sending and resume reliability", () => {
                 get: unused,
                 list: unused,
                 remove: unused,
-                saveCheck: () => Effect.succeed(domain),
+                saveCheck: (_id, check) =>
+              Effect.succeed(new SendingDomain({ ...domain, check })),
                 update: unused,
               }),
               Layer.succeed(ProviderConnections, {
@@ -2133,6 +2138,322 @@ describe("campaign sending and resume reliability", () => {
         assert.lengthOf(singleSends, 0);
         assert.deepStrictEqual(batchChunkSizes, [50, 5]);
         assert.lengthOf(recordedOutcomes, 55);
+      })
+  );
+
+  it.effect(
+    "schedules future EvaluateCampaignSample and immediately enqueues elapsed EvaluateCampaignSample on resume",
+    () =>
+      Effect.gen(function* resumeSampleEvalWiring() {
+        const paused = makeCampaign("paused");
+        const now = DateTime.makeUnsafe("2026-12-01T10:00:00Z");
+        const futureEvalAt = DateTime.addDuration(now, Duration.minutes(30));
+        const pastEvalAt = DateTime.subtractDuration(now, Duration.minutes(5));
+
+        const scheduled: { readonly at: DateTime.Utc; readonly tag: string }[] =
+          [];
+
+        const enqueued: { readonly tag: string }[] = [];
+
+        const runWithEvalAt = (evalAt: DateTime.Utc) =>
+          resumeCampaign(CAMPAIGN_ID).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+                Layer.succeed(Campaigns, {
+                  cancel: unused,
+                  cancelSchedule: unused,
+                  claim: unused,
+                  claimBatch: unused,
+                  countRecipients: unused,
+                  create: unused,
+                  delete: unused,
+                  deliveryIssues: unused,
+                  duplicate: unused,
+                  evaluateSample: unused,
+                  get: () => Effect.succeed(paused),
+                  missSchedule: unused,
+                  overview: unused,
+                  page: unused,
+                  pause: unused,
+                  prepareSnapshotChunk: unused,
+                  pruneExpiredRecipients: unused,
+                  putBack: unused,
+                  putBackBatch: unused,
+                  queuedBatch: unused,
+                  recordOutcome: unused,
+                  recordOutcomesBatch: unused,
+                  report: unused,
+                  resume: (
+                    _id,
+                    _now,
+                    _enqueue,
+                    _window,
+                    scheduleSampleEvaluation
+                  ) =>
+                    Effect.gen(function* invokeCallback() {
+                      if (scheduleSampleEvaluation !== undefined) {
+                        yield* scheduleSampleEvaluation(evalAt);
+                      }
+
+                      return makeCampaign("sending");
+                    }),
+                  schedule: unused,
+                  settleBatch: unused,
+                  startSending: unused,
+                  update: unused,
+                }),
+                Layer.succeed(Queue, {
+                  enqueue: (messages) =>
+                    Effect.sync(() => {
+                      for (const message of messages) {
+                        enqueued.push({ tag: message._tag });
+                      }
+                    }),
+                }),
+                Layer.succeed(Scheduler, {
+                  schedule: (message, at) =>
+                    Effect.sync(() => {
+                      scheduled.push({ at, tag: message._tag });
+                    }),
+                }),
+                organizationsLayer,
+                Layer.succeed(DeploymentMode, { hosted: false }),
+                Layer.succeed(SendingDomains, {
+                  create: unused,
+                  find: () =>
+                    Effect.succeed(
+                      Option.some(readySendingDomain("acme.example"))
+                    ),
+                  get: unused,
+                  list: unused,
+                  remove: unused,
+                  saveCheck: (_id, check) =>
+                    Effect.succeed(
+                      new SendingDomain({
+                        ...readySendingDomain("acme.example"),
+                        check,
+                      })
+                    ),
+                  update: unused,
+                }),
+                readyDnsFor("acme.example")
+              )
+            )
+          );
+
+        yield* TestClock.setTime(DateTime.toEpochMillis(now));
+        yield* runWithEvalAt(futureEvalAt);
+        yield* runWithEvalAt(pastEvalAt);
+
+        assert.deepStrictEqual(scheduled, [
+          { at: futureEvalAt, tag: "EvaluateCampaignSample" },
+        ]);
+        assert.deepStrictEqual(enqueued, [{ tag: "EvaluateCampaignSample" }]);
+      })
+  );
+
+  it.effect(
+    "records a missed schedule when startScheduledCampaign encounters billing read_only or PlanVolumeLimitReached",
+    () =>
+      Effect.gen(function* missedScheduleForBilling() {
+        const scheduledAt = DateTime.makeUnsafe("2099-12-01T09:00:00Z");
+
+        for (const mode of ["read_only", "volume_limit"] as const) {
+          const missedReasons: MissedScheduleReason[] = [];
+
+          yield* handleQueueMessage(
+            new StartScheduledCampaign({
+              at: scheduledAt,
+              campaignId: CAMPAIGN_ID,
+              organizationId: ORG_ID,
+            }),
+            1
+          ).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                commonBatchLayers,
+                Layer.succeed(DeploymentMode, { hosted: true }),
+                Layer.mock(BillingAccounts, {
+                  checkSendVolume: () =>
+                    mode === "volume_limit"
+                      ? Effect.fail(
+                          new PlanVolumeLimitReached({
+                            allowance: 100,
+                            limit: 100,
+                            plan: "pro",
+                            scope: "account",
+                            sentCount: 100,
+                          })
+                        )
+                      : Effect.void,
+                  isCurrentOrganizationReadOnly: Effect.succeed(
+                    mode === "read_only"
+                  ),
+                  planStatusForOrganization: () =>
+                    Effect.succeed(Option.none()),
+                }),
+                readyDnsFor("acme.example"),
+                Layer.succeed(SendingDomains, {
+                  create: unused,
+                  find: () =>
+                    Effect.succeed(
+                      Option.some(readySendingDomain("acme.example"))
+                    ),
+                  get: unused,
+                  list: unused,
+                  remove: unused,
+                  saveCheck: (_id, check) =>
+                    Effect.succeed(
+                      new SendingDomain({
+                        ...readySendingDomain("acme.example"),
+                        check,
+                      })
+                    ),
+                  update: unused,
+                }),
+                Layer.mock(ProviderConnections, {}),
+                Layer.mock(SmtpProvider, {}),
+                Layer.mock(SesProvider, {}),
+                Layer.mock(MailgunProvider, {}),
+                Layer.mock(PostmarkProvider, {}),
+                Layer.mock(SendGridProvider, {}),
+                Layer.succeed(Campaigns, {
+                  cancel: unused,
+                  cancelSchedule: unused,
+                  claim: unused,
+                  claimBatch: unused,
+                  countRecipients: unused,
+                  create: unused,
+                  delete: unused,
+                  deliveryIssues: unused,
+                  duplicate: unused,
+                  evaluateSample: unused,
+                  get: () =>
+                    Effect.succeed(
+                      makeCampaign("scheduled", {
+                        schedule: {
+                          at: scheduledAt,
+                          missed: null,
+                          timeZone: "UTC",
+                        },
+                      })
+                    ),
+                  missSchedule: (_id, _at, reason) =>
+                    Effect.sync(() => {
+                      missedReasons.push(reason);
+                    }),
+                  overview: unused,
+                  page: unused,
+                  pause: unused,
+                  prepareSnapshotChunk: unused,
+                  pruneExpiredRecipients: unused,
+                  putBack: unused,
+                  putBackBatch: unused,
+                  queuedBatch: unused,
+                  recordOutcome: unused,
+                  recordOutcomesBatch: unused,
+                  report: unused,
+                  resume: unused,
+                  schedule: unused,
+                  settleBatch: unused,
+                  startSending: unused,
+                  update: unused,
+                })
+              )
+            )
+          );
+
+          assert.deepStrictEqual(missedReasons, ["organization-suspended"]);
+        }
+      })
+  );
+
+  it.effect(
+    "does not fail SendCampaignBatch when recordHostedAcceptedSends fails after outcomes commit",
+    () =>
+      Effect.gen(function* hostedUsageFailureIsolated() {
+        let settled = false;
+        let recorded = 0;
+
+        yield* handleQueueMessage(BATCH_MESSAGE, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              commonBatchLayers,
+              Layer.succeed(DeploymentMode, { hosted: true }),
+              Layer.mock(BillingAccounts, {
+                isCurrentOrganizationReadOnly: Effect.succeed(false),
+                planStatusForOrganization: () => Effect.succeed(Option.none()),
+                recordAcceptedSends: () =>
+                  Effect.die(new Error("transient billing db error")),
+              }),
+              Layer.mock(ProviderConnections, {
+                takeSendSlot: (_id, _interval, now) =>
+                  Effect.succeed(Option.some(now)),
+                takeSendSlots: (_id, _interval, count, now) =>
+                  Effect.succeed(Option.some({ count, firstSlot: now })),
+                withCredentials: () =>
+                  Effect.succeed(smtpOpened("secret-password")),
+              }),
+              Layer.mock(SesProvider, {}),
+              Layer.mock(MailgunProvider, {}),
+              Layer.mock(PostmarkProvider, {}),
+              Layer.mock(SendGridProvider, {}),
+              Layer.succeed(SmtpProvider, {
+                send: () => Effect.succeed({ messageId: "smtp-msg-1" }),
+                verify: unused,
+              }),
+              Layer.succeed(Campaigns, {
+                cancel: unused,
+                cancelSchedule: unused,
+                claim: () => Effect.succeed("consents" as const),
+                claimBatch: (_id, ids) =>
+                  Effect.succeed(
+                    new Map(ids.map((id) => [id, "consents" as const]))
+                  ),
+                countRecipients: unused,
+                create: unused,
+                delete: unused,
+                deliveryIssues: unused,
+                duplicate: unused,
+                evaluateSample: unused,
+                get: () => Effect.succeed(makeCampaign("sending")),
+                missSchedule: unused,
+                overview: unused,
+                page: unused,
+                pause: unused,
+                prepareSnapshotChunk: unused,
+                pruneExpiredRecipients: unused,
+                putBack: () => Effect.void,
+                putBackBatch: () => Effect.void,
+                queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
+                recordOutcome: () => {
+                  recorded += 1;
+
+                  return Effect.succeed(Option.none());
+                },
+                recordOutcomesBatch: (_id, outcomes) => {
+                  recorded += outcomes.length;
+
+                  return Effect.succeed(Option.none());
+                },
+                report: unused,
+                resume: unused,
+                schedule: unused,
+                settleBatch: () => {
+                  settled = true;
+
+                  return Effect.succeed({ unsettled: false });
+                },
+                startSending: unused,
+                update: unused,
+              })
+            )
+          )
+        );
+
+        assert.isAbove(recorded, 0);
+        assert.isTrue(settled);
       })
   );
 });

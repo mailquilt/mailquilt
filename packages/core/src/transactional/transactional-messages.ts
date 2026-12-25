@@ -258,6 +258,12 @@ const VOLUME_SOFT_BUFFER_FAILURE = new SendFailed({
   reason: "failed",
 });
 
+const BILLING_READ_ONLY_FAILURE = new SendFailed({
+  detail:
+    "This billing account is read-only. Update billing to resume sending.",
+  reason: "failed",
+});
+
 /** One page of the Organization's Transactional Messages, newest first. */
 export const listTransactionalMessages = (filter: TransactionalMessageFilter) =>
   Effect.gen(function* listOrganizationTransactionalMessages() {
@@ -462,10 +468,6 @@ export const deliverTransactionalMessage = (
   attempt: number
 ) =>
   Effect.gen(function* deliverTransactional() {
-    if (yield* isOrganizationBillingReadOnly) {
-      return;
-    }
-
     const messages = yield* TransactionalMessages;
     const useSlimClaim = supportsSlimTransactionalClaim(messages);
 
@@ -483,6 +485,10 @@ export const deliverTransactionalMessage = (
 
     if (rowMeta.status === "sent" || rowMeta.status === "failed") {
       return;
+    }
+
+    if (yield* isOrganizationBillingReadOnly) {
+      return yield* claimAndFail(rowMeta.id, BILLING_READ_ONLY_FAILURE);
     }
 
     if (rowMeta.status === "sending") {

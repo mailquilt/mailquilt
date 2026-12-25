@@ -9,6 +9,8 @@ import { DateTime, Effect, Fiber, Layer, Option, Redacted, Ref } from "effect";
 import { Dns } from "effect/net";
 import { TestClock } from "effect/testing";
 
+import { BillingAccounts } from "../billing/billing.ts";
+import { DeploymentMode } from "../instance/instance-config.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { RecordingMailgunProviderLive } from "../providers/mailgun/mailgun-outbox.ts";
 import { RecordingPostmarkProviderLive } from "../providers/postmark/postmark-outbox.ts";
@@ -378,6 +380,74 @@ describe("Transactional Messages review regressions", () => {
 
         assert.strictEqual(longSmtp.loads, 2);
         assert.deepStrictEqual(longSmtp.sentSecrets, ["pass-v2"]);
+      })
+  );
+
+  it.effect(
+    "fails a queued Transactional Message when the Organization billing account is read_only",
+    () =>
+      Effect.gen(function* failQueuedWhenReadOnly() {
+        const failed = yield* Ref.make<
+          readonly { readonly detail: string; readonly reason: string }[]
+        >([]);
+
+        const messagesLayer = Layer.mock(TransactionalMessages, {
+          claim: () => Effect.succeed("claimed" as const),
+          loadForDelivery: () =>
+            Effect.succeed(
+              Option.some({
+                claimedAt: null,
+                fromEmail: "noreply@acme.example",
+                fromName: "Acme",
+                html: "<p>Secret body</p>",
+                id: MSG_ID,
+                providerConnectionId: CONN_ID,
+                replyTo: null,
+                status: "queued" as const,
+                subject: "Hello",
+                text: "Secret body",
+                toEmail: "alice@example.com",
+              })
+            ),
+          recordFailed: (_id, failure) =>
+            Ref.update(failed, (items) => [
+              ...items,
+              { detail: failure.detail, reason: failure.reason },
+            ]),
+          recordSent: () => Effect.die("Should not send when read_only"),
+        });
+
+        const env = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.mock(BillingAccounts, {
+            isCurrentOrganizationReadOnly: Effect.succeed(true),
+          }),
+          Layer.mock(SignedTokens, {
+            sign: () => Effect.succeed("signed-feedback-token"),
+          }),
+          messagesLayer,
+          Layer.mock(ProviderConnections, {}),
+          RecordingSmtpProviderLive,
+          RecordingSesProviderLive,
+          RecordingMailgunProviderLive,
+          RecordingPostmarkProviderLive,
+          RecordingSendGridProviderLive
+        );
+
+        yield* deliverTransactionalMessage(
+          new SendTransactionalMessage({
+            messageId: MSG_ID,
+            organizationId: ORG_ID,
+          }),
+          1
+        ).pipe(Effect.provide(env));
+
+        const recorded = yield* Ref.get(failed);
+
+        assert.lengthOf(recorded, 1);
+        assert.strictEqual(recorded[0]?.reason, "failed");
+        assert.include(recorded[0]?.detail ?? "", "read-only");
       })
   );
 });

@@ -637,6 +637,104 @@ layer(PostgresLive, { timeout: "2 minutes" })(
     );
 
     test.effect(
+      "does not advance minCampaignId past an earlier Campaign that still has locked rows",
+      () =>
+        Effect.gen(function* verifyNoSkippedUnlockedRows() {
+          const { appLayer, url } = yield* makeFreshDatabase;
+
+          yield* Effect.gen(function* runMultiCampaignLockScenario() {
+            const campaigns = yield* Campaigns;
+
+            yield* seedOrgAndOwner(ORG_A, "Org A");
+
+            const campaignA = CampaignIdSchema.make(
+              "cmp_01h455vb4pex5vsknk084sn0a0"
+            );
+
+            const campaignB = CampaignIdSchema.make(
+              "cmp_01h455vb4pex5vsknk084sn0b0"
+            );
+
+            yield* seedCampaignWithRecipients({
+              id: campaignA,
+              organizationId: ORG_A,
+              recipientCount: 2,
+              sentAt: "2025-05-01T00:00:00Z",
+              status: "sent",
+              updatedAt: "2025-05-01T00:00:00Z",
+            });
+
+            yield* seedCampaignWithRecipients({
+              id: campaignB,
+              organizationId: ORG_A,
+              recipientCount: 2,
+              sentAt: "2025-05-01T00:00:00Z",
+              status: "sent",
+              updatedAt: "2025-05-01T00:00:00Z",
+            });
+
+            const lockedContactId = `cnt_${campaignA}_0000`;
+            const lockedReady = yield* Deferred.make<undefined>();
+            const releaseLock = yield* Deferred.make<undefined>();
+
+            const lockerLayer = PgClient.layer({ url: Redacted.make(url) });
+
+            const lockerFiber = yield* Effect.gen(function* holdRowLock() {
+              const lockerSql = yield* SqlClient.SqlClient;
+
+              yield* lockerSql.withTransaction(
+                Effect.gen(function* lockFirstRow() {
+                  yield* lockerSql`
+                    select 1
+                    from campaign_recipients
+                    where campaign_id = ${campaignA}
+                      and contact_id = ${lockedContactId}
+                    for update
+                  `;
+                  yield* Deferred.succeed(lockedReady, undefined);
+                  yield* Deferred.await(releaseLock);
+                })
+              );
+            }).pipe(
+              Effect.provide(lockerLayer),
+              Effect.orDie,
+              Effect.forkChild
+            );
+
+            yield* Deferred.await(lockedReady);
+
+            const result = yield* campaigns
+              .pruneExpiredRecipients(CUTOFF_13M, { chunkSize: 2 })
+              .pipe(
+                Effect.ensuring(
+                  Deferred.succeed(releaseLock, undefined).pipe(
+                    Effect.andThen(Fiber.join(lockerFiber))
+                  )
+                )
+              );
+
+            assert.deepStrictEqual(result, {
+              deleted: 3,
+              reachedLimit: false,
+            });
+            assert.strictEqual(yield* recipientCountFor(campaignA), 1);
+            assert.strictEqual(yield* recipientCountFor(campaignB), 0);
+
+            const followUp = yield* campaigns.pruneExpiredRecipients(
+              CUTOFF_13M,
+              { chunkSize: 2 }
+            );
+
+            assert.deepStrictEqual(followUp, {
+              deleted: 1,
+              reachedLimit: false,
+            });
+            assert.strictEqual(yield* recipientCountFor(campaignA), 0);
+          }).pipe(Effect.provide(appLayer));
+        })
+    );
+
+    test.effect(
       "uses campaigns_terminal_retention_idx and campaign_recipients_pkey without seq-scanning campaign_recipients",
       () =>
         Effect.gen(function* verifyExplainPlans() {

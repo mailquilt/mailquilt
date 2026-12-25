@@ -441,7 +441,8 @@ export class Campaigns extends Context.Service<
       id: CampaignId,
       now: DateTime.Utc,
       enqueue: (batches: readonly number[]) => Effect.Effect<void>,
-      dispatchWindowSize?: number
+      dispatchWindowSize?: number,
+      scheduleSampleEvaluation?: (at: DateTime.Utc) => Effect.Effect<void>
     ) => Effect.Effect<
       Campaign,
       CampaignNotFound | CampaignNotSending | OrganizationSuspended,
@@ -1222,6 +1223,7 @@ export const resumeCampaign = (id: CampaignId) =>
   Effect.gen(function* resumeOrganizationCampaign() {
     const campaigns = yield* Campaigns;
     const queue = yield* Queue;
+    const scheduler = yield* Scheduler;
     const organization = yield* CurrentOrganization;
     const campaign = yield* campaigns.get(id);
 
@@ -1244,7 +1246,18 @@ export const resumeCampaign = (id: CampaignId) =>
       now,
       (batches) =>
         queue.enqueue(batchMessages(organization.id, id, batches, lane)),
-      dispatchWindowSize
+      dispatchWindowSize,
+      (at) => {
+        const message = new EvaluateCampaignSample({
+          campaignId: id,
+          evaluateAt: at,
+          organizationId: organization.id,
+        });
+
+        return DateTime.isGreaterThan(at, now)
+          ? scheduler.schedule(message, at)
+          : queue.enqueue([message]);
+      }
     );
 
     yield* captureTelemetry({
@@ -1306,6 +1319,8 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
       }
 
       if (yield* isOrganizationBillingReadOnly) {
+        yield* missed("organization-suspended")();
+
         return;
       }
 
@@ -1315,6 +1330,8 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
       );
 
       if (!withinVolumeLimit) {
+        yield* missed("organization-suspended")();
+
         return;
       }
 
@@ -2121,7 +2138,21 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           );
 
           if (acceptedCount > 0) {
-            yield* recordHostedAcceptedSends(acceptedCount);
+            yield* recordHostedAcceptedSends(acceptedCount).pipe(
+              Effect.catchCause((cause) =>
+                Cause.hasInterruptsOnly(cause)
+                  ? Effect.failCause(cause)
+                  : Effect.logWarning(
+                      "Failed to record hosted send usage after campaign outcomes committed",
+                      {
+                        acceptedCount,
+                        campaignId: message.campaignId,
+                        cause: scrubLogText(Cause.pretty(cause)),
+                        organizationId: message.organizationId,
+                      }
+                    )
+              )
+            );
           }
 
           if (Option.isSome(autoPaused)) {
