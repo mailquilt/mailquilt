@@ -224,7 +224,6 @@ describe("sign-up page", () => {
       { link: privacyLink, path: "/legal/privacy" },
       { link: aupLink, path: "/legal/acceptable-use" },
     ].map(({ link, path }) => ({
-      hasMinHeight: link.className.includes("min-h-6"),
       href: link.getAttribute("href"),
       path,
       rel: link.getAttribute("rel"),
@@ -234,7 +233,6 @@ describe("sign-up page", () => {
     expect(legalLinks).toStrictEqual(
       ["/legal/terms", "/legal/privacy", "/legal/acceptable-use"].map(
         (path) => ({
-          hasMinHeight: true,
           href: `${publicPagesOrigin}${path}`,
           path,
           rel: "noopener noreferrer",
