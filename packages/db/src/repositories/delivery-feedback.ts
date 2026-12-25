@@ -96,6 +96,7 @@ interface ContactOptOutRow {
 interface MessageIdLookupRow {
   readonly k1: string;
   readonly k2: string;
+  readonly k3: string;
   readonly provider_message_id: string;
   readonly source: "campaign" | "confirmation" | "transactional" | "automation";
 }
@@ -124,6 +125,7 @@ type ResolvedFeedbackItem =
       readonly expectedContactId: string | undefined;
       readonly expectedRecipient: string | undefined;
       readonly kind: ProviderFeedbackKind;
+      readonly lockContactId?: string | undefined;
       readonly runId: string;
       readonly source: "automation";
       readonly stepId: string;
@@ -410,6 +412,7 @@ const resolveItemList = (
         expectedContactId: undefined,
         expectedRecipient: feedback.expectedRecipient,
         kind: feedback.kind,
+        lockContactId: hit.k3,
         runId: hit.k1,
         source: "automation",
         stepId: hit.k2,
@@ -753,7 +756,8 @@ export const DeliveryFeedbackLive = Layer.effect(
             'campaign' as source,
             cr.provider_message_id,
             cr.campaign_id as k1,
-            cr.contact_id as k2
+            cr.contact_id as k2,
+            '' as k3
           from campaign_recipients as cr
           inner join candidates as c
             on cr.provider_message_id = c.provider_message_id
@@ -764,7 +768,8 @@ export const DeliveryFeedbackLive = Layer.effect(
             'confirmation' as source,
             cd.provider_message_id,
             cd.provider_message_id as k1,
-            '' as k2
+            '' as k2,
+            '' as k3
           from confirmation_deliveries as cd
           inner join candidates as c
             on cd.provider_message_id = c.provider_message_id
@@ -775,7 +780,8 @@ export const DeliveryFeedbackLive = Layer.effect(
             'transactional' as source,
             tm.provider_message_id,
             tm.id as k1,
-            '' as k2
+            '' as k2,
+            '' as k3
           from transactional_messages as tm
           inner join candidates as c
             on tm.provider_message_id = c.provider_message_id
@@ -786,7 +792,8 @@ export const DeliveryFeedbackLive = Layer.effect(
             'automation' as source,
             ad.provider_message_id,
             ad.run_id as k1,
-            ad.step_id as k2
+            ad.step_id as k2,
+            ad.contact_id as k3
           from automation_deliveries as ad
           inner join candidates as c
             on ad.provider_message_id = c.provider_message_id
@@ -890,8 +897,11 @@ export const DeliveryFeedbackLive = Layer.effect(
           { readonly runId: string; readonly stepId: string }
         >();
 
+        const contactIds = new Set<string>();
+
         for (const item of resolved) {
           if (item.source === "campaign") {
+            contactIds.add(item.contactId);
             campaignKeyMap.set(pairKey(item.campaignId, item.contactId), {
               campaignId: item.campaignId,
               contactId: item.contactId,
@@ -901,11 +911,33 @@ export const DeliveryFeedbackLive = Layer.effect(
           } else if (item.source === "transactional") {
             transactionalIds.add(item.id);
           } else {
+            const contactIdToLock =
+              item.lockContactId ?? item.expectedContactId;
+
+            if (contactIdToLock !== undefined && contactIdToLock.length > 0) {
+              contactIds.add(contactIdToLock);
+            }
+
             automationKeyMap.set(pairKey(item.runId, item.stepId), {
               runId: item.runId,
               stepId: item.stepId,
             });
           }
+        }
+
+        if (contactIds.size > 0) {
+          const sortedContactIds = [...contactIds].toSorted(compareAscii);
+
+          // WARNING: lock matched `contacts` rows FOR KEY SHARE in ascending ID order before locking `campaign_recipients` or `automation_deliveries` to match `ContactsLive.remove` (`contacts` FOR UPDATE -> child tables) and prevent AB-BA 40P01 deadlocks when inserting into `contact_engagement`.
+          yield* db.execute(sql`
+            select c.id
+            from contacts as c
+            inner join jsonb_array_elements_text(${JSON.stringify(sortedContactIds)}::jsonb) as k(id)
+              on c.id = k.id
+            where c.organization_id = ${organization}
+            order by c.id asc
+            for key share of c
+          `);
         }
 
         const campaigns = new Map<string, RecipientState>();

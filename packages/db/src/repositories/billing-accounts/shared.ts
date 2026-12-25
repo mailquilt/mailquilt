@@ -184,23 +184,36 @@ export const redactBillingAccountPayloadForNonOwner = <
     return payload;
   }
 
-  const baseMonthlyLimit =
-    payload.perOrganizationMonthlySendLimit ??
-    monthlySendLimitFor({
-      betaMonthlyLimit: payload.betaMonthlyLimit,
-      extraVolumeBlocks: 0,
-      plan: payload.plan,
-      status: payload.status,
-    });
+  const preserveSingleOrgScaleVolume =
+    payload.plan === "scale" &&
+    payload.perOrganizationMonthlySendLimit === null &&
+    payload.organizationCount <= 1;
+
+  const monthlySendLimit = preserveSingleOrgScaleVolume
+    ? monthlySendLimitFor({
+        betaMonthlyLimit: payload.betaMonthlyLimit,
+        extraVolumeBlocks: payload.extraVolumeBlocks,
+        plan: payload.plan,
+        status: payload.status,
+      })
+    : (payload.perOrganizationMonthlySendLimit ??
+      monthlySendLimitFor({
+        betaMonthlyLimit: payload.betaMonthlyLimit,
+        extraVolumeBlocks: 0,
+        plan: payload.plan,
+        status: payload.status,
+      }));
 
   return {
     ...payload,
     extraOrganizations: 0,
-    extraVolumeBlocks: 0,
+    extraVolumeBlocks: preserveSingleOrgScaleVolume
+      ? payload.extraVolumeBlocks
+      : 0,
     firstSendAt: null,
     highVolumeVerificationRequestedAt: null,
     highVolumeVerifiedAt: null,
-    monthlySendLimit: baseMonthlyLimit,
+    monthlySendLimit,
     organizationCount: 1,
     organizationLimit: 1,
     ownerUserId: null,

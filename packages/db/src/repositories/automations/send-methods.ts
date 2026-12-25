@@ -543,6 +543,17 @@ export const makeSendMethods = (deps: {
             Effect.gen(function* recordSentTx() {
               const organization = yield* currentOrganizationId;
 
+              // WARNING: lock the Contact row FOR KEY SHARE before locking automation_runs FOR UPDATE to match ContactsLive.remove's contacts -> child-table lock order (inserting into contact_engagement acquires FOR KEY SHARE on contacts via FK).
+              yield* db
+                .execute(sql`
+                    select id
+                    from contacts
+                    where organization_id = ${organization}
+                      and id = ${input.contactId}
+                    for key share
+                  `)
+                .pipe(Effect.orDie);
+
               const { rows: runRows } = yield* db
                 .execute<{
                   readonly current_step_id: string | null;
@@ -557,6 +568,11 @@ export const makeSendMethods = (deps: {
                 .pipe(Effect.orDie);
 
               const [run] = runRows;
+
+              if (run === undefined) {
+                return false;
+              }
+
               const sentAtIso = DateTime.formatIso(input.sentAt);
 
               const messageId =
@@ -564,7 +580,7 @@ export const makeSendMethods = (deps: {
                   ? input.providerMessageId
                   : null;
 
-              const enteredDelta = run?.status === "exited" ? 0 : 1;
+              const enteredDelta = run.status === "exited" ? 0 : 1;
 
               const { rows: sentResultRows } = yield* (
                 coalesceStepCounts
@@ -763,7 +779,7 @@ export const makeSendMethods = (deps: {
                 });
               }
 
-              if (run === undefined || run.current_step_id !== input.stepId) {
+              if (run.current_step_id !== input.stepId) {
                 return false;
               }
 
@@ -808,6 +824,19 @@ export const makeSendMethods = (deps: {
           .transaction(() =>
             Effect.gen(function* recordFailedTx() {
               const organization = yield* currentOrganizationId;
+
+              if (input.syncBounce !== undefined) {
+                // WARNING: lock the Contact row FOR KEY SHARE before locking automation_runs FOR UPDATE to match ContactsLive.remove's contacts -> child-table lock order (inserting into contact_engagement acquires FOR KEY SHARE on contacts via FK).
+                yield* db
+                  .execute(sql`
+                    select id
+                    from contacts
+                    where organization_id = ${organization}
+                      and id = ${input.syncBounce.contactId}
+                    for key share
+                  `)
+                  .pipe(Effect.orDie);
+              }
 
               const { rows: runRows } = yield* db
                 .execute<{
