@@ -463,25 +463,6 @@ const decodeBillingGuardInvalidationMessage = (
   invalidateLocal(decoded.value.billingAccountId);
 };
 
-const openBillingGuardSubscriber = async (
-  connection: RedisConnection,
-  originId: string,
-  invalidateLocal: (billingAccountId: string) => void
-) => {
-  const subscriber = await Effect.runPromise(connection.openSubscriber());
-
-  try {
-    await subscriber.subscribe(BILLING_GUARD_CACHE_EVICT_CHANNEL, (message) => {
-      decodeBillingGuardInvalidationMessage(message, originId, invalidateLocal);
-    });
-
-    return subscriber;
-  } catch (error) {
-    await subscriber.close().catch(Fn.constVoid);
-    throw error;
-  }
-};
-
 /**
  * Builds best-effort Redis Pub/Sub invalidation hooks for the per-process
  * `BillingAccounts` guard cache. Messages are tagged with `originId` so
@@ -506,19 +487,41 @@ export const makeRedisBillingGuardInvalidation = (
       invalidateLocal: (billingAccountId: string) => void
     ) =>
       Effect.acquireRelease(
-        Effect.tryPromise({
-          catch: scrubRedisError,
-          try: () =>
-            openBillingGuardSubscriber(connection, originId, invalidateLocal),
-        }).pipe(
-          Effect.timeoutOrElse({
-            duration: Duration.millis(REDIS_COMMAND_TIMEOUT_MS),
-            orElse: () =>
-              Effect.fail(
-                `Redis Pub/Sub subscribe timed out after ${REDIS_COMMAND_TIMEOUT_MS}ms`
-              ),
-          }),
+        connection.openSubscriber().pipe(
+          Effect.flatMap((subscriber) =>
+            Effect.tryPromise({
+              catch: (cause) => cause,
+              try: async () => {
+                await subscriber.subscribe(
+                  BILLING_GUARD_CACHE_EVICT_CHANNEL,
+                  (message) => {
+                    decodeBillingGuardInvalidationMessage(
+                      message,
+                      originId,
+                      invalidateLocal
+                    );
+                  }
+                );
+
+                return subscriber;
+              },
+            }).pipe(
+              Effect.timeoutOrElse({
+                duration: Duration.millis(commandTimeoutMs),
+                orElse: () =>
+                  Effect.fail(
+                    new Error(
+                      `Redis Pub/Sub subscribe timed out after ${commandTimeoutMs}ms`
+                    )
+                  ),
+              }),
+              Effect.onError(() =>
+                Effect.promise(() => subscriber.close().catch(Fn.constVoid))
+              )
+            )
+          ),
           Effect.map(Option.some),
+          Effect.mapError(scrubRedisError),
           Effect.catch(logBillingGuardSubscribeFailure)
         ),
         (maybeSubscriber) =>

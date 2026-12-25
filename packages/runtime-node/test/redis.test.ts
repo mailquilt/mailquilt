@@ -34,6 +34,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Function as Fn,
   Layer,
   Logger,
   Option,
@@ -53,7 +54,7 @@ import {
   TRACKING_CACHE_EVICT_CHANNEL,
 } from "../src/cache-invalidation-redis.ts";
 import { migrateOnBoot } from "../src/migrate.ts";
-import { PostgresPortsLive } from "../src/postgres.ts";
+import { makePostgresPortsLive, PostgresPortsLive } from "../src/postgres.ts";
 import {
   makeRateLimiterRedis,
   RATE_LIMIT_KEY_PREFIX,
@@ -743,6 +744,89 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
 
         assert.isTrue(logged);
         assert.notInclude(failCaptured.logs.join("\n"), "pub_secret");
+
+        yield* Scope.close(failScope, Exit.void);
+      })
+  );
+
+  vitestIt.live(
+    "Redis billing guard invalidation honors commandTimeoutMs and closes the subscriber socket on subscribe timeout or failure",
+    () =>
+      Effect.gen(function* testBillingGuardSubscriberCleanup() {
+        const captured = captureWarnings();
+        let timeoutCloses = 0;
+
+        const timeoutSubscriber: RedisSubscriberHandle = {
+          close: () => {
+            timeoutCloses += 1;
+
+            return Promise.resolve();
+          },
+          subscribe: async () => {
+            await delay(500);
+          },
+        };
+
+        const timeoutConnection: RedisConnection = {
+          eval: () => Promise.reject(new Error("unused")),
+          evalSha: () => Promise.reject(new Error("unused")),
+          openSubscriber: () => Effect.succeed(timeoutSubscriber),
+          publish: () => Promise.resolve(0),
+        };
+
+        const timeoutScope = yield* Scope.make();
+
+        const timeoutHooks = yield* makeRedisBillingGuardInvalidation(
+          timeoutConnection,
+          { commandTimeoutMs: 40, originId: "origin-timeout" }
+        ).pipe(Effect.provide(captured.layer), Scope.provide(timeoutScope));
+
+        yield* timeoutHooks
+          .registerRemoteInvalidator(Fn.constVoid)
+          .pipe(Effect.provide(captured.layer));
+
+        assert.strictEqual(timeoutCloses, 1);
+        assert.isTrue(
+          captured.logs.some((line) => line.includes("timed out after 40ms"))
+        );
+
+        yield* Scope.close(timeoutScope, Exit.void);
+
+        const failCaptured = captureWarnings();
+        let failCloses = 0;
+
+        const failingSubscriber: RedisSubscriberHandle = {
+          close: () => {
+            failCloses += 1;
+
+            return Promise.resolve();
+          },
+          subscribe: () =>
+            Promise.reject(
+              new Error("SUBSCRIBE failed redis://user:sub_leak@valkey:6379")
+            ),
+        };
+
+        const failConnection: RedisConnection = {
+          eval: () => Promise.reject(new Error("unused")),
+          evalSha: () => Promise.reject(new Error("unused")),
+          openSubscriber: () => Effect.succeed(failingSubscriber),
+          publish: () => Promise.resolve(0),
+        };
+
+        const failScope = yield* Scope.make();
+
+        const failHooks = yield* makeRedisBillingGuardInvalidation(
+          failConnection,
+          { commandTimeoutMs: 100, originId: "origin-fail" }
+        ).pipe(Effect.provide(failCaptured.layer), Scope.provide(failScope));
+
+        yield* failHooks
+          .registerRemoteInvalidator(Fn.constVoid)
+          .pipe(Effect.provide(failCaptured.layer));
+
+        assert.strictEqual(failCloses, 1);
+        assert.notInclude(failCaptured.logs.join("\n"), "sub_leak");
 
         yield* Scope.close(failScope, Exit.void);
       })
@@ -1462,6 +1546,67 @@ layer(IntegrationDepsLive, { timeout: "2 minutes" })(
           assert.isTrue(decision.allowed);
           assert.strictEqual(decision.remaining, 3);
           assert.deepStrictEqual(captured.logs, []);
+        })
+    );
+
+    it.effect(
+      "wires OptionalRedisClient into BillingAccountsBatchedOverrideLive inside makePostgresPortsLive({ batchedBillingAccounts: true })",
+      () =>
+        Effect.gen(function* testPostgresPortsLiveBillingGuardWiring() {
+          const pgUrl = yield* emptyDatabase;
+          const redisUrl = yield* ValkeyUrl;
+
+          yield* migrateOnBoot.pipe(Effect.provide(envFor(pgUrl)));
+
+          const readNumSub = () =>
+            Effect.promise(async () => {
+              const client = createClient({ url: redisUrl });
+              await client.connect();
+
+              try {
+                const reply = await client.sendCommand([
+                  "PUBSUB",
+                  "NUMSUB",
+                  BILLING_GUARD_CACHE_EVICT_CHANNEL,
+                ]);
+
+                if (Array.isArray(reply)) {
+                  return Number(reply[1] ?? 0);
+                }
+
+                return 0;
+              } finally {
+                await client.close();
+              }
+            });
+
+          const baseline = yield* readNumSub();
+          const scope = yield* Scope.make();
+
+          try {
+            const ctx = yield* Layer.build(
+              makePostgresPortsLive({ batchedBillingAccounts: true }).pipe(
+                Layer.provide(envFor(pgUrl, { REDIS_URL: redisUrl }))
+              )
+            ).pipe(Scope.provide(scope));
+
+            const maybeRedis = Context.get(ctx, OptionalRedisClient);
+            assert.isTrue(Option.isSome(maybeRedis));
+
+            const subscribed = yield* waitUntil(() =>
+              readNumSub().pipe(Effect.map((count) => count > baseline))
+            );
+
+            assert.isTrue(subscribed);
+          } finally {
+            yield* Scope.close(scope, Exit.void);
+          }
+
+          const afterClose = yield* waitUntil(() =>
+            readNumSub().pipe(Effect.map((count) => count <= baseline))
+          );
+
+          assert.isTrue(afterClose);
         })
     );
   }

@@ -88,7 +88,7 @@ const usageKeyOf = (
 const isUnder75Percent = (sentCount: number, allowance: number) =>
   sentCount * 4 < allowance * 3;
 
-const logDroppedRequeue = (dropped: {
+export const logDroppedRequeue = (dropped: {
   readonly droppedDelta: number;
   readonly droppedEntries: number;
 }) =>
@@ -236,6 +236,36 @@ export const makeBillingUsageFlusher = (deps: {
         (pendingUsage.get(key)?.delta ?? 0) +
         (inFlightUsage.get(key)?.delta ?? 0)
       );
+    };
+
+    const addInFlightUsage = (key: string, entry: PendingUsageDelta) => {
+      const existing = inFlightUsage.get(key);
+
+      if (existing === undefined) {
+        inFlightUsage.set(key, { ...entry });
+      } else {
+        existing.delta += entry.delta;
+
+        if (DateTime.isGreaterThan(entry.latestNow, existing.latestNow)) {
+          existing.latestNow = entry.latestNow;
+        }
+      }
+    };
+
+    const removeInFlightUsage = (key: string, delta: number) => {
+      const existing = inFlightUsage.get(key);
+
+      if (existing === undefined) {
+        return;
+      }
+
+      const remaining = existing.delta - delta;
+
+      if (remaining > 0) {
+        existing.delta = remaining;
+      } else {
+        inFlightUsage.delete(key);
+      }
     };
 
     const pendingDeltaForAccount = (
@@ -583,17 +613,7 @@ export const makeBillingUsageFlusher = (deps: {
         });
 
         for (const [key, entry] of pendingUsage) {
-          const existing = inFlightUsage.get(key);
-
-          if (existing === undefined) {
-            inFlightUsage.set(key, { ...entry });
-          } else {
-            existing.delta += entry.delta;
-
-            if (DateTime.isGreaterThan(entry.latestNow, existing.latestNow)) {
-              existing.latestNow = entry.latestNow;
-            }
-          }
+          addInFlightUsage(key, entry);
         }
 
         pendingUsage.clear();
@@ -617,8 +637,8 @@ export const makeBillingUsageFlusher = (deps: {
           );
 
           const clearChunkInFlight = () => {
-            for (const key of entryByKey.keys()) {
-              inFlightUsage.delete(key);
+            for (const [key, entry] of entryByKey) {
+              removeInFlightUsage(key, entry.delta);
             }
           };
 
@@ -815,130 +835,197 @@ export const makeBillingUsageFlusher = (deps: {
     const recordAcceptedSendsForOrgDirect = (
       organizationId: OrganizationId,
       count: number,
-      now: DateTime.Utc
+      now: DateTime.Utc,
+      pending?: {
+        readonly entry: PendingUsageDelta;
+        readonly key: string;
+      }
     ) =>
       Effect.gen(function* recordOrgAcceptedSends() {
         const delta = Math.trunc(count);
 
-        if (!(delta > 0)) {
-          return Option.none<BillingUsageAlert>();
-        }
-
-        const [joined] = yield* db
-          .select({
-            account: billingAccounts,
-            organizationName: organizations.name,
-          })
-          .from(organizations)
-          .innerJoin(
-            billingAccounts,
-            eq(billingAccounts.id, organizations.billingAccountId)
-          )
-          .where(eq(organizations.id, organizationId))
-          .pipe(Effect.orDie);
-
-        if (joined === undefined) {
-          return Option.none<BillingUsageAlert>();
-        }
-
-        const { account, organizationName } = joined;
-        const plan = yield* decodePlan(account.plan).pipe(Effect.orDie);
-        const status = yield* decodeStatus(account.status).pipe(Effect.orDie);
-
-        const limits = {
-          betaMonthlyLimit: account.betaMonthlyLimit,
-          extraVolumeBlocks: account.extraVolumeBlocks,
-          plan,
-          status,
+        const releaseInFlight = () => {
+          if (pending !== undefined) {
+            removeInFlightUsage(pending.key, pending.entry.delta);
+          }
         };
 
-        const period = billingUsagePeriodFor(
-          {
-            createdAt: account.createdAt,
-            status,
-            trialEndsAt: account.trialEndsAt,
-          },
-          now
-        );
+        if (!(delta > 0)) {
+          releaseInFlight();
 
-        const nowDate = DateTime.toDateUtc(now);
-
-        if (account.firstSendAt === null) {
-          yield* db
-            .execute(sql`
-            update billing_accounts
-            set first_send_at = coalesce(first_send_at, ${nowDate})
-            where id = ${account.id}
-              and first_send_at is null
-          `)
-            .pipe(Effect.orDie);
-        }
-
-        const { rows } = yield* db
-          .execute<{
-            readonly alert80SentAt: Date | null;
-            readonly alert100SentAt: Date | null;
-            readonly otherSentCount: string | number;
-            readonly sentCount: string | number;
-          }>(sql`
-          with upserted as (
-            insert into billing_usage_periods (
-              billing_account_id,
-              organization_id,
-              period_start,
-              period_end,
-              sent_count
-            )
-            values (
-              ${account.id},
-              ${organizationId},
-              ${period.periodStart},
-              ${period.periodEnd},
-              ${delta}
-            )
-            on conflict (billing_account_id, organization_id, period_start)
-            do update set
-              sent_count = billing_usage_periods.sent_count + ${delta},
-              period_end = greatest(billing_usage_periods.period_end, excluded.period_end)
-            returning
-              sent_count as "sentCount",
-              alert_80_sent_at as "alert80SentAt",
-              alert_100_sent_at as "alert100SentAt"
-          )
-          select
-            u."sentCount",
-            u."alert80SentAt",
-            u."alert100SentAt",
-            coalesce((
-              select sum(other.sent_count)::bigint
-              from billing_usage_periods other
-              where other.billing_account_id = ${account.id}
-                and other.period_start = ${period.periodStart}
-                and other.organization_id <> ${organizationId}
-            ), 0)::bigint as "otherSentCount"
-          from upserted u
-        `)
-          .pipe(Effect.orDie);
-
-        const [incremented] = rows;
-
-        if (incremented === undefined) {
           return Option.none<BillingUsageAlert>();
         }
 
-        const orgSentCount = toSafeCount(incremented.sentCount);
+        let shouldRequeue = pending !== undefined;
 
-        const combinedSentCount =
-          orgSentCount + toSafeCount(incremented.otherSentCount);
+        const requeueAndRelease = () => {
+          if (!shouldRequeue || pending === undefined) {
+            return Effect.void;
+          }
 
-        syncGuardCacheAfterSend({
-          billingAccountId: account.id,
+          shouldRequeue = false;
+          const dropped = requeuePendingUsageChunk([pending.entry]);
+          releaseInFlight();
+
+          return logDroppedRequeue(dropped);
+        };
+
+        const committed = yield* Effect.gen(function* upsertDirectUsage() {
+          const [joined] = yield* db
+            .select({
+              account: billingAccounts,
+              organizationName: organizations.name,
+            })
+            .from(organizations)
+            .innerJoin(
+              billingAccounts,
+              eq(billingAccounts.id, organizations.billingAccountId)
+            )
+            .where(eq(organizations.id, organizationId))
+            .pipe(Effect.orDie);
+
+          if (joined === undefined) {
+            shouldRequeue = false;
+            releaseInFlight();
+
+            return null;
+          }
+
+          const { account, organizationName } = joined;
+          const plan = yield* decodePlan(account.plan).pipe(Effect.orDie);
+          const status = yield* decodeStatus(account.status).pipe(Effect.orDie);
+
+          const limits = {
+            betaMonthlyLimit: account.betaMonthlyLimit,
+            extraVolumeBlocks: account.extraVolumeBlocks,
+            plan,
+            status,
+          };
+
+          const period = billingUsagePeriodFor(
+            {
+              createdAt: account.createdAt,
+              status,
+              trialEndsAt: account.trialEndsAt,
+            },
+            now
+          );
+
+          const nowDate = DateTime.toDateUtc(now);
+
+          if (account.firstSendAt === null) {
+            yield* db
+              .execute(sql`
+              update billing_accounts
+              set first_send_at = coalesce(first_send_at, ${nowDate})
+              where id = ${account.id}
+                and first_send_at is null
+            `)
+              .pipe(Effect.orDie);
+          }
+
+          return yield* db
+            .execute<{
+              readonly alert80SentAt: Date | null;
+              readonly alert100SentAt: Date | null;
+              readonly otherSentCount: string | number;
+              readonly sentCount: string | number;
+            }>(sql`
+            with upserted as (
+              insert into billing_usage_periods (
+                billing_account_id,
+                organization_id,
+                period_start,
+                period_end,
+                sent_count
+              )
+              values (
+                ${account.id},
+                ${organizationId},
+                ${period.periodStart},
+                ${period.periodEnd},
+                ${delta}
+              )
+              on conflict (billing_account_id, organization_id, period_start)
+              do update set
+                sent_count = billing_usage_periods.sent_count + ${delta},
+                period_end = greatest(billing_usage_periods.period_end, excluded.period_end)
+              returning
+                sent_count as "sentCount",
+                alert_80_sent_at as "alert80SentAt",
+                alert_100_sent_at as "alert100SentAt"
+            )
+            select
+              u."sentCount",
+              u."alert80SentAt",
+              u."alert100SentAt",
+              coalesce((
+                select sum(other.sent_count)::bigint
+                from billing_usage_periods other
+                where other.billing_account_id = ${account.id}
+                  and other.period_start = ${period.periodStart}
+                  and other.organization_id <> ${organizationId}
+              ), 0)::bigint as "otherSentCount"
+            from upserted u
+          `)
+            .pipe(
+              Effect.map(({ rows }) => {
+                shouldRequeue = false;
+                const [incremented] = rows;
+
+                if (incremented === undefined) {
+                  releaseInFlight();
+
+                  return null;
+                }
+
+                const orgSentCount = toSafeCount(incremented.sentCount);
+
+                const combinedSentCount =
+                  orgSentCount + toSafeCount(incremented.otherSentCount);
+
+                syncGuardCacheAfterSend({
+                  billingAccountId: account.id,
+                  combinedSentCount,
+                  organizationId,
+                  orgSentCount,
+                  periodStart: period.periodStart,
+                  recordFirstSend: true,
+                });
+
+                releaseInFlight();
+
+                return {
+                  account,
+                  combinedSentCount,
+                  incremented,
+                  limits,
+                  nowDate,
+                  organizationName,
+                  orgSentCount,
+                  period,
+                  plan,
+                };
+              }),
+              Effect.orDie
+            );
+        }).pipe(Effect.onError(requeueAndRelease));
+
+        if (committed === null) {
+          return Option.none<BillingUsageAlert>();
+        }
+
+        const {
+          account,
           combinedSentCount,
-          organizationId,
+          incremented,
+          limits,
+          nowDate,
+          organizationName,
           orgSentCount,
-          periodStart: period.periodStart,
-          recordFirstSend: true,
-        });
+          period,
+          plan,
+        } = committed;
 
         const perOrgAllowance = perOrganizationMonthlySendLimitFor(limits);
         const combinedAllowance = monthlySendLimitFor(limits);
@@ -1057,19 +1144,15 @@ export const makeBillingUsageFlusher = (deps: {
 
           if (pending !== undefined) {
             totalDelta += pending.delta;
+            addInFlightUsage(key, pending);
             pendingUsage.delete(key);
           }
 
           return yield* recordAcceptedSendsForOrgDirect(
             organizationId,
             totalDelta,
-            now
-          ).pipe(
-            Effect.onError(() =>
-              pending === undefined
-                ? Effect.void
-                : logDroppedRequeue(requeuePendingUsageChunk([pending]))
-            )
+            now,
+            pending === undefined ? undefined : { entry: pending, key }
           );
         }
 

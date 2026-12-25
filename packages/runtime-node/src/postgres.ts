@@ -204,13 +204,19 @@ export const makePostgresPortsLive = (options?: {
     DatabasePortsLive,
     batchedApiKeys ? BatchedApiKeysOverrideLive : Layer.empty,
     batchedCounters ? BatchedAutomationsOverrideLive : Layer.empty,
-    batchedBillingAccounts ? BillingAccountsBatchedOverrideLive : Layer.empty,
     makeDirectPartitionsOverrideLive(queueEnqueueOnly),
     makePgBossLive({ enqueueOnly: queueEnqueueOnly })
   );
 
-  return RedisOverridesLive.pipe(
-    Layer.provideMerge(basePorts),
+  const portsWithRedis = RedisOverridesLive.pipe(Layer.provideMerge(basePorts));
+
+  const composedPorts = batchedBillingAccounts
+    ? BillingAccountsBatchedOverrideLive.pipe(
+        Layer.provideMerge(portsWithRedis)
+      )
+    : portsWithRedis;
+
+  return composedPorts.pipe(
     Layer.provideMerge(PostgresLive),
     Layer.provide(CredentialCipherFromEnv)
   );
