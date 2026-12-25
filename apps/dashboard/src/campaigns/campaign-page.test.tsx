@@ -260,46 +260,32 @@ describe("one campaign's page", () => {
     expect(statusLine()).toContain("Draft, created");
   });
 
-  it.each([
-    [
-      "isn't added",
-      [],
-      "Add acme.example before sending",
-      "Add acme.example",
-      `/domains/new?domain=acme.example&returnToCampaign=${DRAFT.id}`,
-    ],
-    [
-      "failed its last DNS check",
-      [ACME_DOMAIN_HELD],
-      "acme.example can’t send yet",
-      "See its DNS records",
-      `/domains/${ACME_DOMAIN_HELD.id}?returnToCampaign=${DRAFT.id}`,
-    ],
-  ])(
-    "says so before sending, and links to the fix, when its domain %s",
-    async (_, domains, title, action, href) => {
-      server.use(
-        ...ready({ domains }),
-        http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
-      );
-      renderPage();
+  it("says so before sending, and links to the fix, when its domain isn't added", async () => {
+    server.use(
+      ...ready({ domains: [] }),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage();
 
-      await expect(screen.findByText(title)).resolves.toBeDefined();
-      expect(
-        screen.getAllByRole("link", { name: action })[0]?.getAttribute("href")
-      ).toBe(href);
-      expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty(
-        "disabled",
-        true
-      );
-      expect(screen.getByRole("button", { name: "Schedule" })).toHaveProperty(
-        "disabled",
-        true
-      );
-    }
-  );
+    await expect(
+      screen.findByText("Add acme.example before sending")
+    ).resolves.toBeDefined();
+    expect(
+      screen
+        .getAllByRole("link", { name: "Add acme.example" })[0]
+        ?.getAttribute("href")
+    ).toBe(`/domains/new?domain=acme.example&returnToCampaign=${DRAFT.id}`);
+    expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty(
+      "disabled",
+      true
+    );
+    expect(screen.getByRole("button", { name: "Schedule" })).toHaveProperty(
+      "disabled",
+      true
+    );
+  });
 
-  it("moves focus to what stops it when asking again finds its domain failing, as Send now goes", async () => {
+  it("moves focus to what stops it when asking again finds its domain missing, as Send now goes", async () => {
     server.use(
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
@@ -309,17 +295,17 @@ describe("one campaign's page", () => {
     const sendNow = await screen.findByRole("button", { name: "Send now" });
 
     sendNow.focus();
-    server.use(...ready({ domains: [ACME_DOMAIN_HELD] }));
+    server.use(...ready({ domains: [] }));
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
     });
 
     await expect(
-      screen.findByText("acme.example can’t send yet")
+      screen.findByText("Add acme.example before sending")
     ).resolves.toBeDefined();
     expect(document.activeElement).toBe(
-      screen.getByText("acme.example can’t send yet").closest("[tabindex]")
+      screen.getByText("Add acme.example before sending").closest("[tabindex]")
     );
   });
 
@@ -2347,5 +2333,56 @@ describe("one campaign's page", () => {
 
     await screen.findByRole("region", { name: "Ready to send" });
     expect(screen.queryByText("Consider Sample-first sending")).toBeNull();
+  });
+
+  it("warns without disabling Send now, Schedule, or Send test when a stored sending domain check is blocked, letting the server check DNS live", async () => {
+    let sendAttempts = 0;
+
+    server.use(
+      ...ready({ domains: [ACME_DOMAIN_HELD] }),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.post(`${CAMPAIGN}/send`, () => {
+        sendAttempts += 1;
+
+        return HttpResponse.json(
+          {
+            _tag: "SendingDomainNotReady",
+            domain: "acme.example",
+            sendingDomainId: ACME_DOMAIN_HELD.id,
+          },
+          { status: 409 }
+        );
+      })
+    );
+
+    renderPage();
+
+    const sendNow = await screen.findByRole("button", { name: "Send now" });
+    const schedule = screen.getByRole("button", { name: "Schedule" });
+
+    expect(sendNow).toHaveProperty("disabled", false);
+    expect(schedule).toHaveProperty("disabled", false);
+    expect(
+      screen.getByText(
+        /failed its last DNS check\. Sending will re-check its DNS records live\./u
+      )
+    ).toBeDefined();
+
+    fireEvent.click(sendNow);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send now" }));
+
+    await expect(
+      screen.findByText("acme.example can’t send yet")
+    ).resolves.toBeDefined();
+    expect({
+      sendAttempts,
+      sendDisabled: screen.getByRole<HTMLButtonElement>("button", {
+        name: "Send now",
+      }).disabled,
+    }).toStrictEqual({
+      sendAttempts: 1,
+      sendDisabled: true,
+    });
   });
 });

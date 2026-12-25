@@ -15,6 +15,15 @@ import {
   useSyncExternalStore,
 } from "react";
 
+/**
+ * `rem`-aligned media queries matching Tailwind v4's `--breakpoint-sm`
+ * (`40rem`) and `--breakpoint-xl` (`80rem`), so JS branches stay synchronized
+ * with CSS visibility and layout rules when browser text zoom scales `1rem`
+ * above `16px`.
+ */
+export const MAX_BELOW_SM_QUERY = "(max-width: 39.999rem)";
+export const MAX_BELOW_XL_QUERY = "(max-width: 79.999rem)";
+
 /** Subscribes to a CSS media query for responsive virtual row sizing. */
 export const useMediaQuery = (query: string, serverFallback = true) => {
   const subscribe = useCallback(

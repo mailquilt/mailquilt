@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { XIcon } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { trapMobileInspectorTab } from "../layout/focus-trap.ts";
-import { useMediaQuery } from "../layout/virtual-list.tsx";
+import { MAX_BELOW_XL_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 import {
   canMoveStepDown,
   canMoveStepUp,
@@ -575,9 +575,36 @@ const InvalidEditBanner = ({
   );
 };
 
+const MobileSheetScrim = ({
+  isMobileSheet,
+  onClose,
+}: {
+  readonly isMobileSheet: boolean;
+  readonly onClose: () => void;
+}) =>
+  isMobileSheet ? (
+    <div
+      aria-hidden="true"
+      className="fixed inset-0 z-60 bg-(--mq-scrim)"
+      onClick={onClose}
+    />
+  ) : null;
+
+const MobileSheetHandle = ({
+  isMobileSheet,
+}: {
+  readonly isMobileSheet: boolean;
+}) =>
+  isMobileSheet ? (
+    <span
+      aria-hidden="true"
+      className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
+    />
+  ) : null;
+
 /**
- * Slide-over right inspector (desktop >= 1280px) and fixed bottom sheet over
- * `--mq-scrim` (mobile/tablet < 1280px) for configuring the Trigger and all 7
+ * Slide-over right inspector (desktop >= 80rem) and fixed bottom sheet over
+ * `--mq-scrim` (mobile/tablet < 80rem) for configuring the Trigger and all 7
  * ADR 0026 Step types.
  */
 export const StepInspector = ({
@@ -627,7 +654,7 @@ export const StepInspector = ({
   const asideRef = useRef<HTMLElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const keepEditingBtnRef = useRef<HTMLButtonElement>(null);
-  const isMobileSheet = useMediaQuery("(max-width: 1279px)", false);
+  const isMobileSheet = useMediaQuery(MAX_BELOW_XL_QUERY, false);
 
   const [templateNamesByStep, setTemplateNamesByStep] = useState<
     Readonly<Record<string, string>>
@@ -728,11 +755,7 @@ export const StepInspector = ({
 
   return (
     <>
-      <div
-        aria-hidden="true"
-        className="fixed inset-0 z-60 bg-(--mq-scrim) xl:hidden"
-        onClick={handleClose}
-      />
+      <MobileSheetScrim isMobileSheet={isMobileSheet} onClose={handleClose} />
       <aside
         aria-label={ariaLabel}
         className="mq-auto-inspector"
@@ -741,10 +764,7 @@ export const StepInspector = ({
           ? ({ "aria-modal": true, role: "dialog" } as const)
           : {})}
       >
-        <span
-          aria-hidden="true"
-          className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line xl:hidden"
-        />
+        <MobileSheetHandle isMobileSheet={isMobileSheet} />
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-xl:px-4">
           <div className="min-w-0">
             <p className="text-xs font-medium text-kumo-subtle">{kicker}</p>

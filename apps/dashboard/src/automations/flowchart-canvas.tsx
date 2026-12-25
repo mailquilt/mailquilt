@@ -25,7 +25,7 @@ import {
 } from "../icons/icons.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { FOCUSABLE_SELECTOR } from "../layout/focus-trap.ts";
-import { useMediaQuery } from "../layout/virtual-list.tsx";
+import { MAX_BELOW_SM_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 import {
   describeStep,
   describeTrigger,
@@ -323,7 +323,7 @@ const DesktopPickerPopover = ({
   return createPortal(
     <div
       aria-label="Add step"
-      className={`mq-picker-popover hidden sm:block ${className}`.trim()}
+      className={`mq-picker-popover ${className}`.trim()}
       data-placement={placement}
       ref={popoverRef}
       role="menu"
@@ -1004,7 +1004,7 @@ export const FlowchartCanvas = ({
   readonly status: AutomationStatus;
   readonly stepCounts: readonly AutomationStepCount[];
 }) => {
-  const isMobile = useMediaQuery("(max-width: 639px)", false);
+  const isMobile = useMediaQuery(MAX_BELOW_SM_QUERY, false);
 
   const [openPicker, setOpenPicker] = useState<{
     readonly label: string;
@@ -1020,7 +1020,7 @@ export const FlowchartCanvas = ({
       return;
     }
 
-    if (window.matchMedia("(max-width: 639px)").matches) {
+    if (window.matchMedia(MAX_BELOW_SM_QUERY).matches) {
       mobileCloseRef.current?.focus();
     }
 
@@ -1035,7 +1035,7 @@ export const FlowchartCanvas = ({
 
       if (event.key === "Tab") {
         if (
-          window.matchMedia("(max-width: 639px)").matches &&
+          window.matchMedia(MAX_BELOW_SM_QUERY).matches &&
           mobileSheetRef.current !== null
         ) {
           const focusable = [
@@ -1269,7 +1269,7 @@ export const FlowchartCanvas = ({
       </div>
 
       {openPicker === null || !isMobile ? null : (
-        <div className="sm:hidden">
+        <div>
           <div
             aria-hidden="true"
             className="fixed inset-0 z-60 bg-(--mq-scrim)"

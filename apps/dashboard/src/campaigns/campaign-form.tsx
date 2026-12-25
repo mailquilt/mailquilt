@@ -41,7 +41,14 @@ import { useForm, useStore } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { DateTime, Schema } from "effect";
 import type { Types } from "effect";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 
 import { useContactFields } from "../audience/audience-api.ts";
@@ -49,6 +56,7 @@ import { formatCount } from "../audience/format.ts";
 import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import {
   ArrowSquareOutIcon,
   LayoutIcon,
@@ -847,6 +855,65 @@ export interface CampaignFormSubmitHelpers {
   readonly markSaved: () => void;
 }
 
+const useSyncCleanCampaignDraft = ({
+  busy,
+  campaign,
+  connections,
+  currentSnapshot,
+  initialSegmentId,
+  isDirty,
+  lists,
+  onSync,
+  segments,
+  template,
+}: {
+  readonly busy: boolean;
+  readonly campaign: Campaign | undefined;
+  readonly connections: readonly ProviderConnection[];
+  readonly currentSnapshot: string;
+  readonly initialSegmentId: SegmentId | undefined;
+  readonly isDirty: boolean;
+  readonly lists: readonly List[];
+  readonly onSync: (
+    nextValues: typeof CampaignFormValues.Encoded,
+    nextSnapshot: string
+  ) => void;
+  readonly segments: readonly Segment[];
+  readonly template: Template | null | undefined;
+}) => {
+  const sourceDefaults = useMemo(
+    () =>
+      campaign === undefined
+        ? null
+        : defaultsFor(
+            lists,
+            segments,
+            connections,
+            campaign,
+            template,
+            initialSegmentId
+          ),
+    [campaign, connections, initialSegmentId, lists, segments, template]
+  );
+
+  const synced = useSyncedDraft(sourceDefaults, {
+    isEqual: (left, right) => JSON.stringify(left) === JSON.stringify(right),
+    resetKey: campaign?.id ?? "new",
+  });
+
+  useEffect(() => {
+    if (campaign === undefined || busy || isDirty || synced.draft === null) {
+      return;
+    }
+
+    const nextSnapshot = JSON.stringify(synced.draft);
+
+    if (nextSnapshot !== currentSnapshot) {
+      onSync(synced.draft, nextSnapshot);
+    }
+  }, [busy, campaign, currentSnapshot, isDirty, onSync, synced.draft]);
+};
+
 /**
  * A Campaign's draft: the Lists it goes to and leaves out, with how many
  * Contacts they reach now, the Provider Connection it goes through and who
@@ -863,6 +930,7 @@ export const CampaignForm = ({
   failureMessage,
   initialSegmentId,
   lists,
+  onDirtyChange,
   onSaveAndTest,
   onSubmit,
   organization,
@@ -884,6 +952,7 @@ export const CampaignForm = ({
   /** Optional Segment preselected for a new draft Campaign. */
   initialSegmentId?: SegmentId;
   lists: readonly List[];
+  onDirtyChange?: (dirty: boolean) => void;
   onSaveAndTest?: (
     draft: typeof CampaignDraft.Type,
     helpers: CampaignFormSubmitHelpers
@@ -1020,7 +1089,33 @@ export const CampaignForm = ({
   const formValues = useStore(form.store, (state) => state.values);
   const currentSnapshot = JSON.stringify(formValues);
   const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
-  const guard = useUnsavedChangesGuard(currentSnapshot !== savedSnapshot);
+  const isDirty = currentSnapshot !== savedSnapshot;
+  const guard = useUnsavedChangesGuard(isDirty);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  const handleSyncCampaignDraft = useCallback(
+    (nextValues: typeof CampaignFormValues.Encoded, nextSnapshot: string) => {
+      form.reset(nextValues);
+      setSavedSnapshot(nextSnapshot);
+    },
+    [form, setSavedSnapshot]
+  );
+
+  useSyncCleanCampaignDraft({
+    busy,
+    campaign,
+    connections,
+    currentSnapshot,
+    initialSegmentId,
+    isDirty,
+    lists,
+    onSync: handleSyncCampaignDraft,
+    segments,
+    template,
+  });
 
   const connection = connections.find(
     (candidate) => candidate.id === connectionId

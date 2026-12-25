@@ -26,6 +26,7 @@ import {
 import { Array as Arr, Option, Order, Predicate, Schema } from "effect";
 
 import { formatDateTime } from "../audience/format.ts";
+import { sendingDomainPreflight } from "../domains/dns-records.ts";
 
 export type StepKind = AutomationStep["kind"];
 
@@ -1236,46 +1237,37 @@ export const sendingDomainStatusForEmail = (
   email: string,
   domains: readonly SendingDomain[]
 ) => {
-  const atIndex = email.lastIndexOf("@");
+  const preflight = sendingDomainPreflight(email, domains);
 
-  if (atIndex === -1) {
+  if (preflight.kind === "invalid") {
     return { domain: "", ready: false, status: "invalid" as const };
   }
 
-  const domainName = email
-    .slice(atIndex + 1)
-    .trim()
-    .toLowerCase();
-
-  if (domainName === "") {
-    return { domain: "", ready: false, status: "invalid" as const };
-  }
-
-  const found = domains.find(
-    (item) => item.domain.toLowerCase() === domainName
-  );
-
-  if (found === undefined) {
-    return { domain: domainName, ready: false, status: "missing" as const };
-  }
-
-  if (found.check === null) {
+  if (preflight.kind === "missing") {
     return {
-      domain: domainName,
-      domainId: found.id,
+      domain: preflight.domain,
       ready: false,
-      status: "unchecked" as const,
+      status: "missing" as const,
     };
   }
 
-  const ready =
-    found.check.status === "ready" || found.check.status === "warning";
+  if (preflight.kind === "needs-live-check") {
+    return {
+      domain: preflight.domain,
+      domainId: preflight.domainId,
+      ready: false,
+      status:
+        preflight.advisory === "unchecked"
+          ? ("unchecked" as const)
+          : ("not_ready" as const),
+    };
+  }
 
   return {
-    domain: domainName,
-    domainId: found.id,
-    ready,
-    status: ready ? ("ready" as const) : ("not_ready" as const),
+    domain: preflight.domain,
+    domainId: preflight.domainId,
+    ready: true,
+    status: "ready" as const,
   };
 };
 
@@ -1337,11 +1329,6 @@ const validateSendStep = (
     if (domainCheck.status === "missing") {
       issues.push({
         message: `Send email step: Add and verify sending domain ${domainCheck.domain} under Domains before publishing.`,
-        stepId: step.id,
-      });
-    } else if (!domainCheck.ready && domainCheck.domain !== "") {
-      issues.push({
-        message: `Send email step: Sending domain ${domainCheck.domain} cannot send yet.`,
         stepId: step.id,
       });
     }

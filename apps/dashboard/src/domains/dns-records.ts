@@ -295,6 +295,86 @@ export const recordsOf = (
 export const statusOf = (domain: SendingDomain) =>
   (domain.check?.status ?? "unchecked") satisfies DomainStatus;
 
+type DomainPreflight =
+  | { readonly domain: string; readonly kind: "invalid" }
+  | { readonly domain: string; readonly kind: "missing" }
+  | {
+      readonly advisory: "blocked" | "unchecked";
+      readonly domain: string;
+      readonly domainId: SendingDomain["id"];
+      readonly kind: "needs-live-check";
+      readonly status: "blocked" | "unchecked";
+    }
+  | {
+      readonly domain: string;
+      readonly domainId: SendingDomain["id"];
+      readonly kind: "ready";
+      readonly status: "ready" | "warning";
+    };
+
+/**
+ * Resolves client-side preflight state for a sender email's Sending Domain.
+ * Only a missing (or invalid) Sending Domain blocks submission client-side;
+ * stale `unchecked` or previously `blocked` checks return `needs-live-check`
+ * so callers show an advisory notice and let the server run its live DNS check
+ * per ADR 0020.
+ */
+export const sendingDomainPreflight = (
+  email: string,
+  domains: readonly SendingDomain[]
+) => {
+  const atIndex = email.lastIndexOf("@");
+
+  if (atIndex === -1) {
+    return { domain: "", kind: "invalid" } satisfies DomainPreflight;
+  }
+
+  const domainName = email
+    .slice(atIndex + 1)
+    .trim()
+    .toLowerCase();
+
+  if (domainName === "") {
+    return { domain: "", kind: "invalid" } satisfies DomainPreflight;
+  }
+
+  const found = domains.find(
+    (item) => item.domain.toLowerCase() === domainName
+  );
+
+  if (found === undefined) {
+    return { domain: domainName, kind: "missing" } satisfies DomainPreflight;
+  }
+
+  const status = statusOf(found);
+
+  if (status === "ready" || status === "warning") {
+    return {
+      domain: domainName,
+      domainId: found.id,
+      kind: "ready",
+      status,
+    } satisfies DomainPreflight;
+  }
+
+  return {
+    advisory: status,
+    domain: domainName,
+    domainId: found.id,
+    kind: "needs-live-check",
+    status,
+  } satisfies DomainPreflight;
+};
+
+/** Advisory copy for a Sending Domain whose DNS will be checked live on send or publish. */
+export const domainLiveCheckAdvisory = (
+  domain: string,
+  advisory: "blocked" | "unchecked"
+) =>
+  advisory === "blocked"
+    ? `${domain} failed its last DNS check. Sending will re-check its DNS records live.`
+    : `${domain} hasn’t been checked yet. Sending will check its DNS records live.`;
+
 /** How many of a domain's records only warn. */
 export const warningsIn = (records: readonly DnsRecordRow[]) =>
   records.filter((record) => record.mark === "warn").length;

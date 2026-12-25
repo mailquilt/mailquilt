@@ -11,13 +11,7 @@ import type {
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import { DateTime, Schema } from "effect";
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { callApi, loadingFirstTime } from "../api.ts";
@@ -33,6 +27,7 @@ import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
+import { MAX_BELOW_SM_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 import { formatMoment } from "./campaign-dates.ts";
 import { useCampaignDeliveryIssues } from "./campaigns-api.ts";
 
@@ -182,17 +177,6 @@ const exportIssuesErrorMessage = (failure: Error) =>
     },
   });
 
-const PHONE_MEDIA_QUERY = "(max-width: 639px)";
-
-const subscribePhoneMedia = (onChange: () => void) => {
-  const media = window.matchMedia(PHONE_MEDIA_QUERY);
-  media.addEventListener("change", onChange);
-
-  return () => media.removeEventListener("change", onChange);
-};
-
-const getIsPhone = () => window.matchMedia(PHONE_MEDIA_QUERY).matches;
-
 const SuppressionIndicator = ({
   suppressed,
 }: {
@@ -309,11 +293,7 @@ export const CampaignDeliveryIssues = ({
   const sectionRef = useRef<HTMLElement>(null);
   const tabsId = useId();
 
-  const isPhone = useSyncExternalStore(
-    subscribePhoneMedia,
-    getIsPhone,
-    () => false
-  );
+  const isPhone = useMediaQuery(MAX_BELOW_SM_QUERY, false);
 
   const tabRefs = useRef<
     Partial<Record<CampaignDeliveryIssueType, HTMLButtonElement | null>>
@@ -557,60 +537,56 @@ export const CampaignDeliveryIssues = ({
       </div>
 
       {isPhone ? (
-        <div className="sm:hidden">
-          <LabeledSelect
-            aria-label="Delivery issue type"
-            className="w-full"
-            items={selectItems}
-            onValueChange={(value) => {
-              if (isIssueType(value)) {
-                selectType(value);
-              }
-            }}
-            value={activeType}
-          >
-            {ISSUE_TABS.map((tab) => (
-              <LabeledSelect.Option key={tab.type} value={tab.type}>
-                {selectItems[tab.type]}
-              </LabeledSelect.Option>
-            ))}
-          </LabeledSelect>
-        </div>
+        <LabeledSelect
+          aria-label="Delivery issue type"
+          className="w-full"
+          items={selectItems}
+          onValueChange={(value) => {
+            if (isIssueType(value)) {
+              selectType(value);
+            }
+          }}
+          value={activeType}
+        >
+          {ISSUE_TABS.map((tab) => (
+            <LabeledSelect.Option key={tab.type} value={tab.type}>
+              {selectItems[tab.type]}
+            </LabeledSelect.Option>
+          ))}
+        </LabeledSelect>
       ) : (
-        <div className="hidden sm:block">
-          <div
-            aria-label="Delivery issue type"
-            className="mq-auto-tabs h-8"
-            role="tablist"
-          >
-            {ISSUE_TABS.map((tab, index) => {
-              const count = countForType(report, tab.type);
-              const selected = activeType === tab.type;
+        <div
+          aria-label="Delivery issue type"
+          className="mq-auto-tabs h-8"
+          role="tablist"
+        >
+          {ISSUE_TABS.map((tab, index) => {
+            const count = countForType(report, tab.type);
+            const selected = activeType === tab.type;
 
-              return (
-                <button
-                  aria-controls={`${tabsId}-panel`}
-                  aria-selected={selected}
-                  className="mq-auto-tab h-full!"
-                  id={`${tabsId}-tab-${tab.type}`}
-                  key={tab.type}
-                  onClick={() => selectType(tab.type)}
-                  onKeyDown={(event) => handleTabKeyDown(event, index)}
-                  ref={(node) => {
-                    tabRefs.current[tab.type] = node;
-                  }}
-                  role="tab"
-                  tabIndex={selected ? 0 : -1}
-                  type="button"
-                >
-                  <span>{tab.label}</span>
-                  <span className="text-xs font-normal text-kumo-subtle tabular-nums">
-                    {formatCount(count)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+            return (
+              <button
+                aria-controls={`${tabsId}-panel`}
+                aria-selected={selected}
+                className="mq-auto-tab h-full!"
+                id={`${tabsId}-tab-${tab.type}`}
+                key={tab.type}
+                onClick={() => selectType(tab.type)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
+                ref={(node) => {
+                  tabRefs.current[tab.type] = node;
+                }}
+                role="tab"
+                tabIndex={selected ? 0 : -1}
+                type="button"
+              >
+                <span>{tab.label}</span>
+                <span className="text-xs font-normal text-kumo-subtle tabular-nums">
+                  {formatCount(count)}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
 

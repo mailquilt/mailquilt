@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { OrganizationSettingsPage } from "./organization-settings-page.tsx";
 import type { OrganizationSettingsTab } from "./organization-settings-page.tsx";
@@ -631,5 +632,89 @@ describe("Organization settings", () => {
       screen.getByRole("tab", { name: "Incoming webhooks" })
     ).toBeDefined();
     expect(screen.queryByRole("tab", { name: "Security log" })).toBeNull();
+  });
+
+  it("reconciles clean organization name and postal address drafts on background refetch and resets postal address on save", async () => {
+    const queryClient = createTestQueryClient();
+
+    let currentOrg: Omit<typeof BOLT, "name" | "postalAddress"> & {
+      name: string;
+      postalAddress: string;
+    } = { ...BOLT, postalAddress: "1 Old Lane" };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([currentOrg])),
+      http.put(POSTAL_ADDRESS, () => {
+        currentOrg = { ...currentOrg, postalAddress: "2 New Lane" };
+
+        return HttpResponse.json(currentOrg);
+      })
+    );
+
+    renderWithOrganizations(<Page />, { queryClient });
+
+    await screen.findByDisplayValue("1 Old Lane");
+    await screen.findByDisplayValue(BOLT.name);
+
+    currentOrg = {
+      ...currentOrg,
+      name: "Bolt Renamed Externally",
+      postalAddress: "9 External Way",
+    };
+
+    await queryClient.invalidateQueries({ queryKey: ["organizations"] });
+
+    await expect(
+      screen.findByDisplayValue("Bolt Renamed Externally")
+    ).resolves.toBeDefined();
+    await expect(
+      screen.findByDisplayValue("9 External Way")
+    ).resolves.toBeDefined();
+
+    await typeAddress("  2 New Lane  ");
+    save();
+
+    await expect(
+      screen.findByText("Saved the postal address")
+    ).resolves.toBeDefined();
+
+    currentOrg = {
+      ...currentOrg,
+      postalAddress: "42 Refetched After Save",
+    };
+
+    const addressAfterSave = screen.getByRole<HTMLTextAreaElement>("textbox", {
+      name: "Postal address",
+    }).value;
+
+    await queryClient.invalidateQueries({ queryKey: ["organizations"] });
+
+    await expect(
+      screen.findByDisplayValue("42 Refetched After Save")
+    ).resolves.toBeDefined();
+
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Organization name" }),
+      {
+        target: { value: "Dirty Local Name" },
+      }
+    );
+
+    currentOrg = {
+      ...currentOrg,
+      name: "External Name While Dirty",
+    };
+
+    await queryClient.invalidateQueries({ queryKey: ["organizations"] });
+
+    expect({
+      addressAfterSave,
+      dirtyNameAfterRefetch: screen.getByRole<HTMLInputElement>("textbox", {
+        name: "Organization name",
+      }).value,
+    }).toStrictEqual({
+      addressAfterSave: "2 New Lane",
+      dirtyNameAfterRefetch: "Dirty Local Name",
+    });
   });
 });

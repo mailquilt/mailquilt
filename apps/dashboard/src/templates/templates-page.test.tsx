@@ -649,7 +649,7 @@ describe("templates dashboard UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save template" }));
 
     await expect(
-      screen.findByText("Template name must be at most 100 characters.")
+      screen.findByText("Use at most 100 characters.")
     ).resolves.toBeDefined();
     expect(screen.queryByText("MJML didn’t compile")).toBeNull();
     expect(
@@ -2725,5 +2725,198 @@ describe("templates dashboard UI", () => {
       await deleteHook.result.current.mutateAsync(TEMPLATE_ID);
     });
     expect(queryClient.getQueryState(key)?.isInvalidated).toBeTruthy();
+  });
+
+  it("reconciles clean template edits with background refetches without overwriting dirty edits", async () => {
+    const queryClient = createTestQueryClient();
+    let currentTemplate = HTML_TEMPLATE;
+
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`${TEMPLATES_URL}/${HTML_TEMPLATE.id}`, () =>
+        HttpResponse.json(currentTemplate)
+      )
+    );
+
+    renderWithOrganizations(
+      <EditTemplatePage
+        organization={organization}
+        templateId={TemplateIdSchema.make(HTML_TEMPLATE.id)}
+      />,
+      { queryClient }
+    );
+
+    await screen.findByDisplayValue(HTML_TEMPLATE.name);
+
+    currentTemplate = {
+      ...HTML_TEMPLATE,
+      name: "Externally renamed template",
+    };
+
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", ACME.id, "templates"],
+    });
+
+    await expect(
+      screen.findByDisplayValue("Externally renamed template")
+    ).resolves.toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Template name"), {
+      target: { value: "Dirty local template" },
+    });
+
+    currentTemplate = {
+      ...HTML_TEMPLATE,
+      name: "Another external rename",
+    };
+
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", ACME.id, "templates"],
+    });
+
+    expect(screen.getByLabelText<HTMLInputElement>("Template name").value).toBe(
+      "Dirty local template"
+    );
+  });
+
+  it("shows template schema errors directly for NUL characters instead of network or length fallbacks", async () => {
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    fireEvent.click(
+      within(
+        await screen.findByRole("group", { name: "Template editor format" })
+      ).getByRole("button", { name: "HTML" })
+    );
+
+    fireEvent.change(screen.getByLabelText("Template name"), {
+      target: { value: "Bad\0Name" },
+    });
+    fireEvent.change(screen.getByLabelText("HTML source"), {
+      target: { value: "<p>Hello</p>" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+    const nameAlert = await screen.findByRole("alert");
+    expect(nameAlert.textContent).toContain("NUL");
+    expect(nameAlert.textContent).not.toContain("100 characters");
+
+    fireEvent.change(screen.getByLabelText("Template name"), {
+      target: { value: "Valid name" },
+    });
+    fireEvent.change(screen.getByLabelText("HTML source"), {
+      target: { value: "<p>Hello\0world</p>" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+    const htmlAlert = await screen.findByRole("alert");
+    expect(htmlAlert.textContent).toContain("NUL");
+    expect(htmlAlert.textContent).not.toContain("Check your connection");
+  });
+
+  it("preserves edits typed while Save template is in flight and keeps the editor dirty", async () => {
+    const queryClient = createTestQueryClient();
+    const releaseFirstSave = Deferred.makeUnsafe<undefined>();
+    const savedNames: string[] = [];
+
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`${TEMPLATES_URL}/${HTML_TEMPLATE.id}`, () =>
+        HttpResponse.json(HTML_TEMPLATE)
+      ),
+      http.put(`${TEMPLATES_URL}/${HTML_TEMPLATE.id}`, async ({ request }) => {
+        const body = Schema.decodeUnknownSync(
+          Schema.Struct({ name: Schema.String })
+        )(await request.json());
+
+        savedNames.push(body.name);
+
+        if (savedNames.length === 1) {
+          await Effect.runPromise(Deferred.await(releaseFirstSave));
+        }
+
+        return HttpResponse.json({
+          ...HTML_TEMPLATE,
+          name: body.name,
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <EditTemplatePage
+        organization={organization}
+        templateId={TemplateIdSchema.make(HTML_TEMPLATE.id)}
+      />,
+      { queryClient }
+    );
+
+    const nameInput = await screen.findByDisplayValue(HTML_TEMPLATE.name);
+
+    fireEvent.change(nameInput, { target: { value: "Saved v1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+    await vi.waitUntil(() => savedNames.length === 1);
+
+    fireEvent.change(screen.getByLabelText("Template name"), {
+      target: { value: "In-flight edit v2" },
+    });
+
+    Deferred.doneUnsafe(releaseFirstSave, Effect.succeed(undefined));
+
+    await expect(screen.findByText("Saved “Saved v1”.")).resolves.toBeDefined();
+
+    const [templatesLink] = screen.getAllByRole("link", { name: "Templates" });
+
+    if (templatesLink === undefined) {
+      throw new Error("Expected Templates breadcrumb link to be rendered");
+    }
+
+    fireEvent.click(templatesLink);
+
+    const leaveDialog = await screen.findByRole("alertdialog", {
+      name: "Leave without saving?",
+    });
+
+    expect({
+      cacheName: queryClient.getQueryData<{ readonly name: string }>([
+        "organizations",
+        ACME.id,
+        "templates",
+        "one",
+        HTML_TEMPLATE.id,
+      ])?.name,
+      inputValue:
+        screen.getByLabelText<HTMLInputElement>("Template name").value,
+      leaveDialogShown: leaveDialog.isConnected,
+    }).toStrictEqual({
+      cacheName: "Saved v1",
+      inputValue: "In-flight edit v2",
+      leaveDialogShown: true,
+    });
+
+    fireEvent.click(within(leaveDialog).getByRole("button", { name: "Stay" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save template" })
+    );
+
+    await expect(
+      screen.findByText("Saved “In-flight edit v2”.")
+    ).resolves.toBeDefined();
+    expect(savedNames).toStrictEqual(["Saved v1", "In-flight edit v2"]);
   });
 });

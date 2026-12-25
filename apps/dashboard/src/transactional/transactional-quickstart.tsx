@@ -1,4 +1,4 @@
-import { Button, Input, LinkButton } from "@cloudflare/kumo";
+import { Banner, Button, Input, LinkButton } from "@cloudflare/kumo";
 import { MailAddress } from "@repo/domain";
 import type {
   OrganizationId,
@@ -13,6 +13,10 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
+import {
+  domainLiveCheckAdvisory,
+  sendingDomainPreflight,
+} from "../domains/dns-records.ts";
 import {
   CheckIcon,
   CopyIcon,
@@ -138,10 +142,20 @@ const isRecipientError = (error: Error) =>
   Predicate.hasProperty(error, "_tag") &&
   (error._tag === "RecipientSuppressed" || error._tag === "SendFailed");
 
+interface DomainAdvisory {
+  readonly domain: string;
+  readonly domainId: SendingDomain["id"];
+  readonly status: "blocked" | "unchecked";
+}
+
 type TestSendPrerequisite =
   | { readonly kind: "error" }
   | { readonly kind: "loading" }
-  | { readonly kind: "ready"; readonly provider: ProviderConnection }
+  | {
+      readonly domainAdvisory?: DomainAdvisory;
+      readonly kind: "ready";
+      readonly provider: ProviderConnection;
+    }
   | {
       readonly actionHref: string;
       readonly actionLabel: string;
@@ -208,30 +222,30 @@ const resolveTestSendPrerequisite = (input: {
   }
 
   if (domainsLoaded && domains !== undefined) {
-    const senderDomain = domainOf(defaultProvider.from.email);
+    const preflight = sendingDomainPreflight(
+      defaultProvider.from.email,
+      domains
+    );
 
-    if (senderDomain !== "") {
-      const matched = domains.find(
-        (item) => item.domain.toLowerCase() === senderDomain
-      );
+    if (preflight.kind === "missing") {
+      return {
+        actionHref: "/domains",
+        actionLabel: "Verify a sending domain",
+        description: `Add and verify ${preflight.domain} as a sending domain before sending a test message.`,
+        kind: "blocked",
+      } satisfies TestSendPrerequisite;
+    }
 
-      if (matched === undefined) {
-        return {
-          actionHref: "/domains",
-          actionLabel: "Verify a sending domain",
-          description: `Add and verify ${senderDomain} as a sending domain before sending a test message.`,
-          kind: "blocked",
-        } satisfies TestSendPrerequisite;
-      }
-
-      if (matched.check === null || matched.check.status === "blocked") {
-        return {
-          actionHref: `/domains/${matched.id}`,
-          actionLabel: "Verify a sending domain",
-          description: `Verify ${senderDomain}’s DNS records before sending a test message.`,
-          kind: "blocked",
-        } satisfies TestSendPrerequisite;
-      }
+    if (preflight.kind === "needs-live-check") {
+      return {
+        domainAdvisory: {
+          domain: preflight.domain,
+          domainId: preflight.domainId,
+          status: preflight.advisory,
+        },
+        kind: "ready",
+        provider: defaultProvider,
+      } satisfies TestSendPrerequisite;
     }
   }
 
@@ -612,7 +626,7 @@ const TransactionalTestSendSection = ({
     );
   }
 
-  const { provider } = prerequisite;
+  const { domainAdvisory, provider } = prerequisite;
 
   if (sentTest !== null) {
     return (
@@ -716,6 +730,27 @@ const TransactionalTestSendSection = ({
         noValidate
         onSubmit={handleSubmit}
       >
+        {domainAdvisory === undefined ? null : (
+          <Banner
+            description={
+              <>
+                {domainLiveCheckAdvisory(
+                  domainAdvisory.domain,
+                  domainAdvisory.status
+                )}{" "}
+                <Link
+                  className="font-medium underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                  params={{ sendingDomainId: domainAdvisory.domainId }}
+                  to="/domains/$sendingDomainId"
+                >
+                  See its DNS records
+                </Link>
+              </>
+            }
+            title="Sending domain DNS will be checked on send"
+            variant="alert"
+          />
+        )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_auto] sm:items-end">
           <div className="flex min-w-0 flex-col gap-1.5">
             <label

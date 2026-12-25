@@ -20,25 +20,25 @@ import type {
   MediaLibraryProvider,
 } from "@mailquilt/editor";
 import "@mailquilt/editor/react";
-import type {
-  Organization,
-  Template,
-  TemplateDraft,
-  TemplateFormat,
-  TemplateId,
-} from "@repo/domain";
 import {
   CampaignSubject,
   MAX_TEMPLATE_CONTENT_BYTES,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
   TemplateDocument,
+  TemplateDraft,
   TemplateIdSchema,
   TemplateName,
   templateContentBytes,
 } from "@repo/domain";
+import type {
+  Organization,
+  Template,
+  TemplateFormat,
+  TemplateId,
+} from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
-import { Option, Schema } from "effect";
+import { Option, Result, Schema } from "effect";
 import {
   useCallback,
   useEffect,
@@ -66,6 +66,7 @@ import type {
   PreviewViewport,
 } from "../campaigns/campaign-preview.tsx";
 import { EmailPreview } from "../campaigns/email-preview.tsx";
+import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -78,7 +79,7 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
-import { useMediaQuery } from "../layout/virtual-list.tsx";
+import { MAX_BELOW_SM_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 import {
   isEditorElementDefined,
   loadMailquiltEditor,
@@ -128,8 +129,12 @@ const decodeRawDocumentRecord = Schema.decodeUnknownOption(
   Schema.Record(Schema.String, Schema.Unknown)
 );
 
-const decodeTemplateName = Schema.decodeUnknownOption(TemplateName);
-const decodeCampaignSubject = Schema.decodeUnknownOption(CampaignSubject);
+const decodeTemplateName = Schema.decodeUnknownResult(TemplateName);
+const decodeCampaignSubject = Schema.decodeUnknownResult(CampaignSubject);
+const decodeTemplateDraft = Schema.decodeUnknownResult(TemplateDraft);
+
+const schemaErrorMessage = (error: Schema.SchemaError) =>
+  error.message.split("\n")[0] ?? error.message;
 
 const MAX_TEMPLATE_KB = Math.floor(MAX_TEMPLATE_CONTENT_BYTES / 1024);
 
@@ -370,9 +375,9 @@ const buildTemplatePayload = async ({
 
   const validName = decodeTemplateName(trimmedName);
 
-  if (Option.isNone(validName)) {
+  if (Result.isFailure(validName)) {
     return {
-      error: "Template name must be at most 100 characters.",
+      error: schemaErrorMessage(validName.failure),
       kind: "validation",
       ok: false,
     } satisfies BuildPayloadResult;
@@ -384,18 +389,18 @@ const buildTemplatePayload = async ({
   if (trimmedSubject !== "") {
     const validSubject = decodeCampaignSubject(trimmedSubject);
 
-    if (Option.isNone(validSubject)) {
+    if (Result.isFailure(validSubject)) {
       return {
-        error: "Default subject must be at most 200 characters.",
+        error: schemaErrorMessage(validSubject.failure),
         kind: "validation",
         ok: false,
       } satisfies BuildPayloadResult;
     }
 
-    subjectOrNull = validSubject.value;
+    subjectOrNull = validSubject.success;
   }
 
-  let payload: typeof TemplateDraft.Type;
+  let candidate: typeof TemplateDraft.Encoded;
   let warnings: readonly string[] | undefined;
 
   if (format === "visual") {
@@ -428,11 +433,11 @@ const buildTemplatePayload = async ({
       } satisfies BuildPayloadResult;
     }
 
-    payload = {
+    candidate = {
       document: decoded.value,
       format: "visual",
       html: renderedHtml,
-      name: validName.value,
+      name: validName.success,
       subject: subjectOrNull,
       text: exportedText,
     };
@@ -448,11 +453,11 @@ const buildTemplatePayload = async ({
     }
 
     ({ warnings } = compiled);
-    payload = {
+    candidate = {
       format: "mjml",
       html: compiled.html,
       mjml: mjmlSource,
-      name: validName.value,
+      name: validName.success,
       subject: subjectOrNull,
     };
   } else {
@@ -464,24 +469,29 @@ const buildTemplatePayload = async ({
       } satisfies BuildPayloadResult;
     }
 
-    payload = {
+    candidate = {
       format: "html",
       html: htmlSource,
-      name: validName.value,
+      name: validName.success,
       subject: subjectOrNull,
     };
   }
 
-  if (templateContentBytes(payload) > MAX_TEMPLATE_CONTENT_BYTES) {
+  const decodedPayload = decodeTemplateDraft(candidate);
+
+  if (Result.isFailure(decodedPayload)) {
     return {
-      error:
-        "The template content is too large to save. Keep the combined content under 60 KB.",
+      error: schemaErrorMessage(decodedPayload.failure),
       kind: "validation",
       ok: false,
     } satisfies BuildPayloadResult;
   }
 
-  return { ok: true, payload, warnings } satisfies BuildPayloadResult;
+  return {
+    ok: true,
+    payload: decodedPayload.success,
+    warnings,
+  } satisfies BuildPayloadResult;
 };
 
 const FormatSwitcher = ({
@@ -1280,7 +1290,7 @@ const StudioTopBar = ({
   readonly subject: string;
 }) => {
   const subjectInputRef = useRef<HTMLInputElement | null>(null);
-  const isMobile = useMediaQuery("(max-width: 639px)", false);
+  const isMobile = useMediaQuery(MAX_BELOW_SM_QUERY, false);
 
   const copyIdButton =
     savedId === null ? null : (
@@ -1640,11 +1650,32 @@ const templateStudioSnapshot = (values: {
     values.format === "mjml" ? values.mjmlSource : null,
   ]);
 
+const sameTemplateStudioDraft = (
+  left: {
+    readonly documentValue: BlocksDocument;
+    readonly format: TemplateFormat;
+    readonly htmlSource: string;
+    readonly mjmlSource: string;
+    readonly name: string;
+    readonly subject: string;
+  },
+  right: {
+    readonly documentValue: BlocksDocument;
+    readonly format: TemplateFormat;
+    readonly htmlSource: string;
+    readonly mjmlSource: string;
+    readonly name: string;
+    readonly subject: string;
+  }
+) => templateStudioSnapshot(left) === templateStudioSnapshot(right);
+
 const TemplateStudio = ({
   initial,
+  onDirtyChange,
   organization,
 }: {
   readonly initial: Template | null;
+  readonly onDirtyChange?: (dirty: boolean) => void;
   readonly organization: Organization;
 }) => {
   const navigate = useNavigate();
@@ -1655,7 +1686,7 @@ const TemplateStudio = ({
   const createTemplate = useCreateTemplate(organization.id);
 
   const initialValues = initialStudioState(initial);
-  const initialSources = initialSourcesFor(initial);
+  const initialSources = useMemo(() => initialSourcesFor(initial), [initial]);
 
   const updateTemplate = useUpdateTemplate(
     organization.id,
@@ -1663,38 +1694,71 @@ const TemplateStudio = ({
   );
 
   const editorRef = useRef<MailquiltEditor>(null);
-  const [name, setName] = useState(initialValues.name);
-  const [subject, setSubject] = useState(initialValues.subject);
-
-  const [format, setFormat] = useState<TemplateFormat>(initialValues.format);
-
   const initialDoc = useMemo(() => initialBlocksDocument(initial), [initial]);
 
-  const [documentValue, setDocumentValue] = useState<BlocksDocument>(() =>
-    initialDoc.ok ? initialDoc.document : createEmail()
+  const sourceDraft = useMemo(
+    () => ({
+      documentValue: initialDoc.ok ? initialDoc.document : createEmail(),
+      format: initialValues.format,
+      htmlSource: initialSources.html,
+      mjmlSource: initialSources.mjml,
+      name: initialValues.name,
+      subject: initialValues.subject,
+    }),
+    [
+      initialDoc,
+      initialSources.html,
+      initialSources.mjml,
+      initialValues.format,
+      initialValues.name,
+      initialValues.subject,
+    ]
   );
 
-  const [htmlSource, setHtmlSource] = useState(initialSources.html);
-  const [mjmlSource, setMjmlSource] = useState(initialSources.mjml);
+  const synced = useSyncedDraft(sourceDraft, {
+    isEqual: sameTemplateStudioDraft,
+    resetKey: initialValues.id ?? "new",
+  });
+
+  const latestDraftRef = useRef(synced.draft);
+
+  useLayoutEffect(() => {
+    latestDraftRef.current = synced.draft;
+  }, [synced.draft]);
+
+  const { documentValue, format, htmlSource, mjmlSource, name, subject } =
+    synced.draft;
+
+  const { setDraft } = synced;
+
+  const setName = (next: string) =>
+    setDraft((current) => ({ ...current, name: next }));
+
+  const setSubject = (next: string) =>
+    setDraft((current) => ({ ...current, subject: next }));
+
+  const setFormat = (next: TemplateFormat) =>
+    setDraft((current) => ({ ...current, format: next }));
+
+  const setDocumentValue = (next: BlocksDocument) =>
+    setDraft((current) => ({ ...current, documentValue: next }));
+
+  const setHtmlSource = (next: string) =>
+    setDraft((current) => ({ ...current, htmlSource: next }));
+
+  const setMjmlSource = (next: string) =>
+    setDraft((current) => ({ ...current, mjmlSource: next }));
+
   const mjml = useMjmlCompiler(format, mjmlSource, initialSources.compiledHtml);
 
   const [localError, setLocalError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
-  const currentSnapshot = templateStudioSnapshot({
-    documentValue,
-    format,
-    htmlSource,
-    mjmlSource,
-    name,
-    subject,
-  });
+  const guard = useUnsavedChangesGuard(initialDoc.ok && synced.isDirty);
 
-  const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
-
-  const guard = useUnsavedChangesGuard(
-    initialDoc.ok && currentSnapshot !== savedSnapshot
-  );
+  useEffect(() => {
+    onDirtyChange?.(initialDoc.ok && synced.isDirty);
+  }, [initialDoc.ok, onDirtyChange, synced.isDirty]);
 
   const budget = useTemplateBudgetBytes({
     documentValue,
@@ -1777,6 +1841,8 @@ const TemplateStudio = ({
     setExporting(true);
 
     try {
+      const submittedDraft = synced.draft;
+
       const built = await buildTemplatePayload({
         documentValue,
         editorElement: editorRef.current,
@@ -1817,9 +1883,12 @@ const TemplateStudio = ({
           to: "/templates/$templateId",
         });
       } else {
-        const submittedSnapshot = currentSnapshot;
         const updated = await updateTemplate.mutateAsync(built.payload);
-        setSavedSnapshot(submittedSnapshot);
+
+        if (sameTemplateStudioDraft(latestDraftRef.current, submittedDraft)) {
+          synced.markSaved(submittedDraft);
+        }
+
         setExporting(false);
         toast.add({ title: `Saved “${updated.name}”.` });
       }
@@ -1953,25 +2022,47 @@ export const EditTemplatePage = ({
 }) => {
   const query = useTemplate(organization.id, templateId);
   const targetKey = `${organization.id}:${templateId}`;
+  const [dirtyKey, setDirtyKey] = useState<string | null>(null);
+  const isDirty = dirtyKey === targetKey;
 
-  const [locked, setLocked] = useState<{
+  const [lastKnown, setLastKnown] = useState<{
     readonly key: string;
     readonly template: Template;
   } | null>(null);
 
-  const lockedTemplate = locked?.key === targetKey ? locked.template : null;
+  const handleDirtyChange = useCallback(
+    (dirty: boolean) => {
+      setDirtyKey((current) => {
+        if (dirty) {
+          return targetKey;
+        }
 
-  if (lockedTemplate === null) {
-    if (query.data !== undefined && query.data !== null) {
-      setLocked({ key: targetKey, template: query.data });
-    } else if (locked !== null) {
-      setLocked(null);
+        return current === targetKey ? null : current;
+      });
+    },
+    [targetKey]
+  );
+
+  const currentLastKnown =
+    lastKnown?.key === targetKey ? lastKnown.template : null;
+
+  if (query.data !== undefined && query.data !== null) {
+    if (currentLastKnown !== query.data) {
+      setLastKnown({ key: targetKey, template: query.data });
     }
+  } else if (query.data === null && !isDirty && currentLastKnown !== null) {
+    setLastKnown(null);
   }
 
-  const template = lockedTemplate ?? query.data;
+  let template: Template | null | undefined = query.data;
 
-  if (lockedTemplate === null && loadingFirstTime(query)) {
+  if (query.data === null && isDirty && currentLastKnown !== null) {
+    template = currentLastKnown;
+  } else if (query.data === undefined && isDirty && currentLastKnown !== null) {
+    template = currentLastKnown;
+  }
+
+  if (template === undefined && loadingFirstTime(query)) {
     return (
       <PageFrame>
         <PageAreaLoading label="Template" />
@@ -2017,6 +2108,7 @@ export const EditTemplatePage = ({
     <TemplateStudio
       initial={template}
       key={targetKey}
+      onDirtyChange={handleDirtyChange}
       organization={organization}
     />
   );

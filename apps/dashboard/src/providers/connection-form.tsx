@@ -10,11 +10,12 @@ import type {
 import { useForm, useStore } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { Schema } from "effect";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { RecentSignInDisclosure } from "../auth/recent-sign-in-notice.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import { Breakable } from "../layout/breakable.tsx";
 import {
   MailgunSections,
@@ -274,6 +275,24 @@ export const ConnectionForm = ({
   );
 
   const isFormDirty = useStore(form.store, (state) => state.isDirty);
+
+  const syncedConnection = useSyncedDraft(initialValues, {
+    isEqual: (left, right) => JSON.stringify(left) === JSON.stringify(right),
+    resetKey: connection === undefined ? "new" : "edit",
+  });
+
+  useEffect(() => {
+    if (connection === undefined || busy || isFormDirty) {
+      return;
+    }
+
+    if (
+      JSON.stringify(form.state.values) !==
+      JSON.stringify(syncedConnection.draft)
+    ) {
+      form.reset(syncedConnection.draft);
+    }
+  }, [busy, connection, form, isFormDirty, syncedConnection.draft]);
 
   usePersistProviderDraft(draftJson, isFormDirty, draftOrgId);
 

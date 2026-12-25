@@ -548,6 +548,7 @@ html[data-theme="mailquilt"]:has(.mq-frame-wrapper) {
   --text-color-kumo-default: var(--mq-frame-default);
   --text-color-kumo-strong: var(--mq-frame-text);
   --text-color-kumo-subtle: var(--mq-frame-subtle);
+  --text-color-kumo-danger: var(--color-red-400, oklch(70.4% 0.191 22.216));
   --color-kumo-base: var(--mq-frame);
   --color-kumo-tint: var(--mq-frame-active);
   --color-kumo-fill: var(--mq-frame-line);
@@ -2021,13 +2022,6 @@ aside.mq-frame {
   white-space: nowrap;
 }
 
-/* A List's name with its bar under it (640–1279px) gets room above and below. */
-@media (min-width: 640px) and (max-width: 1279px) {
-  .mq-table td.mq-name-with-bar {
-    padding-block: 0.75rem !important;
-  }
-}
-
 .mq-table td {
   height: 3rem;
   border-bottom: 1px solid var(--color-kumo-hairline);
@@ -2254,73 +2248,6 @@ aside.mq-frame {
 
 .mq-pick[data-invalid] {
   box-shadow: 0 0 0 1px var(--color-kumo-danger);
-}
-
-/* The reach line under the checklists: a block, the count in the display face, one quiet line. */
-.mq-reach {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  border-radius: 0.75rem;
-  background: var(--color-kumo-elevated);
-  padding: 0.875rem 1rem;
-  box-shadow: 0 0 0 1px var(--color-kumo-hairline);
-}
-
-.mq-reach[data-dimmed] .mq-reach-main,
-.mq-reach[data-dimmed] .mq-reach-number {
-  color: var(--text-color-kumo-subtle);
-}
-
-.mq-reach-main {
-  color: var(--text-color-kumo-default);
-  line-height: 1.5rem;
-  text-wrap: pretty;
-}
-
-.mq-reach-mark {
-  display: flex;
-  height: 1.5rem;
-  align-items: center;
-}
-
-.mq-reach-number {
-  font-family: var(--font-display);
-  font-size: 1.25rem;
-  line-height: 1;
-  font-weight: 600;
-  color: var(--text-color-kumo-strong);
-  font-variant-numeric: tabular-nums;
-}
-
-.mq-reach-block {
-  display: inline-block;
-  width: 0.75rem;
-  height: 0.75rem;
-  border-radius: var(--mq-batch-radius);
-  background: var(--mq-block-ink);
-}
-
-/* A small ring that turns while something is counted; still when motion is reduced. */
-.mq-spin {
-  display: inline-block;
-  width: 0.75rem;
-  height: 0.75rem;
-  border: 2px solid var(--color-kumo-hairline);
-  border-top-color: var(--mq-block-ink);
-  border-radius: 9999px;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .mq-spin {
-    animation: mq-turn 800ms linear infinite;
-  }
-}
-
-@keyframes mq-turn {
-  to {
-    transform: rotate(1turn);
-  }
 }
 
 /* A Campaign's Lists on its page and in Send now's dialog: one per line. */
@@ -3403,14 +3330,6 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   color: var(--text-color-kumo-strong);
 }
 
-.mq-qblock-dot {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  flex-shrink: 0;
-  border-radius: 2.5px;
-}
-
 .mq-branch-sq-yes {
   width: 8px;
   height: 8px;
@@ -3478,7 +3397,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   position: relative;
 }
 
-@media (max-width: 1279px) {
+@media (max-width: 79.999rem) {
   .mq-auto-workspace[data-inspector="open"],
   .mq-runs-workspace[data-inspector="open"] {
     grid-template-columns: minmax(0, 1fr);
@@ -3496,7 +3415,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   }
 }
 
-@media (max-width: 639px) {
+@media (max-width: 39.999rem) {
   .mq-auto-canvas {
     padding: 18px 16px 40px;
     overflow-x: visible;

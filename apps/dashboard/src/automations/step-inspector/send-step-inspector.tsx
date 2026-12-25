@@ -115,6 +115,30 @@ const SendingDomainHint = ({
     );
   }
 
+  if (
+    (domainStatus.status === "unchecked" ||
+      domainStatus.status === "not_ready") &&
+    domainStatus.domain !== "" &&
+    domainsCount > 0
+  ) {
+    const detail =
+      domainStatus.status === "unchecked"
+        ? `Sending domain ${domainStatus.domain} hasn’t been checked yet. Publishing will check its DNS records live.`
+        : `Sending domain ${domainStatus.domain} failed its last DNS check. Publishing will re-check its DNS records live.`;
+
+    return (
+      <p className="text-xs text-(--mq-warning-text)">
+        {detail}{" "}
+        <Link
+          className="underline underline-offset-2 hover:text-kumo-strong"
+          to="/domains"
+        >
+          Check DNS records
+        </Link>
+      </p>
+    );
+  }
+
   if (domainStatus.domain !== "" && domainsCount > 0) {
     return (
       <p className="text-xs text-kumo-danger">

@@ -272,9 +272,9 @@ describe("Transactional page", () => {
     });
   });
 
-  it("blocks in-browser test send when provider exists but sending domain is unverified", async () => {
+  it("blocks in-browser test send when provider exists but sending domain is not added", async () => {
     mockSupportEndpoints({
-      domains: [makeDomain("blocked")],
+      domains: [],
       providers: [makeProvider(true)],
       templates: [],
     });
@@ -290,9 +290,7 @@ describe("Transactional page", () => {
       name: "Verify a sending domain",
     });
 
-    expect(domainLink.getAttribute("href")).toBe(
-      "/domains/sdm_01h455vb4pex5vsknk084sn02q"
-    );
+    expect(domainLink.getAttribute("href")).toBe("/domains");
     expect(
       screen.queryByRole("button", { name: "Send test email" })
     ).toBeNull();
@@ -991,6 +989,44 @@ describe("Transactional page", () => {
         "Couldn’t load your provider or sending domain settings."
       )
     ).resolves.toBeDefined();
+  });
+
+  it("shows an advisory notice and still submits test send when sending domain is unchecked or previously blocked", async () => {
+    let submittedCount = 0;
+
+    mockSupportEndpoints({
+      domains: [makeDomain("blocked")],
+      providers: [makeProvider(true)],
+      templates: [],
+    });
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json(emptyPage())
+      ),
+      http.post(`*/api/organizations/${ORG.id}/transactional/send`, () => {
+        submittedCount += 1;
+
+        return HttpResponse.json(
+          {
+            _tag: "SendingDomainNotReady",
+            domain: "fernhillcoffee.com",
+            sendingDomainId: "sdm_01h455vb4pex5vsknk084sn02q",
+          },
+          { status: 409 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<StatefulTransactionalPage />);
+
+    const toInput = await screen.findByLabelText("To email");
+    expect(screen.getByText(/re-check its DNS records live/u)).toBeDefined();
+
+    fireEvent.change(toInput, { target: { value: "ada@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send test email" }));
+
+    await expect(screen.findByRole("alert")).resolves.toBeDefined();
+    expect(submittedCount).toBe(1);
   });
 });
 
