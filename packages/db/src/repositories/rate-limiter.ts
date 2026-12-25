@@ -10,7 +10,7 @@ const EXPIRED_ROWS_DELETED_PER_SWEEP = 5000;
 const MAX_PRUNE_CHUNKS_PER_RUN = 200;
 
 /**
- * Fixed windows in Postgres on the `UNLOGGED` `rate_limits` table. One atomic
+ * Fixed windows in Postgres on the `rate_limits` table. One atomic
  * upsert counts the request, resetting expired windows in place without any
  * per-request `DELETE`. Expired rows are pruned periodically in the background
  * via `pruneExpired`. A failed query is a defect: the request fails rather
