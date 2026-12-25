@@ -21,6 +21,7 @@ import { formatCount } from "../audience/format.ts";
 import {
   blockedBy,
   checkedWhen,
+  domainLiveCheckAdvisory,
   domainOf,
   recordsOf,
   statusOf,
@@ -443,7 +444,7 @@ const buildDomainCheck = ({
 
   const status = statusOf(domain);
 
-  if (status === "blocked" || refusal === "domain-held") {
+  if (refusal === "domain-held") {
     return {
       action: {
         href: `/domains/${domain.id}?${returnQuery}`,
@@ -453,6 +454,19 @@ const buildDomainCheck = ({
       id: "domain",
       mark: "fail",
       title: `${name} can’t send yet`,
+    } satisfies PreflightCheck;
+  }
+
+  if (status === "blocked") {
+    return {
+      action: {
+        href: `/domains/${domain.id}?${returnQuery}`,
+        label: "See its DNS records",
+      },
+      description: domainLiveCheckAdvisory(domain.domain, "blocked"),
+      id: "domain",
+      mark: "warn",
+      title: "Sending domain",
     } satisfies PreflightCheck;
   }
 

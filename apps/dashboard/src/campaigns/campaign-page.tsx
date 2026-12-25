@@ -765,8 +765,8 @@ const problemOf = (
     return "domain" satisfies Problem;
   }
 
-  // WARNING: a domain not checked yet isn't held here; sending checks it, and refuses it then if it fails.
-  if (statusOf(domain) === "blocked" || refusal === "domain-held") {
+  // WARNING: only a fresh server refusal holds the domain client-side; stale stored checks stay advisory so Send/Schedule trigger a live DNS lookup per ADR 0020.
+  if (refusal === "domain-held") {
     return "domain-held" satisfies Problem;
   }
 
@@ -1080,7 +1080,8 @@ const missedStillHolds = (
   missed: MissedScheduleReason | null,
   organization: Organization,
   problem: Problem | undefined,
-  billing: OrganizationBilling | undefined
+  billing: OrganizationBilling | undefined,
+  domain: SendingDomain | undefined
 ) => {
   if (missed === null) {
     return false;
@@ -1096,6 +1097,13 @@ const missedStillHolds = (
 
   if (missed === "organization-suspended") {
     return organization.suspendedAt !== null;
+  }
+
+  if (missed === "sending-domain-not-ready") {
+    return (
+      problem === "domain-held" ||
+      (domain !== undefined && statusOf(domain) === "blocked")
+    );
   }
 
   if (missed === "tracking-domain-required") {
@@ -1144,18 +1152,25 @@ const PageBanner = ({
 }) => {
   const { schedule } = campaign;
 
+  let scheduledProblem: Exclude<Problem, "already"> | undefined;
+
+  if (problem !== undefined && problem !== "already") {
+    scheduledProblem = problem;
+  } else if (domain !== undefined && statusOf(domain) === "blocked") {
+    scheduledProblem = "domain-held";
+  }
+
   if (
     campaign.status === "scheduled" &&
     schedule !== null &&
-    problem !== undefined &&
-    problem !== "already"
+    scheduledProblem !== undefined
   ) {
     return (
       <ScheduledProblemBanner
         campaign={campaign}
         lists={lists}
         organization={organization}
-        problem={problem}
+        problem={scheduledProblem}
         schedule={schedule}
         segments={segments}
         trialCap={trialCap}
@@ -1180,7 +1195,8 @@ const PageBanner = ({
     missed,
     organization,
     problem,
-    billing
+    billing,
+    domain
   );
 
   const showMissed =
@@ -1253,7 +1269,7 @@ const testSendBlockerOf = ({
     return "domain" as const;
   }
 
-  if (statusOf(domain) === "blocked" || refusal === "domain-held") {
+  if (refusal === "domain-held") {
     return "domain-held" as const;
   }
 
@@ -1302,8 +1318,22 @@ const stillHolds = (refused: Refused, loaded: Loaded) => {
     return refused.countedAt === loaded.countedAt;
   }
 
-  if (refused.reason === "domain" || refused.reason === "domain-held") {
+  if (refused.reason === "domain") {
     return refused.domains === loaded.domains;
+  }
+
+  if (refused.reason === "domain-held") {
+    if (refused.domains === loaded.domains) {
+      return true;
+    }
+
+    const fromEmail = domainOf(loaded.campaign.from.email);
+
+    const matching = loaded.domains.find(
+      (candidate) => candidate.domain.toLowerCase() === fromEmail
+    );
+
+    return matching !== undefined && statusOf(matching) === "blocked";
   }
 
   return refused.connections === loaded.connections;

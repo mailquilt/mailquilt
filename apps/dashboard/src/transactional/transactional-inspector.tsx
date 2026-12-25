@@ -17,7 +17,7 @@ import { WarningCircleIcon, XIcon } from "../icons/icons.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { trapMobileInspectorTab } from "../layout/focus-trap.ts";
-import { useMediaQuery } from "../layout/virtual-list.tsx";
+import { MAX_BELOW_XL_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 
 /** Display labels for transactional delivery statuses. */
 export const TRANSACTIONAL_STATUS_LABELS: Record<
@@ -405,7 +405,7 @@ export const TransactionalInspector = ({
 }) => {
   const asideRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const isMobileSheet = useMediaQuery("(max-width: 1279px)", false);
+  const isMobileSheet = useMediaQuery(MAX_BELOW_XL_QUERY, false);
 
   useEffect(() => {
     if (isMobileSheet) {
@@ -510,11 +510,13 @@ export const TransactionalInspector = ({
 
   return (
     <>
-      <div
-        aria-hidden="true"
-        className="fixed inset-0 z-60 bg-(--mq-scrim) xl:hidden"
-        onClick={handleClose}
-      />
+      {isMobileSheet ? (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-60 bg-(--mq-scrim)"
+          onClick={handleClose}
+        />
+      ) : null}
       <aside
         aria-label="Message details"
         aria-modal={isMobileSheet || undefined}
@@ -522,10 +524,12 @@ export const TransactionalInspector = ({
         ref={asideRef}
         role={isMobileSheet ? "dialog" : undefined}
       >
-        <span
-          aria-hidden="true"
-          className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line xl:hidden"
-        />
+        {isMobileSheet ? (
+          <span
+            aria-hidden="true"
+            className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
+          />
+        ) : null}
 
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-xl:px-4">
           <div className="min-w-0 flex-1">
@@ -555,16 +559,18 @@ export const TransactionalInspector = ({
           {renderBody()}
         </div>
 
-        <div className="shrink-0 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom xl:hidden">
-          <Button
-            className="h-11 w-full justify-center text-base"
-            onClick={handleClose}
-            type="button"
-            variant="secondary"
-          >
-            Close
-          </Button>
-        </div>
+        {isMobileSheet ? (
+          <div className="shrink-0 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom">
+            <Button
+              className="h-11 w-full justify-center text-base"
+              onClick={handleClose}
+              type="button"
+              variant="secondary"
+            >
+              Close
+            </Button>
+          </div>
+        ) : null}
       </aside>
     </>
   );

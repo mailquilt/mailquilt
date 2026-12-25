@@ -2085,4 +2085,66 @@ describe("writing and editing a campaign", () => {
       ])?.isInvalidated
     ).toBeTruthy();
   });
+
+  it("reconciles clean draft edits with background refetches without overwriting dirty edits", async () => {
+    const queryClient = createTestQueryClient();
+    let currentCampaign: DraftFixture = DRAFT;
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(currentCampaign))
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />,
+      { queryClient }
+    );
+
+    await screen.findByDisplayValue(DRAFT.subject);
+
+    currentCampaign = {
+      ...DRAFT,
+      subject: "Externally updated draft subject",
+    };
+
+    await queryClient.invalidateQueries({
+      queryKey: [
+        "organizations",
+        organization.id,
+        "campaigns",
+        "one",
+        DRAFT.id,
+      ],
+    });
+
+    await expect(
+      screen.findByDisplayValue("Externally updated draft subject")
+    ).resolves.toBeDefined();
+
+    type("Subject", "Local unsaved subject");
+
+    currentCampaign = {
+      ...DRAFT,
+      subject: "Another external subject",
+    };
+
+    await queryClient.invalidateQueries({
+      queryKey: [
+        "organizations",
+        organization.id,
+        "campaigns",
+        "one",
+        DRAFT.id,
+      ],
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText<HTMLInputElement>("Subject").value).toBe(
+        "Local unsaved subject"
+      );
+    });
+  });
 });

@@ -649,7 +649,7 @@ describe("templates dashboard UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save template" }));
 
     await expect(
-      screen.findByText("Template name must be at most 100 characters.")
+      screen.findByText("Use at most 100 characters.")
     ).resolves.toBeDefined();
     expect(screen.queryByText("MJML didn’t compile")).toBeNull();
     expect(
@@ -2725,5 +2725,103 @@ describe("templates dashboard UI", () => {
       await deleteHook.result.current.mutateAsync(TEMPLATE_ID);
     });
     expect(queryClient.getQueryState(key)?.isInvalidated).toBeTruthy();
+  });
+
+  it("reconciles clean template edits with background refetches without overwriting dirty edits", async () => {
+    const queryClient = createTestQueryClient();
+    let currentTemplate = HTML_TEMPLATE;
+
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`${TEMPLATES_URL}/${HTML_TEMPLATE.id}`, () =>
+        HttpResponse.json(currentTemplate)
+      )
+    );
+
+    renderWithOrganizations(
+      <EditTemplatePage
+        organization={organization}
+        templateId={TemplateIdSchema.make(HTML_TEMPLATE.id)}
+      />,
+      { queryClient }
+    );
+
+    await screen.findByDisplayValue(HTML_TEMPLATE.name);
+
+    currentTemplate = {
+      ...HTML_TEMPLATE,
+      name: "Externally renamed template",
+    };
+
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", ACME.id, "templates"],
+    });
+
+    await expect(
+      screen.findByDisplayValue("Externally renamed template")
+    ).resolves.toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Template name"), {
+      target: { value: "Dirty local template" },
+    });
+
+    currentTemplate = {
+      ...HTML_TEMPLATE,
+      name: "Another external rename",
+    };
+
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", ACME.id, "templates"],
+    });
+
+    expect(screen.getByLabelText<HTMLInputElement>("Template name").value).toBe(
+      "Dirty local template"
+    );
+  });
+
+  it("shows template schema errors directly for NUL characters instead of network or length fallbacks", async () => {
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    fireEvent.click(
+      within(
+        await screen.findByRole("group", { name: "Template editor format" })
+      ).getByRole("button", { name: "HTML" })
+    );
+
+    fireEvent.change(screen.getByLabelText("Template name"), {
+      target: { value: "Bad\0Name" },
+    });
+    fireEvent.change(screen.getByLabelText("HTML source"), {
+      target: { value: "<p>Hello</p>" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+    const nameAlert = await screen.findByRole("alert");
+    expect(nameAlert.textContent).toContain("NUL");
+    expect(nameAlert.textContent).not.toContain("100 characters");
+
+    fireEvent.change(screen.getByLabelText("Template name"), {
+      target: { value: "Valid name" },
+    });
+    fireEvent.change(screen.getByLabelText("HTML source"), {
+      target: { value: "<p>Hello\0world</p>" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+    const htmlAlert = await screen.findByRole("alert");
+    expect(htmlAlert.textContent).toContain("NUL");
+    expect(htmlAlert.textContent).not.toContain("Check your connection");
   });
 });

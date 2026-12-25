@@ -20,6 +20,7 @@ import {
   renderWithOrganizations,
   TestOrganizationsProvider,
 } from "../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { ConnectPage, EditPage } from "./connection-pages.tsx";
 
@@ -2049,6 +2050,60 @@ describe("Also use these credentials for Account emails", () => {
       hostedRegion: null,
       initialDisclaimer: null,
       initialRegion: null,
+    });
+  });
+
+  it("reconciles clean edit form state with background refetches without overwriting dirty edits", async () => {
+    const queryClient = createTestQueryClient();
+    let currentConnections = [POSTMARK];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json(currentConnections))
+    );
+
+    renderWithOrganizations(
+      <EditPage
+        organization={organization}
+        providerConnectionId={ProviderConnectionIdSchema.make(POSTMARK.id)}
+      />,
+      { queryClient }
+    );
+
+    await screen.findByDisplayValue("Postmark");
+
+    currentConnections = [
+      {
+        ...POSTMARK,
+        name: "Postmark EU",
+      },
+    ];
+
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", organization.id, "provider-connections"],
+    });
+
+    await expect(
+      screen.findByDisplayValue("Postmark EU")
+    ).resolves.toBeDefined();
+
+    type("Name", "Local edited name");
+
+    currentConnections = [
+      {
+        ...POSTMARK,
+        name: "Postmark US",
+      },
+    ];
+
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", organization.id, "provider-connections"],
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe(
+        "Local edited name"
+      );
     });
   });
 });

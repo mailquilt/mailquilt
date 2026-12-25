@@ -447,4 +447,30 @@ describe("Campaign delivery issues", () => {
       document.removeEventListener("click", cancelAnchorClick, true);
     }
   });
+
+  it("renders a single category switcher without mismatched Tailwind sm visibility wrappers", async () => {
+    const matchMediaSpy = vi.spyOn(window, "matchMedia");
+
+    server.use(http.get(ISSUES, () => HttpResponse.json(emptyPage())));
+
+    try {
+      renderIssues(makeReport({ bounced: 1, hardBounced: 1 }));
+
+      const tablist = await screen.findByRole("tablist", {
+        name: "Delivery issue type",
+      });
+
+      const queriesSeen = matchMediaSpy.mock.calls.map(([query]) => query);
+
+      expect({
+        hasRemPhoneQuery: queriesSeen.includes("(max-width: 39.999rem)"),
+        smBlockWrapper: tablist.closest(".sm\\:block"),
+      }).toStrictEqual({
+        hasRemPhoneQuery: true,
+        smBlockWrapper: null,
+      });
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
+  });
 });

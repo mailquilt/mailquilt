@@ -1794,11 +1794,11 @@ describe("automation flowchart builder", () => {
 
   it("warns before switching HTML to Visual editor when custom HTML exists without a document", async () => {
     server.use(
-      ...commonHandlers(),
       http.get(
         `*/api/organizations/:organizationId/automations/${AUT_ID}`,
         () => HttpResponse.json(ACTIVE_AUTOMATION)
-      )
+      ),
+      ...commonHandlers()
     );
 
     renderWithOrganizations(
@@ -1870,11 +1870,11 @@ describe("automation flowchart builder", () => {
 
   it("warns before closing Edit email dialog with unapplied edits via Escape, backdrop, Cancel, or Close button", async () => {
     server.use(
-      ...commonHandlers(),
       http.get(
         `*/api/organizations/:organizationId/automations/${AUT_ID}`,
         () => HttpResponse.json(ACTIVE_AUTOMATION)
-      )
+      ),
+      ...commonHandlers()
     );
 
     renderWithOrganizations(
@@ -2119,11 +2119,11 @@ describe("automation flowchart builder", () => {
 
   it("moves focus to the enabled sibling reorder button when moving a step to a boundary", async () => {
     server.use(
-      ...commonHandlers(),
       http.get(
         `*/api/organizations/:organizationId/automations/${AUT_ID}`,
         () => HttpResponse.json(ACTIVE_AUTOMATION)
-      )
+      ),
+      ...commonHandlers()
     );
 
     renderWithOrganizations(
@@ -3505,5 +3505,115 @@ describe("automation flowchart builder", () => {
         "Event property keys must be at most 128 characters."
       )
     ).resolves.toBeTruthy();
+  });
+
+  it("allows publishing when a sending domain is unchecked or previously blocked so the server checks DNS live", async () => {
+    let publishCalls = 0;
+
+    server.use(
+      http.get(`*/api/organizations/:organizationId/sending-domains`, () =>
+        HttpResponse.json([
+          {
+            ...DOMAIN_READY,
+            check: null,
+          },
+        ])
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () =>
+          HttpResponse.json({
+            ...ACTIVE_AUTOMATION,
+            draftDefinition: {
+              ...ACTIVE_AUTOMATION.draftDefinition,
+              steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
+                step.id === "send_1"
+                  ? { ...step, subject: "Updated welcome email" }
+                  : step
+              ),
+            },
+          })
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/publish`,
+        () => {
+          publishCalls += 1;
+
+          return HttpResponse.json(
+            {
+              _tag: "SendingDomainNotReady",
+              domain: "fernhillcoffee.com",
+              sendingDomainId: DOMAIN_READY.id,
+            },
+            { status: 409 }
+          );
+        }
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Publish v3" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(publishCalls).toBe(1);
+    expect(alert.textContent).toContain("cannot send yet");
+  });
+
+  it("renders inspector scrim and add-step picker using rem-aligned media queries without mismatched Tailwind wrappers", async () => {
+    const matchMediaSpy = vi.spyOn(window, "matchMedia");
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    try {
+      renderWithOrganizations(
+        <AutomationDetailPage
+          automationId={AUT_ID}
+          onSearchChange={() => {}}
+          organization={organization}
+          search={{}}
+        />
+      );
+
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: /^Send email.*Welcome to Fernhill Coffee/u,
+        })
+      );
+
+      await screen.findByRole("complementary", {
+        name: "Send email step inspector",
+      });
+
+      const queriesSeen = new Set(
+        matchMediaSpy.mock.calls.map(([query]) => query)
+      );
+
+      expect({
+        hasInspectorQuery: queriesSeen.has("(max-width: 79.999rem)"),
+        hasPickerQuery: queriesSeen.has("(max-width: 39.999rem)"),
+        scrim: document.querySelector(".z-60.bg-\\(--mq-scrim\\)"),
+      }).toStrictEqual({
+        hasInspectorQuery: true,
+        hasPickerQuery: true,
+        scrim: null,
+      });
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
   });
 });

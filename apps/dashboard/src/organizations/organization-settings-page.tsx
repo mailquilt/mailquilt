@@ -22,6 +22,7 @@ import {
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import { CheckIcon, WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
@@ -99,8 +100,12 @@ const OrganizationNameSection = ({
   const toasts = useConfirmationToast();
   const formId = useId();
 
+  const synced = useSyncedDraft(organization.name, {
+    resetKey: organization.id,
+  });
+
   const form = useForm({
-    defaultValues: { name: organization.name },
+    defaultValues: { name: synced.draft },
     onSubmit: ({ value }) => {
       if (update.isPending) {
         return;
@@ -110,6 +115,7 @@ const OrganizationNameSection = ({
 
       update.mutate(name, {
         onSuccess: (saved) => {
+          synced.markSaved(saved.name);
           form.reset({ name: saved.name });
           toasts.add({ title: "Saved organization name" });
         },
@@ -117,6 +123,18 @@ const OrganizationNameSection = ({
     },
     validators: { onSubmit: Schema.toStandardSchemaV1(NameForm) },
   });
+
+  const isDirty = useStore(form.store, (state) => state.isDirty);
+
+  useEffect(() => {
+    if (isDirty || update.isPending) {
+      return;
+    }
+
+    if (form.state.values.name !== synced.draft) {
+      form.reset({ name: synced.draft });
+    }
+  }, [form, isDirty, synced.draft, update.isPending]);
 
   if (!canManage) {
     return (
@@ -196,8 +214,12 @@ const PostalAddressSection = ({
   const toasts = useConfirmationToast();
   const formId = useId();
 
+  const synced = useSyncedDraft(organization.postalAddress ?? "", {
+    resetKey: organization.id,
+  });
+
   const form = useForm({
-    defaultValues: { postalAddress: organization.postalAddress ?? "" },
+    defaultValues: { postalAddress: synced.draft },
     onSubmit: ({ value }) => {
       if (update.isPending) {
         return;
@@ -206,11 +228,28 @@ const PostalAddressSection = ({
       const { postalAddress } = Schema.decodeSync(AddressForm)(value);
 
       update.mutate(postalAddress, {
-        onSuccess: () => toasts.add({ title: "Saved the postal address" }),
+        onSuccess: (saved) => {
+          const nextAddress = saved.postalAddress ?? "";
+          synced.markSaved(nextAddress);
+          form.reset({ postalAddress: nextAddress });
+          toasts.add({ title: "Saved the postal address" });
+        },
       });
     },
     validators: { onSubmit: Schema.toStandardSchemaV1(AddressForm) },
   });
+
+  const isDirty = useStore(form.store, (state) => state.isDirty);
+
+  useEffect(() => {
+    if (isDirty || update.isPending) {
+      return;
+    }
+
+    if (form.state.values.postalAddress !== synced.draft) {
+      form.reset({ postalAddress: synced.draft });
+    }
+  }, [form, isDirty, synced.draft, update.isPending]);
 
   const typed = useStore(form.store, (state) => state.values.postalAddress);
 

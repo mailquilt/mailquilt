@@ -8,7 +8,6 @@ import {
   TrackingDomainRequired,
 } from "@repo/domain";
 import type {
-  Campaign,
   CampaignId,
   Organization,
   Segment,
@@ -484,20 +483,10 @@ export const EditCampaignPage = ({
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
   const queryClient = useQueryClient();
-  const [lockedDraft, setLockedDraft] = useState<Campaign | null>(null);
   const [savingAction, setSavingAction] = useState<"save" | "test">("save");
   const testing = useDialog();
   const saveAndTestButton = useRef<HTMLButtonElement>(null);
   const staleDraft = useRef(false);
-
-  if (
-    lockedDraft === null &&
-    campaign.data !== undefined &&
-    campaign.data !== null &&
-    campaign.data.status === "draft"
-  ) {
-    setLockedDraft(campaign.data);
-  }
 
   useEffect(
     () => () => {
@@ -513,12 +502,12 @@ export const EditCampaignPage = ({
   if (
     choices.loading ||
     loadingFirstTime(instanceStatus) ||
-    (lockedDraft === null && loadingFirstTime(campaign))
+    loadingFirstTime(campaign)
   ) {
     return <PageAreaLoading label="Loading the draft" />;
   }
 
-  const draft = lockedDraft ?? campaign.data;
+  const draft = campaign.data;
   const ownPage = `/campaigns/${campaignId}`;
 
   const crumbs =
@@ -618,7 +607,6 @@ export const EditCampaignPage = ({
                     },
                     onSuccess: async (saved) => {
                       markSaved();
-                      setLockedDraft(saved);
                       await updateQueryData(
                         queryClient,
                         campaignKey(organization.id, campaignId),
