@@ -234,12 +234,16 @@ export { ProcessContactImport } from "./contacts/process-contact-import.ts";
 export { PollSmtpBounceMailbox } from "./providers/smtp/poll-smtp-bounce-mailbox.ts";
 
 export {
+  EvaluateCampaignSample,
   PrepareCampaignSnapshot,
   SendCampaignBatch,
   StartScheduledCampaign,
 } from "./campaigns/campaign-jobs.ts";
 
-export { SendConfirmationEmail } from "./lists/list-jobs.ts";
+export {
+  SendConfirmationEmail,
+  VerifySignupAddress,
+} from "./lists/list-jobs.ts";
 
 export {
   ContactFields,

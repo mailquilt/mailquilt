@@ -514,7 +514,11 @@ export const postmarkProviderLayer = Layer.effect(
     ) =>
       Effect.gen(function* callPostmarkInspect() {
         const safeToken = yield* readHeaderSafeToken(serverToken);
-        yield* checkHost;
+        yield* checkHost.pipe(
+          Effect.catchTag("SendDeferred", (deferred) =>
+            Effect.fail(deferred.failed)
+          )
+        );
 
         const request = buildRequest(`https://${POSTMARK_HOST}`).pipe(
           HttpClientRequest.setHeader("accept", "application/json"),
@@ -988,9 +992,16 @@ export const postmarkProviderLayer = Layer.effect(
 
           const decodedList = decodeWebhooksListResponse(listResponse.text);
 
-          const existingWebhooks = Option.isSome(decodedList)
-            ? (decodedList.value.Webhooks ?? [])
-            : [];
+          if (Option.isNone(decodedList)) {
+            return {
+              eventsConfigured: [],
+              reason:
+                "Postmark returned an unreadable webhook list. Configure the webhook and secret manually from Bounces and complaints.",
+              webhookConfigured: false,
+            } satisfies PostmarkConfiguredWebhooks;
+          }
+
+          const existingWebhooks = decodedList.value.Webhooks ?? [];
 
           const existing = existingWebhooks.find(
             (hook) => hook.Url.trim() === input.webhookUrl

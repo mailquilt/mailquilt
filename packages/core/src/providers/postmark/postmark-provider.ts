@@ -74,7 +74,27 @@ export interface VerifiedPostmarkWebhook {
   readonly unsubscribe: Option.Option<ProviderUnsubscribe>;
 }
 
-const HARD_BOUNCE_TYPE_CODE = 1;
+const HARD_BOUNCE_TYPES = new Set(["BadEmailAddress", "HardBounce"]);
+
+const HARD_BOUNCE_TYPE_CODES = new Set([1, 100_000]);
+
+const SOFT_BOUNCE_TYPES = new Set([
+  "Blocked",
+  "DMARCPolicy",
+  "DnsError",
+  "SoftBounce",
+  "SpamNotification",
+  "Transient",
+  "Unknown",
+]);
+
+const SOFT_BOUNCE_TYPE_CODES = new Set([
+  2, 256, 512, 2048, 4096, 100_006, 100_009,
+]);
+
+const COMPLAINT_BOUNCE_TYPES = new Set(["SpamComplaint"]);
+
+const COMPLAINT_BOUNCE_TYPE_CODES = new Set([100_001]);
 
 const PostmarkWebhookBodySchema = Schema.fromJsonString(
   Schema.Struct({
@@ -139,14 +159,40 @@ const mapPostmarkFeedback = (
   }
 
   if (payload.RecordType === "Bounce") {
-    const isHard =
-      payload.Type === "HardBounce" ||
-      payload.TypeCode === HARD_BOUNCE_TYPE_CODE;
+    const type = payload.Type;
+    const typeCode = payload.TypeCode;
 
-    return Option.some<ProviderFeedback>({
-      kind: isHard ? "hard-bounce" : "soft-bounce",
-      providerMessageId,
-    });
+    if (
+      (type !== undefined && COMPLAINT_BOUNCE_TYPES.has(type)) ||
+      (typeCode !== undefined && COMPLAINT_BOUNCE_TYPE_CODES.has(typeCode))
+    ) {
+      return Option.some<ProviderFeedback>({
+        kind: "complaint",
+        providerMessageId,
+      });
+    }
+
+    if (
+      (type !== undefined && HARD_BOUNCE_TYPES.has(type)) ||
+      (typeCode !== undefined && HARD_BOUNCE_TYPE_CODES.has(typeCode))
+    ) {
+      return Option.some<ProviderFeedback>({
+        kind: "hard-bounce",
+        providerMessageId,
+      });
+    }
+
+    if (
+      (type !== undefined && SOFT_BOUNCE_TYPES.has(type)) ||
+      (typeCode !== undefined && SOFT_BOUNCE_TYPE_CODES.has(typeCode))
+    ) {
+      return Option.some<ProviderFeedback>({
+        kind: "soft-bounce",
+        providerMessageId,
+      });
+    }
+
+    return Option.none<ProviderFeedback>();
   }
 
   return Option.none<ProviderFeedback>();

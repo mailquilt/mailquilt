@@ -155,24 +155,19 @@ const readNextStreamChunk = async <S extends StreamChunkReader>(
   }
 };
 
-const resolveContentType = async (file: ReturnType<S3Client["file"]>) => {
-  if (file.type.length > 0) {
-    return file.type;
-  }
+const DEFAULT_S3_CONTENT_TYPE = "application/octet-stream";
 
-  try {
-    const stat = await file.stat();
-
-    return stat.type.length > 0 ? stat.type : "application/octet-stream";
-  } catch {
-    return "application/octet-stream";
-  }
-};
+const resolveContentType = (_file: ReturnType<S3Client["file"]>) =>
+  DEFAULT_S3_CONTENT_TYPE;
 
 /**
  * S3-compatible `Storage` adapter backed by Bun's native `S3Client` (Zig
  * SigV4 signing and HTTP client). Uses path-style URLs so it works identically
  * against AWS S3, Cloudflare R2, and self-hosted MinIO.
+ *
+ * `get()` and `getStream()` return `"application/octet-stream"` as `contentType`
+ * to avoid an extra `HEAD` round-trip per object read; callers serving user
+ * uploads must use persisted metadata for HTTP `Content-Type`.
  */
 export const s3StorageLayer = (config: S3StorageConfig) =>
   Layer.sync(Storage, () => {
@@ -213,7 +208,7 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
 
               try {
                 const body = await file.bytes();
-                const contentType = await resolveContentType(file);
+                const contentType = resolveContentType(file);
 
                 return Option.some({
                   body,
@@ -247,7 +242,7 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
 
               try {
                 const first = await reader.read();
-                const contentType = await resolveContentType(file);
+                const contentType = resolveContentType(file);
 
                 signal.removeEventListener("abort", cancelOnAbort);
 

@@ -1409,7 +1409,29 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(chunkPoll.hasMore, true);
           assert.strictEqual(chunkPoll.skipped, 100);
 
-          const followUpJobs = (yield* inbox.takeAll).filter(
+          const immediateFollowUps = (yield* TestClock.withLive(
+            inbox.takeAll
+          )).filter(
+            (msg) =>
+              msg._tag === "PollSmtpBounceMailbox" &&
+              msg.providerConnectionId === smtp.id
+          );
+
+          assert.lengthOf(immediateFollowUps, 0);
+
+          const followUpJobs = (yield* Effect.gen(
+            function* takeDelayedFollowUp() {
+              const now = yield* TestClock.withLive(DateTime.now);
+
+              yield* TestClock.setTime(
+                DateTime.toEpochMillis(
+                  DateTime.addDuration(now, Duration.seconds(16))
+                )
+              );
+
+              return yield* inbox.takeAll;
+            }
+          ).pipe(Effect.provide(TestClock.layer()))).filter(
             (msg) =>
               msg._tag === "PollSmtpBounceMailbox" &&
               msg.providerConnectionId === smtp.id

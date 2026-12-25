@@ -137,10 +137,13 @@ describe("S3 storage adapter", () => {
 
           if (Option.isSome(got)) {
             assert.deepStrictEqual([...got.value.body], [...body]);
-            assert.strictEqual(got.value.contentType, "image/png");
+            assert.strictEqual(
+              got.value.contentType,
+              "application/octet-stream"
+            );
           }
 
-          assert.strictEqual(recorded.length, 4);
+          assert.strictEqual(recorded.length, 3);
 
           for (const req of recorded) {
             assert.strictEqual(
@@ -157,8 +160,7 @@ describe("S3 storage adapter", () => {
           assert.strictEqual(recorded[0]?.contentType, "image/png");
           assert.deepStrictEqual([...(recorded[0]?.body ?? [])], [...body]);
           assert.strictEqual(recorded[1]?.method, "GET");
-          assert.strictEqual(recorded[2]?.method, "HEAD");
-          assert.strictEqual(recorded[3]?.method, "DELETE");
+          assert.strictEqual(recorded[2]?.method, "DELETE");
         }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
     );
   });
@@ -260,7 +262,7 @@ describe("S3 storage adapter", () => {
   );
 
   it.effect(
-    "getStream resolves real content-type via stat on extensionless keys and times out on stalled subsequent chunks",
+    "getStream avoids redundant HEAD requests and times out on stalled subsequent chunks",
     () =>
       Effect.gen(function* testStreamMimeAndChunkTimeout() {
         const partA = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
@@ -271,7 +273,7 @@ describe("S3 storage adapter", () => {
               headers: { "content-type": "image/webp" },
               status: 200,
             }),
-          (endpoint) =>
+          (endpoint, recorded) =>
             Effect.gen(function* checkStreamMime() {
               const storage = yield* Storage;
 
@@ -286,9 +288,17 @@ describe("S3 storage adapter", () => {
               assert.isTrue(Option.isSome(result));
 
               if (Option.isSome(result)) {
-                assert.strictEqual(result.value.contentType, "image/webp");
+                assert.strictEqual(
+                  result.value.contentType,
+                  "application/octet-stream"
+                );
                 yield* Stream.runDrain(result.value.body);
               }
+
+              assert.deepStrictEqual(
+                recorded.map((req) => req.method),
+                ["GET"]
+              );
             }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
         );
 

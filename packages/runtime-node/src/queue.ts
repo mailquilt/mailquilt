@@ -170,6 +170,8 @@ export const QUEUE_MAINTENANCE_INTERVAL_SECONDS = 300;
 
 export const POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY = 2;
 
+export const POLL_SMTP_BOUNCES_QUEUE_GROUP_CONCURRENCY = 1;
+
 export const SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY = 1;
 
 export const PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY = 1;
@@ -1299,17 +1301,10 @@ export const PgBossQueueLive = Layer.effectContext(
               const data = yield* encodeMessage(message);
               const queue = yield* queueFor(message, resolveLane);
 
-              const payload: QueueJobPayload = { data };
-
-              if (
-                message._tag === "SendCampaignBatch" ||
-                message._tag === "PrepareCampaignSnapshot" ||
-                message._tag === "SendTransactionalMessage" ||
-                message._tag === "SendConfirmationEmail" ||
-                message._tag === "AdvanceAutomationRun"
-              ) {
-                payload.group = { id: message.organizationId };
-              }
+              const payload: QueueJobPayload = {
+                data,
+                group: { id: message.organizationId },
+              };
 
               if (
                 message._tag === "SendConfirmationEmail" &&
@@ -2223,6 +2218,10 @@ export const makeQueueWorkersLive = (options?: {
       yield* registerMessageWorker(POLL_SMTP_BOUNCES_QUEUE, {
         burstWhenBatchFull: true,
         localConcurrency: POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
+        localGroupConcurrency: Math.min(
+          POLL_SMTP_BOUNCES_QUEUE_GROUP_CONCURRENCY,
+          POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY
+        ),
       });
       yield* registerMessageWorker(LEGACY_MESSAGES_QUEUE, {
         localConcurrency: LEGACY_MESSAGES_QUEUE_CONCURRENCY,

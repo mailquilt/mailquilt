@@ -723,6 +723,52 @@ describe("Mailgun provider adapter", () => {
         assert.isFalse(forbidden.webhookConfigured);
         assert.isNull(forbidden.httpSigningKey);
         assert.isNotNull(forbidden.reason);
+
+        yield* fake.enqueue(
+          {
+            body: JSON.stringify({ http_signing_key: SIGNING_KEY }),
+            status: 200,
+          },
+          { body: "not valid json", status: 200 }
+        );
+
+        const unreadableList = yield* provider.configureWebhooks({
+          apiKey: Redacted.make(SECRET_API_KEY),
+          domain: "mg.example.com",
+          region: "us",
+          webhookUrl: targetUrl,
+        });
+
+        assert.isFalse(unreadableList.webhookConfigured);
+        assert.isNull(unreadableList.httpSigningKey);
+        assert.include(unreadableList.reason ?? "", "unreadable webhook list");
+
+        yield* fake.enqueue(
+          {
+            body: JSON.stringify({ http_signing_key: SIGNING_KEY }),
+            status: 200,
+          },
+          {
+            body: JSON.stringify({
+              webhooks: {
+                complained: { urls: [targetUrl] },
+                delivered: null,
+                permanent_fail: { urls: [targetUrl] },
+                temporary_fail: { urls: [targetUrl] },
+              },
+            }),
+            status: 200,
+          }
+        );
+
+        const toleratesNullUnrelated = yield* provider.configureWebhooks({
+          apiKey: Redacted.make(SECRET_API_KEY),
+          domain: "mg.example.com",
+          region: "us",
+          webhookUrl: targetUrl,
+        });
+
+        assert.isTrue(toleratesNullUnrelated.webhookConfigured);
       }).pipe(Effect.provide(makeFakeMailgunLayer()))
   );
 

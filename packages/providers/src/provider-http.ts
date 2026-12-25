@@ -1,7 +1,9 @@
-import { OutboundGuard } from "@repo/core";
+import { OutboundGuard, SendDeferred } from "@repo/core";
 import { SendFailed } from "@repo/domain";
 import { Cause, Clock, Deferred, Effect, Exit, Stream } from "effect";
 import type { HttpClientResponse } from "effect/http";
+
+import { formatFailureDetail } from "./failure-detail.ts";
 
 const MAX_RESPONSE_BYTES = 64 * 1024;
 
@@ -83,7 +85,7 @@ export const makeCachedHostCheck = (vendorLabel: string) =>
 
     const inFlight = new Map<
       string,
-      Deferred.Deferred<Exit.Exit<void, SendFailed>>
+      Deferred.Deferred<Exit.Exit<void, SendFailed | SendDeferred>>
     >();
 
     return (host: string, port: number) =>
@@ -108,13 +110,35 @@ export const makeCachedHostCheck = (vendorLabel: string) =>
             }
 
             yield* guard.check(host, port).pipe(
-              Effect.mapError(
-                () =>
-                  new SendFailed({
-                    detail: `${vendorLabel} host was refused by the outbound guard.`,
-                    reason: "blocked",
-                  })
-              )
+              Effect.catchTags({
+                HostLookupFailed: (error) =>
+                  Effect.fail(
+                    new SendDeferred({
+                      everyEmail: true,
+                      failed: new SendFailed({
+                        detail: formatFailureDetail(
+                          `Couldn't look up ${error.host}: ${error.detail}`,
+                          `Couldn't look up ${error.host}.`
+                        ),
+                        reason: "unreachable",
+                      }),
+                    })
+                  ),
+                HostNotFound: (error) =>
+                  Effect.fail(
+                    new SendFailed({
+                      detail: `${error.host} has no address.`,
+                      reason: "host-not-found",
+                    })
+                  ),
+                OutboundBlocked: () =>
+                  Effect.fail(
+                    new SendFailed({
+                      detail: `${vendorLabel} host was refused by the outbound guard.`,
+                      reason: "blocked",
+                    })
+                  ),
+              })
             );
 
             const checkedAtMs = yield* Clock.currentTimeMillis;

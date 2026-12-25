@@ -56,12 +56,26 @@ export const makeAddressVerifierRequester = (config: {
     }) =>
       Effect.gen(function* callVendor() {
         yield* guard.check(config.host, HTTPS_PORT).pipe(
-          Effect.mapError(
-            () =>
-              new AddressVerificationUnavailable({
-                detail: `${config.vendorLabel} host was refused by the outbound guard.`,
-              })
-          )
+          Effect.catchTags({
+            HostLookupFailed: () =>
+              Effect.fail(
+                new AddressVerificationUnavailable({
+                  detail: `Couldn't look up ${config.vendorLabel} host.`,
+                })
+              ),
+            HostNotFound: () =>
+              Effect.fail(
+                new AddressVerificationUnavailable({
+                  detail: `${config.vendorLabel} host has no address.`,
+                })
+              ),
+            OutboundBlocked: () =>
+              Effect.fail(
+                new AddressVerificationUnavailable({
+                  detail: `${config.vendorLabel} host was refused by the outbound guard.`,
+                })
+              ),
+          })
         );
 
         let request = HttpClientRequest.get(input.url).pipe(

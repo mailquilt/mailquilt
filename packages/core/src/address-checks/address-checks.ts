@@ -36,6 +36,10 @@ const MX_TIMEOUT_CACHE_TTL_MS = 30_000;
 
 const SIGNUP_MX_BUDGET_MS = 2500;
 
+const IMPORT_MX_DOMAIN_BUDGET_MS = 2500;
+
+const IMPORT_MX_BATCH_BUDGET_MS = 10_000;
+
 const MX_CACHE_MAX_ENTRIES = 10_000;
 
 const FLAG_ORDER: readonly AddressFlag[] = ["disposable", "no_mx", "role"];
@@ -640,9 +644,23 @@ export const evaluateEmailAddressBatch = (
     }
 
     if (domainsToLookup.size > 0) {
+      const startedAtMs = yield* Clock.currentTimeMillis;
+
       yield* Effect.forEach(
         domainsToLookup,
-        (domain) => checkDomainMx(domain, mxCache),
+        (domain) =>
+          Effect.gen(function* lookupBatchDomain() {
+            const elapsedMs = (yield* Clock.currentTimeMillis) - startedAtMs;
+            const remainingMs = IMPORT_MX_BATCH_BUDGET_MS - elapsedMs;
+
+            if (remainingMs <= 0) {
+              return;
+            }
+
+            yield* checkDomainMx(domain, mxCache, {
+              budgetMs: Math.min(IMPORT_MX_DOMAIN_BUDGET_MS, remainingMs),
+            });
+          }),
         { concurrency: MX_BATCH_CONCURRENCY, discard: true }
       );
     }

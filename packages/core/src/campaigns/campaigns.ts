@@ -2790,10 +2790,9 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
     }
 
     if (message._tag === "PollSmtpBounceMailbox") {
-      return yield* pollSmtpBounceMailbox(message.providerConnectionId).pipe(
-        Effect.asVoid,
-        asQueuedFor(message)
-      );
+      return yield* pollSmtpBounceMailbox(message.providerConnectionId, {
+        chainedPollCount: message.chainedPollCount,
+      }).pipe(Effect.asVoid, asQueuedFor(message));
     }
 
     if (message._tag === "PrepareCampaignSnapshot") {

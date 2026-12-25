@@ -154,7 +154,11 @@ export const cloudflareDnsLayer = Layer.effect(
           return yield* INVALID_TOKEN;
         }
 
-        yield* checkCachedHost(CLOUDFLARE_HOST, HTTPS_PORT);
+        yield* checkCachedHost(CLOUDFLARE_HOST, HTTPS_PORT).pipe(
+          Effect.catchTag("SendDeferred", (deferred) =>
+            Effect.fail(deferred.failed)
+          )
+        );
 
         const response = yield* http
           .execute(HttpClientRequest.bearerToken(request, apiToken))

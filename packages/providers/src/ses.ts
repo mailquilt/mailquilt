@@ -708,6 +708,13 @@ const setBounded = <V>(
   cache.set(key, value);
 };
 
+const STS_THROTTLING_CODES = new Set([
+  "RequestLimitExceeded",
+  "ServiceUnavailable",
+  "Throttling",
+  "ThrottlingException",
+]);
+
 const xmlTag = (xml: string, tag: string) => {
   const match = new RegExp(`<${tag}>([^<]+)</${tag}>`, "u").exec(xml);
 
@@ -893,6 +900,8 @@ export const sesProviderLayer = Layer.effect(
             );
 
             if (response.status < 200 || response.status > 299) {
+              const code = xmlTag(xml, "Code");
+
               const message =
                 xmlTag(xml, "Message") ??
                 `AWS STS answered ${response.status} when assuming the IAM role.`;
@@ -902,7 +911,11 @@ export const sesProviderLayer = Layer.effect(
                 "Could not assume IAM role."
               );
 
-              if (response.status === 429 || response.status >= SERVER_ERROR) {
+              if (
+                response.status === 429 ||
+                response.status >= SERVER_ERROR ||
+                (code !== undefined && STS_THROTTLING_CODES.has(code))
+              ) {
                 return yield* new SendDeferred({
                   everyEmail: true,
                   failed: new SendFailed({ detail, reason: "failed" }),

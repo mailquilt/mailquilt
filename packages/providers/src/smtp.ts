@@ -447,10 +447,18 @@ const baseTransportOptions = (
 const credentialsSecretsOf = (settings: SmtpSettings) =>
   Option.match(settings.credentials, {
     onNone: () => [] as const,
-    onSome: ({ password, username }) => [
-      Redacted.value(username),
-      Redacted.value(password),
-    ],
+    onSome: ({ password, username }) => {
+      const user = Redacted.value(username);
+      const pass = Redacted.value(password);
+
+      return [
+        Buffer.from(`\u0000${user}\u0000${pass}`, "utf-8").toString("base64"),
+        Buffer.from(pass, "utf-8").toString("base64"),
+        Buffer.from(user, "utf-8").toString("base64"),
+        pass,
+        user,
+      ];
+    },
   });
 
 const verifyWithConnection = (

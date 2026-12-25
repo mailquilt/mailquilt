@@ -18,9 +18,12 @@ if count == 1 then
   return {1, tonumber(ARGV[1])}
 end
 local ttl = redis.call('PTTL', KEYS[1])
-if ttl <= 0 then
+if ttl == -1 then
   redis.call('PEXPIRE', KEYS[1], ARGV[1])
   ttl = tonumber(ARGV[1])
+elseif ttl <= 0 then
+  redis.call('SET', KEYS[1], 1, 'PX', ARGV[1])
+  return {1, tonumber(ARGV[1])}
 end
 return {count, ttl}
 `;
@@ -65,9 +68,9 @@ const parseRateLimitReply = (reply: RedisEvalReply) => {
 
 /**
  * Creates an atomic, fail-closed fixed-window `RateLimiter` backed by a single
- * Redis Lua script (`INCR` + conditional `PEXPIRE` when `count == 1` or
- * `PTTL <= 0`). On any Redis error or command timeout, logs a scrubbed warning
- * and fails closed (`allowed: false`, `retryAfter: 1s`).
+ * Redis Lua script (`INCR` + `PEXPIRE` on creation or missing TTL, resetting
+ * the counter when `PTTL <= 0`). On any Redis error or command timeout, logs a
+ * scrubbed warning and fails closed (`allowed: false`, `retryAfter: 1s`).
  */
 export const makeRateLimiterRedis = (
   connection: RedisConnection,

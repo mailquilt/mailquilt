@@ -16,6 +16,7 @@ import {
   DeliveryEventPartitions,
   DeliveryFeedback,
   deploymentModeLayer,
+  EvaluateCampaignSample,
   EventRetention,
   ImageCache,
   ImapClient,
@@ -56,6 +57,7 @@ import {
   SystemMailer,
   TrackingDomainCache,
   TransactionalMessages,
+  VerifySignupAddress,
 } from "@repo/core";
 import {
   emptyDatabase,
@@ -151,6 +153,7 @@ import {
   PgBossQueueLive,
   POLL_SMTP_BOUNCES_QUEUE,
   POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
+  POLL_SMTP_BOUNCES_QUEUE_GROUP_CONCURRENCY,
   POLL_SMTP_BOUNCES_QUEUE_OPTIONS,
   PRUNE_SNS_MESSAGES_QUEUE,
   PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
@@ -2115,6 +2118,7 @@ describe("QueueWorkersLive and maintenance", () => {
           [POLL_SMTP_BOUNCES_QUEUE]: {
             burstWhenBatchFull: true,
             localConcurrency: POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
+            localGroupConcurrency: POLL_SMTP_BOUNCES_QUEUE_GROUP_CONCURRENCY,
           },
           [PRUNE_SNS_MESSAGES_QUEUE]: {
             burstWhenBatchFull: true,
@@ -3396,6 +3400,152 @@ describe("QueueWorkersLive and maintenance", () => {
         assert.include(evicted, `image:${purgedOrgId}`);
         assert.include(evicted, `signup:${purgedOrgId}`);
         assert.include(evicted, `tracking:${purgedOrgId}`);
+      })
+  );
+
+  vitestIt.effect(
+    "sets payload.group to message.organizationId unconditionally for every QueueMessageSchema tag",
+    () =>
+      Effect.gen(function* everyTagSetsGroup() {
+        const organizationId = OrganizationIdSchema.make(
+          "org_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const campaignId = CampaignIdSchema.make(
+          "cmp_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const contactId = ContactIdSchema.make(
+          "cnt_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const listId = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
+
+        const connectionId = ProviderConnectionIdSchema.make(
+          "pcn_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const importId = ContactImportIdSchema.make(
+          "imp_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const runId = AutomationRunIdSchema.make(
+          "aur_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const messageId = TransactionalMessageIdSchema.make(
+          "trx_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const now = DateTime.makeUnsafe("2026-12-25T12:00:00.000Z");
+
+        const inserted: {
+          readonly queue: string;
+          readonly payload: unknown;
+        }[] = [];
+
+        const fakeBoss = Layer.mock(Boss, {
+          insert: (queue, payloads) => {
+            for (const payload of payloads) {
+              inserted.push({ payload, queue });
+            }
+
+            return Promise.resolve([]);
+          },
+          offWork: () => Promise.resolve(),
+          schedule: () => Promise.resolve(),
+          work: () => Promise.resolve("unused"),
+        });
+
+        // SAFETY: fakeBoss intercepts boss.insert without invoking the underlying SqlClient.
+        const fakeSql = Layer.succeed(
+          SqlClient.SqlClient,
+          {} as SqlClient.SqlClient
+        );
+
+        const messages = [
+          new AdvanceAutomationRun({
+            expectedStepId: null,
+            expectedWakeAt: null,
+            organizationId,
+            runId,
+          }),
+          new EvaluateCampaignSample({
+            campaignId,
+            evaluateAt: now,
+            organizationId,
+          }),
+          new PollSmtpBounceMailbox({
+            organizationId,
+            providerConnectionId: connectionId,
+          }),
+          new PrepareCampaignSnapshot({
+            campaignId,
+            organizationId,
+          }),
+          new ProcessContactImport({
+            importId,
+            organizationId,
+          }),
+          new SendCampaignBatch({
+            batch: 0,
+            campaignId,
+            organizationId,
+          }),
+          new SendConfirmationEmail({
+            contactId,
+            listId,
+            organizationId,
+          }),
+          new SendTransactionalMessage({
+            messageId,
+            organizationId,
+          }),
+          new StartScheduledCampaign({
+            at: now,
+            campaignId,
+            organizationId,
+          }),
+          new VerifySignupAddress({
+            contactId,
+            organizationId,
+          }),
+        ] as const;
+
+        yield* Queue.pipe(
+          Effect.flatMap((queue) => queue.enqueue(messages)),
+          Effect.provide(
+            PgBossQueueLive.pipe(
+              Layer.provide(fakeBoss),
+              Layer.provide(fakeSql)
+            )
+          )
+        );
+
+        assert.strictEqual(inserted.length, messages.length);
+
+        const InsertedPayloadSchema = Schema.Struct({
+          data: Schema.Struct({ _tag: Schema.String }),
+          group: Schema.optionalKey(Schema.Struct({ id: Schema.String })),
+        });
+
+        const decodeInsertedPayload = Schema.decodeUnknownSync(
+          InsertedPayloadSchema
+        );
+
+        const decoded = inserted.map((entry) =>
+          decodeInsertedPayload(entry.payload)
+        );
+
+        const seenTags = new Set(decoded.map((entry) => entry.data._tag));
+
+        for (const message of messages) {
+          assert.isTrue(seenTags.has(message._tag));
+        }
+
+        for (const entry of decoded) {
+          assert.deepStrictEqual(entry.group, { id: organizationId });
+        }
       })
   );
 });

@@ -1399,4 +1399,107 @@ describe("IMAP client", () => {
         })
       )
   );
+
+  it.effect(
+    "reads single-line UID SEARCH responses larger than 64 KiB within the 256 KiB SEARCH budget",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* largeSearchLine() {
+          const messages: FakeMessage[] = [];
+
+          for (let uid = 10_000_001; uid <= 10_009_001; uid += 1) {
+            messages.push({
+              raw: new Uint8Array([1]),
+              size: 1,
+              uid,
+            });
+          }
+
+          const server = yield* startFakeImapServer({
+            messages,
+            mode: "none",
+            uidNext: 10_009_002,
+            uidValidity: 500,
+          });
+
+          const batch = yield* fetchNewWith({
+            lastUid: 10_000_000,
+            maxMessageBytes: 1024,
+            maxMessages: 2,
+            settings: settingsFor(server.port, "none"),
+            uidValidity: 500,
+          });
+
+          assert.strictEqual(batch.hasMore, true);
+          assert.deepStrictEqual(
+            batch.messages.map((msg) => msg.uid),
+            [10_000_001, 10_000_002]
+          );
+        })
+      )
+  );
+
+  it.effect(
+    "fails fast without hanging when an oversized UID SEARCH line arrives in exact 16 KiB chunks totaling 256 KiB",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* oversizedChunkedSearchLine() {
+          const port = yield* startRawServer((socket) => {
+            socket.write("* OK ready\r\n");
+
+            let buf = "";
+
+            socket.on("data", (chunk) => {
+              buf += chunk.toString("latin1");
+
+              while (buf.includes("\r\n")) {
+                const idx = buf.indexOf("\r\n");
+                const line = buf.slice(0, idx);
+                buf = buf.slice(idx + 2);
+                const tag = line.split(" ")[0] ?? "";
+
+                if (line.includes("CAPABILITY")) {
+                  socket.write("* CAPABILITY IMAP4rev1\r\n");
+                  socket.write(`${tag} OK capability\r\n`);
+                } else if (line.includes("LOGIN")) {
+                  socket.write(`${tag} OK logged in\r\n`);
+                } else if (line.includes("EXAMINE")) {
+                  socket.write("* OK [UIDVALIDITY 501] ok\r\n");
+                  socket.write("* OK [UIDNEXT 50000] ok\r\n");
+                  socket.write(`${tag} OK examine\r\n`);
+                } else if (line.includes("UID SEARCH")) {
+                  const prefix = "* SEARCH ";
+                  const chunkSize = 16_384;
+
+                  const firstChunk =
+                    prefix + "1".repeat(chunkSize - prefix.length);
+
+                  const nextChunk = "1".repeat(chunkSize);
+
+                  socket.write(firstChunk);
+
+                  for (let i = 1; i < 16; i += 1) {
+                    socket.write(nextChunk);
+                  }
+                }
+              }
+            });
+          });
+
+          const error = yield* fetchNewWith(
+            {
+              lastUid: 0,
+              maxMessageBytes: 1024,
+              maxMessages: 2,
+              settings: settingsFor(port, "none"),
+              uidValidity: 501,
+            },
+            { commandTimeout: Duration.seconds(5) }
+          ).pipe(Effect.flip);
+
+          assert.strictEqual(error.reason, "unreachable");
+          assert.include(error.detail, "unexpectedly large response");
+        })
+      )
+  );
 });

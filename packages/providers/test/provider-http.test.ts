@@ -1,5 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { OutboundBlocked, OutboundGuard } from "@repo/core";
+import {
+  HostLookupFailed,
+  HostNotFound,
+  OutboundBlocked,
+  OutboundGuard,
+} from "@repo/core";
 import { Deferred, Effect, Fiber, Layer, Ref } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 import { NetAddress } from "effect/net";
@@ -245,12 +250,84 @@ describe("provider-http helpers", () => {
           );
 
           assert.strictEqual(firstBlocked._tag, "SendFailed");
-          assert.strictEqual(firstBlocked.reason, "blocked");
+
+          if (firstBlocked._tag === "SendFailed") {
+            assert.strictEqual(firstBlocked.reason, "blocked");
+          }
+
           assert.strictEqual(yield* Ref.get(calls), 2);
 
           yield* Ref.set(blocked, false);
           yield* checkHost("api.mailgun.net", 443);
           assert.strictEqual(yield* Ref.get(calls), 3);
+        }).pipe(Effect.provide(guardLayer));
+      })
+  );
+
+  it.effect(
+    "makeCachedHostCheck maps HostLookupFailed to SendDeferred(unreachable), HostNotFound to SendFailed(host-not-found), and OutboundBlocked to SendFailed(blocked)",
+    () =>
+      Effect.gen(function* mapsAllGuardErrors() {
+        const failure = yield* Ref.make<
+          OutboundBlocked | HostNotFound | HostLookupFailed
+        >(
+          new HostLookupFailed({
+            detail: "DNS timeout (ETIMEOUT)",
+            host: "email.us-east-1.amazonaws.com",
+          })
+        );
+
+        const guardLayer = Layer.succeed(OutboundGuard, {
+          check: () => Ref.get(failure).pipe(Effect.flatMap(Effect.fail)),
+        });
+
+        yield* Effect.gen(function* exerciseErrorTags() {
+          const checkHost = yield* makeCachedHostCheck("SES");
+
+          const lookupFailed = yield* checkHost(
+            "email.us-east-1.amazonaws.com",
+            443
+          ).pipe(Effect.flip);
+
+          assert.strictEqual(lookupFailed._tag, "SendDeferred");
+
+          if (lookupFailed._tag === "SendDeferred") {
+            assert.strictEqual(lookupFailed.everyEmail, true);
+            assert.strictEqual(lookupFailed.failed.reason, "unreachable");
+            assert.include(lookupFailed.failed.detail, "ETIMEOUT");
+          }
+
+          yield* Ref.set(
+            failure,
+            new HostNotFound({ host: "email.us-east-1.amazonaws.com" })
+          );
+
+          const notFound = yield* checkHost(
+            "email.us-east-1.amazonaws.com",
+            443
+          ).pipe(Effect.flip);
+
+          assert.strictEqual(notFound._tag, "SendFailed");
+
+          if (notFound._tag === "SendFailed") {
+            assert.strictEqual(notFound.reason, "host-not-found");
+          }
+
+          yield* Ref.set(
+            failure,
+            new OutboundBlocked({ host: "email.us-east-1.amazonaws.com" })
+          );
+
+          const blocked = yield* checkHost(
+            "email.us-east-1.amazonaws.com",
+            443
+          ).pipe(Effect.flip);
+
+          assert.strictEqual(blocked._tag, "SendFailed");
+
+          if (blocked._tag === "SendFailed") {
+            assert.strictEqual(blocked.reason, "blocked");
+          }
         }).pipe(Effect.provide(guardLayer));
       })
   );
