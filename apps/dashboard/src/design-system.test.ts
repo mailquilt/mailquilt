@@ -14,6 +14,7 @@ const THEME_BLOCK = /@theme(?:\s+inline)?\s*\{(?<body>[^{}]*)\}/gu;
 const KUMO_COLOR_VAR = /--color-(?<token>kumo-[a-z0-9-]+)\s*:/gu;
 const KUMO_TEXT_COLOR_VAR = /--text-color-(?<token>kumo-[a-z0-9-]+)\s*:/gu;
 const JS_COMMENTS = /\/\*[\s\S]*?\*\/|(?<![:\\])\/\/[^\n]*/gu;
+const CSS_COMMENTS = /\/\*[\s\S]*?\*\//gu;
 
 const KUMO_UTILITY_CLASS =
   /\b(?<prefix>bg|text|border|ring|stroke|fill|divide|outline|decoration|from|to|via|placeholder|accent|caret|shadow)-(?<token>kumo-[a-z0-9-]+)\b/gu;
@@ -24,8 +25,8 @@ const BANNED_UTILITY_CLASS =
 const INPUT_TAG_START = /<(?:Input|input|Textarea|textarea|FormField)\b/gu;
 const INLINE_MONO_TOKEN = /\bmq-inline-mono\b/u;
 
-const PIXEL_MAX_WIDTH_MEDIA_QUERY =
-  /\(\s*max-width\s*:\s*\d+(?:\.\d+)?px\s*\)/gu;
+const PIXEL_WIDTH_MEDIA_QUERY =
+  /\(\s*(?:(?:min-|max-)?width\s*:\s*\d+(?:\.\d+)?px|width\s*[<>]=?\s*\d+(?:\.\d+)?px|\d+(?:\.\d+)?px\s*[<>]=?\s*width(?:\s*[<>]=?\s*\d+(?:\.\d+)?px)?)\s*\)|\b(?:min|max)-\[\d+(?:\.\d+)?px\]:/giu;
 
 const readDashboardSourceFiles = () => {
   const entries = readdirSync(SRC_DIR, {
@@ -182,15 +183,24 @@ describe("Dashboard design-system invariants", () => {
     expect(violations).toStrictEqual([]);
   });
 
-  it("uses rem-aligned max-width media queries instead of pixel widths (matching Tailwind v4 breakpoints under zoom)", () => {
+  it("uses rem-aligned width media queries instead of pixel widths in TS/TSX and styles.css (matching Tailwind v4 breakpoints under zoom)", () => {
     const violations: string[] = [];
 
     for (const file of readDashboardSourceFiles()) {
       const code = file.content.replaceAll(JS_COMMENTS, "");
 
-      for (const match of code.matchAll(PIXEL_MAX_WIDTH_MEDIA_QUERY)) {
+      for (const match of code.matchAll(PIXEL_WIDTH_MEDIA_QUERY)) {
         violations.push(`${file.relativePath}: ${match[0]}`);
       }
+    }
+
+    const stylesCss = readFileSync(
+      path.join(SRC_DIR, "styles.css"),
+      "utf-8"
+    ).replaceAll(CSS_COMMENTS, "");
+
+    for (const match of stylesCss.matchAll(PIXEL_WIDTH_MEDIA_QUERY)) {
+      violations.push(`styles.css: ${match[0]}`);
     }
 
     expect(violations).toStrictEqual([]);

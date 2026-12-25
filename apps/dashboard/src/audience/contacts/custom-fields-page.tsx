@@ -38,7 +38,11 @@ import { PageHeader } from "../../layout/page-header.tsx";
 import { PageAreaLoading } from "../../layout/page-states.tsx";
 import { TableRegion, Toolbar } from "../../layout/table-region.tsx";
 import { useConfirmationToast } from "../../layout/toast.tsx";
-import { useMediaQuery, VirtualList } from "../../layout/virtual-list.tsx";
+import {
+  MIN_SM_QUERY,
+  useMediaQuery,
+  VirtualList,
+} from "../../layout/virtual-list.tsx";
 import {
   useContactFields,
   useCreateContactField,
@@ -50,7 +54,6 @@ import { formatCount } from "../format.ts";
 import { LabeledSelect } from "../labeled-select.tsx";
 import { SegmentImpactNotice } from "../segments/segment-impact-notice.tsx";
 
-const DESKTOP = "(min-width: 640px)";
 const DESKTOP_ROW_HEIGHT = 48;
 const PHONE_ROW_HEIGHT = 68;
 const FIELDS_MAX_HEIGHT = 560;
@@ -651,7 +654,7 @@ const FieldsTable = ({
   onDelete: (field: ContactField, trigger: HTMLButtonElement) => void;
   onEdit: (field: ContactField, trigger: HTMLButtonElement) => void;
 }) => {
-  const isDesktop = useMediaQuery(DESKTOP);
+  const isDesktop = useMediaQuery(MIN_SM_QUERY);
 
   return (
     <div

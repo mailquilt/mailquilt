@@ -30,7 +30,11 @@ import { PageAreaLoading } from "../../layout/page-states.tsx";
 import { TablePage } from "../../layout/table-page.tsx";
 import { TableRegion, Toolbar } from "../../layout/table-region.tsx";
 import { useConfirmationToast, useProblemToast } from "../../layout/toast.tsx";
-import { useMediaQuery, VirtualList } from "../../layout/virtual-list.tsx";
+import {
+  MIN_SM_QUERY,
+  useMediaQuery,
+  VirtualList,
+} from "../../layout/virtual-list.tsx";
 import {
   useCreateTag,
   useDeleteTag,
@@ -42,7 +46,6 @@ import { formatCount, formatDay } from "../format.ts";
 import { LabeledSelect } from "../labeled-select.tsx";
 import { SegmentImpactNotice } from "../segments/segment-impact-notice.tsx";
 
-const DESKTOP = "(min-width: 640px)";
 const DESKTOP_ROW_HEIGHT = 48;
 const PHONE_ROW_HEIGHT = 68;
 const TAGS_LIST_MAX_HEIGHT = 560;
@@ -662,7 +665,7 @@ const TagsVirtualTable = ({
   onRename: (tag: Tag, trigger: HTMLButtonElement) => void;
   tags: readonly Tag[];
 }) => {
-  const isDesktop = useMediaQuery(DESKTOP);
+  const isDesktop = useMediaQuery(MIN_SM_QUERY);
 
   return (
     <div aria-label="Tags" aria-rowcount={tags.length + 1} role="table">

@@ -1,7 +1,7 @@
 import { Sidebar, useSidebar } from "@cloudflare/kumo";
 import type { Organization } from "@repo/domain";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import { formatCappedCount } from "../audience/format.ts";
 import { MailquiltLogo, MailquiltMark } from "../brand/logo.tsx";
@@ -22,6 +22,37 @@ import {
 } from "../icons/icons.tsx";
 import { OrganizationPatch } from "../organizations/organization-patch.tsx";
 import { PageAreaLoading } from "./page-states.tsx";
+import { MIN_LG_QUERY } from "./virtual-list.tsx";
+
+const LG_BREAKPOINT_REM = 64;
+const DEFAULT_ROOT_FONT_SIZE_PX = 16;
+const DEFAULT_LG_BREAKPOINT_PX = LG_BREAKPOINT_REM * DEFAULT_ROOT_FONT_SIZE_PX;
+
+const subscribeToLgBreakpoint = (onChange: () => void) => {
+  const media = window.matchMedia(MIN_LG_QUERY);
+  media.addEventListener("change", onChange);
+  window.addEventListener("resize", onChange);
+
+  return () => {
+    media.removeEventListener("change", onChange);
+    window.removeEventListener("resize", onChange);
+  };
+};
+
+const readLgBreakpointPx = () => {
+  const fontSize = getComputedStyle(document.documentElement).fontSize.trim();
+
+  const parsed = fontSize.endsWith("px")
+    ? Number(fontSize.slice(0, -"px".length))
+    : Number.NaN;
+
+  const rootFontSize =
+    Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_ROOT_FONT_SIZE_PX;
+
+  return Math.ceil(LG_BREAKPOINT_REM * rootFontSize);
+};
+
+const getServerLgBreakpointPx = () => DEFAULT_LG_BREAKPOINT_PX;
 
 type CountedPage =
   | "automations"
@@ -527,8 +558,8 @@ const SkipLink = ({ loading }: { loading: boolean }) => {
 /**
  * The page set as one light block into the plain ink frame. The frame holds
  * the logo, the Organization switcher, the navigation and the account; it
- * collapses to icons on desktop. Below 1024px it becomes the bar at the top,
- * and the navigation opens full screen.
+ * collapses to icons on desktop. Below 64rem (1024px at 16px) it becomes the
+ * bar at the top, and the navigation opens full screen.
  *
  * While the person and their Organizations load, it is drawn without the
  * parts that depend on them, and can't be used yet: nothing in it is a guess
@@ -554,39 +585,47 @@ export const Frame = ({
   notice?: React.ReactNode;
   organization?: Organization | null;
   switcher?: React.ReactNode;
-}) => (
-  <Sidebar.Provider
-    className="mq-frame-wrapper"
-    mobileBreakpoint={1024}
-    variant="inset"
-  >
-    <SkipLink loading={loading} />
-    <Sidebar className="mq-frame" fullScreenOnMobile inert={loading}>
-      <Sidebar.Header className="mq-frame-head">
-        <FrameHeader />
-      </Sidebar.Header>
-      <Sidebar.Content>
-        <div className="pb-3 empty:hidden">{switcher}</div>
-        {navigation}
-      </Sidebar.Content>
-      <Sidebar.Footer className="mq-frame-foot">
-        {footerNav}
-        {notice}
-        {account}
-      </Sidebar.Footer>
-    </Sidebar>
-    <PageWrap>
-      <FrameBar
-        loading={loading}
-        mobileSwitcher={mobileSwitcher}
-        organization={organization}
-      />
-      <main className="mq-page" id="main" tabIndex={-1}>
-        {children}
-      </main>
-    </PageWrap>
-  </Sidebar.Provider>
-);
+}) => {
+  const mobileBreakpoint = useSyncExternalStore(
+    subscribeToLgBreakpoint,
+    readLgBreakpointPx,
+    getServerLgBreakpointPx
+  );
+
+  return (
+    <Sidebar.Provider
+      className="mq-frame-wrapper"
+      mobileBreakpoint={mobileBreakpoint}
+      variant="inset"
+    >
+      <SkipLink loading={loading} />
+      <Sidebar className="mq-frame" fullScreenOnMobile inert={loading}>
+        <Sidebar.Header className="mq-frame-head">
+          <FrameHeader />
+        </Sidebar.Header>
+        <Sidebar.Content>
+          <div className="pb-3 empty:hidden">{switcher}</div>
+          {navigation}
+        </Sidebar.Content>
+        <Sidebar.Footer className="mq-frame-foot">
+          {footerNav}
+          {notice}
+          {account}
+        </Sidebar.Footer>
+      </Sidebar>
+      <PageWrap>
+        <FrameBar
+          loading={loading}
+          mobileSwitcher={mobileSwitcher}
+          organization={organization}
+        />
+        <main className="mq-page" id="main" tabIndex={-1}>
+          {children}
+        </main>
+      </PageWrap>
+    </Sidebar.Provider>
+  );
+};
 
 const SwitcherSpace = () => (
   <span aria-hidden="true" className="mq-frame-button invisible">

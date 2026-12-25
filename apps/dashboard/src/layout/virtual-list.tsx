@@ -17,10 +17,13 @@ import {
 
 /**
  * `rem`-aligned media queries matching Tailwind v4's `--breakpoint-sm`
- * (`40rem`) and `--breakpoint-xl` (`80rem`), so JS branches stay synchronized
- * with CSS visibility and layout rules when browser text zoom scales `1rem`
- * above `16px`.
+ * (`40rem`), `--breakpoint-lg` (`64rem`), and `--breakpoint-xl` (`80rem`), so
+ * JS branches stay synchronized with CSS visibility and layout rules when
+ * browser text zoom scales `1rem` above `16px`.
  */
+export const MIN_SM_QUERY = "(min-width: 40rem)";
+export const MIN_LG_QUERY = "(min-width: 64rem)";
+export const MIN_XL_QUERY = "(min-width: 80rem)";
 export const MAX_BELOW_SM_QUERY = "(max-width: 39.999rem)";
 export const MAX_BELOW_XL_QUERY = "(max-width: 79.999rem)";
 

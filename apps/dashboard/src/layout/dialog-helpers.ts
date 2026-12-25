@@ -1,5 +1,7 @@
+import { MIN_SM_QUERY } from "./virtual-list.tsx";
+
 /** Media query for the desktop dialog breakpoint shared by modal and split-browser dialogs. */
-export const DESKTOP = "(min-width: 640px)";
+export const DESKTOP = MIN_SM_QUERY;
 
 /** Returns whether the viewport currently matches the desktop dialog breakpoint. */
 export const isDesktopNow = () => window.matchMedia(DESKTOP).matches;
