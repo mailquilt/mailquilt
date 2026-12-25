@@ -1096,9 +1096,17 @@ layer(makeTestApp({ trackingRecorder: "batched" }), { timeout: "2 minutes" })(
           let recordedOpens = 0;
           let recordedClicks = 0;
 
-          const orgId = OrganizationIdSchema.make("org_tracking_defect_test");
-          const campaignId = CampaignIdSchema.make("cmp_tracking_defect_test");
-          const contactId = ContactIdSchema.make("ctc_tracking_defect_test");
+          const orgId = OrganizationIdSchema.make(
+            "org_01h455vb4pex5vsknk084sn02q"
+          );
+
+          const campaignId = CampaignIdSchema.make(
+            "cmp_01h455vb4pex5vsknk084sn02q"
+          );
+
+          const contactId = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk084sn02q"
+          );
 
           const tokensLayer = signedTokensLayer(TEST_ENCRYPTION_KEYS);
 

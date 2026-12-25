@@ -213,8 +213,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               values (${memberId}, 'Member', 'member@acme.example', true)
             `;
             yield* sql`
-              insert into members (organization_id, user_id, role)
-              values (${ORG_A}, ${memberId}, 'member')
+              insert into members (id, organization_id, user_id, role)
+              values ('mbr_01h455vb4pex5vsknk084sn02m', ${ORG_A}, ${memberId}, 'member')
             `;
 
             const error = yield* sessions

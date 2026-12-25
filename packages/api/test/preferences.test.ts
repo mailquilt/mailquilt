@@ -1,3 +1,5 @@
+import { gunzipSync } from "node:zlib";
+
 import { assert, layer } from "@effect/vitest";
 import { SignedTokens, signedTokensLayer } from "@repo/core";
 import { Deferred, Duration, Effect, Fiber } from "effect";
@@ -573,7 +575,10 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
         );
         assert.strictEqual(limited.headers.get("content-encoding"), "gzip");
 
-        const body = yield* Effect.promise(() => limited.text());
+        const body = gunzipSync(
+          new Uint8Array(yield* Effect.promise(() => limited.arrayBuffer()))
+        ).toString("utf-8");
+
         assert.include(body, "Slow down for a moment");
       })
   );

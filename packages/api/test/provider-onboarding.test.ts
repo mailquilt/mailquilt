@@ -886,8 +886,8 @@ layer(TestApp, { timeout: 60_000 })(
           assert.isDefined(memberRow);
 
           yield* sql`
-            insert into members (organization_id, user_id, role)
-            values (${params.organizationId}, ${memberRow.id}, 'member')
+            insert into members (id, organization_id, user_id, role)
+            values ('mbr_ses_setup_role_check', ${params.organizationId}, ${memberRow.id}, 'member')
           `;
 
           const error = yield* memberClient.providerConnections
