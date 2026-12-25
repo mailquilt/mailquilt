@@ -783,4 +783,102 @@ describe("billing usage flusher & alerts unit guards", () => {
         }
       })
   );
+
+  it.effect(
+    "does not fold prior-period buffered deltas into the new period on billing-period rollover",
+    () =>
+      Effect.gen(function* testPeriodRolloverIsolation() {
+        const scope = yield* Scope.make();
+        const account = makeAccountRow({ firstSendAt: PERIOD_START });
+
+        const recordedQueries: { params: readonly unknown[]; sql: string }[] =
+          [];
+
+        const db = yield* makeFakeDb((query, params) => {
+          recordedQueries.push({ params, sql: query });
+
+          if (query.includes("insert into billing_usage_periods")) {
+            return Effect.succeed([
+              {
+                alert100SentAt: null,
+                alert80SentAt: null,
+                billingAccountId: ACCOUNT_ID,
+                organizationId: ORG_ID,
+                otherSentCount: "0",
+                periodStart: PERIOD_END,
+                sentCount: "1",
+              },
+            ]);
+          }
+
+          return Effect.succeed([makeAccountSelectArrayRow(account)]);
+        });
+
+        const flusher = yield* makeBillingUsageFlusher({
+          coalesceUsage: true,
+          db,
+          flushInterval: Duration.seconds(60),
+          guardCacheTtlMs: 20_000,
+          shared: makeUnusedShared(),
+          usageAlerts: makeUnusedAlerts(),
+        }).pipe(Scope.provide(scope));
+
+        flusher.setCachedGuard(ORG_ID, {
+          accountRow: account,
+          billingAccountId: ACCOUNT_ID,
+          combinedAllowance: 1000,
+          combinedSentCount: 10,
+          expiresAtMs: Date.now() + 60_000,
+          firstSendRecorded: true,
+          hasUsageSnapshot: true,
+          limits: {
+            betaMonthlyLimit: 1000,
+            extraVolumeBlocks: 0,
+            plan: "pro",
+            status: "beta",
+          },
+          organizationName: "Acme Org",
+          orgSentCount: 10,
+          periodEnd: PERIOD_END,
+          periodStart: PERIOD_START,
+          perOrgAllowance: null,
+          plan: "pro",
+          readOnly: false,
+        });
+
+        yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 7, NOW);
+
+        const nextPeriodNow = DateTime.makeUnsafe("2026-05-01T00:00:05.000Z");
+        yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 1, nextPeriodNow);
+
+        const directUpsert = recordedQueries.find(
+          (entry) =>
+            entry.sql.includes("insert into billing_usage_periods") &&
+            entry.params.some(
+              (param) =>
+                param instanceof Date &&
+                param.toISOString() === PERIOD_END.toISOString()
+            )
+        );
+
+        assert.isDefined(directUpsert);
+        assert.isTrue(directUpsert?.params.includes(1));
+        assert.isFalse(directUpsert?.params.includes(8));
+        assert.isUndefined(flusher.getCachedGuard(ORG_ID, Date.now()));
+
+        recordedQueries.length = 0;
+        yield* flusher.flushPendingUsage;
+
+        const batchFlush = recordedQueries.find((entry) =>
+          entry.sql.includes("with batch(")
+        );
+
+        assert.isDefined(batchFlush);
+        assert.include(batchFlush?.sql ?? "", "from upserted u2");
+        assert.include(batchFlush?.sql ?? "", "not exists");
+        assert.isTrue(batchFlush?.params.includes(7));
+
+        yield* Scope.close(scope, Exit.void);
+      })
+  );
 });

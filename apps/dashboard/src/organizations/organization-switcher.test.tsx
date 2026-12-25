@@ -717,7 +717,12 @@ describe("organization switcher", () => {
       ),
       http.post("*/api/organizations", () =>
         HttpResponse.json(
-          { _tag: "OrganizationLimitReached", limit: 1, plan: "scale" },
+          {
+            _tag: "OrganizationLimitReached",
+            limit: 1,
+            plan: "scale",
+            status: "active",
+          },
           { status: 409 }
         )
       )
@@ -784,7 +789,12 @@ describe("organization switcher", () => {
       ),
       http.post("*/api/organizations", () =>
         HttpResponse.json(
-          { _tag: "OrganizationLimitReached", limit: 1, plan: "pro" },
+          {
+            _tag: "OrganizationLimitReached",
+            limit: 1,
+            plan: "pro",
+            status: "active",
+          },
           { status: 409 }
         )
       )
@@ -1592,7 +1602,12 @@ describe("organization switcher", () => {
       ),
       http.post("*/api/organizations", () =>
         HttpResponse.json(
-          { _tag: "OrganizationLimitReached", limit: 1, plan: "pro" },
+          {
+            _tag: "OrganizationLimitReached",
+            limit: 1,
+            plan: "pro",
+            status: "active",
+          },
           { status: 409 }
         )
       )

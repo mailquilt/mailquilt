@@ -226,7 +226,7 @@ export const OrganizationsLive = Layer.effect(
         const userId = yield* optionalCurrentUserId;
 
         if (Option.isNone(userId)) {
-          return;
+          return false;
         }
 
         return yield* isOwnBillingAccount(billingAccountId, userId.value);

@@ -11,7 +11,7 @@ import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { Cause, Effect, Option } from "effect";
 
 import { billingAccounts } from "../../schema.ts";
-import { AGENCY_COMBINED_ALERT_ORG_ID } from "./shared.ts";
+import { AGENCY_COMBINED_ALERT_ORG_ID, decodeStatus } from "./shared.ts";
 import type { BillingSharedQueries, RawBillingAccountRow } from "./shared.ts";
 
 export const makeBillingUsageAlerts = (deps: {
@@ -103,6 +103,10 @@ export const makeBillingUsageAlerts = (deps: {
               input.accountRow.ownerUserId
             );
 
+            const status = yield* decodeStatus(input.accountRow.status).pipe(
+              Effect.orDie
+            );
+
             return Option.some<BillingUsageAlert>({
               allowance: input.allowance,
               organizationName: null,
@@ -111,6 +115,7 @@ export const makeBillingUsageAlerts = (deps: {
               scope: "account",
               sentCount: input.sentCount,
               softBufferLimit: softBufferLimitFor(input.allowance),
+              status,
               threshold: input.threshold,
             });
           })
@@ -202,6 +207,10 @@ export const makeBillingUsageAlerts = (deps: {
               input.accountRow.ownerUserId
             );
 
+            const status = yield* decodeStatus(input.accountRow.status).pipe(
+              Effect.orDie
+            );
+
             return Option.some<BillingUsageAlert>({
               allowance: input.combinedAllowance,
               organizationName: null,
@@ -210,6 +219,7 @@ export const makeBillingUsageAlerts = (deps: {
               scope: "account",
               sentCount: input.combinedSent,
               softBufferLimit: softBufferLimitFor(input.combinedAllowance),
+              status,
               threshold: input.threshold,
             });
           })
@@ -271,6 +281,10 @@ export const makeBillingUsageAlerts = (deps: {
             input.accountRow.ownerUserId
           );
 
+        const status = yield* decodeStatus(input.accountRow.status).pipe(
+          Effect.orDie
+        );
+
         return Option.some<BillingUsageAlert>({
           allowance: input.perOrgAllowance,
           organizationName: input.organizationName,
@@ -279,6 +293,7 @@ export const makeBillingUsageAlerts = (deps: {
           scope: "organization",
           sentCount: input.orgSentCount,
           softBufferLimit: softBufferLimitFor(input.perOrgAllowance),
+          status,
           threshold: input.threshold,
         });
       });
@@ -407,6 +422,7 @@ export const makeBillingUsageAlerts = (deps: {
             scope: alert.scope,
             sentCount: alert.sentCount,
             softBufferLimit: alert.softBufferLimit,
+            status: alert.status,
             threshold: alert.threshold,
             to,
           }).pipe(Effect.provideService(SystemMailer, mailer));

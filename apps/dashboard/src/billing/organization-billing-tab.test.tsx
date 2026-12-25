@@ -953,8 +953,8 @@ describe("Organization Billing tab", () => {
     expect(reactivateRegion.textContent).toContain("Checkout total");
     expect(reactivateRegion.textContent).toContain("$99/month");
     expect(reactivateRegion.textContent).not.toContain("$279/month");
-    expect(reactivateRegion.textContent).toContain(
-      "Extra organizations or +10M volume blocks can be added after checkout under Add-ons."
+    expect(reactivateRegion.textContent).toMatch(
+      /1 organization stays read-only after checkout.*above the 5-organization Agency base limit will remain read-only/u
     );
 
     fireEvent.click(
@@ -1012,8 +1012,8 @@ describe("Organization Billing tab", () => {
     expect(dialog.textContent).toContain("Checkout total");
     expect(within(dialog).getAllByText("$99/month")).toHaveLength(2);
     expect(dialog.textContent).not.toContain("$279/month");
-    expect(dialog.textContent).toContain(
-      "Extra organizations or +10M volume blocks can be added after checkout under Add-ons."
+    expect(dialog.textContent).toMatch(
+      /1 organization stays read-only after checkout.*above the 5-organization Agency base limit will stay read-only/u
     );
 
     fireEvent.click(
@@ -1253,11 +1253,11 @@ describe("Organization Billing tab", () => {
     );
     await expect(
       screen.findByText(
-        /Pending review for capacity past 10M emails\/month\. Check back under Add-ons once approved\. No email is sent on approval\./u
+        /Pending review for capacity past 10M emails\/month\. Mailquilt emails the billing account owner when verification is reviewed\./u
       )
     ).resolves.toBeDefined();
     expect(addOnsRegion.textContent).toMatch(
-      /Verification requested on .+, pending review\. Check back here to add \+10M blocks once approved; no email is sent on approval\./u
+      /Verification requested on .+, pending review\. Mailquilt emails the billing account owner when verification is reviewed\./u
     );
     expect({
       activeElementIsBody: document.activeElement === document.body,

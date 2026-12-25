@@ -272,7 +272,12 @@ describe("create organization form", () => {
       http.get("*/api/organizations", () => HttpResponse.json([])),
       http.post("*/api/organizations", () =>
         HttpResponse.json(
-          { _tag: "OrganizationLimitReached", limit: 1, plan: "pro" },
+          {
+            _tag: "OrganizationLimitReached",
+            limit: 1,
+            plan: "pro",
+            status: "active",
+          },
           { status: 409 }
         )
       )
@@ -321,7 +326,12 @@ describe("create organization form", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.post("*/api/organizations", () =>
         HttpResponse.json(
-          { _tag: "OrganizationLimitReached", limit: 1, plan: "pro" },
+          {
+            _tag: "OrganizationLimitReached",
+            limit: 1,
+            plan: "pro",
+            status: "active",
+          },
           { status: 409 }
         )
       )
@@ -368,7 +378,12 @@ describe("create organization form", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.post("*/api/organizations", () =>
         HttpResponse.json(
-          { _tag: "OrganizationLimitReached", limit: 1, plan: "pro" },
+          {
+            _tag: "OrganizationLimitReached",
+            limit: 1,
+            plan: "pro",
+            status: "active",
+          },
           { status: 409 }
         )
       )
@@ -402,7 +417,12 @@ describe("create organization form", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.post("*/api/organizations", () =>
         HttpResponse.json(
-          { _tag: "OrganizationLimitReached", limit: 1, plan: "pro" },
+          {
+            _tag: "OrganizationLimitReached",
+            limit: 1,
+            plan: "pro",
+            status: "active",
+          },
           { status: 409 }
         )
       )

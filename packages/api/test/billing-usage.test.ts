@@ -79,6 +79,14 @@ const assertIsolatedAgencyMemberView = (
   assert.strictEqual(billing.billingAccount?.isBillingAccountOwner, false);
   assert.isNull(billing.billingAccount?.ownerUserId);
   assert.strictEqual(billing.billingAccount?.organizationCount, 1);
+  assert.strictEqual(billing.billingAccount?.organizationLimit, 1);
+  assert.strictEqual(billing.billingAccount?.extraOrganizations, 0);
+  assert.strictEqual(billing.billingAccount?.extraVolumeBlocks, 0);
+  assert.strictEqual(billing.billingAccount?.monthlySendLimit, 1_000_000);
+  assert.isNull(billing.billingAccount?.firstSendAt);
+  assert.isNull(billing.billingAccount?.highVolumeVerificationRequestedAt);
+  assert.isNull(billing.billingAccount?.highVolumeVerifiedAt);
+  assert.isNull(billing.usage?.highVolumeVerificationRequestedAt);
   assert.isNull(billing.usage?.combinedAllowance);
   assert.isNull(billing.usage?.combinedSentCount);
   assert.isNull(billing.usage?.combinedSoftBufferLimit);

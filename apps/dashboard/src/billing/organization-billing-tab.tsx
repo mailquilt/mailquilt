@@ -1,4 +1,5 @@
 import { Banner, Button, LinkButton } from "@cloudflare/kumo";
+import { excessOrganizationsAfterCheckout } from "@repo/domain";
 import type {
   BillingAccount,
   BillingInterval,
@@ -278,17 +279,15 @@ const UsageAlertBanner = ({
 
 const ExtendTrialStrip = ({
   account,
-  isOwner,
   organization,
 }: {
   readonly account: BillingAccount;
-  readonly isOwner: boolean;
   readonly organization: Organization;
 }) => {
   const extendTrial = useExtendTrial(organization.id);
   const toasts = useConfirmationToast();
 
-  if (!canExtendTrial(account, isOwner ? "owner" : "member")) {
+  if (!canExtendTrial(account, organization.role)) {
     return null;
   }
 
@@ -517,11 +516,7 @@ const TrialingBillingView = ({
               </DetailRow>
               <DetailRow label="Payment">No card on file</DetailRow>
             </dl>
-            <ExtendTrialStrip
-              account={account}
-              isOwner={isOwner}
-              organization={organization}
-            />
+            <ExtendTrialStrip account={account} organization={organization} />
             {isOwner ? null : (
               <OwnerOnlyNote
                 sharedBillingAccount={!account.isBillingAccountOwner}
@@ -884,6 +879,14 @@ const ReadOnlyReactivateSection = ({
     selectedInterval
   );
 
+  const excessAfterCheckout =
+    effectiveSelectedPlan === "agency"
+      ? excessOrganizationsAfterCheckout(
+          effectiveSelectedPlan,
+          account.organizationCount
+        )
+      : 0;
+
   const hadAddOns =
     account.extraOrganizations > 0 || account.extraVolumeBlocks > 0;
 
@@ -923,7 +926,11 @@ const ReadOnlyReactivateSection = ({
 
   return (
     <SettingsSection
-      about="Pick a plan to lift read-only mode immediately and cancel scheduled deletion."
+      about={
+        excessAfterCheckout > 0
+          ? "Pick a plan to reactivate your billing account and cancel scheduled deletion. Organizations above the 5-organization base limit stay read-only until extra organizations are added."
+          : "Pick a plan to reactivate your billing account and cancel scheduled deletion."
+      }
       footer={
         <>
           {account.hasProviderCustomer ? (
@@ -994,7 +1001,26 @@ const ReadOnlyReactivateSection = ({
               {checkoutPrice}
             </span>
           </div>
-          {hadAddOns ? (
+          {excessAfterCheckout > 0 ? (
+            <Banner icon={<WarningIcon />} variant="alert">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <p className="text-sm leading-snug font-medium">
+                  {excessAfterCheckout === 1
+                    ? "1 organization stays read-only after checkout"
+                    : `${formatCount(excessAfterCheckout)} organizations stay read-only after checkout`}
+                </p>
+                <p className="text-sm leading-snug text-pretty">
+                  Checkout resets add-ons to 0.{" "}
+                  {formatCount(excessAfterCheckout)}{" "}
+                  {excessAfterCheckout === 1 ? "organization" : "organizations"}{" "}
+                  above the 5-organization Agency base limit will remain
+                  read-only (with sending paused) until you add extra
+                  organizations under Add-ons.
+                </p>
+              </div>
+            </Banner>
+          ) : null}
+          {hadAddOns && excessAfterCheckout === 0 ? (
             <p className="text-xs text-pretty text-kumo-subtle">
               Extra organizations or +10M volume blocks can be added after
               checkout under Add-ons.
@@ -1136,14 +1162,10 @@ const ReadOnlyBillingView = ({
                 </DetailRow>
               )}
               <DetailRow label="Deletion reminders">
-                Sent to organization owners on day 1, day 23, and day 29
+                Sent to the billing account owner on day 1, day 23, and day 29
               </DetailRow>
             </dl>
-            <ExtendTrialStrip
-              account={account}
-              isOwner={isOwner}
-              organization={organization}
-            />
+            <ExtendTrialStrip account={account} organization={organization} />
             {isOwner ? null : (
               <OwnerOnlyNote
                 sharedBillingAccount={!account.isBillingAccountOwner}
@@ -1282,7 +1304,7 @@ const AddOnsSection = ({
     volumeStatusLine =
       "Verified for high-volume capacity past 10M emails/month.";
   } else if (isVerificationPending) {
-    volumeStatusLine = `Verification requested on ${formatShortBillingDate(verificationRequestedAt)}, pending review. Check back here to add +10M blocks once approved; no email is sent on approval.`;
+    volumeStatusLine = `Verification requested on ${formatShortBillingDate(verificationRequestedAt)}, pending review. Mailquilt emails the billing account owner when verification is reviewed.`;
   }
 
   let volumeAction: React.ReactNode = null;
@@ -1473,7 +1495,8 @@ const ActivePlanDetailsSection = ({
           Cancel anytime in the Creem billing portal. After cancellation,{" "}
           {cancellationScope} a 30-day read-only window where sending stops and
           reports and exports stay open, then {isSharedAccount ? "are" : "is"}{" "}
-          permanently deleted (with owner reminders on days 1, 23, and 29).
+          permanently deleted (with billing account owner reminders on days 1,
+          23, and 29).
         </p>
         {isOwner ? (
           <div className="flex flex-wrap items-center gap-2">
@@ -1609,6 +1632,57 @@ const resolveGraceDates = (account: BillingAccount) => ({
       : formatShortBillingDate(account.graceEndsAt),
 });
 
+const OverOrgLimitAlert = ({
+  account,
+  billingConfigured,
+  isOwner,
+  onAddExtraOrgs,
+}: {
+  readonly account: BillingAccount;
+  readonly billingConfigured: boolean;
+  readonly isOwner: boolean;
+  readonly onAddExtraOrgs: (trigger: HTMLButtonElement) => void;
+}) => {
+  const excessOrgCount = account.organizationCount - account.organizationLimit;
+
+  if (excessOrgCount <= 0) {
+    return null;
+  }
+
+  return (
+    <Banner icon={<WarningIcon />} role="alert" variant="alert">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p className="text-sm leading-snug font-medium">
+            {excessOrgCount === 1
+              ? "1 organization is over your plan limit and read-only"
+              : `${formatCount(excessOrgCount)} organizations are over your plan limit and read-only`}
+          </p>
+          <p className="text-sm leading-snug text-pretty">
+            This billing account has {formatCount(account.organizationCount)}{" "}
+            organizations on a {formatCount(account.organizationLimit)}
+            -organization limit. Sending and writes stay paused for excess
+            organizations until you add extra organizations under Add-ons or
+            remove them.
+          </p>
+        </div>
+        {isOwner && account.plan === "agency" ? (
+          <Button
+            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
+            disabled={!billingConfigured}
+            onClick={(event) => onAddExtraOrgs(event.currentTarget)}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Add extra organizations
+          </Button>
+        ) : null}
+      </div>
+    </Banner>
+  );
+};
+
 const ActiveOrPastDueBillingView = ({
   account,
   billingConfigured,
@@ -1702,7 +1776,7 @@ const ActiveOrPastDueBillingView = ({
         setVerificationSource(null);
         toasts.add({
           description:
-            "Pending review for capacity past 10M emails/month. Check back under Add-ons once approved. No email is sent on approval.",
+            "Pending review for capacity past 10M emails/month. Mailquilt emails the billing account owner when verification is reviewed.",
           title: "Verification request sent",
         });
       },
@@ -1758,6 +1832,15 @@ const ActiveOrPastDueBillingView = ({
 
   return (
     <div className="flex flex-col gap-6">
+      <OverOrgLimitAlert
+        account={account}
+        billingConfigured={billingConfigured}
+        isOwner={isOwner}
+        onAddExtraOrgs={(trigger) => {
+          extraOrgsTriggerRef.current = trigger;
+          extraOrgsDialog.setOpen(true);
+        }}
+      />
       {hasTopBanner ? (
         <div
           className="flex flex-col gap-3 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"

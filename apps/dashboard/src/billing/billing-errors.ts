@@ -18,6 +18,10 @@ const detailOf = (error: Error) => {
 
 /** Maps a `PlanVolumeLimitReached` error to clear, non-punitive plain-English copy. */
 export const planVolumeLimitMessage = (error: PlanVolumeLimitReached) => {
+  if (error.sentCount === null || error.allowance === null) {
+    return "Your monthly send cap has been reached. New campaigns are paused with no overage charges; ask the billing account owner to upgrade the plan or add capacity in Billing to send immediately.";
+  }
+
   const sent = formatCount(error.sentCount);
   const allowance = formatCount(error.allowance);
 

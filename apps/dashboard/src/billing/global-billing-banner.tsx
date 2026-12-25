@@ -65,6 +65,11 @@ type GlobalBillingNotice =
       readonly graceShortDate: string | null;
     }
   | {
+      readonly excessCount: number;
+      readonly kind: "over_org_limit";
+      readonly limit: number;
+    }
+  | {
       readonly alert: UsageAlert;
       readonly kind: "usage_100";
     }
@@ -112,6 +117,17 @@ export const resolveGlobalBillingNotice = (
           ? null
           : formatShortBillingDate(account.graceEndsAt),
       kind: "past_due",
+    } satisfies GlobalBillingNotice;
+  }
+
+  if (
+    account.status === "active" &&
+    account.organizationCount > account.organizationLimit
+  ) {
+    return {
+      excessCount: account.organizationCount - account.organizationLimit,
+      kind: "over_org_limit",
+      limit: account.organizationLimit,
     } satisfies GlobalBillingNotice;
   }
 
@@ -186,14 +202,16 @@ const TrialEndedReadOnlyBanner = ({
   extending,
   isOwner,
   onExtendTrial,
+  role,
 }: {
   readonly account: BillingAccount;
   readonly deleteShortDate: string | null;
   readonly extending: boolean;
   readonly isOwner: boolean;
   readonly onExtendTrial: () => void;
+  readonly role: Organization["role"];
 }) => {
-  const eligible = canExtendTrial(account, isOwner ? "owner" : "member");
+  const eligible = canExtendTrial(account, role);
 
   const accountEligibleExceptRole = isTrialAccountEligibleForExtension(account);
   const isSharedAccount = account.organizationCount > 1;
@@ -306,18 +324,20 @@ const TrialEndingBanner = ({
   extending,
   isOwner,
   onExtendTrial,
+  role,
 }: {
   readonly account: BillingAccount;
   readonly daysLeft: number;
   readonly extending: boolean;
   readonly isOwner: boolean;
   readonly onExtendTrial: () => void;
+  readonly role: Organization["role"];
 }) => {
-  const eligible = canExtendTrial(account, isOwner ? "owner" : "member");
+  const eligible = canExtendTrial(account, role);
   const title = formatTrialDaysRemaining(daysLeft);
 
   let description =
-    "Ask an organization owner to choose a plan to keep sending.";
+    "Ask the billing account owner to choose a plan to keep sending.";
 
   if (eligible) {
     description =
@@ -364,6 +384,43 @@ const TrialEndingBanner = ({
     </div>
   );
 };
+
+const OverOrgLimitBanner = ({
+  canAddExtraOrgs,
+  excessCount,
+  limit,
+}: {
+  readonly canAddExtraOrgs: boolean;
+  readonly excessCount: number;
+  readonly limit: number;
+}) => (
+  <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
+    <Banner icon={<WarningIcon />} role="alert" variant="alert">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p className="text-sm leading-snug font-medium">
+            {excessCount === 1
+              ? "1 organization is over your plan limit and read-only"
+              : `${excessCount} organizations are over your plan limit and read-only`}
+          </p>
+          <p className="text-sm leading-snug text-pretty">
+            Sending and writes stay paused for organizations above your {limit}
+            -organization limit until you add extra organizations in Billing or
+            remove excess organizations.
+          </p>
+        </div>
+        <LinkButton
+          className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center max-sm:text-base"
+          href="/billing"
+          size="sm"
+          variant="secondary"
+        >
+          {canAddExtraOrgs ? "Add extra organizations" : "Review billing"}
+        </LinkButton>
+      </div>
+    </Banner>
+  </div>
+);
 
 const HostedOrganizationBillingBanner = ({
   organization,
@@ -441,6 +498,7 @@ const HostedOrganizationBillingBanner = ({
           extending={extendTrial.isPending}
           isOwner={isOwner}
           onExtendTrial={handleExtendTrial}
+          role={organization.role}
         />
       );
     }
@@ -495,6 +553,17 @@ const HostedOrganizationBillingBanner = ({
         extending={extendTrial.isPending}
         isOwner={isOwner}
         onExtendTrial={handleExtendTrial}
+        role={organization.role}
+      />
+    );
+  }
+
+  if (notice.kind === "over_org_limit") {
+    return (
+      <OverOrgLimitBanner
+        canAddExtraOrgs={isOwner && account.plan === "agency"}
+        excessCount={notice.excessCount}
+        limit={notice.limit}
       />
     );
   }
@@ -729,7 +798,7 @@ export const TrialEndingNotice = ({
           </span>{" "}
           {isOwner
             ? "Choose a plan to keep sending after your trial."
-            : "Ask an organization owner to choose a plan to keep sending."}
+            : "Ask the billing account owner to choose a plan to keep sending."}
         </p>
       </div>
       {isOwner ? (
