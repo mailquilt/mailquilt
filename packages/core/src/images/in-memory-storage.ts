@@ -24,6 +24,7 @@ export const InMemoryStorageLive = Layer.effectContext(
       );
 
     return Context.make(Storage, {
+      backend: "s3",
       configured: true,
       delete: (key) =>
         Ref.update(store, (map) => {

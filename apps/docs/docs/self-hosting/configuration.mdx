@@ -96,17 +96,21 @@ Setting `SYSTEM_MAILER_*` variables takes precedence over the dashboard and disa
 | `SYSTEM_MAILER_POSTMARK_STREAM_TYPE` | Postmark | Optional stream type: `transactional` (default) or `broadcast`. |
 | `SYSTEM_MAILER_SENDGRID_API_KEY` | SendGrid | SendGrid API key with Mail Send permission. |
 
-## S3-compatible object storage
+## Image storage (local disk and S3)
 
-Image uploads in the visual Template editor (`POST /api/organizations/:organizationId/images`, PNG/JPEG/GIF/WebP up to 5 MiB) use path-style AWS Signature Version 4 requests, working identically across AWS S3, Cloudflare R2, and MinIO. Set all required variables or leave all `S3_*` variables unset.
+Image uploads in the visual Template editor (`POST /api/organizations/:organizationId/images`, PNG/JPEG/GIF/WebP up to 5 MiB) support two backends using the same `organizations/<organizationId>/images/<imageId>` key layout:
+
+- **S3-compatible object storage (`S3_*`):** Path-style AWS Signature Version 4 requests working across AWS S3, Cloudflare R2, and MinIO. Set all required `S3_*` variables or leave all of them unset. When set, `S3_*` always overrides the default mounted local volume (setting both `S3_*` and explicit `STORAGE_LOCAL_DIR` stops startup).
+- **Local disk (single-node self-hosted only):** When `S3_*` is unset and `MAILQUILT_HOSTED=false` with `MAILQUILT_RUNTIME_MODE=all`, Mailquilt automatically uses `/var/lib/mailquilt/storage` when backed by a persistent mountpoint (pre-configured via the `storage` volume in `compose.yaml` and `compose.coolify.yaml`), or an explicit absolute path in `STORAGE_LOCAL_DIR` for bare-metal installs. An unmounted `/var/lib/mailquilt/storage` directory stays disabled with a startup warning so uploads are never lost on container recreate. Hosted and split `api`/`worker` deployments never use local disk.
 
 | Variable | Required when enabled | Default | Description |
 | --- | --- | --- | --- |
-| `S3_ENDPOINT` | Yes | — | Absolute `https://` (or local `http://`) S3 API endpoint, such as `https://<account-id>.r2.cloudflarestorage.com` or `https://s3.us-east-1.amazonaws.com`. |
-| `S3_BUCKET` | Yes | — | Bucket name storing uploaded images under `organizations/<organizationId>/images/<imageId>`. |
+| `S3_ENDPOINT` | Yes (S3) | — | Absolute `https://` (or local `http://`) S3 API endpoint, such as `https://<account-id>.r2.cloudflarestorage.com` or `https://s3.us-east-1.amazonaws.com`. |
+| `S3_BUCKET` | Yes (S3) | — | Bucket name storing uploaded images under `organizations/<organizationId>/images/<imageId>`. |
 | `S3_REGION` | No | `us-east-1` | Signing region (use `auto` for Cloudflare R2, or your bucket's region on AWS S3). |
-| `S3_ACCESS_KEY_ID` | Yes | — | S3 access key ID. |
-| `S3_SECRET_ACCESS_KEY` | Yes | — | S3 secret access key. |
+| `S3_ACCESS_KEY_ID` | Yes (S3) | — | S3 access key ID. |
+| `S3_SECRET_ACCESS_KEY` | Yes (S3) | — | S3 secret access key. |
+| `STORAGE_LOCAL_DIR` | No | `/var/lib/mailquilt/storage` (when mounted) | Optional absolute directory path for local disk storage on bare-metal or custom single-node self-hosted installs (`MAILQUILT_HOSTED=false` and `MAILQUILT_RUNTIME_MODE=all`). Mutually exclusive with `S3_*`. |
 | `IMAGE_CACHE_MAX_BYTES` | No | `33554432` (32 MiB) | Maximum in-memory LRU cache size in bytes for public email-embeddable image reads (`0`–`536870912`). Set to `0` to bypass in-memory image caching completely. |
 | `IMAGE_CACHE_TTL_MS` | No | `300000` (5 minutes) | Fixed TTL in milliseconds (`1000`–`86400000`) for entries stored in the in-memory public image cache so deletions propagate across multi-replica deployments. |
 

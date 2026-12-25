@@ -1,5 +1,24 @@
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { assert, describe, it } from "@effect/vitest";
-import { Images, serveImage, Storage } from "@repo/core";
+import {
+  deploymentModeLayer,
+  Images,
+  runtimeModeLayer,
+  serveImage,
+  Storage,
+} from "@repo/core";
 import { ImageIdSchema, OrganizationIdSchema } from "@repo/domain";
 import {
   ConfigProvider,
@@ -15,7 +34,15 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { s3StorageLayer, StorageFromEnv } from "../src/storage.ts";
+import {
+  hasMountpointInMountinfo,
+  localStorageLayer,
+  makeStorageFromEnv,
+  s3StorageLayer,
+  StorageFromEnv,
+  syncLocalToS3,
+  syncLocalToS3FromEnv,
+} from "../src/storage.ts";
 
 interface RecordedRequest {
   readonly body: Uint8Array | null;
@@ -635,6 +662,397 @@ describe("S3 storage adapter", () => {
             )
           );
         }
+      )
+  );
+});
+
+const withTempDir = <A, E, R>(run: (dir: string) => Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => mkdtempSync(path.join(tmpdir(), "mailquilt-storage-"))),
+    run,
+    (dir) =>
+      Effect.sync(() => {
+        chmodSync(dir, 0o700);
+        rmSync(dir, { force: true, recursive: true });
+      })
+  );
+
+describe("local disk storage adapter", () => {
+  it.effect(
+    "stores, reads, streams, deletes with empty-dir cleanup, and rejects traversal and symlinks",
+    () =>
+      withTempDir((rootDir) =>
+        withTempDir((outsideDir) =>
+          Effect.gen(function* testLocalStorage() {
+            const storage = yield* Storage;
+
+            assert.isTrue(storage.configured);
+            assert.strictEqual(storage.backend, "local");
+
+            const key = "organizations/org_1/images/img_1";
+            const payload = new Uint8Array(96 * 1024);
+
+            for (let i = 0; i < payload.length; i += 1) {
+              payload[i] = i % 251;
+            }
+
+            yield* storage.put(key, payload, "image/png");
+
+            const storedDir = path.join(
+              rootDir,
+              "organizations",
+              "org_1",
+              "images"
+            );
+
+            assert.deepStrictEqual(readdirSync(storedDir), ["img_1"]);
+
+            const readBack = yield* storage.get(key);
+
+            assert.isTrue(Option.isSome(readBack));
+
+            if (Option.isSome(readBack)) {
+              assert.deepStrictEqual(readBack.value.body, payload);
+              assert.strictEqual(
+                readBack.value.contentType,
+                "application/octet-stream"
+              );
+            }
+
+            const streamed = yield* (
+              storage.getStream?.(key) ?? Effect.succeed(Option.none())
+            );
+
+            assert.isTrue(Option.isSome(streamed));
+
+            if (Option.isSome(streamed)) {
+              assert.strictEqual(streamed.value.contentLength, payload.length);
+              const chunks = yield* Stream.runCollect(streamed.value.body);
+              const merged = new Uint8Array(payload.length);
+              let offset = 0;
+
+              for (const chunk of chunks) {
+                merged.set(chunk, offset);
+                offset += chunk.byteLength;
+              }
+
+              assert.deepStrictEqual(merged, payload);
+            }
+
+            const missing = yield* storage.get(
+              "organizations/org_1/images/missing"
+            );
+
+            assert.isTrue(Option.isNone(missing));
+
+            yield* storage.delete(key);
+            yield* storage.delete(key);
+            assert.isFalse(existsSync(path.join(rootDir, "organizations")));
+
+            for (const badKey of [
+              "",
+              "/etc/passwd",
+              "../escape",
+              "organizations/org_1/../../escape",
+              "organizations\\org_1\\img",
+              "organizations/org_1/img\0",
+              ".hidden",
+              "organizations/org_1/.tmp-1",
+            ]) {
+              const err = yield* Effect.flip(
+                storage.put(badKey, new Uint8Array([1]), "image/png")
+              );
+
+              assert.strictEqual(err._tag, "StorageError");
+              assert.strictEqual(err.reason, "failed");
+            }
+
+            const outsideFile = path.join(outsideDir, "secret.txt");
+
+            writeFileSync(outsideFile, "secret");
+            mkdirSync(path.join(rootDir, "organizations", "org_2", "images"), {
+              recursive: true,
+            });
+            symlinkSync(
+              outsideFile,
+              path.join(rootDir, "organizations", "org_2", "images", "leaf")
+            );
+            symlinkSync(
+              outsideDir,
+              path.join(rootDir, "organizations", "org_sym")
+            );
+
+            for (const symKey of [
+              "organizations/org_2/images/leaf",
+              "organizations/org_sym/secret.txt",
+              "organizations/org_sym/nested/escaped.png",
+            ]) {
+              const getErr = yield* Effect.flip(storage.get(symKey));
+
+              const putErr = yield* Effect.flip(
+                storage.put(symKey, new Uint8Array([1]), "image/png")
+              );
+
+              assert.strictEqual(getErr.reason, "failed");
+              assert.strictEqual(putErr.reason, "failed");
+              assert.notInclude(getErr.detail, rootDir);
+            }
+
+            assert.isFalse(existsSync(path.join(outsideDir, "nested")));
+          }).pipe(Effect.provide(localStorageLayer(rootDir)))
+        )
+      )
+  );
+
+  it.effect(
+    "resolves S3 precedence, STORAGE_LOCAL_DIR, mountpoint auto-detection, and hosted/split-role guards",
+    () =>
+      withTempDir((tempBase) =>
+        withS3Server(
+          () => new Response(null, { status: 200 }),
+          (endpoint) =>
+            Effect.gen(function* testLocalEnvMatrix() {
+              const mountinfo = [
+                "22 1 0:21 / / rw,relatime - overlay overlay rw",
+                "45 22 259:2 /volumes/storage /var/lib/mailquilt/storage rw,relatime - ext4 /dev/nvme0n1p2 rw",
+                "46 22 259:2 /with\\040space /mnt/my\\040images rw - ext4 /dev/nvme0n1p2 rw",
+              ].join("\n");
+
+              assert.isTrue(
+                hasMountpointInMountinfo(
+                  mountinfo,
+                  "/var/lib/mailquilt/storage"
+                )
+              );
+              assert.isTrue(
+                hasMountpointInMountinfo(mountinfo, "/mnt/my images/")
+              );
+              assert.isFalse(
+                hasMountpointInMountinfo(mountinfo, "/var/lib/mailquilt")
+              );
+
+              const mountedDir = path.join(tempBase, "mounted");
+              const explicitDir = path.join(tempBase, "explicit");
+              const notADir = path.join(tempBase, "file-not-dir");
+
+              mkdirSync(mountedDir, { recursive: true });
+              writeFileSync(notADir, "not a directory");
+
+              const s3Env = {
+                S3_ACCESS_KEY_ID: "a".repeat(20),
+                S3_BUCKET: "media",
+                S3_ENDPOINT: endpoint,
+                S3_SECRET_ACCESS_KEY: "b".repeat(40),
+              };
+
+              const inspectStorage = (
+                env: Record<string, string>,
+                opts: {
+                  readonly defaultLocalDir?: string;
+                  readonly hosted?: boolean;
+                  readonly mounted?: boolean;
+                  readonly pathExists?: boolean;
+                  readonly runtimeMode?: "all" | "api" | "worker";
+                } = {}
+              ) =>
+                Effect.gen(function* readStorage() {
+                  const storage = yield* Storage;
+
+                  return {
+                    backend: storage.backend,
+                    configured: storage.configured,
+                  };
+                }).pipe(
+                  Effect.provide(
+                    makeStorageFromEnv({
+                      defaultLocalDir: opts.defaultLocalDir ?? mountedDir,
+                      detectMountpoint: () =>
+                        Promise.resolve(opts.mounted ?? false),
+                      pathExists: () =>
+                        Promise.resolve(opts.pathExists ?? false),
+                    }).pipe(
+                      Layer.provide(
+                        ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
+                      ),
+                      Layer.provide(deploymentModeLayer(opts.hosted ?? false)),
+                      Layer.provide(runtimeModeLayer(opts.runtimeMode ?? "all"))
+                    )
+                  )
+                );
+
+              assert.deepStrictEqual(
+                yield* inspectStorage(s3Env, { mounted: true }),
+                { backend: "s3", configured: true }
+              );
+
+              assert.isTrue(
+                Exit.isFailure(
+                  yield* Effect.exit(
+                    inspectStorage({
+                      ...s3Env,
+                      STORAGE_LOCAL_DIR: explicitDir,
+                    })
+                  )
+                )
+              );
+
+              assert.deepStrictEqual(
+                yield* inspectStorage({ STORAGE_LOCAL_DIR: explicitDir }),
+                { backend: "local", configured: true }
+              );
+
+              for (const invalidCase of [
+                { env: { STORAGE_LOCAL_DIR: "relative/path" } },
+                {
+                  env: { STORAGE_LOCAL_DIR: explicitDir },
+                  hosted: true,
+                },
+                {
+                  env: { STORAGE_LOCAL_DIR: explicitDir },
+                  runtimeMode: "api" as const,
+                },
+                {
+                  env: { STORAGE_LOCAL_DIR: explicitDir },
+                  runtimeMode: "worker" as const,
+                },
+                {
+                  defaultLocalDir: notADir,
+                  env: {},
+                  mounted: true,
+                },
+              ]) {
+                assert.isTrue(
+                  Exit.isFailure(
+                    yield* Effect.exit(
+                      inspectStorage(invalidCase.env, invalidCase)
+                    )
+                  )
+                );
+              }
+
+              assert.deepStrictEqual(
+                yield* inspectStorage({}, { mounted: true }),
+                { backend: "local", configured: true }
+              );
+
+              for (const disabledCase of [
+                { mounted: false, pathExists: true },
+                { hosted: true, mounted: true },
+                { mounted: true, runtimeMode: "api" as const },
+                { mounted: true, runtimeMode: "worker" as const },
+              ]) {
+                assert.deepStrictEqual(
+                  yield* inspectStorage({}, disabledCase),
+                  { backend: "none", configured: false }
+                );
+              }
+            })
+        )
+      )
+  );
+
+  it.effect(
+    "syncLocalToS3 idempotently uploads missing objects, skips existing/dotfiles/symlinks, and reports failures",
+    () =>
+      withTempDir((sourceDir) =>
+        withTempDir((outsideDir) => {
+          const png = new Uint8Array([
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00,
+            0x0d,
+          ]);
+
+          const orgImages = path.join(
+            sourceDir,
+            "organizations",
+            "org_1",
+            "images"
+          );
+
+          mkdirSync(orgImages, { recursive: true });
+          writeFileSync(path.join(orgImages, "img_new"), png);
+          writeFileSync(path.join(orgImages, "img_existing"), png);
+          writeFileSync(path.join(orgImages, "img_fail"), png);
+          writeFileSync(path.join(orgImages, ".tmp-ignore"), png);
+          writeFileSync(path.join(outsideDir, "secret"), png);
+          symlinkSync(
+            outsideDir,
+            path.join(sourceDir, "organizations", "org_sym")
+          );
+
+          const uploadedKeys = new Map<string, string | null>();
+
+          return withS3Server(
+            (request) => {
+              const { pathname } = new URL(request.url);
+
+              if (request.method === "HEAD") {
+                return new Response(null, {
+                  status: pathname.endsWith("/img_existing") ? 200 : 404,
+                });
+              }
+
+              if (request.method === "PUT") {
+                if (pathname.endsWith("/img_fail")) {
+                  return xmlError("ServiceUnavailable", "retry later", 503);
+                }
+
+                uploadedKeys.set(pathname, request.headers.get("content-type"));
+
+                return new Response(null, { status: 200 });
+              }
+
+              return new Response(null, { status: 404 });
+            },
+            (endpoint) =>
+              Effect.gen(function* testSync() {
+                const result = yield* syncLocalToS3({
+                  s3: configFor(endpoint),
+                  sourceDir,
+                });
+
+                assert.deepStrictEqual(result, {
+                  failed: 1,
+                  skipped: 1,
+                  total: 3,
+                  uploaded: 1,
+                });
+                assert.deepStrictEqual(
+                  [...uploadedKeys.entries()],
+                  [
+                    [
+                      "/mailquilt-media/organizations/org_1/images/img_new",
+                      "image/png",
+                    ],
+                  ]
+                );
+
+                const missingS3Exit = yield* Effect.exit(
+                  syncLocalToS3FromEnv(["--source", sourceDir]).pipe(
+                    Effect.provide(
+                      ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))
+                    )
+                  )
+                );
+
+                assert.isTrue(Exit.isFailure(missingS3Exit));
+
+                const badArgExit = yield* Effect.exit(
+                  syncLocalToS3FromEnv(["--source", "relative/dir"])
+                );
+
+                assert.isTrue(Exit.isFailure(badArgExit));
+
+                const missingSourceExit = yield* Effect.exit(
+                  syncLocalToS3({
+                    s3: configFor(endpoint),
+                    sourceDir: path.join(sourceDir, "does-not-exist"),
+                  })
+                );
+
+                assert.isTrue(Exit.isFailure(missingSourceExit));
+              })
+          );
+        })
       )
   );
 });

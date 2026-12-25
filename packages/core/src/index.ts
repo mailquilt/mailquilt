@@ -425,8 +425,12 @@ export {
   DeploymentModeFromEnv,
   deploymentModeLayer,
   OperatorPostalAddress,
+  parseRuntimeMode,
   PublicPagesUrl,
   PublicUrl,
+  RuntimeMode,
+  RuntimeModeFromEnv,
+  runtimeModeLayer,
   TlsAllowConfig,
 } from "./instance/instance-config.ts";
 
@@ -898,6 +902,7 @@ export type { ImageRecord } from "./images/images.ts";
 
 export {
   Storage,
+  storageBackendOf,
   StorageError,
   StorageUnconfigured,
 } from "./images/storage.ts";

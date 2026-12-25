@@ -93,6 +93,11 @@ export class InstanceOrganization extends Schema.Class<InstanceOrganization>(
   createdAt: Schema.DateTimeUtc,
 }) {}
 
+const ImageStorageBackendSchema = Schema.Literals(["none", "local", "s3"]);
+
+/** Active image storage backend configured on this install. */
+export type ImageStorageBackend = typeof ImageStorageBackendSchema.Type;
+
 const TelemetrySettingsSchema = Schema.Struct({
   enabled: Schema.Boolean,
   source: SystemMailerSourceSchema,
@@ -100,12 +105,16 @@ const TelemetrySettingsSchema = Schema.Struct({
 
 /**
  * The install's settings, for its instance admin. `systemMailer` is null until
- * one is set, and `telemetry.source` is `"environment"` when
- * `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1` overrides the saved setting.
+ * one is set, `imageStorage` reports the active template image backend
+ * (`"none"`, `"local"`, or `"s3"`), and `telemetry.source` is `"environment"`
+ * when `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1` overrides the saved setting.
  */
 export class InstanceSettings extends Schema.Class<InstanceSettings>(
   "InstanceSettings"
 )({
+  imageStorage: ImageStorageBackendSchema.pipe(
+    Schema.withConstructorDefault(Effect.succeed("none" as const))
+  ),
   signUp: SignUpPolicySchema,
   systemMailer: Schema.NullOr(SystemMailerSettingsSchema),
   telemetry: TelemetrySettingsSchema,
@@ -141,7 +150,7 @@ export class InstanceStatus extends Schema.Class<InstanceStatus>(
     )
   ),
   magicLinkEnabled: Schema.Boolean,
-  /** Whether object storage (`S3_*`) is configured for uploading template images. */
+  /** Whether image storage (local disk or S3-compatible object storage) is configured for uploading template images. */
   imageUploadsEnabled: Schema.Boolean.pipe(
     Schema.withConstructorDefault(Effect.succeed(false))
   ),

@@ -130,7 +130,7 @@ Run Valkey as an ephemeral cache with persistence disabled (`--save "" --appendo
 
 ## Cloudflare R2 image storage and CDN edge caching
 
-Mailquilt's image uploader works with **Cloudflare R2** using the existing `S3_*` variables—no extra storage variables are needed:
+Local disk image storage is intentionally disabled in hosted (`MAILQUILT_HOSTED=true`) and split `api`/`worker` deployments so replicas never diverge. Mailquilt's image uploader works with **Cloudflare R2** (or any S3-compatible store) using the existing `S3_*` variables—no extra storage variables are needed:
 
 ```bash
 S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com

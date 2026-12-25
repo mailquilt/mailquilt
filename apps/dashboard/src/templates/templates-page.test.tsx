@@ -519,7 +519,7 @@ describe("templates dashboard UI", () => {
     });
 
     await expect(uploadEditorImage(organization.id, png)).rejects.toThrow(
-      "Image storage isn’t available right now. Ask your instance admin to check object storage settings."
+      "Image storage isn’t available right now. Ask your instance admin to check image storage settings."
     );
   });
 

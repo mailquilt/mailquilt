@@ -778,6 +778,7 @@ describe("telemetry", () => {
 
         const runtimeLayer = Layer.succeed(TelemetryRuntimeInfo, {
           envSystemMailerProvider: null,
+          hasLocalStorage: true,
           hasOauthGithub: true,
           hasOauthGoogle: false,
           hasOtel: false,
@@ -832,6 +833,7 @@ describe("telemetry", () => {
           firstEvent?.properties.system_mailer_provider,
           "smtp"
         );
+        assert.strictEqual(firstEvent?.properties.has_local_storage, true);
         assert.strictEqual(firstEvent?.properties.has_s3, true);
         assert.strictEqual(firstEvent?.properties.node_major, 24);
       })
@@ -853,6 +855,7 @@ describe("telemetry", () => {
 
         const runtimeLayer = Layer.succeed(TelemetryRuntimeInfo, {
           envSystemMailerProvider: null,
+          hasLocalStorage: false,
           hasOauthGithub: false,
           hasOauthGoogle: false,
           hasOtel: false,

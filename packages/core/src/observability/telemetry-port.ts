@@ -170,6 +170,7 @@ export type TelemetryEvent =
         readonly has_custom_tracking_domain: boolean;
         readonly has_double_opt_in_list: boolean;
         readonly has_enabled_signup_form: boolean;
+        readonly has_local_storage: boolean;
         readonly has_oauth_github: boolean;
         readonly has_oauth_google: boolean;
         readonly has_otel: boolean;

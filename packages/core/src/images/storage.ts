@@ -1,3 +1,4 @@
+import type { ImageStorageBackend } from "@repo/domain";
 import { Context, Data, Effect, Layer } from "effect";
 import type { Option, Stream } from "effect";
 
@@ -21,13 +22,15 @@ export interface StoredObjectStream {
 }
 
 /**
- * Port: object storage for uploaded media, backed by any S3-compatible store
- * (AWS S3, Cloudflare R2, MinIO) via `S3_*` settings (ADR 0022).
+ * Port: media storage for uploaded template images, backed by an S3-compatible
+ * store (`S3_*`, ADR 0022) or single-node local disk storage (ADR 0031).
  */
 export class Storage extends Context.Service<
   Storage,
   {
-    /** Whether an object store backend is configured (`false` for `StorageUnconfigured`). */
+    /** Active storage backend (`"none"`, `"local"`, or `"s3"`). */
+    readonly backend?: ImageStorageBackend | undefined;
+    /** Whether a storage backend is configured (`false` for `StorageUnconfigured`). */
     readonly configured: boolean;
     /** Stores `body` at `key` with its sniffed `contentType`. */
     readonly put: (
@@ -48,6 +51,18 @@ export class Storage extends Context.Service<
   }
 >()("@repo/core/Storage") {}
 
+/** Resolves the active `ImageStorageBackend` reported by a `Storage` adapter. */
+export const storageBackendOf = (storage: {
+  readonly backend?: ImageStorageBackend | undefined;
+  readonly configured: boolean;
+}) => {
+  if (storage.backend !== undefined) {
+    return storage.backend;
+  }
+
+  return storage.configured ? ("s3" as const) : ("none" as const);
+};
+
 const unconfigured = Effect.fail(
   new StorageError({
     detail: "Object storage is not configured.",
@@ -55,8 +70,9 @@ const unconfigured = Effect.fail(
   })
 );
 
-/** `Storage` adapter used when no bucket or S3 store is configured. */
+/** `Storage` adapter used when no bucket or local disk store is configured. */
 export const StorageUnconfigured = Layer.succeed(Storage, {
+  backend: "none",
   configured: false,
   delete: () => unconfigured,
   get: () => unconfigured,

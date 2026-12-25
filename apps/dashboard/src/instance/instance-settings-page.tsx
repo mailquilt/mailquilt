@@ -22,6 +22,7 @@ import {
   TEST_EMAIL_SUBJECT,
 } from "@repo/domain";
 import type {
+  ImageStorageBackend,
   InstanceOrganization,
   InstanceSettings,
   SignUpPolicy,
@@ -1349,14 +1350,42 @@ const readinessMailerDetail = (mailer: SystemMailerSettings | null) => {
   );
 };
 
+const readinessImageStorageDetail = (imageStorage: ImageStorageBackend) => {
+  if (imageStorage === "s3") {
+    return "Enabled via S3-compatible object storage.";
+  }
+
+  if (imageStorage === "local") {
+    return (
+      <>
+        Enabled via local disk storage. Back up the{" "}
+        <code className="mq-inline-mono">storage</code> volume alongside
+        Postgres, or configure <code className="mq-inline-mono">S3_*</code> to
+        move to object storage.
+      </>
+    );
+  }
+
+  return (
+    <>
+      Off. Mount a volume at{" "}
+      <code className="mq-inline-mono">/var/lib/mailquilt/storage</code>, set{" "}
+      <code className="mq-inline-mono">STORAGE_LOCAL_DIR</code>, or configure{" "}
+      <code className="mq-inline-mono">S3_*</code> to upload images directly in
+      the visual editor; external image URLs still work.
+    </>
+  );
+};
+
 const InstanceReadinessSection = ({
-  imageUploadsEnabled,
+  imageStorage,
   mailer,
 }: {
-  readonly imageUploadsEnabled: boolean;
+  readonly imageStorage: ImageStorageBackend;
   readonly mailer: SystemMailerSettings | null;
 }) => {
   const mailerDetail = readinessMailerDetail(mailer);
+  const imageUploadsEnabled = imageStorage !== "none";
 
   return (
     <SettingsSection
@@ -1399,17 +1428,7 @@ const InstanceReadinessSection = ({
               <SquareChip>Optional</SquareChip>
             )
           }
-          description={
-            imageUploadsEnabled ? (
-              "Enabled via S3-compatible object storage."
-            ) : (
-              <>
-                Off. Set <code className="mq-inline-mono">S3_*</code>{" "}
-                environment variables to upload images directly in the visual
-                editor; external image URLs still work.
-              </>
-            )
-          }
+          description={readinessImageStorageDetail(imageStorage)}
           icon={
             imageUploadsEnabled ? (
               <ReadinessDoneBlock />
@@ -1417,7 +1436,7 @@ const InstanceReadinessSection = ({
               <QuiltStatusBlock tone="slot" />
             )
           }
-          title="Template image uploads (S3)"
+          title="Template image uploads"
         />
         <ReadinessRow
           chip={<SquareChip>Reminder</SquareChip>}
@@ -1561,11 +1580,9 @@ const TelemetrySection = ({
 
 const Settings = ({
   hosted,
-  imageUploadsEnabled,
   settings,
 }: {
   hosted: boolean;
-  imageUploadsEnabled: boolean;
   settings: InstanceSettings;
 }) => {
   const { state } = useLocation();
@@ -1638,7 +1655,7 @@ const Settings = ({
         <SystemMailerSection mailer={settings.systemMailer} />
         {hosted ? null : (
           <InstanceReadinessSection
-            imageUploadsEnabled={imageUploadsEnabled}
+            imageStorage={settings.imageStorage}
             mailer={settings.systemMailer}
           />
         )}
@@ -1724,9 +1741,6 @@ export const InstanceSettingsPage = () => {
         ) : (
           <Settings
             hosted={instanceStatus.data?.hosted === true}
-            imageUploadsEnabled={
-              instanceStatus.data?.imageUploadsEnabled === true
-            }
             settings={settings.data}
           />
         )}

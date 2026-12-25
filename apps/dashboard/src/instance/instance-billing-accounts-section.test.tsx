@@ -24,6 +24,7 @@ import { server } from "../test-setup.ts";
 import { InstanceSettingsPage } from "./instance-settings-page.tsx";
 
 const SETTINGS_RESPONSE = {
+  imageStorage: "none",
   signUp: "open",
   systemMailer: {
     from: { email: "accounts@example.com", name: "Mailquilt" },
