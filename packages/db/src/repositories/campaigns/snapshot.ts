@@ -948,7 +948,7 @@ export const makeCampaignSnapshotMethods = (deps: {
                   nextDispatchBatch: initialWindowCount,
                   optOutOnUnsubscribe: started.hasIncludedSegments,
                   recipientsTotal: recipients,
-                  sampleFirst: useSampleFirst,
+                  sampleFirst: sampleSize !== null,
                   sampleSize,
                   snapshotCursorContactId: null,
                   snapshotNextBatch: 0,
