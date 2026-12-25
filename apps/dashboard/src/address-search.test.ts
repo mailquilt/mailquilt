@@ -417,6 +417,17 @@ const SEARCH_CASES = [
     { messageId: "trx_01h455vb4pex5vsknk084sn02q" },
   ],
   [
+    "transactional filters with both cursors and an invalid messageId",
+    "/transactional?after=trx_01h455vb4pex5vsknk084sn02q&before=trx_01h455vb4pex5vsknk084sn02r&messageId=invalid&search=ada&status=failed&templateId=tpl_01h455vb4pex5vsknk084sn02q",
+    "/transactional?search=ada&status=failed&templateId=tpl_01h455vb4pex5vsknk084sn02q&after=trx_01h455vb4pex5vsknk084sn02q",
+    {
+      after: "trx_01h455vb4pex5vsknk084sn02q",
+      search: "ada",
+      status: "failed",
+      templateId: "tpl_01h455vb4pex5vsknk084sn02q",
+    },
+  ],
+  [
     "an invalid campaign sendTest flag",
     `/campaigns/${NEWER}?sendTest=yes`,
     `/campaigns/${NEWER}`,

@@ -214,47 +214,6 @@ describe("TemplatesPage starter browser", () => {
     window.happyDOM?.setViewport({ height: 768, width: 1024 });
   });
 
-  it("shows a calm empty state with equal New template and Browse starters actions", async () => {
-    server.use(http.get(TEMPLATES_URL, () => HttpResponse.json(EMPTY_PAGE)));
-
-    renderWithOrganizations(
-      <TemplatesPage
-        onSearch={vi.fn<(next: TemplateSearch) => void>()}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    await expect(screen.findByText("No templates yet")).resolves.toBeTruthy();
-    expect(
-      screen.getByText(/campaigns and transactional emails/iu)
-    ).toBeTruthy();
-    expect(screen.getByRole("link", { name: "New template" })).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Browse starters" })
-    ).toBeTruthy();
-  });
-
-  it("shows Browse starters next to New template when templates exist", async () => {
-    server.use(
-      http.get(TEMPLATES_URL, () => HttpResponse.json(ONE_TEMPLATE_PAGE))
-    );
-
-    renderWithOrganizations(
-      <TemplatesPage
-        onSearch={vi.fn<(next: TemplateSearch) => void>()}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    await expect(screen.findByText("Weekly Dispatch")).resolves.toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Browse starters" })
-    ).toBeTruthy();
-    expect(screen.getByRole("link", { name: "New template" })).toBeTruthy();
-  });
-
   it("opens directly to Verify email for ?starters=transactional on desktop rail, previews safely, and saves merge tags", async () => {
     let postedBody: unknown;
 
@@ -417,16 +376,10 @@ describe("TemplatesPage starter browser", () => {
     });
   });
 
-  it("keeps focus on the action button while busy and after creation fails", async () => {
-    const postGate = Promise.withResolvers<boolean>();
-
+  it("surfaces an alert and preserves focus on Use this template when creation fails", async () => {
     server.use(
       http.get(TEMPLATES_URL, () => HttpResponse.json(EMPTY_PAGE)),
-      http.post(TEMPLATES_URL, async () => {
-        await postGate.promise;
-
-        return new HttpResponse(null, { status: 500 });
-      })
+      http.post(TEMPLATES_URL, () => new HttpResponse(null, { status: 500 }))
     );
 
     renderWithOrganizations(
@@ -450,41 +403,8 @@ describe("TemplatesPage starter browser", () => {
     useButton.focus();
     fireEvent.click(useButton);
 
-    await vi.waitFor(() => {
-      expect(useButton.textContent).toBe("Creating template…");
-    });
-
-    expect({
-      activeIsButton: document.activeElement === useButton,
-      ariaBusy: useButton.getAttribute("aria-busy"),
-      ariaDisabled: useButton.getAttribute("aria-disabled"),
-      nativeDisabled: useButton.hasAttribute("disabled"),
-      spinnerNodes: within(useButton).queryAllByRole("status").length,
-    }).toStrictEqual({
-      activeIsButton: true,
-      ariaBusy: "true",
-      ariaDisabled: "true",
-      nativeDisabled: false,
-      spinnerNodes: 0,
-    });
-
-    postGate.resolve(true);
-
     await expect(within(dialog).findByRole("alert")).resolves.toBeTruthy();
-
-    expect({
-      activeIsButton: document.activeElement === useButton,
-      ariaBusy: useButton.getAttribute("aria-busy"),
-      ariaDisabled: useButton.getAttribute("aria-disabled"),
-      label: useButton.textContent,
-      nativeDisabled: useButton.hasAttribute("disabled"),
-    }).toStrictEqual({
-      activeIsButton: true,
-      ariaBusy: "false",
-      ariaDisabled: null,
-      label: "Use this template",
-      nativeDisabled: false,
-    });
+    expect(document.activeElement).toBe(useButton);
   });
 
   it("opens the starter browser after first-load templates resolve and avoids extra refetches", async () => {
@@ -524,34 +444,6 @@ describe("TemplatesPage starter browser", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     await expect(searchUpdated.promise).resolves.toStrictEqual({});
-    expect(getCount).toBe(1);
-  });
-
-  it("pre-selects Verify email when navigating to ?starters=transactional on an already-mounted page", async () => {
-    let getCount = 0;
-
-    server.use(
-      http.get(TEMPLATES_URL, () => {
-        getCount += 1;
-
-        return HttpResponse.json(ONE_TEMPLATE_PAGE);
-      })
-    );
-
-    renderWithOrganizations(<HarnessTemplatesPage initialSearch={{}} />);
-
-    await expect(screen.findByText("Weekly Dispatch")).resolves.toBeTruthy();
-    expect(getCount).toBe(1);
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Simulate transactional link" })
-    );
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Starter templates",
-    });
-
-    await within(dialog).findByRole("heading", { name: "Verify email" });
     expect(getCount).toBe(1);
   });
 

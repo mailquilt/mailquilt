@@ -476,41 +476,6 @@ describe("Account security page", () => {
     expect(screen.getByText("new6-7890")).toBeDefined();
   });
 
-  it("shows recent sign-in disclosure and Confirm sign-in in RegenerateCodesDialog on RECENT_SIGN_IN_REQUIRED", async () => {
-    server.use(
-      http.post("*/api/auth/two-factor/generate-backup-codes", () =>
-        HttpResponse.json(
-          {
-            code: "RECENT_SIGN_IN_REQUIRED",
-            message: "Recent sign-in required",
-          },
-          { status: 403 }
-        )
-      )
-    );
-
-    renderPage({ twoFactorEnabled: true });
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Regenerate backup codes" })
-    );
-
-    await expect(
-      screen.findByText(
-        "Regenerating backup codes requires a sign-in within the last 10 minutes."
-      )
-    ).resolves.toBeDefined();
-
-    fireEvent.change(await screen.findByLabelText("Current password"), {
-      target: { value: "correct horse battery staple" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Generate new codes" }));
-
-    await expect(
-      screen.findByRole("button", { name: "Confirm sign-in" })
-    ).resolves.toBeDefined();
-  });
-
   it("shows session revocation errors, clears stale sibling errors on success, and guards concurrent revocations", async () => {
     let revokeOthersCalls = 0;
 

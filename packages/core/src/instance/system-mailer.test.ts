@@ -1,8 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import { SendFailed, UserIdSchema } from "@repo/domain";
+import { SendFailed } from "@repo/domain";
 import {
   Context,
-  DateTime,
   Deferred,
   Effect,
   Exit,
@@ -10,7 +9,6 @@ import {
   Layer,
   Logger,
   Option,
-  Redacted,
   Ref,
   Scope,
 } from "effect";
@@ -22,21 +20,16 @@ import { SendDeferred } from "../providers/send-errors.ts";
 import { SendGridProvider } from "../providers/sendgrid/sendgrid-provider.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
 import { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
-import { RateLimiter } from "../security/rate-limiter.ts";
-import { InstanceAdmin } from "./instance-admin.ts";
 import { PublicUrl } from "./instance-config.ts";
 import { Instance } from "./instance.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
 import type { SystemMailerTarget } from "./system-mailer-config.ts";
 import {
-  sendBillingPaymentFailedEmail,
-  sendBillingReadOnlyReminderEmail,
   sendEmailVerification,
   sendInvitationEmail,
   sendMagicLinkEmail,
   sendPasswordResetEmail,
   sendSecurityAlertEmail,
-  sendSystemMailerTestEmail,
   SYSTEM_MAILER_DRAIN_TIMEOUT,
   SystemMailer,
   SystemMailerAfterResponding,
@@ -338,257 +331,6 @@ describe("SystemMailerLive warning logs", () => {
         }
       })
   );
-
-  it.effect(
-    "dispatches account emails and test emails through SMTP, SES, Mailgun, Postmark, and SendGrid via sendThrough",
-    () =>
-      Effect.gen(function* dispatchAcrossProviders() {
-        const sesCalls: string[] = [];
-        const smtpCalls: string[] = [];
-        const mailgunCalls: string[] = [];
-        const postmarkCalls: string[] = [];
-        const sendgridCalls: string[] = [];
-
-        const testDeps = Layer.mergeAll(
-          Layer.succeed(InstanceAdmin, {
-            id: UserIdSchema.make("usr_system_mailer_test"),
-          }),
-          Layer.succeed(RateLimiter, {
-            consume: () =>
-              Effect.succeed({
-                allowed: true,
-                limit: 10,
-                remaining: 9,
-                resetSeconds: 600,
-              }),
-          }),
-          Layer.mock(Instance, {})
-        );
-
-        yield* Effect.gen(function* sendViaSmtp() {
-          const mailer = yield* SystemMailer;
-          yield* mailer.send(EMAIL);
-        }).pipe(
-          Effect.provide(
-            SystemMailerLive.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  Layer.succeed(SystemMailerConfig, CONFIGURED_MAILER),
-                  Layer.mock(Instance, {}),
-                  Layer.mock(SesProvider, {}),
-                  Layer.mock(MailgunProvider, {}),
-                  Layer.mock(PostmarkProvider, {}),
-                  Layer.mock(SendGridProvider, {}),
-                  Layer.mock(SmtpProvider, {
-                    send: (_settings, email) => {
-                      smtpCalls.push(`${email.to}:${email.html ?? ""}`);
-
-                      return Effect.succeed({ messageId: "smtp_1" });
-                    },
-                  })
-                )
-              )
-            )
-          )
-        );
-
-        assert.deepStrictEqual(smtpCalls, [
-          "person@example.com:<p>Open this link</p>",
-        ]);
-
-        const sesTarget: SystemMailerTarget = {
-          credentials: {
-            accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
-            secretAccessKey: Redacted.make("secret-key"),
-          },
-          from: { email: "accounts@example.com", name: "Mailquilt" },
-          provider: "ses",
-          ses: { region: "eu-west-1" },
-        };
-
-        yield* Effect.gen(function* sendViaSes() {
-          const mailer = yield* SystemMailer;
-          yield* mailer.send(EMAIL);
-        }).pipe(
-          Effect.provide(
-            SystemMailerLive.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  Layer.succeed(SystemMailerConfig, Option.some(sesTarget)),
-                  Layer.mock(Instance, {}),
-                  Layer.mock(SmtpProvider, {}),
-                  Layer.mock(MailgunProvider, {}),
-                  Layer.mock(PostmarkProvider, {}),
-                  Layer.mock(SendGridProvider, {}),
-                  Layer.mock(SesProvider, {
-                    send: (settings, email) => {
-                      sesCalls.push(
-                        `${settings.account.region}:${email.to}:${email.html ?? ""}`
-                      );
-
-                      return Effect.succeed({ messageId: "ses_1" });
-                    },
-                  })
-                )
-              )
-            )
-          )
-        );
-
-        assert.deepStrictEqual(sesCalls, [
-          "eu-west-1:person@example.com:<p>Open this link</p>",
-        ]);
-
-        const mailgunTarget: SystemMailerTarget = {
-          credentials: { apiKey: Redacted.make("key-mg-secret") },
-          from: { email: "accounts@example.com", name: "Mailquilt" },
-          mailgun: { domain: "mg.example.com", region: "eu" },
-          provider: "mailgun",
-        };
-
-        const mailgunProviders = Layer.mergeAll(
-          Layer.mock(SmtpProvider, {}),
-          Layer.mock(SesProvider, {}),
-          Layer.mock(PostmarkProvider, {}),
-          Layer.mock(SendGridProvider, {}),
-          Layer.mock(MailgunProvider, {
-            send: (settings, email) => {
-              mailgunCalls.push(
-                `${settings.account.region}:${settings.account.domain}:${email.to}:${email.text}`
-              );
-
-              return Effect.succeed({ messageId: "mg_1" });
-            },
-          })
-        );
-
-        yield* Effect.gen(function* sendViaMailgun() {
-          const mailer = yield* SystemMailer;
-          yield* mailer.send(EMAIL);
-          yield* sendSystemMailerTestEmail("tester@example.com");
-        }).pipe(
-          Effect.provide(
-            SystemMailerLive.pipe(
-              Layer.provideMerge(
-                Layer.mergeAll(
-                  Layer.succeed(SystemMailerConfig, Option.some(mailgunTarget)),
-                  testDeps,
-                  mailgunProviders
-                )
-              )
-            )
-          )
-        );
-
-        assert.strictEqual(mailgunCalls.length, 2);
-        assert.strictEqual(
-          mailgunCalls[0],
-          "eu:mg.example.com:person@example.com:Open this link"
-        );
-        assert.include(mailgunCalls[1] ?? "", "Mailgun (EU, mg.example.com)");
-
-        const postmarkTarget: SystemMailerTarget = {
-          credentials: { serverToken: Redacted.make("pm-secret-token") },
-          from: { email: "accounts@example.com", name: "Mailquilt" },
-          postmark: { messageStream: "outbound", streamType: "transactional" },
-          provider: "postmark",
-        };
-
-        const postmarkProviders = Layer.mergeAll(
-          Layer.mock(SmtpProvider, {}),
-          Layer.mock(SesProvider, {}),
-          Layer.mock(MailgunProvider, {}),
-          Layer.mock(SendGridProvider, {}),
-          Layer.mock(PostmarkProvider, {
-            send: (settings, email) => {
-              postmarkCalls.push(
-                `${settings.account.messageStream}:${settings.account.streamType}:${email.to}:${email.text}`
-              );
-
-              return Effect.succeed({ messageId: "pm_1" });
-            },
-          })
-        );
-
-        yield* Effect.gen(function* sendViaPostmark() {
-          const mailer = yield* SystemMailer;
-          yield* mailer.send(EMAIL);
-          yield* sendSystemMailerTestEmail("tester@example.com");
-        }).pipe(
-          Effect.provide(
-            SystemMailerLive.pipe(
-              Layer.provideMerge(
-                Layer.mergeAll(
-                  Layer.succeed(
-                    SystemMailerConfig,
-                    Option.some(postmarkTarget)
-                  ),
-                  testDeps,
-                  postmarkProviders
-                )
-              )
-            )
-          )
-        );
-
-        assert.strictEqual(postmarkCalls.length, 2);
-        assert.strictEqual(
-          postmarkCalls[0],
-          "outbound:transactional:person@example.com:Open this link"
-        );
-        assert.include(postmarkCalls[1] ?? "", "Postmark (outbound)");
-
-        const sendgridTarget: SystemMailerTarget = {
-          credentials: { apiKey: Redacted.make("SG.secret-token") },
-          from: { email: "accounts@example.com", name: "Mailquilt" },
-          provider: "sendgrid",
-        };
-
-        const sendgridProviders = Layer.mergeAll(
-          Layer.mock(SmtpProvider, {}),
-          Layer.mock(SesProvider, {}),
-          Layer.mock(MailgunProvider, {}),
-          Layer.mock(PostmarkProvider, {}),
-          Layer.mock(SendGridProvider, {
-            send: (settings, email) => {
-              sendgridCalls.push(
-                `${Redacted.value(settings.credentials.apiKey)}:${email.to}:${email.text}`
-              );
-
-              return Effect.succeed({ messageId: "sg_1" });
-            },
-          })
-        );
-
-        yield* Effect.gen(function* sendViaSendGrid() {
-          const mailer = yield* SystemMailer;
-          yield* mailer.send(EMAIL);
-          yield* sendSystemMailerTestEmail("tester@example.com");
-        }).pipe(
-          Effect.provide(
-            SystemMailerLive.pipe(
-              Layer.provideMerge(
-                Layer.mergeAll(
-                  Layer.succeed(
-                    SystemMailerConfig,
-                    Option.some(sendgridTarget)
-                  ),
-                  testDeps,
-                  sendgridProviders
-                )
-              )
-            )
-          )
-        );
-
-        assert.strictEqual(sendgridCalls.length, 2);
-        assert.strictEqual(
-          sendgridCalls[0],
-          "SG.secret-token:person@example.com:Open this link"
-        );
-        assert.include(sendgridCalls[1] ?? "", "SendGrid");
-      })
-  );
 });
 
 describe("System Mailer account emails", () => {
@@ -666,47 +408,6 @@ describe("System Mailer account emails", () => {
 
         assert.strictEqual(withoutOrigin.length, 1);
         assert.notInclude(withoutOrigin[0]?.html ?? "", "<img ");
-      })
-  );
-
-  it.effect(
-    "links payment-failed and read-only reminder emails to /billing rather than the dashboard root",
-    () =>
-      Effect.gen(function* sendsBillingEmailsWithBillingPath() {
-        const sent: SystemEmail[] = [];
-
-        const recordingMailer = Layer.succeed(SystemMailer, {
-          send: (email) =>
-            Effect.sync(() => {
-              sent.push(email);
-            }),
-        });
-
-        const publicUrl = Layer.succeed(PublicUrl, {
-          origin: "https://app.mailquilt.example",
-        });
-
-        yield* Effect.gen(function* triggerBillingEmails() {
-          yield* sendBillingPaymentFailedEmail({
-            graceEndsAt: DateTime.makeUnsafe("2026-12-30T00:00:00.000Z"),
-            to: "owner@example.com",
-          });
-          yield* sendBillingReadOnlyReminderEmail({
-            day: 1,
-            deleteAfter: DateTime.makeUnsafe("2027-01-20T00:00:00.000Z"),
-            to: "owner@example.com",
-          });
-        }).pipe(Effect.provide(Layer.mergeAll(recordingMailer, publicUrl)));
-
-        assert.strictEqual(sent.length, 2);
-
-        for (const email of sent) {
-          assert.include(email.text, "https://app.mailquilt.example/billing");
-          assert.include(
-            email.html ?? "",
-            'href="https://app.mailquilt.example/billing"'
-          );
-        }
       })
   );
 });

@@ -10,8 +10,8 @@ import { SendFailed } from "@repo/domain";
 import { Duration, Effect, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 
-import { API_CSP, DEFAULT_REFERRER_POLICY } from "../src/security-headers.ts";
 import { ownOrganization } from "./accounts.ts";
+import { assertWebhookSecurityHeaders } from "./delivery-helpers.ts";
 import {
   APP_URL,
   AppFetch,
@@ -50,14 +50,6 @@ const signMailgunWebhookBody = (
       token,
     },
   });
-};
-
-const assertWebhookSecurityHeaders = (headers: Headers) => {
-  assert.strictEqual(headers.get("content-security-policy"), API_CSP);
-  assert.strictEqual(headers.get("x-content-type-options"), "nosniff");
-  assert.strictEqual(headers.get("x-frame-options"), "DENY");
-  assert.strictEqual(headers.get("referrer-policy"), DEFAULT_REFERRER_POLICY);
-  assert.deepStrictEqual(headers.getSetCookie(), []);
 };
 
 const postMailgunWebhook = (url: string, body: string) =>
@@ -462,6 +454,13 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
           );
 
           assert.strictEqual(verifiedManualStatus, 200);
+
+          const oversizedStatus = yield* postMailgunWebhook(
+            webhookUrl,
+            " ".repeat(257 * 1024)
+          );
+
+          assert.strictEqual(oversizedStatus, 413);
 
           const repaired =
             yield* client.providerConnections.configureMailgunWebhooks({

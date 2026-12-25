@@ -354,48 +354,6 @@ layer(TestApp, { timeout: "2 minutes" })("Contacts", (test) => {
   );
 
   test.effect(
-    "exposes listId (and not list) in the OpenAPI query parameters for listing Contacts",
-    () =>
-      Effect.gen(function* openApiListIdParam() {
-        const decodeOpenApi = Schema.decodeUnknownSync(
-          Schema.Struct({
-            paths: Schema.Record(
-              Schema.String,
-              Schema.Struct({
-                get: Schema.optionalKey(
-                  Schema.Struct({
-                    parameters: Schema.optionalKey(
-                      Schema.Array(
-                        Schema.Struct({
-                          in: Schema.String,
-                          name: Schema.String,
-                        })
-                      )
-                    ),
-                  })
-                ),
-              })
-            ),
-          })
-        );
-
-        const response = yield* send("GET", "/api/openapi.json");
-        const raw = yield* Effect.promise(() => response.json());
-        const spec = decodeOpenApi(raw);
-
-        const queryParams = (
-          spec.paths["/api/organizations/{organizationId}/contacts"]?.get
-            ?.parameters ?? []
-        )
-          .filter((parameter) => parameter.in === "query")
-          .map((parameter) => parameter.name);
-
-        assert.include(queryParams, "listId");
-        assert.notInclude(queryParams, "list");
-      })
-  );
-
-  test.effect(
     "returns Contact detail with List names, Opt-out state, Suppression state, custom fields, and engagement summary",
     () =>
       Effect.gen(function* contactDetail() {

@@ -44,6 +44,8 @@ import {
 
 import {
   boundedBodyText,
+  classifyProviderInspectStatus,
+  classifyProviderSendStatus,
   drainResponse,
   makeCachedHostCheck,
 } from "./provider-http.ts";
@@ -442,74 +444,17 @@ const buildSendPayload = (email: OutgoingEmail) => {
   return payload;
 };
 
-const classifySendStatus = (status: number) => {
-  if (status === 401 || status === 403) {
-    return new SendFailed({
-      detail: "SendGrid rejected the API key or sending permissions.",
-      reason: "auth",
-    });
-  }
-
-  if (status === 429) {
-    return new SendDeferred({
-      everyEmail: true,
-      failed: new SendFailed({
-        detail: "SendGrid rate limited the send request.",
-        reason: "unavailable",
-      }),
-    });
-  }
-
-  if (status === 503) {
-    return new SendDeferred({
-      everyEmail: true,
-      failed: new SendFailed({
-        detail: "SendGrid is temporarily unavailable.",
-        reason: "unavailable",
-      }),
-    });
-  }
-
-  if (status === 500 || status === 502 || status === 504) {
-    return new SendFailed({
-      detail: `SendGrid answered with HTTP ${status}.`,
-      reason: "failed",
-    });
-  }
-
-  if (status >= 400 && status < 500) {
-    return new SendFailed({
-      detail: `SendGrid rejected the message (HTTP ${status}).`,
-      reason: "rejected",
-    });
-  }
-
-  return new SendFailed({
-    detail: `SendGrid answered with HTTP ${status}.`,
-    reason: "failed",
+const classifySendStatus = (status: number) =>
+  classifyProviderSendStatus(status, {
+    authDetail: "SendGrid rejected the API key or sending permissions.",
+    vendorLabel: "SendGrid",
   });
-};
 
-const classifyInspectStatus = (status: number) => {
-  if (status === 401 || status === 403) {
-    return new SendFailed({
-      detail: "SendGrid rejected that API key.",
-      reason: "auth",
-    });
-  }
-
-  if (status === 429 || status === 503) {
-    return new SendFailed({
-      detail: "SendGrid is temporarily unavailable.",
-      reason: "unavailable",
-    });
-  }
-
-  return new SendFailed({
-    detail: `SendGrid answered with HTTP ${status}.`,
-    reason: "failed",
+const classifyInspectStatus = (status: number) =>
+  classifyProviderInspectStatus(status, {
+    authDetail: "SendGrid rejected that API key.",
+    vendorLabel: "SendGrid",
   });
-};
 
 const webhookPayloadFor = (webhookUrl: string) => ({
   bounce: true,

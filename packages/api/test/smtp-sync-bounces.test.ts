@@ -13,20 +13,18 @@ import {
   SmtpOutbox,
   SystemMailerOutbox,
 } from "@repo/core/testing";
-import {
-  campaignAutoPausedEmailSubject,
-  newContactId,
-  newSubscriptionId,
-  SendFailed,
-} from "@repo/domain";
-import type { ListId, OrganizationId } from "@repo/domain";
+import { campaignAutoPausedEmailSubject, SendFailed } from "@repo/domain";
+import type { OrganizationId } from "@repo/domain";
 import { Context, DateTime, Effect, Redacted } from "effect";
-import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { ownOrganization, uniqueEmail } from "./accounts.ts";
 import { newList } from "./campaign-emails.ts";
+import {
+  seedSubscribedContacts,
+  suppressionReasonFor,
+} from "./delivery-helpers.ts";
 import { QueueWorker, TestApp } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 import { nextSnsMessageId, SES_ACCOUNT } from "./sns-helpers.ts";
@@ -89,57 +87,6 @@ const setUpSmtpOrg = (domain = "smtp-metrics.example") =>
       list,
       smtp,
     };
-  });
-
-const seedSubscribedContacts = (
-  organizationId: OrganizationId,
-  listId: ListId,
-  prefix: string,
-  count: number
-) =>
-  Effect.gen(function* seedContacts() {
-    const sql = yield* SqlClient.SqlClient;
-    const emails: string[] = [];
-
-    const contactIds = yield* Effect.all(
-      Array.from({ length: count }, () => newContactId)
-    ).pipe(Effect.provide(SecureRandom.layerWebCrypto));
-
-    const subscriptionIds = yield* Effect.all(
-      Array.from({ length: count }, () => newSubscriptionId)
-    ).pipe(Effect.provide(SecureRandom.layerWebCrypto));
-
-    for (let index = 0; index < count; index += 1) {
-      emails.push(`${prefix}-${index}@example.com`);
-    }
-
-    yield* sql`
-      insert into contacts (id, organization_id, email)
-      select id, ${organizationId}, email
-      from unnest(${contactIds}::text[], ${emails}::text[]) as t(id, email)
-    `;
-
-    yield* sql`
-      insert into subscriptions (id, organization_id, list_id, contact_id, status, consent_source, consented_at)
-      select sub_id, ${organizationId}, ${listId}, contact_id, 'subscribed', 'member', now()
-      from unnest(${subscriptionIds}::text[], ${contactIds}::text[]) as t(sub_id, contact_id)
-    `;
-
-    return emails;
-  });
-
-const suppressionReasonFor = (organizationId: OrganizationId, email: string) =>
-  Effect.gen(function* lookupSuppression() {
-    const sql = yield* SqlClient.SqlClient;
-
-    const rows = yield* sql<{ readonly reason: string }>`
-      select reason
-      from suppressions
-      where organization_id = ${organizationId}
-        and lower(email) = lower(${email})
-    `;
-
-    return rows[0]?.reason ?? null;
   });
 
 const makeBounceError = (kind: "hard-bounce" | "soft-bounce", detail: string) =>

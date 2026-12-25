@@ -1,13 +1,28 @@
 import { assert, layer } from "@effect/vitest";
-import { SignedTokens, signedTokensLayer } from "@repo/core";
+import {
+  DeliveryFeedback,
+  Organizations,
+  ProviderConnections,
+  ProviderSetupSessions,
+  SesNotifications,
+  SignedTokens,
+  signedTokensLayer,
+  SnsUnreachable,
+  SystemMailer,
+} from "@repo/core";
 import { SesOutbox } from "@repo/core/testing";
+import { OrganizationIdSchema, ProviderConnectionIdSchema } from "@repo/domain";
 import type { SuppressionReason } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
-import { Effect, pipe, Redacted } from "effect";
+import { Effect, Layer, pipe, Redacted } from "effect";
+import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
+import { SecurityHeadersMiddleware } from "../src/security-headers.ts";
+import { SesWebhookRoutes } from "../src/webhooks/ses.ts";
 import type { Owner } from "./campaign-emails.ts";
+import { assertWebhookSecurityHeaders } from "./delivery-helpers.ts";
 import {
   APP_URL,
   QueueWorker,
@@ -814,6 +829,81 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(status, 200);
           assert.deepStrictEqual(yield* suppressionsOf(victim), []);
           assert.deepStrictEqual(yield* suppressionsOf(other), []);
+        })
+    );
+
+    test.effect(
+      "returns 502 with webhook security headers when SNS cannot be reached",
+      () =>
+        Effect.gen(function* snsUnreachableReturns502() {
+          const orgId = OrganizationIdSchema.make(
+            "org_01h455vb4pex5vsknk084sn02q"
+          );
+
+          const connId = ProviderConnectionIdSchema.make(
+            "pcn_01h455vb4pex5vsknk084sn02q"
+          );
+
+          const tokensLayer = signedTokensLayer(TEST_ENCRYPTION_KEYS);
+
+          const token = yield* Effect.gen(function* signSesToken() {
+            const tokens = yield* SignedTokens;
+
+            return yield* tokens.sign(
+              "ses-notifications",
+              `${orgId}.${connId}`
+            );
+          }).pipe(Effect.provide(tokensLayer));
+
+          const deps = Layer.mergeAll(
+            tokensLayer,
+            Layer.mock(DeliveryFeedback, {}),
+            Layer.mock(Organizations, {}),
+            Layer.mock(ProviderSetupSessions, {}),
+            Layer.mock(SystemMailer, {}),
+            Layer.mock(ProviderConnections, {
+              existsSesConnection: () => Effect.succeed(true),
+            }),
+            Layer.mock(SesNotifications, {
+              read: () =>
+                Effect.fail(
+                  new SnsUnreachable({
+                    detail: "SNS signing certificate fetch timed out",
+                  })
+                ),
+            })
+          );
+
+          const ctx = yield* Layer.build(deps);
+
+          const { dispose, handler } = HttpRouter.toWebHandler(
+            Layer.mergeAll(SesWebhookRoutes, SecurityHeadersMiddleware)
+          );
+
+          try {
+            const response = yield* Effect.promise(() =>
+              handler(
+                new Request(
+                  `${APP_URL}/api/webhooks/ses?token=${encodeURIComponent(token)}`,
+                  {
+                    body: JSON.stringify({ Type: "Notification" }),
+                    headers: { "content-type": "text/plain; charset=UTF-8" },
+                    method: "POST",
+                  }
+                ),
+                ctx
+              )
+            );
+
+            assert.strictEqual(response.status, 502);
+            assertWebhookSecurityHeaders(response.headers);
+            assert.include(
+              yield* Effect.promise(() => response.text()),
+              "SNS couldn't be reached"
+            );
+          } finally {
+            yield* Effect.promise(() => dispose());
+          }
         })
     );
   }

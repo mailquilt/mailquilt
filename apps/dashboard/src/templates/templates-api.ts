@@ -37,7 +37,7 @@ const templatesKey = (organizationId: OrganizationId) =>
 const pagesKey = (organizationId: OrganizationId) =>
   [...templatesKey(organizationId), "pages"] as const;
 
-export const allTemplatesKey = (organizationId: OrganizationId) =>
+const allTemplatesKey = (organizationId: OrganizationId) =>
   [...templatesKey(organizationId), "all-summaries"] as const;
 
 const templateKey = (organizationId: OrganizationId, templateId: TemplateId) =>
@@ -45,46 +45,48 @@ const templateKey = (organizationId: OrganizationId, templateId: TemplateId) =>
 
 const MAX_TEMPLATE_LOOKUP_PAGES = 20;
 
-const fetchAllTemplates = async (
+/** Fetches paginated template summaries with cycle and max-page guards. */
+export const fetchAllTemplates = async (
   organizationId: OrganizationId,
-  signal: AbortSignal,
-  after?: TemplateId,
-  seenCursors = new Set<TemplateId>(),
-  collected: TemplateSummary[] = [],
-  pagesFetched = 0
+  signal: AbortSignal
 ) => {
-  if (signal.aborted || pagesFetched >= MAX_TEMPLATE_LOOKUP_PAGES) {
-    return collected;
-  }
+  const seenCursors = new Set<TemplateId>();
+  const collected: TemplateSummary[] = [];
+  let after: TemplateId | undefined;
 
-  const query = after === undefined ? {} : { after };
-
-  const page = await callApi(
-    (client) => client.templates.list({ params: { organizationId }, query }),
-    signal
-  );
-
-  collected.push(...page.templates);
-
-  if (
-    signal.aborted ||
-    page.next === null ||
-    page.templates.length === 0 ||
-    seenCursors.has(page.next)
+  for (
+    let pageIndex = 0;
+    pageIndex < MAX_TEMPLATE_LOOKUP_PAGES;
+    pageIndex += 1
   ) {
-    return collected;
+    if (signal.aborted) {
+      return collected;
+    }
+
+    const query = after === undefined ? {} : { after };
+
+    // oxlint-disable-next-line no-await-in-loop -- cursor pagination fetches each page sequentially using the previous cursor.
+    const page = await callApi(
+      (client) => client.templates.list({ params: { organizationId }, query }),
+      signal
+    );
+
+    collected.push(...page.templates);
+
+    if (
+      signal.aborted ||
+      page.next === null ||
+      page.templates.length === 0 ||
+      seenCursors.has(page.next)
+    ) {
+      return collected;
+    }
+
+    seenCursors.add(page.next);
+    after = page.next;
   }
 
-  seenCursors.add(page.next);
-
-  return fetchAllTemplates(
-    organizationId,
-    signal,
-    page.next,
-    seenCursors,
-    collected,
-    pagesFetched + 1
-  );
+  return collected;
 };
 
 /** Fetches all template summaries across pages (capped for safety) for lookup maps and filters. */

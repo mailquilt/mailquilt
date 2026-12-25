@@ -1,9 +1,25 @@
 import { assert, it, layer } from "@effect/vitest";
 import { CloudflareDns, OutboundGuard } from "@repo/core";
-import { Context, Effect, Layer, Option, Redacted, Ref, Schema } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import {
+  Context,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+  Ref,
+  Schema,
+} from "effect";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientError,
+  HttpClientResponse,
+} from "effect/http";
 import type { HttpClientRequest } from "effect/http";
 import { NetAddress } from "effect/net";
+import { TestClock } from "effect/testing";
 
 import { cloudflareDnsLayer } from "../src/cloudflare-dns.ts";
 
@@ -225,7 +241,7 @@ layer(DnsLive)("CloudflareDns adapter", (test) => {
 });
 
 it.effect(
-  "CloudflareDns adapter enforces OutboundGuard, redirect: manual, and bounded response reads",
+  "CloudflareDns adapter enforces OutboundGuard, redirect: manual, and propagates bounded response failures",
   () =>
     Effect.gen(function* enforcesHttpGuards() {
       const checkedHosts: string[] = [];
@@ -252,23 +268,119 @@ it.effect(
           }),
       });
 
-      const err = yield* Effect.gen(function* callFindZone() {
+      const dnsLayer = cloudflareDnsLayer.pipe(
+        Layer.provide(Layer.succeed(HttpClient.HttpClient, guardedHttp)),
+        Layer.provide(guard)
+      );
+
+      const { findErr, listErr } = yield* Effect.gen(
+        function* callOversizedEndpoints() {
+          const dns = yield* CloudflareDns;
+
+          const findFailure = yield* Effect.flip(
+            dns.findZone(TOKEN, "acme.example")
+          );
+
+          const listFailure = yield* Effect.flip(
+            dns.listRecords(TOKEN, "zone_acme", "_dmarc.acme.example")
+          );
+
+          return { findErr: findFailure, listErr: listFailure };
+        }
+      ).pipe(Effect.provide(dnsLayer));
+
+      assert.deepStrictEqual(checkedHosts, ["api.cloudflare.com:443"]);
+      assert.deepStrictEqual(redirects, ["manual", "manual"]);
+      assert.strictEqual(findErr.reason, "failed");
+      assert.include(findErr.detail, "maximum allowed size");
+      assert.strictEqual(listErr.reason, "failed");
+      assert.include(listErr.detail, "maximum allowed size");
+    })
+);
+
+it.effect(
+  "CloudflareDns adapter fails on 30s timeout and maps transport errors through unanswered",
+  () =>
+    Effect.gen(function* timeoutAndTransportErrors() {
+      const hangingHttp = HttpClient.make(() => Effect.never);
+
+      const hangingLayer = cloudflareDnsLayer.pipe(
+        Layer.provide(Layer.succeed(HttpClient.HttpClient, hangingHttp)),
+        Layer.provide(AllowAllGuardLive)
+      );
+
+      const timeoutFiber = yield* Effect.gen(function* callHanging() {
+        const dns = yield* CloudflareDns;
+
+        return yield* dns.findZone(TOKEN, "acme.example");
+      }).pipe(Effect.provide(hangingLayer), Effect.flip, Effect.forkChild);
+
+      yield* TestClock.adjust(Duration.seconds(31));
+
+      const timedOut = yield* Fiber.join(timeoutFiber);
+
+      assert.strictEqual(timedOut.reason, "failed");
+      assert.include(timedOut.detail, "30s");
+
+      const connectHttp = HttpClient.make((request) =>
+        Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({
+              cause: Object.assign(
+                new Error("connect ECONNREFUSED 1.1.1.1:443"),
+                { code: "ECONNREFUSED", syscall: "connect" }
+              ),
+              request,
+            }),
+          })
+        )
+      );
+
+      const unreachable = yield* Effect.gen(function* callUnreachable() {
         const dns = yield* CloudflareDns;
 
         return yield* dns.findZone(TOKEN, "acme.example");
       }).pipe(
         Effect.provide(
           cloudflareDnsLayer.pipe(
-            Layer.provide(Layer.succeed(HttpClient.HttpClient, guardedHttp)),
-            Layer.provide(guard)
+            Layer.provide(Layer.succeed(HttpClient.HttpClient, connectHttp)),
+            Layer.provide(AllowAllGuardLive)
           )
         ),
         Effect.flip
       );
 
-      assert.deepStrictEqual(checkedHosts, ["api.cloudflare.com:443"]);
-      assert.deepStrictEqual(redirects, ["manual"]);
-      assert.strictEqual(err.reason, "rejected");
-      assert.include(err.detail, "No active Cloudflare DNS zone");
+      assert.strictEqual(unreachable.reason, "unreachable");
+      assert.include(unreachable.detail, "Cloudflare DNS didn't answer");
+
+      const readResetHttp = HttpClient.make((request) =>
+        Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({
+              cause: new Error(
+                `socket hang up Bearer ${Redacted.value(TOKEN)}`
+              ),
+              request,
+            }),
+          })
+        )
+      );
+
+      const transportFailed = yield* Effect.gen(function* callReset() {
+        const dns = yield* CloudflareDns;
+
+        return yield* dns.listRecords(TOKEN, "zone_acme", "acme.example");
+      }).pipe(
+        Effect.provide(
+          cloudflareDnsLayer.pipe(
+            Layer.provide(Layer.succeed(HttpClient.HttpClient, readResetHttp)),
+            Layer.provide(AllowAllGuardLive)
+          )
+        ),
+        Effect.flip
+      );
+
+      assert.strictEqual(transportFailed.reason, "failed");
+      assert.notInclude(transportFailed.detail, Redacted.value(TOKEN));
     })
 );

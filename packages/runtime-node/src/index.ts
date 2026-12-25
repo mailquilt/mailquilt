@@ -13,6 +13,8 @@ export { DnsFromEnv } from "./dns.ts";
 
 export { EmailLinksFromEnv } from "./email-links.ts";
 
+export { noRedirectFetchHttpClientLayer } from "./http-client.ts";
+
 export { ImapClientLive } from "./imap.ts";
 
 export { MailgunProviderLive } from "./mailgun.ts";

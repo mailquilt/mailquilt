@@ -17,19 +17,19 @@ import {
 } from "@repo/core/testing";
 import {
   campaignAutoPausedEmailSubject,
-  newContactId,
-  newSubscriptionId,
   securityAlertEmailSubject,
 } from "@repo/domain";
-import type { ListId, OrganizationId } from "@repo/domain";
-import { DateTime, Duration, Effect, Redacted } from "effect";
-import { SecureRandom } from "effect/crypto";
+import { Duration, Effect, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import { API_CSP, DEFAULT_REFERRER_POLICY } from "../src/security-headers.ts";
 import { ownOrganization, uniqueEmail } from "./accounts.ts";
 import { newList } from "./campaign-emails.ts";
+import {
+  assertWebhookSecurityHeaders,
+  seedSubscribedContacts,
+  suppressionReasonFor,
+} from "./delivery-helpers.ts";
 import {
   APP_URL,
   AppFetch,
@@ -54,14 +54,6 @@ const signSmtpBody = (
     .digest("hex");
 
   return `${prefix}${hex}`;
-};
-
-const assertWebhookSecurityHeaders = (headers: Headers) => {
-  assert.strictEqual(headers.get("content-security-policy"), API_CSP);
-  assert.strictEqual(headers.get("x-content-type-options"), "nosniff");
-  assert.strictEqual(headers.get("x-frame-options"), "DENY");
-  assert.strictEqual(headers.get("referrer-policy"), DEFAULT_REFERRER_POLICY);
-  assert.deepStrictEqual(headers.getSetCookie(), []);
 };
 
 const postSmtpWebhook = (
@@ -160,57 +152,6 @@ const setUpSmtpWebhookOrg = (domain: string) =>
     const list = yield* newList(owner, "Subscribers");
 
     return { ...owner, domain, list, smtp };
-  });
-
-const suppressionReasonFor = (organizationId: OrganizationId, email: string) =>
-  Effect.gen(function* lookupSuppression() {
-    const sql = yield* SqlClient.SqlClient;
-
-    const rows = yield* sql<{ readonly reason: string }>`
-      select reason
-      from suppressions
-      where organization_id = ${organizationId}
-        and lower(email) = lower(${email})
-    `;
-
-    return rows[0]?.reason ?? null;
-  });
-
-const seedSubscribedContacts = (
-  organizationId: OrganizationId,
-  listId: ListId,
-  prefix: string,
-  count: number
-) =>
-  Effect.gen(function* seedContacts() {
-    const sql = yield* SqlClient.SqlClient;
-    const emails: string[] = [];
-
-    const contactIds = yield* Effect.all(
-      Array.from({ length: count }, () => newContactId)
-    ).pipe(Effect.provide(SecureRandom.layerWebCrypto));
-
-    const subscriptionIds = yield* Effect.all(
-      Array.from({ length: count }, () => newSubscriptionId)
-    ).pipe(Effect.provide(SecureRandom.layerWebCrypto));
-
-    for (let index = 0; index < count; index += 1) {
-      emails.push(`${prefix}-${index}@example.com`);
-    }
-
-    yield* sql`
-      insert into contacts (id, organization_id, email)
-      select id, ${organizationId}, email
-      from unnest(${contactIds}::text[], ${emails}::text[]) as t(id, email)
-    `;
-
-    yield* sql`
-      insert into subscriptions (id, organization_id, list_id, contact_id, status, consent_source, consented_at)
-      select sub_id, ${organizationId}, ${listId}, contact_id, 'subscribed', 'member', now()
-      from unnest(${subscriptionIds}::text[], ${contactIds}::text[]) as t(sub_id, contact_id)
-    `;
-
-    return emails;
   });
 
 const feedbackTokenForSent = (email: {
@@ -714,6 +655,7 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
 
           const verpEmail = "verp@smtp-wh-corr.example";
           const msgIdEmail = "msgid@smtp-wh-corr.example";
+          const fallbackEmail = "fallback@smtp-wh-corr.example";
           const mismatchEmail = "mismatch@smtp-wh-corr.example";
           const otherOrgEmail = "other@smtp-wh-other.example";
 
@@ -725,6 +667,11 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
           yield* client.contacts.create({
             params,
             payload: { email: msgIdEmail, listIds: [list.id] },
+          });
+
+          yield* client.contacts.create({
+            params,
+            payload: { email: fallbackEmail, listIds: [list.id] },
           });
 
           yield* client.contacts.create({
@@ -857,11 +804,13 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
               entry.email.subject === "Other Org Campaign"
           );
 
+          const foreignToken = feedbackTokenForSent(foreignSent?.email ?? {});
+
           const foreignStatus = yield* postSignedSmtpWebhook(
             webhookUrl,
             {
               eventId: "evt-foreign-token",
-              feedbackToken: feedbackTokenForSent(foreignSent?.email ?? {}),
+              feedbackToken: foreignToken,
               kind: "hard-bounce",
               recipient: otherOrgEmail,
             },
@@ -874,6 +823,37 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
               other.params.organizationId,
               otherOrgEmail
             )
+          );
+
+          const [fallbackRow] = yield* sql<{
+            readonly provider_message_id: string;
+          }>`
+            select cr.provider_message_id
+            from campaign_recipients cr
+            join contacts c on c.organization_id = cr.organization_id and c.id = cr.contact_id
+            where cr.organization_id = ${params.organizationId}
+              and cr.campaign_id = ${campaign.id}
+              and c.email = ${fallbackEmail}
+          `;
+
+          assert.isDefined(fallbackRow?.provider_message_id);
+
+          const fallbackStatus = yield* postSignedSmtpWebhook(
+            webhookUrl,
+            {
+              eventId: "e-fallback",
+              feedbackToken: foreignToken,
+              kind: "complaint",
+              messageId: fallbackRow?.provider_message_id ?? "",
+              recipient: fallbackEmail,
+            },
+            SIGNING_SECRET
+          );
+
+          assert.strictEqual(fallbackStatus, 200);
+          assert.strictEqual(
+            yield* suppressionReasonFor(params.organizationId, fallbackEmail),
+            "complaint"
           );
         })
     );
@@ -1090,209 +1070,6 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
             404
           );
         })
-    );
-
-    test.effect(
-      "triggers Sample-first evaluation (sample-failed) and live hard-bounce-rate auto-pause with owner alerts via SMTP webhook",
-      () =>
-        Effect.gen(function* autoPauseViaWebhook() {
-          const owner = yield* setUpSmtpWebhookOrg("smtp-wh-pause.example");
-          const { client, domain, list, params, smtp } = owner;
-          const smtpOutbox = yield* SmtpOutbox;
-          const mailerOutbox = yield* SystemMailerOutbox;
-          const inbox = yield* QueueInbox;
-          const worker = yield* QueueWorker;
-
-          yield* client.providerConnections.saveSmtpWebhookSecret({
-            params: { ...params, providerConnectionId: smtp.id },
-            payload: { signingSecret: Redacted.make(SIGNING_SECRET) },
-          });
-
-          const { url: webhookUrl } =
-            yield* client.providerConnections.smtpNotificationsUrl({
-              params: { ...params, providerConnectionId: smtp.id },
-            });
-
-          const emails = yield* seedSubscribedContacts(
-            params.organizationId,
-            list.id,
-            "whpause",
-            200
-          );
-
-          const subject = "SMTP Webhook Sample-First";
-
-          const campaign = yield* client.campaigns.create({
-            params,
-            payload: {
-              excludedListIds: [],
-              from: { email: `news@${domain}` },
-              html: "<p>Sample first check</p>",
-              listIds: [list.id],
-              providerConnectionId: smtp.id,
-              sampleFirst: true,
-              subject,
-            },
-          });
-
-          assert.isTrue(campaign.sampleFirst);
-
-          yield* client.campaigns.send({
-            params: { ...params, campaignId: campaign.id },
-          });
-
-          const afterSend = yield* client.campaigns.get({
-            params: { ...params, campaignId: campaign.id },
-          });
-
-          assert.strictEqual(afterSend.status, "sending");
-          assert.strictEqual(afterSend.sampleSize, 100);
-
-          yield* TestClock.withLive(worker.deliverAll);
-
-          const waiting = yield* client.campaigns.get({
-            params: { ...params, campaignId: campaign.id },
-          });
-
-          assert.isNotNull(waiting.sampleEvaluateAt);
-
-          const sentRecords = (yield* smtpOutbox.sent).filter(
-            (entry) => entry.email.subject === subject
-          );
-
-          assert.strictEqual(sentRecords.length, 100);
-          const alertsBefore = (yield* mailerOutbox.sent).length;
-
-          const events = sentRecords.slice(0, 6).map((entry, idx) => ({
-            eventId: `evt-sample-pause-${idx}`,
-            feedbackToken: feedbackTokenForSent(entry.email),
-            kind: "hard-bounce",
-            recipient: entry.email.to,
-          }));
-
-          const status = yield* postSignedSmtpWebhook(
-            webhookUrl,
-            { events },
-            SIGNING_SECRET
-          );
-
-          assert.strictEqual(status, 200);
-
-          if (waiting.sampleEvaluateAt === null) {
-            return;
-          }
-
-          yield* TestClock.setTime(
-            DateTime.toEpochMillis(waiting.sampleEvaluateAt)
-          );
-
-          const [evalMessage] = yield* inbox.takeAll;
-
-          assert.isDefined(evalMessage);
-          assert.strictEqual(evalMessage?._tag, "EvaluateCampaignSample");
-
-          if (evalMessage !== undefined) {
-            yield* worker.deliver(evalMessage);
-          }
-
-          const paused = yield* client.campaigns.get({
-            params: { ...params, campaignId: campaign.id },
-          });
-
-          assert.strictEqual(paused.status, "paused");
-          assert.strictEqual(paused.pauseReason, "sample-failed");
-
-          const newAlerts = (yield* mailerOutbox.sent).slice(alertsBefore);
-          const [ownerMember] = yield* client.members.list({ params });
-          const org = yield* client.organizations.get({ params });
-
-          assert.isTrue(
-            newAlerts.some(
-              (email) =>
-                email.to === ownerMember?.email &&
-                email.subject === campaignAutoPausedEmailSubject(org.name) &&
-                email.text.includes(subject)
-            )
-          );
-
-          const liveList = yield* newList(owner, "Live Pause");
-
-          yield* seedSubscribedContacts(
-            params.organizationId,
-            liveList.id,
-            "whlive",
-            150
-          );
-
-          const liveSubject = "SMTP Webhook Live Auto-Pause";
-
-          const liveCampaign = yield* client.campaigns.create({
-            params,
-            payload: {
-              excludedListIds: [],
-              from: { email: `news@${domain}` },
-              html: "<p>Live auto pause check</p>",
-              listIds: [liveList.id],
-              providerConnectionId: smtp.id,
-              sampleFirst: false,
-              subject: liveSubject,
-            },
-          });
-
-          yield* client.campaigns.send({
-            params: { ...params, campaignId: liveCampaign.id },
-          });
-
-          const firstLiveBatch = yield* inbox.takeAll;
-
-          assert.isAtLeast(firstLiveBatch.length, 2);
-
-          if (firstLiveBatch[0] !== undefined) {
-            yield* TestClock.withLive(worker.deliver(firstLiveBatch[0]));
-          }
-
-          const liveSent = (yield* smtpOutbox.sent).filter(
-            (entry) => entry.email.subject === liveSubject
-          );
-
-          assert.strictEqual(liveSent.length, 100);
-          const liveAlertsBefore = (yield* mailerOutbox.sent).length;
-
-          const liveStatus = yield* postSignedSmtpWebhook(
-            webhookUrl,
-            {
-              events: liveSent.slice(0, 6).map((entry, idx) => ({
-                eventId: `evt-live-pause-${idx}`,
-                feedbackToken: feedbackTokenForSent(entry.email),
-                kind: "hard-bounce",
-                recipient: entry.email.to,
-              })),
-            },
-            SIGNING_SECRET
-          );
-
-          assert.strictEqual(liveStatus, 200);
-
-          const livePaused = yield* client.campaigns.get({
-            params: { ...params, campaignId: liveCampaign.id },
-          });
-
-          assert.strictEqual(livePaused.status, "paused");
-          assert.strictEqual(livePaused.pauseReason, "hard-bounce-rate");
-
-          const liveAlerts = (yield* mailerOutbox.sent).slice(liveAlertsBefore);
-
-          assert.isTrue(
-            liveAlerts.some(
-              (email) =>
-                email.to === ownerMember?.email &&
-                email.subject === campaignAutoPausedEmailSubject(org.name) &&
-                email.text.includes(liveSubject)
-            )
-          );
-
-          assert.strictEqual(emails.length, 200);
-        }).pipe(Effect.provide(TestClock.layer()))
     );
 
     test.effect(

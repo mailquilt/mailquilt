@@ -242,3 +242,96 @@ export const drainResponse = (
     Effect.ignore
   );
 };
+
+/**
+ * Classifies a non-2xx HTTP status from a provider's send endpoint into a
+ * `SendFailed` or `SendDeferred` outcome while preserving vendor-specific
+ * wording.
+ */
+export const classifyProviderSendStatus = (
+  status: number,
+  options: {
+    readonly authDetail: string;
+    readonly rejectedSuffix?: string;
+    readonly vendorLabel: string;
+  }
+) => {
+  if (status === 401 || status === 403) {
+    return new SendFailed({
+      detail: options.authDetail,
+      reason: "auth",
+    });
+  }
+
+  if (status === 429) {
+    return new SendDeferred({
+      everyEmail: true,
+      failed: new SendFailed({
+        detail: `${options.vendorLabel} rate limited the send request.`,
+        reason: "unavailable",
+      }),
+    });
+  }
+
+  if (status === 503) {
+    return new SendDeferred({
+      everyEmail: true,
+      failed: new SendFailed({
+        detail: `${options.vendorLabel} is temporarily unavailable.`,
+        reason: "unavailable",
+      }),
+    });
+  }
+
+  if (status === 500 || status === 502 || status === 504) {
+    return new SendFailed({
+      detail: `${options.vendorLabel} answered with HTTP ${status}.`,
+      reason: "failed",
+    });
+  }
+
+  if (status >= 400 && status < 500) {
+    const suffix = options.rejectedSuffix ?? "";
+
+    return new SendFailed({
+      detail: `${options.vendorLabel} rejected the message (HTTP ${status})${suffix}.`,
+      reason: "rejected",
+    });
+  }
+
+  return new SendFailed({
+    detail: `${options.vendorLabel} answered with HTTP ${status}.`,
+    reason: "failed",
+  });
+};
+
+/**
+ * Classifies a non-2xx HTTP status from a provider's account-inspection or
+ * webhook-management endpoint into a `SendFailed` outcome.
+ */
+export const classifyProviderInspectStatus = (
+  status: number,
+  options: {
+    readonly authDetail: string;
+    readonly vendorLabel: string;
+  }
+) => {
+  if (status === 401 || status === 403) {
+    return new SendFailed({
+      detail: options.authDetail,
+      reason: "auth",
+    });
+  }
+
+  if (status === 429 || status === 503) {
+    return new SendFailed({
+      detail: `${options.vendorLabel} is temporarily unavailable.`,
+      reason: "unavailable",
+    });
+  }
+
+  return new SendFailed({
+    detail: `${options.vendorLabel} answered with HTTP ${status}.`,
+    reason: "failed",
+  });
+};

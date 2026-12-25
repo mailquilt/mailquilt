@@ -1,4 +1,4 @@
-import { AutomationDraftSchema, Organization } from "@repo/domain";
+import { AutomationDraftSchema } from "@repo/domain";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
@@ -11,33 +11,13 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { AutomationsPage } from "./automations-page.tsx";
+import {
+  AUTOMATION_ORGANIZATION as organization,
+  LIST_ROAST,
+  TAG_ENGAGED,
+} from "./test-automations.ts";
 
-const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const decodeDraft = Schema.decodeUnknownSync(AutomationDraftSchema);
-
-const LIST_ROAST = {
-  confirmationEmail: {
-    body: "Confirm your subscription.",
-    buttonLabel: "Confirm",
-    providerConnectionId: null,
-    subject: "Confirm",
-  },
-  createdAt: "2026-11-01T09:00:00.000Z",
-  doubleOptIn: false,
-  id: "lst_01h455vb4pex5vsknk084sn02q",
-  lastImportedAt: null,
-  lastSentAt: null,
-  name: "Morning Roast Dispatch",
-  signupFormUrl: null,
-  subscriptions: { pending: 0, subscribed: 120, unsubscribed: 0 },
-};
-
-const TAG_ENGAGED = {
-  contactCount: 12,
-  createdAt: "2026-11-01T09:00:00.000Z",
-  id: "tag_01h455vb4pex5vsknk084sn02q",
-  name: "Engaged",
-};
 
 const TAG_UNENGAGED = {
   contactCount: 4,
@@ -538,41 +518,6 @@ describe("automations starter blueprints", () => {
     window.happyDOM?.setViewport({ height: 768, width: 1024 });
   });
 
-  it("shows Browse blueprints in the empty state", async () => {
-    server.use(
-      ...baseHandlers(),
-      http.get("*/api/organizations/:organizationId/automations", () =>
-        HttpResponse.json([])
-      )
-    );
-
-    renderWithOrganizations(<AutomationsPage organization={organization} />);
-
-    await expect(
-      screen.findByRole("button", { name: "Browse blueprints" })
-    ).resolves.toBeTruthy();
-    expect(screen.getByRole("button", { name: "New automation" })).toBeTruthy();
-  });
-
-  it("shows Browse blueprints in the populated header", async () => {
-    server.use(
-      ...baseHandlers(),
-      http.get("*/api/organizations/:organizationId/automations", () =>
-        HttpResponse.json([ACTIVE_SUMMARY])
-      )
-    );
-
-    renderWithOrganizations(<AutomationsPage organization={organization} />);
-
-    await expect(
-      screen.findByText("New contact welcome")
-    ).resolves.toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Browse blueprints" })
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "New automation" })).toBeTruthy();
-  });
-
   it("switches blueprints across the desktop rail with arrow keys and creates a Welcome series draft", async () => {
     window.happyDOM?.setViewport({ height: 900, width: 1440 });
     let createdPayload: ReturnType<typeof decodeDraft> | null = null;
@@ -667,96 +612,6 @@ describe("automations starter blueprints", () => {
         },
         name: "Welcome series",
         providerConnectionId: DEFAULT_PROVIDER.id,
-      },
-    });
-  });
-
-  it("creates a Re-engagement draft with distinct trigger and target tags and open tracking", async () => {
-    window.happyDOM?.setViewport({ height: 900, width: 1440 });
-    const captured: ReturnType<typeof decodeDraft>[] = [];
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([LIST_ROAST])
-      ),
-      http.get("*/api/organizations/:organizationId/tags", () =>
-        HttpResponse.json([TAG_ENGAGED, TAG_UNENGAGED])
-      ),
-      http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/provider-connections", () =>
-        HttpResponse.json([DEFAULT_PROVIDER])
-      ),
-      http.get("*/api/organizations/:organizationId/automations", () =>
-        HttpResponse.json([ACTIVE_SUMMARY])
-      ),
-      http.post(
-        "*/api/organizations/:organizationId/automations",
-        async ({ request }) => {
-          const payload = decodeDraft(await request.json());
-          captured.push(payload);
-
-          return HttpResponse.json(createdAutomationResponse(payload), {
-            status: 201,
-          });
-        }
-      )
-    );
-
-    renderWithOrganizations(<AutomationsPage organization={organization} />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Browse blueprints" })
-    );
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Automation blueprints",
-    });
-
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: /Re-engagement check-in/u })
-    );
-
-    expect(within(dialog).getByText("Trigger tag").textContent).toBe(
-      "Trigger tag"
-    );
-    expect(within(dialog).getByText("Tag to apply").textContent).toBe(
-      "Tag to apply"
-    );
-
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Create draft" })
-    );
-
-    await expect(
-      screen.findByText("Created Re-engagement check-in")
-    ).resolves.toBeTruthy();
-
-    const createdPayload = captured.at(0);
-
-    const sendStep = createdPayload?.definition.steps.find(
-      (step) => step.id === "send_1"
-    );
-
-    const addTagStep = createdPayload?.definition.steps.find(
-      (step) => step.id === "add_tag_1"
-    );
-
-    expect({
-      name: createdPayload?.name,
-      targetTagId: addTagStep?.kind === "add_tag" ? addTagStep.tagId : null,
-      trackOpens: sendStep?.kind === "send" ? sendStep.trackOpens : false,
-      trigger: createdPayload?.definition.trigger,
-    }).toStrictEqual({
-      name: "Re-engagement check-in",
-      targetTagId: TAG_UNENGAGED.id,
-      trackOpens: true,
-      trigger: {
-        kind: "tag_added",
-        reEntry: "once",
-        tagId: TAG_ENGAGED.id,
       },
     });
   });
@@ -872,62 +727,6 @@ describe("automations starter blueprints", () => {
     expect(router.state.location.pathname).toBe("/lists");
   });
 
-  it("disables Create draft and navigates cleanly to /tags when no tags exist on Re-engagement", async () => {
-    window.happyDOM?.setViewport({ height: 900, width: 1440 });
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([LIST_ROAST])
-      ),
-      http.get("*/api/organizations/:organizationId/tags", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/provider-connections", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/automations", () =>
-        HttpResponse.json([])
-      )
-    );
-
-    const router = renderWithOrganizations(
-      <AutomationsPage organization={organization} />
-    );
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Browse blueprints" })
-    );
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Automation blueprints",
-    });
-
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: /Re-engagement check-in/u })
-    );
-
-    expect(
-      within(dialog)
-        .getByRole("button", { name: "Create draft" })
-        .matches(":disabled")
-    ).toBeTruthy();
-    expect(
-      within(dialog).getByText(
-        /Create a tag first to use Re-engagement check-in/u
-      )
-    ).toBeTruthy();
-
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Create a tag" })
-    );
-
-    expect(router.state.location.pathname).toBe("/tags");
-  });
-
   it("allows draft creation when no provider is connected and surfaces validation and API errors", async () => {
     window.happyDOM?.setViewport({ height: 900, width: 1440 });
     let shouldFail = true;
@@ -987,14 +786,30 @@ describe("automations starter blueprints", () => {
     ).resolves.toBeTruthy();
     expect(nameInput.getAttribute("aria-invalid")).toBe("true");
 
-    fireEvent.change(nameInput, { target: { value: "Welcome series" } });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /Product onboarding drip/u })
+    );
+
+    const eventInput = await within(dialog).findByLabelText("Event name");
+    fireEvent.change(eventInput, { target: { value: "Invalid Event!" } });
     fireEvent.click(createButton);
 
-    await expect(
-      within(dialog).findByText(
-        "Mailquilt couldn’t create this draft. Check your connection, then try again."
-      )
-    ).resolves.toBeTruthy();
+    await within(dialog).findByText(
+      "Enter an event name using lowercase letters, numbers, dots, underscores, or hyphens."
+    );
+    expect(document.activeElement).toBe(eventInput);
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /Welcome series/u })
+    );
+    fireEvent.change(within(dialog).getByLabelText("Automation name"), {
+      target: { value: "Welcome series" },
+    });
+    fireEvent.click(createButton);
+
+    await within(dialog).findByText(
+      "Mailquilt couldn’t create this draft. Check your connection, then try again."
+    );
 
     shouldFail = false;
     fireEvent.click(createButton);
@@ -1111,6 +926,16 @@ describe("automations starter blueprints", () => {
 
     await waitFor(() => {
       expect(screen.queryByText(/Couldn’t load lists/u)).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "New automation" }));
+
+    const newDialog = await screen.findByRole("dialog", {
+      name: "New automation",
+    });
+
+    await waitFor(() => {
+      expect(within(newDialog).getByText(LIST_ROAST.name)).toBeTruthy();
     });
   });
 
@@ -1306,91 +1131,6 @@ describe("automations starter blueprints", () => {
       firstResumeDisabled: null,
       secondBusy: null,
       secondResumeDisabled: null,
-    });
-  });
-
-  it("routes blueprint invalid event error to Event name and focuses it", async () => {
-    window.happyDOM?.setViewport({ height: 900, width: 1440 });
-    server.use(
-      ...baseHandlers(),
-      http.get("*/api/organizations/:organizationId/provider-connections", () =>
-        HttpResponse.json([DEFAULT_PROVIDER])
-      ),
-      http.get("*/api/organizations/:organizationId/automations", () =>
-        HttpResponse.json([])
-      )
-    );
-
-    renderWithOrganizations(<AutomationsPage organization={organization} />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Browse blueprints" })
-    );
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Automation blueprints",
-    });
-
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: /Product onboarding drip/u })
-    );
-
-    const eventInput = await within(dialog).findByLabelText("Event name");
-    fireEvent.change(eventInput, { target: { value: "Invalid Event!" } });
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Create draft" })
-    );
-
-    await expect(
-      within(dialog).findByText(
-        "Enter an event name using lowercase letters, numbers, dots, underscores, or hyphens."
-      )
-    ).resolves.toBeTruthy();
-    expect(document.activeElement).toBe(eventInput);
-  });
-
-  it("reconciles New automation list picker when lists load after a retry", async () => {
-    let failLists = true;
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        failLists
-          ? HttpResponse.json({ message: "Boom" }, { status: 500 })
-          : HttpResponse.json([LIST_ROAST])
-      ),
-      http.get("*/api/organizations/:organizationId/tags", () =>
-        HttpResponse.json([TAG_ENGAGED])
-      ),
-      http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/provider-connections", () =>
-        HttpResponse.json([DEFAULT_PROVIDER])
-      ),
-      http.get("*/api/organizations/:organizationId/automations", () =>
-        HttpResponse.json([ACTIVE_SUMMARY])
-      )
-    );
-
-    renderWithOrganizations(<AutomationsPage organization={organization} />);
-
-    const alert = await screen.findByRole("alert");
-    failLists = false;
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-
-    await waitFor(() => {
-      expect(screen.queryByText(/Couldn’t load lists/u)).toBeNull();
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "New automation" }));
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "New automation",
-    });
-
-    await waitFor(() => {
-      expect(within(dialog).getByText(LIST_ROAST.name)).toBeTruthy();
     });
   });
 });

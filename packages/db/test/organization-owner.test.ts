@@ -1,12 +1,10 @@
 import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
-import { Deferred, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Deferred, Effect, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 
-import { DatabaseLive } from "../src/database.ts";
-import { migrateDatabase } from "../src/migrate.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
 
 const PgCheckViolation = Schema.Struct({
   code: Schema.Literal("23514"),
@@ -29,15 +27,7 @@ const assertLastOwnerViolation = (error: SqlError.SqlError) => {
   }
 };
 
-const migratedDatabase = Effect.gen(function* migratedDatabase() {
-  const url = yield* emptyDatabase;
-  const pg = PgClient.layer({ url: Redacted.make(url) });
-  const database = DatabaseLive.pipe(Layer.provideMerge(pg));
-
-  yield* migrateDatabase.pipe(Effect.provide(database));
-
-  return { pg, url };
-});
+const migratedDatabase = openMigratedDatabase();
 
 const insertUser = (id: string, email: string) =>
   Effect.gen(function* insertUserRow() {

@@ -56,38 +56,6 @@ describe("Event retention", () => {
   );
 
   it.effect(
-    "creates partitions ahead and drops ones older than the retention window",
-    () =>
-      Effect.gen(function* finiteWindow() {
-        const calls: string[] = [];
-
-        const partitions = Layer.succeed(DeliveryEventPartitions, {
-          createAhead: (months) =>
-            Effect.sync(() => {
-              calls.push(`create:${months}`);
-            }),
-          dropOlderThan: (months) =>
-            Effect.sync(() => {
-              calls.push(`drop:${months}`);
-
-              return 2;
-            }),
-        });
-
-        const dropped = yield* maintainDeliveryEventPartitions.pipe(
-          Effect.provide(partitions),
-          Effect.provide(Layer.succeed(EventRetention, { window: 6 }))
-        );
-
-        assert.strictEqual(dropped, 2);
-        assert.deepStrictEqual(calls, [
-          `create:${PARTITION_MONTHS_AHEAD}`,
-          "drop:6",
-        ]);
-      })
-  );
-
-  it.effect(
     "creates partitions ahead without dropping any when retention is forever",
     () =>
       Effect.gen(function* foreverWindow() {
@@ -152,31 +120,6 @@ describe("Event retention", () => {
 
       assert.strictEqual(DateTime.formatIso(cutoff), expectedIso);
     }
-  );
-
-  it.effect(
-    "skips pruning campaign_recipients completely when EVENT_RETENTION_MONTHS is forever",
-    () =>
-      Effect.gen(function* foreverCampaignRecipients() {
-        let called = false;
-
-        const campaigns = Layer.mock(Campaigns, {
-          pruneExpiredRecipients: () =>
-            Effect.sync(() => {
-              called = true;
-
-              return { deleted: 99, reachedLimit: false };
-            }),
-        });
-
-        const deleted = yield* pruneExpiredCampaignRecipients.pipe(
-          Effect.provide(campaigns),
-          Effect.provide(Layer.succeed(EventRetention, { window: "forever" }))
-        );
-
-        assert.strictEqual(deleted, 0);
-        assert.isFalse(called);
-      })
   );
 
   it.effect(

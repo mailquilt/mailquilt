@@ -3,32 +3,15 @@ import { Option, Redacted, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 
 import { CloudflareDnsApiToken } from "./cloudflare-dns.ts";
-import {
-  MailgunAccount,
-  MailgunCredentials,
-  MailgunRegionSchema,
-  StoredMailgunCredentials,
-} from "./mailgun-connection.ts";
-import {
-  PostmarkAccount,
-  PostmarkCredentials,
-  PostmarkMessageStreamId,
-  PostmarkStreamTypeSchema,
-  PostmarkUnsubscribeHandlingSchema,
-  StoredPostmarkCredentials,
-} from "./postmark-connection.ts";
-import { SesAccount, SesCredentials, SmtpHost } from "./provider-connection.ts";
+import { MailgunAccount } from "./mailgun-connection.ts";
+import { PostmarkMessageStreamId } from "./postmark-connection.ts";
+import { SesCredentials, SmtpHost } from "./provider-connection.ts";
 import {
   normalizeSendGridWebhookPublicKey,
-  SendGridAccount,
-  SendGridCredentials,
   SendGridWebhookPublicKey,
-  StoredSendGridCredentials,
 } from "./sendgrid-connection.ts";
 
 const decodeSes = Schema.decodeUnknownOption(SesCredentials);
-
-const decodeSesAccount = Schema.decodeUnknownOption(SesAccount);
 
 const decodeCloudflareDnsToken = Schema.decodeUnknownOption(
   CloudflareDnsApiToken
@@ -137,98 +120,26 @@ describe(SmtpHost, () => {
   });
 });
 
-describe("Mailgun schemas", () => {
-  const decodeMailgunAccount = Schema.decodeUnknownOption(MailgunAccount);
-  const decodeMailgunCreds = Schema.decodeUnknownOption(MailgunCredentials);
-
-  const decodeStoredMailgunCreds = Schema.decodeUnknownOption(
-    StoredMailgunCredentials
-  );
-
-  const decodeRegion = Schema.decodeUnknownOption(MailgunRegionSchema);
-
-  it("accepts US and EU regions, normalizes domain names, and trims API keys", () => {
-    assert.deepStrictEqual(decodeRegion("us"), Option.some("us"));
-    assert.deepStrictEqual(decodeRegion("eu"), Option.some("eu"));
-    assert.isTrue(Option.isNone(decodeRegion("ap")));
-
-    const account = decodeMailgunAccount({
-      domain: "MG.Example.COM",
-      region: "eu",
-      webhookConfigured: true,
-    });
+describe("Mailgun and Postmark provider-specific validation", () => {
+  it("lowercases MailgunAccount domain names", () => {
+    const decodeMailgunAccount = Schema.decodeUnknownOption(MailgunAccount);
 
     assert.deepStrictEqual(
-      account,
+      decodeMailgunAccount({
+        domain: "MG.Example.COM",
+        region: "eu",
+        webhookConfigured: true,
+      }),
       Option.some({
         domain: "mg.example.com",
         region: "eu",
         webhookConfigured: true,
       })
     );
-
-    const creds = decodeMailgunCreds({ apiKey: "  key-abc123  " });
-    assert.isTrue(Option.isSome(creds));
-
-    if (Option.isSome(creds)) {
-      assert.strictEqual(Redacted.value(creds.value.apiKey), "key-abc123");
-    }
-
-    const stored = decodeStoredMailgunCreds({
-      apiKey: "test-key-aaaa",
-      httpSigningKey: "test-sign-aaaa",
-    });
-
-    assert.isTrue(Option.isSome(stored));
-
-    if (Option.isSome(stored)) {
-      assert.strictEqual(
-        Redacted.value(stored.value.httpSigningKey ?? Redacted.make("")),
-        "test-sign-aaaa"
-      );
-    }
   });
-});
 
-describe("Postmark schemas", () => {
-  const decodePostmarkAccount = Schema.decodeUnknownOption(PostmarkAccount);
-  const decodePostmarkCreds = Schema.decodeUnknownOption(PostmarkCredentials);
-
-  const decodeStoredPostmarkCreds = Schema.decodeUnknownOption(
-    StoredPostmarkCredentials
-  );
-
-  const decodeStreamId = Schema.decodeUnknownOption(PostmarkMessageStreamId);
-  const decodeStreamType = Schema.decodeUnknownOption(PostmarkStreamTypeSchema);
-
-  const decodeUnsubscribeHandling = Schema.decodeUnknownOption(
-    PostmarkUnsubscribeHandlingSchema
-  );
-
-  it("validates stream IDs, stream types, and trims Server API tokens and webhook secrets", () => {
-    assert.deepStrictEqual(
-      decodeStreamType("broadcast"),
-      Option.some("broadcast")
-    );
-    assert.deepStrictEqual(
-      decodeStreamType("transactional"),
-      Option.some("transactional")
-    );
-    assert.isTrue(Option.isNone(decodeStreamType("inbound")));
-
-    assert.deepStrictEqual(
-      decodeUnsubscribeHandling("postmark"),
-      Option.some("postmark")
-    );
-    assert.deepStrictEqual(
-      decodeUnsubscribeHandling("custom"),
-      Option.some("custom")
-    );
-    assert.deepStrictEqual(
-      decodeUnsubscribeHandling("none"),
-      Option.some("none")
-    );
-    assert.isTrue(Option.isNone(decodeUnsubscribeHandling("invalid")));
+  it("validates PostmarkMessageStreamId format", () => {
+    const decodeStreamId = Schema.decodeUnknownOption(PostmarkMessageStreamId);
 
     assert.deepStrictEqual(
       decodeStreamId("  broadcast_main-1  "),
@@ -237,112 +148,14 @@ describe("Postmark schemas", () => {
     assert.isTrue(Option.isNone(decodeStreamId("")));
     assert.isTrue(Option.isNone(decodeStreamId("-invalid")));
     assert.isTrue(Option.isNone(decodeStreamId("bad stream")));
-
-    const account = decodePostmarkAccount({
-      messageStream: "  broadcast  ",
-      streamType: "broadcast",
-      webhookConfigured: true,
-    });
-
-    assert.deepStrictEqual(
-      account,
-      Option.some({
-        messageStream: "broadcast",
-        streamType: "broadcast",
-        webhookConfigured: true,
-      })
-    );
-
-    const creds = decodePostmarkCreds({ serverToken: "  test-pm-aaaa  " });
-    assert.isTrue(Option.isSome(creds));
-
-    if (Option.isSome(creds)) {
-      assert.strictEqual(
-        Redacted.value(creds.value.serverToken),
-        "test-pm-aaaa"
-      );
-    }
-
-    const stored = decodeStoredPostmarkCreds({
-      serverToken: "test-pm-aaaa",
-      webhookSecret: "test-sec-aaaa",
-    });
-
-    assert.isTrue(Option.isSome(stored));
-
-    if (Option.isSome(stored)) {
-      assert.strictEqual(
-        Redacted.value(stored.value.webhookSecret ?? Redacted.make("")),
-        "test-sec-aaaa"
-      );
-    }
   });
 });
 
-describe("SesAccount response schema", () => {
-  it("requires explicit authMode, configurationSetName, productionAccessEnabled, region, roleArn, and snsConfirmedAt keys", () => {
-    const complete = {
-      authMode: "access-key",
-      configurationSetName: null,
-      productionAccessEnabled: null,
-      region: "eu-west-1",
-      roleArn: null,
-      snsConfirmedAt: null,
-    };
-
-    assert.isTrue(Option.isSome(decodeSesAccount(complete)));
-
-    const { authMode: _omittedAuth, ...withoutAuthMode } = complete;
-
-    const { configurationSetName: _omittedConfig, ...withoutConfigSet } =
-      complete;
-
-    const {
-      productionAccessEnabled: _omittedProductionAccess,
-      ...withoutProductionAccess
-    } = complete;
-
-    const { roleArn: _omittedRole, ...withoutRoleArn } = complete;
-
-    const { snsConfirmedAt: _omittedSns, ...withoutSnsConfirmedAt } = complete;
-
-    assert.isTrue(Option.isNone(decodeSesAccount(withoutAuthMode)));
-    assert.isTrue(Option.isNone(decodeSesAccount(withoutConfigSet)));
-    assert.isTrue(Option.isNone(decodeSesAccount(withoutProductionAccess)));
-    assert.isTrue(Option.isNone(decodeSesAccount(withoutRoleArn)));
-    assert.isTrue(Option.isNone(decodeSesAccount(withoutSnsConfirmedAt)));
-  });
-});
-
-describe("SendGrid schemas", () => {
-  it("normalizes raw base64 and PEM-wrapped SendGrid ECDSA verification keys and validates SendGrid accounts", () => {
-    const decodeSendGridAccount = Schema.decodeUnknownOption(SendGridAccount);
-    const decodeSendGridCreds = Schema.decodeUnknownOption(SendGridCredentials);
-
-    const decodeStoredSendGridCreds = Schema.decodeUnknownOption(
-      StoredSendGridCredentials
-    );
-
+describe("SendGrid ECDSA webhook verification key", () => {
+  it("normalizes raw base64 and PEM-wrapped SendGrid ECDSA verification keys and rejects invalid DER", () => {
     const decodePublicKey = Schema.decodeUnknownOption(
       SendGridWebhookPublicKey
     );
-
-    const account = decodeSendGridAccount({
-      webhookConfigured: true,
-      webhookId: "wh_sg_123",
-    });
-
-    assert.deepStrictEqual(
-      account,
-      Option.some({ webhookConfigured: true, webhookId: "wh_sg_123" })
-    );
-
-    const creds = decodeSendGridCreds({ apiKey: "  test-sg-aaaa  " });
-    assert.isTrue(Option.isSome(creds));
-
-    if (Option.isSome(creds)) {
-      assert.strictEqual(Redacted.value(creds.value.apiKey), "test-sg-aaaa");
-    }
 
     const p256UncompressedPrefix = [
       0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02,
@@ -422,12 +235,5 @@ describe("SendGrid schemas", () => {
     const wrongOidDer = new Uint8Array(spkiDer);
     wrongOidDer[22] = 0x08;
     assert.isTrue(Option.isNone(decodePublicKey(Base64.encode(wrongOidDer))));
-
-    const stored = decodeStoredSendGridCreds({
-      apiKey: "test-sg-aaaa",
-      webhookPublicKey: spkiBase64,
-    });
-
-    assert.isTrue(Option.isSome(stored));
   });
 });

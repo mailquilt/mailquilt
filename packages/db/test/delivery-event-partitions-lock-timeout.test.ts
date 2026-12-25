@@ -15,20 +15,12 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { DatabaseLive } from "../src/database.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { deliveryEventPartitionsLayer } from "../src/partitions/delivery-event-partitions.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
 
 const migratedDatabaseWithSingleConnPool = Effect.gen(
   function* setupDatabase() {
-    const url = yield* emptyDatabase;
-
-    const setupClient = PgClient.layer({ url: Redacted.make(url) });
-
-    yield* migrateDatabase.pipe(
-      Effect.provide(DatabaseLive),
-      Effect.provide(setupClient)
-    );
+    const { pg: setupClient, url } = yield* openMigratedDatabase();
 
     yield* Effect.gen(function* seedPastPartition() {
       const sql = yield* SqlClient.SqlClient;

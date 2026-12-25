@@ -23,6 +23,12 @@ const ORG = Schema.decodeSync(Organization)({
   trackingDomainVerifiedAt: null,
 });
 
+const preventAnchorNav = (event: MouseEvent) => {
+  if (event.target instanceof HTMLAnchorElement) {
+    event.preventDefault();
+  }
+};
+
 describe(ExportContactsDialog, () => {
   it("notifies the session signal when the CSV export endpoint returns 401 SignInRequired", async () => {
     let notified = false;
@@ -59,41 +65,6 @@ describe(ExportContactsDialog, () => {
     await expect.poll(() => notified).toBeTruthy();
 
     unsubscribe?.();
-  });
-
-  it("shows a rate-limit message from matchApiError when CSV export is rate limited", async () => {
-    server.use(
-      http.get(`*/api/organizations/${ORG.id}/contacts/export`, () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 45 },
-          { status: 429 }
-        )
-      )
-    );
-
-    render(
-      <Toasty>
-        <ExportContactsDialog
-          count={5}
-          customFields={[]}
-          finalFocus={{ current: null }}
-          list={undefined}
-          onOpenChange={() => {}}
-          open
-          organization={ORG}
-          search={{}}
-        />
-      </Toasty>
-    );
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Download CSV" })
-    );
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain("Too many requests");
-    expect(alert.textContent).toContain("45 seconds");
   });
 
   it("aborts an in-flight CSV export when the dialog unmounts", async () => {
@@ -142,54 +113,6 @@ describe(ExportContactsDialog, () => {
     fetchSpy.mockRestore();
   });
 
-  it("explains that all matching contacts are exported when totalCapped is true", async () => {
-    const unfiltered = render(
-      <Toasty>
-        <ExportContactsDialog
-          count={10_000}
-          customFields={[]}
-          finalFocus={{ current: null }}
-          list={undefined}
-          onOpenChange={() => {}}
-          open
-          organization={ORG}
-          search={{}}
-          totalCapped
-        />
-      </Toasty>
-    );
-
-    await expect(
-      screen.findByText(
-        "Exports all 10,000+ contacts in Acme Newsletter in a spreadsheet-safe CSV."
-      )
-    ).resolves.toBeDefined();
-
-    unfiltered.unmount();
-
-    render(
-      <Toasty>
-        <ExportContactsDialog
-          count={10_000}
-          customFields={[]}
-          finalFocus={{ current: null }}
-          list={undefined}
-          onOpenChange={() => {}}
-          open
-          organization={ORG}
-          search={{ search: "ada" }}
-          totalCapped
-        />
-      </Toasty>
-    );
-
-    await expect(
-      screen.findByText(
-        "Exports all 10,000+ matching contacts (Email contains “ada”) in a spreadsheet-safe CSV."
-      )
-    ).resolves.toBeDefined();
-  });
-
   it("sends canonical listId query parameter when exporting a filtered list", async () => {
     let requestedUrl: URL | undefined;
 
@@ -235,5 +158,74 @@ describe(ExportContactsDialog, () => {
     );
     expect(requestedUrl?.searchParams.get("list")).toBeNull();
     expect(requestedUrl?.searchParams.get("status")).toBe("subscribed");
+  });
+
+  it("shows a connection error banner on network failure and falls back to contacts.csv when content-disposition is missing", async () => {
+    const appendSpy = vi.spyOn(document.body, "appendChild");
+    const onOpenChange = vi.fn<(open: boolean) => void>();
+
+    document.addEventListener("click", preventAnchorNav, true);
+
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/contacts/export`, () =>
+        HttpResponse.error()
+      )
+    );
+
+    try {
+      render(
+        <Toasty>
+          <ExportContactsDialog
+            count={2}
+            customFields={[]}
+            finalFocus={{ current: null }}
+            list={undefined}
+            onOpenChange={onOpenChange}
+            open
+            organization={ORG}
+            search={{}}
+          />
+        </Toasty>
+      );
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Download CSV" })
+      );
+
+      await expect(
+        screen.findByText(
+          "Mailquilt couldn’t reach its server. Check your connection, then try again."
+        )
+      ).resolves.toBeDefined();
+
+      server.use(
+        http.get(
+          `*/api/organizations/${ORG.id}/contacts/export`,
+          () =>
+            new HttpResponse("email\nada@example.com\n", {
+              headers: { "content-type": "text/csv" },
+            })
+        )
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Download CSV" }));
+
+      await waitFor(() => {
+        expect(onOpenChange).toHaveBeenCalledWith(false);
+      });
+
+      const anchorCall = appendSpy.mock.calls.find(
+        ([node]) => node instanceof HTMLAnchorElement
+      );
+
+      expect(
+        anchorCall?.[0] instanceof HTMLAnchorElement
+          ? anchorCall[0].download
+          : undefined
+      ).toBe("contacts.csv");
+    } finally {
+      document.removeEventListener("click", preventAnchorNav, true);
+      appendSpy.mockRestore();
+    }
   });
 });

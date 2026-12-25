@@ -76,11 +76,7 @@ export const CONTACT_IMPORT_BATCH_SIZE = 2000;
  */
 export const MAX_IMPORT_BATCHES_PER_DELIVERY = 20;
 
-/**
- * Hours an unstarted `pending_mapping` Contact CSV import is kept before daily
- * maintenance expires it and deletes its staged rows.
- */
-export const PENDING_CONTACT_IMPORT_TTL_HOURS = 24;
+const PENDING_CONTACT_IMPORT_TTL_HOURS = 24;
 
 /** User-facing error message recorded when a Contact CSV import exhausts all queue retries. */
 export const CONTACT_IMPORT_FAILED_MESSAGE =

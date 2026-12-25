@@ -81,7 +81,8 @@ const InPlaceOfForm = ({ children }: { children: React.ReactNode }) => (
   </div>
 );
 
-const saveFailureMessage = (failure: Error | null, saving: string) => {
+/** Maps campaign create/update failures to plain-English copy. */
+export const saveFailureMessage = (failure: Error | null, saving: string) => {
   if (failure === null) {
     return;
   }

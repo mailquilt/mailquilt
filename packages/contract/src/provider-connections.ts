@@ -231,6 +231,30 @@ const InspectSmtpConnection = Schema.Struct({
   smtp: SmtpServer,
 });
 
+export const CreateProviderConnectionPayload = Schema.Union([
+  NewSmtpConnection,
+  NewSesConnection,
+  NewMailgunConnection,
+  NewPostmarkConnection,
+  NewSendGridConnection,
+]);
+
+export const UpdateProviderConnectionPayload = Schema.Union([
+  SmtpConnectionChanges,
+  SesConnectionChanges,
+  MailgunConnectionChanges,
+  PostmarkConnectionChanges,
+  SendGridConnectionChanges,
+]);
+
+export const InspectProviderConnectionPayload = Schema.Union([
+  InspectSesConnection,
+  InspectMailgunConnection,
+  InspectPostmarkConnection,
+  InspectSendGridConnection,
+  InspectSmtpConnection,
+]);
+
 const MailFromSubdomain = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a subdomain." }),
   Schema.isMaxLength(63, { message: "Use at most 63 characters." }),
@@ -310,13 +334,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           RateLimitedError,
         ],
         params: organizationParams,
-        payload: Schema.Union([
-          NewSmtpConnection,
-          NewSesConnection,
-          NewMailgunConnection,
-          NewPostmarkConnection,
-          NewSendGridConnection,
-        ]),
+        payload: CreateProviderConnectionPayload,
         success: ProviderConnectionSchema.pipe(HttpApiSchema.status(201)),
       }
     )
@@ -337,13 +355,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           RateLimitedError,
         ],
         params: connectionParams,
-        payload: Schema.Union([
-          SmtpConnectionChanges,
-          SesConnectionChanges,
-          MailgunConnectionChanges,
-          PostmarkConnectionChanges,
-          SendGridConnectionChanges,
-        ]),
+        payload: UpdateProviderConnectionPayload,
         success: ProviderConnectionSchema,
       }
     )
@@ -673,13 +685,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           RateLimitedError,
         ],
         params: organizationParams,
-        payload: Schema.Union([
-          InspectSesConnection,
-          InspectMailgunConnection,
-          InspectPostmarkConnection,
-          InspectSendGridConnection,
-          InspectSmtpConnection,
-        ]),
+        payload: InspectProviderConnectionPayload,
         success: ProviderInspectionResult,
       }
     )

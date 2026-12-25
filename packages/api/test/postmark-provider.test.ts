@@ -5,8 +5,8 @@ import { SendFailed } from "@repo/domain";
 import { Duration, Effect, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 
-import { API_CSP, DEFAULT_REFERRER_POLICY } from "../src/security-headers.ts";
 import { ownOrganization } from "./accounts.ts";
+import { assertWebhookSecurityHeaders } from "./delivery-helpers.ts";
 import {
   APP_URL,
   AppFetch,
@@ -15,14 +15,6 @@ import {
   TestApp,
 } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
-
-const assertWebhookSecurityHeaders = (headers: Headers) => {
-  assert.strictEqual(headers.get("content-security-policy"), API_CSP);
-  assert.strictEqual(headers.get("x-content-type-options"), "nosniff");
-  assert.strictEqual(headers.get("x-frame-options"), "DENY");
-  assert.strictEqual(headers.get("referrer-policy"), DEFAULT_REFERRER_POLICY);
-  assert.deepStrictEqual(headers.getSetCookie(), []);
-};
 
 const postPostmarkWebhook = (
   url: string,
@@ -1058,6 +1050,14 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
           );
 
           assert.strictEqual(recreatedUnsubStatus, 200);
+
+          const oversizedStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            " ".repeat(257 * 1024),
+            webhookSecret
+          );
+
+          assert.strictEqual(oversizedStatus, 413);
 
           const report = yield* client.campaigns.report({
             params: { ...params, campaignId: campaign.id },

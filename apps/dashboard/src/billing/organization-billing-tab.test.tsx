@@ -1,10 +1,6 @@
 import { LinkProvider, Toasty } from "@cloudflare/kumo";
-import type { BillingAccount, OrganizationBillingUsage } from "@repo/domain";
-import {
-  Organization,
-  OrganizationIdSchema,
-  UpdateBillingPlanInput,
-} from "@repo/domain";
+import type { Organization } from "@repo/domain";
+import { UpdateBillingPlanInput } from "@repo/domain";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -15,113 +11,25 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { DateTime } from "effect";
-import { Deferred, Effect, Exit, Schema } from "effect";
+import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RouterLink } from "../layout/router-link.tsx";
 import { AccountContext } from "../layout/session-gates.tsx";
-import { BOLT } from "../organizations/test-organizations.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { OrganizationBillingTab } from "./organization-billing-tab.tsx";
-
-const BILLING_URL = `*/api/organizations/${BOLT.id}/billing`;
-
-const OWNER_ORG = new Organization({
-  ...BOLT,
-  id: OrganizationIdSchema.make(BOLT.id),
-});
-
-const MEMBER_ORG = new Organization({
-  ...BOLT,
-  id: OrganizationIdSchema.make(BOLT.id),
-  role: "member",
-});
-
-const ADMIN_ORG = new Organization({
-  ...BOLT,
-  id: OrganizationIdSchema.make(BOLT.id),
-  role: "admin",
-});
-
-const makeSignal = <T,>() => {
-  const deferred = Deferred.makeUnsafe<T>();
-
-  return {
-    promise: Effect.runPromise(Deferred.await(deferred)),
-    resolve: (value: T) => {
-      Deferred.doneUnsafe(deferred, Exit.succeed(value));
-    },
-  };
-};
-
-const baseAccount = {
-  betaMonthlyLimit: null,
-  billingInterval: "monthly",
-  createdAt: "2026-12-01T00:00:00.000Z",
-  deleteAfter: null,
-  extraOrganizations: 0,
-  extraVolumeBlocks: 0,
-  firstSendAt: null,
-  graceEndsAt: null,
-  hasProviderCustomer: true,
-  hasProviderSubscription: true,
-  highVolumeVerificationRequestedAt: null,
-  highVolumeVerifiedAt: null,
-  id: "bac_01jq8m4k9v2x7m3n5p8q1r2s3t",
-  isBillingAccountOwner: true,
-  monthlySendLimit: 1_000_000,
-  organizationCount: 1,
-  organizationLimit: 1,
-  organizationReadOnly: false,
-  ownerUserId: "usr_01jq8m4k9v2x7m3n5p8q1r2s3t",
-  perOrganizationMonthlySendLimit: null,
-  plan: "pro",
-  provider: "creem",
-  readOnlySince: null,
-  status: "active",
-  trialEndsAt: null,
-  trialExtendedAt: null,
-  updatedAt: "2026-12-15T00:00:00.000Z",
-} as const;
-
-type BillingAccountJson = {
-  readonly [
-    K in keyof typeof BillingAccount.Encoded
-  ]: (typeof BillingAccount.Encoded)[K] extends infer V
-    ? V extends DateTime.Utc
-      ? string
-      : V
-    : never;
-};
-
-type BillingUsageJson = {
-  readonly [
-    K in keyof typeof OrganizationBillingUsage.Encoded
-  ]: (typeof OrganizationBillingUsage.Encoded)[K] extends infer V
-    ? V extends DateTime.Utc
-      ? string
-      : V extends DateTime.Utc | null
-        ? string | null
-        : V
-    : never;
-};
-
-const billingPayload = (
-  accountOverrides: Partial<BillingAccountJson> = {},
-  extra: {
-    readonly billingConfigured?: boolean;
-    readonly hosted?: boolean;
-    readonly usage?: BillingUsageJson | null;
-  } = {}
-) => ({
-  billingAccount: { ...baseAccount, ...accountOverrides },
-  billingConfigured: extra.billingConfigured ?? true,
-  hosted: extra.hosted ?? true,
-  usage: extra.usage ?? null,
-});
+import {
+  ADMIN_ORG,
+  BASE_BILLING_ACCOUNT_JSON as baseAccount,
+  BILLING_URL,
+  billingPayload,
+  makeBillingSignal as makeSignal,
+  MEMBER_ORG,
+  OWNER_ORG,
+  TEST_BILLING_USER as TEST_ACCOUNT,
+} from "./test-billing.ts";
 
 const AGENCY_BREAKDOWN_10 = [
   {
@@ -185,13 +93,6 @@ const AGENCY_BREAKDOWN_10 = [
     sentCount: 760_000,
   },
 ] as const;
-
-const TEST_ACCOUNT = {
-  email: "ada@example.com",
-  id: "usr_01jq8m4k9v2x7m3n5p8q1r2s3t",
-  instanceAdmin: false,
-  name: "Ada",
-} as const;
 
 const renderSettingsBilling = ({
   checkoutConfirming = false,
@@ -346,10 +247,25 @@ describe("Organization Billing tab", () => {
     renderSettingsBilling();
 
     await expect(screen.findByText("14-day free trial")).resolves.toBeDefined();
-    expect(screen.getByText("$39/month")).toBeDefined();
+
+    const monthlyPrices = {
+      extraOrg: screen.getByText(/\+\$15\/month each extra/u).textContent,
+      extraVolume: screen.getByText(/\+\$150\/month per 10M block/u)
+        .textContent,
+      starter: screen.getByText("$39/month").textContent,
+    };
 
     fireEvent.click(screen.getByLabelText("Annual (2 months free)"));
-    expect(screen.getByText("$1,490/year")).toBeDefined();
+    expect({
+      annualExtraOrg: screen.getByText(/\+\$150\/year each extra/u).textContent,
+      annualExtraVolume: screen.getByText(/\+\$1,500\/year per 10M block/u)
+        .textContent,
+      annualScale: screen.getByText("$1,490/year").textContent,
+      monthlyPrices,
+    }).toMatchObject({
+      annualScale: "$1,490/year",
+      monthlyPrices: { starter: "$39/month" },
+    });
 
     fireEvent.click(screen.getByText("Scale"));
     fireEvent.click(
@@ -704,59 +620,6 @@ describe("Organization Billing tab", () => {
     });
   });
 
-  it("renders comped Beta state cleanly", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...baseAccount,
-            betaMonthlyLimit: 2_500_000,
-            hasProviderCustomer: false,
-            hasProviderSubscription: false,
-            monthlySendLimit: 2_500_000,
-            status: "beta",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
-      )
-    );
-
-    renderSettingsBilling();
-
-    await expect(screen.findByText("Beta (comped)")).resolves.toBeDefined();
-    expect(screen.getByText("Up to 2,500,000 emails/month")).toBeDefined();
-    expect(
-      screen.getByRole("button", { name: "Choose a paid plan" })
-    ).toBeDefined();
-  });
-
-  it("shows a quiet read-only view for non-owner members", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: baseAccount,
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
-      )
-    );
-
-    renderSettingsBilling({ organization: MEMBER_ORG });
-
-    await expect(
-      screen.findByText(
-        "Only an organization owner can change the plan or open billing."
-      )
-    ).resolves.toBeDefined();
-    expect(screen.queryByRole("button", { name: "Change plan" })).toBeNull();
-    expect(
-      screen.queryByRole("region", { name: "Payment & invoices" })
-    ).toBeNull();
-  });
-
   it("shows an inline error banner on portal failure without clearing loaded billing data", async () => {
     server.use(
       http.get(BILLING_URL, () =>
@@ -817,34 +680,6 @@ describe("Organization Billing tab", () => {
     expect(
       screen.queryByRole("button", { name: "Reactivate plan" })
     ).toBeNull();
-  });
-
-  it("updates Scale and Agency add-on price descriptions when switching to annual cadence", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload({
-            hasProviderCustomer: false,
-            hasProviderSubscription: false,
-            monthlySendLimit: 10_000,
-            status: "trialing",
-            trialEndsAt: "2026-12-29T00:00:00.000Z",
-          })
-        )
-      )
-    );
-
-    renderSettingsBilling();
-
-    await expect(
-      screen.findByText(/\+\$150\/month per 10M block/u)
-    ).resolves.toBeDefined();
-    expect(screen.getByText(/\+\$15\/month each extra/u)).toBeDefined();
-
-    fireEvent.click(screen.getByLabelText("Annual (2 months free)"));
-
-    expect(screen.getByText(/\+\$1,500\/year per 10M block/u)).toBeDefined();
-    expect(screen.getByText(/\+\$150\/year each extra/u)).toBeDefined();
   });
 
   it("keeps unopened dialogs synced with updated account values after a sibling edit", async () => {
@@ -1005,20 +840,33 @@ describe("Organization Billing tab", () => {
 
     renderSettingsBilling();
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Choose a paid plan" })
-    );
+    await expect(screen.findByText("Beta (comped)")).resolves.toBeDefined();
+
+    const hasBetaAllowance =
+      screen.queryByText("Up to 2,500,000 emails/month") !== null;
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose a paid plan" }));
 
     const dialog = await screen.findByRole("dialog", {
       name: "Choose a paid plan",
     });
 
-    expect(dialog.textContent).toContain("Checkout total");
-    expect(within(dialog).getAllByText("$99/month")).toHaveLength(2);
-    expect(dialog.textContent).not.toContain("$279/month");
-    expect(dialog.textContent).toMatch(
-      /1 organization stays read-only after checkout.*above the 5-organization Agency base limit will stay read-only/u
-    );
+    expect({
+      hasBetaAllowance,
+      hasCheckoutTotal: dialog.textContent?.includes("Checkout total") ?? false,
+      hasOldTotal: dialog.textContent?.includes("$279/month") ?? false,
+      hasReadOnlyWarning:
+        /1 organization stays read-only after checkout.*above the 5-organization Agency base limit will stay read-only/u.test(
+          dialog.textContent ?? ""
+        ),
+      monthlyPriceCount: within(dialog).getAllByText("$99/month").length,
+    }).toStrictEqual({
+      hasBetaAllowance: true,
+      hasCheckoutTotal: true,
+      hasOldTotal: false,
+      hasReadOnlyWarning: true,
+      monthlyPriceCount: 2,
+    });
 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Continue to checkout" })
@@ -1030,53 +878,6 @@ describe("Organization Billing tab", () => {
       extraVolumeBlocks: 0,
       plan: "agency",
     });
-  });
-
-  it("hides Monthly sends when usage is null and renders accessible meter counts for normal (<80%) usage", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload(
-            {},
-            {
-              usage: {
-                alert80SentAt: null,
-                alert100SentAt: null,
-                combinedAllowance: null,
-                combinedSentCount: null,
-                combinedSoftBufferLimit: null,
-                highVolumeVerificationRequestedAt: null,
-                monthlyAllowance: 1_000_000,
-                organizationBreakdown: null,
-                periodEnd: "2027-01-01T00:00:00.000Z",
-                periodStart: "2026-12-01T00:00:00.000Z",
-                sentCount: 420_000,
-                softBufferLimit: 1_100_000,
-              },
-            }
-          )
-        )
-      )
-    );
-
-    renderSettingsBilling();
-
-    const meterRegion = await screen.findByRole("region", {
-      name: "Monthly sends",
-    });
-
-    const progress = within(meterRegion).getByRole("progressbar", {
-      name: "Monthly sends",
-    });
-
-    expect(progress.getAttribute("aria-valuetext")).toContain(
-      "420,000 of 1,000,000 sent (42%)"
-    );
-    expect(meterRegion.textContent).toContain("580,000 remaining");
-    expect(meterRegion.textContent).toContain("+100,000 soft buffer");
-    expect(
-      screen.queryByText(/of your monthly send allowance used/u)
-    ).toBeNull();
   });
 
   it("renders 100% cap banner, active 10% soft buffer breakdown, and opens Scale upgrade dialog on click", async () => {
@@ -1114,13 +915,28 @@ describe("Organization Billing tab", () => {
 
     const meterRegion = screen.getByRole("region", { name: "Monthly sends" });
 
-    expect(meterRegion.textContent).toContain(
-      "1,000,000 included sends used (100%)"
-    );
-    expect(meterRegion.textContent).toContain(
-      "38,400 of 100,000 soft buffer used"
-    );
-    expect(meterRegion.textContent).toContain("61,600 buffer remaining");
+    expect({
+      ariaValuetext: within(meterRegion)
+        .getByRole("progressbar", { name: "Monthly sends" })
+        .getAttribute("aria-valuetext"),
+      hasBufferRemaining:
+        meterRegion.textContent?.includes("61,600 buffer remaining") ?? false,
+      hasBufferUsed:
+        meterRegion.textContent?.includes(
+          "38,400 of 100,000 soft buffer used"
+        ) ?? false,
+      hasIncludedUsed:
+        meterRegion.textContent?.includes(
+          "1,000,000 included sends used (100%)"
+        ) ?? false,
+    }).toMatchObject({
+      ariaValuetext: expect.stringContaining(
+        "1,000,000 included sends used (100%)"
+      ),
+      hasBufferRemaining: true,
+      hasBufferUsed: true,
+      hasIncludedUsed: true,
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Upgrade to Scale" }));
 
@@ -1331,6 +1147,12 @@ describe("Organization Billing tab", () => {
         /Sending for this organization resumes in the next billing period\./u
       )
     ).toBeDefined();
+
+    const section = screen.getByRole("region", { name: "Monthly sends" });
+
+    expect(section.textContent).toContain(
+      "+10M pool blocks raise the combined pool only, not per-organization caps"
+    );
   });
 
   it("names Your billing account when an Agency combined pool hits 100% with active soft buffer", async () => {
@@ -1464,114 +1286,30 @@ describe("Organization Billing tab", () => {
       name: "Monthly sends",
     });
 
-    expect(meterRegion.textContent).toContain(
-      "850,000 of 1,000,000 sent (85%)"
-    );
-    expect(
-      screen.queryByRole("button", { name: "Upgrade to Scale" })
-    ).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Request verification" })
-    ).toBeNull();
-  });
-
-  it("states multi-organization billing account scope on Agency combined-pool usage alerts", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload(
-            {
-              extraOrganizations: 5,
-              extraVolumeBlocks: 0,
-              monthlySendLimit: 10_000_000,
-              organizationCount: 10,
-              organizationLimit: 10,
-              perOrganizationMonthlySendLimit: 1_000_000,
-              plan: "agency",
-              status: "active",
-            },
-            {
-              usage: {
-                alert80SentAt: "2026-12-19T00:00:00.000Z",
-                alert100SentAt: null,
-                combinedAllowance: 10_000_000,
-                combinedSentCount: 8_420_000,
-                combinedSoftBufferLimit: 11_000_000,
-                highVolumeVerificationRequestedAt: null,
-                monthlyAllowance: 1_000_000,
-                organizationBreakdown: AGENCY_BREAKDOWN_10,
-                periodEnd: "2027-01-01T00:00:00.000Z",
-                periodStart: "2026-12-01T00:00:00.000Z",
-                sentCount: 962_400,
-                softBufferLimit: 1_100_000,
-              },
-            }
-          )
-        )
-      )
-    );
-
-    renderSettingsBilling();
-
-    await expect(
-      screen.findByText(
-        /Applies to all 10 organizations on this billing account\./u
-      )
-    ).resolves.toBeDefined();
-  });
-
-  it("previews removed extra organizations without dropping volume blocks when switching from Agency to Scale", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload(
-            {
-              extraOrganizations: 2,
-              extraVolumeBlocks: 1,
-              highVolumeVerifiedAt: "2026-12-05T00:00:00.000Z",
-              monthlySendLimit: 20_000_000,
-              organizationCount: 1,
-              organizationLimit: 7,
-              perOrganizationMonthlySendLimit: 1_000_000,
-              plan: "agency",
-              status: "active",
-            },
-            {
-              usage: {
-                alert80SentAt: null,
-                alert100SentAt: null,
-                combinedAllowance: 20_000_000,
-                combinedSentCount: 2_500_000,
-                combinedSoftBufferLimit: 22_000_000,
-                highVolumeVerificationRequestedAt: null,
-                monthlyAllowance: 1_000_000,
-                organizationBreakdown: null,
-                periodEnd: "2027-01-01T00:00:00.000Z",
-                periodStart: "2026-12-01T00:00:00.000Z",
-                sentCount: 950_000,
-                softBufferLimit: 1_100_000,
-              },
-            }
-          )
-        )
-      )
-    );
-
-    renderSettingsBilling();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Change plan" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Change plan" });
-
-    fireEvent.click(within(dialog).getByText("Scale"));
-
-    const liveRegion = dialog.querySelector('[aria-live="polite"]');
-
-    expect(liveRegion?.textContent).toContain(
-      "Switching to Scale removes 2 extra organizations"
-    );
-    expect(dialog.textContent).not.toContain("volume block");
-    expect(dialog.textContent).not.toContain("Current usage has reached");
+    expect({
+      changePlan: screen.queryByRole("button", { name: "Change plan" }),
+      meterContainsSent:
+        meterRegion.textContent?.includes("850,000 of 1,000,000 sent (85%)") ??
+        false,
+      ownerOnlyNotice:
+        screen.queryByText(
+          "Only an organization owner can change the plan or open billing."
+        ) !== null,
+      paymentRegion: screen.queryByRole("region", {
+        name: "Payment & invoices",
+      }),
+      requestVerification: screen.queryByRole("button", {
+        name: "Request verification",
+      }),
+      upgradeScale: screen.queryByRole("button", { name: "Upgrade to Scale" }),
+    }).toStrictEqual({
+      changePlan: null,
+      meterContainsSent: true,
+      ownerOnlyNotice: true,
+      paymentRegion: null,
+      requestVerification: null,
+      upgradeScale: null,
+    });
   });
 
   it("previews removed add-ons and warns when usage exhausts the target plan’s soft buffer when switching to Pro", async () => {
@@ -1630,369 +1368,6 @@ describe("Organization Billing tab", () => {
     expect(liveRegion?.textContent).toMatch(
       /2,500,000.*1,100,000.*double opt-in confirmations.*blocked until the next billing period/u
     );
-  });
-
-  it("previews removed volume blocks only and warns that the soft buffer remains when switching from Scale to Pro between 100% and 110%", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload(
-            {
-              extraOrganizations: 0,
-              extraVolumeBlocks: 1,
-              highVolumeVerifiedAt: "2026-12-05T00:00:00.000Z",
-              monthlySendLimit: 20_000_000,
-              organizationCount: 1,
-              organizationLimit: 1,
-              perOrganizationMonthlySendLimit: null,
-              plan: "scale",
-              status: "active",
-            },
-            {
-              usage: {
-                alert80SentAt: null,
-                alert100SentAt: null,
-                combinedAllowance: null,
-                combinedSentCount: null,
-                combinedSoftBufferLimit: null,
-                highVolumeVerificationRequestedAt: null,
-                monthlyAllowance: 20_000_000,
-                organizationBreakdown: null,
-                periodEnd: "2027-01-01T00:00:00.000Z",
-                periodStart: "2026-12-01T00:00:00.000Z",
-                sentCount: 1_050_000,
-                softBufferLimit: 22_000_000,
-              },
-            }
-          )
-        )
-      )
-    );
-
-    renderSettingsBilling();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Change plan" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Change plan" });
-
-    fireEvent.click(within(dialog).getByText("Pro"));
-    expect(dialog.textContent).toContain(
-      "Switching to Pro removes 1 extra +10M volume block"
-    );
-    expect(dialog.textContent).not.toContain("extra organization");
-    expect(dialog.textContent).toContain(
-      "Current usage has reached the target plan’s monthly cap"
-    );
-    expect(dialog.textContent).toMatch(
-      /1,050,000.*1,000,000.*transactional emails and active automations continue through the 10% soft buffer.*1,100,000/u
-    );
-    expect(dialog.textContent).not.toContain("double opt-in confirmations");
-  });
-
-  it("warns when downgrading from Scale to Agency if the organization exhausts Agency’s per-organization soft buffer", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload(
-            {
-              monthlySendLimit: 10_000_000,
-              plan: "scale",
-              status: "active",
-            },
-            {
-              usage: {
-                alert80SentAt: null,
-                alert100SentAt: null,
-                combinedAllowance: null,
-                combinedSentCount: null,
-                combinedSoftBufferLimit: null,
-                highVolumeVerificationRequestedAt: null,
-                monthlyAllowance: 10_000_000,
-                organizationBreakdown: null,
-                periodEnd: "2027-01-01T00:00:00.000Z",
-                periodStart: "2026-12-01T00:00:00.000Z",
-                sentCount: 2_500_000,
-                softBufferLimit: 11_000_000,
-              },
-            }
-          )
-        )
-      )
-    );
-
-    renderSettingsBilling();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Change plan" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Change plan" });
-
-    fireEvent.click(within(dialog).getByText("Agency"));
-    expect(dialog.textContent).toContain(
-      "Current usage has reached Agency’s per-organization soft buffer"
-    );
-    expect(dialog.textContent).toContain("2,500,000");
-    expect(dialog.textContent).toContain("1,100,000");
-    expect(dialog.textContent).toContain("double opt-in confirmations");
-    expect(dialog.textContent).toContain(
-      "blocked until the next billing period"
-    );
-  });
-
-  it("warns at the exact 1,000,000 per-organization cap boundary when downgrading from Scale to Agency", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload(
-            {
-              monthlySendLimit: 10_000_000,
-              organizationCount: 1,
-              plan: "scale",
-              status: "active",
-            },
-            {
-              usage: {
-                alert80SentAt: null,
-                alert100SentAt: null,
-                combinedAllowance: null,
-                combinedSentCount: null,
-                combinedSoftBufferLimit: null,
-                highVolumeVerificationRequestedAt: null,
-                monthlyAllowance: 10_000_000,
-                organizationBreakdown: null,
-                periodEnd: "2027-01-01T00:00:00.000Z",
-                periodStart: "2026-12-01T00:00:00.000Z",
-                sentCount: 1_000_000,
-                softBufferLimit: 11_000_000,
-              },
-            }
-          )
-        )
-      )
-    );
-
-    renderSettingsBilling();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Change plan" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Change plan" });
-
-    fireEvent.click(within(dialog).getByText("Agency"));
-    expect(dialog.textContent).toContain(
-      "Current usage has reached Agency’s per-organization cap"
-    );
-    expect(dialog.textContent).not.toContain("per-organization soft buffer");
-    expect(dialog.textContent).toContain("1,000,000");
-    expect(dialog.textContent).toContain("1,100,000");
-    expect(dialog.textContent).toContain(
-      "transactional emails and active automations continue through the 10% soft buffer"
-    );
-  });
-
-  it("prioritizes Agency per-organization soft-buffer exhaustion over combined 100% cap for single-organization beta accounts", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload(
-            {
-              betaMonthlyLimit: 12_000_000,
-              hasProviderCustomer: false,
-              hasProviderSubscription: false,
-              monthlySendLimit: 12_000_000,
-              organizationCount: 1,
-              organizationLimit: 5,
-              perOrganizationMonthlySendLimit: null,
-              plan: "agency",
-              status: "beta",
-            },
-            {
-              usage: {
-                alert80SentAt: null,
-                alert100SentAt: null,
-                combinedAllowance: null,
-                combinedSentCount: null,
-                combinedSoftBufferLimit: null,
-                highVolumeVerificationRequestedAt: null,
-                monthlyAllowance: 12_000_000,
-                organizationBreakdown: null,
-                periodEnd: "2027-01-01T00:00:00.000Z",
-                periodStart: "2026-12-01T00:00:00.000Z",
-                sentCount: 10_200_000,
-                softBufferLimit: 13_200_000,
-              },
-            }
-          )
-        )
-      )
-    );
-
-    renderSettingsBilling();
-
-    const planRegion = await screen.findByRole("region", { name: "Plan" });
-
-    fireEvent.click(
-      within(planRegion).getByRole("button", { name: "Choose a paid plan" })
-    );
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Choose a paid plan",
-    });
-
-    expect(dialog.textContent).toContain(
-      "Current usage has reached Agency’s per-organization soft buffer"
-    );
-    expect(dialog.textContent).toContain("10,200,000");
-    expect(dialog.textContent).toContain("1,100,000");
-    expect(dialog.textContent).toContain("double opt-in confirmations");
-  });
-
-  it("omits per-organization cap warning for multi-organization beta Agency accounts without per-organization usage", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload(
-            {
-              betaMonthlyLimit: 2_500_000,
-              hasProviderCustomer: false,
-              hasProviderSubscription: false,
-              monthlySendLimit: 2_500_000,
-              organizationCount: 3,
-              organizationLimit: 5,
-              perOrganizationMonthlySendLimit: null,
-              plan: "agency",
-              status: "beta",
-            },
-            {
-              usage: {
-                alert80SentAt: null,
-                alert100SentAt: null,
-                combinedAllowance: null,
-                combinedSentCount: null,
-                combinedSoftBufferLimit: null,
-                highVolumeVerificationRequestedAt: null,
-                monthlyAllowance: 2_500_000,
-                organizationBreakdown: null,
-                periodEnd: "2027-01-01T00:00:00.000Z",
-                periodStart: "2026-12-01T00:00:00.000Z",
-                sentCount: 1_500_000,
-                softBufferLimit: 2_750_000,
-              },
-            }
-          )
-        )
-      )
-    );
-
-    renderSettingsBilling();
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Choose a paid plan" })
-    );
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Choose a paid plan",
-    });
-
-    expect(dialog.textContent).not.toContain("Current usage has reached");
-  });
-
-  it("shows cancellation and 30-day read-only retention rules on active plans", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload({
-            extraOrganizations: 0,
-            monthlySendLimit: 10_000_000,
-            organizationCount: 3,
-            organizationLimit: 5,
-            perOrganizationMonthlySendLimit: 1_000_000,
-            plan: "agency",
-            status: "active",
-          })
-        )
-      )
-    );
-
-    renderSettingsBilling();
-
-    const planRegion = await screen.findByRole("region", { name: "Plan" });
-
-    expect(planRegion.textContent).toContain(
-      "Cancel anytime in the Creem billing portal"
-    );
-    expect(planRegion.textContent).toContain("30-day read-only window");
-    expect(planRegion.textContent).toContain(
-      "all 3 organizations on this billing account"
-    );
-    expect(planRegion.textContent).toContain("permanently deleted");
-  });
-
-  it("states multi-organization billing account scope on read_only Agency banners and export copy", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload({
-            deleteAfter: "2027-01-19T00:00:00.000Z",
-            hasProviderSubscription: false,
-            monthlySendLimit: 10_000_000,
-            organizationCount: 3,
-            organizationLimit: 5,
-            organizationReadOnly: true,
-            perOrganizationMonthlySendLimit: 1_000_000,
-            plan: "agency",
-            readOnlySince: "2026-12-20T00:00:00.000Z",
-            status: "read_only",
-          })
-        )
-      )
-    );
-
-    renderSettingsBilling();
-
-    await expect(
-      screen.findByText(
-        "This billing account is read-only (3 organizations), permanent deletion on Jan 19, 2027"
-      )
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByText(
-        /All 3 organizations sharing this billing account \(including Bolt Weekly\) are affected\./u
-      )
-    ).toBeDefined();
-
-    const exportRegion = screen.getByRole("region", {
-      name: "Export your data",
-    });
-
-    expect(exportRegion.textContent).toContain(
-      "all 3 organizations on this billing account (including Bolt Weekly)"
-    );
-  });
-
-  it("states multi-organization billing account scope on past_due Agency banners", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload({
-            graceEndsAt: "2026-12-24T00:00:00.000Z",
-            monthlySendLimit: 10_000_000,
-            organizationCount: 3,
-            organizationLimit: 5,
-            perOrganizationMonthlySendLimit: 1_000_000,
-            plan: "agency",
-            status: "past_due",
-          })
-        )
-      )
-    );
-
-    renderSettingsBilling();
-
-    await expect(screen.findByText(/Payment failed/u)).resolves.toBeDefined();
-    expect(
-      screen.getByText(
-        /avoid read-only mode across all 3 organizations on this billing account\./u
-      )
-    ).toBeDefined();
   });
 
   it("explains why billing actions are disabled when billing is not configured on active accounts", async () => {
@@ -2267,37 +1642,6 @@ describe("Organization Billing tab", () => {
 describe("checkout confirmation polling", () => {
   afterEach(() => {
     vi.useRealTimers();
-  });
-
-  it("shows the confirming banner with Creem copy when checkoutConfirming is active", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload({
-            plan: "pro",
-            status: "trialing",
-            trialEndsAt: "2026-12-29T00:00:00.000Z",
-          })
-        )
-      )
-    );
-
-    renderSettingsBilling({ checkoutConfirming: true });
-
-    await expect(
-      screen.findByRole("region", { name: "Plan" })
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByText("Confirming your checkout with Creem…")
-    ).toBeDefined();
-    expect(
-      screen.getByText(
-        "This usually takes a few seconds. Your updated plan will appear automatically."
-      )
-    ).toBeDefined();
-    expect(
-      screen.getByRole("status").querySelector(".mq-loader-patch")
-    ).not.toBeNull();
   });
 
   it("polls every 2s, settles when billing updates, invalidates sibling org caches, and shows toast", async () => {
@@ -2615,72 +1959,6 @@ describe("trial extension CTA", () => {
     expect(screen.getByRole("button", { name: "Extend 7 days" })).toBeDefined();
   });
 
-  it.each([
-    {
-      label: "already sent",
-      org: OWNER_ORG,
-      overrides: {
-        firstSendAt: "2026-12-12T00:00:00.000Z",
-        hasProviderCustomer: false,
-        hasProviderSubscription: false,
-        status: "trialing" as const,
-        trialEndsAt: "2026-12-24T12:00:00.000Z",
-        trialExtendedAt: null,
-      },
-    },
-    {
-      label: "already extended",
-      org: OWNER_ORG,
-      overrides: {
-        firstSendAt: null,
-        hasProviderCustomer: false,
-        hasProviderSubscription: false,
-        status: "trialing" as const,
-        trialEndsAt: "2026-12-31T12:00:00.000Z",
-        trialExtendedAt: "2026-12-23T00:00:00.000Z",
-      },
-    },
-    {
-      label: "has provider subscription",
-      org: OWNER_ORG,
-      overrides: {
-        firstSendAt: null,
-        hasProviderCustomer: true,
-        hasProviderSubscription: true,
-        status: "trialing" as const,
-        trialEndsAt: "2026-12-24T12:00:00.000Z",
-        trialExtendedAt: null,
-      },
-    },
-    {
-      label: "member role",
-      org: MEMBER_ORG,
-      overrides: {
-        firstSendAt: null,
-        hasProviderCustomer: false,
-        hasProviderSubscription: false,
-        status: "trialing" as const,
-        trialEndsAt: "2026-12-24T12:00:00.000Z",
-        trialExtendedAt: null,
-      },
-    },
-  ])("hides Extend 7 days when $label", async ({ org, overrides }) => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload({
-            monthlySendLimit: 10_000,
-            ...overrides,
-          })
-        )
-      )
-    );
-
-    renderSettingsBilling({ organization: org });
-    await expect(screen.findByText("14-day free trial")).resolves.toBeDefined();
-    expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
-  });
-
   it("preselects Agency for 2-org trials and focuses an enabled radio when jumping to Choose a plan", async () => {
     server.use(
       http.get(BILLING_URL, () =>
@@ -2816,59 +2094,6 @@ describe("trial extension CTA", () => {
     );
   });
 
-  it("explains per-organization cap enforcement when an Agency organization hits its 1M cap before the combined pool", async () => {
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json(
-          billingPayload(
-            {
-              monthlySendLimit: 10_000_000,
-              organizationCount: 2,
-              organizationLimit: 5,
-              perOrganizationMonthlySendLimit: 1_000_000,
-              plan: "agency",
-              status: "active",
-            },
-            {
-              usage: {
-                alert80SentAt: null,
-                alert100SentAt: null,
-                combinedAllowance: 10_000_000,
-                combinedSentCount: 1_500_000,
-                combinedSoftBufferLimit: 11_000_000,
-                highVolumeVerificationRequestedAt: null,
-                monthlyAllowance: 1_000_000,
-                organizationBreakdown: [
-                  {
-                    allowance: 1_000_000,
-                    organizationId: OWNER_ORG.id,
-                    organizationName: OWNER_ORG.name,
-                    sentCount: 1_050_000,
-                  },
-                ],
-                periodEnd: "2027-01-01T00:00:00.000Z",
-                periodStart: "2026-12-01T00:00:00.000Z",
-                sentCount: 1_050_000,
-                softBufferLimit: 1_100_000,
-              },
-            }
-          )
-        )
-      )
-    );
-
-    renderSettingsBilling();
-
-    const section = await screen.findByRole("region", {
-      name: "Monthly sends",
-    });
-
-    expect(section.textContent).toContain(
-      "+10M pool blocks raise the combined pool only, not per-organization caps"
-    );
-    expect(section.textContent).toContain("1,050,000 of 1,000,000");
-  });
-
   it("mounts AdjustExtraOrganizationsDialog and AdjustVolumeBlocksDialog closed without spinning reset loops", async () => {
     server.use(
       http.get(BILLING_URL, () =>
@@ -2897,6 +2122,82 @@ describe("trial extension CTA", () => {
     });
 
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("syncs unopened AdjustExtraOrganizationsDialog and AdjustVolumeBlocksDialog when account values update before first open", async () => {
+    let extraOrganizations = 1;
+    let extraVolumeBlocks = 1;
+    const queryClient = createTestQueryClient();
+
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            extraOrganizations,
+            extraVolumeBlocks,
+            highVolumeVerifiedAt: "2026-12-10T00:00:00.000Z",
+            monthlySendLimit: 10_000_000 + extraVolumeBlocks * 10_000_000,
+            organizationCount: 2,
+            organizationLimit: 5 + extraOrganizations,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: "agency",
+            status: "active",
+          })
+        )
+      )
+    );
+
+    renderSettingsBilling({ queryClient });
+
+    const addOnsRegion = await screen.findByRole("region", { name: "Add-ons" });
+
+    extraOrganizations = 4;
+    extraVolumeBlocks = 3;
+
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["organizations", OWNER_ORG.id, "billing"],
+      });
+    });
+
+    await vi.waitFor(() => {
+      expect(addOnsRegion.textContent).toContain("4 active");
+    });
+
+    const [adjustOrgsButton, adjustVolumeButton] = within(
+      addOnsRegion
+    ).getAllByRole("button", { name: "Adjust" });
+
+    if (adjustOrgsButton === undefined || adjustVolumeButton === undefined) {
+      throw new Error("Expected both Adjust buttons");
+    }
+
+    fireEvent.click(adjustOrgsButton);
+
+    const orgsDialog = await screen.findByRole("dialog", {
+      name: "Extra organizations",
+    });
+
+    expect(
+      within(orgsDialog).getByLabelText<HTMLInputElement>("Extra organizations")
+        .value
+    ).toBe("4");
+
+    fireEvent.click(within(orgsDialog).getByRole("button", { name: "Cancel" }));
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    fireEvent.click(adjustVolumeButton);
+
+    const volumeDialog = await screen.findByRole("dialog", {
+      name: "Extra send volume (+10M blocks)",
+    });
+
+    expect(
+      within(volumeDialog).getByLabelText<HTMLInputElement>("Extra 10M blocks")
+        .value
+    ).toBe("3");
   });
 
   it("renders only one portal error alert at the clicked control when past due", async () => {

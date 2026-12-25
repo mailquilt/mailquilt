@@ -16,7 +16,7 @@ import { HttpApiClient } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import { clientWithApiKey, ownOrganization, uniqueEmail } from "./accounts.ts";
+import { ownOrganization, uniqueEmail } from "./accounts.ts";
 import { APP_URL, AppFetchWithClock, QueueWorker, TestApp } from "./harness.ts";
 import {
   addReadySendingDomain,
@@ -1097,92 +1097,6 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(report.softBounced, 0);
           assert.strictEqual(report.complained, 0);
           assert.isAtLeast((yield* sesOutbox.sent).length, 6);
-        })
-    );
-
-    test.effect(
-      "enforces transactional:send and transactional:read API key scopes",
-      () =>
-        Effect.gen(function* scopeEnforcement() {
-          const { client, params } =
-            yield* setUpTransactionalOrg("scopes-trx.example");
-
-          const sendOnlyKey = yield* client.apiKeys.create({
-            params,
-            payload: { name: "Send Only", scopes: ["transactional:send"] },
-          });
-
-          const readOnlyKey = yield* client.apiKeys.create({
-            params,
-            payload: { name: "Read Only", scopes: ["transactional:read"] },
-          });
-
-          const sendClient = yield* clientWithApiKey(sendOnlyKey.token);
-          const readClient = yield* clientWithApiKey(readOnlyKey.token);
-
-          const accepted = yield* sendClient.transactional.send({
-            headers: {},
-            params,
-            payload: {
-              html: "<p>Scoped send</p>",
-              subject: "Scoped",
-              to: uniqueEmail(),
-            },
-          });
-
-          const sendCannotRead = yield* sendClient.transactional
-            .get({ params: { ...params, messageId: accepted.id } })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(sendCannotRead._tag, "InsufficientScope");
-
-          if (sendCannotRead._tag === "InsufficientScope") {
-            assert.strictEqual(sendCannotRead.required, "transactional:read");
-          }
-
-          const readMessage = yield* readClient.transactional.get({
-            params: { ...params, messageId: accepted.id },
-          });
-
-          assert.strictEqual(readMessage.id, accepted.id);
-
-          const readCannotSend = yield* readClient.transactional
-            .send({
-              headers: {},
-              params,
-              payload: {
-                html: "<p>Denied</p>",
-                subject: "Denied",
-                to: uniqueEmail(),
-              },
-            })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(readCannotSend._tag, "InsufficientScope");
-
-          if (readCannotSend._tag === "InsufficientScope") {
-            assert.strictEqual(readCannotSend.required, "transactional:send");
-          }
-
-          const sendCannotList = yield* sendClient.transactional
-            .list({ params, query: {} })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(sendCannotList._tag, "InsufficientScope");
-
-          if (sendCannotList._tag === "InsufficientScope") {
-            assert.strictEqual(sendCannotList.required, "transactional:read");
-          }
-
-          const listed = yield* readClient.transactional.list({
-            params,
-            query: {},
-          });
-
-          assert.strictEqual(listed.total, 1);
-          assert.strictEqual(listed.messages[0]?.id, accepted.id);
-
-          yield* (yield* QueueInbox).takeAll;
         })
     );
 

@@ -28,11 +28,10 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { DatabaseLive } from "../src/database.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { CampaignsLive } from "../src/repositories/campaigns.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
 
 const USER_ID = UserIdSchema.make("usr_01h455vb4pex5vsknk084sn02q");
 const ORG_A = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -50,27 +49,20 @@ const FakeSessions = Layer.succeed(Sessions, {
 });
 
 const makeFreshDatabase = Effect.gen(function* freshDatabase() {
-  const url = yield* emptyDatabase;
-  const pgLayer = PgClient.layer({ url: Redacted.make(url) });
-
-  yield* migrateDatabase.pipe(
-    Effect.provide(DatabaseLive),
-    Effect.provide(pgLayer)
-  );
+  const { pg: pgLayer, url } = yield* openMigratedDatabase();
+  const database = DatabaseLive.pipe(Layer.provideMerge(pgLayer));
 
   const appLayer = Layer.mergeAll(
     pgLayer,
     CampaignsLive.pipe(
-      Layer.provide(DatabaseLive),
-      Layer.provide(SecureRandom.layerWebCrypto),
-      Layer.provide(pgLayer)
+      Layer.provide(database),
+      Layer.provide(SecureRandom.layerWebCrypto)
     ),
     OrganizationsLive.pipe(
-      Layer.provide(DatabaseLive),
-      Layer.provide(SecureRandom.layerWebCrypto),
-      Layer.provide(pgLayer)
+      Layer.provide(database),
+      Layer.provide(SecureRandom.layerWebCrypto)
     ),
-    RateLimiterLive.pipe(Layer.provide(DatabaseLive), Layer.provide(pgLayer)),
+    RateLimiterLive.pipe(Layer.provide(database)),
     FakeSessions
   );
 

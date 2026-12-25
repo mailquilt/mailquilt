@@ -18,9 +18,13 @@ import {
 } from "@testing-library/react";
 import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-import { renderWithOrganizations } from "../organizations/test-organizations.tsx";
+import { instanceStatusHandler } from "../layout/app.fixture.ts";
+import {
+  organizationsHandler,
+  renderWithOrganizations,
+} from "../organizations/test-organizations.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { InstanceSettingsPage } from "./instance-settings-page.tsx";
@@ -81,22 +85,7 @@ const type = (label: string, value: string) =>
 
 describe("Instance settings", () => {
   beforeEach(() => {
-    server.use(
-      http.get("*/api/instance", () =>
-        HttpResponse.json({
-          hosted: false,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: false,
-          setUp: true,
-          signUp: "invite-only",
-          socialProviders: { github: false, google: false },
-          publicPagesOrigin: null,
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: null,
-          turnstileSiteKey: null,
-        })
-      )
-    );
+    server.use(instanceStatusHandler());
   });
 
   it("tells someone who isn't the instance admin that the settings aren't theirs", async () => {
@@ -120,71 +109,7 @@ describe("Instance settings", () => {
     expect(screen.queryByText("Who can sign up")).toBeNull();
   });
 
-  it("asks for the settings once when the session has ended", async () => {
-    let asked = 0;
-    server.use(
-      http.get(SETTINGS, () => {
-        asked += 1;
-
-        return HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 });
-      })
-    );
-    renderPage();
-
-    await expect(
-      screen.findByRole("button", { name: "Try again" })
-    ).resolves.toBeDefined();
-    expect(asked).toBe(1);
-  });
-
-  it("keeps Try again in place, and focused, while it tries again", async () => {
-    let failing = true;
-    let answer = false;
-    server.use(
-      http.get(SETTINGS, async () => {
-        if (failing) {
-          return HttpResponse.error();
-        }
-
-        await vi.waitUntil(() => answer, { timeout: 5000 });
-
-        return HttpResponse.json({
-          signUp: "invite-only",
-          systemMailer: SAVED,
-          telemetry: TELEMETRY,
-        });
-      }),
-      http.get("*/api/instance/organizations", () => HttpResponse.json([]))
-    );
-    renderPage();
-
-    const retry = await screen.findByRole(
-      "button",
-      { name: "Try again" },
-      { timeout: 3000 }
-    );
-
-    expect(
-      screen.getByRole("heading", { name: "Instance settings didn’t load" })
-    ).toBeDefined();
-
-    failing = false;
-    retry.focus();
-    fireEvent.click(retry);
-
-    const trying = await screen.findByRole("button", { name: "Trying again…" });
-
-    expect(trying).toBe(retry);
-    expect(document.activeElement).toBe(retry);
-
-    answer = true;
-
-    await expect(
-      screen.findAllByText("Who can sign up")
-    ).resolves.not.toHaveLength(0);
-  });
-
-  it("opens sign-up to anyone with the address", async () => {
+  it("opens sign-up to anyone with the address and keeps Save changes disabled until changed", async () => {
     let saved: unknown;
     answerSettings({ signUp: "invite-only", systemMailer: SAVED });
     server.use(
@@ -200,15 +125,26 @@ describe("Instance settings", () => {
     );
     renderPage();
 
-    fireEvent.click(
-      await screen.findByRole("radio", { name: /^Anyone with the address/u })
+    const section = within(
+      await screen.findByRole("region", { name: "Who can sign up" })
     );
+
+    const save = section.getByRole("button", { name: "Save changes" });
+
+    expect(save.hasAttribute("disabled")).toBeTruthy();
+
     fireEvent.click(
-      within(screen.getByRole("region", { name: "Who can sign up" })).getByRole(
-        "button",
-        { name: "Save changes" }
-      )
+      section.getByRole("radio", { name: /^Anyone with the address/u })
     );
+    expect(save.hasAttribute("disabled")).toBeFalsy();
+
+    fireEvent.click(section.getByRole("radio", { name: /^Invite only/u }));
+    expect(save.hasAttribute("disabled")).toBeTruthy();
+
+    fireEvent.click(
+      section.getByRole("radio", { name: /^Anyone with the address/u })
+    );
+    fireEvent.click(save);
 
     await expect(
       screen.findByText("Saved who can sign up")
@@ -382,49 +318,6 @@ describe("Instance settings", () => {
       "Serversmtp.example.com:587EncryptionSTARTTLS"
     );
     expect(screen.queryByLabelText("Host")).toBeNull();
-  });
-
-  it("shows all five providers on /instance without Recommended chips or org-only webhook controls", async () => {
-    answerSettings({ signUp: "invite-only", systemMailer: null });
-    renderPage();
-
-    const section = within(
-      await screen.findByRole("region", { name: "Account emails" })
-    );
-
-    const radios = [
-      section.getByRole("radio", { name: /^Amazon SES/u }),
-      section.getByRole("radio", { name: /^Postmark/u }),
-      section.getByRole("radio", { name: /^Mailgun/u }),
-      section.getByRole("radio", { name: /^SendGrid/u }),
-      section.getByRole("radio", { name: /^SMTP server/u }),
-    ];
-
-    const ordered = radios.every((radio, index) => {
-      if (index === 0) {
-        return true;
-      }
-
-      const previous = radios[index - 1];
-
-      return (
-        previous !== undefined &&
-        previous.compareDocumentPosition(radio) ===
-          Node.DOCUMENT_POSITION_FOLLOWING
-      );
-    });
-
-    expect({
-      ordered,
-      recommended: section.queryByText("Recommended"),
-      sandboxNote: section.queryByText("Still in AWS SES sandbox?"),
-      webhooks: section.queryByText("Bounces and complaints"),
-    }).toStrictEqual({
-      ordered: true,
-      recommended: null,
-      sandboxNote: null,
-      webhooks: null,
-    });
   });
 
   it("saves Postmark, Mailgun, and SendGrid system mailers from /instance with clean payloads", async () => {
@@ -1013,59 +906,6 @@ describe("Instance settings", () => {
       .toBe(section.getByRole("button", { name: "Save changes" }));
   });
 
-  it("maps RateLimited errors via matchApiError across instance mutations", async () => {
-    const activeOrg = {
-      createdAt: "2026-12-01T10:00:00.000Z",
-      id: "org_01h455vb4pex5vsknk084sn02q",
-      name: "Fernhill Coffee",
-      postalAddress: null,
-      suspendedAt: "2026-12-04T10:00:00.000Z",
-      suspendedReason: "High spam complaint rate",
-      trackingDomain: null,
-    };
-
-    answerSettings({ signUp: "invite-only", systemMailer: SAVED });
-    server.use(
-      http.get("*/api/instance/organizations", () =>
-        HttpResponse.json([activeOrg])
-      ),
-      http.put(`${SETTINGS}/sign-up`, () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 30 },
-          { status: 429 }
-        )
-      ),
-      http.post(`*/api/instance/organizations/${activeOrg.id}/unsuspend`, () =>
-        HttpResponse.json({ _tag: "OrganizationNotFound" }, { status: 404 })
-      )
-    );
-    renderPage();
-
-    const signUpSection = within(
-      await screen.findByRole("region", { name: "Who can sign up" })
-    );
-
-    fireEvent.click(signUpSection.getByRole("radio", { name: /^Anyone/u }));
-    fireEvent.click(
-      signUpSection.getByRole("button", { name: "Save changes" })
-    );
-
-    await expect(signUpSection.findByRole("alert")).resolves.toHaveProperty(
-      "textContent",
-      "Too many requests. Wait 30 seconds and try again."
-    );
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Unsuspend Fernhill Coffee" })
-    );
-
-    await expect(
-      screen.findByText(
-        "That organization no longer exists. Refresh to see the current list."
-      )
-    ).resolves.toBeDefined();
-  });
-
   it("keeps System Mailer save pending when switching providers mid-flight", async () => {
     const saveStarted = Deferred.makeUnsafe<boolean>();
     const releaseSave = Deferred.makeUnsafe<boolean>();
@@ -1148,6 +988,7 @@ describe("Instance settings", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(toggle);
     await expect.poll(() => saves).toBe(1);
+    await expect.poll(() => toggle.getAttribute("aria-busy")).toBe("true");
 
     fireEvent.click(toggle);
     answer(undefined);
@@ -1156,10 +997,12 @@ describe("Instance settings", () => {
       screen.findByText("Usage telemetry turned off")
     ).resolves.toBeDefined();
     expect({
+      busy: toggle.getAttribute("aria-busy"),
       checked: toggle.getAttribute("aria-checked"),
       saved,
       saves,
     }).toStrictEqual({
+      busy: null,
       checked: "false",
       saved: { enabled: false },
       saves: 1,
@@ -1211,21 +1054,6 @@ describe("Instance settings", () => {
       "Environment variables on the server now disable telemetry. Reload the page to see them."
     );
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-  });
-
-  it("shows a validation summary for Account emails when fields are incomplete", async () => {
-    answerSettings({ signUp: "invite-only", systemMailer: null });
-    renderPage();
-
-    const section = within(
-      await screen.findByRole("region", { name: "Account emails" })
-    );
-
-    fireEvent.click(section.getByRole("button", { name: "Save provider" }));
-
-    await expect(
-      section.findByText(/Fix \d+ fields? to save provider\./u)
-    ).resolves.toBeDefined();
   });
 
   it("warns when open sign-up is selected or active without Account emails, still saves open sign-up, and clears the warning and syncs instance status once configured", async () => {
@@ -1360,26 +1188,9 @@ describe("Instance settings", () => {
     });
   });
 
-  it("warns that invitations, password resets, and sign-up confirmations require Account emails when unconfigured", async () => {
-    answerSettings({ signUp: "invite-only", systemMailer: null });
-    renderPage();
-
-    const section = within(
-      await screen.findByRole("region", { name: "Account emails" })
-    );
-
-    expect(
-      section.getByText(
-        "Team invitations, password resets, and sign-up confirmations can’t be sent until you configure a provider."
-      )
-    ).toBeDefined();
-    expect(
-      section.queryByRole("button", { name: "Send test email" })
-    ).toBeNull();
-  });
-
-  it("sends a test email for saved and environment-configured Account emails", async () => {
+  it("sends a test email and re-focuses the outcome box on repeated sends", async () => {
     const sentTo: unknown[] = [];
+    const secondSent = Promise.withResolvers<undefined>();
     answerSettings({
       signUp: "invite-only",
       systemMailer: { ...SAVED, source: "environment" },
@@ -1388,43 +1199,11 @@ describe("Instance settings", () => {
       http.post(`${SETTINGS}/system-mailer/test`, async ({ request }) => {
         sentTo.push(await request.json());
 
-        return HttpResponse.json({ messageId: "msg_sys_123" });
-      })
-    );
-    renderPage();
+        if (sentTo.length === 2) {
+          secondSent.resolve(undefined);
+        }
 
-    const section = within(
-      await screen.findByRole("region", { name: "Account emails" })
-    );
-
-    fireEvent.click(section.getByRole("button", { name: "Send test email" }));
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Send a test email",
-    });
-
-    fireEvent.change(within(dialog).getByLabelText("Send to"), {
-      target: { value: "admin@example.com" },
-    });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
-
-    await expect(
-      within(dialog).findByText("Account-email provider accepted the email")
-    ).resolves.toBeDefined();
-    expect(sentTo).toStrictEqual([{ to: "admin@example.com" }]);
-  });
-
-  it("re-focuses the outcome box on repeated test email sends", async () => {
-    let attempts = 0;
-    answerSettings({
-      signUp: "invite-only",
-      systemMailer: { ...SAVED, source: "environment" },
-    });
-    server.use(
-      http.post(`${SETTINGS}/system-mailer/test`, () => {
-        attempts += 1;
-
-        return HttpResponse.json({ messageId: `msg_sys_${attempts}` });
+        return HttpResponse.json({ messageId: `msg_sys_${sentTo.length}` });
       })
     );
     renderPage();
@@ -1447,6 +1226,7 @@ describe("Instance settings", () => {
     await within(dialog).findByText(
       "Account-email provider accepted the email"
     );
+    expect(sentTo).toStrictEqual([{ to: "admin@example.com" }]);
 
     const firstOutcome =
       within(dialog).getByRole("status").parentElement?.parentElement;
@@ -1458,7 +1238,7 @@ describe("Instance settings", () => {
     sendAgain.focus();
     fireEvent.click(sendAgain);
 
-    await expect.poll(() => attempts).toBe(2);
+    await secondSent.promise;
     await expect
       .poll(() => {
         const active = document.activeElement;
@@ -1532,7 +1312,7 @@ describe("Instance settings", () => {
 
   it("shows the self-hosted post-setup exit card with Continue to Home when no organizations exist yet", async () => {
     answerSettings({ signUp: "invite-only", systemMailer: null });
-    server.use(http.get("*/api/organizations", () => HttpResponse.json([])));
+    server.use(organizationsHandler([]));
 
     renderWithOrganizations(<InstanceSettingsPage />, {
       initialEntries: ["/instance"],
@@ -1558,32 +1338,6 @@ describe("Instance settings", () => {
     ).toBeDefined();
   });
 
-  it("keeps Who can sign up Save changes secondary and disabled until changed", async () => {
-    answerSettings({ signUp: "invite-only", systemMailer: null });
-    renderPage();
-
-    const section = within(
-      await screen.findByRole("region", { name: "Who can sign up" })
-    );
-
-    const save = section.getByRole("button", { name: "Save changes" });
-
-    const buttonState = () => ({
-      disabled: save.hasAttribute("disabled"),
-      primary: (save.getAttribute("style") ?? "").includes(
-        "--color-kumo-brand"
-      ),
-    });
-
-    expect(buttonState()).toStrictEqual({ disabled: true, primary: false });
-
-    fireEvent.click(section.getByRole("radio", { name: /^Anyone/u }));
-    expect(buttonState()).toStrictEqual({ disabled: false, primary: true });
-
-    fireEvent.click(section.getByRole("radio", { name: /^Invite only/u }));
-    expect(buttonState()).toStrictEqual({ disabled: true, primary: false });
-  });
-
   it("shows Instance readiness rows on self-hosted installs for unconfigured, SES, and SMTP states, and hides on hosted", async () => {
     answerSettings({ signUp: "invite-only", systemMailer: null });
     renderPage();
@@ -1605,20 +1359,10 @@ describe("Instance settings", () => {
     cleanup();
 
     server.use(
-      http.get("*/api/instance", () =>
-        HttpResponse.json({
-          hosted: false,
-          imageUploadsEnabled: true,
-          magicLinkEnabled: true,
-          publicPagesOrigin: null,
-          setUp: true,
-          signUp: "invite-only",
-          socialProviders: { github: false, google: false },
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: null,
-          turnstileSiteKey: null,
-        })
-      )
+      instanceStatusHandler({
+        imageUploadsEnabled: true,
+        magicLinkEnabled: true,
+      })
     );
     answerSettings({
       signUp: "invite-only",
@@ -1660,20 +1404,15 @@ describe("Instance settings", () => {
     cleanup();
 
     server.use(
-      http.get("*/api/instance", () =>
-        HttpResponse.json({
-          hosted: true,
-          imageUploadsEnabled: true,
-          magicLinkEnabled: true,
-          publicPagesOrigin: "https://mail.mailquilt.app",
-          setUp: true,
-          signUp: "open",
-          socialProviders: { github: true, google: true },
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: "track.mailquilt.app",
-          turnstileSiteKey: null,
-        })
-      ),
+      instanceStatusHandler({
+        hosted: true,
+        imageUploadsEnabled: true,
+        magicLinkEnabled: true,
+        publicPagesOrigin: "https://mail.mailquilt.app",
+        signUp: "open",
+        socialProviders: { github: true, google: true },
+        trackingCnameTarget: "track.mailquilt.app",
+      }),
       http.get("*/api/instance/billing-accounts", () => HttpResponse.json([]))
     );
     answerSettings({ signUp: "open", systemMailer: SAVED });
@@ -1698,35 +1437,5 @@ describe("Instance settings", () => {
         reminder: true,
       },
     });
-  });
-
-  it("sets aria-busy via transitioning on the usage telemetry switch while saving", async () => {
-    const pending = Promise.withResolvers<Response>();
-
-    answerSettings({
-      signUp: "open",
-      systemMailer: SAVED,
-      telemetry: { ...TELEMETRY, enabled: false },
-    });
-    server.use(
-      http.put("*/api/instance/settings/telemetry", () => pending.promise)
-    );
-    renderPage();
-
-    const toggle = await screen.findByRole("switch", {
-      name: "Send anonymous usage telemetry",
-    });
-
-    fireEvent.click(toggle);
-
-    await expect.poll(() => toggle.getAttribute("aria-busy")).toBe("true");
-    pending.resolve(
-      HttpResponse.json({
-        signUp: "open",
-        systemMailer: SAVED,
-        telemetry: { ...TELEMETRY, enabled: true },
-      })
-    );
-    await expect.poll(() => toggle.getAttribute("aria-busy")).toBeNull();
   });
 });

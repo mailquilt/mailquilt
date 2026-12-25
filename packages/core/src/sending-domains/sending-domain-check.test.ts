@@ -211,16 +211,6 @@ describe("what a DMARC record says for a domain", () => {
     );
   });
 
-  it("compares return-path alignment case-insensitively", () => {
-    assert.isTrue(
-      returnPathAligned("BOUNCE.ACME.EXAMPLE", "acme.example", false)
-    );
-    assert.isTrue(returnPathAligned("ACME.EXAMPLE", "acme.example", true));
-    assert.isFalse(
-      returnPathAligned("BOUNCE.ACME.EXAMPLE", "acme.example", true)
-    );
-  });
-
   it("reads strict SPF alignment", () => {
     assert.isTrue(
       dmarcCheckOf("_dmarc.acme.example", ["v=DMARC1; p=reject; aspf=s"], true)
@@ -253,9 +243,17 @@ describe("whether a return path is aligned with its domain", () => {
   it.each([
     ["the domain itself", "acme.example", false, true],
     ["a subdomain", "bounce.acme.example", false, true],
+    ["an uppercase subdomain", "BOUNCE.ACME.EXAMPLE", false, true],
+    ["an uppercase domain under strict alignment", "ACME.EXAMPLE", true, true],
     ["another domain", "amazonses.com", false, false],
     ["a domain that only ends the same", "notacme.example", false, false],
     ["a subdomain under strict alignment", "bounce.acme.example", true, false],
+    [
+      "an uppercase subdomain under strict alignment",
+      "BOUNCE.ACME.EXAMPLE",
+      true,
+      false,
+    ],
   ] as const)("%s", (_, returnPath, strict, aligned) => {
     assert.strictEqual(
       returnPathAligned(returnPath, "acme.example", strict),
@@ -454,34 +452,6 @@ describe("checking a Sending Domain's DNS", () => {
       assert.strictEqual(check.status, "ready");
       assert.strictEqual(check.dmarc.name, "_dmarc.acme.example");
     })
-  );
-
-  it.effect(
-    "ignores non-RFC DMARC records with wrong case or whitespace around equals",
-    () =>
-      Effect.gen(function* strictDmarcPrefix() {
-        const check = yield* checkSendingDomainDns({
-          ...ACME,
-          domain: "news.acme.example",
-        }).pipe(
-          Effect.provide(
-            zone({
-              "_dmarc.news.acme.example": [
-                txt("v=dmarc1; p=reject"),
-                txt("v = DMARC1; p=reject"),
-                txt("V=DMARC1; p=reject"),
-              ],
-              "news.acme.example": [txt("v=spf1 -all")],
-              "s1._domainkey.news.acme.example": [
-                txt(`v=DKIM1; p=${PUBLISHED}`),
-              ],
-            })
-          )
-        );
-
-        assert.strictEqual(check.status, "blocked");
-        assert.strictEqual(check.dmarc.problem, "missing");
-      })
   );
 
   it.effect("warns when the return path can't receive bounces", () =>

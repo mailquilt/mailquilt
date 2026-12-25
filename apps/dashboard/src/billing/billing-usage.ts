@@ -137,7 +137,8 @@ export const primaryUsageMetrics = (usage: OrganizationBillingUsage) => {
   });
 };
 
-const inclusivePeriodEndDate = (
+/** Returns the inclusive display end date for a billing or trial period. */
+export const inclusivePeriodEndDate = (
   periodStart: DateTime.Utc,
   periodEnd: DateTime.Utc,
   isTrial: boolean

@@ -10,8 +10,8 @@ import {
 } from "@repo/core";
 import type { QueueMessage, SendCampaignBatch } from "@repo/core";
 import { QueueInbox, SesOutbox, SmtpOutbox } from "@repo/core/testing";
-import { newContactId, newSubscriptionId, SendFailed } from "@repo/domain";
-import type { CampaignId, ListId, OrganizationId } from "@repo/domain";
+import { SendFailed } from "@repo/domain";
+import type { CampaignId, OrganizationId } from "@repo/domain";
 import {
   Array as Arr,
   Context,
@@ -22,12 +22,12 @@ import {
   pipe,
   Ref,
 } from "effect";
-import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { adminClient } from "./accounts.ts";
 import { newList, sentWith } from "./campaign-emails.ts";
+import { seedSubscribedContacts } from "./delivery-helpers.ts";
 import { makeTestApp, QueueWorker, TestApp } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 import { nextSnsMessageId, SES_ACCOUNT } from "./sns-helpers.ts";
@@ -45,43 +45,6 @@ const SMTP_CONNECTION = {
   name: "Postmark",
   smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
 } as const;
-
-const seedSubscribedContacts = (
-  organizationId: OrganizationId,
-  listId: ListId,
-  prefix: string,
-  count: number
-) =>
-  Effect.gen(function* seedContacts() {
-    const sql = yield* SqlClient.SqlClient;
-    const emails: string[] = [];
-
-    const contactIds = yield* Effect.all(
-      Array.from({ length: count }, () => newContactId)
-    ).pipe(Effect.provide(SecureRandom.layerWebCrypto));
-
-    const subscriptionIds = yield* Effect.all(
-      Array.from({ length: count }, () => newSubscriptionId)
-    ).pipe(Effect.provide(SecureRandom.layerWebCrypto));
-
-    for (let index = 0; index < count; index += 1) {
-      emails.push(`${prefix}-${index}@example.com`);
-    }
-
-    yield* sql`
-      insert into contacts (id, organization_id, email)
-      select id, ${organizationId}, email
-      from unnest(${contactIds}::text[], ${emails}::text[]) as t(id, email)
-    `;
-
-    yield* sql`
-      insert into subscriptions (id, organization_id, list_id, contact_id, status, consent_source, consented_at)
-      select sub_id, ${organizationId}, ${listId}, contact_id, 'subscribed', 'member', now()
-      from unnest(${subscriptionIds}::text[], ${contactIds}::text[]) as t(sub_id, contact_id)
-    `;
-
-    return emails;
-  });
 
 const nextDispatchBatchOf = (campaignId: CampaignId) =>
   Effect.gen(function* readCursor() {

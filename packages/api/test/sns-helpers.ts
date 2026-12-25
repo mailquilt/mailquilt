@@ -1,10 +1,9 @@
-import { assert } from "@effect/vitest";
 import type { UnsignedSnsMessage } from "@repo/providers/testing";
 import { Effect, Redacted } from "effect";
 
-import { API_CSP, DEFAULT_REFERRER_POLICY } from "../src/security-headers.ts";
 import { ownOrganization } from "./accounts.ts";
 import { newList } from "./campaign-emails.ts";
+import { assertWebhookSecurityHeaders } from "./delivery-helpers.ts";
 import { AppFetch, SnsSigner } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 
@@ -36,14 +35,6 @@ export const notification = (message: string, timestamp = new Date()) =>
     Timestamp: timestamp.toISOString(),
     Type: "Notification",
   }) satisfies UnsignedSnsMessage;
-
-const assertWebhookSecurityHeaders = (headers: Headers) => {
-  assert.strictEqual(headers.get("content-security-policy"), API_CSP);
-  assert.strictEqual(headers.get("x-content-type-options"), "nosniff");
-  assert.strictEqual(headers.get("x-frame-options"), "DENY");
-  assert.strictEqual(headers.get("referrer-policy"), DEFAULT_REFERRER_POLICY);
-  assert.deepStrictEqual(headers.getSetCookie(), []);
-};
 
 export const postSesWebhookBody = (url: string, body: string) =>
   Effect.gen(function* postBody() {

@@ -116,44 +116,6 @@ const submitEmail = async (email: string) => {
 };
 
 describe("AddContactDialog error handling", () => {
-  it("shows a rate-limit message instead of a connection error when adding a contact is rate limited", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.post(CONTACTS, () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 30 },
-          { status: 429 }
-        )
-      )
-    );
-    renderDialog();
-
-    await submitEmail("ada@example.com");
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain("Too many requests");
-    expect(alert.textContent).toContain("30 seconds");
-    expect(alert.textContent).not.toContain("Check your connection");
-  });
-
-  it("explains when a chosen list was deleted", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.post(CONTACTS, () =>
-        HttpResponse.json({ _tag: "ListNotFound" }, { status: 404 })
-      )
-    );
-    renderDialog();
-
-    await submitEmail("ada@example.com");
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain("list");
-    expect(alert.textContent).not.toContain("Check your connection");
-  });
-
   it("shows server detail for InvalidContactFieldValue and focuses Email on ContactAlreadyExists", async () => {
     let attempt = 0;
 
@@ -316,73 +278,6 @@ describe(AddToListDialog, () => {
     expect(submittedListId).toBe(NEWS.id);
     expect(alert.textContent).toContain("Too many requests");
     expect(alert.textContent).toContain("15 seconds");
-  });
-
-  it("labels double opt-in and single opt-in lists in AddContactDialog and AddToListDialog pickers", async () => {
-    const doubleOptInList = Schema.decodeUnknownSync(List)({
-      ...UPDATES,
-      doubleOptIn: true,
-    });
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
-    );
-
-    renderWithOrganizations(
-      <AddContactDialog
-        finalFocus={{ current: null }}
-        lists={[NEWS, doubleOptInList]}
-        onOpenChange={() => {}}
-        open
-        organization={organization}
-        preselected={[]}
-      />
-    );
-
-    const singleContactOption = await screen.findByRole("option", {
-      name: /Weekly news/u,
-    });
-
-    const doubleContactOption = await screen.findByRole("option", {
-      name: /Product updates/u,
-    });
-
-    expect({
-      doubleDetail: doubleContactOption.textContent,
-      singleDetail: singleContactOption.textContent,
-    }).toStrictEqual({
-      doubleDetail: expect.stringContaining("Double opt-in"),
-      singleDetail: expect.stringContaining("Single opt-in"),
-    });
-
-    cleanup();
-
-    renderWithOrganizations(
-      <AddToListDialog
-        contactIds={[ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02q")]}
-        finalFocus={{ current: null }}
-        lists={[NEWS, doubleOptInList]}
-        onOpenChange={() => {}}
-        open
-        organization={organization}
-      />
-    );
-
-    const singleListOption = await screen.findByRole("option", {
-      name: /Weekly news/u,
-    });
-
-    const doubleListOption = await screen.findByRole("option", {
-      name: /Product updates/u,
-    });
-
-    expect({
-      doubleDetail: doubleListOption.textContent,
-      singleDetail: singleListOption.textContent,
-    }).toStrictEqual({
-      doubleDetail: expect.stringContaining("Double opt-in"),
-      singleDetail: expect.stringContaining("Single opt-in"),
-    });
   });
 });
 

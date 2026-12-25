@@ -1,4 +1,3 @@
-import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
 import {
   asMemberOf,
@@ -37,7 +36,6 @@ import {
   Fiber,
   Layer,
   Option,
-  Redacted,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
@@ -50,7 +48,6 @@ import {
   compileSegmentDefinition,
 } from "../src/helpers/segment-compiler.ts";
 import { OperationalRetentionLive } from "../src/index.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { CampaignsLive } from "../src/repositories/campaigns.ts";
 import { ContactEventsLive } from "../src/repositories/contact-events.ts";
 import { ContactsLive } from "../src/repositories/contacts.ts";
@@ -58,7 +55,7 @@ import { ListsLive } from "../src/repositories/lists.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { contacts } from "../src/schema.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
 
 const ORG_A = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn64a");
 const ORG_B = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn64b");
@@ -67,14 +64,7 @@ const OWNER_ID = UserIdSchema.make("usr_01h455vb4pex5vsknk084sn64a");
 const NOW = DateTime.makeUnsafe("2026-12-24T12:00:00Z");
 
 const makeFreshDb = Effect.gen(function* createFreshDb() {
-  const url = yield* emptyDatabase;
-  const pgLayer = PgClient.layer({ url: Redacted.make(url) });
-
-  yield* migrateDatabase.pipe(
-    Effect.provide(DatabaseLive),
-    Effect.provide(pgLayer)
-  );
-
+  const { pg: pgLayer, url } = yield* openMigratedDatabase();
   const dbLayer = DatabaseLive.pipe(Layer.provideMerge(pgLayer));
 
   const sessionsLayer = Layer.succeed(Sessions, {

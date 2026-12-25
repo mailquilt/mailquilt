@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Option, Schema } from "effect";
 
 import { PersonName } from "../account/account.ts";
+import { AutomationName } from "../automations/automation-definition.ts";
 import {
   CampaignHtml,
   CampaignSubject,
@@ -19,6 +20,7 @@ import {
   ContactImportFilename,
   parseCsvFieldValue,
 } from "../imports/contact-import.ts";
+import { IncomingWebhookName } from "../incoming-webhooks/incoming-webhook.ts";
 import { noNulCharacters } from "../index.ts";
 import {
   ConfirmationEmailBody,
@@ -39,6 +41,7 @@ import {
   SuspensionReason,
 } from "../organizations/organization.ts";
 import { CloudflareDnsRecordInput } from "../providers/cloudflare-dns.ts";
+import { PostmarkStreamName } from "../providers/postmark-connection.ts";
 import {
   ProviderConnectionName,
   Sender,
@@ -52,6 +55,7 @@ import {
   TemplateName,
   TemplateText,
 } from "../templates/template-content.ts";
+import { SendTransactionalMessageInput } from "../transactional/transactional-message.ts";
 
 const NUL_MESSAGE_PATTERN = /NUL/u;
 
@@ -102,6 +106,9 @@ const persistedStringSchemas = [
   ["TemplateText", TemplateText, "Plain text Café\nSecond line 日本語"],
   ["ApiKeyName", ApiKeyName, "CI Deploy — Café"],
   ["ProviderConnectionName", ProviderConnectionName, "Primary SMTP — Café"],
+  ["PostmarkStreamName", PostmarkStreamName, "Broadcasts — Café"],
+  ["AutomationName", AutomationName, "Welcome Sequence — 日本語"],
+  ["IncomingWebhookName", IncomingWebhookName, "Stripe Signup — Café"],
   ["SenderNameInput", SenderNameInput, "Acme Support — Café"],
   ["PersonName", PersonName, "Ada Lovelace — Café"],
   ["ImageFilename", ImageFilename, "hero-café.png"],
@@ -187,6 +194,85 @@ describe("NUL byte rejection across persisted free-text schemas", () => {
           content: "mail.example.com",
           name: "s1\0._domainkey.example.com",
           type: "CNAME",
+        }),
+      NUL_MESSAGE_PATTERN
+    );
+
+    const decodeTransactional = Schema.decodeUnknownSync(
+      SendTransactionalMessageInput
+    );
+
+    const validTransactional = decodeTransactional({
+      fromName: "Acme Café",
+      html: "<p>Hello 日本語</p>",
+      subject: "Receipt — Café",
+      to: "ada@example.com",
+      variables: { customer_name: "Ada Café" },
+    });
+
+    assert.strictEqual(validTransactional.to, "ada@example.com");
+
+    assert.throws(
+      () =>
+        decodeTransactional({
+          html: "<p>Hello</p>",
+          subject: "Bad\0subject",
+          to: "ada@example.com",
+        }),
+      NUL_MESSAGE_PATTERN
+    );
+    assert.throws(
+      () =>
+        decodeTransactional({
+          html: "<p>Bad\0html</p>",
+          subject: "Receipt",
+          to: "ada@example.com",
+        }),
+      NUL_MESSAGE_PATTERN
+    );
+    assert.throws(
+      () =>
+        decodeTransactional({
+          fromName: "Bad\0Sender",
+          html: "<p>Ok</p>",
+          subject: "Receipt",
+          to: "ada@example.com",
+        }),
+      NUL_MESSAGE_PATTERN
+    );
+    assert.throws(
+      () =>
+        decodeTransactional({
+          html: "<p>Ok</p>",
+          subject: "Receipt",
+          to: "ada@example.com",
+          variables: { "bad\0key": "ok" },
+        }),
+      NUL_MESSAGE_PATTERN
+    );
+    assert.throws(() =>
+      decodeTransactional({
+        html: "<p>Ok</p>",
+        subject: "Receipt",
+        to: "ada@example.com",
+        variables: { "": "ok" },
+      })
+    );
+    assert.throws(() =>
+      decodeTransactional({
+        html: "<p>Ok</p>",
+        subject: "Receipt",
+        to: "ada@example.com",
+        variables: { ["a".repeat(101)]: "ok" },
+      })
+    );
+    assert.throws(
+      () =>
+        decodeTransactional({
+          html: "<p>Ok</p>",
+          subject: "Receipt",
+          to: "ada@example.com",
+          variables: { note: "bad\0value" },
         }),
       NUL_MESSAGE_PATTERN
     );

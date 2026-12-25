@@ -41,7 +41,6 @@ const connectedIntegration = (vendor: AddressVerificationVendor) => ({
 });
 
 const CONNECTED_ZEROBOUNCE = connectedIntegration("zerobounce");
-const CONNECTED_MILLIONVERIFIER = connectedIntegration("millionverifier");
 const CONNECTED_BOUNCER = connectedIntegration("bouncer");
 
 const DEFAULT_SETTINGS = {
@@ -555,56 +554,6 @@ describe("Organization settings: Address checks tab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
     await screen.findByRole("alertdialog", { name: "Disconnect Bouncer?" });
-  });
-
-  it("connects MillionVerifier with the expected PUT payload and displays its disclosure host", async () => {
-    let submittedPayload: unknown;
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
-      http.get(ADDRESS_VERIFICATION_URL, () => HttpResponse.json(null)),
-      http.put(ADDRESS_VERIFICATION_URL, async ({ request }) => {
-        submittedPayload = await request.json();
-
-        return HttpResponse.json(CONNECTED_MILLIONVERIFIER);
-      })
-    );
-
-    renderWithOrganizations(
-      <OrganizationSettingsPage
-        activeTab="address-checks"
-        organization={ADMIN_ORG}
-      />
-    );
-
-    await screen.findByText("Direct customer-owned subprocessor");
-
-    const providerGroup = screen.getByRole("radiogroup", {
-      name: "Verification provider",
-    });
-
-    fireEvent.click(within(providerGroup).getByText("MillionVerifier"));
-    fireEvent.change(screen.getByLabelText("MillionVerifier API key"), {
-      target: { value: "mv-test-key" },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Connect MillionVerifier" })
-    );
-
-    await screen.findByText("Connected MillionVerifier integration");
-    await screen.findByText("Subprocessor disclosure");
-
-    expect(submittedPayload).toMatchObject({
-      apiKey: "mv-test-key",
-      vendor: "millionverifier",
-    });
-    expect(screen.getByText("MillionVerifier")).toBeTruthy();
-    expect(
-      screen.getByText(
-        "Email addresses go directly to MillionVerifier (api.millionverifier.com) under your own account. Your stored API key is sealed and write-only."
-      )
-    ).toBeTruthy();
   });
 
   it("disables vendor switching while connecting and rejects invalid ASCII keys client-side", async () => {

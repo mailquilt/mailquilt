@@ -1,8 +1,5 @@
-import { createHmac } from "node:crypto";
-
 import { assert, layer } from "@effect/vitest";
 import { MailquiltApi } from "@repo/contract";
-import { OutboundGuard } from "@repo/core";
 import { QueueInbox, SmtpOutbox, SystemMailerOutbox } from "@repo/core/testing";
 import {
   billingUsageAlertEmailSubject,
@@ -11,20 +8,14 @@ import {
   StepIdSchema,
 } from "@repo/domain";
 import type { OrganizationBilling, OrganizationId } from "@repo/domain";
-import { creemBillingProviderLayer } from "@repo/providers/creem";
-import { Clock, DateTime, Duration, Effect, Layer, Redacted } from "effect";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientRequest,
-  HttpClientResponse,
-} from "effect/http";
+import { Clock, DateTime, Duration, Effect } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
-import { NetAddress } from "effect/net";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import {
+  clockedApiClient,
   inviteAndJoin,
   PASSWORD,
   send,
@@ -37,6 +28,11 @@ import {
   verificationLinkFor,
 } from "./accounts.ts";
 import {
+  CREEM_CONFIG,
+  makeFakeCreemProvider,
+  postCreemWebhook,
+} from "./creem-helpers.ts";
+import {
   APP_URL,
   AppFetchWithClock,
   InstanceAdminCookie,
@@ -45,27 +41,6 @@ import {
   TestApp,
 } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
-
-const CREEM_WEBHOOK_SECRET = "whsec_hosted_usage_metering_test";
-
-const CREEM_CONFIG = {
-  addOns: {
-    extraOrganizationAnnual: "prod_extra_org_yr",
-    extraOrganizationMonthly: "prod_extra_org_mo",
-    extraVolumeAnnual: "prod_extra_vol_yr",
-    extraVolumeMonthly: "prod_extra_vol_mo",
-  },
-  apiKey: Redacted.make("creem_test_api_key_usage"),
-  products: {
-    agencyAnnual: "prod_agency_yr",
-    agencyMonthly: "prod_agency_mo",
-    proAnnual: "prod_pro_yr",
-    proMonthly: "prod_pro_mo",
-    scaleAnnual: "prod_scale_yr",
-    scaleMonthly: "prod_scale_mo",
-  },
-  webhookSecret: Redacted.make(CREEM_WEBHOOK_SECRET),
-};
 
 const assertIsolatedAgencyMemberView = (
   billing: OrganizationBilling,
@@ -93,86 +68,6 @@ const assertIsolatedAgencyMemberView = (
   assert.isNull(billing.usage?.combinedSoftBufferLimit);
 };
 
-const signCreemBody = (rawBody: string) =>
-  createHmac("sha256", CREEM_WEBHOOK_SECRET)
-    .update(rawBody, "utf-8")
-    .digest("hex");
-
-const makeFakeCreemProvider = () => {
-  const http = HttpClient.make((request) => {
-    if (request.url.endsWith("/v1/checkouts")) {
-      return Effect.succeed(
-        HttpClientResponse.fromWeb(
-          request,
-          Response.json({
-            checkout_url: "https://checkout.creem.io/ch_usage_test",
-            id: "ch_usage_test",
-          })
-        )
-      );
-    }
-
-    if (request.url.endsWith("/v1/customers/billing")) {
-      return Effect.succeed(
-        HttpClientResponse.fromWeb(
-          request,
-          Response.json({
-            customer_portal_link: "https://creem.io/portal/cust_usage_test",
-          })
-        )
-      );
-    }
-
-    return Effect.succeed(
-      HttpClientResponse.fromWeb(
-        request,
-        Response.json({ id: "sub_usage_updated", status: "active" })
-      )
-    );
-  });
-
-  const guard = OutboundGuard.of({
-    check: (_host, port) =>
-      Effect.succeed(
-        NetAddress.inetAddressFromIpStringUnsafe("203.0.113.10", port)
-      ),
-  });
-
-  return creemBillingProviderLayer(CREEM_CONFIG).pipe(
-    Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
-    Layer.provide(Layer.succeed(OutboundGuard, guard))
-  );
-};
-
-const postCreemWebhook = (payload: {
-  readonly eventType: string;
-  readonly id: string;
-  readonly object: {
-    readonly customer?: string | { readonly id: string };
-    readonly id?: string;
-    readonly metadata?: { readonly billingAccountId?: string | undefined };
-    readonly product?: { readonly id: string };
-    readonly subscription?: { readonly id: string };
-  };
-}) =>
-  Effect.gen(function* sendWebhook() {
-    const envelope = {
-      created_at: DateTime.toEpochMillis(yield* DateTime.now),
-      ...payload,
-    };
-
-    const rawBody = JSON.stringify(envelope);
-    const headers = new Headers({ "content-type": "application/json" });
-    headers.set("creem-signature", signCreemBody(rawBody));
-    const fetchWithClock = yield* AppFetchWithClock;
-
-    return yield* fetchWithClock(`${APP_URL}/api/webhooks/creem`, {
-      body: rawBody,
-      headers,
-      method: "POST",
-    });
-  });
-
 const clientWithClockCookie = (cookie: string) =>
   Effect.gen(function* makeClockedClient() {
     const fetchWithClock = yield* AppFetchWithClock;
@@ -189,29 +84,6 @@ const clientWithClockCookie = (cookie: string) =>
       baseUrl: APP_URL,
       transformClient: HttpClient.mapRequest(
         HttpClientRequest.setHeader("cookie", cookie)
-      ),
-    }).pipe(
-      Effect.provide(FetchHttpClient.layer),
-      Effect.provideService(FetchHttpClient.Fetch, clockedFetch)
-    );
-  });
-
-const clientWithClockApiKey = (token: string) =>
-  Effect.gen(function* makeClockedApiKeyClient() {
-    const fetchWithClock = yield* AppFetchWithClock;
-    const clock = yield* Clock.Clock;
-
-    const clockedFetch: typeof globalThis.fetch = (input, init) =>
-      Effect.runPromise(
-        fetchWithClock(input, init).pipe(
-          Effect.provideService(Clock.Clock, clock)
-        )
-      );
-
-    return yield* HttpApiClient.make(MailquiltApi, {
-      baseUrl: APP_URL,
-      transformClient: HttpClient.mapRequest(
-        HttpClientRequest.setHeader("authorization", `Bearer ${token}`)
       ),
     }).pipe(
       Effect.provide(FetchHttpClient.layer),
@@ -977,16 +849,19 @@ layer(
             return yield* Effect.die(new Error("Missing billingAccountId"));
           }
 
-          const proRes = yield* postCreemWebhook({
-            eventType: "checkout.completed",
-            id: "evt_usage_pro_1",
-            object: {
-              customer: { id: "cust_usage_pro" },
-              metadata: { billingAccountId },
-              product: { id: CREEM_CONFIG.products.proMonthly },
-              subscription: { id: "sub_usage_pro" },
+          const proRes = yield* postCreemWebhook(
+            {
+              eventType: "checkout.completed",
+              id: "evt_usage_pro_1",
+              object: {
+                customer: { id: "cust_usage_pro" },
+                metadata: { billingAccountId },
+                product: { id: CREEM_CONFIG.products.proMonthly },
+                subscription: { id: "sub_usage_pro" },
+              },
             },
-          });
+            { useClock: true }
+          );
 
           assert.strictEqual(proRes.status, 200);
 
@@ -1243,16 +1118,19 @@ layer(
             return yield* Effect.die(new Error("Missing billingAccountId"));
           }
 
-          const agencyRes = yield* postCreemWebhook({
-            eventType: "checkout.completed",
-            id: "evt_usage_agency_1",
-            object: {
-              customer: { id: "cust_usage_agency" },
-              metadata: { billingAccountId },
-              product: { id: CREEM_CONFIG.products.agencyMonthly },
-              subscription: { id: "sub_usage_agency" },
+          const agencyRes = yield* postCreemWebhook(
+            {
+              eventType: "checkout.completed",
+              id: "evt_usage_agency_1",
+              object: {
+                customer: { id: "cust_usage_agency" },
+                metadata: { billingAccountId },
+                product: { id: CREEM_CONFIG.products.agencyMonthly },
+                subscription: { id: "sub_usage_agency" },
+              },
             },
-          });
+            { useClock: true }
+          );
 
           assert.strictEqual(agencyRes.status, 200);
 
@@ -1288,9 +1166,7 @@ layer(
             },
           });
 
-          const org1ApiKeyClient = yield* clientWithClockApiKey(
-            org1ApiKey.token
-          );
+          const org1ApiKeyClient = yield* clockedApiClient(org1ApiKey.token);
 
           const agencyBilling = yield* agencyOwner.billing.get({
             params: org1Setup.params,

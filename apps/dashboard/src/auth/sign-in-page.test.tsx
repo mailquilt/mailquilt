@@ -133,7 +133,7 @@ describe("email verification redirect and sign-in verified state", () => {
     await expect(screen.findByText("Home landed")).resolves.toBeDefined();
   });
 
-  it("redirects /email-verified to /sign-in?verified=1 when signed out and preserves the remembered email", async () => {
+  it("redirects /email-verified to /sign-in?verified=1 when signed out, pre-fills remembered email, and hides sign-up link", async () => {
     rememberVerificationEmail("ada@example.com");
 
     const router = renderAuthRouter({
@@ -143,43 +143,27 @@ describe("email verification redirect and sign-in verified state", () => {
 
     await expect(screen.findByText("Email verified")).resolves.toBeDefined();
     expect({
-      emailValue: emailFieldValue(),
-      pathname: router.state.location.pathname,
-      search: router.state.location.searchStr,
-      storedEmail: readVerificationEmail(),
-    }).toStrictEqual({
-      emailValue: "ada@example.com",
-      pathname: "/sign-in",
-      search: "?verified=1",
-      storedEmail: "ada@example.com",
-    });
-  });
-
-  it("shows non-repetitive confirmation copy, pre-fills remembered email, and hides sign-up link on /sign-in?verified=1", async () => {
-    rememberVerificationEmail("ada@example.com");
-
-    renderAuthRouter({
-      initialEntry: "/sign-in?verified=1",
-      session: null,
-    });
-
-    await expect(screen.findByText("Email verified")).resolves.toBeDefined();
-    expect({
       bannerDescription: screen.getByText("Your email address is confirmed."),
       createAccountLink: screen.queryByRole("link", {
         name: "Create an account",
       }),
+      emailValue: emailFieldValue(),
       headingDescription: screen.getByText(
         "Sign in to set up your organization and start sending."
       ),
-      prefilledEmail: emailFieldValue(),
+      pathname: router.state.location.pathname,
+      search: router.state.location.searchStr,
       signUpPrompt: screen.queryByText("New to Mailquilt?", { exact: false }),
+      storedEmail: readVerificationEmail(),
     }).toStrictEqual({
       bannerDescription: expect.anything(),
       createAccountLink: null,
+      emailValue: "ada@example.com",
       headingDescription: expect.anything(),
-      prefilledEmail: "ada@example.com",
+      pathname: "/sign-in",
+      search: "?verified=1",
       signUpPrompt: null,
+      storedEmail: "ada@example.com",
     });
   });
 

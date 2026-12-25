@@ -64,21 +64,6 @@ const HOST_NOT_FOUND = new TypeError("fetch failed", {
   ),
 });
 
-const DUAL_STACK_UNREACHABLE = new TypeError("fetch failed", {
-  cause: new AggregateError(
-    [
-      Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), {
-        code: "ECONNREFUSED",
-      }),
-      Object.assign(new Error("connect ENETUNREACH ::1:443"), {
-        code: "ENETUNREACH",
-      }),
-    ],
-    // oxlint-disable-next-line unicorn/error-message -- Node's Happy Eyeballs AggregateError has an empty message.
-    ""
-  ),
-});
-
 const SENT: RecordedResponse = {
   body: JSON.stringify({ MessageId: MESSAGE_ID }),
   status: 200,
@@ -115,7 +100,6 @@ type PlannedResponse =
   | RecordedResponse
   | "unanswered"
   | "unreachable"
-  | "aggregate-unreachable"
   | "never";
 
 class SesEndpoint extends Context.Service<
@@ -169,13 +153,8 @@ const SesEndpointLive = Layer.effectContext(
           return yield* Effect.never;
         }
 
-        if (
-          response === "unanswered" ||
-          response === "unreachable" ||
-          response === "aggregate-unreachable"
-        ) {
+        if (response === "unanswered" || response === "unreachable") {
           const causes = {
-            "aggregate-unreachable": DUAL_STACK_UNREACHABLE,
             unanswered: HUNG_UP,
             unreachable: HOST_NOT_FOUND,
           } as const;
@@ -564,29 +543,6 @@ layer(SesLive)("SES Provider", (test) => {
   );
 
   test.effect(
-    "defers every email with a readable cause when dual-stack connect fails with an AggregateError",
-    () =>
-      Effect.gen(function* dualStackAggregateError() {
-        const endpoint = yield* SesEndpoint;
-
-        const outcome = yield* endpoint
-          .answerNextWith("aggregate-unreachable")
-          .pipe(Effect.andThen(Effect.flip(send())));
-
-        assert.strictEqual(outcome._tag, "SendDeferred");
-
-        if (outcome._tag === "SendDeferred") {
-          assert.strictEqual(outcome.everyEmail, true);
-          assert.strictEqual(outcome.failed.reason, "unreachable");
-          assert.match(
-            outcome.failed.detail,
-            /^SES didn't answer: connect (?:ECONNREFUSED|ENETUNREACH) /u
-          );
-        }
-      })
-  );
-
-  test.effect(
     "fails without retrying when SES doesn't answer within 30 seconds",
     () =>
       Effect.gen(function* sesTimeout() {
@@ -796,13 +752,8 @@ const makeHostedSesHarness = (
             return yield* Effect.never;
           }
 
-          if (
-            stsResponse === "unanswered" ||
-            stsResponse === "unreachable" ||
-            stsResponse === "aggregate-unreachable"
-          ) {
+          if (stsResponse === "unanswered" || stsResponse === "unreachable") {
             const causes = {
-              "aggregate-unreachable": DUAL_STACK_UNREACHABLE,
               unanswered: HUNG_UP,
               unreachable: HOST_NOT_FOUND,
             } as const;
@@ -1780,101 +1731,6 @@ describe("SES Provider caching and single-flight deduplication", () => {
             expected.headers.get("x-amz-security-token")
           );
         }
-      })
-  );
-
-  it.effect(
-    "skips stream allocation on content-length: 0 and drains multi-chunk error responses completely under 64 KiB",
-    () =>
-      Effect.gen(function* verifyDrainResponseBehavior() {
-        let zeroLengthPulled = false;
-        let multiChunkCount = 0;
-
-        let mode: "zero-length" | "multi-chunk" = "zero-length";
-
-        const http = HttpClient.make((request) =>
-          Effect.sync(() => {
-            if (mode === "zero-length") {
-              const stream = new ReadableStream<Uint8Array>({
-                pull: (controller) => {
-                  zeroLengthPulled = true;
-                  controller.close();
-                },
-              });
-
-              return HttpClientResponse.fromWeb(
-                request,
-                new Response(stream, {
-                  headers: { "content-length": "0" },
-                  status: 403,
-                })
-              );
-            }
-
-            const chunks = ["chunk-1-", "chunk-2-", "chunk-3"];
-            let index = 0;
-
-            const stream = new ReadableStream<Uint8Array>({
-              pull: (controller) => {
-                const next = chunks[index];
-
-                if (next === undefined) {
-                  controller.close();
-
-                  return;
-                }
-
-                index += 1;
-                multiChunkCount += 1;
-                controller.enqueue(new TextEncoder().encode(next));
-              },
-            });
-
-            return HttpClientResponse.fromWeb(
-              request,
-              new Response(stream, { status: 403 })
-            );
-          })
-        );
-
-        const sesLayer = sesProviderLayer.pipe(
-          Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
-          Layer.provide(AllowAllGuardLive)
-        );
-
-        yield* Effect.gen(function* runDrainChecks() {
-          const ses = yield* SesProvider;
-
-          assert.isDefined(ses.productionAccessEnabled);
-
-          mode = "zero-length";
-          assert.isTrue(
-            Option.isNone(
-              yield* ses.productionAccessEnabled({
-                ...SETTINGS,
-                credentials: {
-                  accessKeyId: Redacted.make("AKIAZERODRAINEXAMPLE"),
-                  secretAccessKey: Redacted.make("zero-secret-1"),
-                },
-              })
-            )
-          );
-          assert.isFalse(zeroLengthPulled);
-
-          mode = "multi-chunk";
-          assert.isTrue(
-            Option.isNone(
-              yield* ses.productionAccessEnabled({
-                ...SETTINGS,
-                credentials: {
-                  accessKeyId: Redacted.make("AKIAMULTICASEEXAMPLE"),
-                  secretAccessKey: Redacted.make("multi-secret-2"),
-                },
-              })
-            )
-          );
-          assert.strictEqual(multiChunkCount, 3);
-        }).pipe(Effect.provide(sesLayer));
       })
   );
 

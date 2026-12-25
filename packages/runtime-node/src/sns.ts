@@ -1,7 +1,7 @@
 import { sesNotificationsLayer } from "@repo/providers/sns";
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 
+import { noRedirectFetchHttpClientLayer } from "./http-client.ts";
 import { OutboundGuardFromEnv } from "./outbound-guard.ts";
 
 /**
@@ -11,12 +11,6 @@ import { OutboundGuardFromEnv } from "./outbound-guard.ts";
  * `sns.<region>.amazonaws.com` (ADR 0019).
  */
 export const SesNotificationsLive = sesNotificationsLayer.pipe(
-  Layer.provide(
-    Layer.fresh(FetchHttpClient.layer).pipe(
-      Layer.provide(
-        Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })
-      )
-    )
-  ),
+  Layer.provide(noRedirectFetchHttpClientLayer),
   Layer.provide(OutboundGuardFromEnv)
 );

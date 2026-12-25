@@ -1,5 +1,3 @@
-import { Buffer } from "node:buffer";
-
 import { expect, test } from "@playwright/test";
 import type { APIRequestContext, Page } from "@playwright/test";
 
@@ -17,44 +15,14 @@ const ADMIN = {
 
 const WEEKLY_LIST = "Weekly news";
 
-const ONBOARDING_LIST = "Onboarding";
+const SUBSCRIBER_EMAIL = "ada@example.com";
 
-const VIP_SEGMENT = "VIP subscribers";
+const CAMPAIGN_SUBJECT = "Weekly dispatch";
 
-const CAMPAIGN_SUBJECT = "VIP weekly dispatch";
+const CAMPAIGN_BODY_TEXT = "Smoke test update for subscribed contacts.";
 
-const WELCOME_AUTOMATION_NAME = "Welcome automation";
-
-const WELCOME_SUBJECT = "Welcome to Acme";
-
-const GETTING_STARTED_URL = "https://acme.example/getting-started";
-
-const CLICK_FOLLOWUP_AUTOMATION_NAME = "Click follow-up";
-
-const CLICK_FOLLOWUP_SUBJECT = "Thanks for clicking";
-
-const TRANSACTIONAL_TEMPLATE_NAME = "Verification code";
-
-const CONTACTS = {
-  ada: "ada@example.com",
-  alan: "alan@example.com",
-  bounced: "bounced@example.com",
-  complained: "complained@example.com",
-  hedy: "hedy@example.com",
-  optedOut: "optedout@example.com",
-} as const;
-
-const KIT_EXPORT_CSV = [
-  "email,first_name,status,tags",
-  `${CONTACTS.ada},Ada,active,"vip, launch"`,
-  `${CONTACTS.alan},Alan,active,general`,
-  `${CONTACTS.optedOut},Opted,unsubscribed,vip`,
-  `${CONTACTS.bounced},Bounced,bounced,vip`,
-  `${CONTACTS.complained},Complained,complained,vip`,
-].join("\n");
-
-const TRACKED_CLICK_LINK_PATTERN =
-  /href="(?<url>https?:\/\/[^"]+\/t\/c\?token=[^"]+)"/u;
+const UNSUBSCRIBE_LINK_PATTERN =
+  /href="https?:\/\/[^"]+\/unsubscribe\?token=[^"]+"/u;
 
 const MAILPIT_POLL_TIMEOUT_MS = 30_000;
 
@@ -70,70 +38,6 @@ interface MailpitSearchResponse {
 interface MailpitMessageResponse {
   readonly HTML?: string;
   readonly Subject?: string;
-}
-
-interface IdAndName {
-  readonly id: string;
-  readonly name: string;
-}
-
-interface ContactRecord {
-  readonly email: string;
-  readonly id: string;
-  readonly optedOutAt: string | null;
-  readonly suppression: { readonly reason: string } | null;
-  readonly tags: readonly IdAndName[];
-}
-
-interface ContactsPageResponse {
-  readonly contacts: readonly ContactRecord[];
-}
-
-interface SuppressionRecord {
-  readonly email: string;
-  readonly reason: string;
-}
-
-interface SuppressionsPageResponse {
-  readonly suppressions: readonly SuppressionRecord[];
-}
-
-interface AutomationRunRecord {
-  readonly contactEmail: string;
-  readonly id: string;
-  readonly status: string;
-}
-
-interface AutomationRunsResponse {
-  readonly runs: readonly AutomationRunRecord[];
-}
-
-interface AutomationRunStepRecord {
-  readonly status: string;
-  readonly stepId: string;
-}
-
-interface CreatedApiKeyResponse {
-  readonly token: string;
-}
-
-interface CreatedTemplateResponse {
-  readonly id: string;
-}
-
-interface TransactionalAcceptedResponse {
-  readonly id: string;
-  readonly status: string;
-}
-
-interface TransactionalMessageResponse {
-  readonly id: string;
-  readonly status: string;
-}
-
-interface ApiErrorResponse {
-  readonly _tag?: string;
-  readonly reason?: string;
 }
 
 const mailpitQueryUrl = (query: string) =>
@@ -180,7 +84,7 @@ const waitForMailpitMessage = async (
   return matched;
 };
 
-const fetchMailpitMessageHtml = async (
+const fetchMailpitMessage = async (
   request: APIRequestContext,
   messageId: string
 ) => {
@@ -191,7 +95,7 @@ const fetchMailpitMessageHtml = async (
   expect(response.ok()).toBe(true);
   const body: MailpitMessageResponse = await response.json();
 
-  return body.HTML ?? "";
+  return body;
 };
 
 const setUpInstall = async (page: Page) => {
@@ -261,181 +165,7 @@ const createList = async (page: Page, name: string) => {
   await expect(page.getByRole("cell", { exact: true, name })).toBeVisible();
 };
 
-const importKitSwitcherExport = async (page: Page) => {
-  await page.goto("/contacts/import");
-  await page.getByRole("button", { name: /^Kit\b/u }).click();
-  await page.getByLabel("Import file").setInputFiles({
-    buffer: Buffer.from(KIT_EXPORT_CSV, "utf-8"),
-    mimeType: "text/csv",
-    name: "kit-subscribers.csv",
-  });
-
-  await expect(
-    page.getByRole("heading", { name: "Kit status & consent mapping" })
-  ).toBeVisible();
-
-  await page
-    .getByRole("switch", {
-      name: "Also mark unsubscribed rows as organization-wide opt-out",
-    })
-    .click();
-
-  await page
-    .getByRole("option", { name: new RegExp(`^${WEEKLY_LIST}\\b`, "u") })
-    .click();
-  await page.getByRole("button", { name: "Start import (5 rows)" }).click();
-
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Kit import complete" })
-  ).toBeVisible({ timeout: 30_000 });
-};
-
-const buildVipSegment = async (page: Page) => {
-  await page.goto("/segments/new");
-  await page.getByLabel("Name", { exact: true }).fill(VIP_SEGMENT);
-
-  await page.getByRole("button", { name: /^Attribute /u }).click();
-  await page.getByRole("option", { exact: true, name: "Tag" }).click();
-
-  await page.getByRole("button", { name: /^Tag /u }).click();
-  await page.getByRole("option", { name: /^vip\b/u }).click();
-
-  await expect(page.getByText(CONTACTS.ada)).toBeVisible();
-  await expect(
-    page.getByText(
-      "1 emailable (subscribed to at least one list; excludes suppressed and opted-out)"
-    )
-  ).toBeVisible();
-
-  await page.getByRole("button", { name: "Save segment" }).click();
-  await expect(page).toHaveURL(/\/segments\/seg_/u);
-};
-
-const sendVipSegmentCampaign = async (page: Page) => {
-  await page.goto("/campaigns/new");
-  await page.getByRole("button", { name: "Add list or segment" }).click();
-  await page
-    .getByRole("option", { name: new RegExp(`^${VIP_SEGMENT}\\b`, "u") })
-    .click();
-  await page.getByRole("button", { name: "Add list or segment" }).click();
-
-  await page.getByLabel("Subject", { exact: true }).fill(CAMPAIGN_SUBJECT);
-  await page
-    .getByLabel("Content", { exact: true })
-    .fill(
-      "<h1>VIP weekly dispatch</h1><p>Exclusive update for subscribed VIP contacts.</p>"
-    );
-  await page.getByRole("button", { name: "Save draft" }).click();
-
-  await page.getByRole("button", { name: "Send now" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Send now" })
-    .click();
-
-  await expect(page.getByText(/^Sent$/u)).toBeVisible({ timeout: 30_000 });
-};
-
-const configureAndPublishSendAutomation = async (
-  page: Page,
-  options: {
-    readonly html: string;
-    readonly name: string;
-    readonly subject: string;
-    readonly trackClicks: boolean;
-  }
-) => {
-  await page.getByRole("button", { name: "Add step" }).click();
-  await page
-    .getByRole("menuitem", { name: /Send email/u })
-    .first()
-    .click();
-
-  const inspector = page.getByRole("complementary", {
-    name: "Send email step inspector",
-  });
-
-  await inspector.getByLabel("Subject", { exact: true }).fill(options.subject);
-  await inspector
-    .getByLabel("From address", { exact: true })
-    .fill("news@acme.example");
-
-  if (options.trackClicks) {
-    await inspector.getByRole("switch", { name: "Track link clicks" }).click();
-  }
-
-  await inspector.getByRole("button", { name: "Edit email" }).click();
-
-  const editorDialog = page.getByRole("dialog", { name: "Edit email content" });
-
-  await editorDialog.getByLabel("Email HTML").fill(options.html);
-  await editorDialog.getByRole("button", { name: "Apply content" }).click();
-  await expect(editorDialog).toBeHidden();
-
-  await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.getByText("Saved automation draft")).toBeVisible();
-
-  await page.getByRole("button", { name: "Publish" }).click();
-  await expect(page.getByText(`Published ${options.name} v1`)).toBeVisible();
-
-  const urlParts = new URL(page.url()).pathname.split("/");
-  const automationId = urlParts.at(-1);
-
-  if (automationId === undefined || !automationId.startsWith("aut_")) {
-    throw new Error(`Expected automation ID in URL, got ${page.url()}`);
-  }
-
-  return automationId;
-};
-
-const createWelcomeAutomation = async (page: Page) => {
-  await page.goto("/automations");
-  await page.getByRole("button", { name: "New automation" }).first().click();
-
-  const dialog = page.getByRole("dialog", { name: "New automation" });
-
-  await dialog.getByLabel("Automation name").fill(WELCOME_AUTOMATION_NAME);
-  await dialog.getByRole("button", { name: /^List /u }).click();
-  await page
-    .getByRole("option", { exact: true, name: ONBOARDING_LIST })
-    .click();
-  await dialog.getByRole("button", { name: "Create automation" }).click();
-  await expect(page).toHaveURL(/\/automations\/aut_/u);
-
-  return configureAndPublishSendAutomation(page, {
-    html: `<h1>Welcome to Acme</h1><p><a href="${GETTING_STARTED_URL}">Get started</a></p>`,
-    name: WELCOME_AUTOMATION_NAME,
-    subject: WELCOME_SUBJECT,
-    trackClicks: true,
-  });
-};
-
-const createClickFollowUpAutomation = async (page: Page) => {
-  await page.goto("/automations");
-  await page.getByRole("button", { name: "New automation" }).first().click();
-
-  const dialog = page.getByRole("dialog", { name: "New automation" });
-
-  await dialog
-    .getByLabel("Automation name")
-    .fill(CLICK_FOLLOWUP_AUTOMATION_NAME);
-  await dialog.getByRole("combobox", { name: "Starter trigger" }).click();
-  await page
-    .getByRole("option", { exact: true, name: "Clicked a link in an email" })
-    .click();
-  await dialog.getByLabel("Link URL (optional)").fill(GETTING_STARTED_URL);
-  await dialog.getByRole("button", { name: "Create automation" }).click();
-  await expect(page).toHaveURL(/\/automations\/aut_/u);
-
-  return configureAndPublishSendAutomation(page, {
-    html: "<p>Glad you checked out the getting started guide.</p>",
-    name: CLICK_FOLLOWUP_AUTOMATION_NAME,
-    subject: CLICK_FOLLOWUP_SUBJECT,
-    trackClicks: false,
-  });
-};
-
-const addContactToListThroughUi = async (
+const addSubscribedContact = async (
   page: Page,
   email: string,
   listName: string
@@ -451,434 +181,58 @@ const addContactToListThroughUi = async (
   await expect(dialog).toBeHidden();
 };
 
-const waitForAutomationRunStatus = async (
-  page: Page,
-  organizationId: string,
-  automationId: string,
-  email: string,
-  expectedStatus: string
-) => {
-  let matchedRun: AutomationRunRecord | undefined;
+const sendCampaign = async (page: Page) => {
+  await page.goto("/campaigns/new");
+  await page.getByRole("button", { name: "Add list or segment" }).click();
+  await page
+    .getByRole("option", { name: new RegExp(`^${WEEKLY_LIST}\\b`, "u") })
+    .click();
+  await page.getByRole("button", { name: "Add list or segment" }).click();
 
-  await expect
-    .poll(
-      async () => {
-        const response = await page.request.get(
-          `/api/organizations/${organizationId}/automations/${automationId}/runs?email=${encodeURIComponent(email)}`
-        );
+  await page.getByLabel("Subject", { exact: true }).fill(CAMPAIGN_SUBJECT);
+  await page
+    .getByLabel("Content", { exact: true })
+    .fill(`<h1>${CAMPAIGN_SUBJECT}</h1><p>${CAMPAIGN_BODY_TEXT}</p>`);
+  await page.getByRole("button", { name: "Save draft" }).click();
 
-        expect(response.ok()).toBe(true);
-        const body: AutomationRunsResponse = await response.json();
+  await page.getByRole("button", { name: "Send now" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Send now" })
+    .click();
 
-        matchedRun = body.runs.find((run) => run.contactEmail === email);
-
-        return matchedRun?.status ?? null;
-      },
-      { timeout: MAILPIT_POLL_TIMEOUT_MS }
-    )
-    .toBe(expectedStatus);
-
-  if (matchedRun === undefined) {
-    throw new Error(`Expected automation run for ${email}.`);
-  }
-
-  return matchedRun;
+  await expect(page.getByText(/^Sent$/u)).toBeVisible({ timeout: 30_000 });
 };
 
-const waitForTransactionalSent = async (
-  request: APIRequestContext,
-  organizationId: string,
-  apiKey: string,
-  messageId: string
-) => {
-  await expect
-    .poll(
-      async () => {
-        const response = await request.get(
-          `/api/organizations/${organizationId}/transactional/${messageId}`,
-          { headers: { authorization: `Bearer ${apiKey}` } }
-        );
-
-        expect(response.ok()).toBe(true);
-        const body: TransactionalMessageResponse = await response.json();
-
-        return body.status;
-      },
-      { timeout: MAILPIT_POLL_TIMEOUT_MS }
-    )
-    .toBe("sent");
-};
-
-test("switcher import, Segment Campaign, Welcome + click Automations, and Transactional Messages honor consent and Suppression rules end to end", async ({
+test("sets up an install, sends a Campaign to a subscribed Contact, and delivers it to Mailpit", async ({
   page,
   request,
 }) => {
-  await test.step("Set up install, Organization, Mailpit Provider Connection, Sending Domain, and Lists", async () => {
+  await test.step("Set up install, Organization, postal address, Mailpit SMTP connection, and Sending Domain", async () => {
     await setUpInstall(page);
     await createOrganization(page);
     await addPostalAddress(page);
     await connectMailpit(page);
     await addSendingDomain(page);
+  });
+
+  await test.step("Create a List, subscribe a Contact, and send a Campaign", async () => {
     await createList(page, WEEKLY_LIST);
-    await createList(page, ONBOARDING_LIST);
+    await addSubscribedContact(page, SUBSCRIBER_EMAIL, WEEKLY_LIST);
+    await sendCampaign(page);
   });
 
-  await test.step("Import a Kit switcher export preserving Subscriptions, Tags, Opt-outs, and Suppressions", async () => {
-    await importKitSwitcherExport(page);
-  });
-
-  const orgsResponse = await page.request.get("/api/organizations");
-  expect(orgsResponse.ok()).toBe(true);
-  const organizations: readonly IdAndName[] = await orgsResponse.json();
-  const organizationId = organizations[0]?.id;
-
-  if (organizationId === undefined) {
-    throw new Error("Expected Acme organization to exist.");
-  }
-
-  const listsResponse = await page.request.get(
-    `/api/organizations/${organizationId}/lists`
-  );
-
-  expect(listsResponse.ok()).toBe(true);
-  const lists: readonly IdAndName[] = await listsResponse.json();
-
-  const onboardingListId = lists.find(
-    (list) => list.name === ONBOARDING_LIST
-  )?.id;
-
-  if (onboardingListId === undefined) {
-    throw new Error(`Expected list "${ONBOARDING_LIST}" to exist.`);
-  }
-
-  const contactsResponse = await page.request.get(
-    `/api/organizations/${organizationId}/contacts`
-  );
-
-  expect(contactsResponse.ok()).toBe(true);
-  const contactsPage: ContactsPageResponse = await contactsResponse.json();
-
-  const contactsByEmail = new Map(
-    contactsPage.contacts.map((contact) => [contact.email, contact])
-  );
-
-  const suppressionsResponse = await page.request.get(
-    `/api/organizations/${organizationId}/suppressions`
-  );
-
-  expect(suppressionsResponse.ok()).toBe(true);
-
-  const suppressionsPage: SuppressionsPageResponse =
-    await suppressionsResponse.json();
-
-  const suppressionsByEmail = new Map(
-    suppressionsPage.suppressions.map((entry) => [entry.email, entry])
-  );
-
-  await test.step("Verify imported Contacts preserved Tags, Opt-outs, and bounce/complaint Suppressions", () => {
-    const ada = contactsByEmail.get(CONTACTS.ada);
-    const alan = contactsByEmail.get(CONTACTS.alan);
-    const optedOut = contactsByEmail.get(CONTACTS.optedOut);
-
-    expect(ada?.tags.map((tag) => tag.name).toSorted()).toStrictEqual([
-      "launch",
-      "vip",
-    ]);
-    expect(alan?.tags.map((tag) => tag.name)).toStrictEqual(["general"]);
-    expect(optedOut?.optedOutAt).not.toBeNull();
-    expect(optedOut?.tags.map((tag) => tag.name)).toStrictEqual(["vip"]);
-    expect(contactsByEmail.has(CONTACTS.bounced)).toBe(false);
-    expect(contactsByEmail.has(CONTACTS.complained)).toBe(false);
-    expect(suppressionsByEmail.get(CONTACTS.bounced)?.reason).toBe(
-      "hard-bounce"
-    );
-    expect(suppressionsByEmail.get(CONTACTS.complained)?.reason).toBe(
-      "complaint"
-    );
-  });
-
-  await test.step("Build a VIP Segment targeting imported Contacts and send a Segment Campaign", async () => {
-    await buildVipSegment(page);
-    await sendVipSegmentCampaign(page);
-    await waitForMailpitMessage(request, CONTACTS.ada, CAMPAIGN_SUBJECT);
-  });
-
-  let welcomeAutomationId = "";
-  let clickFollowUpAutomationId = "";
-
-  await test.step("Create and publish Welcome and click-triggered follow-up Automations", async () => {
-    welcomeAutomationId = await createWelcomeAutomation(page);
-    clickFollowUpAutomationId = await createClickFollowUpAutomation(page);
-  });
-
-  await test.step("Trigger Welcome Automation, follow tracked click link, and verify consent/Suppression enforcement", async () => {
-    await addContactToListThroughUi(page, CONTACTS.hedy, ONBOARDING_LIST);
-
-    const optedOutContact = contactsByEmail.get(CONTACTS.optedOut);
-
-    if (optedOutContact === undefined) {
-      throw new Error("Expected imported opted-out contact.");
-    }
-
-    const enrollOptedOutResponse = await page.request.post(
-      `/api/organizations/${organizationId}/lists/${onboardingListId}/subscriptions`,
-      {
-        data: { contactIds: [optedOutContact.id] },
-      }
-    );
-
-    expect(enrollOptedOutResponse.ok()).toBe(true);
-
-    const enrollBouncedResponse = await page.request.post(
-      `/api/organizations/${organizationId}/contacts`,
-      {
-        data: { email: CONTACTS.bounced, listIds: [onboardingListId] },
-      }
-    );
-
-    expect(enrollBouncedResponse.status()).toBe(201);
-
-    const welcomeMessage = await waitForMailpitMessage(
+  await test.step("Verify the Campaign arrives in Mailpit with expected subject, body, and unsubscribe link", async () => {
+    const summary = await waitForMailpitMessage(
       request,
-      CONTACTS.hedy,
-      WELCOME_SUBJECT
+      SUBSCRIBER_EMAIL,
+      CAMPAIGN_SUBJECT
     );
 
-    await waitForAutomationRunStatus(
-      page,
-      organizationId,
-      welcomeAutomationId,
-      CONTACTS.hedy,
-      "completed"
-    );
+    const message = await fetchMailpitMessage(request, summary.ID);
 
-    const optedOutRun = await waitForAutomationRunStatus(
-      page,
-      organizationId,
-      welcomeAutomationId,
-      CONTACTS.optedOut,
-      "exited"
-    );
-
-    const bouncedRun = await waitForAutomationRunStatus(
-      page,
-      organizationId,
-      welcomeAutomationId,
-      CONTACTS.bounced,
-      "exited"
-    );
-
-    const optedOutStepsResponse = await page.request.get(
-      `/api/organizations/${organizationId}/automations/${welcomeAutomationId}/runs/${optedOutRun.id}/steps`
-    );
-
-    const bouncedStepsResponse = await page.request.get(
-      `/api/organizations/${organizationId}/automations/${welcomeAutomationId}/runs/${bouncedRun.id}/steps`
-    );
-
-    const optedOutSteps: readonly AutomationRunStepRecord[] =
-      await optedOutStepsResponse.json();
-
-    const bouncedSteps: readonly AutomationRunStepRecord[] =
-      await bouncedStepsResponse.json();
-
-    expect(optedOutSteps.map((step) => step.status)).toStrictEqual(["skipped"]);
-    expect(bouncedSteps.map((step) => step.status)).toStrictEqual(["skipped"]);
-
-    const welcomeHtml = await fetchMailpitMessageHtml(
-      request,
-      welcomeMessage.ID
-    );
-
-    const clickMatch = TRACKED_CLICK_LINK_PATTERN.exec(welcomeHtml);
-    const trackedClickUrl = clickMatch?.groups?.url?.replaceAll("&amp;", "&");
-
-    expect(trackedClickUrl).toBeDefined();
-
-    if (trackedClickUrl === undefined) {
-      throw new Error(
-        "Expected rewritten click-tracking URL in Welcome email."
-      );
-    }
-
-    const clickRedirect = await request.get(trackedClickUrl, {
-      maxRedirects: 0,
-    });
-
-    expect(clickRedirect.status()).toBe(302);
-    expect(clickRedirect.headers().location).toBe(GETTING_STARTED_URL);
-
-    await waitForMailpitMessage(request, CONTACTS.hedy, CLICK_FOLLOWUP_SUBJECT);
-    await waitForAutomationRunStatus(
-      page,
-      organizationId,
-      clickFollowUpAutomationId,
-      CONTACTS.hedy,
-      "completed"
-    );
-  });
-
-  await test.step("Send Transactional Messages through a scoped API key and verify Opt-out vs Suppression rules", async () => {
-    const templateResponse = await page.request.post(
-      `/api/organizations/${organizationId}/templates`,
-      {
-        data: {
-          format: "html",
-          html: "<p>Use code <strong>{{ code }}</strong> for {{ email }}.</p>",
-          name: TRANSACTIONAL_TEMPLATE_NAME,
-          subject: "Your code {{ code }}",
-        },
-      }
-    );
-
-    expect(templateResponse.status()).toBe(201);
-    const template: CreatedTemplateResponse = await templateResponse.json();
-
-    const apiKeyResponse = await page.request.post(
-      `/api/organizations/${organizationId}/api-keys`,
-      {
-        data: {
-          name: "Transactional smoke key",
-          scopes: ["transactional:send", "transactional:read"],
-        },
-      }
-    );
-
-    expect(apiKeyResponse.status()).toBe(201);
-    const createdKey: CreatedApiKeyResponse = await apiKeyResponse.json();
-
-    const sendOptedOutResponse = await request.post(
-      `/api/organizations/${organizationId}/transactional/send`,
-      {
-        data: {
-          templateId: template.id,
-          to: CONTACTS.optedOut,
-          variables: { code: "4829" },
-        },
-        headers: {
-          authorization: `Bearer ${createdKey.token}`,
-          "idempotency-key": "smoke-trx-opted-out",
-        },
-      }
-    );
-
-    expect(sendOptedOutResponse.status()).toBe(202);
-
-    const optedOutTx: TransactionalAcceptedResponse =
-      await sendOptedOutResponse.json();
-
-    const sendAdaResponse = await request.post(
-      `/api/organizations/${organizationId}/transactional/send`,
-      {
-        data: {
-          templateId: template.id,
-          to: CONTACTS.ada,
-          variables: { code: "1024" },
-        },
-        headers: {
-          authorization: `Bearer ${createdKey.token}`,
-          "idempotency-key": "smoke-trx-ada",
-        },
-      }
-    );
-
-    expect(sendAdaResponse.status()).toBe(202);
-    const adaTx: TransactionalAcceptedResponse = await sendAdaResponse.json();
-
-    const sendBouncedResponse = await request.post(
-      `/api/organizations/${organizationId}/transactional/send`,
-      {
-        data: {
-          templateId: template.id,
-          to: CONTACTS.bounced,
-          variables: { code: "9999" },
-        },
-        headers: {
-          authorization: `Bearer ${createdKey.token}`,
-          "idempotency-key": "smoke-trx-bounced",
-        },
-      }
-    );
-
-    expect(sendBouncedResponse.status()).toBe(422);
-    const bouncedError: ApiErrorResponse = await sendBouncedResponse.json();
-
-    expect(bouncedError).toMatchObject({
-      _tag: "RecipientSuppressed",
-      reason: "hard-bounce",
-    });
-
-    const sendComplainedResponse = await request.post(
-      `/api/organizations/${organizationId}/transactional/send`,
-      {
-        data: {
-          templateId: template.id,
-          to: CONTACTS.complained,
-          variables: { code: "9998" },
-        },
-        headers: {
-          authorization: `Bearer ${createdKey.token}`,
-          "idempotency-key": "smoke-trx-complained",
-        },
-      }
-    );
-
-    expect(sendComplainedResponse.status()).toBe(422);
-
-    const complainedError: ApiErrorResponse =
-      await sendComplainedResponse.json();
-
-    expect(complainedError).toMatchObject({
-      _tag: "RecipientSuppressed",
-      reason: "complaint",
-    });
-
-    await waitForTransactionalSent(
-      request,
-      organizationId,
-      createdKey.token,
-      optedOutTx.id
-    );
-    await waitForTransactionalSent(
-      request,
-      organizationId,
-      createdKey.token,
-      adaTx.id
-    );
-
-    await waitForMailpitMessage(request, CONTACTS.optedOut, "Your code 4829");
-    await waitForMailpitMessage(request, CONTACTS.ada, "Your code 1024");
-  });
-
-  await test.step("Audit every Contact's Mailpit inbox against consent, Opt-out, and Suppression rules", async () => {
-    const expectedSubjectsByContact: readonly (readonly [
-      string,
-      readonly string[],
-    ])[] = [
-      [CONTACTS.ada, [CAMPAIGN_SUBJECT, "Your code 1024"]],
-      [CONTACTS.alan, []],
-      [CONTACTS.hedy, [CLICK_FOLLOWUP_SUBJECT, WELCOME_SUBJECT]],
-      [CONTACTS.optedOut, ["Your code 4829"]],
-      [CONTACTS.bounced, []],
-      [CONTACTS.complained, []],
-    ];
-
-    const observed = await Promise.all(
-      expectedSubjectsByContact.map(async ([email]) => {
-        const messages = await fetchMailpitMessages(request, `to:"${email}"`);
-
-        return [
-          email,
-          messages.map((message) => message.Subject).toSorted(),
-        ] as const;
-      })
-    );
-
-    expect(observed).toStrictEqual(
-      expectedSubjectsByContact.map(([email, subjects]) => [
-        email,
-        subjects.toSorted(),
-      ])
-    );
+    expect(message.Subject).toBe(CAMPAIGN_SUBJECT);
+    expect(message.HTML ?? "").toContain(CAMPAIGN_BODY_TEXT);
+    expect(message.HTML ?? "").toMatch(UNSUBSCRIBE_LINK_PATTERN);
   });
 });

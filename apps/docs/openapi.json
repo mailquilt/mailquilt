@@ -21029,11 +21029,6 @@
                       },
                       "variables": {
                         "type": "object",
-                        "propertyNames": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 100
-                        },
                         "additionalProperties": {
                           "anyOf": [
                             {
@@ -21101,11 +21096,6 @@
                       },
                       "variables": {
                         "type": "object",
-                        "propertyNames": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 100
-                        },
                         "additionalProperties": {
                           "anyOf": [
                             {

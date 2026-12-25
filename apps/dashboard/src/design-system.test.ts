@@ -24,6 +24,9 @@ const BANNED_UTILITY_CLASS =
 const INPUT_TAG_START = /<(?:Input|input|Textarea|textarea|FormField)\b/gu;
 const INLINE_MONO_TOKEN = /\bmq-inline-mono\b/u;
 
+const PIXEL_MAX_WIDTH_MEDIA_QUERY =
+  /\(\s*max-width\s*:\s*\d+(?:\.\d+)?px\s*\)/gu;
+
 const readDashboardSourceFiles = () => {
   const entries = readdirSync(SRC_DIR, {
     encoding: "utf-8",
@@ -173,6 +176,20 @@ describe("Dashboard design-system invariants", () => {
         if (INLINE_MONO_TOKEN.test(tag)) {
           violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
         }
+      }
+    }
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("uses rem-aligned max-width media queries instead of pixel widths (matching Tailwind v4 breakpoints under zoom)", () => {
+    const violations: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      for (const match of code.matchAll(PIXEL_MAX_WIDTH_MEDIA_QUERY)) {
+        violations.push(`${file.relativePath}: ${match[0]}`);
       }
     }
 

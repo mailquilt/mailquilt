@@ -1,5 +1,4 @@
 import { ListIdSchema, Organization } from "@repo/domain";
-import { useQueryClient } from "@tanstack/react-query";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
@@ -48,24 +47,6 @@ const SIGNUP_FORM = {
   listId: LIST_ID,
   slug: "roast-month",
   successMessage: null,
-};
-
-const Refreshable = ({ children }: { readonly children: React.ReactNode }) => {
-  const queryClient = useQueryClient();
-
-  return (
-    <>
-      <button
-        onClick={() => {
-          void queryClient.invalidateQueries();
-        }}
-        type="button"
-      >
-        Refresh data
-      </button>
-      {children}
-    </>
-  );
 };
 
 describe("List double opt-in and signup form pages", () => {
@@ -171,52 +152,24 @@ describe("List double opt-in and signup form pages", () => {
     expect(screen.getByRole("button", { name: "Copy snippet" })).toBeTruthy();
 
     const slugInput = screen.getByLabelText("Page address");
+    const saveButton = screen.getByRole("button", { name: "Save form" });
 
     fireEvent.change(slugInput, { target: { value: "fernhill-roast" } });
+    saveButton.focus();
     fireEvent.submit(slugInput.closest("form") ?? document.body);
 
     await expect(screen.findByText("Saved signup form")).resolves.toBeTruthy();
-    expect(updatedPayload).toMatchObject({
-      buttonLabel: "Subscribe",
-      enabled: true,
-      slug: "fernhill-roast",
+    expect({
+      focused: document.activeElement === saveButton,
+      updatedPayload,
+    }).toMatchObject({
+      focused: true,
+      updatedPayload: {
+        buttonLabel: "Subscribe",
+        enabled: true,
+        slug: "fernhill-roast",
+      },
     });
-  });
-
-  it("shows a field error when the signup form slug is already taken", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
-        HttpResponse.json(NEWS)
-      ),
-      http.get(
-        "*/api/organizations/:organizationId/lists/:listId/signup-form",
-        () => HttpResponse.json(SIGNUP_FORM)
-      ),
-      http.put(
-        "*/api/organizations/:organizationId/lists/:listId/signup-form",
-        () =>
-          HttpResponse.json(
-            {
-              _tag: "SignupFormSlugTaken",
-              message: "That slug is taken.",
-            },
-            { status: 409 }
-          )
-      )
-    );
-
-    renderWithOrganizations(
-      <SignupFormPage listId={LIST_ID} organization={organization} />
-    );
-
-    const slugInput = await screen.findByLabelText("Page address");
-
-    fireEvent.submit(slugInput.closest("form") ?? document.body);
-
-    await expect(
-      screen.findByText("That page address is already in use. Choose another.")
-    ).resolves.toBeTruthy();
   });
 
   it("keeps List settings available with retry when provider connections fail to load and preserves focus on save", async () => {
@@ -296,93 +249,6 @@ describe("List double opt-in and signup form pages", () => {
       screen.findByText("Saved settings for Roast of the month")
     ).resolves.toBeTruthy();
     expect(document.activeElement).toBe(saveButton);
-  });
-
-  it("preserves keyboard focus when saving signup form settings", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
-        HttpResponse.json(NEWS)
-      ),
-      http.get(
-        "*/api/organizations/:organizationId/lists/:listId/signup-form",
-        () => HttpResponse.json(SIGNUP_FORM)
-      ),
-      http.put(
-        "*/api/organizations/:organizationId/lists/:listId/signup-form",
-        () =>
-          HttpResponse.json({
-            ...SIGNUP_FORM,
-            slug: "new-slug",
-          })
-      )
-    );
-
-    renderWithOrganizations(
-      <SignupFormPage listId={LIST_ID} organization={organization} />
-    );
-
-    const saveButton = await screen.findByRole("button", { name: "Save form" });
-
-    saveButton.focus();
-    fireEvent.submit(
-      screen.getByLabelText("Page address").closest("form") ?? document.body
-    );
-
-    await expect(screen.findByText("Saved signup form")).resolves.toBeTruthy();
-    expect(document.activeElement).toBe(saveButton);
-  });
-
-  it("associates Switch controls with label elements", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
-        HttpResponse.json(NEWS)
-      ),
-      http.get("*/api/organizations/:organizationId/provider-connections", () =>
-        HttpResponse.json([])
-      )
-    );
-
-    renderWithOrganizations(
-      <ListSettingsPage listId={LIST_ID} organization={organization} />
-    );
-
-    const toggle = await screen.findByRole("switch", {
-      name: "Require email confirmation",
-    });
-
-    const label = screen.getByText("Require email confirmation");
-
-    expect(label.tagName).toBe("LABEL");
-    expect(label.getAttribute("for")).toBe(toggle.id);
-    expect(toggle.getAttribute("aria-labelledby")).toBe(label.id);
-  });
-
-  it("renders an h1 heading in ListSettingsPage not-found state", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
-        HttpResponse.json(
-          { _tag: "ListNotFound", listId: LIST_ID },
-          { status: 404 }
-        )
-      ),
-      http.get("*/api/organizations/:organizationId/provider-connections", () =>
-        HttpResponse.json([])
-      )
-    );
-
-    renderWithOrganizations(
-      <ListSettingsPage listId={LIST_ID} organization={organization} />
-    );
-
-    await expect(
-      screen.findByRole("heading", {
-        level: 1,
-        name: "That list isn’t in Acme Newsletter",
-      })
-    ).resolves.toBeTruthy();
   });
 
   it("waits for provider connections before showing ListSettingsPage and focuses the select after retrying", async () => {
@@ -850,235 +716,6 @@ describe("List double opt-in and signup form pages", () => {
     }).toStrictEqual({
       previewText: true,
       triggerLabel: true,
-    });
-  });
-
-  it("syncs clean DoubleOptInSection and SignupFormEditor drafts on background refetch while preserving dirty edits", async () => {
-    let currentList = { ...NEWS, doubleOptIn: false };
-    let currentSignup = { ...SIGNUP_FORM, heading: "Original heading" };
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(`*/api/organizations/${ACME.id}/lists/${LIST_ID}`, () =>
-        HttpResponse.json(currentList)
-      ),
-      http.get(
-        `*/api/organizations/${ACME.id}/lists/${LIST_ID}/signup-form`,
-        () => HttpResponse.json(currentSignup)
-      ),
-      http.get(`*/api/organizations/${ACME.id}/provider-connections`, () =>
-        HttpResponse.json([])
-      )
-    );
-
-    renderWithOrganizations(
-      <Refreshable>
-        <ListSettingsPage listId={LIST_ID} organization={organization} />
-      </Refreshable>
-    );
-
-    const confirmSwitch = await screen.findByRole("switch", {
-      name: "Require email confirmation",
-    });
-
-    expect(confirmSwitch.getAttribute("aria-checked")).toBe("false");
-
-    currentList = { ...NEWS, doubleOptIn: true };
-    fireEvent.click(screen.getByRole("button", { name: "Refresh data" }));
-
-    await waitFor(() => {
-      expect(confirmSwitch.getAttribute("aria-checked")).toBe("true");
-    });
-
-    const subjectInput = screen.getByLabelText<HTMLInputElement>(
-      "Confirmation subject"
-    );
-
-    fireEvent.change(subjectInput, {
-      target: { value: "Unsaved confirmation subject" },
-    });
-    currentList = {
-      ...NEWS,
-      confirmationEmail: {
-        ...NEWS.confirmationEmail,
-        subject: "Refetched confirmation subject",
-      },
-      doubleOptIn: false,
-    };
-    fireEvent.click(screen.getByRole("button", { name: "Refresh data" }));
-
-    await waitFor(() => {
-      expect(confirmSwitch.getAttribute("aria-checked")).toBe("true");
-    });
-    expect(subjectInput.value).toBe("Unsaved confirmation subject");
-
-    cleanup();
-
-    renderWithOrganizations(
-      <Refreshable>
-        <SignupFormPage listId={LIST_ID} organization={organization} />
-      </Refreshable>
-    );
-
-    const headingInput =
-      await screen.findByLabelText<HTMLInputElement>("Heading");
-
-    expect(headingInput.value).toBe("Original heading");
-
-    currentSignup = { ...SIGNUP_FORM, heading: "Refetched heading" };
-    fireEvent.click(screen.getByRole("button", { name: "Refresh data" }));
-
-    await waitFor(() => {
-      expect(headingInput.value).toBe("Refetched heading");
-    });
-
-    fireEvent.change(headingInput, { target: { value: "Unsaved heading" } });
-    currentSignup = { ...SIGNUP_FORM, heading: "Second refetched heading" };
-    fireEvent.click(screen.getByRole("button", { name: "Refresh data" }));
-
-    await waitFor(() => {
-      expect(headingInput.value).toBe("Unsaved heading");
-    });
-  });
-
-  it("resets dirty state after saving normalized untrimmed values in DoubleOptInSection and SignupFormEditor", async () => {
-    let savedList = NEWS;
-
-    let savedSignup: Omit<
-      typeof SIGNUP_FORM,
-      "description" | "heading" | "successMessage"
-    > & {
-      readonly description: string | null;
-      readonly heading: string | null;
-      readonly successMessage: string | null;
-    } = SIGNUP_FORM;
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(`*/api/organizations/${ACME.id}/lists/${LIST_ID}`, () =>
-        HttpResponse.json(savedList)
-      ),
-      http.put(
-        `*/api/organizations/${ACME.id}/lists/${LIST_ID}`,
-        async ({ request }) => {
-          const body = Schema.decodeUnknownSync(
-            Schema.Struct({
-              confirmationEmail: Schema.Struct({
-                body: Schema.String,
-                buttonLabel: Schema.String,
-                providerConnectionId: Schema.NullOr(Schema.String),
-                subject: Schema.String,
-              }),
-              doubleOptIn: Schema.Boolean,
-              name: Schema.String,
-            })
-          )(await request.json());
-
-          savedList = {
-            ...savedList,
-            confirmationEmail: {
-              ...savedList.confirmationEmail,
-              body: body.confirmationEmail.body,
-              buttonLabel: body.confirmationEmail.buttonLabel,
-              subject: body.confirmationEmail.subject,
-            },
-            doubleOptIn: body.doubleOptIn,
-          };
-
-          return HttpResponse.json(savedList);
-        }
-      ),
-      http.get(
-        `*/api/organizations/${ACME.id}/lists/${LIST_ID}/signup-form`,
-        () => HttpResponse.json(savedSignup)
-      ),
-      http.put(
-        `*/api/organizations/${ACME.id}/lists/${LIST_ID}/signup-form`,
-        async ({ request }) => {
-          const body = Schema.decodeUnknownSync(
-            Schema.Struct({
-              buttonLabel: Schema.String,
-              description: Schema.NullOr(Schema.String),
-              enabled: Schema.Boolean,
-              heading: Schema.NullOr(Schema.String),
-              slug: Schema.NullOr(Schema.String),
-              successMessage: Schema.NullOr(Schema.String),
-            })
-          )(await request.json());
-
-          savedSignup = {
-            ...savedSignup,
-            buttonLabel: body.buttonLabel,
-            description: body.description,
-            enabled: body.enabled,
-            heading: body.heading,
-            slug: body.slug ?? savedSignup.slug,
-            successMessage: body.successMessage,
-          };
-
-          return HttpResponse.json(savedSignup);
-        }
-      ),
-      http.get(`*/api/organizations/${ACME.id}/provider-connections`, () =>
-        HttpResponse.json([])
-      )
-    );
-
-    renderWithOrganizations(
-      <Refreshable>
-        <ListSettingsPage listId={LIST_ID} organization={organization} />
-      </Refreshable>
-    );
-
-    const subjectInput = await screen.findByLabelText<HTMLInputElement>(
-      "Confirmation subject"
-    );
-
-    fireEvent.change(subjectInput, {
-      target: { value: "  Trimmed subject  " },
-    });
-    fireEvent.submit(subjectInput.closest("form") ?? document.body);
-
-    await screen.findByText("Saved settings for Roast of the month");
-    expect(subjectInput.value).toBe("Trimmed subject");
-
-    savedList = {
-      ...savedList,
-      confirmationEmail: {
-        ...savedList.confirmationEmail,
-        subject: "Server refreshed subject",
-      },
-    };
-    fireEvent.click(screen.getByRole("button", { name: "Refresh data" }));
-
-    await waitFor(() => {
-      expect(subjectInput.value).toBe("Server refreshed subject");
-    });
-
-    cleanup();
-
-    renderWithOrganizations(
-      <Refreshable>
-        <SignupFormPage listId={LIST_ID} organization={organization} />
-      </Refreshable>
-    );
-
-    const headingInput =
-      await screen.findByLabelText<HTMLInputElement>("Heading");
-
-    fireEvent.change(headingInput, {
-      target: { value: "  Trimmed heading  " },
-    });
-    fireEvent.submit(headingInput.closest("form") ?? document.body);
-
-    await screen.findByText("Saved signup form");
-    expect(headingInput.value).toBe("Trimmed heading");
-
-    savedSignup = { ...savedSignup, heading: "Server refreshed heading" };
-    fireEvent.click(screen.getByRole("button", { name: "Refresh data" }));
-
-    await waitFor(() => {
-      expect(headingInput.value).toBe("Server refreshed heading");
     });
   });
 

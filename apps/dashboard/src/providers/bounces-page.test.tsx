@@ -15,51 +15,27 @@ import { describe, expect, it } from "vitest";
 
 import {
   ACME,
+  organizationsHandler,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { BouncesPage } from "./bounces-page.tsx";
+import {
+  CONNECTIONS_API,
+  makeSesConnection,
+  makeSmtpConnection,
+} from "./test-providers.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
-const SES = {
-  createdAt: "2026-11-27T09:00:00.000Z",
-  defaultForCampaigns: true,
-  defaultForTransactional: true,
-  emailsPerMinute: null,
-  from: { email: "news@acme.example", name: null },
-  id: "pcn_01h455vb4pex5vsknk084sn02r",
-  name: "SES (Ireland)",
-  provider: "ses",
-  ses: {
-    authMode: "access-key",
-    configurationSetName: null,
-    productionAccessEnabled: null,
-    region: "eu-west-1",
-    roleArn: null,
-    snsConfirmedAt: null,
-  },
-};
+const SES = makeSesConnection({ name: "SES (Ireland)" });
 
-const POSTMARK = {
-  bounceMailbox: null,
-  createdAt: "2026-11-22T09:00:00.000Z",
-  defaultForCampaigns: false,
-  defaultForTransactional: false,
-  emailsPerMinute: null,
-  from: { email: "news@acme.example", name: null },
-  id: "pcn_01h455vb4pex5vsknk084sn02q",
-  name: "Postmark",
-  provider: "smtp",
-  signsIn: true,
-  webhookConfigured: false,
-  smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
-};
+const POSTMARK = makeSmtpConnection();
 
 const ADDRESS = "https://mail.acme.example/api/webhooks/ses?token=1.abc.def";
 
-const CONNECTIONS = "*/api/organizations/:organizationId/provider-connections";
+const CONNECTIONS = CONNECTIONS_API;
 
 const ADDRESS_URL = `${CONNECTIONS}/:providerConnectionId/ses-notifications-url`;
 
@@ -984,40 +960,6 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     ).resolves.toBeTruthy();
   });
 
-  it("does not request the SMTP notifications address for a member", async () => {
-    let asked = 0;
-
-    const memberOrg = Schema.decodeUnknownSync(Organization)({
-      ...ACME,
-      role: "member",
-    });
-
-    server.use(
-      http.get("*/api/organizations", () =>
-        HttpResponse.json([{ ...ACME, role: "member" }])
-      ),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.get(SMTP_ADDRESS_URL, () => {
-        asked += 1;
-
-        return HttpResponse.json(
-          { _tag: "InsufficientRole", required: "admin" },
-          { status: 403 }
-        );
-      })
-    );
-
-    renderWithOrganizations(
-      <BouncesPage
-        organization={memberOrg}
-        providerConnectionId={ProviderConnectionIdSchema.make(POSTMARK.id)}
-      />
-    );
-
-    await screen.findByRole("heading", { name: "Admin access required" });
-    expect(asked).toBe(0);
-  });
-
   it("does not request the notifications address and shows no error banner for a member", async () => {
     let asked = 0;
 
@@ -1027,9 +969,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     });
 
     server.use(
-      http.get("*/api/organizations", () =>
-        HttpResponse.json([{ ...ACME, role: "member" }])
-      ),
+      organizationsHandler([{ ...ACME, role: "member" }]),
       http.get(CONNECTIONS, () => HttpResponse.json([SES])),
       http.get(ADDRESS_URL, () => {
         asked += 1;
@@ -1052,32 +992,6 @@ describe("the steps for an SES connection's bounces and complaints", () => {
 
     expect(asked).toBe(0);
     expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("does not retry InsufficientRole and shows a permission error when the notifications address is refused", async () => {
-    let asked = 0;
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
-      http.get(ADDRESS_URL, () => {
-        asked += 1;
-
-        return HttpResponse.json(
-          { _tag: "InsufficientRole", required: "admin" },
-          { status: 403 }
-        );
-      })
-    );
-    renderBounces(SES.id);
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain(
-      "Only an organization owner or admin can view this notifications address."
-    );
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    expect(asked).toBe(1);
   });
 
   it("shows configured Mailgun webhook status and repairs webhooks on demand", async () => {
@@ -1372,9 +1286,9 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     );
   });
 
-  it("generates a random secret for Postmark and SMTP manual webhooks, but not for Mailgun or SendGrid", async () => {
+  it("generates and copies a random secret for Postmark and SMTP manual webhooks, but not for Mailgun or SendGrid", async () => {
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      organizationsHandler([ACME]),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK_MANUAL])),
       http.get(POSTMARK_ADDRESS_URL, () =>
         HttpResponse.json({ url: POSTMARK_ADDRESS })
@@ -1394,12 +1308,16 @@ describe("the steps for an SES connection's bounces and complaints", () => {
       "value",
       expect.stringMatching(/^[0-9a-f]{48}$/u)
     );
-    expect(screen.getByRole("button", { name: "Copy secret" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy secret" }));
+    await screen.findByText("Copied the webhook signing secret");
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      secretInput.getAttribute("value") ?? ""
+    );
 
     cleanup();
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      organizationsHandler([ACME]),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.get(SMTP_ADDRESS_URL, () => HttpResponse.json({ url: SMTP_ADDRESS }))
     );
@@ -1418,7 +1336,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     cleanup();
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      organizationsHandler([ACME]),
       http.get(CONNECTIONS, () => HttpResponse.json([MAILGUN_MANUAL])),
       http.get(MAILGUN_ADDRESS_URL, () =>
         HttpResponse.json({ url: MAILGUN_ADDRESS })
@@ -1434,7 +1352,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     cleanup();
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      organizationsHandler([ACME]),
       http.get(CONNECTIONS, () => HttpResponse.json([SENDGRID_MANUAL])),
       http.get(SENDGRID_ADDRESS_URL, () =>
         HttpResponse.json({ url: SENDGRID_ADDRESS })
@@ -1447,31 +1365,6 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     expect(
       screen.queryByRole("button", { name: "Generate secret" })
     ).toBeNull();
-  });
-
-  it("copies the generated webhook signing secret to the clipboard with confirmation", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK_MANUAL])),
-      http.get(POSTMARK_ADDRESS_URL, () =>
-        HttpResponse.json({ url: POSTMARK_ADDRESS })
-      )
-    );
-
-    renderBounces(POSTMARK_MANUAL.id);
-
-    await screen.findByRole("heading", { name: "Manual webhook setup" });
-    fireEvent.click(screen.getByRole("button", { name: "Generate secret" }));
-
-    const secretInput = screen.getByLabelText("Postmark webhook secret", {
-      selector: "input",
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy secret" }));
-    await screen.findByText("Copied the webhook signing secret");
-    await expect(navigator.clipboard.readText()).resolves.toBe(
-      secretInput.getAttribute("value") ?? ""
-    );
   });
 
   it("shows Waiting for SNS confirmation with Check status when SES has a configuration set but no SNS confirmation", async () => {

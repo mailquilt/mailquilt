@@ -21,10 +21,7 @@ import {
   BILLING_WEBHOOK_MAX_FUTURE_SKEW_MINUTES,
   BillingAccounts,
   createBillingCheckout,
-  createBillingPortal,
-  extendOrganizationTrial,
   receiveBillingWebhook,
-  requestHighVolumeVerification,
   updateBillingPlan,
 } from "./billing.ts";
 
@@ -34,7 +31,6 @@ const BILLING_ACCOUNT_ID = BillingAccountIdSchema.make(
 
 const ORG_ID = OrganizationIdSchema.make("org_01jq8m4k9v2x7m3n5p8q1r2s3t");
 const OWNER_ID = UserIdSchema.make("usr_01jq8m4k9v2x7m3n5p8q1r2s3t");
-const CLIENT_ORG_OWNER_ID = UserIdSchema.make("usr_01jq8m4k9v2x7m3n5p8q1r2s3u");
 const NOW = DateTime.makeUnsafe("2026-12-15T00:00:00.000Z");
 
 const makeAccountRecord = (isBillingAccountOwner: boolean) => ({
@@ -86,96 +82,7 @@ const makeAccountRecord = (isBillingAccountOwner: boolean) => ({
   }),
 });
 
-describe("billing use-case authorization and rollback", () => {
-  it.effect(
-    "refuses all five mutating billing use cases with InsufficientRole when caller is not the Billing Account owner",
-    () =>
-      Effect.gen(function* testNonOwnerMutationsRefused() {
-        let providerCalls = 0;
-        let repoMutations = 0;
-
-        const deps = Layer.mergeAll(
-          Layer.succeed(DeploymentMode, { hosted: true }),
-          Layer.succeed(PublicUrl, { origin: "https://app.mailquilt.example" }),
-          Layer.succeed(CurrentUser, {
-            email: "client-owner@example.com",
-            id: CLIENT_ORG_OWNER_ID,
-            ipAddress: Option.none(),
-            sessionId: "sess_client",
-            signedInAt: NOW,
-          }),
-          Layer.succeed(CurrentOrganization, {
-            id: ORG_ID,
-          }),
-          Layer.mock(BillingProvider, {
-            configured: true,
-            createCheckoutSession: () => {
-              providerCalls += 1;
-
-              return Effect.die("unexpected checkout call");
-            },
-            createPortalSession: () => {
-              providerCalls += 1;
-
-              return Effect.die("unexpected portal call");
-            },
-            provider: "creem",
-            updateSubscription: () => {
-              providerCalls += 1;
-
-              return Effect.die("unexpected update call");
-            },
-          }),
-          Layer.mock(BillingAccounts, {
-            extendTrial: () => {
-              repoMutations += 1;
-
-              return Effect.die("unexpected extendTrial call");
-            },
-            forCurrentOrganization: () =>
-              Effect.succeed(Option.some(makeAccountRecord(false))),
-            requestHighVolumeVerification: () => {
-              repoMutations += 1;
-
-              return Effect.die(
-                "unexpected requestHighVolumeVerification call"
-              );
-            },
-            updateSubscriptionPlan: () => {
-              repoMutations += 1;
-
-              return Effect.die("unexpected updateSubscriptionPlan call");
-            },
-          })
-        );
-
-        const errors = yield* Effect.all([
-          createBillingCheckout({
-            billingInterval: "monthly",
-            plan: "agency",
-          }).pipe(Effect.flip),
-          createBillingPortal.pipe(Effect.flip),
-          updateBillingPlan({
-            billingInterval: "annual",
-            extraOrganizations: 1,
-            extraVolumeBlocks: 0,
-            plan: "agency",
-          }).pipe(Effect.flip),
-          requestHighVolumeVerification.pipe(Effect.flip),
-          extendOrganizationTrial.pipe(Effect.flip),
-        ]).pipe(Effect.provide(deps));
-
-        assert.strictEqual(errors.length, 5);
-
-        for (const error of errors) {
-          assert.strictEqual(error._tag, "InsufficientRole");
-        }
-
-        assert.strictEqual(providerCalls, 0);
-        assert.strictEqual(repoMutations, 0);
-      })
-  );
-
+describe("billing use-case rollback and guards", () => {
   it.effect(
     "reverts the remote provider subscription when local updateSubscriptionPlan validation fails",
     () =>

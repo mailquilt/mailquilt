@@ -157,62 +157,6 @@ describe("recent sign-in error banner", () => {
     expect(submittedPassword).toBe("correct-password");
   });
 
-  it("clears remembered org and return path, refreshes session, signs out, and lands on /sign-in?next via dialog fallback", async () => {
-    let signedIn = true;
-
-    localStorage.setItem("mailquilt.organization", "org_123");
-    sessionStorage.setItem("mailquilt.organization", "org_123");
-    sessionStorage.setItem("mailquilt.verificationEmail", "ada@example.com");
-
-    server.use(
-      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
-      http.get("*/api/account/step-up", () =>
-        HttpResponse.json({
-          hasPassword: false,
-          socialProviders: [],
-          twoFactorEnabled: false,
-        })
-      ),
-      http.get("*/api/auth/get-session", () =>
-        HttpResponse.json(signedIn ? ACTIVE_SESSION : null)
-      ),
-      http.post("*/api/auth/sign-out", () => {
-        signedIn = false;
-
-        return HttpResponse.json({ success: true });
-      })
-    );
-
-    await authClient.$store.atoms.session?.get().refetch();
-    renderNotice("/settings?tab=api-keys");
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Confirm sign-in" })
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Sign out & return here" })
-    );
-
-    await expect(
-      screen.findByText(
-        "Sign in landed: /sign-in?next=%2Fsettings%3Ftab%3Dapi-keys"
-      )
-    ).resolves.toBeDefined();
-    expect({
-      homeBounced: screen.queryByText("Home bounced"),
-      localOrg: localStorage.getItem("mailquilt.organization"),
-      returnPath: peekSignInReturnPath(),
-      sessionOrg: sessionStorage.getItem("mailquilt.organization"),
-      verificationEmail: sessionStorage.getItem("mailquilt.verificationEmail"),
-    }).toStrictEqual({
-      homeBounced: null,
-      localOrg: null,
-      returnPath: null,
-      sessionOrg: null,
-      verificationEmail: null,
-    });
-  });
-
   it("shows an error alert and clears the return path when sign-out fails", async () => {
     server.use(
       http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
@@ -248,8 +192,12 @@ describe("recent sign-in error banner", () => {
     expect(peekSignInReturnPath()).toBeNull();
   });
 
-  it("preserves the active organization across Sign out & return here only for the same user", async () => {
+  it("preserves the active organization across Sign out & return here only for the same user and clears prior storage", async () => {
     let signedIn = true;
+
+    localStorage.setItem("mailquilt.organization", "org_123");
+    sessionStorage.setItem("mailquilt.organization", "org_123");
+    sessionStorage.setItem("mailquilt.verificationEmail", "ada@example.com");
 
     server.use(
       http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
@@ -342,11 +290,15 @@ describe("recent sign-in error banner", () => {
       hasReauthKey:
         sessionStorage.getItem("mailquilt.reauth-organization") !== null,
       localOrg: localStorage.getItem("mailquilt.organization"),
+      returnPath: peekSignInReturnPath(),
       sessionOrg: sessionStorage.getItem("mailquilt.organization"),
+      verificationEmail: sessionStorage.getItem("mailquilt.verificationEmail"),
     }).toStrictEqual({
       hasReauthKey: true,
       localOrg: null,
+      returnPath: null,
       sessionOrg: null,
+      verificationEmail: null,
     });
 
     first.unmount();

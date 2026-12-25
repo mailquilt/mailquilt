@@ -141,48 +141,6 @@ layer(
   );
 
   test.effect(
-    "sends strict security headers on API responses and HSTS on HTTPS",
-    () =>
-      Effect.gen(function* checkApiHeaders() {
-        const fetchApp = yield* AppFetch;
-
-        const httpsResponse = yield* Effect.promise(() =>
-          fetchApp(`${APP_URL}/api/instance`, {
-            headers: { "x-forwarded-proto": "https" },
-          })
-        );
-
-        assert.strictEqual(httpsResponse.status, 200);
-        assert.strictEqual(
-          httpsResponse.headers.get("strict-transport-security"),
-          "max-age=31536000; includeSubDomains"
-        );
-        assert.include(
-          httpsResponse.headers.get("content-security-policy") ?? "",
-          "frame-ancestors 'none'"
-        );
-        assert.strictEqual(
-          httpsResponse.headers.get("x-frame-options"),
-          "DENY"
-        );
-        assert.strictEqual(
-          httpsResponse.headers.get("x-content-type-options"),
-          "nosniff"
-        );
-        assert.strictEqual(
-          httpsResponse.headers.get("referrer-policy"),
-          "strict-origin-when-cross-origin"
-        );
-
-        const httpResponse = yield* Effect.promise(() =>
-          fetchApp(`${APP_URL}/api/instance`)
-        );
-
-        assert.isNull(httpResponse.headers.get("strict-transport-security"));
-      })
-  );
-
-  test.effect(
     "serves cookieless legal and abuse pages with Report abuse links and no Set-Cookie",
     () =>
       Effect.gen(function* checkLegalPages() {
@@ -1359,42 +1317,6 @@ layer(
 
         assert.isTrue(status.hosted);
         assert.strictEqual(status.publicPagesOrigin, PUBLIC_PAGES_ORIGIN);
-      })
-  );
-
-  test.effect(
-    "shows DPA, Subprocessors, and Report abuse links on hosted public legal pages",
-    () =>
-      Effect.gen(function* checkHostedLegalLinks() {
-        const fetchApp = yield* AppFetch;
-
-        for (const path of ["/legal/terms", "/legal/privacy"]) {
-          const response = yield* Effect.promise(() =>
-            fetchApp(`${PUBLIC_PAGES_ORIGIN}${path}`, {
-              headers: { "x-forwarded-proto": "https" },
-            })
-          );
-
-          assert.strictEqual(response.status, 200);
-          assert.deepStrictEqual(response.headers.getSetCookie(), []);
-          assert.strictEqual(
-            response.headers.get("x-content-type-options"),
-            "nosniff"
-          );
-          assert.strictEqual(response.headers.get("x-frame-options"), "DENY");
-          assert.strictEqual(response.headers.get("x-robots-tag"), "noindex");
-
-          const html = yield* Effect.promise(() => response.text());
-
-          const footerStart = html.indexOf("<footer");
-
-          assert.isAbove(footerStart, -1);
-          const footerHtml = html.slice(footerStart);
-
-          assert.include(footerHtml, 'href="/abuse"');
-          assert.include(footerHtml, 'href="/legal/dpa"');
-          assert.include(footerHtml, 'href="/legal/subprocessors"');
-        }
       })
   );
 

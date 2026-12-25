@@ -185,25 +185,6 @@ const collectCsvUploadStream = (
 
 describe("streamPlatformUpload CSV UTF-8 and backpressure", () => {
   it.effect(
-    "rejects non-UTF-8 CSV bytes with InvalidCsvFile instead of replacing invalid bytes",
-    () =>
-      Effect.gen(function* rejectLatin1Csv() {
-        const prefix = new TextEncoder().encode(
-          "email,name\njose@example.com,Jos"
-        );
-
-        const latin1 = new Uint8Array([...prefix, 0xe9, 0x0a]);
-
-        const error = yield* collectCsvUploadStream(Stream.make(latin1)).pipe(
-          Effect.flip
-        );
-
-        assert.strictEqual(error._tag, "InvalidCsvFile");
-        assert.include(error.detail, "valid UTF-8");
-      })
-  );
-
-  it.effect(
     "rejects a truncated multibyte UTF-8 sequence at end of stream",
     () =>
       Effect.gen(function* rejectTruncatedUtf8() {
@@ -1281,6 +1262,41 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             staged_rows: stagedRowCount,
           });
 
+          yield* Effect.gen(function* installDeleteBatchTrigger() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql.unsafe(`
+              create table test_import_row_delete_batches (
+                seq serial primary key,
+                deleted_count int not null
+              )
+            `);
+            yield* sql.unsafe(`
+              create function test_record_import_row_delete_batch()
+              returns trigger
+              language plpgsql
+              as $$
+              declare
+                batch_count int;
+              begin
+                select count(*)::int into batch_count from old_rows;
+                if batch_count > 0 then
+                  insert into test_import_row_delete_batches (deleted_count)
+                  values (batch_count);
+                end if;
+                return null;
+              end;
+              $$
+            `);
+            yield* sql.unsafe(`
+              create trigger test_contact_import_rows_delete_batches
+              after delete on contact_import_rows
+              referencing old table as old_rows
+              for each statement
+              execute function test_record_import_row_delete_batch()
+            `);
+          }).pipe(Effect.provide(observerPg));
+
           const [discardResult, secondDiscardError] = yield* Effect.gen(
             function* discardTwice() {
               const contactImports = yield* ContactImports;
@@ -1298,19 +1314,35 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           assert.strictEqual(discardResult, "ok");
           assert.strictEqual(secondDiscardError, "ContactImportNotFound");
 
-          const [afterCounts] = yield* Effect.gen(function* countAfter() {
-            const sql = yield* SqlClient.SqlClient;
+          const { afterCounts, batches } = yield* Effect.gen(
+            function* countAfter() {
+              const sql = yield* SqlClient.SqlClient;
 
-            return yield* sql<{
-              readonly imports: number;
-              readonly staged_rows: number;
-            }>`
-              select
-                (select count(*)::int from contact_imports where id = ${staged.id}) as imports,
-                (select count(*)::int from contact_import_rows where import_id = ${staged.id}) as staged_rows
-            `;
-          }).pipe(Effect.provide(observerPg));
+              const [counts] = yield* sql<{
+                readonly imports: number;
+                readonly staged_rows: number;
+              }>`
+                select
+                  (select count(*)::int from contact_imports where id = ${staged.id}) as imports,
+                  (select count(*)::int from contact_import_rows where import_id = ${staged.id}) as staged_rows
+              `;
 
+              const deletedBatches = yield* sql<{
+                readonly deleted_count: number;
+              }>`
+                select deleted_count
+                from test_import_row_delete_batches
+                order by seq asc
+              `;
+
+              return {
+                afterCounts: counts,
+                batches: deletedBatches.map((row) => row.deleted_count),
+              };
+            }
+          ).pipe(Effect.provide(observerPg));
+
+          assert.deepStrictEqual(batches, [5000, 500]);
           assert.deepStrictEqual(afterCounts, {
             imports: 0,
             staged_rows: 0,

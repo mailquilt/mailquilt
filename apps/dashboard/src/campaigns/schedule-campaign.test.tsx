@@ -14,6 +14,10 @@ import {
   vi,
 } from "vitest";
 
+import {
+  BASE_BILLING_USAGE_JSON,
+  billingPayload,
+} from "../billing/test-billing.ts";
 import { ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
 import {
   ACME,
@@ -175,6 +179,9 @@ describe("scheduling a campaign", () => {
     const dayButton = within(dialog).getByRole("button", { name: /^Day /u });
 
     await expect
+      .poll(() => dayButton.getAttribute("aria-invalid"))
+      .toBe("true");
+    await expect
       .poll(
         () =>
           document.querySelector(
@@ -324,39 +331,6 @@ describe("scheduling a campaign", () => {
     ).resolves.toBeDefined();
   });
 
-  it("says its time hasn’t changed when Change time can’t check its sending domain", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(SCHEDULED)),
-      http.put(SCHEDULE, () =>
-        HttpResponse.json(
-          {
-            _tag: "DnsLookupFailed",
-            detail: "The DNS lookup timed out.",
-            name: "_dmarc.acme.example",
-          },
-          { status: 502 }
-        )
-      )
-    );
-    renderPage();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Change time" }));
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Change when it sends",
-    });
-
-    typeTime(dialog, "10:00");
-    submit(dialog);
-
-    await expect(within(dialog).findByRole("alert")).resolves.toHaveProperty(
-      "textContent",
-      "Mailquilt couldn’t check its sending domain, because looking up _dmarc.acme.example failed: The DNS lookup timed out. Try again in a moment. Its time hasn’t changed."
-    );
-    expect(statusLine()).toContain("Scheduled for Monday, Nov 30 at 9:00");
-  });
-
   it("schedules a draft that missed its time again from the zone and time it had", async () => {
     const asked: unknown[] = [];
     server.use(
@@ -447,23 +421,6 @@ describe("scheduling a campaign", () => {
       "Change time",
       "More campaign actions",
     ]);
-  });
-
-  it("warns that a scheduled campaign held by its domain won't be sent, and links to the domain", async () => {
-    server.use(
-      ...ready({ domains: [ACME_DOMAIN_HELD] }),
-      http.get(CAMPAIGN, () => HttpResponse.json(SCHEDULED))
-    );
-    renderPage();
-
-    await expect(
-      screen.findByText(
-        "acme.example didn’t pass its DKIM or DMARC check when it was last checked. Fix its DNS records, or it goes back to being a draft at its time."
-      )
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByRole("link", { name: "acme.example" }).getAttribute("href")
-    ).toBe(`/domains/${ACME_DOMAIN_HELD.id}?returnToCampaign=${DRAFT.id}`);
   });
 
   it("says a campaign someone else scheduled is scheduled, not already sending", async () => {
@@ -585,37 +542,6 @@ describe("scheduling a campaign", () => {
     expect(screen.queryByText(/would get it now/u)).toBeNull();
   });
 
-  it("says why a draft missed its time, with what to do while that still holds", async () => {
-    server.use(
-      ...ready({ connections: [] }),
-      http.get(CAMPAIGN, () =>
-        HttpResponse.json({
-          ...DRAFT,
-          schedule: { ...NINE_IN_NEW_YORK, missed: "no-provider-connection" },
-        })
-      )
-    );
-    renderPage();
-
-    await expect(
-      screen.findByText("It wasn’t sent at 9:00 on Monday, Nov 30 in New York")
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByText(
-        "Its provider connection was deleted before then, so it went back to being a draft. Fix the item below to schedule it again or send it now."
-      )
-    ).toBeDefined();
-    expect(
-      within(screen.getByRole("region", { name: "Before you send" })).getByText(
-        "Choose a provider connection before sending"
-      )
-    ).toBeDefined();
-    expect(screen.getByRole("button", { name: "Schedule" })).toHaveProperty(
-      "disabled",
-      true
-    );
-  });
-
   it("checks its domain's state again when a scheduled campaign comes back as a draft its domain stopped", async () => {
     let asked = 0;
     server.use(
@@ -646,28 +572,6 @@ describe("scheduling a campaign", () => {
     ).resolves.toBeDefined();
   });
 
-  it("says a draft missed its time because its sending domain failed its DNS check, and how to fix it while it still does", async () => {
-    server.use(
-      ...ready({ domains: [ACME_DOMAIN_HELD] }),
-      http.get(CAMPAIGN, () =>
-        HttpResponse.json({
-          ...DRAFT,
-          schedule: { ...NINE_IN_NEW_YORK, missed: "sending-domain-not-ready" },
-        })
-      )
-    );
-    renderPage();
-
-    await expect(
-      screen.findByText(
-        "Its sending domain failed its DKIM or DMARC check then, so Gmail and Yahoo would have rejected it, and it went back to being a draft. Fix the item below to schedule it again or send it now."
-      )
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByRole("link", { name: "See its DNS records" })
-    ).toBeDefined();
-  });
-
   it("offers Schedule and Send now again once what a draft missed its time for has gone", async () => {
     server.use(
       ...ready({ recipients: 3 }),
@@ -689,110 +593,6 @@ describe("scheduling a campaign", () => {
     await expect(
       screen.findByRole("button", { name: "Schedule" })
     ).resolves.toHaveProperty("disabled", false);
-  });
-
-  it("surfaces OrganizationSuspended when scheduling is refused for a suspended Organization", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
-      http.put(SCHEDULE, () =>
-        HttpResponse.json({ _tag: "OrganizationSuspended" }, { status: 403 })
-      )
-    );
-    renderPage();
-
-    const dialog = await openSchedule();
-    await pickDay(dialog, /November 30/u);
-    typeTime(dialog, "9:00");
-    submit(dialog);
-
-    await expect(
-      screen.findByText("Sending for this organization is suspended")
-    ).resolves.toBeDefined();
-    expect(screen.getByRole("button", { name: "Schedule" })).toHaveProperty(
-      "disabled",
-      true
-    );
-  });
-
-  it("explains PlanVolumeLimitReached inside ScheduleCampaignDialog with a link to Billing", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
-      http.put(SCHEDULE, () =>
-        HttpResponse.json(
-          {
-            _tag: "PlanVolumeLimitReached",
-            allowance: 1_000_000,
-            limit: 1_000_000,
-            plan: "agency",
-            scope: "organization",
-            sentCount: 1_000_000,
-          },
-          { status: 409 }
-        )
-      )
-    );
-    renderPage();
-
-    const dialog = await openSchedule();
-    await pickDay(dialog, /November 30/u);
-    typeTime(dialog, "9:00");
-    submit(dialog);
-
-    const alert = await within(dialog).findByRole("alert");
-
-    expect(alert.textContent).toContain("1,000,000 of 1,000,000 emails sent");
-    expect(
-      within(alert)
-        .getByRole("link", { name: "Go to Billing" })
-        .getAttribute("href")
-    ).toBe("/billing");
-  });
-
-  it("surfaces TrackingDomainRequired when scheduling requires a tracking domain", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
-      http.put(SCHEDULE, () =>
-        HttpResponse.json({ _tag: "TrackingDomainRequired" }, { status: 409 })
-      )
-    );
-    renderPage();
-
-    const dialog = await openSchedule();
-    await pickDay(dialog, /November 30/u);
-    typeTime(dialog, "9:00");
-    submit(dialog);
-
-    await expect(
-      screen.findByText("Add a tracking domain before sending")
-    ).resolves.toBeDefined();
-  });
-
-  it("shows a rate-limit message instead of a connection error when scheduling is rate limited", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
-      http.put(SCHEDULE, () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 30 },
-          { status: 429 }
-        )
-      )
-    );
-    renderPage();
-
-    const dialog = await openSchedule();
-    await pickDay(dialog, /November 30/u);
-    typeTime(dialog, "9:00");
-    submit(dialog);
-
-    const alert = await within(dialog).findByRole("alert");
-
-    expect(alert.textContent).toContain("Too many requests");
-    expect(alert.textContent).toContain("30 seconds");
-    expect(alert.textContent).not.toContain("Check your connection");
   });
 
   it("closes the schedule dialog automatically if the campaign starts sending while it is open", async () => {
@@ -908,53 +708,28 @@ describe("scheduling a campaign", () => {
     server.use(
       ...ready({ hosted: true, recipients: 1200 }),
       http.get(`*/api/organizations/${ACME.id}/billing`, () =>
-        HttpResponse.json({
-          billingAccount: {
-            betaMonthlyLimit: null,
-            billingInterval: "monthly",
-            createdAt: "2026-11-01T09:00:00.000Z",
-            deleteAfter: null,
-            extraOrganizations: 0,
-            extraVolumeBlocks: 0,
-            firstSendAt: null,
-            graceEndsAt: null,
-            hasProviderCustomer: false,
-            hasProviderSubscription: false,
-            highVolumeVerificationRequestedAt: null,
-            highVolumeVerifiedAt: null,
-            id: "bac_01h455vb4pex5vsknk084sn02q",
-            isBillingAccountOwner: true,
-            monthlySendLimit: 1000,
-            organizationCount: 1,
-            organizationLimit: 2,
-            organizationReadOnly: false,
-            ownerUserId: "usr_01h455vb4pex5vsknk084sn02q",
-            perOrganizationMonthlySendLimit: null,
-            plan: "pro",
-            provider: "creem",
-            readOnlySince: null,
-            status: "trialing",
-            trialEndsAt: "2026-12-24T09:00:00.000Z",
-            trialExtendedAt: null,
-            updatedAt: "2026-11-01T09:00:00.000Z",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: {
-            alert100SentAt: null,
-            alert80SentAt: null,
-            combinedAllowance: null,
-            combinedSentCount: null,
-            combinedSoftBufferLimit: null,
-            highVolumeVerificationRequestedAt: null,
-            monthlyAllowance: 1000,
-            organizationBreakdown: null,
-            periodEnd: "2026-12-24T09:00:00.000Z",
-            periodStart: "2026-11-01T09:00:00.000Z",
-            sentCount: 600,
-            softBufferLimit: 1100,
-          },
-        })
+        HttpResponse.json(
+          billingPayload(
+            {
+              hasProviderCustomer: false,
+              hasProviderSubscription: false,
+              monthlySendLimit: 1000,
+              organizationLimit: 2,
+              status: "trialing",
+              trialEndsAt: "2026-12-24T09:00:00.000Z",
+            },
+            {
+              usage: {
+                ...BASE_BILLING_USAGE_JSON,
+                monthlyAllowance: 1000,
+                periodEnd: "2026-12-24T09:00:00.000Z",
+                periodStart: "2026-11-01T09:00:00.000Z",
+                sentCount: 600,
+                softBufferLimit: 1100,
+              },
+            }
+          )
+        )
       ),
       http.get(CAMPAIGN, () => HttpResponse.json(SCHEDULED))
     );
@@ -1013,27 +788,5 @@ describe("scheduling a campaign", () => {
       screen.getByRole("button", { name: "Schedule" }).hasAttribute("disabled")
     ).toBeFalsy();
     expect(screen.queryByText(/already been sent/u)).toBeNull();
-  });
-
-  it("marks the DayField trigger aria-invalid when submitting without choosing a day", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
-    );
-    renderPage();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Schedule" }));
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Schedule this campaign",
-    });
-
-    submit(dialog);
-
-    const dayTrigger = within(dialog).getByRole("button", { name: /Day/u });
-
-    await expect
-      .poll(() => dayTrigger.getAttribute("aria-invalid"))
-      .toBe("true");
   });
 });

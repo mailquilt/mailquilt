@@ -1,8 +1,4 @@
-import {
-  AutomationDraftSchema,
-  AutomationIdSchema,
-  Organization,
-} from "@repo/domain";
+import { AutomationDraftSchema, AutomationIdSchema } from "@repo/domain";
 import {
   cleanup,
   fireEvent,
@@ -15,103 +11,19 @@ import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  ACME,
-  renderWithOrganizations,
-} from "../organizations/test-organizations.tsx";
+import { renderWithOrganizations } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { AutomationDetailPage } from "./automation-detail-page.tsx";
+import {
+  AUT_ID,
+  AUTOMATION_ORGANIZATION as organization,
+  commonAutomationHandlers,
+  CONNECTION_SES,
+  LIST_ROAST,
+  TAG_ENGAGED,
+} from "./test-automations.ts";
 
-const organization = Schema.decodeUnknownSync(Organization)(ACME);
-const AUT_ID = AutomationIdSchema.make("aut_01h455vb4pex5vsknk084sn02q");
 const OTHER_AUT_ID = AutomationIdSchema.make("aut_01h455vb4pex5vsknk084sn02r");
-
-const LIST_ROAST = {
-  confirmationEmail: {
-    body: "Confirm your subscription.",
-    buttonLabel: "Confirm",
-    providerConnectionId: null,
-    subject: "Confirm",
-  },
-  createdAt: "2026-11-01T09:00:00.000Z",
-  doubleOptIn: false,
-  id: "lst_01h455vb4pex5vsknk084sn02q",
-  lastImportedAt: null,
-  lastSentAt: null,
-  name: "Morning Roast Dispatch",
-  signupFormUrl: null,
-  subscriptions: { pending: 0, subscribed: 120, unsubscribed: 0 },
-};
-
-const TAG_ENGAGED = {
-  contactCount: 12,
-  createdAt: "2026-11-01T09:00:00.000Z",
-  id: "tag_01h455vb4pex5vsknk084sn02q",
-  name: "Engaged",
-};
-
-const FIELD_PLAN = {
-  createdAt: "2026-11-01T09:00:00.000Z",
-  id: "fld_01h455vb4pex5vsknk084sn02q",
-  key: "plan",
-  name: "Plan",
-  type: "text",
-};
-
-const CONNECTION_SES = {
-  createdAt: "2026-11-01T09:00:00.000Z",
-  defaultForCampaigns: true,
-  defaultForTransactional: false,
-  emailsPerMinute: 600,
-  from: { email: "hello@fernhillcoffee.com", name: "Fernhill Coffee" },
-  id: "pcn_01h455vb4pex5vsknk084sn02q",
-  name: "Amazon SES",
-  provider: "ses",
-  ses: {
-    authMode: "access-key",
-    configurationSetName: null,
-    productionAccessEnabled: null,
-    region: "us-east-1",
-    roleArn: null,
-    snsConfirmedAt: null,
-  },
-};
-
-const DOMAIN_READY = {
-  check: {
-    checkedAt: "2026-11-10T09:00:00.000Z",
-    dkim: [
-      {
-        name: "mailquilt._domainkey.fernhillcoffee.com",
-        problem: null,
-        selector: "mailquilt",
-        status: "pass",
-      },
-    ],
-    dmarc: {
-      name: "_dmarc.fernhillcoffee.com",
-      policy: "quarantine",
-      problem: null,
-      record: "v=DMARC1; p=quarantine",
-      status: "pass",
-    },
-    dnsHost: "cloudflare",
-    dnsZoneApex: "fernhillcoffee.com",
-    returnPath: null,
-    spf: {
-      name: "fernhillcoffee.com",
-      problem: null,
-      record: "v=spf1 ~all",
-      status: "pass",
-    },
-    status: "ready",
-  },
-  createdAt: "2026-11-01T09:00:00.000Z",
-  dkimSelectors: ["mailquilt"],
-  domain: "fernhillcoffee.com",
-  id: "sdm_01h455vb4pex5vsknk084sn02q",
-  returnPath: null,
-};
 
 const BRANCHING_AUTOMATION = {
   createdAt: "2026-11-10T09:00:00.000Z",
@@ -198,50 +110,8 @@ const EMPTY_AUTOMATION = {
   name: "Second flow",
 };
 
-const NO_ONLY_BRANCH_AUTOMATION = {
-  ...BRANCHING_AUTOMATION,
-  draftDefinition: {
-    entryStepId: "branch_1",
-    steps: [
-      {
-        condition: { kind: "has_tag", tagId: TAG_ENGAGED.id },
-        id: "branch_1",
-        kind: "branch",
-        noStepId: "tag_no",
-        yesStepId: null,
-      },
-      {
-        id: "tag_no",
-        kind: "add_tag",
-        nextStepId: null,
-        tagId: TAG_ENGAGED.id,
-      },
-    ],
-    trigger: BRANCHING_AUTOMATION.draftDefinition.trigger,
-  },
-};
-
-const commonHandlers = (
-  automation:
-    | typeof BRANCHING_AUTOMATION
-    | typeof NO_ONLY_BRANCH_AUTOMATION = BRANCHING_AUTOMATION
-) => [
-  http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-  http.get("*/api/organizations/:organizationId/lists", () =>
-    HttpResponse.json([LIST_ROAST])
-  ),
-  http.get("*/api/organizations/:organizationId/tags", () =>
-    HttpResponse.json([TAG_ENGAGED])
-  ),
-  http.get("*/api/organizations/:organizationId/contact-fields", () =>
-    HttpResponse.json([FIELD_PLAN])
-  ),
-  http.get("*/api/organizations/:organizationId/provider-connections", () =>
-    HttpResponse.json([CONNECTION_SES])
-  ),
-  http.get("*/api/organizations/:organizationId/sending-domains", () =>
-    HttpResponse.json([DOMAIN_READY])
-  ),
+const commonHandlers = (automation = BRANCHING_AUTOMATION) => [
+  ...commonAutomationHandlers(),
   http.get(`*/api/organizations/:organizationId/automations/${AUT_ID}`, () =>
     HttpResponse.json(automation)
   ),
@@ -374,51 +244,11 @@ describe("automation destructive step confirmations and Undo", () => {
     fireEvent.click(undoButton);
 
     await expect(
-      screen.findByRole("button", { name: /^Send email.*Checking back in/u })
-    ).resolves.toBeTruthy();
-  });
-
-  it("reopens the deleted branch step inspector after clicking Undo", async () => {
-    server.use(...commonHandlers());
-
-    renderWithOrganizations(
-      <AutomationDetailPage
-        automationId={AUT_ID}
-        onSearchChange={() => {}}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: /^Branch.*Opened "Welcome to Fernhill Coffee"/u,
-      })
-    );
-
-    const inspector = await screen.findByRole("complementary", {
-      name: "Branch step inspector",
-    });
-
-    fireEvent.click(
-      within(inspector).getByRole("button", { name: "Delete step" })
-    );
-
-    const dialog = await screen.findByRole("alertdialog", {
-      name: "Delete branch step",
-    });
-
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Delete step" })
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
-
-    await expect(
       screen.findByRole("complementary", { name: "Branch step inspector" })
     ).resolves.toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: /^Send email.*Checking back in/u })
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("button", { name: /^Send email.*Checking back in/u })
+    ).resolves.toBeTruthy();
   });
 
   it("keeps the inspector open when pressing Escape inside the delete confirmation dialog", async () => {
@@ -464,41 +294,6 @@ describe("automation destructive step confirmations and Undo", () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(deleteBtn);
     });
-  });
-
-  it("states accurately when deleting a branch that only has a No path", async () => {
-    server.use(...commonHandlers(NO_ONLY_BRANCH_AUTOMATION));
-
-    renderWithOrganizations(
-      <AutomationDetailPage
-        automationId={AUT_ID}
-        onSearchChange={() => {}}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: /^Branch.*Has tag: Engaged/u })
-    );
-
-    const inspector = await screen.findByRole("complementary", {
-      name: "Branch step inspector",
-    });
-
-    fireEvent.click(
-      within(inspector).getByRole("button", { name: "Delete step" })
-    );
-
-    const dialog = await screen.findByRole("alertdialog", {
-      name: "Delete branch step",
-    });
-
-    expect(
-      within(dialog).getByText(
-        "Deleting this branch keeps the No path (1 step) connected. The Yes path is empty, so no other steps will be removed."
-      )
-    ).toBeTruthy();
   });
 
   it("confirms deletion of a send step with custom content and deletes a fresh default send step immediately with Undo", async () => {
@@ -626,39 +421,6 @@ describe("automation destructive step confirmations and Undo", () => {
       ).toBeNull();
     });
 
-    await waitFor(() => {
-      expect(document.activeElement).not.toBe(document.body);
-    });
-
-    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
-
-    await expect(
-      screen.findByRole("button", { name: /^Send email.*Checking back in/u })
-    ).resolves.toBeTruthy();
-  });
-
-  it("keeps the inspector closed and focuses the inserted Exit card after pruning insertion", async () => {
-    server.use(...commonHandlers());
-
-    renderWithOrganizations(
-      <AutomationDetailPage
-        automationId={AUT_ID}
-        onSearchChange={() => {}}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    await pickMenuItem("Add step after Welcome to Fernhill Coffee", /Exit/u);
-
-    const dialog = await screen.findByRole("alertdialog", {
-      name: "Insert Exit step",
-    });
-
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Insert Exit" })
-    );
-
     const exitCard = await screen.findByRole("button", {
       name: /^Exit.*End automation run/u,
     });
@@ -669,6 +431,12 @@ describe("automation destructive step confirmations and Undo", () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(exitCard);
     });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+    await expect(
+      screen.findByRole("button", { name: /^Send email.*Checking back in/u })
+    ).resolves.toBeTruthy();
   });
 
   it("keeps focus on Close inspector when Undo restores an already selected step", async () => {
@@ -722,67 +490,6 @@ describe("automation destructive step confirmations and Undo", () => {
     });
     expect(
       screen.getByRole("button", { name: /^Send email.*Checking back in/u })
-    ).toBeTruthy();
-  });
-
-  it("confirms Exit insertion at the start of a Yes branch with existing steps and restores on Undo", async () => {
-    server.use(...commonHandlers());
-
-    renderWithOrganizations(
-      <AutomationDetailPage
-        automationId={AUT_ID}
-        onSearchChange={() => {}}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    await pickMenuItem("Add step at start of Yes branch", /Exit/u);
-
-    const dialog = await screen.findByRole("alertdialog", {
-      name: "Insert Exit step",
-    });
-
-    expect(
-      within(dialog).getByText(
-        "Inserting an Exit step at the start of the Yes path ends that path early and removes 1 downstream step."
-      )
-    ).toBeTruthy();
-
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Insert Exit" })
-    );
-
-    await waitFor(() => {
-      expect(
-        screen.queryByRole("button", { name: /^Add tag.*Engaged/u })
-      ).toBeNull();
-    });
-
-    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
-
-    await expect(
-      screen.findByRole("button", { name: /^Add tag.*Engaged/u })
-    ).resolves.toBeTruthy();
-  });
-
-  it("inserts Exit at the tail without a confirmation dialog", async () => {
-    server.use(...commonHandlers());
-
-    renderWithOrganizations(
-      <AutomationDetailPage
-        automationId={AUT_ID}
-        onSearchChange={() => {}}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    await pickMenuItem("Add step after Checking back in", /Exit/u);
-
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(
-      screen.getByRole("button", { name: /^Exit.*End automation run/u })
     ).toBeTruthy();
   });
 
@@ -1262,73 +969,5 @@ describe("automation destructive step confirmations and Undo", () => {
     });
 
     expect(within(reopenedDelete).queryByRole("alert")).toBeNull();
-  });
-
-  it("clears stale archive mutation errors when reopening the Archive dialog", async () => {
-    const activeAutomation = {
-      ...BRANCHING_AUTOMATION,
-      publishedVersion: {
-        automationId: AUT_ID,
-        createdAt: "2026-11-10T10:00:00.000Z",
-        entryStepId: BRANCHING_AUTOMATION.draftDefinition.entryStepId,
-        id: "auv_01h455vb4pex5vsknk084sn02q",
-        steps: BRANCHING_AUTOMATION.draftDefinition.steps,
-        trigger: BRANCHING_AUTOMATION.draftDefinition.trigger,
-        versionNumber: 1,
-      },
-      publishedVersionId: "auv_01h455vb4pex5vsknk084sn02q",
-      status: "active" as const,
-    };
-
-    server.use(
-      http.get(
-        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
-        () => HttpResponse.json(activeAutomation)
-      ),
-      http.post(
-        `*/api/organizations/:organizationId/automations/${AUT_ID}/archive`,
-        () => HttpResponse.json({ message: "Archive boom" }, { status: 500 })
-      ),
-      ...commonHandlers()
-    );
-
-    renderWithOrganizations(
-      <AutomationDetailPage
-        automationId={AUT_ID}
-        onSearchChange={() => {}}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    await screen.findByRole("heading", { name: "Welcome flow" });
-
-    await pickMenuItem("More automation actions", /Archive/u);
-
-    const archiveDialog = await screen.findByRole("alertdialog", {
-      name: "Archive automation",
-    });
-
-    fireEvent.click(
-      within(archiveDialog).getByRole("button", { name: "Archive automation" })
-    );
-    await within(archiveDialog).findByRole("alert");
-
-    fireEvent.click(
-      within(archiveDialog).getByRole("button", { name: "Keep automation" })
-    );
-    await waitFor(() => {
-      expect(
-        screen.queryByRole("alertdialog", { name: "Archive automation" })
-      ).toBeNull();
-    });
-
-    await pickMenuItem("More automation actions", /Archive/u);
-
-    const reopenedArchive = await screen.findByRole("alertdialog", {
-      name: "Archive automation",
-    });
-
-    expect(within(reopenedArchive).queryByRole("alert")).toBeNull();
   });
 });

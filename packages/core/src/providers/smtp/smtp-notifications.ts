@@ -32,8 +32,7 @@ export const SMTP_WEBHOOK_TIMESTAMP_HEADER = "x-mailquilt-timestamp";
 /** Request header carrying the HMAC-SHA-256 signature (optional `v1=` prefix + 64 hex chars). */
 export const SMTP_WEBHOOK_SIGNATURE_HEADER = "x-mailquilt-signature";
 
-/** Maximum number of events accepted in a single inbound SMTP webhook request. */
-export const SMTP_WEBHOOK_MAX_EVENTS = 100;
+const SMTP_WEBHOOK_MAX_EVENTS = 100;
 
 const SMTP_WEBHOOK_REPLAY_LIFETIME = Duration.hours(24);
 
@@ -138,8 +137,7 @@ const Target = Schema.Tuple([OrganizationIdSchema, ProviderConnectionIdSchema]);
 
 const decodeTarget = Schema.decodeUnknownEffect(Target);
 
-/** Builds the permanent signed SMTP feedback webhook URL for `(organizationId, providerConnectionId)`. */
-export const buildSmtpNotificationsUrl = (
+const buildSmtpNotificationsUrl = (
   organizationId: OrganizationId,
   providerConnectionId: ProviderConnectionId
 ) =>
@@ -199,12 +197,7 @@ const inOrganizationOf =
       Effect.provideService(CurrentOrganization, { id: target.organizationId })
     );
 
-/**
- * Verifies an inbound SMTP webhook's HMAC-SHA-256 signature and timestamp skew
- * window (±15 minutes) over `${timestampHeader}.${rawBody}` using constant-time
- * WebCrypto HMAC verification.
- */
-export const verifySmtpWebhookSignature = (input: {
+const verifySmtpWebhookSignature = (input: {
   readonly now: DateTime.Utc;
   readonly rawBody: string;
   readonly signatureHeader: string | undefined;
@@ -271,11 +264,7 @@ export const verifySmtpWebhookSignature = (input: {
     }
   });
 
-/**
- * Parses and validates an inbound SMTP webhook JSON body accepting a single
- * event object, `{ events: [...] }`, or a top-level event array (1–100 events).
- */
-export const parseSmtpWebhookPayload = (rawBody: string) =>
+const parseSmtpWebhookPayload = (rawBody: string) =>
   decodeSmtpWebhookPayload(rawBody).pipe(
     Effect.map((payload) => {
       if (isEventsBatch(payload)) {

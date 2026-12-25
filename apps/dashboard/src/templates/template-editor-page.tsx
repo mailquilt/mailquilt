@@ -558,14 +558,16 @@ const useDebouncedValue = <T,>(value: T, delayMs: number) => {
   return debounced;
 };
 
-const escapeHtmlAttribute = (value: string) =>
+/** Escapes HTML attribute special characters before embedding URLs in markup. */
+export const escapeHtmlAttribute = (value: string) =>
   value
     .replaceAll("&", "&amp;")
     .replaceAll('"', "&quot;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
 
-const imageMarkupForFormat = (format: "html" | "mjml", url: string) => {
+/** Builds an HTML or MJML image snippet with an escaped URL attribute. */
+export const imageMarkupForFormat = (format: "html" | "mjml", url: string) => {
   const safeUrl = escapeHtmlAttribute(url);
 
   return format === "mjml"

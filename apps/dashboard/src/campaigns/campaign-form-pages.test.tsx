@@ -11,11 +11,10 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { DateTime, Deferred, Effect, Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import { authClient } from "../auth/auth-client.ts";
 import {
   ACME,
   renderWithOrganizations,
@@ -176,6 +175,14 @@ describe("writing and editing a campaign", () => {
     );
 
     await screen.findByLabelText("Subject");
+    expect(
+      screen
+        .getByRole("button", { name: "Save & send test" })
+        .getAttribute("type")
+    ).toBe("button");
+    expect(
+      screen.getByRole("button", { name: "Save draft" }).getAttribute("type")
+    ).toBe("submit");
     writeTheEmail();
     submit("Save draft");
 
@@ -215,6 +222,14 @@ describe("writing and editing a campaign", () => {
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
     await screen.findByLabelText("Subject");
+    expect(
+      screen
+        .getByRole("button", { name: "Save & send test" })
+        .getAttribute("type")
+    ).toBe("button");
+    expect(
+      screen.getByRole("button", { name: "Save draft" }).getAttribute("type")
+    ).toBe("submit");
     writeTheEmail();
     submit("Save draft");
 
@@ -299,39 +314,6 @@ describe("writing and editing a campaign", () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(`/campaigns/${DRAFT.id}`)
     );
-  });
-
-  it("lets a draft be edited when no provider is connected and hides Save & send test", async () => {
-    const update = answerWith({ ...DRAFT, providerConnectionId: null }, 200);
-
-    server.use(
-      ...ready({ connections: [] }),
-      http.get(CAMPAIGN, () =>
-        HttpResponse.json({ ...DRAFT, providerConnectionId: null })
-      ),
-      http.put(CAMPAIGN, update.handler)
-    );
-    renderWithOrganizations(
-      <EditCampaignPage
-        campaignId={CampaignIdSchema.make(DRAFT.id)}
-        organization={organization}
-      />
-    );
-
-    await screen.findByDisplayValue(DRAFT.subject);
-    expect(screen.getByRole("note").textContent).toContain(
-      "No provider connected yet. Save this draft first, then connect a provider before sending."
-    );
-    expect(
-      screen.queryByRole("button", { name: "Save & send test" })
-    ).toBeNull();
-    type("Subject", "Updated without provider");
-    submit("Save changes");
-
-    await expect(update.received).resolves.toMatchObject({
-      providerConnectionId: null,
-      subject: "Updated without provider",
-    });
   });
 
   it("saves a changed draft and goes back to its page", async () => {
@@ -515,15 +497,6 @@ describe("writing and editing a campaign", () => {
     ).toContainEqual([[OFFERS.id], [CUSTOMERS.id]]);
   });
 
-  it("says Will reach 0 subscribed contacts when nobody matches, and still allows saving", async () => {
-    server.use(...ready({ lists: [ROAST], recipients: 0 }));
-    renderWithOrganizations(<NewCampaignPage organization={organization} />);
-
-    await expect(
-      screen.findByText("Will reach 0 subscribed contacts")
-    ).resolves.toBeDefined();
-  });
-
   it("says when it couldn't count recipients, and counts again with Try again", async () => {
     let asked = 0;
 
@@ -549,101 +522,78 @@ describe("writing and editing a campaign", () => {
     expect(reach.textContent).toBe("Will reach 3 subscribed contacts");
   });
 
-  it.each([
-    [
-      "a chosen list was deleted",
-      () => HttpResponse.json({ _tag: "ListNotFound" }, { status: 404 }),
-      "A list you chose was deleted. Choose another.",
-    ],
-    [
-      "a chosen segment was deleted",
-      () => HttpResponse.json({ _tag: "SegmentNotFound" }, { status: 404 }),
-      "A segment you chose was deleted. Choose another.",
-    ],
-    [
-      "the chosen provider connection was deleted",
-      () =>
-        HttpResponse.json(
-          { _tag: "ProviderConnectionNotFound" },
-          { status: 404 }
-        ),
-      "The provider connection you chose was deleted. Choose another.",
-    ],
-    [
-      "hosted tracking needs a tracking domain",
-      () =>
-        HttpResponse.json({ _tag: "TrackingDomainRequired" }, { status: 409 }),
-      "Hosted installs require a verified tracking domain before open or click tracking can be turned on.",
-    ],
-    [
-      "the server can't be reached",
-      () => HttpResponse.error(),
-      "Mailquilt couldn’t save the draft. Check your connection, then try again.",
-    ],
-  ])(
-    "says why a new draft couldn't be saved when %s",
-    async (_, fail, message) => {
-      server.use(...ready(), http.post(CAMPAIGNS, fail));
+  it("shows an inline alert and stays on the page when creating a new draft fails", async () => {
+    server.use(
+      ...ready(),
+      http.post(CAMPAIGNS, () =>
+        HttpResponse.json({ _tag: "ListNotFound" }, { status: 404 })
+      )
+    );
 
-      const router = renderWithOrganizations(
-        <NewCampaignPage organization={organization} />
-      );
+    const router = renderWithOrganizations(
+      <NewCampaignPage organization={organization} />
+    );
 
-      await screen.findByLabelText("Subject");
-      writeTheEmail();
-      submit("Save draft");
+    await screen.findByLabelText("Subject");
+    writeTheEmail();
+    submit("Save draft");
 
-      await expect(screen.findByRole("alert")).resolves.toHaveProperty(
-        "textContent",
-        message
-      );
-      expect(router.state.location.pathname).toBe("/");
-    }
-  );
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "A list you chose was deleted. Choose another."
+    );
+    expect(router.state.location.pathname).toBe("/");
+  });
 
-  it.each([
-    [
-      "the campaign was deleted",
-      () => HttpResponse.json({ _tag: "CampaignNotFound" }, { status: 404 }),
-      "This campaign was deleted, so it can’t be saved.",
-    ],
-    [
-      "the campaign is no longer a draft",
-      () => HttpResponse.json({ _tag: "CampaignNotDraft" }, { status: 409 }),
-      "This campaign was scheduled or has started sending, so it can’t be changed now.",
-    ],
-    [
-      "the server can't be reached",
-      () => HttpResponse.error(),
-      "Mailquilt couldn’t save your changes. Check your connection, then try again.",
-    ],
-  ])(
-    "says why draft changes couldn't be saved when %s",
-    async (_, fail, message) => {
-      server.use(
-        ...ready(),
-        http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
-        http.put(CAMPAIGN, fail)
-      );
+  it("shows an inline alert and stays on the page when saving draft edits fails", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.put(CAMPAIGN, () => HttpResponse.error())
+    );
 
-      const router = renderWithOrganizations(
-        <EditCampaignPage
-          campaignId={CampaignIdSchema.make(DRAFT.id)}
-          organization={organization}
-        />
-      );
+    const router = renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
 
-      await screen.findByDisplayValue(DRAFT.subject);
-      type("Subject", "Updated subject");
-      submit("Save changes");
+    await screen.findByDisplayValue(DRAFT.subject);
+    type("Subject", "Updated subject");
+    submit("Save changes");
 
-      await expect(screen.findByRole("alert")).resolves.toHaveProperty(
-        "textContent",
-        message
-      );
-      expect(router.state.location.pathname).toBe("/");
-    }
-  );
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "Mailquilt couldn’t save your changes. Check your connection, then try again."
+    );
+    expect(router.state.location.pathname).toBe("/");
+  });
+
+  it("asks Leave without saving? when navigating away from a dirty CampaignForm", async () => {
+    server.use(...ready());
+
+    const router = renderWithOrganizations(
+      <NewCampaignPage organization={organization} />
+    );
+
+    await screen.findByLabelText("Subject");
+    type("Subject", "Unsaved campaign draft");
+
+    void router.navigate({ to: "/campaigns" });
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Leave without saving?",
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+      ).toBeNull();
+    });
+    expect(router.state.location.pathname).toBe("/");
+  });
 
   it("says when the draft to edit isn't in the Organization", async () => {
     server.use(
@@ -708,52 +658,6 @@ describe("writing and editing a campaign", () => {
     }
   );
 
-  it("does not submit CampaignForm when pressing Enter in the Preview tab contact filter", async () => {
-    let created = 0;
-
-    server.use(
-      ...ready(),
-      http.get(`${ORGANIZATION}/contacts`, () =>
-        HttpResponse.json({
-          contacts: [],
-          next: "cnt_01h455vb4pex5vsknk084sn02q",
-          previous: null,
-          start: 0,
-          total: 60,
-        })
-      ),
-      http.post(CAMPAIGNS, () => {
-        created += 1;
-
-        return HttpResponse.json(DRAFT, { status: 201 });
-      })
-    );
-    renderWithOrganizations(<NewCampaignPage organization={organization} />);
-
-    await screen.findByLabelText("Subject");
-    type("Subject", "Unfinished draft");
-    type("Content", "<p>Hello {{ email }}</p>");
-    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
-
-    fireEvent.click(
-      await screen.findByRole("combobox", { name: /Preview as/u })
-    );
-
-    const filterInput = await screen.findByLabelText(
-      "Filter preview contacts by email"
-    );
-
-    const enter = new KeyboardEvent("keydown", {
-      bubbles: true,
-      cancelable: true,
-      key: "Enter",
-    });
-
-    fireEvent(filterInput, enter);
-    expect(enter.defaultPrevented).toBeTruthy();
-    expect(created).toBe(0);
-  });
-
   it("keeps CampaignForm mounted with unsaved edits when CampaignNotDraft or ListNotFound happens on save", async () => {
     let campaignData: typeof DRAFT | typeof SENT = DRAFT;
     let listsData: readonly (typeof ROAST)[] = [ROAST];
@@ -799,29 +703,6 @@ describe("writing and editing a campaign", () => {
       screen.findByText("A list you chose was deleted. Choose another.")
     ).resolves.toBeDefined();
     expect(screen.getByDisplayValue("Important unsaved edits")).toBeDefined();
-  });
-
-  it("shows rate-limit guidance when saving a draft returns RateLimited", async () => {
-    server.use(
-      ...ready(),
-      http.post(CAMPAIGNS, () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 30 },
-          { status: 429 }
-        )
-      )
-    );
-    renderWithOrganizations(<NewCampaignPage organization={organization} />);
-
-    await screen.findByLabelText("Subject");
-    type("Subject", "Rate limited draft");
-    type("Content", "<p>Hello</p>");
-    submit("Save draft");
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain("30 seconds");
-    expect(alert.textContent).not.toContain("Check your connection");
   });
 
   it("does not query recipient count when more than MAX_CAMPAIGN_LISTS lists are selected", async () => {
@@ -1045,39 +926,6 @@ describe("writing and editing a campaign", () => {
       openSwitch.hasAttribute("disabled") &&
         clickSwitch.hasAttribute("disabled")
     ).toBeTruthy();
-  });
-
-  it("enables open and click tracking without a banner on hosted installs once the tracking domain is verified", async () => {
-    const verifiedPayload = {
-      ...ACME,
-      trackingDomain: "track.acme.example",
-      trackingDomainLastCheck: null,
-      trackingDomainVerifiedAt: "2026-12-19T12:00:00.000Z",
-    };
-
-    const verifiedOrg = Schema.decodeUnknownSync(Organization)({
-      ...ACME,
-      trackingDomain: "track.acme.example",
-      trackingDomainLastCheck: null,
-      trackingDomainVerifiedAt: DateTime.makeUnsafe("2026-12-19T12:00:00.000Z"),
-    });
-
-    server.use(...ready({ hosted: true, organization: verifiedPayload }));
-
-    renderWithOrganizations(<NewCampaignPage organization={verifiedOrg} />);
-
-    await screen.findByLabelText("Subject");
-
-    expect(screen.queryByText("Tracking domain required")).toBeNull();
-    expect(
-      screen.queryByText("Verify your tracking domain to enable tracking")
-    ).toBeNull();
-
-    const openSwitch = screen.getByRole("switch", { name: "Track opens" });
-    const clickSwitch = screen.getByRole("switch", { name: "Track clicks" });
-
-    expect(openSwitch.hasAttribute("disabled")).toBeFalsy();
-    expect(clickSwitch.hasAttribute("disabled")).toBeFalsy();
   });
 
   it("waits for /api/instance before rendering NewCampaignPage and EditCampaignPage so hosted installs never flash enabled tracking switches", async () => {
@@ -1385,9 +1233,10 @@ describe("writing and editing a campaign", () => {
     expect(within(dialog).queryByRole("searchbox")).toBeNull();
   });
 
-  it("labels the template filter as page-scoped when paginated and hides it on load errors, restoring focus inside the dialog on retry", async () => {
+  it("labels the template filter as page-scoped when paginated, keeps LoadFailed mounted while retrying, and restores focus inside the dialog", async () => {
     const TEMPLATE_ID = "tpl_01h455vb4pex5vsknk084sn02q";
-    let failList = true;
+    let calls = 0;
+    const retryGate = Promise.withResolvers<undefined>();
 
     const templateSummary = {
       createdAt: "2026-12-01T09:00:00.000Z",
@@ -1409,10 +1258,14 @@ describe("writing and editing a campaign", () => {
           total: 0,
         })
       ),
-      http.get(`${ORGANIZATION}/templates`, () => {
-        if (failList) {
+      http.get(`${ORGANIZATION}/templates`, async () => {
+        calls += 1;
+
+        if (calls === 1) {
           return new HttpResponse(null, { status: 503 });
         }
+
+        await retryGate.promise;
 
         return HttpResponse.json({
           next: TEMPLATE_ID,
@@ -1445,8 +1298,10 @@ describe("writing and editing a campaign", () => {
 
     expect(within(dialog).queryByRole("searchbox")).toBeNull();
     retryButton.focus();
-    failList = false;
     fireEvent.click(retryButton);
+    expect(within(dialog).getByText("Templates didn’t load")).toBeDefined();
+
+    retryGate.resolve(undefined);
 
     const filterInput = await within(dialog).findByRole("searchbox", {
       name: "Filter this page",
@@ -1521,153 +1376,6 @@ describe("writing and editing a campaign", () => {
       "This template was deleted."
     );
     await waitFor(() => expect(listCalls).toBeGreaterThan(1));
-  });
-
-  it("handles RateLimited and SignInRequired when picking a template", async () => {
-    const TEMPLATE_ID = "tpl_01h455vb4pex5vsknk084sn02q";
-    let mode: "rate-limited" | "sign-in" = "rate-limited";
-    let sessionSignals = 0;
-
-    const unsubscribe = authClient.$store.atoms.$sessionSignal?.listen(() => {
-      sessionSignals += 1;
-    });
-
-    const templateSummary = {
-      createdAt: "2026-12-01T09:00:00.000Z",
-      format: "html",
-      id: TEMPLATE_ID,
-      name: "Spring Roast Template",
-      subject: "Spring roast",
-      updatedAt: "2026-12-02T09:00:00.000Z",
-    };
-
-    server.use(
-      ...ready(),
-      http.get(`${ORGANIZATION}/contacts`, () =>
-        HttpResponse.json({
-          contacts: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 0,
-        })
-      ),
-      http.get(`${ORGANIZATION}/templates`, () =>
-        HttpResponse.json({
-          next: null,
-          previous: null,
-          start: 0,
-          templates: [templateSummary],
-          total: 1,
-        })
-      ),
-      http.get(`${ORGANIZATION}/templates/:templateId`, () =>
-        mode === "rate-limited"
-          ? HttpResponse.json(
-              { _tag: "RateLimited", retryAfterSeconds: 30 },
-              { status: 429 }
-            )
-          : HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 })
-      )
-    );
-
-    try {
-      renderWithOrganizations(<NewCampaignPage organization={organization} />);
-
-      await screen.findByLabelText("Subject");
-      fireEvent.click(
-        screen.getByRole("button", { name: "Start from template" })
-      );
-
-      const dialog = await screen.findByRole("dialog", {
-        name: "Start from template",
-      });
-
-      fireEvent.click(
-        await within(dialog).findByRole("button", {
-          name: /Spring Roast Template/u,
-        })
-      );
-
-      await expect(within(dialog).findByRole("alert")).resolves.toHaveProperty(
-        "textContent",
-        "Too many requests. Wait 30 seconds and try again."
-      );
-
-      mode = "sign-in";
-      fireEvent.click(
-        within(dialog).getByRole("button", { name: /Spring Roast Template/u })
-      );
-
-      await expect(within(dialog).findByRole("alert")).resolves.toHaveProperty(
-        "textContent",
-        "You’ve been signed out. Sign in again, then try again."
-      );
-      expect(sessionSignals).toBeGreaterThan(0);
-    } finally {
-      unsubscribe?.();
-    }
-  });
-
-  it("keeps LoadFailed mounted and hides filter while retrying a failed template picker query", async () => {
-    let templateCalls = 0;
-    const retryGate = Promise.withResolvers<undefined>();
-
-    server.use(
-      ...ready(),
-      http.get(`${ORGANIZATION}/templates`, async () => {
-        templateCalls += 1;
-
-        if (templateCalls === 1) {
-          return new HttpResponse(null, { status: 500 });
-        }
-
-        await retryGate.promise;
-
-        return HttpResponse.json({
-          next: null,
-          previous: null,
-          start: 0,
-          templates: [
-            {
-              createdAt: "2026-11-26T09:00:00.000Z",
-              format: "html",
-              id: "tpl_01h455vb4pex5vsknk084sn02r",
-              name: "Spring Roast Template",
-              subject: "Spring Roast",
-              updatedAt: "2026-11-26T09:00:00.000Z",
-            },
-          ],
-          total: 1,
-        });
-      })
-    );
-
-    renderWithOrganizations(<NewCampaignPage organization={organization} />);
-
-    await screen.findByLabelText("Subject");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Start from template" })
-    );
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Start from template",
-    });
-
-    await expect(
-      within(dialog).findByText("Templates didn’t load")
-    ).resolves.toBeDefined();
-    expect(within(dialog).queryByRole("searchbox")).toBeNull();
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
-    expect(within(dialog).getByText("Templates didn’t load")).toBeDefined();
-
-    retryGate.resolve(undefined);
-
-    await expect.poll(() => templateCalls).toBe(2);
-    await expect(
-      within(dialog).findByRole("button", { name: /Spring Roast Template/u })
-    ).resolves.toBeDefined();
   });
 
   it("preselects segmentId on NewCampaignPage and reports missing segments", async () => {
@@ -2015,69 +1723,25 @@ describe("writing and editing a campaign", () => {
     renderWithOrganizations(<NewCampaignPage organization={organization} />);
 
     await screen.findByLabelText("Subject");
-    type("Subject", "Spring issue");
-    type("Content", "<h1>Hello world</h1><p>Fresh beans are in.</p>");
+    type("Subject", "Spring issue {{ first_name | default: 'reader' }}");
+    type("Content", "<h1>Hello {{ email }}</h1><p>Fresh beans are in.</p>");
 
     fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
 
-    await expect(screen.findByText("Spring issue")).resolves.toBeDefined();
+    await expect(
+      screen.findByText("Spring issue reader")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByTitle("Preview of the email").getAttribute("srcdoc")
+    ).toContain("Hello preview@example.com");
     expect(screen.getByRole("button", { name: "Desktop" })).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Plain text" }));
 
     await expect(
-      screen.findByText(/Hello world\s+Fresh beans are in\./u)
+      screen.findByText(/Hello preview@example\.com\s+Fresh beans are in\./u)
     ).resolves.toBeDefined();
     expect(screen.queryByRole("button", { name: "Desktop" })).toBeNull();
-  });
-
-  it("focuses the first invalid field when Save & send test is submitted through submitForm", async () => {
-    server.use(...ready());
-
-    renderWithOrganizations(<NewCampaignPage organization={organization} />);
-
-    const subjectInput = await screen.findByLabelText("Subject");
-    fireEvent.click(screen.getByRole("button", { name: "Save & send test" }));
-
-    await expect(screen.findByText("Enter a subject.")).resolves.toBeDefined();
-    expect(document.activeElement).toBe(subjectInput);
-  });
-
-  it("keeps Save draft as the default form submit button instead of Save & send test", async () => {
-    const create = answerWith(DRAFT, 201);
-
-    server.use(...ready(), http.post(CAMPAIGNS, create.handler));
-
-    const router = renderWithOrganizations(
-      <NewCampaignPage organization={organization} />
-    );
-
-    const subjectInput = await screen.findByLabelText("Subject");
-
-    const saveAndTestButton = screen.getByRole("button", {
-      name: "Save & send test",
-    });
-
-    const saveDraftButton = screen.getByRole("button", { name: "Save draft" });
-
-    expect(saveAndTestButton.getAttribute("type")).toBe("button");
-    expect(saveDraftButton.getAttribute("type")).toBe("submit");
-
-    writeTheEmail();
-    const form = subjectInput.closest("form");
-
-    if (form === null) {
-      throw new Error("Expected subject input to be inside a form");
-    }
-
-    fireEvent.submit(form);
-
-    await expect(create.received).resolves.toMatchObject({
-      subject: "December roast: Ethiopia Guji Hambela",
-    });
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe(`/campaigns/${DRAFT.id}`)
-    );
   });
 
   it("coerces sampleFirst to false on load for drafts whose connection lacks feedback tracking", async () => {
@@ -2286,58 +1950,27 @@ describe("writing and editing a campaign", () => {
       missingHeading: null,
       subject: "Unsaved draft subject",
     });
-  });
 
-  it("transitions a clean draft when background refetches return non-draft or null", async () => {
-    const queryClient = createTestQueryClient();
-
-    const key = [
-      "organizations",
-      organization.id,
-      "campaigns",
-      "one",
-      DRAFT.id,
-    ];
-
-    let response:
-      | { readonly kind: "draft" }
-      | { readonly kind: "scheduled" }
-      | { readonly kind: "missing" } = { kind: "draft" };
-
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => {
-        if (response.kind === "missing") {
-          return HttpResponse.json(
-            { _tag: "CampaignNotFound" },
-            { status: 404 }
-          );
-        }
-
-        return HttpResponse.json(
-          response.kind === "scheduled" ? SCHEDULED : DRAFT
-        );
-      })
-    );
-
+    cleanup();
+    const cleanClient = createTestQueryClient();
+    response = { kind: "draft" };
     renderWithOrganizations(
       <EditCampaignPage
         campaignId={CampaignIdSchema.make(DRAFT.id)}
         organization={organization}
       />,
-      { queryClient }
+      { queryClient: cleanClient }
     );
-
     await screen.findByDisplayValue(DRAFT.subject);
 
     response = { kind: "scheduled" };
-    await queryClient.invalidateQueries({ queryKey: key });
+    await cleanClient.invalidateQueries({ queryKey: key });
     await expect(
       screen.findByRole("heading", { name: "This campaign is scheduled" })
     ).resolves.toBeDefined();
 
     response = { kind: "missing" };
-    await queryClient.invalidateQueries({ queryKey: key });
+    await cleanClient.invalidateQueries({ queryKey: key });
     await expect(
       screen.findByRole("heading", { name: "This campaign isn’t here" })
     ).resolves.toBeDefined();

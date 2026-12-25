@@ -49,23 +49,49 @@ type BlockTone = Extract<
   "danger" | "grey" | "ink" | "pale" | "slot"
 >;
 
-const ProportionalBar = ({ report }: { report: CampaignReport }) => {
+/** Computes proportional bar segment percentages for a Campaign report. */
+export const proportionalBarSharesOf = (report: CampaignReport) => {
   const attempted = report.sent + report.failed;
 
   if (attempted === 0) {
-    return <div aria-hidden="true" className="mq-report-bar" />;
+    return { kind: "empty" as const };
   }
 
   if (!report.feedbackTracked) {
-    const sentPct = (report.sent / attempted) * ONE_HUNDRED;
-    const failedPct = (report.failed / attempted) * ONE_HUNDRED;
+    return {
+      failedPct: (report.failed / attempted) * ONE_HUNDRED,
+      kind: "untracked" as const,
+      sentPct: (report.sent / attempted) * ONE_HUNDRED,
+    };
+  }
 
+  const asyncBounced = Math.max(0, report.sent - report.delivered);
+
+  return {
+    asyncBounced,
+    bouncedPct: (asyncBounced / attempted) * ONE_HUNDRED,
+    deliveredPct: (report.delivered / attempted) * ONE_HUNDRED,
+    failedPct: (report.failed / attempted) * ONE_HUNDRED,
+    kind: "tracked" as const,
+  };
+};
+
+const ProportionalBar = ({ report }: { report: CampaignReport }) => {
+  const shares = proportionalBarSharesOf(report);
+
+  if (shares.kind === "empty") {
+    return <div aria-hidden="true" className="mq-report-bar" />;
+  }
+
+  if (shares.kind === "untracked") {
     // SAFETY: a CSS custom property, which React passes through to the style attribute but CSSProperties doesn't list.
-    const sentShare = { "--mq-share": `${sentPct}%` } as React.CSSProperties;
+    const sentShare = {
+      "--mq-share": `${shares.sentPct}%`,
+    } as React.CSSProperties;
 
     // SAFETY: as above.
     const failedShare = {
-      "--mq-share": `${failedPct}%`,
+      "--mq-share": `${shares.failedPct}%`,
     } as React.CSSProperties;
 
     return (
@@ -86,23 +112,20 @@ const ProportionalBar = ({ report }: { report: CampaignReport }) => {
     );
   }
 
-  const asyncBounced = Math.max(0, report.sent - report.delivered);
-  const deliveredPct = (report.delivered / attempted) * ONE_HUNDRED;
-  const bouncedPct = (asyncBounced / attempted) * ONE_HUNDRED;
-  const failedPct = (report.failed / attempted) * ONE_HUNDRED;
-
   // SAFETY: a CSS custom property, which React passes through to the style attribute but CSSProperties doesn't list.
   const deliveredShare = {
-    "--mq-share": `${deliveredPct}%`,
+    "--mq-share": `${shares.deliveredPct}%`,
   } as React.CSSProperties;
 
   // SAFETY: as above.
   const bouncedShare = {
-    "--mq-share": `${bouncedPct}%`,
+    "--mq-share": `${shares.bouncedPct}%`,
   } as React.CSSProperties;
 
   // SAFETY: as above.
-  const failedShare = { "--mq-share": `${failedPct}%` } as React.CSSProperties;
+  const failedShare = {
+    "--mq-share": `${shares.failedPct}%`,
+  } as React.CSSProperties;
 
   return (
     <div aria-hidden="true" className="mq-report-bar">
@@ -112,7 +135,7 @@ const ProportionalBar = ({ report }: { report: CampaignReport }) => {
           style={deliveredShare}
         />
       ) : null}
-      {asyncBounced > 0 ? (
+      {shares.asyncBounced > 0 ? (
         <div
           className="mq-report-seg-bounced w-(--mq-share)"
           style={bouncedShare}
@@ -439,7 +462,8 @@ const ReportLoadFailed = ({
   );
 };
 
-const UntrackedFeedbackNotice = ({
+/** Resolves untracked-feedback notice copy and whether to render the setup link. */
+export const untrackedFeedbackNoticeOf = ({
   canManage,
   connection,
 }: {
@@ -469,6 +493,27 @@ const UntrackedFeedbackNotice = ({
       : `${recordedLead} are recorded, along with opens and clicks when enabled. Ask an organization admin or owner to set up bounce and complaint webhooks on ${connection.name} for future sends.`;
   }
 
+  return {
+    body,
+    setupHref:
+      canManage && connection !== undefined && !nowTracked
+        ? `/providers/${connection.id}/bounces`
+        : null,
+  };
+};
+
+const UntrackedFeedbackNotice = ({
+  canManage,
+  connection,
+}: {
+  readonly canManage: boolean;
+  readonly connection: ProviderConnection | undefined;
+}) => {
+  const { body, setupHref } = untrackedFeedbackNoticeOf({
+    canManage,
+    connection,
+  });
+
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-dashed border-(--mq-logo-slot) px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="flex flex-col gap-1">
@@ -477,16 +522,16 @@ const UntrackedFeedbackNotice = ({
         </p>
         <p className="text-sm text-kumo-subtle">{body}</p>
       </div>
-      {canManage && connection !== undefined && !nowTracked ? (
+      {setupHref === null ? null : (
         <LinkButton
           className="shrink-0 self-start sm:self-center"
-          href={`/providers/${connection.id}/bounces`}
+          href={setupHref}
           size="sm"
           variant="secondary"
         >
           Set up bounce tracking
         </LinkButton>
-      ) : null}
+      )}
     </div>
   );
 };

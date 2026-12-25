@@ -154,12 +154,7 @@ export const turnstileCaptchaLayer = (config: TurnstileConfig) =>
     })
   );
 
-/**
- * Validates optional Turnstile environment variables (`TURNSTILE_SITE_KEY` and
- * `TURNSTILE_SECRET_KEY`). Dies if only one is set, or if `hosted` is `true`
- * and Turnstile is not configured.
- */
-export const parseOptionalTurnstile = (
+const parseOptionalTurnstile = (
   siteKey: string | undefined,
   secretKey: string | undefined,
   hosted: boolean

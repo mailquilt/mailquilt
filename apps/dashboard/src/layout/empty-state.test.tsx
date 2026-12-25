@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { useRef } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { NeedsOrganization } from "../audience/needs-organization.tsx";
 import { EmptyState, LoadFailed } from "./empty-state.tsx";
@@ -45,8 +45,6 @@ const DialogWithRetry = ({ loaded }: { loaded: boolean }) => {
 };
 
 describe(LoadFailed, () => {
-  afterEach(cleanup);
-
   it("keeps Try again focusable while it retries, and doesn't retry twice", () => {
     const retry = vi.fn<() => void>();
     render(
@@ -110,8 +108,6 @@ describe(LoadFailed, () => {
 });
 
 describe(EmptyState, () => {
-  afterEach(cleanup);
-
   it("renders a single h1 for standalone empty states like NeedsOrganization", () => {
     render(<NeedsOrganization title="Contacts" />);
 

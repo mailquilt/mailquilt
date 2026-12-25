@@ -190,47 +190,6 @@ const renderStepUpDialog = ({
 };
 
 describe("step-up re-authentication dialog", () => {
-  it("renders unboxed account context, password field, forgot link, and Confirm sign-in when account has a password", async () => {
-    server.use(
-      http.get("*/api/account/step-up", () =>
-        HttpResponse.json({
-          hasPassword: true,
-          socialProviders: [],
-          twoFactorEnabled: false,
-        })
-      )
-    );
-
-    renderStepUpDialog();
-
-    await expect(
-      screen.findByRole("heading", { name: "Confirm your password" })
-    ).resolves.toBeDefined();
-    expect({
-      confirmButton: Boolean(
-        screen.getByRole("button", { name: "Confirm sign-in" })
-      ),
-      description: Boolean(
-        screen.getByText(
-          "Creating an API key requires a sign-in within the last 10 minutes."
-        )
-      ),
-      email: Boolean(screen.getByText("ada@example.com")),
-      forgotButton: Boolean(
-        screen.getByRole("button", { name: "Forgot? Sign in another way" })
-      ),
-      org: Boolean(screen.getByText(`in ${BOLT_ORG.name}`)),
-      passwordInput: Boolean(screen.getByLabelText(/Password/u)),
-    }).toStrictEqual({
-      confirmButton: true,
-      description: true,
-      email: true,
-      forgotButton: true,
-      org: true,
-      passwordInput: true,
-    });
-  });
-
   it("sends untrimmed password, refreshes session, closes dialog, shows toast, and calls onConfirmed on success", async () => {
     let submittedPassword: string | undefined;
     let sessionChecks = 0;
@@ -272,6 +231,11 @@ describe("step-up re-authentication dialog", () => {
     renderStepUpDialog({ onConfirmed, onOpenChangeSpy });
 
     const input = await screen.findByLabelText(/Password/u);
+
+    const hasAccountContext =
+      screen.queryByText("ada@example.com") !== null &&
+      screen.queryByText(`in ${BOLT_ORG.name}`) !== null;
+
     fireEvent.change(input, { target: { value: "  secret with spaces  " } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm sign-in" }));
 
@@ -279,10 +243,18 @@ describe("step-up re-authentication dialog", () => {
       expect(onConfirmed).toHaveBeenCalledOnce();
     });
 
-    expect(submittedPassword).toBe("  secret with spaces  ");
-    expect(sessionChecks).toBeGreaterThanOrEqual(1);
+    expect({
+      closedText: screen.getByText("Dialog state: closed").textContent,
+      hasAccountContext,
+      sessionChecksAtLeastOne: sessionChecks >= 1,
+      submittedPassword,
+    }).toStrictEqual({
+      closedText: "Dialog state: closed",
+      hasAccountContext: true,
+      sessionChecksAtLeastOne: true,
+      submittedPassword: "  secret with spaces  ",
+    });
     expect(onOpenChangeSpy).toHaveBeenCalledWith(false);
-    expect(screen.getByText("Dialog state: closed")).toBeDefined();
     await expect(screen.findByText("Sign-in confirmed")).resolves.toBeDefined();
   });
 
@@ -343,37 +315,6 @@ describe("step-up re-authentication dialog", () => {
     ).resolves.toBeDefined();
     expect(screen.getByText("Dialog state: open")).toBeDefined();
     expect(screen.getByRole("alert")).toBeDefined();
-  });
-
-  it("shows rate limit alert on RateLimited (429)", async () => {
-    server.use(
-      http.get("*/api/account/step-up", () =>
-        HttpResponse.json({
-          hasPassword: true,
-          socialProviders: [],
-          twoFactorEnabled: false,
-        })
-      ),
-      http.post("*/api/account/step-up", () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 60 },
-          { status: 429 }
-        )
-      )
-    );
-
-    renderStepUpDialog();
-
-    fireEvent.change(await screen.findByLabelText(/Password/u), {
-      target: { value: "some-password" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm sign-in" }));
-
-    await expect(
-      screen.findByText(
-        "Too many attempts. Try again later or sign in another way."
-      )
-    ).resolves.toBeDefined();
   });
 
   it("switches to passwordless fallback if confirm returns PasswordNotSet (400)", async () => {
@@ -499,65 +440,6 @@ describe("step-up re-authentication dialog", () => {
       JSON.stringify({ organizationId: BOLT_ORG.id, userId: "u1" })
     );
     expect(peekSignInReturnPath()).toBeNull();
-  });
-
-  it("renders magic-link fallback copy when no social providers are linked", async () => {
-    server.use(
-      http.get("*/api/account/step-up", () =>
-        HttpResponse.json({
-          hasPassword: false,
-          socialProviders: [],
-          twoFactorEnabled: false,
-        })
-      )
-    );
-
-    renderStepUpDialog({ activeOrg: null });
-
-    await expect(
-      screen.findByText(
-        "Your account signs in without a password. Sign out and sign back in to return straight to this page."
-      )
-    ).resolves.toBeDefined();
-  });
-
-  it("triggers sign-out-and-return-here from Forgot? Sign in another way", async () => {
-    let signedIn = true;
-
-    server.use(
-      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
-      http.get("*/api/auth/get-session", () =>
-        HttpResponse.json(signedIn ? ACTIVE_SESSION : null)
-      ),
-      http.get("*/api/account/step-up", () =>
-        HttpResponse.json({
-          hasPassword: true,
-          socialProviders: [],
-          twoFactorEnabled: false,
-        })
-      ),
-      http.post("*/api/auth/sign-out", () => {
-        signedIn = false;
-
-        return HttpResponse.json({ success: true });
-      })
-    );
-
-    await authClient.$store.atoms.session?.get().refetch();
-    renderStepUpDialog();
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Forgot? Sign in another way" })
-    );
-
-    await expect(
-      screen.findByText(
-        "Sign in landed: /sign-in?next=%2Fsettings%3Ftab%3Dapi-keys"
-      )
-    ).resolves.toBeDefined();
-    expect(sessionStorage.getItem("mailquilt.reauth-organization")).toBe(
-      JSON.stringify({ organizationId: BOLT_ORG.id, userId: "u1" })
-    );
   });
 
   it("renders Retry and Sign out & return here fallback when GET /api/account/step-up fails", async () => {

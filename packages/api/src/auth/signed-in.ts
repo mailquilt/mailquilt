@@ -8,6 +8,7 @@ import { OrganizationIdSchema, UserIdSchema } from "@repo/domain";
 import { DateTime, Effect, Option, Redacted, Schema } from "effect";
 import { HttpServerRequest } from "effect/http";
 
+import { clientIpFromHeaderOrPeer } from "../client-ip.ts";
 import { resolveBetterAuth } from "./better-auth.ts";
 import { AuthConfig } from "./config.ts";
 import { attachRateLimitHeaders } from "./rate-limit-headers.ts";
@@ -32,15 +33,6 @@ const organizationIdFromUrl = (url: string) => {
 
   return decodeOrganizationId(raw);
 };
-
-const clientIpFromHeaderOrPeer = (
-  request: HttpServerRequest.HttpServerRequest,
-  header: Option.Option<string>
-) =>
-  Option.match(header, {
-    onNone: () => request.remoteAddress,
-    onSome: (name) => Option.fromNullishOr(request.headers[name]),
-  });
 
 const isCrossOriginWrite = (
   request: HttpServerRequest.HttpServerRequest,

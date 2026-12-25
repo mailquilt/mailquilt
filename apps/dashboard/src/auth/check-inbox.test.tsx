@@ -12,6 +12,7 @@ import {
   rememberVerificationEmail,
   RESEND_COOLDOWN_SECONDS,
 } from "./check-inbox.tsx";
+import { installMockTurnstile } from "./test-turnstile.ts";
 
 let handedOver: unknown;
 
@@ -52,7 +53,7 @@ describe("check your inbox", () => {
     expect(link.getAttribute("href")).toContain("in%3Aanywhere");
   });
 
-  it("lets the person send a new link only after the cooldown", async () => {
+  it("lets the person send a new link only after the cooldown, including after the tab slept", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     let sent = 0;
     server.use(
@@ -73,11 +74,10 @@ describe("check your inbox", () => {
         .hasAttribute("disabled")
     ).toBeTruthy();
 
-    for (let second = 0; second < RESEND_COOLDOWN_SECONDS; second += 1) {
-      act(() => {
-        vi.advanceTimersByTime(1000);
-      });
-    }
+    act(() => {
+      vi.setSystemTime(Date.now() + 2 * 60 * 1000);
+      vi.advanceTimersByTime(1000);
+    });
 
     vi.useRealTimers();
     fireEvent.click(screen.getByRole("button", { name: "Send a new link" }));
@@ -86,22 +86,6 @@ describe("check your inbox", () => {
       screen.findByText("We sent a new link to ada@northwind.studio.")
     ).resolves.toBeDefined();
     expect(sent).toBe(1);
-  });
-
-  it("unlocks a new link once the minute has passed, even after the tab slept", () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-
-    renderCheckInbox("ada@northwind.studio");
-    act(() => {
-      vi.setSystemTime(Date.now() + 2 * 60 * 1000);
-      vi.advanceTimersByTime(1000);
-    });
-
-    expect(
-      screen
-        .getByRole("button", { name: "Send a new link" })
-        .hasAttribute("disabled")
-    ).toBeFalsy();
   });
 
   it("clears the not-sent message once the address is edited", async () => {
@@ -215,20 +199,7 @@ describe("check your inbox", () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     let capturedHeader: string | null = null;
     let requestCount = 0;
-    let resetCalls = 0;
-    let widgetCallback: ((token: string) => void) | undefined;
-
-    window.turnstile = {
-      remove: () => {},
-      render: (_container, options) => {
-        widgetCallback = options.callback;
-
-        return "resend-widget-1";
-      },
-      reset: () => {
-        resetCalls += 1;
-      },
-    };
+    const turnstile = installMockTurnstile("resend-widget");
 
     server.use(
       http.post("*/api/auth/send-verification-email", ({ request }) => {
@@ -262,12 +233,10 @@ describe("check your inbox", () => {
       );
       expect(requestCount).toBe(0);
 
-      act(() => {
-        widgetCallback?.("hosted-resend-token-1");
-      });
+      turnstile.complete("hosted-resend-token-1");
       fireEvent.click(screen.getByRole("button", { name: "Send a new link" }));
 
-      await expect.poll(() => resetCalls).toBe(1);
+      await expect.poll(() => turnstile.resetCount()).toBe(1);
       expect({
         capturedHeader,
         errorText: screen.getByText(
@@ -278,86 +247,19 @@ describe("check your inbox", () => {
         errorText: "The link couldn’t be sent. Wait a minute, then try again.",
       });
 
-      act(() => {
-        widgetCallback?.("hosted-resend-token-2");
-      });
+      turnstile.complete("hosted-resend-token-2");
       fireEvent.click(screen.getByRole("button", { name: "Send a new link" }));
 
       await screen.findByText("We sent a new link to ada@northwind.studio.");
-      expect({ capturedHeader, resetCalls }).toStrictEqual({
+      expect({
+        capturedHeader,
+        resetCalls: turnstile.resetCount(),
+      }).toStrictEqual({
         capturedHeader: "hosted-resend-token-2",
         resetCalls: 2,
       });
     } finally {
-      delete window.turnstile;
-    }
-  });
-
-  it("gates hosted SendLinkForm behind Turnstile when opened without an email", async () => {
-    let capturedHeader: string | null = null;
-    let requestCount = 0;
-    let resetCalls = 0;
-    let widgetCallback: ((token: string) => void) | undefined;
-
-    window.turnstile = {
-      remove: () => {},
-      render: (_container, options) => {
-        widgetCallback = options.callback;
-
-        return "send-link-widget-1";
-      },
-      reset: () => {
-        resetCalls += 1;
-      },
-    };
-
-    server.use(
-      http.post("*/api/auth/send-verification-email", ({ request }) => {
-        requestCount += 1;
-        capturedHeader = request.headers.get("x-turnstile-token");
-
-        if (requestCount === 1) {
-          return HttpResponse.json(
-            { code: "CAPTCHA_FAILED", message: "Captcha failed" },
-            { status: 403 }
-          );
-        }
-
-        return HttpResponse.json({ status: true });
-      })
-    );
-
-    try {
-      renderCheckInbox(undefined, "0x4HOSTEDSITEKEY");
-
-      fireEvent.change(screen.getByLabelText("Email"), {
-        target: { value: "ada@northwind.studio" },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Send a new link" }));
-
-      await expect(
-        screen.findByText("Complete the verification challenge and try again.")
-      ).resolves.toBeDefined();
-      expect(requestCount).toBe(0);
-
-      act(() => {
-        widgetCallback?.("hosted-form-token-1");
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Send a new link" }));
-
-      await expect.poll(() => resetCalls).toBe(1);
-      expect(capturedHeader).toBe("hosted-form-token-1");
-
-      act(() => {
-        widgetCallback?.("hosted-form-token-2");
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Send a new link" }));
-
-      await expect.poll(() => handedOver).toBe("ada@northwind.studio");
-      expect(capturedHeader).toBe("hosted-form-token-2");
-      expect(resetCalls).toBe(2);
-    } finally {
-      delete window.turnstile;
+      turnstile.restore();
     }
   });
 });

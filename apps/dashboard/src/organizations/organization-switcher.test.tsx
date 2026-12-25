@@ -1,4 +1,3 @@
-import { Sidebar } from "@cloudflare/kumo";
 import {
   act,
   cleanup,
@@ -11,7 +10,10 @@ import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AccountContext } from "../layout/session-gates.tsx";
+import {
+  instanceStatusHandler,
+  makeInstanceStatus,
+} from "../layout/app.fixture.ts";
 import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
@@ -22,29 +24,17 @@ import {
   parentRouteForOrganizationSwitch,
   useOrganizations,
 } from "./organizations.tsx";
-import {
-  ACME,
-  BOLT,
-  renderInAppRouter,
-  renderWithOrganizations,
-  TestOrganizationsProvider,
-} from "./test-organizations.tsx";
+import { ACME, BOLT, renderWithOrganizations } from "./test-organizations.tsx";
 
 const OWNER_USER_ID = "usr_01jq8m4k9v2x7m3n5p8q1r2s3t";
 const OTHER_OWNER_USER_ID = "usr_01jq8m4k9v2x7m3n5p8q1r2s3u";
 
-const instanceStatus = (hosted: boolean) => ({
-  hosted,
-  imageUploadsEnabled: false,
-  magicLinkEnabled: hosted,
-  setUp: true,
-  signUp: hosted ? "open" : "invite-only",
-  socialProviders: { github: false, google: false },
-  publicPagesOrigin: null,
-  telemetryEnvDisabled: false,
-  trackingCnameTarget: null,
-  turnstileSiteKey: null,
-});
+const instanceStatus = (hosted: boolean) =>
+  makeInstanceStatus({
+    hosted,
+    magicLinkEnabled: hosted,
+    signUp: hosted ? "open" : "invite-only",
+  });
 
 const billingPayload = (
   overrides: Partial<{
@@ -98,26 +88,21 @@ const renderSwitcherAs = (
     readonly initialEntries?: string[];
   }
 ) =>
-  renderInAppRouter(
-    <AccountContext
-      value={{
+  renderWithOrganizations(
+    <>
+      <OrganizationSwitcher />
+      <main id="main" tabIndex={-1} />
+      {options?.children}
+    </>,
+    {
+      account: {
         email: "ada@example.com",
         id: userId,
         instanceAdmin: false,
         name: "Ada",
-      }}
-    >
-      <TestOrganizationsProvider>
-        <Sidebar.Provider>
-          <OrganizationSwitcher />
-          <main id="main" tabIndex={-1} />
-          {options?.children}
-        </Sidebar.Provider>
-      </TestOrganizationsProvider>
-    </AccountContext>,
-    options?.initialEntries === undefined
-      ? undefined
-      : { initialEntries: options.initialEntries }
+      },
+      initialEntries: options?.initialEntries,
+    }
   );
 
 const makeTestOrg = (suffix: string, name: string) => ({
@@ -177,16 +162,12 @@ const openNewOrganization = async () => {
 describe("organization switcher", () => {
   beforeEach(() => {
     server.use(
-      http.get("*/api/instance", () =>
-        HttpResponse.json(instanceStatus(false))
-      ),
+      instanceStatusHandler(),
       http.get("*/api/invitations/pending", () => HttpResponse.json([]))
     );
   });
 
   afterEach(() => {
-    sessionStorage.clear();
-    localStorage.clear();
     window.happyDOM?.setViewport({ height: 768, width: 1024 });
   });
 
@@ -306,11 +287,11 @@ describe("organization switcher", () => {
   });
 
   it.each([
-    { layout: "desktop dialog", width: 1024 },
-    { layout: "phone sheet", width: 390 },
+    { focusesField: true, layout: "desktop dialog", width: 1024 },
+    { focusesField: false, layout: "phone sheet", width: 390 },
   ])(
-    "creates an organization from the menu's $layout, switches to it and says so",
-    async ({ width }) => {
+    "creates an organization from the menu's $layout, manages focus, switches to it and says so",
+    async ({ focusesField, width }) => {
       window.happyDOM?.setViewport({ height: 844, width });
       let organizations: readonly (typeof ACME | typeof BOLT)[] = [ACME];
       server.use(
@@ -331,21 +312,25 @@ describe("organization switcher", () => {
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "New organization" })
       );
-      fireEvent.change(await screen.findByLabelText("Organization name"), {
-        target: { value: "Bolt Weekly" },
-      });
+      const field = await screen.findByLabelText("Organization name");
+
+      await expect
+        .poll(() => document.activeElement === field)
+        .toBe(focusesField);
+
+      fireEvent.change(field, { target: { value: "Bolt Weekly" } });
       fireEvent.click(
         screen.getByRole("button", { name: "Create organization" })
       );
 
-      await expect(
-        screen.findByRole("button", {
-          name: "Organization: Bolt Weekly, Owner",
-        })
-      ).resolves.toBeDefined();
+      const switcher = await screen.findByRole("button", {
+        name: "Organization: Bolt Weekly, Owner",
+      });
+
       await expect(
         screen.findByText("Created Bolt Weekly")
       ).resolves.toBeDefined();
+      await expect.poll(() => document.activeElement).toBe(switcher);
     }
   );
 
@@ -440,60 +425,6 @@ describe("organization switcher", () => {
     await expect
       .poll(() => screen.queryByLabelText("Organization name"))
       .toHaveProperty("value", "Bolt Weekly");
-  });
-
-  it("puts the cursor in the name field when the desktop dialog opens", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
-    );
-
-    renderWithOrganizations(<OrganizationSwitcher />);
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Organization: Acme Newsletter, Owner",
-      })
-    );
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "New organization" })
-    );
-    const field = await screen.findByLabelText("Organization name");
-
-    await expect.poll(() => document.activeElement).toBe(field);
-  });
-
-  it("returns focus to the switcher after creating from the phone sheet", async () => {
-    window.happyDOM?.setViewport({ height: 844, width: 390 });
-    let organizations: readonly (typeof ACME | typeof BOLT)[] = [ACME];
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json(organizations)),
-      http.post("*/api/organizations", () => {
-        organizations = [ACME, BOLT];
-
-        return HttpResponse.json(BOLT, { status: 201 });
-      })
-    );
-
-    renderWithOrganizations(<OrganizationSwitcher />);
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Organization: Acme Newsletter, Owner",
-      })
-    );
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "New organization" })
-    );
-    fireEvent.change(await screen.findByLabelText("Organization name"), {
-      target: { value: "Bolt Weekly" },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Create organization" })
-    );
-
-    const switcher = await screen.findByRole("button", {
-      name: "Organization: Bolt Weekly, Owner",
-    });
-
-    await expect.poll(() => document.activeElement).toBe(switcher);
   });
 
   it("stays inert without requesting billing on self-hosted installs", async () => {
@@ -1065,20 +996,36 @@ describe("organization switcher", () => {
       name: "Search organizations",
     });
 
+    const menu = search.closest('[role="menu"]');
+
     fireEvent.change(search, { target: { value: "zeta" } });
 
-    expect(
-      screen.getByRole("menuitemradio", { name: /Zeta Studio/u })
-    ).toBeDefined();
-    expect(
-      screen.queryByRole("menuitemradio", { name: /Beta Digest/u })
-    ).toBeNull();
+    const filteredState = {
+      betaVisible:
+        screen.queryByRole("menuitemradio", { name: /Beta Digest/u }) !== null,
+      hasMenu: menu !== null,
+      scrollRole: menu?.querySelector(".overflow-y-auto")?.getAttribute("role"),
+      searchWrapperRole: search.parentElement?.getAttribute("role"),
+      zetaVisible:
+        screen.queryByRole("menuitemradio", { name: /Zeta Studio/u }) !== null,
+    };
 
     fireEvent.change(search, { target: { value: "nonexistent" } });
 
-    expect(
-      screen.getByText("No organizations match “nonexistent”.")
-    ).toBeDefined();
+    expect({
+      emptyMessage:
+        screen.queryByText("No organizations match “nonexistent”.") !== null,
+      filteredState,
+    }).toStrictEqual({
+      emptyMessage: true,
+      filteredState: {
+        betaVisible: false,
+        hasMenu: true,
+        scrollRole: "presentation",
+        searchWrapperRole: "presentation",
+        zetaVisible: true,
+      },
+    });
   });
 
   it("shows a Suspended badge next to suspended organizations in the switcher list and trigger", async () => {
@@ -1766,42 +1713,5 @@ describe("organization switcher", () => {
     await expect(
       screen.findByRole("button", { name: "Organization: Bolt Weekly, Owner" })
     ).resolves.toBeDefined();
-  });
-
-  it("assigns role=presentation to intermediate search and scroll wrappers inside role=menu", async () => {
-    const sixOrgs = [
-      makeTestOrg("2a", "Org 1"),
-      makeTestOrg("2b", "Org 2"),
-      makeTestOrg("2c", "Org 3"),
-      makeTestOrg("2d", "Org 4"),
-      makeTestOrg("2e", "Org 5"),
-      makeTestOrg("2f", "Org 6"),
-    ];
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json(sixOrgs)),
-      http.get("*/api/invitations/pending", () => HttpResponse.json([]))
-    );
-
-    renderWithOrganizations(<OrganizationSwitcher />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Organization: Org 1/u })
-    );
-
-    const searchInput = await screen.findByRole("searchbox", {
-      name: "Search organizations",
-    });
-
-    const menu = searchInput.closest('[role="menu"]');
-
-    expect(menu).not.toBeNull();
-    expect(searchInput.parentElement?.getAttribute("role")).toBe(
-      "presentation"
-    );
-
-    const scrollWrapper = menu?.querySelector(".overflow-y-auto");
-
-    expect(scrollWrapper?.getAttribute("role")).toBe("presentation");
   });
 });

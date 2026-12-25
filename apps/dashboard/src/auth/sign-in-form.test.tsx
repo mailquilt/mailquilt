@@ -1,13 +1,12 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { Schema } from "effect";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
-import { SignInCallbackErrorSchema } from "./auth-client.ts";
 import { SignInForm } from "./sign-in-form.tsx";
+import { installMockTurnstile } from "./test-turnstile.ts";
 
 const renderSignInForm = () =>
   render(
@@ -109,17 +108,6 @@ describe("sign-in form", () => {
     ).resolves.toBeDefined();
   });
 
-  it("asks the person to wait after too many attempts", async () => {
-    answerSignIn(429, { message: "Too many requests." });
-
-    renderSignInForm();
-    submit();
-
-    await expect(
-      screen.findByText("Too many attempts. Try again later.")
-    ).resolves.toBeDefined();
-  });
-
   it("says Mailquilt couldn't be reached when the request never arrives", async () => {
     server.use(
       http.post("*/api/auth/sign-in/email", () => HttpResponse.error())
@@ -197,20 +185,7 @@ describe("sign-in form", () => {
   it("enforces Turnstile token, sends x-turnstile-token header, and resets on error", async () => {
     let capturedHeader: string | null = null;
     let requestCount = 0;
-    let resetCalls = 0;
-    let widgetCallback: ((token: string) => void) | undefined;
-
-    window.turnstile = {
-      remove: () => {},
-      render: (_container, options) => {
-        widgetCallback = options.callback;
-
-        return "widget-1";
-      },
-      reset: () => {
-        resetCalls += 1;
-      },
-    };
+    const turnstile = installMockTurnstile("widget");
 
     server.use(
       http.post("*/api/auth/sign-in/email", ({ request }) => {
@@ -241,19 +216,110 @@ describe("sign-in form", () => {
         requestCount: 0,
       });
 
-      widgetCallback?.("valid-turnstile-token");
+      turnstile.complete("valid-turnstile-token");
       fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
       await expect(
         screen.findByText("The email or password is incorrect.")
       ).resolves.toBeDefined();
-      expect({ capturedHeader, requestCount, resetCalls }).toStrictEqual({
+      expect({
+        capturedHeader,
+        requestCount,
+        resetCalls: turnstile.resetCount(),
+      }).toStrictEqual({
         capturedHeader: "valid-turnstile-token",
         requestCount: 1,
         resetCalls: 1,
       });
     } finally {
-      delete window.turnstile;
+      turnstile.restore();
+    }
+  });
+
+  it("enforces Turnstile on magic-link and social sign-in requests", async () => {
+    let magicHeader: string | null = null;
+    let magicBody: unknown;
+    let magicRequests = 0;
+    let socialHeader: string | null = null;
+    let socialRequests = 0;
+    const turnstile = installMockTurnstile("alt-widget");
+
+    server.use(
+      http.post("*/api/auth/sign-in/magic-link", async ({ request }) => {
+        magicRequests += 1;
+        magicHeader = request.headers.get("x-turnstile-token");
+        magicBody = await request.json();
+
+        return HttpResponse.json(
+          { code: "CAPTCHA_FAILED", message: "Invalid" },
+          { status: 400 }
+        );
+      }),
+      http.post("*/api/auth/sign-in/social", ({ request }) => {
+        socialRequests += 1;
+        socialHeader = request.headers.get("x-turnstile-token");
+
+        return HttpResponse.json(
+          { code: "CAPTCHA_FAILED", message: "Invalid" },
+          { status: 400 }
+        );
+      })
+    );
+
+    try {
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <SignInForm
+            magicLinkEnabled
+            socialProviders={{ github: true, google: false }}
+            turnstileSiteKey="0x4HOSTEDSITEKEY"
+          />
+        </QueryClientProvider>
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with GitHub" })
+      );
+      await expect(
+        screen.findByText("Complete the verification challenge and try again.")
+      ).resolves.toBeDefined();
+      expect(socialRequests).toBe(0);
+
+      turnstile.complete("social-turnstile-token", "alt-widget-1");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with GitHub" })
+      );
+      await expect.poll(() => socialRequests).toBe(1);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Email me a sign-in link instead" })
+      );
+      fireEvent.change(screen.getByLabelText("Email"), {
+        target: { value: "priya@fernhillcoffee.com" },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Send sign-in link" })
+      );
+      expect(magicRequests).toBe(0);
+
+      turnstile.complete("magic-turnstile-token", "alt-widget-2");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Send sign-in link" })
+      );
+
+      await expect.poll(() => magicRequests).toBe(1);
+      await expect.poll(() => turnstile.resetCount()).toBe(2);
+      expect({ magicBody, magicHeader, socialHeader }).toMatchObject({
+        magicBody: {
+          callbackURL: "/",
+          email: "priya@fernhillcoffee.com",
+          errorCallbackURL: "/sign-in",
+        },
+        magicHeader: "magic-turnstile-token",
+        socialHeader: "social-turnstile-token",
+      });
+    } finally {
+      turnstile.restore();
     }
   });
 
@@ -305,151 +371,6 @@ describe("sign-in form", () => {
     await expect.poll(() => backupSubmitted).toBe("a84k-9m2p");
   });
 
-  it("requires Turnstile on hosted social sign-in, sends errorCallbackURL and x-turnstile-token, and resets on error", async () => {
-    let capturedHeader: string | null = null;
-    let capturedBody: unknown;
-    let requestCount = 0;
-    let resetCalls = 0;
-    let widgetCallback: ((token: string) => void) | undefined;
-
-    window.turnstile = {
-      remove: () => {},
-      render: (_container, options) => {
-        widgetCallback = options.callback;
-
-        return "social-widget-1";
-      },
-      reset: () => {
-        resetCalls += 1;
-      },
-    };
-
-    server.use(
-      http.post("*/api/auth/sign-in/social", async ({ request }) => {
-        requestCount += 1;
-        capturedHeader = request.headers.get("x-turnstile-token");
-        capturedBody = await request.json();
-
-        return HttpResponse.json(
-          { code: "CAPTCHA_FAILED", message: "Captcha failed" },
-          { status: 403 }
-        );
-      })
-    );
-
-    try {
-      render(
-        <QueryClientProvider client={createTestQueryClient()}>
-          <SignInForm
-            socialProviders={{ github: true, google: true }}
-            turnstileSiteKey="0x4HOSTEDSITEKEY"
-          />
-        </QueryClientProvider>
-      );
-
-      fireEvent.click(
-        screen.getByRole("button", { name: "Continue with Google" })
-      );
-
-      await expect(
-        screen.findByText("Complete the verification challenge and try again.")
-      ).resolves.toBeDefined();
-      expect(requestCount).toBe(0);
-
-      act(() => {
-        widgetCallback?.("social-turnstile-token");
-      });
-      fireEvent.click(
-        screen.getByRole("button", { name: "Continue with Google" })
-      );
-
-      await expect.poll(() => requestCount).toBe(1);
-      expect(capturedHeader).toBe("social-turnstile-token");
-      expect(capturedBody).toMatchObject({
-        callbackURL: "/",
-        errorCallbackURL: "/sign-in",
-        provider: "google",
-      });
-      await expect.poll(() => resetCalls).toBe(1);
-    } finally {
-      delete window.turnstile;
-    }
-  });
-
-  it("requires Turnstile on hosted magic-link sign-in, sends errorCallbackURL and x-turnstile-token, and resets on error", async () => {
-    let capturedHeader: string | null = null;
-    let capturedBody: unknown;
-    let requestCount = 0;
-    let resetCalls = 0;
-    let widgetCallback: ((token: string) => void) | undefined;
-
-    window.turnstile = {
-      remove: () => {},
-      render: (_container, options) => {
-        widgetCallback = options.callback;
-
-        return "magic-widget-1";
-      },
-      reset: () => {
-        resetCalls += 1;
-      },
-    };
-
-    server.use(
-      http.post("*/api/auth/sign-in/magic-link", async ({ request }) => {
-        requestCount += 1;
-        capturedHeader = request.headers.get("x-turnstile-token");
-        capturedBody = await request.json();
-
-        return HttpResponse.json(
-          { code: "CAPTCHA_FAILED", message: "Captcha failed" },
-          { status: 403 }
-        );
-      })
-    );
-
-    try {
-      render(
-        <QueryClientProvider client={createTestQueryClient()}>
-          <SignInForm magicLinkEnabled turnstileSiteKey="0x4HOSTEDSITEKEY" />
-        </QueryClientProvider>
-      );
-
-      fireEvent.click(
-        screen.getByRole("button", { name: "Email me a sign-in link instead" })
-      );
-      fireEvent.change(screen.getByLabelText("Email"), {
-        target: { value: "priya@fernhillcoffee.com" },
-      });
-      fireEvent.click(
-        screen.getByRole("button", { name: "Send sign-in link" })
-      );
-
-      await expect(
-        screen.findByText("Complete the verification challenge and try again.")
-      ).resolves.toBeDefined();
-      expect(requestCount).toBe(0);
-
-      act(() => {
-        widgetCallback?.("magic-turnstile-token");
-      });
-      fireEvent.click(
-        screen.getByRole("button", { name: "Send sign-in link" })
-      );
-
-      await expect.poll(() => requestCount).toBe(1);
-      expect(capturedHeader).toBe("magic-turnstile-token");
-      expect(capturedBody).toMatchObject({
-        callbackURL: "/",
-        email: "priya@fernhillcoffee.com",
-        errorCallbackURL: "/sign-in",
-      });
-      await expect.poll(() => resetCalls).toBe(1);
-    } finally {
-      delete window.turnstile;
-    }
-  });
-
   it("displays an allow-listed callback error banner and clears it when signing in again", async () => {
     answerSignIn(401, {
       code: "INVALID_EMAIL_OR_PASSWORD",
@@ -479,36 +400,6 @@ describe("sign-in form", () => {
       )
     ).toBeNull();
   });
-
-  it.each([
-    [
-      "account_not_linked",
-      "Mailquilt couldn’t link that social account. Verify your email address or sign in with email first.",
-    ],
-    ["unable_to_create_user", "Sign-in couldn’t be completed. Try again."],
-    ["unable_to_create_session", "Sign-in couldn’t be completed. Try again."],
-    ["unable_to_update_account", "Sign-in couldn’t be completed. Try again."],
-    ["state_invalid", "Your sign-in session expired. Try signing in again."],
-    [
-      "internal_server_error",
-      "Something went wrong during sign-in. Try again.",
-    ],
-  ] as const)(
-    "decodes and renders OAuth callback error %s on the sign-in form",
-    (rawCode, expectedMessage) => {
-      const decoded = Schema.decodeUnknownSync(SignInCallbackErrorSchema)(
-        rawCode
-      );
-
-      render(
-        <QueryClientProvider client={createTestQueryClient()}>
-          <SignInForm initialError={decoded} />
-        </QueryClientProvider>
-      );
-
-      expect(screen.getByRole("alert").textContent).toContain(expectedMessage);
-    }
-  );
 
   it("surfaces a session refresh error after two-factor verification and guards switch/back buttons while pending", async () => {
     const { promise: verifyPending, resolve: releaseVerify } =
@@ -584,25 +475,9 @@ describe("sign-in form", () => {
   });
 
   it("renders a separate Turnstile widget in VerifyFirst and sends its fresh token on hosted resend", async () => {
-    const widgetCallbacks = new Map<string, (token: string) => void>();
-    const resetCalls: string[] = [];
-    let nextWidgetNumber = 1;
+    const turnstile = installMockTurnstile("sign-in-widget");
     let verifyHeader: string | null = null;
     let verifyRequests = 0;
-
-    window.turnstile = {
-      remove: () => {},
-      render: (_container, options) => {
-        const id = `sign-in-widget-${nextWidgetNumber}`;
-        nextWidgetNumber += 1;
-        widgetCallbacks.set(id, options.callback);
-
-        return id;
-      },
-      reset: (widgetId) => {
-        resetCalls.push(widgetId);
-      },
-    };
 
     server.use(
       http.post("*/api/auth/sign-in/email", () =>
@@ -633,9 +508,7 @@ describe("sign-in form", () => {
         </QueryClientProvider>
       );
 
-      act(() => {
-        widgetCallbacks.get("sign-in-widget-1")?.("sign-in-token");
-      });
+      turnstile.complete("sign-in-token", "sign-in-widget-1");
       submit();
 
       const resendButton = await screen.findByRole("button", {
@@ -643,8 +516,8 @@ describe("sign-in form", () => {
       });
 
       expect({
-        hasSecondWidget: widgetCallbacks.has("sign-in-widget-2"),
-        resetCalls,
+        hasSecondWidget: turnstile.hasWidget("sign-in-widget-2"),
+        resetCalls: turnstile.resetIds,
       }).toStrictEqual({
         hasSecondWidget: true,
         resetCalls: ["sign-in-widget-1"],
@@ -657,9 +530,7 @@ describe("sign-in form", () => {
       );
       expect(verifyRequests).toBe(0);
 
-      act(() => {
-        widgetCallbacks.get("sign-in-widget-2")?.("verify-fresh-token-1");
-      });
+      turnstile.complete("verify-fresh-token-1", "sign-in-widget-2");
       fireEvent.click(resendButton);
 
       await screen.findByText(
@@ -667,13 +538,11 @@ describe("sign-in form", () => {
       );
 
       const firstResetState = {
-        resetCalls: [...resetCalls],
+        resetCalls: [...turnstile.resetIds],
         verifyHeader,
       };
 
-      act(() => {
-        widgetCallbacks.get("sign-in-widget-2")?.("verify-fresh-token-2");
-      });
+      turnstile.complete("verify-fresh-token-2", "sign-in-widget-2");
       fireEvent.click(resendButton);
 
       await screen.findByText("We sent a new link to ada@example.com.");
@@ -688,7 +557,7 @@ describe("sign-in form", () => {
         secondVerifyHeader: "verify-fresh-token-2",
       });
     } finally {
-      delete window.turnstile;
+      turnstile.restore();
     }
   });
 

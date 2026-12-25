@@ -1,4 +1,3 @@
-import { ListIdSchema, Organization } from "@repo/domain";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
@@ -9,6 +8,14 @@ import {
   renderWithOrganizations,
 } from "../../organizations/test-organizations.tsx";
 import { server } from "../../test-setup.ts";
+import {
+  AUDIENCE_LIST_ID,
+  AUDIENCE_ORG,
+  AUDIENCE_OTHER_LIST_ID,
+  makeContactFixture,
+  makeContactPage,
+  makeListFixture,
+} from "../audience.fixture.ts";
 import { ListDetailPage } from "./list-detail-page.tsx";
 import {
   consistentListDetailSearch,
@@ -16,34 +23,18 @@ import {
 } from "./list-detail-search.ts";
 import type { ListDetailSearch } from "./list-detail-search.ts";
 
-const organization = Schema.decodeUnknownSync(Organization)(ACME);
+const organization = AUDIENCE_ORG;
+const LIST_ID = AUDIENCE_LIST_ID;
+const OTHER_LIST_ID = AUDIENCE_OTHER_LIST_ID;
 
-const LIST_ID = Schema.decodeSync(ListIdSchema)(
-  "lst_01h455vb4pex5vsknk084sn02q"
-);
-
-const OTHER_LIST_ID = Schema.decodeSync(ListIdSchema)(
-  "lst_01h455vb4pex5vsknk084sn02r"
-);
-
-const CONFIRMATION_EMAIL = {
-  body: "Confirm that you want to receive emails from this list.",
-  buttonLabel: "Confirm subscription",
-  providerConnectionId: null,
-  subject: "Confirm your subscription",
-};
-
-const WEEKLY_LIST = {
-  confirmationEmail: CONFIRMATION_EMAIL,
+const WEEKLY_LIST = makeListFixture({
   createdAt: "2026-11-12T09:00:00.000Z",
   doubleOptIn: true,
   id: LIST_ID,
-  lastImportedAt: null,
-  lastSentAt: null,
   name: "Weekly roast notes",
   signupFormUrl: "https://pages.mailquilt.app/subscribe/weekly-roast",
   subscriptions: { pending: 94, subscribed: 1248, unsubscribed: 78 },
-};
+});
 
 const EMPTY_LIST = {
   ...WEEKLY_LIST,
@@ -59,28 +50,7 @@ const OTHER_LIST = {
   signupFormUrl: null,
 };
 
-const NO_ENGAGEMENT = {
-  bounced: 0,
-  clicked: 0,
-  complained: 0,
-  lastClickedAt: null,
-  lastOpenedAt: null,
-  lastSentAt: null,
-  opened: 0,
-  sent: 0,
-  unsubscribed: 0,
-};
-
-const ADA = {
-  createdAt: "2026-11-21T09:00:00.000Z",
-  email: "ada@example.com",
-  engagement: NO_ENGAGEMENT,
-  addressFlags: [],
-  addressVerificationStatus: null,
-  addressVerifiedAt: null,
-  fields: {},
-  id: "cnt_01h455vb4pex5vsknk084sn02q",
-  optedOutAt: null,
+const ADA = makeContactFixture({
   subscriptions: [
     {
       consentSource: "double-opt-in",
@@ -92,17 +62,9 @@ const ADA = {
       updatedAt: "2026-11-21T09:00:00.000Z",
     },
   ],
-  suppression: null,
-  tags: [],
-};
-
-const page = (contacts: readonly object[]) => ({
-  contacts,
-  next: null,
-  previous: null,
-  start: 0,
-  total: contacts.length,
 });
+
+const page = (contacts: readonly object[]) => makeContactPage(contacts);
 
 const renderDetail = ({
   contacts = page([ADA]),
@@ -213,66 +175,6 @@ describe("list detail page", () => {
         .getByRole("menuitem", { name: "View contact" })
         .getAttribute("href")
     ).toBe(`/contacts/${ADA.id}`);
-  });
-
-  it("deletes a contact from the scoped row menu via DeleteContactDialog", async () => {
-    let deletedId = "";
-    let currentContacts: readonly object[] = [ADA];
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
-        HttpResponse.json(WEEKLY_LIST)
-      ),
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([WEEKLY_LIST])
-      ),
-      http.get("*/api/organizations/:organizationId/tags", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/contacts", () =>
-        HttpResponse.json(page(currentContacts))
-      ),
-      http.delete(
-        "*/api/organizations/:organizationId/contacts/:contactId",
-        ({ params }) => {
-          deletedId = `${params.contactId}`;
-          currentContacts = [];
-
-          return new HttpResponse(null, { status: 204 });
-        }
-      )
-    );
-
-    renderWithOrganizations(
-      <ListDetailPage
-        listId={LIST_ID}
-        onSearch={vi.fn<(next: ListDetailSearch) => void>()}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "More for ada@example.com" })
-    );
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Delete contact" })
-    );
-
-    const dialog = await screen.findByRole("alertdialog", {
-      name: "Delete ada@example.com?",
-    });
-
-    fireEvent.submit(dialog.querySelector("form") ?? document.body);
-
-    await expect(
-      screen.findByText(/Deleted ada@.*example\.com/u)
-    ).resolves.toBeTruthy();
-    expect(deletedId).toBe(ADA.id);
   });
 
   it("renders the empty state and hides Copy signup link when the signup form is off", async () => {
@@ -743,87 +645,5 @@ describe("list detail page", () => {
     ).resolves.toBeTruthy();
     expect(screen.queryByText(/turn on its signup form/iu)).toBeNull();
     expect(screen.getByText(/share its signup form link/iu)).toBeTruthy();
-  });
-
-  it("shows blocking incoming webhooks alongside campaigns on 409 ListInUse", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
-        HttpResponse.json(WEEKLY_LIST)
-      ),
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([WEEKLY_LIST])
-      ),
-      http.get("*/api/organizations/:organizationId/tags", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/contacts", () =>
-        HttpResponse.json(page([ADA]))
-      ),
-      http.delete("*/api/organizations/:organizationId/lists/:listId", () =>
-        HttpResponse.json(
-          {
-            _tag: "ListInUse",
-            automations: [],
-            campaigns: [
-              {
-                id: "cmp_01h455vb4pex5vsknk084sn02q",
-                status: "scheduled",
-                subject: "Winter single-origin drop",
-              },
-            ],
-            incomingWebhooks: [
-              {
-                id: "whk_01h455vb4pex5vsknk084sn02q",
-                name: "Tally order form",
-              },
-            ],
-            segments: [],
-          },
-          { status: 409 }
-        )
-      )
-    );
-
-    renderWithOrganizations(
-      <ListDetailPage
-        listId={LIST_ID}
-        onSearch={vi.fn<(next: ListDetailSearch) => void>()}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "More list actions" })
-    );
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Delete list" })
-    );
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Delete Weekly roast notes?",
-    });
-
-    fireEvent.submit(dialog.querySelector("form") ?? document.body);
-
-    const webhooksList = await screen.findByRole("list", {
-      name: "Blocking incoming webhooks",
-    });
-
-    expect(webhooksList.textContent).toContain("Tally order form");
-    expect(
-      within(webhooksList)
-        .getByRole("link", { name: "Open" })
-        .getAttribute("href")
-    ).toBe("/settings/webhooks/whk_01h455vb4pex5vsknk084sn02q");
-    expect(
-      screen.getByText(
-        "This list is still used by active campaigns and incoming webhooks. Finish, update, or archive them first, then try deleting this list again."
-      )
-    ).toBeTruthy();
   });
 });

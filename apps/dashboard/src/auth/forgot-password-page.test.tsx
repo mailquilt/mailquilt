@@ -18,6 +18,7 @@ import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { authClient, UNREACHABLE_MESSAGE } from "./auth-client.ts";
 import { ForgotPasswordPage } from "./forgot-password-page.tsx";
+import { installMockTurnstile } from "./test-turnstile.ts";
 
 const renderForgotPassword = ({
   magicLinkEnabled = true,
@@ -260,20 +261,7 @@ describe("forgot-password page", () => {
   it("enforces Turnstile on hosted installs, sends x-turnstile-token, and resets on error", async () => {
     let capturedHeader: string | null = null;
     let requestCount = 0;
-    let resetCalls = 0;
-    let widgetCallback: ((token: string) => void) | undefined;
-
-    window.turnstile = {
-      remove: () => {},
-      render: (_container, options) => {
-        widgetCallback = options.callback;
-
-        return "reset-widget-1";
-      },
-      reset: () => {
-        resetCalls += 1;
-      },
-    };
+    const turnstile = installMockTurnstile("reset-widget");
 
     server.use(
       http.post("*/api/auth/request-password-reset", ({ request }) => {
@@ -303,18 +291,16 @@ describe("forgot-password page", () => {
       ).resolves.toBeDefined();
       expect(requestCount).toBe(0);
 
-      act(() => {
-        widgetCallback?.("hosted-reset-token");
-      });
+      turnstile.complete("hosted-reset-token");
       fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
 
-      await expect.poll(() => resetCalls).toBe(1);
+      await expect.poll(() => turnstile.resetCount()).toBe(1);
       expect(capturedHeader).toBe("hosted-reset-token");
       expect(screen.getByRole("alert").textContent).toContain(
         "Complete the verification challenge and try again."
       );
     } finally {
-      delete window.turnstile;
+      turnstile.restore();
     }
   });
 

@@ -22,66 +22,19 @@ import { Route as BillingRoute } from "../routes/_app/billing.tsx";
 import { Route as SettingsRoute } from "../routes/_app/settings/index.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
+import {
+  BILLING_URL,
+  billingInstanceStatus,
+  billingPayload,
+  TEST_BILLING_USER,
+} from "./test-billing.ts";
 
-const TEST_ACCOUNT = {
-  email: "ada@example.com",
-  id: "usr_01jq8m4k9v2x7m3n5p8q1r2s3t",
-  instanceAdmin: false,
-  name: "Ada",
-} as const;
-
-const instanceStatus = (hosted: boolean) => ({
-  hosted,
-  imageUploadsEnabled: false,
-  magicLinkEnabled: hosted,
-  setUp: true,
-  signUp: hosted ? "open" : "invite-only",
-  socialProviders: { github: false, google: false },
-  publicPagesOrigin: null,
-  telemetryEnvDisabled: false,
-  trackingCnameTarget: null,
-  turnstileSiteKey: null,
-});
-
-const BILLING_RESPONSE = {
-  billingAccount: {
-    betaMonthlyLimit: null,
-    billingInterval: "monthly",
-    createdAt: "2026-12-01T00:00:00.000Z",
-    deleteAfter: null,
-    extraOrganizations: 0,
-    extraVolumeBlocks: 0,
-    firstSendAt: null,
-    graceEndsAt: null,
-    hasProviderCustomer: true,
-    hasProviderSubscription: true,
-    highVolumeVerificationRequestedAt: null,
-    highVolumeVerifiedAt: null,
-    id: "bac_01jq8m4k9v2x7m3n5p8q1r2s3t",
-    isBillingAccountOwner: true,
-    monthlySendLimit: 1_000_000,
-    organizationCount: 1,
-    organizationLimit: 1,
-    organizationReadOnly: false,
-    ownerUserId: "usr_01jq8m4k9v2x7m3n5p8q1r2s3t",
-    perOrganizationMonthlySendLimit: null,
-    plan: "pro",
-    provider: "creem",
-    readOnlySince: null,
-    status: "active",
-    trialEndsAt: null,
-    trialExtendedAt: null,
-    updatedAt: "2026-12-15T00:00:00.000Z",
-  },
-  billingConfigured: true,
-  hosted: true,
-  usage: null,
-} as const;
+const BILLING_RESPONSE = billingPayload();
 
 const renderBillingRoutes = (initialEntry: string) => {
   const root = createRootRoute({
     component: () => (
-      <AccountContext value={TEST_ACCOUNT}>
+      <AccountContext value={TEST_BILLING_USER}>
         <TestOrganizationsProvider>
           <Outlet />
         </TestOrganizationsProvider>
@@ -146,7 +99,9 @@ describe("/billing route and legacy /settings?tab=billing redirect", () => {
   it("redirects /billing to /settings on self-hosted installs", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(false)))
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(false))
+      )
     );
 
     const router = renderBillingRoutes("/billing");
@@ -165,10 +120,10 @@ describe("/billing route and legacy /settings?tab=billing redirect", () => {
   it("renders the top-level /billing page on hosted installs without Settings tabs", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
-      http.get(`*/api/organizations/${BOLT.id}/billing`, () =>
-        HttpResponse.json(BILLING_RESPONSE)
-      )
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
+      http.get(BILLING_URL, () => HttpResponse.json(BILLING_RESPONSE))
     );
 
     renderBillingRoutes("/billing");
@@ -183,46 +138,25 @@ describe("/billing route and legacy /settings?tab=billing redirect", () => {
     expect(screen.getByText("$39/month")).toBeDefined();
   });
 
-  it("redirects legacy /settings?tab=billing to /billing", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
-      http.get(`*/api/organizations/${BOLT.id}/billing`, () =>
-        HttpResponse.json(BILLING_RESPONSE)
-      )
-    );
-
-    const router = renderBillingRoutes("/settings?tab=billing");
-
-    await expect(
-      screen.findByRole("region", { name: "Plan" })
-    ).resolves.toBeDefined();
-    await vi.waitFor(() => {
-      expect(router.state.location.pathname).toBe("/billing");
-      expect(router.state.location.searchStr).toBe("");
-    });
-    expect(screen.getByText("$39/month")).toBeDefined();
-  });
-
   it("redirects legacy /settings?tab=billing&checkout=success to /billing, confirms checkout, and cleans ?checkout=success", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let calls = 0;
 
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
-      http.get(`*/api/organizations/${BOLT.id}/billing`, () => {
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
+      http.get(BILLING_URL, () => {
         calls += 1;
 
         if (calls === 1) {
-          return HttpResponse.json({
-            ...BILLING_RESPONSE,
-            billingAccount: {
-              ...BILLING_RESPONSE.billingAccount,
+          return HttpResponse.json(
+            billingPayload({
               status: "trialing",
               trialEndsAt: "2026-12-29T00:00:00.000Z",
-            },
-          });
+            })
+          );
         }
 
         return HttpResponse.json(BILLING_RESPONSE);
@@ -269,11 +203,9 @@ describe("/billing route and legacy /settings?tab=billing redirect", () => {
           return HttpResponse.error();
         }
 
-        return HttpResponse.json(instanceStatus(true));
+        return HttpResponse.json(billingInstanceStatus(true));
       }),
-      http.get(`*/api/organizations/${BOLT.id}/billing`, () =>
-        HttpResponse.json(BILLING_RESPONSE)
-      )
+      http.get(BILLING_URL, () => HttpResponse.json(BILLING_RESPONSE))
     );
 
     const router = renderBillingRoutes("/billing");

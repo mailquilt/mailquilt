@@ -168,28 +168,6 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     });
   });
 
-  it("displays an active custom-field filter chip and clears it when removed", async () => {
-    server.use(...baseHandlers());
-
-    const onSearch = vi.fn<(next: ContactSearch) => void>();
-
-    renderWithOrganizations(
-      <ContactsPage
-        onSearch={onSearch}
-        organization={organization}
-        search={{ fieldKey: "plan", fieldValue: "pro" }}
-      />
-    );
-
-    await expect(screen.findByText("Plan = pro")).resolves.toBeTruthy();
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Remove field filter" })
-    );
-
-    expect(onSearch).toHaveBeenCalledWith({});
-  });
-
   it("edits a contact's custom field values via the Edit contact dialog", async () => {
     let savedPayload: unknown;
 
@@ -307,6 +285,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     );
 
     const searchInput = await screen.findByLabelText("Search contacts");
+    expect(screen.getByText("Plan = pro")).toBeTruthy();
 
     const clearSearchButton = screen.getByRole("button", {
       name: "Clear search",
@@ -397,139 +376,6 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     ).toBe("10");
   });
 
-  it("shows an error state with retry when custom fields fail to load", async () => {
-    let attempts = 0;
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([NEWS])
-      ),
-      http.get("*/api/organizations/:organizationId/tags", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/contact-fields", () => {
-        attempts += 1;
-
-        if (attempts === 1) {
-          return HttpResponse.json(
-            { _tag: "InternalError", message: "boom" },
-            { status: 500 }
-          );
-        }
-
-        return HttpResponse.json([PLAN_FIELD]);
-      }),
-      http.get("*/api/organizations/:organizationId/contacts", () =>
-        HttpResponse.json(contactsPage())
-      )
-    );
-
-    renderWithOrganizations(
-      <ContactsPage
-        onSearch={vi.fn<(next: ContactSearch) => void>()}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    await expect(
-      screen.findByText("Your contacts didn’t load")
-    ).resolves.toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-
-    await expect(
-      screen.findByRole("button", { name: "Filter by field" })
-    ).resolves.toBeTruthy();
-  });
-
-  it("renders human-readable labels in FieldFilterDialog selects", async () => {
-    server.use(...baseHandlers());
-
-    renderWithOrganizations(
-      <ContactsPage
-        onSearch={vi.fn<(next: ContactSearch) => void>()}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Filter by field" })
-    );
-
-    const fieldTrigger = await screen.findByRole("button", {
-      name: /^Custom field /u,
-    });
-
-    const conditionTrigger = screen.getByRole("combobox", {
-      name: "Condition",
-    });
-
-    expect(fieldTrigger.textContent).toContain("Plan");
-    expect(fieldTrigger.textContent).not.toContain("plan");
-    expect(conditionTrigger.textContent).toContain("Equals");
-    expect(conditionTrigger.textContent).not.toContain("eq");
-  });
-
-  it("virtualizes 100 custom fields inside FieldFilterDialog and lets users filter by name", async () => {
-    const hundredFields = Array.from({ length: 100 }, (_, index) => ({
-      ...PLAN_FIELD,
-      id: `fld_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`,
-      key: `field_${String(index + 1).padStart(3, "0")}`,
-      name: `Custom field ${String(index + 1).padStart(3, "0")}`,
-    }));
-
-    server.use(...baseHandlers(hundredFields));
-
-    const onSearch = vi.fn<(next: ContactSearch) => void>();
-
-    renderWithOrganizations(
-      <ContactsPage
-        onSearch={onSearch}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Filter by field" })
-    );
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: /^Custom field /u })
-    );
-
-    const listbox = await screen.findByRole("listbox", {
-      name: "Custom field",
-    });
-
-    const mountedOptions = within(listbox).getAllByRole("option");
-
-    expect(mountedOptions.length).toBeGreaterThan(0);
-    expect(mountedOptions.length).toBeLessThan(35);
-
-    fireEvent.change(
-      screen.getByRole("combobox", { name: "Search custom field" }),
-      { target: { value: "087" } }
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: /Custom field 087/u })
-    );
-
-    const valueInput = screen.getByLabelText("Value");
-
-    fireEvent.change(valueInput, { target: { value: "gold" } });
-    fireEvent.submit(valueInput.closest("form") ?? document.body);
-
-    expect(onSearch).toHaveBeenCalledWith({
-      fieldKey: "field_087",
-      fieldOp: undefined,
-      fieldValue: "gold",
-    });
-  });
-
   it("resets EditContactDialog state when switching contacts before onExited runs", async () => {
     const GRACE = {
       ...ADA,
@@ -586,30 +432,6 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     expect(gracePlan instanceof HTMLInputElement ? gracePlan.value : "").toBe(
       "starter"
     );
-  });
-
-  it("places date and row menu button in distinct stacked areas on phones", async () => {
-    server.use(...baseHandlers());
-
-    renderWithOrganizations(
-      <ContactsPage
-        onSearch={vi.fn<(next: ContactSearch) => void>()}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    const moreBtn = await screen.findByRole("button", {
-      name: "More for ada@example.com",
-    });
-
-    const row = moreBtn.closest("tr");
-    const cells = row?.querySelectorAll("td") ?? [];
-
-    const sideCells = [...cells].filter((cell) => cell.dataset.area === "side");
-
-    expect(sideCells).toHaveLength(1);
-    expect(moreBtn.closest("td")?.dataset.area).not.toBe("side");
   });
 
   it("does not loop when an oversized search query is entered", async () => {

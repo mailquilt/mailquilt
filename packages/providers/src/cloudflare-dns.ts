@@ -222,8 +222,7 @@ export const cloudflareDnsLayer = Layer.effect(
             );
 
             const parsed = yield* boundedBodyText(response, PROVIDER).pipe(
-              Effect.map(decodeZones),
-              Effect.orElseSucceed(() => Option.none())
+              Effect.map(decodeZones)
             );
 
             const first = Option.isSome(parsed)
@@ -254,8 +253,7 @@ export const cloudflareDnsLayer = Layer.effect(
           );
 
           const parsed = yield* boundedBodyText(response, PROVIDER).pipe(
-            Effect.map(decodeDnsRecords),
-            Effect.orElseSucceed(() => Option.none())
+            Effect.map(decodeDnsRecords)
           );
 
           if (Option.isNone(parsed)) {

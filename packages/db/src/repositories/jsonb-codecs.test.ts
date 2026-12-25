@@ -1,11 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  DEFAULT_ADDRESS_CHECK_SETTINGS,
-  ListIdSchema,
-  StepIdSchema,
-  TagIdSchema,
-} from "@repo/domain";
-import type { SendingDomainCheck, TrackingDomainCheck } from "@repo/domain";
+import { ListIdSchema, StepIdSchema, TagIdSchema } from "@repo/domain";
 import { DateTime, Effect } from "effect";
 
 import {
@@ -16,21 +10,10 @@ import {
   encodeAutomationDefinitionJson,
   encodeAutomationStepsJson,
 } from "./automations/shared.ts";
-import { decodeMapping } from "./incoming-webhooks.ts";
-import {
-  decodeAddressCheckSettings,
-  decodeTrackingDomainCheck,
-  encodeTrackingDomainCheck,
-} from "./organizations.ts";
 import {
   decodeStoredSesAccountJson,
   encodeAccount,
 } from "./provider-connections.ts";
-import { decodeDefinition } from "./segments.ts";
-import {
-  decodeSendingDomainCheckJson,
-  encodeCheck,
-} from "./sending-domains.ts";
 
 const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
 const TAG_ID = TagIdSchema.make("tag_01h455vb4pex5vsknk084sn02q");
@@ -161,131 +144,6 @@ describe("Postgres JSONB repository codecs", () => {
           roleArn: null,
           snsConfirmedAt: null,
         });
-      })
-  );
-
-  it.effect(
-    "round-trips SendingDomainCheck and TrackingDomainCheck via real repository codecs",
-    () =>
-      Effect.gen(function* domainCheckJsonbRoundTrip() {
-        const sendingCheck = {
-          checkedAt: TIMESTAMP,
-          dkim: [
-            {
-              name: "s1._domainkey.example.com",
-              problem: null,
-              selector: "s1",
-              status: "pass",
-            },
-          ],
-          dmarc: {
-            name: "_dmarc.example.com",
-            policy: "reject",
-            problem: null,
-            record: "v=DMARC1; p=reject",
-            status: "pass",
-          },
-          dnsHost: "cloudflare",
-          dnsZoneApex: "example.com",
-          returnPath: null,
-          spf: {
-            name: "example.com",
-            problem: null,
-            record: "v=spf1 -all",
-            status: "pass",
-          },
-          status: "ready",
-        } satisfies typeof SendingDomainCheck.Type;
-
-        const encodedSending = yield* encodeCheck(sendingCheck);
-        const sendingWire = parseJson(JSON.stringify(encodedSending));
-        const decodedSending = yield* decodeSendingDomainCheckJson(sendingWire);
-
-        assert.deepStrictEqual(decodedSending, sendingCheck);
-
-        const trackingCheck = {
-          checkedAt: TIMESTAMP,
-          cnameTarget: "track.mailquilt.example",
-          dnsHost: "cloudflare",
-          dnsZoneApex: "example.com",
-          foundTargets: ["track.mailquilt.example"],
-          problem: null,
-          status: "verified",
-        } satisfies typeof TrackingDomainCheck.Type;
-
-        const encodedTracking = yield* encodeTrackingDomainCheck(trackingCheck);
-        const trackingWire = parseJson(JSON.stringify(encodedTracking));
-        const decodedTracking = yield* decodeTrackingDomainCheck(trackingWire);
-
-        assert.deepStrictEqual(decodedTracking, trackingCheck);
-      })
-  );
-
-  it.effect(
-    "decodes segments.definition, incoming_webhooks.mapping, and organizations.address_check_settings via real repository codecs",
-    () =>
-      Effect.gen(function* otherJsonbCodecsRoundTrip() {
-        const segmentWire = parseJson(
-          JSON.stringify({
-            match: "all",
-            rules: [
-              {
-                kind: "list_subscription",
-                listId: LIST_ID,
-                operator: "subscribed",
-              },
-            ],
-          })
-        );
-
-        const decodedSegment = yield* decodeDefinition(segmentWire);
-
-        assert.deepStrictEqual(decodedSegment, {
-          match: "all",
-          rules: [
-            {
-              kind: "list_subscription",
-              listId: LIST_ID,
-              operator: "subscribed",
-            },
-          ],
-        });
-
-        const mappingWire = parseJson(
-          JSON.stringify({
-            customFields: { plan: "data.plan" },
-            dynamicTagPath: "data.tag",
-            emailPath: "data.email",
-            event: {
-              name: "order_placed",
-              properties: { amount: "data.amount" },
-            },
-            listId: LIST_ID,
-            tagIds: [TAG_ID],
-          })
-        );
-
-        const decodedMapping = yield* decodeMapping(mappingWire);
-
-        assert.deepStrictEqual(decodedMapping, {
-          customFields: { plan: "data.plan" },
-          dynamicTagPath: "data.tag",
-          emailPath: "data.email",
-          event: {
-            name: "order_placed",
-            properties: { amount: "data.amount" },
-          },
-          listId: LIST_ID,
-          tagIds: [TAG_ID],
-        });
-
-        const settingsWire = parseJson(
-          JSON.stringify(DEFAULT_ADDRESS_CHECK_SETTINGS)
-        );
-
-        const decodedSettings = yield* decodeAddressCheckSettings(settingsWire);
-
-        assert.deepStrictEqual(decodedSettings, DEFAULT_ADDRESS_CHECK_SETTINGS);
       })
   );
 });

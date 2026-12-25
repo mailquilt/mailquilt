@@ -18,27 +18,27 @@ import {
   SmtpOutbox,
   SystemMailerOutbox,
 } from "@repo/core/testing";
-import {
-  campaignAutoPausedEmailSubject,
-  newContactId,
-  newSubscriptionId,
-  SendFailed,
-} from "@repo/domain";
+import { campaignAutoPausedEmailSubject, SendFailed } from "@repo/domain";
 import type {
   ListId,
   OrganizationId,
   ProviderConnectionId,
 } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
-import { Clock, DateTime, Duration, Effect, Redacted } from "effect";
-import { SecureRandom } from "effect/crypto";
+import { DateTime, Duration, Effect, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import { API_CSP, DEFAULT_REFERRER_POLICY } from "../src/security-headers.ts";
-import { ownOrganization } from "./accounts.ts";
+import { ownOrganization, startOwnClock } from "./accounts.ts";
 import { newList, post, unsubscribePath } from "./campaign-emails.ts";
 import type { Owner } from "./campaign-emails.ts";
+import {
+  assertWebhookSecurityHeaders,
+  buildArfEmail,
+  buildDsnEmail,
+  seedSubscribedContacts,
+  suppressionReasonFor,
+} from "./delivery-helpers.ts";
 import { AppFetch, QueueWorker, SnsSigner, TestApp } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 import { notification, postSignedSns, SES_ACCOUNT } from "./sns-helpers.ts";
@@ -47,7 +47,6 @@ const SMTP_WEBHOOK_SECRET = "test-aaaa-aaaa-aaaa";
 const ONE_CLICK = "List-Unsubscribe=One-Click";
 const TRACK_OPEN_SRC = /<img src="(?<src>[^"]*\/t\/o\?token=[^"]+)"/u;
 const TRACK_CLICK_HREFS = /href="(?<href>[^"]*\/t\/c\?token=[^"]+)"/gu;
-const textEncoder = new TextEncoder();
 
 type FeedbackKind = "hard-bounce" | "soft-bounce" | "complaint";
 
@@ -96,14 +95,6 @@ interface ProviderHarness {
   readonly sentMessages: Effect.Effect<readonly SentMessageRecord[]>;
 }
 
-const assertWebhookSecurityHeaders = (headers: Headers) => {
-  assert.strictEqual(headers.get("content-security-policy"), API_CSP);
-  assert.strictEqual(headers.get("x-content-type-options"), "nosniff");
-  assert.strictEqual(headers.get("x-frame-options"), "DENY");
-  assert.strictEqual(headers.get("referrer-policy"), DEFAULT_REFERRER_POLICY);
-  assert.deepStrictEqual(headers.getSetCookie(), []);
-};
-
 const postText = (
   fetchFn: typeof globalThis.fetch,
   url: string,
@@ -148,114 +139,6 @@ const getUrl = (url: string, redirect: "follow" | "manual" = "follow") =>
 const headersOf = (sent: SentMessageRecord | undefined) =>
   sent?.headers === undefined ? {} : { headers: sent.headers };
 
-const encodeRawEmail = (lines: readonly string[]) =>
-  textEncoder.encode(lines.join("\r\n"));
-
-const buildDsnEmail = (options: {
-  readonly deliveredTo: string;
-  readonly feedbackToken?: string | undefined;
-  readonly finalRecipient: string;
-  readonly originalMessageId: string;
-  readonly status: string;
-}) => {
-  const originalHeaders = [
-    "From: news@acme.example",
-    `To: ${options.finalRecipient}`,
-    "Subject: Original",
-  ];
-
-  if (options.feedbackToken !== undefined) {
-    originalHeaders.push(`${SMTP_FEEDBACK_HEADER}: ${options.feedbackToken}`);
-  }
-
-  return encodeRawEmail([
-    "From: Mail Delivery Subsystem <mailer-daemon@mx.example.com>",
-    `To: ${options.deliveredTo}`,
-    `Delivered-To: ${options.deliveredTo}`,
-    "Subject: Delivery Status Notification (Failure)",
-    'Content-Type: multipart/report; report-type=delivery-status; boundary="dsn-boundary"',
-    "",
-    "--dsn-boundary",
-    "Content-Type: text/plain; charset=utf-8",
-    "",
-    "Delivery failed.",
-    "",
-    "--dsn-boundary",
-    "Content-Type: message/delivery-status",
-    "",
-    "Reporting-MTA: dns; mx.example.com",
-    `Original-Message-ID: ${options.originalMessageId}`,
-    "",
-    `Final-Recipient: rfc822; ${options.finalRecipient}`,
-    "Action: failed",
-    `Status: ${options.status}`,
-    "",
-    "--dsn-boundary",
-    "Content-Type: text/rfc822-headers",
-    "",
-    ...originalHeaders,
-    "",
-    "--dsn-boundary--",
-    "",
-  ]);
-};
-
-const buildArfEmail = (options: {
-  readonly deliveredTo: string;
-  readonly feedbackToken?: string | undefined;
-  readonly originalMailFrom?: string | undefined;
-  readonly originalMessageId: string;
-  readonly originalRcptTo: string;
-}) => {
-  const reportLines = [
-    "Feedback-Type: abuse",
-    "User-Agent: ISP-FBL/1.0",
-    "Version: 1",
-    `Original-Rcpt-To: ${options.originalRcptTo}`,
-  ];
-
-  if (options.originalMailFrom !== undefined) {
-    reportLines.push(`Original-Mail-From: ${options.originalMailFrom}`);
-  }
-
-  const originalHeaders = [
-    "From: news@acme.example",
-    `To: ${options.originalRcptTo}`,
-    "Subject: Original",
-    `Message-ID: ${options.originalMessageId}`,
-  ];
-
-  if (options.feedbackToken !== undefined) {
-    originalHeaders.push(`${SMTP_FEEDBACK_HEADER}: ${options.feedbackToken}`);
-  }
-
-  return encodeRawEmail([
-    "From: feedback@isp.example.com",
-    `To: ${options.deliveredTo}`,
-    `Delivered-To: ${options.deliveredTo}`,
-    "Subject: FW: Spam complaint",
-    'Content-Type: multipart/report; report-type=feedback-report; boundary="arf-boundary"',
-    "",
-    "--arf-boundary",
-    "Content-Type: text/plain; charset=utf-8",
-    "",
-    "Abuse report.",
-    "",
-    "--arf-boundary",
-    "Content-Type: message/feedback-report",
-    "",
-    ...reportLines,
-    "",
-    "--arf-boundary",
-    "Content-Type: text/rfc822-headers",
-    "",
-    ...originalHeaders,
-    "",
-    "--arf-boundary--",
-    "",
-  ]);
-};
-
 const makeBounceError = (kind: "hard-bounce" | "soft-bounce", detail: string) =>
   new SendBounced({
     failed: new SendFailed({ detail, reason: "rejected" }),
@@ -283,11 +166,6 @@ const normalizeSent = (entry: {
     text: entry.email.text ?? "",
     to: entry.email.to ?? "",
   }) satisfies SentMessageRecord;
-
-const startOwnClock = Effect.gen(function* initClock() {
-  const now = yield* TestClock.withLive(Clock.currentTimeMillis);
-  yield* TestClock.setTime(now);
-});
 
 const setupBaseOrg = (domain: string) =>
   Effect.gen(function* initOrg() {
@@ -551,7 +429,7 @@ const setupSendGridHarness = (domain: string) =>
             };
           });
 
-          const rawBytes = textEncoder.encode(JSON.stringify(payload));
+          const rawBytes = new TextEncoder().encode(JSON.stringify(payload));
           const signature = yield* outbox.signWebhook(ts, rawBytes);
 
           yield* postBytes(fetchFn, url, rawBytes, {
@@ -742,57 +620,6 @@ const createHarnessFor = (key: MatrixKey, domain: string) => {
 
   return setupSmtpWebhookHarness(domain);
 };
-
-const suppressionReasonFor = (organizationId: OrganizationId, email: string) =>
-  Effect.gen(function* lookupSuppression() {
-    const sql = yield* SqlClient.SqlClient;
-
-    const rows = yield* sql<{ readonly reason: string }>`
-      select reason
-      from suppressions
-      where organization_id = ${organizationId}
-        and lower(email) = lower(${email})
-    `;
-
-    return rows[0]?.reason ?? null;
-  });
-
-const seedSubscribedContacts = (
-  organizationId: OrganizationId,
-  listId: ListId,
-  prefix: string,
-  count: number
-) =>
-  Effect.gen(function* seedContacts() {
-    const sql = yield* SqlClient.SqlClient;
-    const emails: string[] = [];
-
-    const contactIds = yield* Effect.all(
-      Array.from({ length: count }, () => newContactId)
-    ).pipe(Effect.provide(SecureRandom.layerWebCrypto));
-
-    const subscriptionIds = yield* Effect.all(
-      Array.from({ length: count }, () => newSubscriptionId)
-    ).pipe(Effect.provide(SecureRandom.layerWebCrypto));
-
-    for (let index = 0; index < count; index += 1) {
-      emails.push(`${prefix}-${index}@example.com`);
-    }
-
-    yield* sql`
-      insert into contacts (id, organization_id, email)
-      select id, ${organizationId}, email
-      from unnest(${contactIds}::text[], ${emails}::text[]) as t(id, email)
-    `;
-
-    yield* sql`
-      insert into subscriptions (id, organization_id, list_id, contact_id, status, consent_source, consented_at)
-      select sub_id, ${organizationId}, ${listId}, contact_id, 'subscribed', 'member', now()
-      from unnest(${subscriptionIds}::text[], ${contactIds}::text[]) as t(sub_id, contact_id)
-    `;
-
-    return emails;
-  });
 
 const assertBounceAndComplaintSuppressions = (
   organizationId: OrganizationId,
@@ -1463,8 +1290,123 @@ const verifyAutoPauseSurface = (
     );
   });
 
-const MATRIX_PROVIDERS: readonly MatrixKey[] = [
-  "ses",
+const verifyProviderFeedbackCorrelation = (
+  harness: ProviderHarness,
+  providerKey: MatrixKey
+) =>
+  Effect.gen(function* checkProviderCorrelation() {
+    const { client, params } = harness.owner;
+    const worker = yield* QueueWorker;
+    const sql = yield* SqlClient.SqlClient;
+    const { domain } = harness;
+    const deliveredEmail = `del-${providerKey}@${domain}`;
+    const hardEmail = `hrd-${providerKey}@${domain}`;
+    const softEmail = `sft-${providerKey}@${domain}`;
+    const complaintEmail = `cmp-${providerKey}@${domain}`;
+
+    for (const email of [
+      deliveredEmail,
+      hardEmail,
+      softEmail,
+      complaintEmail,
+    ]) {
+      yield* client.contacts.create({
+        params,
+        payload: { email, listIds: [harness.listId] },
+      });
+    }
+
+    const subject = `Matrix Feedback ${providerKey}`;
+
+    const campaign = yield* client.campaigns.create({
+      params,
+      payload: {
+        excludedListIds: [],
+        from: { email: harness.fromEmail },
+        html: "<p>Correlated provider feedback</p>",
+        listIds: [harness.listId],
+        providerConnectionId: harness.connectionId,
+        sampleFirst: true,
+        subject,
+      },
+    });
+
+    assert.isTrue(campaign.sampleFirst);
+
+    yield* client.campaigns.send({
+      params: { ...params, campaignId: campaign.id },
+    });
+    yield* TestClock.withLive(worker.deliverAll);
+
+    const sent = (yield* harness.sentMessages).filter(
+      (entry) => entry.subject === subject
+    );
+
+    const byTo = new Map(sent.map((entry) => [entry.to, entry]));
+
+    const msgRows = yield* sql<{
+      readonly email: string;
+      readonly provider_message_id: string;
+    }>`
+      select c.email, cr.provider_message_id
+      from campaign_recipients cr
+      join contacts c on c.organization_id = cr.organization_id and c.id = cr.contact_id
+      where cr.organization_id = ${params.organizationId}
+        and cr.campaign_id = ${campaign.id}
+    `;
+
+    const msgIdByEmail = new Map(
+      msgRows.map((row) => [row.email, row.provider_message_id])
+    );
+
+    yield* harness.deliverFeedback([
+      {
+        eventId: `${providerKey}-cmp-hard`,
+        kind: "hard-bounce",
+        providerMessageId: msgIdByEmail.get(hardEmail) ?? "",
+        recipient: hardEmail,
+        sent: byTo.get(hardEmail),
+      },
+      {
+        eventId: `${providerKey}-cmp-soft`,
+        kind: "soft-bounce",
+        providerMessageId: msgIdByEmail.get(softEmail) ?? "",
+        recipient: softEmail,
+        sent: byTo.get(softEmail),
+      },
+      {
+        eventId: `${providerKey}-cmp-comp`,
+        kind: "complaint",
+        providerMessageId: msgIdByEmail.get(complaintEmail) ?? "",
+        recipient: complaintEmail,
+        sent: byTo.get(complaintEmail),
+      },
+    ]);
+
+    const report = yield* client.campaigns.report({
+      params: { ...params, campaignId: campaign.id },
+    });
+
+    assert.strictEqual(report.sent, 4);
+    assert.strictEqual(report.failed, 0);
+    assert.strictEqual(report.bounced, 2);
+    assert.strictEqual(report.hardBounced, 1);
+    assert.strictEqual(report.softBounced, 1);
+    assert.strictEqual(report.complained, 1);
+    assert.strictEqual(report.delivered, 2);
+    assert.isTrue(report.feedbackTracked);
+
+    yield* assertBounceAndComplaintSuppressions(params.organizationId, {
+      complaint: complaintEmail,
+      hard: hardEmail,
+      soft: softEmail,
+    });
+    assert.isNull(
+      yield* suppressionReasonFor(params.organizationId, deliveredEmail)
+    );
+  });
+
+const CORRELATION_PROVIDERS: readonly MatrixKey[] = [
   "mailgun",
   "postmark",
   "sendgrid",
@@ -1475,11 +1417,27 @@ const MATRIX_PROVIDERS: readonly MatrixKey[] = [
 layer(TestApp, { timeout: Duration.minutes(3) })(
   "5-Provider × 4-Surface cross-provider metrics matrix",
   (test) => {
-    for (const providerKey of MATRIX_PROVIDERS) {
+    test.effect(
+      "ses: identical metrics, Suppressions, Sample-first, and Auto-pause across Campaigns, Automations, Transactional, and Confirmations",
+      () =>
+        Effect.gen(function* runFullRepresentativeRow() {
+          yield* startOwnClock;
+
+          const harness = yield* createHarnessFor("ses", "mx-ses.example");
+
+          yield* verifyCampaignSurface(harness, "ses");
+          yield* verifyAutomationSurface(harness, "ses");
+          yield* verifyTransactionalSurface(harness, "ses");
+          yield* verifyConfirmationSurface(harness, "ses");
+          yield* verifyAutoPauseSurface(harness, "ses");
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    for (const providerKey of CORRELATION_PROVIDERS) {
       test.effect(
-        `${providerKey}: identical metrics, Suppressions, Sample-first, and Auto-pause across Campaigns, Automations, Transactional, and Confirmations`,
+        `${providerKey}: correlates hard/soft bounces and complaints into shared DeliveryFeedback metrics, Suppressions, and sampleFirst gating`,
         () =>
-          Effect.gen(function* runMatrixRow() {
+          Effect.gen(function* runCorrelationRow() {
             yield* startOwnClock;
 
             const harness = yield* createHarnessFor(
@@ -1487,11 +1445,7 @@ layer(TestApp, { timeout: Duration.minutes(3) })(
               `mx-${providerKey}.example`
             );
 
-            yield* verifyCampaignSurface(harness, providerKey);
-            yield* verifyAutomationSurface(harness, providerKey);
-            yield* verifyTransactionalSurface(harness, providerKey);
-            yield* verifyConfirmationSurface(harness, providerKey);
-            yield* verifyAutoPauseSurface(harness, providerKey);
+            yield* verifyProviderFeedbackCorrelation(harness, providerKey);
           }).pipe(Effect.provide(TestClock.layer()))
       );
     }

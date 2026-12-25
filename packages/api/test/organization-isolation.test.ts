@@ -1,7 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 
 import { assert, layer } from "@effect/vitest";
-import { MailquiltApi } from "@repo/contract";
 import {
   signClickToken,
   SignedTokens,
@@ -9,77 +8,25 @@ import {
   signOpenToken,
 } from "@repo/core";
 import { SmtpOutbox, SystemMailerOutbox } from "@repo/core/testing";
-import {
-  AutomationRunIdSchema,
-  OrganizationIdSchema,
-  TransactionalMessageIdSchema,
-} from "@repo/domain";
-import type {
-  ApiKeyId,
-  AutomationId,
-  AutomationRunId,
-  CampaignId,
-  ContactFieldId,
-  ContactId,
-  ContactImportId,
-  ImageId,
-  IncomingWebhookId,
-  InvitationId,
-  ListId,
-  MemberId,
-  OrganizationId,
-  ProviderConnectionId,
-  ProviderSetupSessionId,
-  SegmentId,
-  SendingDomainId,
-  SuppressionId,
-  TagId,
-  TemplateId,
-  TransactionalMessageId,
-} from "@repo/domain";
+import { AutomationRunIdSchema, OrganizationIdSchema } from "@repo/domain";
 import { sesBounce } from "@repo/providers/testing";
-import { Effect, Redacted, Stream } from "effect";
-import { HttpApi } from "effect/http-api";
+import { Context, Effect, Layer, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { API_CSP } from "../src/security-headers.ts";
 import { signedInClient } from "./accounts.ts";
 import { assertPublicPageHeaders } from "./campaign-emails.ts";
+import {
+  seedEndpointMatrixTarget,
+  tenantEndpointMatrixEntries,
+  tenantEndpointsInContract,
+} from "./endpoint-matrix.ts";
+import type { EndpointMatrixTarget } from "./endpoint-matrix.ts";
 import { APP_URL, AppFetch, TEST_ENCRYPTION_KEYS, TestApp } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 import { notification, postSignedSns, SES_ACCOUNT } from "./sns-helpers.ts";
 
 type Client = Effect.Success<typeof signedInClient>;
-
-interface Target {
-  readonly apiKeyId: ApiKeyId;
-  readonly automationId: AutomationId;
-  readonly automationRunId: AutomationRunId;
-  readonly organizationId: OrganizationId;
-  readonly campaignId: CampaignId;
-  readonly contactFieldId: ContactFieldId;
-  readonly contactImportId: ContactImportId;
-  readonly listId: ListId;
-  readonly contactId: ContactId;
-  readonly contactEmail: string;
-  readonly imageId: ImageId;
-  readonly incomingWebhookId: IncomingWebhookId;
-  readonly invitationId: InvitationId;
-  readonly memberId: MemberId;
-  readonly providerConnectionId: ProviderConnectionId;
-  readonly segmentId: SegmentId;
-  readonly sendingDomainId: SendingDomainId;
-  readonly setupSessionId: ProviderSetupSessionId;
-  readonly suppressionId: SuppressionId;
-  readonly tagId: TagId;
-  readonly templateId: TemplateId;
-  readonly transactionalMessageId: TransactionalMessageId;
-}
-
-type TenantCall = (
-  client: Client,
-  target: Target
-) => Effect.Effect<unknown, { readonly _tag: string }>;
 
 const intruderCampaign = {
   from: { email: "intruder@example.com" },
@@ -102,1342 +49,11 @@ const intruderConnection = {
   smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
 } as const;
 
-const intruderPng = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-]);
-
-// WARNING: every endpoint under /organizations/:organizationId needs a case here; the first test fails until it has one.
-const TENANT_ENDPOINTS = {
-  "GET /api/organizations/:organizationId/api-keys": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.apiKeys.list({ params: { organizationId } }),
-  "GET /api/organizations/:organizationId/billing": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.billing.get({ params: { organizationId } }),
-  "POST /api/organizations/:organizationId/billing/checkout": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.billing.createCheckout({
-      params: { organizationId },
-      payload: { billingInterval: "monthly", plan: "pro" },
-    }),
-  "POST /api/organizations/:organizationId/billing/portal": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.billing.createPortal({ params: { organizationId } }),
-  "POST /api/organizations/:organizationId/billing/high-volume-verification-request":
-    (client: Client, { organizationId }: Target) =>
-      client.billing.requestHighVolumeVerification({
-        params: { organizationId },
-      }),
-  "POST /api/organizations/:organizationId/billing/extend-trial": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.billing.extendTrial({ params: { organizationId } }),
-  "PUT /api/organizations/:organizationId/billing/plan": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.billing.updatePlan({
-      params: { organizationId },
-      payload: {
-        billingInterval: "monthly",
-        extraOrganizations: 0,
-        extraVolumeBlocks: 0,
-        plan: "pro",
-      },
-    }),
-  "POST /api/organizations/:organizationId/api-keys": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.apiKeys.create({
-      params: { organizationId },
-      payload: { name: "Intruder", scopes: ["contacts:read"] },
-    }),
-  "DELETE /api/organizations/:organizationId/api-keys/:apiKeyId": (
-    client: Client,
-    { apiKeyId, organizationId }: Target
-  ) => client.apiKeys.revoke({ params: { apiKeyId, organizationId } }),
-  "GET /api/organizations/:organizationId/campaigns": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.campaigns.list({ params: { organizationId }, query: {} }),
-  "POST /api/organizations/:organizationId/campaigns": (
-    client: Client,
-    { listId, organizationId, providerConnectionId }: Target
-  ) =>
-    client.campaigns.create({
-      params: { organizationId },
-      payload: {
-        ...intruderCampaign,
-        excludedListIds: [],
-        listIds: [listId],
-        providerConnectionId,
-      },
-    }),
-  "GET /api/organizations/:organizationId/campaigns/overview": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.campaigns.overview({ params: { organizationId } }),
-  "GET /api/organizations/:organizationId/campaigns/recipient-count": (
-    client: Client,
-    { listId, organizationId }: Target
-  ) =>
-    client.campaigns.countRecipients({
-      params: { organizationId },
-      query: { excludedListIds: [], listIds: [listId] },
-    }),
-  "GET /api/organizations/:organizationId/campaigns/:campaignId": (
-    client: Client,
-    { campaignId, organizationId }: Target
-  ) => client.campaigns.get({ params: { campaignId, organizationId } }),
-  "GET /api/organizations/:organizationId/campaigns/:campaignId/issues": (
-    client: Client,
-    { campaignId, organizationId }: Target
-  ) =>
-    client.campaigns.issues({
-      params: { campaignId, organizationId },
-      query: { type: "hard-bounce" },
-    }),
-  "GET /api/organizations/:organizationId/campaigns/:campaignId/report": (
-    client: Client,
-    { campaignId, organizationId }: Target
-  ) => client.campaigns.report({ params: { campaignId, organizationId } }),
-  "PUT /api/organizations/:organizationId/campaigns/:campaignId": (
-    client: Client,
-    { campaignId, listId, organizationId, providerConnectionId }: Target
-  ) =>
-    client.campaigns.update({
-      params: { campaignId, organizationId },
-      payload: {
-        ...intruderCampaign,
-        excludedListIds: [],
-        listIds: [listId],
-        providerConnectionId,
-      },
-    }),
-  "DELETE /api/organizations/:organizationId/campaigns/:campaignId": (
-    client: Client,
-    { campaignId, organizationId }: Target
-  ) => client.campaigns.delete({ params: { campaignId, organizationId } }),
-  "POST /api/organizations/:organizationId/campaigns/:campaignId/duplicate": (
-    client: Client,
-    { campaignId, organizationId }: Target
-  ) => client.campaigns.duplicate({ params: { campaignId, organizationId } }),
-  "POST /api/organizations/:organizationId/campaigns/:campaignId/send": (
-    client: Client,
-    { campaignId, organizationId }: Target
-  ) => client.campaigns.send({ params: { campaignId, organizationId } }),
-  "PUT /api/organizations/:organizationId/campaigns/:campaignId/schedule": (
-    client: Client,
-    { campaignId, organizationId }: Target
-  ) =>
-    client.campaigns.schedule({
-      params: { campaignId, organizationId },
-      payload: intruderSchedule,
-    }),
-  "DELETE /api/organizations/:organizationId/campaigns/:campaignId/schedule": (
-    client: Client,
-    { campaignId, organizationId }: Target
-  ) =>
-    client.campaigns.cancelSchedule({ params: { campaignId, organizationId } }),
-  "POST /api/organizations/:organizationId/campaigns/:campaignId/pause": (
-    client: Client,
-    { campaignId, organizationId }: Target
-  ) => client.campaigns.pause({ params: { campaignId, organizationId } }),
-  "POST /api/organizations/:organizationId/campaigns/:campaignId/resume": (
-    client: Client,
-    { campaignId, organizationId }: Target
-  ) => client.campaigns.resume({ params: { campaignId, organizationId } }),
-  "POST /api/organizations/:organizationId/campaigns/:campaignId/cancel": (
-    client: Client,
-    { campaignId, organizationId }: Target
-  ) => client.campaigns.cancel({ params: { campaignId, organizationId } }),
-  "POST /api/organizations/:organizationId/campaigns/:campaignId/preview": (
-    client: Client,
-    { campaignId, organizationId }: Target
-  ) =>
-    client.campaigns.preview({
-      params: { campaignId, organizationId },
-      payload: {},
-    }),
-  "POST /api/organizations/:organizationId/campaigns/:campaignId/test-send": (
-    client: Client,
-    { campaignId, organizationId }: Target
-  ) =>
-    client.campaigns.testSend({
-      params: { campaignId, organizationId },
-      payload: {},
-    }),
-  "GET /api/organizations/:organizationId": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.organizations.get({ params: { organizationId } }),
-  "GET /api/organizations/:organizationId/sidebar-counts": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.organizations.sidebarCounts({ params: { organizationId } }),
-  "PUT /api/organizations/:organizationId/name": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.organizations.updateName({
-      params: { organizationId },
-      payload: { name: "Intruder Org" },
-    }),
-  "PUT /api/organizations/:organizationId/onboarding-goal": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.organizations.updateOnboardingGoal({
-      params: { organizationId },
-      payload: { onboardingGoal: "transactional_api" },
-    }),
-  "PUT /api/organizations/:organizationId/postal-address": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.organizations.updatePostalAddress({
-      params: { organizationId },
-      payload: { postalAddress: "1 Intruder Way" },
-    }),
-  "POST /api/organizations/:organizationId/tracking-domain/cloudflare-dns": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.organizations.publishTrackingDomainCloudflareDns({
-      params: { organizationId },
-      payload: {
-        apiToken: Redacted.make("cf_intruder_token"),
-        mode: "preview",
-      },
-    }),
-  "POST /api/organizations/:organizationId/tracking-domain/verify": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.organizations.verifyTrackingDomain({
-      params: { organizationId },
-    }),
-  "PUT /api/organizations/:organizationId/tracking-domain": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.organizations.updateTrackingDomain({
-      params: { organizationId },
-      payload: { trackingDomain: "track.intruder.example" },
-    }),
-  "GET /api/organizations/:organizationId/integrations/address-verification": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.integrations.getAddressVerification({
-      params: { organizationId },
-    }),
-  "PUT /api/organizations/:organizationId/integrations/address-verification": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.integrations.connectAddressVerification({
-      params: { organizationId },
-      payload: {
-        apiKey: Redacted.make("zb_intruder_key"),
-        vendor: "zerobounce",
-      },
-    }),
-  "PATCH /api/organizations/:organizationId/integrations/address-verification":
-    (client: Client, { organizationId }: Target) =>
-      client.integrations.updateAddressVerification({
-        params: { organizationId },
-        payload: { enabled: false },
-      }),
-  "DELETE /api/organizations/:organizationId/integrations/address-verification":
-    (client: Client, { organizationId }: Target) =>
-      client.integrations.disconnectAddressVerification({
-        params: { organizationId },
-      }),
-  "GET /api/organizations/:organizationId/incoming-webhooks": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.incomingWebhooks.list({ params: { organizationId } }),
-  "POST /api/organizations/:organizationId/incoming-webhooks": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.incomingWebhooks.create({
-      params: { organizationId },
-      payload: {
-        authMode: "hmac-typeform",
-        name: "Intruder Hook",
-        secret: Redacted.make("intruder_secret"),
-      },
-    }),
-  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId": (
-    client: Client,
-    { incomingWebhookId, organizationId }: Target
-  ) =>
-    client.incomingWebhooks.get({
-      params: { organizationId, webhookId: incomingWebhookId },
-    }),
-  "PUT /api/organizations/:organizationId/incoming-webhooks/:webhookId": (
-    client: Client,
-    { incomingWebhookId, organizationId }: Target
-  ) =>
-    client.incomingWebhooks.update({
-      params: { organizationId, webhookId: incomingWebhookId },
-      payload: { name: "Intruder Renamed Hook" },
-    }),
-  "DELETE /api/organizations/:organizationId/incoming-webhooks/:webhookId": (
-    client: Client,
-    { incomingWebhookId, organizationId }: Target
-  ) =>
-    client.incomingWebhooks.remove({
-      params: { organizationId, webhookId: incomingWebhookId },
-    }),
-  "POST /api/organizations/:organizationId/incoming-webhooks/:webhookId/rotate-secret":
-    (client: Client, { incomingWebhookId, organizationId }: Target) =>
-      client.incomingWebhooks.rotateSecret({
-        params: { organizationId, webhookId: incomingWebhookId },
-        payload: { secret: Redacted.make("intruder_rotated_secret") },
-      }),
-  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId/samples":
-    (client: Client, { incomingWebhookId, organizationId }: Target) =>
-      client.incomingWebhooks.listSamples({
-        params: { organizationId, webhookId: incomingWebhookId },
-      }),
-  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId/deliveries":
-    (client: Client, { incomingWebhookId, organizationId }: Target) =>
-      client.incomingWebhooks.listDeliveries({
-        params: { organizationId, webhookId: incomingWebhookId },
-      }),
-  "GET /api/organizations/:organizationId/settings/address-checks": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.organizations.getAddressCheckSettings({
-      params: { organizationId },
-    }),
-  "PUT /api/organizations/:organizationId/settings/address-checks": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.organizations.updateAddressCheckSettings({
-      params: { organizationId },
-      payload: {
-        disposableImport: "flag",
-        disposableSignup: "block",
-        mx: "block",
-        role: "flag",
-      },
-    }),
-  "DELETE /api/organizations/:organizationId": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.organizations.delete({ params: { organizationId } }),
-  "GET /api/organizations/:organizationId/security-events": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.securityEvents.list({
-      params: { organizationId },
-      query: {},
-    }),
-  "GET /api/organizations/:organizationId/members": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.members.list({ params: { organizationId } }),
-  "PUT /api/organizations/:organizationId/members/:memberId/role": (
-    client: Client,
-    { memberId, organizationId }: Target
-  ) =>
-    client.members.updateRole({
-      params: { memberId, organizationId },
-      payload: { role: "member" },
-    }),
-  "DELETE /api/organizations/:organizationId/members/:memberId": (
-    client: Client,
-    { memberId, organizationId }: Target
-  ) => client.members.remove({ params: { memberId, organizationId } }),
-  "GET /api/organizations/:organizationId/invitations": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.invitations.list({ params: { organizationId } }),
-  "POST /api/organizations/:organizationId/invitations": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.invitations.create({
-      params: { organizationId },
-      payload: { email: "intruder@example.com", role: "member" },
-    }),
-  "POST /api/organizations/:organizationId/invitations/:invitationId/resend": (
-    client: Client,
-    { invitationId, organizationId }: Target
-  ) => client.invitations.resend({ params: { invitationId, organizationId } }),
-  "DELETE /api/organizations/:organizationId/invitations/:invitationId": (
-    client: Client,
-    { invitationId, organizationId }: Target
-  ) => client.invitations.revoke({ params: { invitationId, organizationId } }),
-  "GET /api/organizations/:organizationId/contact-fields": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.contactFields.list({ params: { organizationId } }),
-  "POST /api/organizations/:organizationId/contact-fields": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.contactFields.create({
-      params: { organizationId },
-      payload: { key: "intruder", name: "Intruder", type: "text" },
-    }),
-  "GET /api/organizations/:organizationId/contact-fields/:contactFieldId": (
-    client: Client,
-    { contactFieldId, organizationId }: Target
-  ) => client.contactFields.get({ params: { contactFieldId, organizationId } }),
-  "PUT /api/organizations/:organizationId/contact-fields/:contactFieldId": (
-    client: Client,
-    { contactFieldId, organizationId }: Target
-  ) =>
-    client.contactFields.update({
-      params: { contactFieldId, organizationId },
-      payload: { name: "Intruder" },
-    }),
-  "DELETE /api/organizations/:organizationId/contact-fields/:contactFieldId": (
-    client: Client,
-    { contactFieldId, organizationId }: Target
-  ) =>
-    client.contactFields.remove({ params: { contactFieldId, organizationId } }),
-  "GET /api/organizations/:organizationId/contact-imports": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.contactImports.list({ params: { organizationId }, query: {} }),
-  "POST /api/organizations/:organizationId/contact-imports": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.contactImports.upload({
-      params: { organizationId },
-      payload: Stream.make(
-        new TextEncoder().encode("email\nintruder@example.com\n")
-      ),
-      query: { filename: "intruder.csv" },
-    }),
-  "GET /api/organizations/:organizationId/contact-imports/:importId": (
-    client: Client,
-    { contactImportId, organizationId }: Target
-  ) =>
-    client.contactImports.get({
-      params: { importId: contactImportId, organizationId },
-    }),
-  "DELETE /api/organizations/:organizationId/contact-imports/:importId": (
-    client: Client,
-    { contactImportId, organizationId }: Target
-  ) =>
-    client.contactImports.discard({
-      params: { importId: contactImportId, organizationId },
-    }),
-  "POST /api/organizations/:organizationId/contact-imports/:importId/start": (
-    client: Client,
-    { contactImportId, listId, organizationId }: Target
-  ) =>
-    client.contactImports.start({
-      params: { importId: contactImportId, organizationId },
-      payload: {
-        listIds: [listId],
-        mapping: { emailColumn: 0, fields: {} },
-      },
-    }),
-  "GET /api/organizations/:organizationId/contact-imports/:importId/skipped-rows":
-    (client: Client, { contactImportId, organizationId }: Target) =>
-      client.contactImports.skippedRows({
-        params: { importId: contactImportId, organizationId },
-        query: {},
-      }),
-  "GET /api/organizations/:organizationId/contact-imports/:importId/verification-estimate":
-    (client: Client, { contactImportId, organizationId }: Target) =>
-      client.contactImports.verificationEstimate({
-        params: { importId: contactImportId, organizationId },
-        query: { emailColumn: 0 },
-      }),
-  "GET /api/organizations/:organizationId/contacts": (
-    client: Client,
-    { listId, organizationId }: Target
-  ) =>
-    client.contacts.list({
-      params: { organizationId },
-      query: { listId },
-    }),
-  "GET /api/organizations/:organizationId/contacts/export": (
-    client: Client,
-    { listId, organizationId }: Target
-  ) =>
-    client.contacts.export({
-      params: { organizationId },
-      query: { list: listId },
-    }),
-  "GET /api/organizations/:organizationId/contacts/:contactId": (
-    client: Client,
-    { contactId, organizationId }: Target
-  ) => client.contacts.get({ params: { contactId, organizationId } }),
-  "GET /api/organizations/:organizationId/contacts/:contactId/consent-events": (
-    client: Client,
-    { contactId, organizationId }: Target
-  ) => client.contacts.consentEvents({ params: { contactId, organizationId } }),
-  "GET /api/organizations/:organizationId/contacts/:contactId/events": (
-    client: Client,
-    { contactId, organizationId }: Target
-  ) =>
-    client.events.listForContact({
-      params: { contactId, organizationId },
-      query: {},
-    }),
-  "GET /api/organizations/:organizationId/events/names": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.events.listNames({ params: { organizationId } }),
-  "POST /api/organizations/:organizationId/events": (
-    client: Client,
-    { contactId, organizationId }: Target
-  ) =>
-    client.events.create({
-      params: { organizationId },
-      payload: { contactId, name: "intruder_event" },
-    }),
-  "GET /api/organizations/:organizationId/contacts/:contactId/export": (
-    client: Client,
-    { contactId, organizationId }: Target
-  ) => client.contacts.exportContact({ params: { contactId, organizationId } }),
-  "PUT /api/organizations/:organizationId/contacts/:contactId": (
-    client: Client,
-    { contactId, organizationId }: Target
-  ) =>
-    client.contacts.update({
-      params: { contactId, organizationId },
-      payload: { fields: {} },
-    }),
-  "POST /api/organizations/:organizationId/contacts/:contactId/subscriptions/:listId/unsubscribe":
-    (client: Client, { contactId, listId, organizationId }: Target) =>
-      client.contacts.unsubscribe({
-        params: { contactId, listId, organizationId },
-      }),
-  "DELETE /api/organizations/:organizationId/contacts/:contactId": (
-    client: Client,
-    { contactId, organizationId }: Target
-  ) => client.contacts.remove({ params: { contactId, organizationId } }),
-  "POST /api/organizations/:organizationId/contacts/:contactId/tags/:tagId": (
-    client: Client,
-    { contactId, organizationId, tagId }: Target
-  ) => client.contacts.addTag({ params: { contactId, organizationId, tagId } }),
-  "DELETE /api/organizations/:organizationId/contacts/:contactId/tags/:tagId": (
-    client: Client,
-    { contactId, organizationId, tagId }: Target
-  ) =>
-    client.contacts.removeTag({ params: { contactId, organizationId, tagId } }),
-  "POST /api/organizations/:organizationId/contacts/tags/attach": (
-    client: Client,
-    { contactId, organizationId, tagId }: Target
-  ) =>
-    client.contacts.attachTags({
-      params: { organizationId },
-      payload: { contactIds: [contactId], tagIds: [tagId] },
-    }),
-  "POST /api/organizations/:organizationId/contacts/tags/detach": (
-    client: Client,
-    { contactId, organizationId, tagId }: Target
-  ) =>
-    client.contacts.detachTags({
-      params: { organizationId },
-      payload: { contactIds: [contactId], tagIds: [tagId] },
-    }),
-  "GET /api/organizations/:organizationId/tags": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.tags.list({ params: { organizationId } }),
-  "POST /api/organizations/:organizationId/tags": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.tags.create({
-      params: { organizationId },
-      payload: { name: "Intruder" },
-    }),
-  "GET /api/organizations/:organizationId/tags/:tagId": (
-    client: Client,
-    { organizationId, tagId }: Target
-  ) => client.tags.get({ params: { organizationId, tagId } }),
-  "PUT /api/organizations/:organizationId/tags/:tagId": (
-    client: Client,
-    { organizationId, tagId }: Target
-  ) =>
-    client.tags.update({
-      params: { organizationId, tagId },
-      payload: { name: "Intruder" },
-    }),
-  "DELETE /api/organizations/:organizationId/tags/:tagId": (
-    client: Client,
-    { organizationId, tagId }: Target
-  ) => client.tags.remove({ params: { organizationId, tagId } }),
-  "GET /api/organizations/:organizationId/segments": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.segments.list({ params: { organizationId } }),
-  "POST /api/organizations/:organizationId/segments": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.segments.create({
-      params: { organizationId },
-      payload: {
-        definition: {
-          match: "all",
-          rules: [{ kind: "opted_out", operator: "eq", value: false }],
-        },
-        name: "Intruder Segment",
-      },
-    }),
-  "POST /api/organizations/:organizationId/segments/preview": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.segments.preview({
-      params: { organizationId },
-      payload: {
-        definition: {
-          match: "all",
-          rules: [{ kind: "opted_out", operator: "eq", value: false }],
-        },
-      },
-      query: {},
-    }),
-  "GET /api/organizations/:organizationId/segments/:segmentId": (
-    client: Client,
-    { organizationId, segmentId }: Target
-  ) => client.segments.get({ params: { organizationId, segmentId } }),
-  "PUT /api/organizations/:organizationId/segments/:segmentId": (
-    client: Client,
-    { organizationId, segmentId }: Target
-  ) =>
-    client.segments.update({
-      params: { organizationId, segmentId },
-      payload: {
-        definition: {
-          match: "all",
-          rules: [{ kind: "opted_out", operator: "eq", value: false }],
-        },
-        name: "Intruder Segment",
-      },
-    }),
-  "DELETE /api/organizations/:organizationId/segments/:segmentId": (
-    client: Client,
-    { organizationId, segmentId }: Target
-  ) => client.segments.remove({ params: { organizationId, segmentId } }),
-  "GET /api/organizations/:organizationId/segments/:segmentId/contacts": (
-    client: Client,
-    { organizationId, segmentId }: Target
-  ) =>
-    client.segments.contacts({
-      params: { organizationId, segmentId },
-      query: {},
-    }),
-  "GET /api/organizations/:organizationId/lists": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.lists.list({ params: { organizationId } }),
-  "GET /api/organizations/:organizationId/lists/:listId": (
-    client: Client,
-    { listId, organizationId }: Target
-  ) => client.lists.get({ params: { listId, organizationId } }),
-  "PUT /api/organizations/:organizationId/lists/:listId": (
-    client: Client,
-    { listId, organizationId }: Target
-  ) =>
-    client.lists.update({
-      params: { listId, organizationId },
-      payload: { doubleOptIn: true, name: "Intruder" },
-    }),
-  "DELETE /api/organizations/:organizationId/lists/:listId": (
-    client: Client,
-    { listId, organizationId }: Target
-  ) => client.lists.remove({ params: { listId, organizationId } }),
-  "POST /api/organizations/:organizationId/contacts": (
-    client: Client,
-    { listId, organizationId }: Target
-  ) =>
-    client.contacts.create({
-      params: { organizationId },
-      payload: { email: "intruder@example.com", listIds: [listId] },
-    }),
-  "POST /api/organizations/:organizationId/lists": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.lists.create({
-      params: { organizationId },
-      payload: { name: "Intruder" },
-    }),
-  "POST /api/organizations/:organizationId/lists/:listId/subscriptions": (
-    client: Client,
-    { contactId, listId, organizationId }: Target
-  ) =>
-    client.lists.addContacts({
-      params: { listId, organizationId },
-      payload: { contactIds: [contactId] },
-    }),
-  "POST /api/organizations/:organizationId/lists/:listId/subscriptions/:contactId/resend-confirmation":
-    (client: Client, { contactId, listId, organizationId }: Target) =>
-      client.lists.resendConfirmation({
-        params: { contactId, listId, organizationId },
-      }),
-  "GET /api/organizations/:organizationId/lists/:listId/signup-form": (
-    client: Client,
-    { listId, organizationId }: Target
-  ) => client.lists.getSignupForm({ params: { listId, organizationId } }),
-  "PUT /api/organizations/:organizationId/lists/:listId/signup-form": (
-    client: Client,
-    { listId, organizationId }: Target
-  ) =>
-    client.lists.updateSignupForm({
-      params: { listId, organizationId },
-      payload: { enabled: false, slug: null },
-    }),
-  "GET /api/organizations/:organizationId/provider-connections": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.providerConnections.list({ params: { organizationId } }),
-  "POST /api/organizations/:organizationId/provider-connections": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.providerConnections.create({
-      params: { organizationId },
-      payload: intruderConnection,
-    }),
-  "POST /api/organizations/:organizationId/provider-connections/inspect": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.providerConnections.inspect({
-      params: { organizationId },
-      payload: {
-        provider: "smtp",
-        smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
-      },
-    }),
-  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-identities":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.createSesDomainIdentity({
-        params: { organizationId, providerConnectionId },
-        payload: { domain: "intruder.example" },
-      }),
-  "POST /api/organizations/:organizationId/ses-setup-sessions": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.providerConnections.createSesSetupSession({
-      params: { organizationId },
-      payload: { region: "eu-west-1" },
-    }),
-  "GET /api/organizations/:organizationId/ses-setup-sessions/:setupSessionId": (
-    client: Client,
-    { organizationId, setupSessionId }: Target
-  ) =>
-    client.providerConnections.getSesSetupSession({
-      params: { organizationId, setupSessionId },
-    }),
-  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.update({
-        params: { organizationId, providerConnectionId },
-        payload: { ...intruderConnection, credentials: null },
-      }),
-  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.delete({
-        params: { organizationId, providerConnectionId },
-      }),
-  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/campaign-default":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.makeCampaignDefault({
-        params: { organizationId, providerConnectionId },
-      }),
-  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/transactional-default":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.makeTransactionalDefault({
-        params: { organizationId, providerConnectionId },
-      }),
-  "GET /api/organizations/:organizationId/transactional": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.transactional.list({ params: { organizationId }, query: {} }),
-  "POST /api/organizations/:organizationId/transactional/send": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.transactional.send({
-      headers: {},
-      params: { organizationId },
-      payload: {
-        html: "<p>Intruder</p>",
-        subject: "Intruder",
-        to: "intruder@example.com",
-      },
-    }),
-  "GET /api/organizations/:organizationId/transactional/:messageId": (
-    client: Client,
-    { organizationId, transactionalMessageId }: Target
-  ) =>
-    client.transactional.get({
-      params: { messageId: transactionalMessageId, organizationId },
-    }),
-  "GET /api/organizations/:organizationId/automations": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.automations.list({ params: { organizationId } }),
-  "POST /api/organizations/:organizationId/automations": (
-    client: Client,
-    { listId, organizationId }: Target
-  ) =>
-    client.automations.create({
-      params: { organizationId },
-      payload: {
-        definition: {
-          entryStepId: "step_exit",
-          steps: [{ id: "step_exit", kind: "exit" }],
-          trigger: {
-            kind: "list_joined",
-            listId,
-            reEntry: "once",
-          },
-        },
-        name: "Intruder Automation",
-      },
-    }),
-  "GET /api/organizations/:organizationId/automations/:automationId": (
-    client: Client,
-    { automationId, organizationId }: Target
-  ) => client.automations.get({ params: { automationId, organizationId } }),
-  "PUT /api/organizations/:organizationId/automations/:automationId": (
-    client: Client,
-    { automationId, listId, organizationId }: Target
-  ) =>
-    client.automations.update({
-      params: { automationId, organizationId },
-      payload: {
-        definition: {
-          entryStepId: "step_exit",
-          steps: [{ id: "step_exit", kind: "exit" }],
-          trigger: {
-            kind: "list_joined",
-            listId,
-            reEntry: "once",
-          },
-        },
-        name: "Intruder Updated Automation",
-      },
-    }),
-  "DELETE /api/organizations/:organizationId/automations/:automationId": (
-    client: Client,
-    { automationId, organizationId }: Target
-  ) => client.automations.remove({ params: { automationId, organizationId } }),
-  "POST /api/organizations/:organizationId/automations/:automationId/publish": (
-    client: Client,
-    { automationId, organizationId }: Target
-  ) => client.automations.publish({ params: { automationId, organizationId } }),
-  "POST /api/organizations/:organizationId/automations/:automationId/pause": (
-    client: Client,
-    { automationId, organizationId }: Target
-  ) => client.automations.pause({ params: { automationId, organizationId } }),
-  "POST /api/organizations/:organizationId/automations/:automationId/resume": (
-    client: Client,
-    { automationId, organizationId }: Target
-  ) => client.automations.resume({ params: { automationId, organizationId } }),
-  "POST /api/organizations/:organizationId/automations/:automationId/archive": (
-    client: Client,
-    { automationId, organizationId }: Target
-  ) => client.automations.archive({ params: { automationId, organizationId } }),
-  "GET /api/organizations/:organizationId/automations/:automationId/runs": (
-    client: Client,
-    { automationId, organizationId }: Target
-  ) =>
-    client.automations.listRuns({
-      params: { automationId, organizationId },
-      query: {},
-    }),
-  "GET /api/organizations/:organizationId/automations/:automationId/runs/:runId/steps":
-    (
-      client: Client,
-      { automationId, automationRunId, organizationId }: Target
-    ) =>
-      client.automations.getRunSteps({
-        params: { automationId, organizationId, runId: automationRunId },
-      }),
-  "GET /api/organizations/:organizationId/automations/:automationId/step-counts":
-    (client: Client, { automationId, organizationId }: Target) =>
-      client.automations.getStepCounts({
-        params: { automationId, organizationId },
-        query: {},
-      }),
-  "POST /api/organizations/:organizationId/automations/:automationId/simulate":
-    (client: Client, { automationId, contactId, organizationId }: Target) =>
-      client.automations.simulate({
-        params: { automationId, organizationId },
-        payload: { contactId },
-      }),
-  "POST /api/organizations/:organizationId/automations/:automationId/test-send":
-    (client: Client, { automationId, organizationId }: Target) =>
-      client.automations.testSend({
-        params: { automationId, organizationId },
-        payload: {
-          stepId: "step_missing_for_isolation",
-          to: "intruder@example.com",
-        },
-      }),
-  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-notifications-url":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.mailgunNotificationsUrl({
-        params: { organizationId, providerConnectionId },
-      }),
-  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/setup":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.configureMailgunWebhooks({
-        params: { organizationId, providerConnectionId },
-      }),
-  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/signing-key":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.saveMailgunSigningKey({
-        params: { organizationId, providerConnectionId },
-        payload: { httpSigningKey: Redacted.make("key-intruder-signing") },
-      }),
-  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.saveSmtpBounceMailbox({
-        params: { organizationId, providerConnectionId },
-        payload: {
-          credentials: {
-            password: Redacted.make("imap-secret"),
-            username: Redacted.make("imap-user"),
-          },
-          host: "imap.example.com",
-          port: 993,
-          security: "tls",
-        },
-      }),
-  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.removeSmtpBounceMailbox({
-        params: { organizationId, providerConnectionId },
-      }),
-  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox/verify":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.verifySmtpBounceMailbox({
-        params: { organizationId, providerConnectionId },
-        payload: {
-          credentials: {
-            password: Redacted.make("imap-secret"),
-            username: Redacted.make("imap-user"),
-          },
-          host: "imap.example.com",
-          port: 993,
-          security: "tls",
-        },
-      }),
-  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox/poll":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.pollSmtpBounceMailbox({
-        params: { organizationId, providerConnectionId },
-      }),
-  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-notifications-url":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.smtpNotificationsUrl({
-        params: { organizationId, providerConnectionId },
-      }),
-  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.saveSmtpWebhookSecret({
-        params: { organizationId, providerConnectionId },
-        payload: {
-          signingSecret: Redacted.make("test-bbbb-bbbb-bbbb"),
-        },
-      }),
-  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.removeSmtpWebhookSecret({
-        params: { organizationId, providerConnectionId },
-      }),
-  "POST /api/organizations/:organizationId/provider-connections/postmark/broadcast-stream":
-    (client: Client, { organizationId }: Target) =>
-      client.providerConnections.createPostmarkBroadcastStream({
-        params: { organizationId },
-        payload: {
-          credentials: { serverToken: Redacted.make("test-pm-aaaa") },
-        },
-      }),
-  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-notifications-url":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.postmarkNotificationsUrl({
-        params: { organizationId, providerConnectionId },
-      }),
-  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/setup":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.configurePostmarkWebhooks({
-        params: { organizationId, providerConnectionId },
-      }),
-  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/secret":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.savePostmarkWebhookSecret({
-        params: { organizationId, providerConnectionId },
-        payload: { webhookSecret: Redacted.make("test-sec-aaaa") },
-      }),
-  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-notifications-url":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.sendGridNotificationsUrl({
-        params: { organizationId, providerConnectionId },
-      }),
-  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-webhooks/setup":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.configureSendGridWebhooks({
-        params: { organizationId, providerConnectionId },
-      }),
-  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-webhooks/public-key":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.saveSendGridPublicKey({
-        params: { organizationId, providerConnectionId },
-        payload: {
-          webhookPublicKey: Redacted.make(
-            generateKeyPairSync("ec", { namedCurve: "prime256v1" })
-              .publicKey.export({ format: "der", type: "spki" })
-              .toString("base64")
-          ),
-        },
-      }),
-  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.sesNotificationsUrl({
-        params: { organizationId, providerConnectionId },
-      }),
-  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/test-emails":
-    (client: Client, { organizationId, providerConnectionId }: Target) =>
-      client.providerConnections.sendTestEmail({
-        params: { organizationId, providerConnectionId },
-        payload: { to: "intruder@example.com" },
-      }),
-  "GET /api/organizations/:organizationId/sending-domains": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.sendingDomains.list({ params: { organizationId } }),
-  "POST /api/organizations/:organizationId/sending-domains": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.sendingDomains.create({
-      params: { organizationId },
-      payload: { dkimSelectors: ["intruder"], domain: "intruder.example" },
-    }),
-  "GET /api/organizations/:organizationId/sending-domains/:sendingDomainId": (
-    client: Client,
-    { organizationId, sendingDomainId }: Target
-  ) =>
-    client.sendingDomains.get({ params: { organizationId, sendingDomainId } }),
-  "POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/check":
-    (client: Client, { organizationId, sendingDomainId }: Target) =>
-      client.sendingDomains.check({
-        params: { organizationId, sendingDomainId },
-      }),
-  "PUT /api/organizations/:organizationId/sending-domains/:sendingDomainId": (
-    client: Client,
-    { organizationId, sendingDomainId }: Target
-  ) =>
-    client.sendingDomains.update({
-      params: { organizationId, sendingDomainId },
-      payload: { dkimSelectors: ["intruder"], returnPath: null },
-    }),
-  "POST /api/organizations/:organizationId/sending-domains/:sendingDomainId/cloudflare-dns":
-    (client: Client, { organizationId, sendingDomainId }: Target) =>
-      client.sendingDomains.publishCloudflareDns({
-        params: { organizationId, sendingDomainId },
-        payload: {
-          apiToken: Redacted.make("cf-intruder-token"),
-          mode: "preview",
-        },
-      }),
-  "DELETE /api/organizations/:organizationId/sending-domains/:sendingDomainId":
-    (client: Client, { organizationId, sendingDomainId }: Target) =>
-      client.sendingDomains.remove({
-        params: { organizationId, sendingDomainId },
-      }),
-  "GET /api/organizations/:organizationId/suppressions": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.suppressions.list({ params: { organizationId }, query: {} }),
-  "POST /api/organizations/:organizationId/suppressions": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.suppressions.add({
-      params: { organizationId },
-      payload: { emails: ["intruder@example.com"] },
-    }),
-  "DELETE /api/organizations/:organizationId/suppressions/:suppressionId": (
-    client: Client,
-    { organizationId, suppressionId }: Target
-  ) =>
-    client.suppressions.remove({ params: { organizationId, suppressionId } }),
-  "GET /api/organizations/:organizationId/images": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.images.list({ params: { organizationId }, query: {} }),
-  "POST /api/organizations/:organizationId/images": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.images.upload({
-      params: { organizationId },
-      payload: Stream.make(intruderPng),
-      query: { filename: "intruder.png" },
-    }),
-  "DELETE /api/organizations/:organizationId/images/:imageId": (
-    client: Client,
-    { imageId, organizationId }: Target
-  ) => client.images.remove({ params: { imageId, organizationId } }),
-  "GET /api/organizations/:organizationId/templates": (
-    client: Client,
-    { organizationId }: Target
-  ) => client.templates.list({ params: { organizationId }, query: {} }),
-  "POST /api/organizations/:organizationId/templates": (
-    client: Client,
-    { organizationId }: Target
-  ) =>
-    client.templates.create({
-      params: { organizationId },
-      payload: {
-        format: "html",
-        html: "<p>Intruder</p>",
-        name: "Intruder",
-      },
-    }),
-  "GET /api/organizations/:organizationId/templates/:templateId": (
-    client: Client,
-    { organizationId, templateId }: Target
-  ) => client.templates.get({ params: { organizationId, templateId } }),
-  "PUT /api/organizations/:organizationId/templates/:templateId": (
-    client: Client,
-    { organizationId, templateId }: Target
-  ) =>
-    client.templates.update({
-      params: { organizationId, templateId },
-      payload: {
-        format: "html",
-        html: "<p>Intruder</p>",
-        name: "Intruder",
-      },
-    }),
-  "DELETE /api/organizations/:organizationId/templates/:templateId": (
-    client: Client,
-    { organizationId, templateId }: Target
-  ) => client.templates.remove({ params: { organizationId, templateId } }),
-  "POST /api/organizations/:organizationId/templates/:templateId/campaigns": (
-    client: Client,
-    { listId, organizationId, providerConnectionId, templateId }: Target
-  ) =>
-    client.templates.createCampaign({
-      params: { organizationId, templateId },
-      payload: {
-        excludedListIds: [],
-        from: { email: "intruder@example.com" },
-        listIds: [listId],
-        providerConnectionId,
-        subject: "Intruder",
-      },
-    }),
-} satisfies Record<string, TenantCall>;
-
 const NO_SUCH_ORGANIZATION = OrganizationIdSchema.make(
   "org_00000000000000000000000000"
 );
 
-let readers = 0;
-
-const ownedData = (owner: Client) =>
-  Effect.gen(function* organizationWithData() {
-    readers += 1;
-
-    const organization = yield* owner.organizations.create({
-      payload: { name: "Acme" },
-    });
-
-    const params = { organizationId: organization.id };
-
-    const list = yield* owner.lists.create({
-      params,
-      payload: { name: "Weekly news" },
-    });
-
-    const contactField = yield* owner.contactFields.create({
-      params,
-      payload: { key: "company", name: "Company", type: "text" },
-    });
-
-    const contactImport = yield* owner.contactImports.upload({
-      params,
-      payload: Stream.make(
-        new TextEncoder().encode(
-          `email,company\nimport-${readers}@example.com,Acme\n`
-        )
-      ),
-      query: { filename: "contacts.csv" },
-    });
-
-    const contact = yield* owner.contacts.create({
-      params,
-      payload: {
-        email: `reader-${readers}@example.com`,
-        fields: { company: "Acme" },
-        listIds: [list.id],
-      },
-    });
-
-    const tag = yield* owner.tags.create({
-      params,
-      payload: { name: "VIP" },
-    });
-
-    const segment = yield* owner.segments.create({
-      params,
-      payload: {
-        definition: {
-          match: "all",
-          rules: [{ kind: "opted_out", operator: "eq", value: false }],
-        },
-        name: "Active readers",
-      },
-    });
-
-    const connection = yield* owner.providerConnections.create({
-      params,
-      payload: {
-        from: { email: "news@acme.example" },
-        name: "Postmark",
-        smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
-      },
-    });
-
-    const campaign = yield* owner.campaigns.create({
-      params,
-      payload: {
-        from: { email: "news@acme.example" },
-        html: "<p>This week at Acme</p>",
-        excludedListIds: [],
-        listIds: [list.id],
-        providerConnectionId: connection.id,
-        subject: "This week at Acme",
-      },
-    });
-
-    const sendingDomain = yield* owner.sendingDomains.create({
-      params,
-      payload: { dkimSelectors: ["s1"], domain: "acme.example" },
-    });
-
-    const setupSession = yield* owner.providerConnections.createSesSetupSession(
-      {
-        params,
-        payload: { region: "eu-west-1" },
-      }
-    );
-
-    yield* owner.suppressions.add({
-      params,
-      payload: { emails: [`suppressed-${readers}@example.com`] },
-    });
-
-    const suppressions = yield* owner.suppressions.list({ params, query: {} });
-
-    const membersList = yield* owner.members.list({ params });
-
-    const invitation = yield* owner.invitations.create({
-      params,
-      payload: { email: `invitee-${readers}@example.com`, role: "member" },
-    });
-
-    const createdApiKey = yield* owner.apiKeys.create({
-      params,
-      payload: { name: "CI", scopes: ["contacts:read"] },
-    });
-
-    const image = yield* owner.images.upload({
-      params,
-      payload: Stream.make(intruderPng),
-      query: { filename: "logo.png" },
-    });
-
-    const template = yield* owner.templates.create({
-      params,
-      payload: {
-        format: "html",
-        html: "<p>Acme template</p>",
-        name: "Acme newsletter",
-        subject: "Acme news",
-      },
-    });
-
-    const incomingWebhook = yield* owner.incomingWebhooks.create({
-      params,
-      payload: {
-        authMode: "hmac-typeform",
-        name: "Acme Hook",
-        secret: Redacted.make("acme_webhook_secret"),
-      },
-    });
-
-    const automation = yield* owner.automations.create({
-      params,
-      payload: {
-        definition: {
-          entryStepId: "step_exit",
-          steps: [{ id: "step_exit", kind: "exit" }],
-          trigger: {
-            kind: "list_joined",
-            listId: list.id,
-            reEntry: "once",
-          },
-        },
-        name: "Acme Welcome",
-      },
-    });
-
-    return {
-      apiKeyId: createdApiKey.apiKey.id,
-      automationId: automation.id,
-      automationRunId: AutomationRunIdSchema.make(
-        "aur_01h455vb4pex5vsknk084sn02q"
-      ),
-      campaignId: campaign.id,
-      contactEmail: contact.email,
-      contactFieldId: contactField.id,
-      contactId: contact.id,
-      contactImportId: contactImport.id,
-      imageId: image.id,
-      incomingWebhookId: incomingWebhook.id,
-      invitationId: invitation.id,
-      listId: list.id,
-      memberId: membersList[0]?.id ?? assert.fail(),
-      organizationId: organization.id,
-      providerConnectionId: connection.id,
-      segmentId: segment.id,
-      sendingDomainId: sendingDomain.id,
-      setupSessionId: setupSession.id,
-      suppressionId: suppressions.suppressions[0]?.id ?? assert.fail(),
-      tagId: tag.id,
-      templateId: template.id,
-      transactionalMessageId: TransactionalMessageIdSchema.make(
-        "trx_01h455vb4pex5vsknk084sn02q"
-      ),
-    } satisfies Target;
-  });
+const ownedData = (owner: Client) => seedEndpointMatrixTarget(owner);
 
 const unsubscribeToken = (ids: readonly string[]) =>
   Effect.gen(function* signUnsubscribeToken() {
@@ -1580,30 +196,45 @@ const confirmationRequests = (token: string) =>
     };
   });
 
-const tenantEndpointsInContract = () => {
-  const endpoints: string[] = [];
+interface SharedIsolationFixture {
+  readonly own: EndpointMatrixTarget;
+  readonly outsider: Client;
+  readonly owner: Client;
+  readonly target: EndpointMatrixTarget;
+}
 
-  HttpApi.reflect(MailquiltApi, {
-    onEndpoint: ({ endpoint }) => {
-      if (
-        endpoint.path.startsWith("/api/organizations/") &&
-        endpoint.path.includes(":organizationId")
-      ) {
-        endpoints.push(`${endpoint.method} ${endpoint.path}`);
-      }
-    },
-    onGroup: () => null,
-  });
+class IsolationFixtures extends Context.Service<
+  IsolationFixtures,
+  SharedIsolationFixture
+>()("test/IsolationFixtures") {}
 
-  return endpoints.toSorted();
-};
+const IsolationFixturesLive = Layer.effect(
+  IsolationFixtures,
+  Effect.gen(function* buildSharedIsolationFixture() {
+    const [owner, outsider] = yield* Effect.all(
+      [signedInClient, signedInClient],
+      { concurrency: 2 }
+    );
 
-layer(TestApp, { timeout: "2 minutes" })(
+    const [target, own] = yield* Effect.all(
+      [ownedData(owner), ownedData(outsider)],
+      { concurrency: 2 }
+    );
+
+    return { own, outsider, owner, target };
+  })
+);
+
+const IsolationApp = IsolationFixturesLive.pipe(Layer.provideMerge(TestApp));
+
+layer(IsolationApp, { timeout: "2 minutes" })(
   "isolation between Organizations",
   (test) => {
     test("has a case for every endpoint for one Organization's data", () => {
       assert.deepStrictEqual(
-        Object.keys(TENANT_ENDPOINTS).toSorted(),
+        tenantEndpointMatrixEntries()
+          .map(([endpoint]) => endpoint)
+          .toSorted(),
         tenantEndpointsInContract()
       );
     });
@@ -1625,18 +256,19 @@ layer(TestApp, { timeout: "2 minutes" })(
             payload: { name: "Bolt Missing" },
           });
 
-          const calls: [string, TenantCall][] =
-            Object.entries(TENANT_ENDPOINTS);
+          const entries = tenantEndpointMatrixEntries();
 
-          for (const [endpoint, call] of calls) {
-            const foreign = yield* call(foreignOutsider, target).pipe(
-              Effect.flip
-            );
+          for (const [endpoint, entry] of entries) {
+            const foreign = yield* entry
+              .call(foreignOutsider, target)
+              .pipe(Effect.flip);
 
-            const missing = yield* call(missingOutsider, {
-              ...target,
-              organizationId: NO_SUCH_ORGANIZATION,
-            }).pipe(Effect.flip);
+            const missing = yield* entry
+              .call(missingOutsider, {
+                ...target,
+                organizationId: NO_SUCH_ORGANIZATION,
+              })
+              .pipe(Effect.flip);
 
             assert.strictEqual(foreign._tag, "OrganizationNotFound", endpoint);
             assert.strictEqual(missing._tag, "OrganizationNotFound", endpoint);
@@ -1665,10 +297,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "never reaches another Organization's Provider Connections from its own",
       () =>
         Effect.gen(function* foreignConnection() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, outsider, owner, target } = yield* IsolationFixtures;
           const params = { organizationId: own.organizationId };
 
           const testEmail = yield* outsider.providerConnections
@@ -2435,10 +1064,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "never reaches another Organization's Incoming Webhooks, references foreign Lists or Tags on update, or accepts mixed-Organization incoming-webhook tokens",
       () =>
         Effect.gen(function* incomingWebhookForeignIds() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, outsider, target } = yield* IsolationFixtures;
           const fetch = yield* AppFetch;
           const ownParams = { organizationId: own.organizationId };
 
@@ -2560,10 +1186,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "never reaches another Organization's Lists or Contacts from its own",
       () =>
         Effect.gen(function* throughOwnOrganization() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, outsider, target } = yield* IsolationFixtures;
           const params = { organizationId: own.organizationId };
 
           const foreignList = yield* outsider.lists
@@ -2687,6 +1310,39 @@ layer(TestApp, { timeout: "2 minutes" })(
             lists.map((list) => [list.id, list.subscriptions.subscribed]),
             [[own.listId, 1]]
           );
+
+          const foreignResend = yield* outsider.lists
+            .resendConfirmation({
+              params: {
+                ...params,
+                contactId: target.contactId,
+                listId: target.listId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(foreignResend._tag, "ListNotFound");
+
+          const outsiderDoiList = yield* outsider.lists.create({
+            params,
+            payload: { doubleOptIn: true, name: "Outsider DOI" },
+          });
+
+          const foreignContactResend = yield* outsider.lists
+            .resendConfirmation({
+              params: {
+                ...params,
+                contactId: target.contactId,
+                listId: outsiderDoiList.id,
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(foreignContactResend._tag, "ContactNotFound");
+
+          yield* outsider.lists.remove({
+            params: { ...params, listId: outsiderDoiList.id },
+          });
         })
     );
 
@@ -2694,10 +1350,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "never reaches another Organization's Tags or mixes foreign Tag/Contact IDs",
       () =>
         Effect.gen(function* foreignTagsAndPairs() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, outsider, owner, target } = yield* IsolationFixtures;
           const params = { organizationId: own.organizationId };
 
           const getForeignTag = yield* outsider.tags
@@ -2880,10 +1533,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "never reaches another Organization's Segments, or foreign listId/tagId inside Segment rules and Campaign targeting",
       () =>
         Effect.gen(function* foreignSegments() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, outsider, target } = yield* IsolationFixtures;
           const params = { organizationId: own.organizationId };
 
           const getForeign = yield* outsider.segments
@@ -3078,10 +1728,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "never reaches another Organization's Sending Domains from its own",
       () =>
         Effect.gen(function* foreignSendingDomain() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, outsider, target } = yield* IsolationFixtures;
 
           const foreign = {
             organizationId: own.organizationId,
@@ -3121,10 +1768,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "never reaches another Organization's Suppressions from its own",
       () =>
         Effect.gen(function* foreignSuppression() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, outsider, owner, target } = yield* IsolationFixtures;
           const params = { organizationId: own.organizationId };
 
           const removal = yield* outsider.suppressions
@@ -3249,8 +1893,17 @@ layer(TestApp, { timeout: "2 minutes" })(
         Effect.gen(function* foreignConfirmation() {
           const owner = yield* signedInClient;
           const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+
+          const targetOrg = yield* owner.organizations.create({
+            payload: { name: "Target Confirm Org" },
+          });
+
+          const ownOrg = yield* outsider.organizations.create({
+            payload: { name: "Own Confirm Org" },
+          });
+
+          const target = { organizationId: targetOrg.id };
+          const own = { organizationId: ownOrg.id };
 
           const targetDoiList = yield* owner.lists.create({
             params: { organizationId: target.organizationId },
@@ -3344,10 +1997,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "never reaches another Organization's Campaigns, Lists or Provider Connections from its own",
       () =>
         Effect.gen(function* foreignCampaigns() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, outsider, owner, target } = yield* IsolationFixtures;
           const params = { organizationId: own.organizationId };
           const ownCampaign = { ...params, campaignId: own.campaignId };
           const foreign = { ...params, campaignId: target.campaignId };
@@ -3507,6 +2157,15 @@ layer(TestApp, { timeout: "2 minutes" })(
             stoppedOrResumed.map((error) => error._tag),
             ["CampaignNotFound", "CampaignNotFound", "CampaignNotFound"]
           );
+
+          const foreignIssues = yield* outsider.campaigns
+            .issues({
+              params: foreign,
+              query: { type: "hard-bounce" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(foreignIssues._tag, "CampaignNotFound");
           assert.strictEqual(previewForeign._tag, "CampaignNotFound");
           assert.strictEqual(testSendForeign._tag, "CampaignNotFound");
           assert.deepStrictEqual(
@@ -3532,10 +2191,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "never changes or removes another Organization's members or invitations from its own",
       () =>
         Effect.gen(function* foreignMembersAndInvitations() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, outsider, owner, target } = yield* IsolationFixtures;
           const params = { organizationId: own.organizationId };
 
           const outbox = yield* SystemMailerOutbox;
@@ -3593,10 +2249,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "never reaches another Organization's Contacts or custom fields from its own",
       () =>
         Effect.gen(function* foreignContactsAndFields() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, outsider, owner, target } = yield* IsolationFixtures;
           const params = { organizationId: own.organizationId };
 
           yield* owner.contactFields.create({
@@ -3745,10 +2398,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "refuses foreign Contact import IDs, foreign target Lists, and foreign custom field keys",
       () =>
         Effect.gen(function* foreignContactImports() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, outsider, owner, target } = yield* IsolationFixtures;
           const params = { organizationId: own.organizationId };
 
           yield* owner.contactFields.create({
@@ -3815,10 +2465,27 @@ layer(TestApp, { timeout: "2 minutes" })(
             "ContactImportNotFound"
           );
           assert.strictEqual(startWithForeignList._tag, "ListNotFound");
+
+          const foreignDiscard = yield* outsider.contactImports
+            .discard({
+              params: { ...params, importId: target.contactImportId },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(foreignDiscard._tag, "ContactImportNotFound");
           assert.strictEqual(
             startWithForeignField._tag,
             "InvalidContactImportMapping"
           );
+
+          const ownerImportStillExists = yield* owner.contactImports.get({
+            params: {
+              importId: target.contactImportId,
+              organizationId: target.organizationId,
+            },
+          });
+
+          assert.strictEqual(ownerImportStillExists.id, target.contactImportId);
         })
     );
 
@@ -3826,10 +2493,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "refuses foreign Contact IDs in Campaign preview and test-send",
       () =>
         Effect.gen(function* foreignPreviewAndTestSendContacts() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, outsider, target } = yield* IsolationFixtures;
 
           const previewWithForeignContact = yield* outsider.campaigns
             .preview({
@@ -3863,10 +2527,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "never revokes another Organization's API keys or removes/serves its images from its own",
       () =>
         Effect.gen(function* foreignApiKeysAndImages() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, outsider, owner, target } = yield* IsolationFixtures;
           const params = { organizationId: own.organizationId };
           const fetch = yield* AppFetch;
 
@@ -3882,18 +2543,37 @@ layer(TestApp, { timeout: "2 minutes" })(
             fetch(`${APP_URL}/images/${own.organizationId}/${target.imageId}`)
           );
 
+          const mixedImageHeadResponse = yield* Effect.promise(() =>
+            fetch(`${APP_URL}/images/${own.organizationId}/${target.imageId}`, {
+              method: "HEAD",
+            })
+          );
+
           const validImageResponse = yield* Effect.promise(() =>
             fetch(
               `${APP_URL}/images/${target.organizationId}/${target.imageId}`
             )
           );
 
+          const validImageHeadResponse = yield* Effect.promise(() =>
+            fetch(
+              `${APP_URL}/images/${target.organizationId}/${target.imageId}`,
+              { method: "HEAD" }
+            )
+          );
+
           assert.strictEqual(revokeForeignKey._tag, "ApiKeyNotFound");
           assert.strictEqual(removeForeignImage._tag, "ImageNotFound");
           assert.strictEqual(mixedImageResponse.status, 404);
+          assert.strictEqual(mixedImageHeadResponse.status, 404);
           assert.strictEqual(validImageResponse.status, 200);
+          assert.strictEqual(validImageHeadResponse.status, 200);
           assert.strictEqual(
             validImageResponse.headers.get("x-content-type-options"),
+            "nosniff"
+          );
+          assert.strictEqual(
+            validImageHeadResponse.headers.get("x-content-type-options"),
             "nosniff"
           );
 
@@ -4017,10 +2697,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "never records open or click tracking events when a signed token mixes another Organization's IDs",
       () =>
         Effect.gen(function* foreignTrackingTokens() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-          const target = yield* ownedData(owner);
-          const own = yield* ownedData(outsider);
+          const { own, target } = yield* IsolationFixtures;
           const fetch = yield* AppFetch;
           const sql = yield* SqlClient.SqlClient;
 
@@ -4241,111 +2918,6 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
 
           assert.strictEqual(validStatus, 200);
-        })
-    );
-
-    test.effect(
-      "rejects foreign campaignId, listId/contactId, and importId on delivery issues, resend confirmation, and discard import",
-      () =>
-        Effect.gen(function* foreignUxWave3Ids() {
-          const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
-
-          const ownerOrg = yield* owner.organizations.create({
-            payload: { name: "Owner Org Wave 3" },
-          });
-
-          const outsiderOrg = yield* outsider.organizations.create({
-            payload: { name: "Outsider Org Wave 3" },
-          });
-
-          const ownerParams = { organizationId: ownerOrg.id };
-          const outsiderParams = { organizationId: outsiderOrg.id };
-
-          const list = yield* owner.lists.create({
-            params: ownerParams,
-            payload: { doubleOptIn: true, name: "Owner List" },
-          });
-
-          const contact = yield* owner.contacts.create({
-            params: ownerParams,
-            payload: { email: "owner-doi@example.com", listIds: [list.id] },
-          });
-
-          const conn = yield* owner.providerConnections.create({
-            params: ownerParams,
-            payload: intruderConnection,
-          });
-
-          const campaign = yield* owner.campaigns.create({
-            params: ownerParams,
-            payload: {
-              ...intruderCampaign,
-              excludedListIds: [],
-              listIds: [list.id],
-              providerConnectionId: conn.id,
-            },
-          });
-
-          const imported = yield* owner.contactImports.upload({
-            params: ownerParams,
-            payload: Stream.make(
-              new TextEncoder().encode("email\nstage@example.com\n")
-            ),
-            query: { filename: "owner.csv" },
-          });
-
-          const foreignIssues = yield* outsider.campaigns
-            .issues({
-              params: { ...outsiderParams, campaignId: campaign.id },
-              query: { type: "hard-bounce" },
-            })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(foreignIssues._tag, "CampaignNotFound");
-
-          const foreignResend = yield* outsider.lists
-            .resendConfirmation({
-              params: {
-                ...outsiderParams,
-                contactId: contact.id,
-                listId: list.id,
-              },
-            })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(foreignResend._tag, "ListNotFound");
-
-          const outsiderList = yield* outsider.lists.create({
-            params: outsiderParams,
-            payload: { doubleOptIn: true, name: "Outsider DOI" },
-          });
-
-          const foreignContactResend = yield* outsider.lists
-            .resendConfirmation({
-              params: {
-                ...outsiderParams,
-                contactId: contact.id,
-                listId: outsiderList.id,
-              },
-            })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(foreignContactResend._tag, "ContactNotFound");
-
-          const foreignDiscard = yield* outsider.contactImports
-            .discard({
-              params: { ...outsiderParams, importId: imported.id },
-            })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(foreignDiscard._tag, "ContactImportNotFound");
-
-          const stillExists = yield* owner.contactImports.get({
-            params: { ...ownerParams, importId: imported.id },
-          });
-
-          assert.strictEqual(stillExists.id, imported.id);
         })
     );
   }

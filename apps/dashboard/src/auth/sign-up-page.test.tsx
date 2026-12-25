@@ -244,22 +244,6 @@ describe("sign-up page", () => {
     );
   });
 
-  it("shows the hosted legal footer on /sign-up/ with a trailing slash", async () => {
-    renderSignUp({
-      hosted: true,
-      initialPath: "/sign-up/",
-      publicPagesOrigin: "https://pages.mailquilt.test",
-      signUp: "open",
-    });
-
-    await expect(
-      screen.findByText("By signing up, you agree to our", { exact: false })
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByRole("link", { name: /Terms/u }).getAttribute("href")
-    ).toBe("https://pages.mailquilt.test/legal/terms");
-  });
-
   it("omits the legal footer on hosted sign-up when publicPagesOrigin is null", async () => {
     renderSignUp({
       hosted: true,

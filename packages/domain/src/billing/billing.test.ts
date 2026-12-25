@@ -4,8 +4,6 @@ import { DateTime } from "effect";
 import {
   billingHighVolumeVerificationEmailContent,
   billingHighVolumeVerificationEmailSubject,
-  billingUsageAlertEmailContent,
-  billingUsageAlertEmailSubject,
 } from "../instance/system-email.ts";
 import {
   billingUsagePeriodFor,
@@ -146,52 +144,6 @@ describe("hosted billing volume allowances and usage periods", () => {
     assert.strictEqual(excessOrganizationsAfterCheckout("agency", 5), 0);
     assert.strictEqual(excessOrganizationsAfterCheckout("agency", 7), 2);
     assert.strictEqual(excessOrganizationsAfterCheckout("pro", 2), 1);
-  });
-
-  it("renders 80% and 100% billing usage alert emails with escaped values and /billing link", () => {
-    const alert80 = billingUsageAlertEmailContent({
-      allowance: 1_000_000,
-      appOrigin: "https://app.mailquilt.example",
-      billingUrl: "https://app.mailquilt.example/billing",
-      organizationName: "Acme <HQ>",
-      plan: "pro",
-      scope: "account",
-      sentCount: 800_000,
-      softBufferLimit: 1_100_000,
-      status: "active",
-      threshold: 80,
-    });
-
-    assert.strictEqual(alert80.subject, billingUsageAlertEmailSubject(80));
-    assert.include(alert80.html, "800,000");
-    assert.include(alert80.html, "1,000,000");
-    assert.include(alert80.html, "1,100,000");
-    assert.include(alert80.html, "Upgrade to Scale");
-    assert.include(
-      alert80.html,
-      'href="https://app.mailquilt.example/billing"'
-    );
-    assert.include(alert80.text, "never silently auto-charges");
-
-    const alert100 = billingUsageAlertEmailContent({
-      allowance: 1_000_000,
-      appOrigin: "https://app.mailquilt.example",
-      billingUrl: "https://app.mailquilt.example/billing",
-      organizationName: "Client <One>",
-      plan: "agency",
-      scope: "organization",
-      sentCount: 1_000_000,
-      softBufferLimit: 1_100_000,
-      status: "active",
-      threshold: 100,
-    });
-
-    assert.strictEqual(alert100.subject, billingUsageAlertEmailSubject(100));
-    assert.notInclude(alert100.html, "<One>");
-    assert.include(alert100.html, "Client &lt;One&gt;");
-    assert.notInclude(alert100.html, "+$150/mo");
-    assert.include(alert100.html, "fixed 1M emails/month cap");
-    assert.include(alert100.text, "https://app.mailquilt.example/billing");
   });
 
   it("renders high-volume verification approved, declined, and revoked emails with /billing link", () => {

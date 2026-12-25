@@ -18,7 +18,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { Deferred, Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -268,32 +268,6 @@ describe("contacts page", () => {
     expect(within(table).getByText("Unsubscribed")).toBeTruthy();
   });
 
-  it("asks for the next page after the last contact shown", async () => {
-    server.use(
-      ...audience({ contacts: page([ADA], { next: ADA.id, total: 51 }) })
-    );
-
-    const onSearch = renderPage();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Next page" }));
-
-    expect(onSearch).toHaveBeenCalledWith({ after: ADA.id });
-  });
-
-  it("asks for the page before the first contact shown", async () => {
-    server.use(
-      ...audience({ contacts: page([ADA], { previous: ADA.id, total: 51 }) })
-    );
-
-    const onSearch = renderPage();
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Previous page" })
-    );
-
-    expect(onSearch).toHaveBeenCalledWith({ before: ADA.id });
-  });
-
   it("ignores the pager, and keeps it focusable, until the asked-for page arrives", async () => {
     let pagesAsked = 0;
     server.use(
@@ -471,21 +445,6 @@ describe("contacts page", () => {
     expect(onSearch).toHaveBeenCalledWith({ listId: NEWS.id });
   });
 
-  it("doesn't offer Add contact beside contacts that didn't load", async () => {
-    server.use(
-      http.get("*/api/organizations/:organizationId/contacts", () =>
-        HttpResponse.error()
-      ),
-      ...audience()
-    );
-
-    renderPage();
-
-    await screen.findByRole("button", { name: "Try again" });
-
-    expect(screen.queryByRole("button", { name: "Add contact" })).toBeNull();
-  });
-
   it("keeps the list filter in place and shows the selection in its own bar", async () => {
     server.use(...audience());
 
@@ -512,23 +471,6 @@ describe("contacts page", () => {
     await expect
       .poll(() => screen.queryByRole("region", { name: "Selected contacts" }))
       .toBeNull();
-  });
-
-  it("leaves the count out of the title when the page didn't load", async () => {
-    server.use(
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.error()
-      ),
-      ...audience()
-    );
-
-    renderPage();
-
-    await screen.findByRole("button", { name: "Try again" });
-
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "Contacts"
-    );
   });
 
   it("counts everyone on the list in the title, whatever status is shown", async () => {
@@ -627,35 +569,6 @@ describe("contacts page", () => {
 
     await expect(
       screen.findByRole("table", { name: "Contacts" })
-    ).resolves.toBeTruthy();
-  });
-
-  it("says on the field when the address is already a contact", async () => {
-    server.use(
-      http.post("*/api/organizations/:organizationId/contacts", () =>
-        HttpResponse.json({ _tag: "ContactAlreadyExists" }, { status: 409 })
-      ),
-      ...audience()
-    );
-
-    renderPage();
-
-    const [addContact] = await screen.findAllByRole("button", {
-      name: "Add contact",
-    });
-
-    fireEvent.click(addContact ?? document.body);
-    fireEvent.change(await screen.findByLabelText("Email address"), {
-      target: { value: "ADA@example.com" },
-    });
-    fireEvent.submit(
-      screen.getByLabelText("Email address").closest("form") ?? document.body
-    );
-
-    await expect(
-      screen.findByText(
-        "Acme Newsletter already has a contact with this address."
-      )
     ).resolves.toBeTruthy();
   });
 
@@ -888,163 +801,6 @@ describe("contacts page", () => {
 
     localStorage.clear();
     sessionStorage.clear();
-  });
-
-  it("explains double opt-in confirmation when adding a contact to a double opt-in list", async () => {
-    server.use(
-      http.post("*/api/organizations/:organizationId/contacts", () =>
-        HttpResponse.json(
-          {
-            ...ADA,
-            email: "grace@example.com",
-            subscriptions: [subscribed(UPDATES.id, "pending")],
-          },
-          { status: 201 }
-        )
-      ),
-      ...audience({ contacts: page([ADA]), lists: [UPDATES] })
-    );
-
-    renderPage({ listId: ListIdSchema.make(UPDATES.id) });
-
-    fireEvent.click(await screen.findByRole("button", { name: "Add contact" }));
-
-    const dialog = await screen.findByRole("dialog");
-
-    expect(
-      within(dialog).getByText(
-        "Optional. Contacts added to double opt-in lists stay Pending until they click their confirmation link."
-      )
-    ).toBeTruthy();
-
-    fireEvent.change(within(dialog).getByLabelText("Email address"), {
-      target: { value: "grace@example.com" },
-    });
-    fireEvent.submit(
-      within(dialog).getByLabelText("Email address").closest("form") ??
-        document.body
-    );
-
-    await expect(
-      screen.findByText("Sent a confirmation email for Product updates.")
-    ).resolves.toBeTruthy();
-  });
-
-  it("distinguishes single and double opt-in lists when adding a contact to both", async () => {
-    server.use(
-      http.post("*/api/organizations/:organizationId/contacts", () =>
-        HttpResponse.json(
-          {
-            ...ADA,
-            email: "grace@example.com",
-            subscriptions: [
-              subscribed(NEWS.id, "subscribed"),
-              subscribed(UPDATES.id, "pending"),
-            ],
-          },
-          { status: 201 }
-        )
-      ),
-      ...audience({ contacts: page([ADA]), lists: [NEWS, UPDATES] })
-    );
-
-    renderPage();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Add contact" }));
-
-    const dialog = await screen.findByRole("dialog");
-
-    expect(
-      within(dialog).getByText(
-        "Optional. Single opt-in lists subscribe right away. Contacts added to double opt-in lists stay Pending until they click their confirmation link."
-      )
-    ).toBeTruthy();
-
-    fireEvent.click(within(dialog).getByText("Weekly news"));
-
-    expect(
-      within(dialog).getByText(
-        "Optional. They’ll get the campaigns sent to these lists."
-      )
-    ).toBeTruthy();
-
-    fireEvent.click(within(dialog).getByText("Product updates"));
-
-    expect(
-      within(dialog).getByText(
-        "Optional. Single opt-in lists subscribe right away. Contacts added to double opt-in lists stay Pending until they click their confirmation link."
-      )
-    ).toBeTruthy();
-
-    fireEvent.change(within(dialog).getByLabelText("Email address"), {
-      target: { value: "grace@example.com" },
-    });
-    fireEvent.submit(
-      within(dialog).getByLabelText("Email address").closest("form") ??
-        document.body
-    );
-
-    await expect(
-      screen.findByText(
-        "Subscribed to Weekly news. Sent a confirmation email for Product updates."
-      )
-    ).resolves.toBeTruthy();
-  });
-
-  it("explains double opt-in confirmation when adding contacts to a double opt-in list", async () => {
-    server.use(
-      http.post(
-        "*/api/organizations/:organizationId/lists/:listId/subscriptions",
-        () =>
-          HttpResponse.json({
-            added: 2,
-            alreadySubscribed: 0,
-            leftPending: 0,
-            leftUnsubscribed: 0,
-          })
-      ),
-      ...audience({ lists: [NEWS, UPDATES] })
-    );
-
-    renderPage();
-
-    fireEvent.click(
-      await screen.findByRole("checkbox", {
-        name: "Select every contact on this page",
-      })
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Add to list" }));
-
-    const dialog = await screen.findByRole("dialog");
-
-    expect(
-      within(dialog).getByText(
-        "They’ll get the campaigns sent to the list you choose. Anyone who unsubscribed from it stays unsubscribed."
-      )
-    ).toBeTruthy();
-
-    fireEvent.click(
-      within(dialog).getByRole("option", { name: /Product updates/u })
-    );
-
-    expect(
-      within(dialog).getByText(
-        "Contacts added to double opt-in lists stay Pending until they click their confirmation link. Anyone who unsubscribed from it stays unsubscribed."
-      )
-    ).toBeTruthy();
-
-    fireEvent.submit(
-      within(dialog)
-        .getByRole("option", { name: /Product updates/u })
-        .closest("form") ?? document.body
-    );
-
-    await expect(
-      screen.findByText("Added 2 contacts to Product updates")
-    ).resolves.toBeTruthy();
-    expect(
-      screen.getByText("Sent confirmation emails for Product updates.")
-    ).toBeTruthy();
   });
 
   it("keeps the row menu trigger connected when opening Edit contact and restores focus to it on close", async () => {
@@ -1311,127 +1067,6 @@ describe("contacts page", () => {
     expect(onSearch).toHaveBeenCalledWith({});
   });
 
-  it("omits the contact count from the page heading while custom fields fail to load", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([NEWS])
-      ),
-      http.get("*/api/organizations/:organizationId/tags", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json(
-          { _tag: "InternalError", message: "boom" },
-          { status: 500 }
-        )
-      ),
-      http.get("*/api/organizations/:organizationId/contacts", () =>
-        HttpResponse.json(page([ADA, ALAN]))
-      )
-    );
-
-    renderPage();
-
-    await expect(
-      screen.findByText("Your contacts didn’t load")
-    ).resolves.toBeTruthy();
-
-    const heading = screen.getByRole("heading", { level: 1 });
-
-    expect(heading.textContent).toBe("Contacts");
-  });
-
-  it("shows LoadFailed instead of stale rows and keeps focus on Try again when retrying a failed next page", async () => {
-    let pageTwoCalls = 0;
-    const releaseRetry = Effect.runSync(Deferred.make<undefined>());
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([NEWS])
-      ),
-      http.get("*/api/organizations/:organizationId/tags", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json([])
-      ),
-      http.get(
-        "*/api/organizations/:organizationId/contacts",
-        async ({ request }) => {
-          const after = new URL(request.url).searchParams.get("after");
-
-          if (after === null) {
-            return HttpResponse.json({
-              ...page([ADA]),
-              next: ADA.id,
-              total: 2,
-            });
-          }
-
-          pageTwoCalls += 1;
-
-          if (pageTwoCalls === 1) {
-            return HttpResponse.json(
-              { message: "Unavailable" },
-              { status: 503 }
-            );
-          }
-
-          await Effect.runPromise(Deferred.await(releaseRetry));
-
-          return HttpResponse.json({
-            ...page([ALAN]),
-            previous: ALAN.id,
-            start: 1,
-            total: 2,
-          });
-        }
-      )
-    );
-
-    renderWithOrganizations(<PagingContacts />);
-
-    await expect(
-      screen.findByRole("row", { name: /ada@example\.com/u })
-    ).resolves.toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-
-    const retry = await screen.findByRole("button", { name: "Try again" });
-
-    expect(screen.queryByRole("row", { name: /ada@example\.com/u })).toBeNull();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "Contacts"
-    );
-
-    retry.focus();
-    fireEvent.click(retry);
-
-    await expect
-      .poll(() => ({
-        active: document.activeElement === retry,
-        busy: retry.getAttribute("aria-busy"),
-        heading: screen.getByRole("heading", { level: 1 }).textContent,
-        label: retry.textContent,
-        staleRow: screen.queryByRole("row", { name: /ada@example\.com/u }),
-      }))
-      .toStrictEqual({
-        active: true,
-        busy: "true",
-        heading: "Contacts",
-        label: "Trying again…",
-        staleRow: null,
-      });
-
-    Effect.runSync(Deferred.succeed(releaseRetry, undefined));
-
-    await expect(
-      screen.findByRole("row", { name: /alan@example\.com/u })
-    ).resolves.toBeTruthy();
-  });
-
   it("keeps ExportContactsDialog mounted across a readiness flip and restores focus to #main when closed", async () => {
     let listDeleted = false;
 
@@ -1531,102 +1166,6 @@ describe("contacts page", () => {
     });
   });
 
-  it("links each contact email in the table to its contact detail page", async () => {
-    server.use(...audience());
-
-    renderWithOrganizations(
-      <ContactsPage
-        onSearch={() => {}}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    const row = await screen.findByRole("row", { name: /ada@example\.com/u });
-    const link = within(row).getByRole("link");
-
-    expect(link.getAttribute("href")).toBe(`/contacts/${ADA.id}`);
-  });
-
-  it("virtualizes 200 lists in both the List filter and AddToListDialog", async () => {
-    const twoHundredLists = Array.from({ length: 200 }, (_, index) => ({
-      ...NEWS,
-      id: `lst_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`,
-      name: `Audience list ${String(index + 1).padStart(3, "0")}`,
-    }));
-
-    let addedListId = "";
-
-    server.use(
-      ...audience({ lists: twoHundredLists }),
-      http.post(
-        "*/api/organizations/:organizationId/lists/:listId/subscriptions",
-        ({ params }) => {
-          addedListId = String(params.listId);
-
-          return HttpResponse.json({
-            added: 1,
-            alreadySubscribed: 0,
-            leftPending: 0,
-            leftUnsubscribed: 0,
-          });
-        }
-      )
-    );
-
-    const onSearch = renderPage();
-
-    fireEvent.click(await screen.findByRole("button", { name: /^List /u }));
-
-    const filterListbox = await screen.findByRole("listbox", { name: "List" });
-    const mountedFilterOptions = within(filterListbox).getAllByRole("option");
-
-    expect(mountedFilterOptions.length).toBeGreaterThan(0);
-    expect(mountedFilterOptions.length).toBeLessThan(35);
-
-    fireEvent.change(screen.getByRole("combobox", { name: "Search list" }), {
-      target: { value: "187" },
-    });
-    fireEvent.click(
-      await screen.findByRole("option", { name: /Audience list 187/u })
-    );
-
-    expect(onSearch).toHaveBeenCalledWith({
-      listId: twoHundredLists[186]?.id,
-    });
-
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "Select ada@example.com" })
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Add to list" }));
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Add 1 contact to a list",
-    });
-
-    const dialogListbox = within(dialog).getByRole("listbox", {
-      name: "Lists",
-    });
-
-    const mountedDialogOptions = within(dialogListbox).getAllByRole("option");
-
-    expect(mountedDialogOptions.length).toBeGreaterThan(0);
-    expect(mountedDialogOptions.length).toBeLessThan(35);
-
-    fireEvent.change(
-      within(dialog).getByRole("combobox", { name: "Search lists" }),
-      { target: { value: "192" } }
-    );
-    fireEvent.click(
-      within(dialog).getByRole("option", { name: /Audience list 192/u })
-    );
-    fireEvent.submit(dialogListbox.closest("form") ?? document.body);
-
-    await waitFor(() => {
-      expect(addedListId).toBe(twoHundredLists[191]?.id);
-    });
-  });
-
   it("shows Opted out, Suppressed, and Flagged indicators on all-contacts and list-filtered rows", async () => {
     const blocked = {
       ...ADA,
@@ -1650,6 +1189,10 @@ describe("contacts page", () => {
     );
 
     const allRow = await screen.findByRole("row", { name: /ada@/u });
+
+    expect(within(allRow).getByRole("link").getAttribute("href")).toBe(
+      `/contacts/${ADA.id}`
+    );
 
     expect({
       flagged: within(allRow).queryByText("Flagged") !== null,

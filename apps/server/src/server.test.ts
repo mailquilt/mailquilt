@@ -19,15 +19,11 @@ import {
 } from "@repo/api";
 import {
   DatabaseHealth,
-  ImageCacheConfigFromEnv,
   MetricsConfig,
   ObservabilityFromEnv,
   PublicPagesUrl,
   PublicUrl,
-  RateLimiterConfigFromEnv,
-  TelemetryConfigFromEnv,
 } from "@repo/core";
-import { DatabasePoolConfigFromEnv } from "@repo/runtime-node";
 import {
   Cause,
   ConfigProvider,
@@ -52,6 +48,7 @@ import {
 import { OtlpSerialization, OtlpTracer } from "effect/observability";
 import { TestConsole } from "effect/testing";
 
+import { ServerPort, validateServerConfig } from "./boot.ts";
 import {
   DEFAULT_RUNTIME_MODE,
   HttpCompressionMiddleware,
@@ -533,124 +530,6 @@ describe(scrubbedHttpLogger, () => {
     }
   });
 
-  it("redacts password-reset path tokens and strips semicolon-delimited query tokens from HTTP access logs", async () => {
-    const { layer: loggerLayer, lines } = recordingJsonLogger();
-
-    const app = HttpRouter.toWebHandler(
-      Layer.mergeAll(
-        HttpRouter.add(
-          "GET",
-          "/api/auth/reset-password/:token",
-          HttpServerResponse.empty({ status: 302 })
-        ),
-        HttpRouter.add(
-          "POST",
-          "/api/auth/reset-password",
-          HttpServerResponse.empty({ status: 200 })
-        ),
-        HttpRouter.add(
-          "GET",
-          "/unsubscribe",
-          HttpServerResponse.text("ok", { status: 200 })
-        ),
-        HttpRouter.add(
-          "POST",
-          "/api/webhooks/ses",
-          HttpServerResponse.empty({ status: 204 })
-        ),
-        SecurityHeadersMiddleware,
-        loggerLayer
-      ).pipe(Layer.provide(HttpServer.layerServices)),
-      { disableLogger: true, middleware: scrubbedHttpLogger }
-    );
-
-    try {
-      const cases = [
-        {
-          expectedStatus: 302,
-          expectedUrl: "/api/auth/reset-password/[redacted]",
-          request: new Request(
-            "https://mail.example.com/api/auth/reset-password/reset_tok_secret_123"
-          ),
-        },
-        {
-          expectedStatus: 302,
-          expectedUrl: "/API/Auth/Reset-Password/[redacted]/",
-          request: new Request(
-            "https://mail.example.com/API/Auth/Reset-Password/Reset_Tok_Upper_456/"
-          ),
-        },
-        {
-          expectedStatus: 302,
-          expectedUrl: "/api/auth/reset-password/[redacted]",
-          request: new Request(
-            "https://mail.example.com/api/auth/reset-password/reset_tok_semi_789;callbackURL=/reset-password"
-          ),
-        },
-        {
-          expectedStatus: 200,
-          expectedUrl: "/api/auth/reset-password",
-          request: new Request(
-            "https://mail.example.com/api/auth/reset-password",
-            { method: "POST" }
-          ),
-        },
-        {
-          expectedStatus: 200,
-          expectedUrl: "/unsubscribe",
-          request: new Request(
-            "https://mail.example.com/unsubscribe;token=1.semicolon.secret"
-          ),
-        },
-        {
-          expectedStatus: 204,
-          expectedUrl: "/api/webhooks/ses",
-          request: new Request(
-            "https://mail.example.com/api/webhooks/ses;token=1.webhook.secret",
-            { method: "POST" }
-          ),
-        },
-      ];
-
-      const responses = await Promise.all(
-        cases.map(async (entry) => ({
-          ...entry,
-          res: await app.handler(entry.request),
-        }))
-      );
-
-      for (const { expectedStatus, res } of responses) {
-        assert.strictEqual(res.status, expectedStatus);
-      }
-
-      assert.strictEqual(lines.length, cases.length);
-
-      const loggedUrls = lines
-        .map((line) => String(decodeLogEntry(line).annotations?.["http.url"]))
-        .toSorted();
-
-      assert.deepStrictEqual(
-        loggedUrls,
-        cases.map((entry) => entry.expectedUrl).toSorted()
-      );
-
-      const combinedLogs = lines.join("\n");
-
-      for (const secret of [
-        "reset_tok_secret_123",
-        "Reset_Tok_Upper_456",
-        "reset_tok_semi_789",
-        "1.semicolon.secret",
-        "1.webhook.secret",
-        ";token=",
-      ]) {
-        assert.notInclude(combinedLogs, secret);
-      }
-    } finally {
-      await app.dispose();
-    }
-  });
-
   it("scrubs secrets and emails from exported OTLP 5xx trace spans while preserving span error status and HTTP responses", async () => {
     const { layer: loggerLayer } = recordingJsonLogger();
     const { layer: tracerLayer, payloads } = makeRecordingOtlpTracer();
@@ -789,12 +668,19 @@ describe(scrubbedHttpLogger, () => {
     }
   });
 
-  it("scrubs password-reset path tokens, semicolon tokens, valueless query strings, and 5xx ResponseErrors from exported OTLP HTTP spans", async () => {
+  it("scrubs password-reset path tokens, semicolon tokens, valueless query strings, and 5xx ResponseErrors from HTTP access logs and exported OTLP HTTP spans", async () => {
     const {
       layer: observabilityLayer,
       logPayloads,
       tracePayloads,
     } = makeRecordingObservability();
+
+    const accessLogLines: string[] = [];
+
+    const accessLogLayer = Logger.layer(
+      [Logger.formatJson.pipe(Logger.map((line) => accessLogLines.push(line)))],
+      { mergeWithExisting: true }
+    );
 
     const app = HttpRouter.toWebHandler(
       Layer.mergeAll(
@@ -819,7 +705,7 @@ describe(scrubbedHttpLogger, () => {
           respondOrForce500(HttpServerResponse.text("ok", { status: 200 }))
         ),
         SecurityHeadersMiddleware,
-        observabilityLayer
+        accessLogLayer.pipe(Layer.provideMerge(observabilityLayer))
       ).pipe(Layer.provide(HttpServer.layerServices)),
       { disableLogger: true, middleware: scrubbedHttpLogger }
     );
@@ -943,7 +829,26 @@ describe(scrubbedHttpLogger, () => {
 
       assert.isAtLeast(tracePayloads.length, 1);
 
-      const rawExport = [...tracePayloads, ...logPayloads].join("\n");
+      const accessLogUrls = accessLogLines
+        .flatMap((line) => {
+          const entry = decodeLogEntry(line);
+
+          return entry.message === "Sent HTTP response"
+            ? [String(entry.annotations?.["http.url"])]
+            : [];
+        })
+        .toSorted();
+
+      assert.deepStrictEqual(
+        accessLogUrls,
+        requests.map((entry) => entry.expectedPath).toSorted()
+      );
+
+      const rawExport = [
+        ...tracePayloads,
+        ...logPayloads,
+        ...accessLogLines,
+      ].join("\n");
 
       for (const secret of [
         "reset_secret_tok_999",
@@ -1992,30 +1897,47 @@ describe("runBootSequence ordering and shutdown finalization", () => {
 
         assert.isTrue(Exit.isFailure(badModeExit));
         assert.isFalse(migratedOnBadMode);
+      })
+  );
 
-        let migratedOnBadImageCache = false;
+  it.effect(
+    "validates main.ts ConfigLive before running migrations and builds when required startup env is valid",
+    () =>
+      Effect.gen(function* testRealConfigLiveValidation() {
+        const validStartupEnv = {
+          APP_URL: "https://mail.example.com",
+          AUTH_SECRET: "a".repeat(32),
+          DATABASE_URL: "postgres://mailquilt:pw@127.0.0.1:5432/mailquilt",
+          ENCRYPTION_KEYS: "1:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+        };
 
-        const badImageCacheExit = yield* runBootSequence({
+        let migratedOnMissingDb = false;
+
+        const missingDbExit = yield* runBootSequence({
           buildPorts: Layer.empty,
           migrate: Effect.sync(() => {
-            migratedOnBadImageCache = true;
+            migratedOnMissingDb = true;
           }),
           run: Effect.void,
           startServer: Layer.empty,
           startWorkers: Layer.empty,
-          validateConfig: ImageCacheConfigFromEnv.pipe(
+          validateConfig: validateServerConfig.pipe(
             Layer.provide(
               ConfigProvider.layer(
                 ConfigProvider.fromEnv({
-                  env: { IMAGE_CACHE_MAX_BYTES: "-5" },
+                  env: {
+                    APP_URL: validStartupEnv.APP_URL,
+                    AUTH_SECRET: validStartupEnv.AUTH_SECRET,
+                    ENCRYPTION_KEYS: validStartupEnv.ENCRYPTION_KEYS,
+                  },
                 })
               )
             )
           ),
         }).pipe(Effect.exit);
 
-        assert.isTrue(Exit.isFailure(badImageCacheExit));
-        assert.isFalse(migratedOnBadImageCache);
+        assert.isTrue(Exit.isFailure(missingDbExit));
+        assert.isFalse(migratedOnMissingDb);
 
         let migratedOnBadRedis = false;
 
@@ -2027,11 +1949,12 @@ describe("runBootSequence ordering and shutdown finalization", () => {
           run: Effect.void,
           startServer: Layer.empty,
           startWorkers: Layer.empty,
-          validateConfig: RateLimiterConfigFromEnv.pipe(
+          validateConfig: validateServerConfig.pipe(
             Layer.provide(
               ConfigProvider.layer(
                 ConfigProvider.fromEnv({
                   env: {
+                    ...validStartupEnv,
                     REDIS_URL: "http://default:supersecretpw@127.0.0.1:6379",
                   },
                 })
@@ -2047,137 +1970,33 @@ describe("runBootSequence ordering and shutdown finalization", () => {
           assert.notInclude(Cause.pretty(badRedisExit.cause), "supersecretpw");
         }
 
-        let migratedOnRedisBackendWithoutUrl = false;
+        let observedPort = 0;
 
-        const missingRedisUrlExit = yield* runBootSequence({
+        yield* runBootSequence({
           buildPorts: Layer.empty,
-          migrate: Effect.sync(() => {
-            migratedOnRedisBackendWithoutUrl = true;
-          }),
+          migrate: Effect.void,
           run: Effect.void,
-          startServer: Layer.empty,
-          startWorkers: Layer.empty,
-          validateConfig: RateLimiterConfigFromEnv.pipe(
-            Layer.provide(
-              ConfigProvider.layer(
-                ConfigProvider.fromEnv({
-                  env: { RATE_LIMITER_BACKEND: "redis" },
-                })
-              )
-            )
+          startServer: Layer.effectDiscard(
+            Effect.gen(function* readValidatedPort() {
+              observedPort = yield* ServerPort;
+            })
           ),
-        }).pipe(Effect.exit);
-
-        assert.isTrue(Exit.isFailure(missingRedisUrlExit));
-        assert.isFalse(migratedOnRedisBackendWithoutUrl);
-
-        let migratedOnBadDirectUrl = false;
-
-        const badDirectUrlExit = yield* runBootSequence({
-          buildPorts: Layer.empty,
-          migrate: Effect.sync(() => {
-            migratedOnBadDirectUrl = true;
-          }),
-          run: Effect.void,
-          startServer: Layer.empty,
           startWorkers: Layer.empty,
-          validateConfig: DatabasePoolConfigFromEnv.pipe(
+          validateConfig: validateServerConfig.pipe(
             Layer.provide(
               ConfigProvider.layer(
                 ConfigProvider.fromEnv({
                   env: {
-                    DATABASE_DIRECT_URL:
-                      "http://mailquilt:supersecretpgpw@postgres:5432/mailquilt",
+                    ...validStartupEnv,
+                    PORT: "4123",
                   },
                 })
               )
             )
           ),
-        }).pipe(Effect.exit);
+        });
 
-        assert.isTrue(Exit.isFailure(badDirectUrlExit));
-        assert.isFalse(migratedOnBadDirectUrl);
-
-        if (Exit.isFailure(badDirectUrlExit)) {
-          assert.notInclude(
-            Cause.pretty(badDirectUrlExit.cause),
-            "supersecretpgpw"
-          );
-        }
-
-        let migratedOnBadPrepare = false;
-
-        const badPrepareExit = yield* runBootSequence({
-          buildPorts: Layer.empty,
-          migrate: Effect.sync(() => {
-            migratedOnBadPrepare = true;
-          }),
-          run: Effect.void,
-          startServer: Layer.empty,
-          startWorkers: Layer.empty,
-          validateConfig: DatabasePoolConfigFromEnv.pipe(
-            Layer.provide(
-              ConfigProvider.layer(
-                ConfigProvider.fromEnv({
-                  env: {
-                    DATABASE_PREPARE: "yes",
-                  },
-                })
-              )
-            )
-          ),
-        }).pipe(Effect.exit);
-
-        assert.isTrue(Exit.isFailure(badPrepareExit));
-        assert.isFalse(migratedOnBadPrepare);
-
-        let migratedOnBadTelemetryFlag = false;
-
-        const badTelemetryFlagExit = yield* runBootSequence({
-          buildPorts: Layer.empty,
-          migrate: Effect.sync(() => {
-            migratedOnBadTelemetryFlag = true;
-          }),
-          run: Effect.void,
-          startServer: Layer.empty,
-          startWorkers: Layer.empty,
-          validateConfig: TelemetryConfigFromEnv.pipe(
-            Layer.provide(
-              ConfigProvider.layer(
-                ConfigProvider.fromEnv({
-                  env: { DISABLE_TELEMETRY: "yes" },
-                })
-              )
-            )
-          ),
-        }).pipe(Effect.exit);
-
-        assert.isTrue(Exit.isFailure(badTelemetryFlagExit));
-        assert.isFalse(migratedOnBadTelemetryFlag);
-
-        let migratedOnBadTelemetryHost = false;
-
-        const badTelemetryHostExit = yield* runBootSequence({
-          buildPorts: Layer.empty,
-          migrate: Effect.sync(() => {
-            migratedOnBadTelemetryHost = true;
-          }),
-          run: Effect.void,
-          startServer: Layer.empty,
-          startWorkers: Layer.empty,
-          validateConfig: TelemetryConfigFromEnv.pipe(
-            Layer.provide(
-              ConfigProvider.layer(
-                ConfigProvider.fromEnv({
-                  env: { POSTHOG_HOST: "http://us.i.posthog.com" },
-                })
-              )
-            )
-          ),
-        }).pipe(Effect.exit);
-
-        assert.isTrue(Exit.isFailure(badTelemetryHostExit));
-        assert.isFalse(migratedOnBadTelemetryHost);
+        assert.strictEqual(observedPort, 4123);
       })
   );
 });

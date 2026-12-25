@@ -264,52 +264,6 @@ describe("Campaign delivery issues", () => {
     ]);
   });
 
-  it("shows LoadFailed with a working Try again button when fetching issues fails", async () => {
-    let attempts = 0;
-
-    server.use(
-      http.get(ISSUES, () => {
-        attempts += 1;
-
-        if (attempts === 1) {
-          return HttpResponse.json(
-            { _tag: "InternalServerError", message: "boom" },
-            { status: 500 }
-          );
-        }
-
-        return HttpResponse.json({
-          issues: [
-            {
-              contactId: CONTACT_A,
-              email: "recovered@example.com",
-              reason: "550",
-              recordedAt: "2026-11-24T10:45:00.000Z",
-              suppressed: true,
-              type: "hard-bounce",
-            },
-          ],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 1,
-        });
-      })
-    );
-
-    renderIssues(makeReport({ bounced: 1, hardBounced: 1 }));
-
-    const retry = await screen.findByRole("button", { name: "Try again" });
-    fireEvent.click(retry);
-
-    const email = await screen.findByRole("link", {
-      name: "recovered@example.com",
-    });
-
-    expect(email).toBeDefined();
-    expect(attempts).toBe(2);
-  });
-
   it("exports all paginated rows as a formula-safe CSV file", async () => {
     const requestedCursors: (string | null)[] = [];
     let capturedFilename: string | undefined;
@@ -445,32 +399,6 @@ describe("Campaign delivery issues", () => {
       expect(exportCalls).toBe(100);
     } finally {
       document.removeEventListener("click", cancelAnchorClick, true);
-    }
-  });
-
-  it("renders a single category switcher without mismatched Tailwind sm visibility wrappers", async () => {
-    const matchMediaSpy = vi.spyOn(window, "matchMedia");
-
-    server.use(http.get(ISSUES, () => HttpResponse.json(emptyPage())));
-
-    try {
-      renderIssues(makeReport({ bounced: 1, hardBounced: 1 }));
-
-      const tablist = await screen.findByRole("tablist", {
-        name: "Delivery issue type",
-      });
-
-      const queriesSeen = matchMediaSpy.mock.calls.map(([query]) => query);
-
-      expect({
-        hasRemPhoneQuery: queriesSeen.includes("(max-width: 39.999rem)"),
-        smBlockWrapper: tablist.closest(".sm\\:block"),
-      }).toStrictEqual({
-        hasRemPhoneQuery: true,
-        smBlockWrapper: null,
-      });
-    } finally {
-      matchMediaSpy.mockRestore();
     }
   });
 

@@ -1,0 +1,119 @@
+import { fireEvent, screen } from "@testing-library/react";
+
+/** Base organization-scoped URL pattern for MSW handlers. */
+export const ORGANIZATION_API = "*/api/organizations/:organizationId";
+
+/** Provider connections collection URL pattern for MSW handlers. */
+export const CONNECTIONS_API = `${ORGANIZATION_API}/provider-connections`;
+
+/** Bounce mailbox fixture shape matching SMTP connection tests. */
+export interface SmtpTestMailbox {
+  readonly consecutiveFailures: number;
+  readonly createdAt: string;
+  readonly folder: string;
+  readonly host: string;
+  readonly lastError: string | null;
+  readonly lastPolledAt: string | null;
+  readonly nextPollAt: string | null;
+  readonly port: number;
+  readonly returnPath: string | null;
+  readonly security: string;
+  readonly updatedAt: string;
+  readonly useVerp: boolean;
+}
+
+/** Builds an SMTP `ProviderConnection` JSON fixture with sensible defaults. */
+export const makeSmtpConnection = (
+  overrides: {
+    readonly bounceMailbox?: SmtpTestMailbox | null;
+    readonly createdAt?: string;
+    readonly defaultForCampaigns?: boolean;
+    readonly defaultForTransactional?: boolean;
+    readonly emailsPerMinute?: number | null;
+    readonly from?: { readonly email: string; readonly name: string | null };
+    readonly id?: string;
+    readonly name?: string;
+    readonly signsIn?: boolean;
+    readonly smtp?: {
+      readonly host: string;
+      readonly port: number;
+      readonly security: string;
+    };
+    readonly webhookConfigured?: boolean;
+  } = {}
+) => ({
+  bounceMailbox: null,
+  createdAt: "2026-11-22T09:00:00.000Z",
+  defaultForCampaigns: false,
+  defaultForTransactional: false,
+  emailsPerMinute: null,
+  from: { email: "news@acme.example", name: null },
+  id: "pcn_01h455vb4pex5vsknk084sn02q",
+  name: "Postmark",
+  provider: "smtp" as const,
+  signsIn: true,
+  smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
+  webhookConfigured: false,
+  ...overrides,
+});
+
+/** Builds an Amazon SES `ProviderConnection` JSON fixture with sensible defaults. */
+export const makeSesConnection = (
+  overrides: {
+    readonly createdAt?: string;
+    readonly defaultForCampaigns?: boolean;
+    readonly defaultForTransactional?: boolean;
+    readonly emailsPerMinute?: number | null;
+    readonly from?: { readonly email: string; readonly name: string | null };
+    readonly id?: string;
+    readonly name?: string;
+    readonly ses?: Partial<{
+      readonly authMode: "access-key" | "iam-role";
+      readonly configurationSetName: string | null;
+      readonly productionAccessEnabled: boolean | null;
+      readonly region: string;
+      readonly roleArn: string | null;
+      readonly snsConfirmedAt: string | null;
+    }>;
+  } = {}
+) => ({
+  createdAt: "2026-11-27T09:00:00.000Z",
+  defaultForCampaigns: true,
+  defaultForTransactional: true,
+  emailsPerMinute: null,
+  from: { email: "news@acme.example", name: null },
+  id: "pcn_01h455vb4pex5vsknk084sn02r",
+  name: "SES",
+  provider: "ses" as const,
+  ...overrides,
+  ses: {
+    authMode: "access-key" as const,
+    configurationSetName: null,
+    productionAccessEnabled: null,
+    region: "eu-west-1",
+    roleArn: null,
+    snsConfirmedAt: null,
+    ...overrides.ses,
+  },
+});
+
+const END_ANCHOR = /\$$/u;
+
+/** Picks a provider option in the connection radio group. */
+export const chooseProvider = async (name: RegExp) => {
+  const matcher = new RegExp(name.source.replace(END_ANCHOR, ""), name.flags);
+
+  fireEvent.click(await screen.findByRole("radio", { name: matcher }));
+};
+
+/** Picks an AWS Region option from the Kumo Select combobox. */
+export const chooseRegion = async (name: RegExp) => {
+  fireEvent.click(screen.getByRole("combobox", { name: /Region/u }));
+
+  const region = await screen.findByRole("option", { name });
+
+  // WARNING: Base UI's Select picks an option on the pointer's release, which happy-dom only sends when asked.
+  fireEvent.pointerDown(region, { pointerType: "mouse" });
+  fireEvent.pointerUp(region, { pointerType: "mouse" });
+  fireEvent.click(region);
+};

@@ -15,11 +15,18 @@ import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { instanceStatusHandler } from "../layout/app.fixture.ts";
 import { useOrganizations } from "../organizations/organizations.tsx";
 import {
   ACME,
+  organizationsHandler,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import {
+  CONNECTIONS_API,
+  makeSesConnection,
+  ORGANIZATION_API,
+} from "../providers/test-providers.ts";
 import { server } from "../test-setup.ts";
 import { AddDomainPage } from "./add-domain-page.tsx";
 import { DomainPage } from "./domain-page.tsx";
@@ -28,38 +35,19 @@ import { ACME_DOMAIN, ACME_DOMAIN_HELD } from "./test-domains.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
-const ORGANIZATION = "*/api/organizations/:organizationId";
+const ORGANIZATION = ORGANIZATION_API;
 
 const DOMAINS = `${ORGANIZATION}/sending-domains`;
 
 const CHECK = `${DOMAINS}/:sendingDomainId/check`;
 
-const CONNECTIONS = `${ORGANIZATION}/provider-connections`;
+const CONNECTIONS = CONNECTIONS_API;
 
-const SES = {
-  createdAt: "2026-11-27T09:00:00.000Z",
-  defaultForCampaigns: true,
-  defaultForTransactional: true,
-  emailsPerMinute: null,
-  from: { email: "news@acme.example", name: null },
-  id: "pcn_01h455vb4pex5vsknk084sn02r",
-  name: "SES (Ireland)",
-  provider: "ses",
-  ses: {
-    authMode: "access-key",
-    configurationSetName: null,
-    productionAccessEnabled: null,
-    region: "eu-west-1",
-    roleArn: null,
-    snsConfirmedAt: null,
-  },
-};
+const SES = makeSesConnection({ name: "SES (Ireland)" });
 
 const UNCHECKED = { ...ACME_DOMAIN, check: null };
 
-const organizations = http.get("*/api/organizations", () =>
-  HttpResponse.json([ACME])
-);
+const organizations = organizationsHandler([ACME]);
 
 const renderDomain = (id: string = ACME_DOMAIN.id) =>
   renderWithOrganizations(
@@ -110,20 +98,10 @@ const preventDownloadNavigation = (event: MouseEvent) => {
   }
 };
 
-const DEFAULT_INSTANCE_STATUS = http.get("*/api/instance", () =>
-  HttpResponse.json({
-    hosted: false,
-    imageUploadsEnabled: false,
-    magicLinkEnabled: true,
-    publicPagesOrigin: null,
-    setUp: true,
-    signUp: "closed",
-    socialProviders: { github: false, google: false },
-    telemetryEnvDisabled: false,
-    trackingCnameTarget: null,
-    turnstileSiteKey: null,
-  })
-);
+const DEFAULT_INSTANCE_STATUS = instanceStatusHandler({
+  magicLinkEnabled: true,
+  signUp: "closed",
+});
 
 describe("Sending Domains in the dashboard", () => {
   beforeEach(() => {
@@ -282,32 +260,6 @@ describe("Sending Domains in the dashboard", () => {
     });
   });
 
-  it("says when the domain is already added", async () => {
-    server.use(
-      organizations,
-      http.post(DOMAINS, () =>
-        HttpResponse.json(
-          { _tag: "SendingDomainAlreadyExists" },
-          { status: 409 }
-        )
-      )
-    );
-    renderWithOrganizations(<AddDomainPage organization={organization} />);
-
-    fireEvent.change(await screen.findByRole("textbox", { name: "Domain" }), {
-      target: { value: "acme.example" },
-    });
-    fireEvent.change(screen.getByLabelText("Selector 1"), {
-      target: { value: "pm" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Add domain" }));
-
-    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
-      "textContent",
-      "acme.example is already added. Open it from Domains to see its records."
-    );
-  });
-
   it("checks a domain not checked yet as its page opens, and fills in its steps", async () => {
     let checks = 0;
     server.use(
@@ -364,30 +316,7 @@ describe("Sending Domains in the dashboard", () => {
     expect(screen.queryByText("Checking its DNS records…")).toBeNull();
   });
 
-  it("copies a value, and says so", async () => {
-    server.use(
-      organizations,
-      http.get(CONNECTIONS, () => HttpResponse.json([])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD]))
-    );
-    renderDomain();
-
-    const copyButton = await screen.findByRole("button", {
-      name: "Copy the DMARC record value",
-    });
-
-    fireEvent.click(copyButton);
-
-    await expect(
-      screen.findByText("Copied the DMARC record value")
-    ).resolves.toBeDefined();
-    expect(copyButton.dataset.copied).toBe("");
-    await expect(navigator.clipboard.readText()).resolves.toBe(
-      "v=DMARC1; p=none"
-    );
-  });
-
-  it("reverts the inline copied checkmark after 1.5 seconds", async () => {
+  it("copies a value, says so, and reverts the copied checkmark after 1.5 seconds", async () => {
     server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([])),
@@ -407,6 +336,10 @@ describe("Sending Domains in the dashboard", () => {
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(copyButton.dataset.copied).toBe("");
+      expect(screen.getByText("Copied the DMARC record value")).toBeDefined();
+      await expect(navigator.clipboard.readText()).resolves.toBe(
+        "v=DMARC1; p=none"
+      );
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1500);
@@ -926,117 +859,6 @@ describe("Sending Domains in the dashboard", () => {
     );
   });
 
-  it("keeps full host names on DomainPage when the zone apex is unknown", async () => {
-    const subdomainWithoutZoneApex = {
-      ...ACME_DOMAIN_HELD,
-      check: {
-        ...ACME_DOMAIN_HELD.check,
-        dkim: [
-          {
-            name: "s1._domainkey.news.example.com",
-            problem: "missing",
-            selector: "s1",
-            status: "fail",
-          },
-        ],
-        dmarc: {
-          name: "_dmarc.news.example.com",
-          policy: null,
-          problem: "missing",
-          record: null,
-          status: "fail",
-        },
-        dnsHost: "cloudflare",
-        dnsZoneApex: null,
-        spf: {
-          name: "news.example.com",
-          problem: "missing",
-          record: null,
-          status: "warn",
-        },
-      },
-      dkimSelectors: ["s1"],
-      domain: "news.example.com",
-    };
-
-    server.use(
-      organizations,
-      http.get(CONNECTIONS, () => HttpResponse.json([])),
-      http.get(DOMAINS, () => HttpResponse.json([subdomainWithoutZoneApex]))
-    );
-    renderDomain(subdomainWithoutZoneApex.id);
-
-    await screen.findByRole("heading", { name: "news.example.com" });
-
-    expect(
-      screen.queryByRole("button", { name: "Show full host names" })
-    ).toBeNull();
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Copy the DKIM key name" })
-    );
-    await expect(navigator.clipboard.readText()).resolves.toBe(
-      "s1._domainkey.news.example.com"
-    );
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Copy the DMARC record name" })
-    );
-    await expect(navigator.clipboard.readText()).resolves.toBe(
-      "_dmarc.news.example.com"
-    );
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Copy the SPF record name" })
-    );
-    await expect(navigator.clipboard.readText()).resolves.toBe(
-      "news.example.com"
-    );
-  });
-
-  it("hides Download BIND file when no missing records are safe to import", async () => {
-    const existingWarningsAndApexMx = {
-      ...ACME_DOMAIN,
-      check: {
-        ...ACME_DOMAIN.check,
-        dmarc: {
-          name: "_dmarc.acme.example",
-          policy: "none",
-          problem: "policy-none",
-          record: "v=DMARC1; p=none",
-          status: "warn",
-        },
-        returnPath: {
-          aligned: true,
-          hasMx: false,
-          name: "acme.example",
-          status: "warn",
-        },
-        spf: {
-          name: "acme.example",
-          problem: "several",
-          record: null,
-          status: "warn",
-        },
-        status: "warning",
-      },
-      returnPath: "acme.example",
-    };
-
-    server.use(
-      organizations,
-      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
-      http.get(DOMAINS, () => HttpResponse.json([existingWarningsAndApexMx]))
-    );
-    renderDomain();
-
-    await screen.findByRole("button", { name: "Add records to Cloudflare" });
-
-    expect(
-      screen.queryByRole("button", { name: "Download BIND file" })
-    ).toBeNull();
-  });
-
   it("keeps Cloudflare DNS apply pending when Clear preview is clicked mid-flight", async () => {
     const applyStarted = Deferred.makeUnsafe<boolean>();
     const releaseApply = Deferred.makeUnsafe<boolean>();
@@ -1394,7 +1216,7 @@ describe("Sending Domains in the dashboard", () => {
     expect(screen.queryByText(/SPF needs a look/u)).toBeNull();
   });
 
-  it("toggles visibility of the one-time Cloudflare API token on the domain DNS dialog", async () => {
+  it("toggles visibility of the one-time Cloudflare API token and resets it when closing and reopening", async () => {
     server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([SES])),
@@ -1426,34 +1248,6 @@ describe("Sending Domains in the dashboard", () => {
       showButton.getAttribute("aria-pressed"),
     ]).toStrictEqual(["text", "true"]);
 
-    fireEvent.click(showButton);
-    expect([
-      input.getAttribute("type"),
-      showButton.getAttribute("aria-pressed"),
-    ]).toStrictEqual(["password", "false"]);
-  });
-
-  it("resets Cloudflare API token visibility when closing and reopening the dialog", async () => {
-    server.use(
-      organizations,
-      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD]))
-    );
-    renderDomain();
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add records to Cloudflare" })
-    );
-
-    const dialog = await screen.findByRole("dialog");
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Show token" }));
-    expect(
-      within(dialog)
-        .getByLabelText("One-time Cloudflare API token")
-        .getAttribute("type")
-    ).toBe("text");
-
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Add records to Cloudflare" })
@@ -1461,40 +1255,14 @@ describe("Sending Domains in the dashboard", () => {
 
     const reopenedDialog = await screen.findByRole("dialog");
 
-    expect(
+    expect([
       within(reopenedDialog)
         .getByLabelText("One-time Cloudflare API token")
-        .getAttribute("type")
-    ).toBe("password");
-    expect(
-      within(reopenedDialog).getByRole("button", { name: "Show token" })
-    ).toBeTruthy();
-  });
-
-  it("lists provider DKIM selector examples on AddDomainPage", async () => {
-    server.use(organizations);
-    renderWithOrganizations(<AddDomainPage organization={organization} />);
-
-    const selectorInput = await screen.findByLabelText("Selector 1");
-    const descriptionId = selectorInput.getAttribute("aria-describedby") ?? "";
-
-    const description = document.querySelector(
-      `#${descriptionId}`
-    )?.textContent;
-
-    for (const provider of [
-      "Mailgun",
-      "Postmark",
-      "SendGrid",
-      "Resend",
-      "Brevo (brevo1, brevo2)",
-      "Cloudflare Email (cf-bounce)",
-    ]) {
-      expect(description).toContain(provider);
-    }
-
-    expect(description).not.toContain("cf2024-1");
-    expect(description).not.toContain("Brevo (mail)");
+        .getAttribute("type"),
+      within(reopenedDialog)
+        .getByRole("button", { name: "Show token" })
+        .getAttribute("aria-pressed"),
+    ]).toStrictEqual(["password", "false"]);
   });
 
   it("defaults DMARC picker to p=quarantine when the existing record already has p=none", async () => {
@@ -1892,52 +1660,6 @@ describe("Sending Domains in the dashboard", () => {
     });
 
     expect(document.activeElement).toBe(heading);
-  });
-
-  it("rejects tracking domain hostnames outside the sending domain zone", async () => {
-    let putCalls = 0;
-
-    server.use(
-      http.get("*/api/instance", () =>
-        HttpResponse.json({
-          hosted: true,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: true,
-          publicPagesOrigin: null,
-          setUp: true,
-          signUp: "open",
-          socialProviders: { github: false, google: false },
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: "links.hosted.example",
-          turnstileSiteKey: null,
-        })
-      ),
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.put(`${ORGANIZATION}/tracking-domain`, () => {
-        putCalls += 1;
-
-        return HttpResponse.json(ACME);
-      }),
-      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD]))
-    );
-
-    renderWithOrganizations(
-      <DomainPage
-        organization={decodeOrg(ACME)}
-        sendingDomainId={SendingDomainIdSchema.make(ACME_DOMAIN_HELD.id)}
-      />
-    );
-
-    const input = await screen.findByLabelText("Tracking domain hostname");
-
-    fireEvent.change(input, { target: { value: "track.other.example" } });
-    fireEvent.click(screen.getByRole("button", { name: "Include CNAME" }));
-
-    await expect(
-      screen.findByText(/Enter a subdomain of acme\.example/u)
-    ).resolves.toBeDefined();
-    expect(putCalls).toBe(0);
   });
 
   it("disables Cloudflare DNS dialog inputs and policy choices while a request is pending", async () => {

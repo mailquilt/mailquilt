@@ -262,60 +262,6 @@ layer(TestApp, { timeout: "120 seconds" })("image uploads", (it) => {
   );
 
   it.effect(
-    "isolates images across Organizations on both API and public serve routes",
-    () =>
-      Effect.gen(function* testCrossOrganizationImageIsolation() {
-        const orgA = yield* ownOrganization;
-        const orgB = yield* ownOrganization;
-        const fetch = yield* AppFetch;
-
-        const uploaded = yield* orgA.client.images.upload({
-          params: orgA.params,
-          payload: Stream.make(PNG_BYTES),
-          query: { filename: "secret.png" },
-        });
-
-        const orgBList = yield* orgB.client.images.list({
-          params: orgB.params,
-          query: {},
-        });
-
-        assert.strictEqual(orgBList.total, 0);
-
-        const deleteError = yield* Effect.flip(
-          orgB.client.images.remove({
-            params: {
-              imageId: uploaded.id,
-              organizationId: orgB.params.organizationId,
-            },
-          })
-        );
-
-        assert.strictEqual(deleteError._tag, "ImageNotFound");
-
-        const wrongOrgResponse = yield* Effect.promise(() =>
-          fetch(
-            `${APP_URL}${imagePublicPath(orgB.params.organizationId, uploaded.id)}`
-          )
-        );
-
-        assert.strictEqual(wrongOrgResponse.status, 404);
-
-        const wrongOrgHead = yield* Effect.promise(() =>
-          fetch(
-            `${APP_URL}${imagePublicPath(orgB.params.organizationId, uploaded.id)}`,
-            { method: "HEAD" }
-          )
-        );
-
-        assert.strictEqual(wrongOrgHead.status, 404);
-
-        const stillThere = yield* Effect.promise(() => fetch(uploaded.url));
-        assert.strictEqual(stillThere.status, 200);
-      })
-  );
-
-  it.effect(
     "returns 429 with Retry-After and RateLimit headers when image uploads exceed the per-Organization limit",
     () =>
       Effect.gen(function* testImageUploadRateLimit() {

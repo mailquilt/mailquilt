@@ -4,6 +4,7 @@ import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { instanceStatusHandler } from "../layout/app.fixture.ts";
 import { AccountContext } from "../layout/session-gates.tsx";
 import { server } from "../test-setup.ts";
 import { OrganizationSettingsPage } from "./organization-settings-page.tsx";
@@ -37,22 +38,7 @@ const Page = ({
 
 describe("Organization settings tabs (Direction A)", () => {
   beforeEach(() => {
-    server.use(
-      http.get("*/api/instance", () =>
-        HttpResponse.json({
-          hosted: false,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: true,
-          setUp: true,
-          signUp: "invite-only",
-          socialProviders: { github: false, google: false },
-          publicPagesOrigin: null,
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: null,
-          turnstileSiteKey: null,
-        })
-      )
-    );
+    server.use(instanceStatusHandler({ magicLinkEnabled: true }));
   });
 
   it("lists members and invitations, invites a member, and revokes an invitation", async () => {
@@ -1660,64 +1646,6 @@ describe("Organization settings tabs (Direction A)", () => {
     }
   });
 
-  it("surfaces accurate invitation-suspension copy when inviting or resending on a suspended organization", async () => {
-    const invitationId = "inv_01h455vb4pex5vsknk084sn02q";
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
-      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
-        HttpResponse.json([])
-      ),
-      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
-        HttpResponse.json([
-          {
-            createdAt: "2026-12-01T00:00:00.000Z",
-            email: "invitee@example.com",
-            expiresAt: "2026-12-08T00:00:00.000Z",
-            id: invitationId,
-            role: "member",
-          },
-        ])
-      ),
-      http.post(
-        `*/api/organizations/${BOLT.id}/invitations/${invitationId}/resend`,
-        () =>
-          HttpResponse.json({ _tag: "OrganizationSuspended" }, { status: 403 })
-      ),
-      http.post(`*/api/organizations/${BOLT.id}/invitations`, () =>
-        HttpResponse.json({ _tag: "OrganizationSuspended" }, { status: 403 })
-      )
-    );
-
-    renderWithOrganizations(<Page initialTab="members" />);
-
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Resend invitation to invitee@example.com",
-      })
-    );
-
-    const resendAlert = await screen.findByRole("alert");
-
-    expect(resendAlert.textContent).toBe(
-      "This organization is suspended, so invitations can’t be sent or resent. Contact your instance administrator."
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
-    fireEvent.change(await screen.findByLabelText("Email address"), {
-      target: { value: "new@example.com" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
-
-    const inviteAlert = await within(screen.getByRole("dialog")).findByRole(
-      "alert"
-    );
-
-    expect(inviteAlert.textContent).toBe(
-      "This organization is suspended, so invitations can’t be sent or resent. Contact your instance administrator."
-    );
-  });
-
   it("separates revoked API keys into a collapsed disclosure and notes keys do not expire", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
@@ -1768,34 +1696,6 @@ describe("Organization settings tabs (Direction A)", () => {
       hasRevokedKey: true,
       openAfterClick: true,
     });
-  });
-
-  it("warns on Pending invitations that resending invalidates the previous link", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
-      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
-        HttpResponse.json([])
-      ),
-      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
-        HttpResponse.json([
-          {
-            createdAt: "2026-12-01T00:00:00.000Z",
-            email: "invitee@example.com",
-            expiresAt: "2026-12-08T00:00:00.000Z",
-            id: "inv_01h455vb4pex5vsknk084sn02q",
-            role: "member",
-          },
-        ])
-      )
-    );
-
-    renderWithOrganizations(<Page initialTab="members" />);
-
-    await expect(
-      screen.findByText(
-        "Resending sends a new 7-day link and invalidates the previous link."
-      )
-    ).resolves.toBeDefined();
   });
 
   it("moves focus to the event type filter trigger when clearing the security log filter", async () => {

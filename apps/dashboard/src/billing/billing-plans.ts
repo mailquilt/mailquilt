@@ -389,7 +389,8 @@ const isLocalHttpOrigin = () =>
   (window.location.hostname === "localhost" ||
     window.location.hostname === "127.0.0.1");
 
-const isSafeBillingRedirectUrl = (rawUrl: string) => {
+/** Returns whether a billing redirect URL uses HTTPS (or localhost HTTP in local dev). */
+export const isSafeBillingRedirectUrl = (rawUrl: string) => {
   try {
     const parsed = new URL(rawUrl);
 
