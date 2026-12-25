@@ -151,9 +151,8 @@ describe("Organization settings", () => {
     let region = await screen.findByRole("region", { name: "Tracking domain" });
 
     const notConfigured = {
-      hasPlaceholder: region.textContent?.includes(
-        "Your tracking domain goes here"
-      ),
+      hasPlaceholder:
+        within(region).queryByText("Your tracking domain goes here") !== null,
       href: within(region)
         .getByRole("link", { name: "Set up tracking domain" })
         .getAttribute("href"),
@@ -178,14 +177,23 @@ describe("Organization settings", () => {
     region = await screen.findByRole("region", { name: "Tracking domain" });
 
     const awaiting = {
-      hasDomain: region.textContent?.includes("track.fernhillcoffee.com"),
-      hasLinkPreview: region.textContent?.includes(
-        "https://track.fernhillcoffee.com/t/c?token=…"
-      ),
-      hasTarget: region.textContent?.includes("track.mailquilt.test"),
-      hasTlsCopy: region.textContent?.includes(
-        "configure TLS in your reverse proxy for HTTPS."
-      ),
+      hasDomain:
+        within(region).queryByText(
+          (_content, element) =>
+            element?.textContent === "track.fernhillcoffee.com"
+        ) !== null,
+      hasLinkPreview:
+        within(region).queryByText(
+          "https://track.fernhillcoffee.com/t/c?token=…"
+        ) !== null,
+      hasTarget:
+        within(region).queryByText(
+          (_content, element) => element?.textContent === "track.mailquilt.test"
+        ) !== null,
+      hasTlsCopy:
+        within(region).queryByText(
+          /configure TLS in your reverse proxy for HTTPS\./u
+        ) !== null,
       href: within(region)
         .getByRole("link", { name: "Verify DNS" })
         .getAttribute("href"),
