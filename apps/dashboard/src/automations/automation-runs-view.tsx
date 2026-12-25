@@ -482,7 +482,7 @@ const RunHistoryInspector = ({
         <dialog
           aria-label="Run step history"
           aria-modal="true"
-          className="mq-auto-inspector m-0 w-full max-w-none border-0 p-0"
+          className="mq-auto-inspector m-0 w-full max-w-none border-0 p-0 text-kumo-default"
           open
           ref={(node) => {
             asideRef.current = node;

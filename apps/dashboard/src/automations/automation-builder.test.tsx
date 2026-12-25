@@ -3892,12 +3892,46 @@ describe("automation flowchart builder", () => {
     );
 
     await screen.findByText("Continues to b_2");
-    expect(document.querySelectorAll('[data-step-id="b_2"]')).toHaveLength(1);
-    expect(
-      document.querySelectorAll('[data-step-id="add_merge"]')
-    ).toHaveLength(1);
-    expect(screen.getByText("Continues to b_2")).toBeTruthy();
-    expect(screen.getByText("Continues to add_merge")).toBeTruthy();
+
+    const outerBranchGrid = document.querySelector(".mq-branch-grid");
+    const outerYesCol = outerBranchGrid?.children.item(0);
+    const outerNoCol = outerBranchGrid?.children.item(1);
+    const innerBranchGrid = outerYesCol?.querySelector(".mq-branch-grid");
+    const innerYesCol = innerBranchGrid?.children.item(0);
+    const innerNoCol = innerBranchGrid?.children.item(1);
+
+    expect({
+      addMergeCount: document.querySelectorAll('[data-step-id="add_merge"]')
+        .length,
+      b2Count: document.querySelectorAll('[data-step-id="b_2"]').length,
+      innerNoHasAddMerge: Boolean(
+        innerNoCol?.querySelector('[data-step-id="add_merge"]')
+      ),
+      innerNoHasStub:
+        innerNoCol?.textContent?.includes("Continues to add_merge") ?? false,
+      innerYesHasAddMerge: Boolean(
+        innerYesCol?.querySelector('[data-step-id="add_merge"]')
+      ),
+      outerNoHasB2: Boolean(outerNoCol?.querySelector('[data-step-id="b_2"]')),
+      outerNoHasStub:
+        outerNoCol?.textContent?.includes("Continues to b_2") ?? false,
+      outerYesHasAddMerge: Boolean(
+        outerYesCol?.querySelector('[data-step-id="add_merge"]')
+      ),
+      outerYesHasB2: Boolean(
+        outerYesCol?.querySelector('[data-step-id="b_2"]')
+      ),
+    }).toStrictEqual({
+      addMergeCount: 1,
+      b2Count: 1,
+      innerNoHasAddMerge: false,
+      innerNoHasStub: true,
+      innerYesHasAddMerge: true,
+      outerNoHasB2: false,
+      outerNoHasStub: true,
+      outerYesHasAddMerge: true,
+      outerYesHasB2: true,
+    });
   });
 
   it("closes StepInspector cleanly, clears invalid error, and unlocks mobile body scroll when background refetch removes the step", async () => {

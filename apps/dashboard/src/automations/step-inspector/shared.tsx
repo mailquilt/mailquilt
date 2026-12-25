@@ -1,6 +1,6 @@
 import {
+  AutomationStepSchema,
   AutomationTriggerSchema,
-  EventProperties,
   isValidIsoDate,
   MAX_CONTACT_FIELD_TEXT_LENGTH,
   TagIdSchema,
@@ -32,7 +32,7 @@ const decodeAutomationTrigger = Schema.decodeUnknownOption(
   AutomationTriggerSchema
 );
 
-const decodeEventProperties = Schema.decodeUnknownOption(EventProperties);
+const decodeAutomationStep = Schema.decodeUnknownOption(AutomationStepSchema);
 
 export const isValidHttpUrl = (value: string) =>
   Option.isSome(
@@ -57,7 +57,21 @@ export const triggerUrlErrorMessage = (value: string) => {
 
 export const isValidEventPropertyValue = (
   value: boolean | number | string | null
-) => Option.isSome(decodeEventProperties({ p: value }));
+) =>
+  Option.isSome(
+    decodeAutomationStep({
+      condition: {
+        kind: "event_property",
+        operator: "eq",
+        propertyKey: "p",
+        value,
+      },
+      id: "b_1",
+      kind: "branch",
+      noStepId: null,
+      yesStepId: null,
+    })
+  );
 
 export const toSelectRecord = (
   entries: readonly (readonly [string, string])[]

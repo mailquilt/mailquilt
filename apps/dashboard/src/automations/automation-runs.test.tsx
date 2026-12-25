@@ -1120,7 +1120,7 @@ describe("step inspector event suggestions", () => {
     await expect(screen.findByText("Waiting")).resolves.toBeTruthy();
   });
 
-  it("keeps focus inside RunHistoryInspector when retrying a failed step history load and uses div dialog on mobile", async () => {
+  it("keeps focus inside RunHistoryInspector when retrying a failed step history load and uses dialog element on mobile", async () => {
     let failSteps = true;
     window.happyDOM?.setViewport({ height: 844, width: 390 });
 

@@ -37,6 +37,7 @@ import {
   readAutomationsIndexSearch,
 } from "./automation-search.ts";
 import {
+  isValidEventPropertyValue,
   isValidHttpUrl,
   parseTypedFieldValue,
 } from "./step-inspector/shared.tsx";
@@ -924,5 +925,57 @@ describe("Reordering steps in an automation definition", () => {
       stepId: "1",
       tab: "runs",
     });
+  });
+
+  it("validates event property values against AutomationStepSchema without the 4 KiB EventProperties cap", () => {
+    expect(isValidEventPropertyValue("x".repeat(4090))).toBeTruthy();
+    expect(isValidEventPropertyValue("ok\0bad")).toBeFalsy();
+  });
+
+  it("flags send steps with invalid text or replyTo via AutomationStepSchema fallback", () => {
+    const sendId = StepIdSchema.make("send_1");
+
+    const validSendStep = {
+      document: null,
+      fromEmail: MailAddress.make("hello@example.com"),
+      fromName: null,
+      html: CampaignHtml.make("<p>Hi</p>"),
+      id: sendId,
+      kind: "send" as const,
+      nextStepId: null,
+      providerConnectionId: null,
+      replyTo: null,
+      subject: CampaignSubject.make("Welcome"),
+      text: null,
+      trackClicks: true,
+      trackOpens: false,
+    };
+
+    const invalidTextIssues = validateDraftDefinition(
+      {
+        ...BASE_DEF,
+        entryStepId: sendId,
+        steps: [{ ...validSendStep, text: "hello\0world" }],
+      },
+      LOOKUP,
+      { forPublish: false }
+    );
+
+    const invalidReplyToIssues = validateDraftDefinition(
+      {
+        ...BASE_DEF,
+        entryStepId: sendId,
+        steps: [{ ...validSendStep, replyTo: "not-an-email" }],
+      },
+      LOOKUP,
+      { forPublish: false }
+    );
+
+    expect(
+      invalidTextIssues.some((issue) => issue.stepId === sendId)
+    ).toBeTruthy();
+    expect(
+      invalidReplyToIssues.some((issue) => issue.stepId === sendId)
+    ).toBeTruthy();
   });
 });

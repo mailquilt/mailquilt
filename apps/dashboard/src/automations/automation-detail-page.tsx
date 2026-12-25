@@ -1436,21 +1436,6 @@ const resolveEffectiveSelectedTarget = (
     ? null
     : selectedTarget;
 
-const focusStepNodeAsync = (
-  stepId: StepId,
-  nodeTriggerRef: React.RefObject<HTMLElement | null>
-) => {
-  requestAnimationFrame(() => {
-    const stepBtn = document.querySelector<HTMLElement>(
-      `[data-step-id="${CSS.escape(stepId)}"]`
-    );
-
-    if (stepBtn !== null) {
-      nodeTriggerRef.current = stepBtn;
-    }
-  });
-};
-
 const isSameDraftStepTarget = ({
   activeTab,
   effectiveSelectedTarget,
@@ -2417,7 +2402,7 @@ const AutomationDetailWorkspace = ({
 
             setVersionView("draft");
             setSelectedTarget({ kind: "step", stepId });
-            focusStepNodeAsync(stepId, nodeTriggerRef);
+            nodeTriggerRef.current = null;
           });
         }}
         onVersionViewChange={handleVersionViewChange}

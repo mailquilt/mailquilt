@@ -1438,7 +1438,11 @@ const validateSingleStep = (
   allSteps: readonly AutomationStep[]
 ) => {
   if (step.kind === "send") {
-    return validateSendStep(step, lookup, forPublish);
+    const sendIssues = validateSendStep(step, lookup, forPublish);
+
+    if (sendIssues.length > 0) {
+      return sendIssues;
+    }
   }
 
   if (

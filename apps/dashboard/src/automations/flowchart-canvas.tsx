@@ -596,11 +596,19 @@ const buildFlowChain = (
     renderedStepIds.add(currentId);
 
     if (step.kind === "branch") {
+      const yesChain = buildFlowChain(
+        step.yesStepId,
+        stepsById,
+        renderedStepIds
+      );
+
+      const noChain = buildFlowChain(step.noStepId, stepsById, renderedStepIds);
+
       items.push({
         kind: "branch",
-        noChain: buildFlowChain(step.noStepId, stepsById, renderedStepIds),
+        noChain,
         step,
-        yesChain: buildFlowChain(step.yesStepId, stepsById, renderedStepIds),
+        yesChain,
       });
       break;
     }
