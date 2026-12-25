@@ -1454,7 +1454,9 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
                 contact.id > (deepPage.previous ?? "")
             )
           );
-        })
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- seeds >10,000 contacts and subscriptions and runs capped segment cursor pagination against real Postgres.
+      30_000
     );
   }
 );
