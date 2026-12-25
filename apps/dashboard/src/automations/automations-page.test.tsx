@@ -1163,12 +1163,23 @@ describe("automations starter blueprints", () => {
     };
 
     const pausedIds: string[] = [];
+    const statuses = new Map<string, "active" | "paused">();
     const firstGate = Promise.withResolvers<undefined>();
+    const secondGate = Promise.withResolvers<undefined>();
 
     server.use(
       ...baseHandlers(),
       http.get("*/api/organizations/:organizationId/automations", () =>
-        HttpResponse.json([ACTIVE_SUMMARY, secondSummary])
+        HttpResponse.json([
+          {
+            ...ACTIVE_SUMMARY,
+            status: statuses.get(ACTIVE_SUMMARY.id) ?? "active",
+          },
+          {
+            ...secondSummary,
+            status: statuses.get(secondSummary.id) ?? "active",
+          },
+        ])
       ),
       http.post(
         "*/api/organizations/:organizationId/automations/:automationId/pause",
@@ -1176,9 +1187,11 @@ describe("automations starter blueprints", () => {
           const id = String(params.automationId);
           pausedIds.push(id);
 
-          if (id === ACTIVE_SUMMARY.id) {
-            await firstGate.promise;
-          }
+          await (id === ACTIVE_SUMMARY.id
+            ? firstGate.promise
+            : secondGate.promise);
+
+          statuses.set(id, "paused");
 
           const base =
             id === ACTIVE_SUMMARY.id ? ACTIVE_SUMMARY : secondSummary;
@@ -1212,6 +1225,10 @@ describe("automations starter blueprints", () => {
       name: "More actions for New contact welcome",
     });
 
+    const secondMenu = await screen.findByRole("button", {
+      name: "More actions for Second Series",
+    });
+
     fireEvent.click(firstMenu);
     fireEvent.click(await screen.findByRole("menuitem", { name: "Pause" }));
 
@@ -1221,14 +1238,74 @@ describe("automations starter blueprints", () => {
 
     fireEvent.click(firstMenu);
     const pauseItem = await screen.findByRole("menuitem", { name: "Pause" });
-    expect(pauseItem.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(pauseItem);
 
-    expect(pausedIds).toStrictEqual([ACTIVE_SUMMARY.id]);
-    firstGate.resolve(undefined);
+    expect({
+      pauseDisabled: pauseItem.getAttribute("aria-disabled"),
+      pausedIds,
+    }).toStrictEqual({
+      pauseDisabled: "true",
+      pausedIds: [ACTIVE_SUMMARY.id],
+    });
+
+    fireEvent.keyDown(pauseItem, { key: "Escape" });
+
+    fireEvent.click(secondMenu);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Pause" }));
 
     await waitFor(() => {
-      expect(screen.queryByText("Paused New contact welcome")).not.toBeNull();
+      expect({
+        firstBusy: firstMenu.getAttribute("aria-busy"),
+        pausedIds,
+        secondBusy: secondMenu.getAttribute("aria-busy"),
+      }).toStrictEqual({
+        firstBusy: "true",
+        pausedIds: [ACTIVE_SUMMARY.id, secondSummary.id],
+        secondBusy: "true",
+      });
+    });
+
+    secondGate.resolve(undefined);
+
+    await waitFor(() => {
+      expect({
+        firstBusy: firstMenu.getAttribute("aria-busy"),
+        secondBusy: secondMenu.getAttribute("aria-busy"),
+        secondToast: screen.queryByText("Paused Second Series") !== null,
+      }).toStrictEqual({
+        firstBusy: "true",
+        secondBusy: null,
+        secondToast: true,
+      });
+    });
+
+    firstGate.resolve(undefined);
+    await screen.findByText("Paused New contact welcome");
+
+    fireEvent.click(firstMenu);
+
+    const firstResumeItem = await screen.findByRole("menuitem", {
+      name: "Resume",
+    });
+
+    fireEvent.keyDown(firstResumeItem, { key: "Escape" });
+
+    fireEvent.click(secondMenu);
+
+    const secondResumeItem = await screen.findByRole("menuitem", {
+      name: "Resume",
+    });
+
+    expect({
+      firstBusy: firstMenu.getAttribute("aria-busy"),
+      firstResumeDisabled: firstResumeItem.getAttribute("aria-disabled"),
+      secondBusy: secondMenu.getAttribute("aria-busy"),
+      secondResumeDisabled: secondResumeItem.getAttribute("aria-disabled"),
+    }).toStrictEqual({
+      firstBusy: null,
+      firstResumeDisabled: null,
+      secondBusy: null,
+      secondResumeDisabled: null,
     });
   });
 

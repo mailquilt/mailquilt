@@ -1156,6 +1156,33 @@ const AutomationRow = ({
   );
 };
 
+const runRowMutation = async ({
+  action,
+  clearBusy,
+  fallbackError,
+  onError,
+  onSuccess,
+}: {
+  readonly action: () => Promise<void>;
+  readonly clearBusy: () => void;
+  readonly fallbackError: string;
+  readonly onError: (message: string) => void;
+  readonly onSuccess: () => void;
+}) => {
+  try {
+    await action();
+    onSuccess();
+  } catch (error) {
+    onError(
+      error instanceof Error
+        ? automationErrorMessage(error, fallbackError)
+        : fallbackError
+    );
+  } finally {
+    clearBusy();
+  }
+};
+
 /**
  * Automations index (`/automations`): lists the Organization's Automations with
  * status filters, search, creation dialog, and lifecycle row actions.
@@ -1301,16 +1328,13 @@ export const AutomationsPage = ({
     }
 
     setActionError(null);
-    pause.mutate(item.id, {
-      onError: (error) => {
-        setActionError(
-          automationErrorMessage(
-            error,
-            `Mailquilt couldn’t pause ${item.name}. Try again.`
-          )
-        );
+    void runRowMutation({
+      action: async () => {
+        await pause.mutateAsync(item.id);
       },
-      onSettled: () => clearRowBusy(item.id),
+      clearBusy: () => clearRowBusy(item.id),
+      fallbackError: `Mailquilt couldn’t pause ${item.name}. Try again.`,
+      onError: setActionError,
       onSuccess: () => {
         toasts.add({ title: `Paused ${item.name}` });
       },
@@ -1323,16 +1347,13 @@ export const AutomationsPage = ({
     }
 
     setActionError(null);
-    resume.mutate(item.id, {
-      onError: (error) => {
-        setActionError(
-          automationErrorMessage(
-            error,
-            `Mailquilt couldn’t resume ${item.name}. Try again.`
-          )
-        );
+    void runRowMutation({
+      action: async () => {
+        await resume.mutateAsync(item.id);
       },
-      onSettled: () => clearRowBusy(item.id),
+      clearBusy: () => clearRowBusy(item.id),
+      fallbackError: `Mailquilt couldn’t resume ${item.name}. Try again.`,
+      onError: setActionError,
       onSuccess: () => {
         toasts.add({ title: `Resumed ${item.name}` });
       },

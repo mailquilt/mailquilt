@@ -674,7 +674,9 @@ export const SendStepTemplatePickerDialog = ({
   const totalItems = page?.total ?? 0;
 
   const showPager =
-    page !== undefined && (page.next !== null || page.previous !== null);
+    !templatesFailed &&
+    page !== undefined &&
+    (page.next !== null || page.previous !== null);
 
   const filterLabel = showPager ? "Filter this page" : "Filter templates";
   const showFilter = !templatesFailed && totalItems > 0;

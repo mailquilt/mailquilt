@@ -18,6 +18,7 @@ import type {
 } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -349,6 +350,17 @@ const RenameDialog = ({
 }) => {
   const [name, setName] = useState(currentName);
   const [error, setError] = useState<string | undefined>();
+  const [prevOpen, setPrevOpen] = useState(open);
+
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+
+    if (open) {
+      setName(currentName);
+      setError(undefined);
+    }
+  }
+
   const formId = useId();
   const inputId = useId();
   const labelId = useId();
@@ -1472,6 +1484,11 @@ const AutomationDetailWorkspace = ({
   const [inspectorError, setInspectorError] = useState<string | null>(null);
   const [invalidCloseRequestCount, setInvalidCloseRequestCount] = useState(0);
   const pendingInspectorNavRef = useRef<(() => void) | null>(null);
+
+  const handleCancelPendingNav = useCallback(() => {
+    pendingInspectorNavRef.current = null;
+  }, []);
+
   const [discarding, setDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
@@ -2363,9 +2380,7 @@ const AutomationDetailWorkspace = ({
               definition={displayedDefinition}
               invalidCloseRequestCount={invalidCloseRequestCount}
               lookup={lookup}
-              onCancelPendingNav={() => {
-                pendingInspectorNavRef.current = null;
-              }}
+              onCancelPendingNav={handleCancelPendingNav}
               onClose={() => {
                 setInspectorError(null);
                 const pendingAction = pendingInspectorNavRef.current;

@@ -622,7 +622,7 @@ const RunsFiltersForm = ({
 
   return (
     <form
-      className="mb-3.5 flex flex-wrap items-center gap-2"
+      className="mb-3.5 flex flex-wrap items-start gap-2"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
