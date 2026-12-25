@@ -288,17 +288,13 @@ const ActiveOrganizationSwitcher = ({
   const leaveToBilling = (targetOrgId?: string) => {
     setDialogOpen(false);
 
+    if (pathname !== "/billing") {
+      allowNextLeaveNavigation();
+    }
+
     if (targetOrgId !== undefined) {
-      requestLeaveWithUnsavedChanges(() => {
-        switchTo(targetOrgId);
-        void navigate({ to: "/billing" });
-
-        if (closeDrawerOnSelect) {
-          setOpenMobile(false);
-        }
-      });
-
-      return;
+      switchTo(targetOrgId);
+      void navigate({ to: "/billing" });
     }
 
     if (closeDrawerOnSelect) {
