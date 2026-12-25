@@ -45,6 +45,13 @@ import {
 import { DomainStatusLabel } from "../domains/domain-status.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import { CaretRightIcon, PlusIcon, XIcon } from "../icons/icons.tsx";
+import { useInstanceStatus } from "../instance/instance-api.ts";
+import {
+  SupportMailquiltStrip,
+  dismissSupportPrompt,
+  isSupportPromptDismissed,
+  shouldShowSupportPrompt,
+} from "../instance/support-mailquilt.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { LoadFailed } from "../layout/empty-state.tsx";
@@ -55,6 +62,7 @@ import {
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { useOptionalAccount } from "../layout/session-gates.tsx";
 import { useApiKeys } from "../organizations/api-keys-api.ts";
 import { useMembers } from "../organizations/members-api.ts";
 import { PostalAddressDialog } from "../organizations/postal-address-dialog.tsx";
@@ -1215,6 +1223,41 @@ const whatsNextItemsFor = ({
   return items;
 };
 
+const useSupportPrompt = ({
+  focusRef,
+  hasDeliveredEmail,
+  hosted,
+  instanceAdmin,
+  whatsNextActive,
+  whatsNextPending,
+}: {
+  readonly focusRef: React.RefObject<HTMLHeadingElement | null>;
+  readonly hasDeliveredEmail: boolean;
+  readonly hosted: boolean | undefined;
+  readonly instanceAdmin: boolean;
+  readonly whatsNextActive: boolean;
+  readonly whatsNextPending: boolean;
+}) => {
+  const [dismissed, setDismissed] = useState(isSupportPromptDismissed);
+
+  const visible = shouldShowSupportPrompt({
+    dismissed: dismissed || isSupportPromptDismissed(),
+    hasDeliveredEmail,
+    hosted,
+    instanceAdmin,
+    whatsNextActive,
+    whatsNextPending,
+  });
+
+  const handleDismiss = () => {
+    dismissSupportPrompt();
+    setDismissed(true);
+    focusRef.current?.focus();
+  };
+
+  return { handleDismiss, visible };
+};
+
 const TransactionalHomeOverview = ({
   apiKeys,
   apiKeysFailed,
@@ -1223,6 +1266,8 @@ const TransactionalHomeOverview = ({
   connections,
   domainDetail,
   domains,
+  hosted,
+  instanceAdmin,
   organization,
   readyCount,
   transactionalPage,
@@ -1234,6 +1279,8 @@ const TransactionalHomeOverview = ({
   readonly connections: readonly ProviderConnection[];
   readonly domainDetail: string;
   readonly domains: readonly SendingDomain[];
+  readonly hosted: boolean | undefined;
+  readonly instanceAdmin: boolean;
   readonly organization: Organization;
   readonly readyCount: number;
   readonly transactionalPage:
@@ -1243,6 +1290,7 @@ const TransactionalHomeOverview = ({
       }
     | undefined;
 }) => {
+  const recentTransactionalHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const txMessages = transactionalPage?.messages ?? [];
 
   const txStats = transactionalStatsOf(
@@ -1251,6 +1299,17 @@ const TransactionalHomeOverview = ({
   );
 
   const recentTransactional = txMessages.slice(0, MAX_RECENT_TRANSACTIONAL);
+
+  const supportPrompt = useSupportPrompt({
+    focusRef: recentTransactionalHeadingRef,
+    hasDeliveredEmail: txMessages.some(
+      (message) => message.status === "sent" && message.hardBouncedAt === null
+    ),
+    hosted,
+    instanceAdmin,
+    whatsNextActive: false,
+    whatsNextPending: false,
+  });
 
   const deliveryRateValue =
     txStats.settled30d === 0
@@ -1321,8 +1380,10 @@ const TransactionalHomeOverview = ({
           >
             <div className="flex items-baseline justify-between gap-4 pb-3">
               <h2
-                className="font-display text-display-xs font-semibold text-kumo-strong"
+                className="font-display text-display-xs font-semibold text-kumo-strong outline-none"
                 id="home-recent-transactional-heading"
+                ref={recentTransactionalHeadingRef}
+                tabIndex={-1}
               >
                 Recent transactional
               </h2>
@@ -1354,6 +1415,10 @@ const TransactionalHomeOverview = ({
             />
           </div>
         </div>
+
+        {supportPrompt.visible ? (
+          <SupportMailquiltStrip onDismiss={supportPrompt.handleDismiss} />
+        ) : null}
       </div>
     </PageFrame>
   );
@@ -1363,16 +1428,22 @@ const CampaignHomeOverview = ({
   automations,
   canManage,
   data,
+  hosted,
+  instanceAdmin,
   members,
   organization,
   showPostalBanner,
+  whatsNextPending,
 }: {
   readonly automations: readonly object[] | undefined;
   readonly canManage: boolean;
   readonly data: ReturnType<typeof overviewDataOf>;
+  readonly hosted: boolean | undefined;
+  readonly instanceAdmin: boolean;
   readonly members: readonly object[] | undefined;
   readonly organization: Organization;
   readonly showPostalBanner: boolean;
+  readonly whatsNextPending: boolean;
 }) => {
   const postalDialog = useDialog();
   const postalTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -1397,6 +1468,15 @@ const CampaignHomeOverview = ({
     !dismissedWhatsNextFor.has(organization.id) &&
     !isWhatsNextDismissed(organization.id) &&
     whatsNextItems.length > 0;
+
+  const supportPrompt = useSupportPrompt({
+    focusRef: recentCampaignsHeadingRef,
+    hasDeliveredEmail: data.delivered.sent > 0,
+    hosted,
+    instanceAdmin,
+    whatsNextActive: showWhatsNext,
+    whatsNextPending,
+  });
 
   const handleDismissWhatsNext = () => {
     dismissWhatsNext(organization.id);
@@ -1527,6 +1607,10 @@ const CampaignHomeOverview = ({
             />
           </div>
         </div>
+
+        {supportPrompt.visible ? (
+          <SupportMailquiltStrip onDismiss={supportPrompt.handleDismiss} />
+        ) : null}
       </div>
       <PostalAddressDialog
         finalFocus={postalTriggerRef}
@@ -1597,6 +1681,18 @@ const isOverviewLoading = ({
   readonly coreLoading: boolean;
   readonly transactionalWaiting: boolean;
 }) => coreLoading || transactionalWaiting || apiKeysWaiting;
+
+const isWhatsNextPending = ({
+  automationsPending,
+  enabled,
+  isOwner,
+  membersPending,
+}: {
+  readonly automationsPending: boolean;
+  readonly enabled: boolean;
+  readonly isOwner: boolean;
+  readonly membersPending: boolean;
+}) => enabled && (automationsPending || (isOwner && membersPending));
 
 const useHomeOverviewData = (organization: Organization) => {
   const canManage = hasRole(organization.role, "admin");
@@ -1688,6 +1784,13 @@ const useHomeOverviewData = (organization: Organization) => {
     suppressedTotalCapped: suppressions.data?.totalCapped,
   });
 
+  const whatsNextPending = isWhatsNextPending({
+    automationsPending: automationsQuery.isPending,
+    enabled: shouldLoadWhatsNext,
+    isOwner: organization.role === "owner",
+    membersPending: membersQuery.isPending,
+  });
+
   return {
     apiKeys: apiKeysQuery.data,
     apiKeysFailed: apiKeysQuery.isError,
@@ -1707,6 +1810,7 @@ const useHomeOverviewData = (organization: Organization) => {
     members: membersQuery.data,
     queries,
     transactionalPage: transactionalQuery.data,
+    whatsNextPending,
   };
 };
 
@@ -1721,6 +1825,11 @@ export const HomeOverview = ({
 }: {
   readonly organization: Organization;
 }) => {
+  const account = useOptionalAccount();
+  const instanceAdmin = account?.instanceAdmin === true;
+  const instanceStatus = useInstanceStatus({ enabled: instanceAdmin });
+  const hosted = instanceStatus.data?.hosted;
+
   const state = useHomeOverviewData(organization);
 
   if (state.loading) {
@@ -1770,6 +1879,8 @@ export const HomeOverview = ({
         connections={data.connections}
         domainDetail={data.domainDetail}
         domains={data.domains}
+        hosted={hosted}
+        instanceAdmin={instanceAdmin}
         organization={organization}
         readyCount={data.readyCount}
         transactionalPage={state.transactionalPage}
@@ -1782,12 +1893,15 @@ export const HomeOverview = ({
       automations={state.automations}
       canManage={state.canManage}
       data={data}
+      hosted={hosted}
+      instanceAdmin={instanceAdmin}
       members={state.members}
       organization={organization}
       showPostalBanner={
         organization.postalAddress === null &&
         (!state.isTransactionalGoal || data.campaignTotal > 0)
       }
+      whatsNextPending={state.whatsNextPending}
     />
   );
 };
