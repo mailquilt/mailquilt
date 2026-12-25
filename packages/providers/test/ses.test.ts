@@ -1133,6 +1133,23 @@ describe("SES Provider STS AssumeRole failures and timeouts", () => {
             },
           },
           {
+            detail: "Rate exceeded",
+            response: {
+              body: stsErrorXml("Throttling", "Rate exceeded"),
+              status: 400,
+            },
+          },
+          {
+            detail: "Request limit exceeded",
+            response: {
+              body: stsErrorXml(
+                "RequestLimitExceeded",
+                "Request limit exceeded"
+              ),
+              status: 400,
+            },
+          },
+          {
             detail: "Service unavailable.",
             response: {
               body: stsErrorXml("ServiceUnavailable", "Service unavailable."),

@@ -796,6 +796,42 @@ describe("SendGrid provider adapter", () => {
         assert.isFalse(badKeyResult.webhookConfigured);
         assert.isNull(badKeyResult.webhookPublicKey);
         assert.isNotNull(badKeyResult.reason);
+
+        const writeMethods: string[] = [];
+
+        const unreadableListFake = makeHttpClient((req) => {
+          if (req.method !== "GET") {
+            writeMethods.push(req.method);
+          }
+
+          return Effect.succeed(new Response("not-json", { status: 200 }));
+        });
+
+        const unreadableListResult = yield* Effect.gen(
+          function* runUnreadableList() {
+            const provider = yield* SendGridProvider;
+
+            return yield* provider.configureWebhooks({
+              apiKey: Redacted.make(TEST_API_KEY),
+              existingWebhookId: null,
+              webhookUrl: targetUrl,
+            });
+          }
+        ).pipe(
+          Effect.provide(
+            sendGridProviderLayer.pipe(
+              Layer.provide(unreadableListFake.layer),
+              Layer.provide(ALLOW_ALL_GUARD)
+            )
+          )
+        );
+
+        assert.isFalse(unreadableListResult.webhookConfigured);
+        assert.include(
+          unreadableListResult.reason ?? "",
+          "unreadable Event Webhook list"
+        );
+        assert.deepStrictEqual(writeMethods, []);
       })
   );
 

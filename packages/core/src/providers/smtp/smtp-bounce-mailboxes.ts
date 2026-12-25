@@ -51,6 +51,7 @@ import {
   withSecurityEventTransaction,
 } from "../../organizations/security-events.ts";
 import { Queue } from "../../queue/queue.ts";
+import { Scheduler } from "../../queue/scheduler.ts";
 import type { CredentialsUnreadable } from "../../security/credential-cipher.ts";
 import { consumeRateLimit } from "../../security/rate-limiter.ts";
 import type { RateLimitInfo } from "../../security/rate-limiter.ts";
@@ -69,6 +70,10 @@ import {
 const POLL_BATCH_SIZE = 100;
 
 const POLL_INTERVAL_MINUTES = 2;
+
+const MAX_CHAINED_POLLS = 5;
+
+const CHAINED_POLL_DELAY_SECONDS = 15;
 
 const MAX_BACKOFF_MINUTES = 60;
 
@@ -99,6 +104,19 @@ const EMPTY_POLL_RESULT = new SmtpBouncePollResult({
   recorded: 0,
   skipped: 0,
 });
+
+/** Snapshot of SMTP bounce mailbox connection settings used to guard cursor writes. */
+export interface SmtpBounceMailboxConfigFingerprint {
+  readonly host: string;
+  readonly port: number;
+  readonly security: ImapSecurity;
+  readonly folder: string;
+}
+
+/** Options controlling chained continuation behaviour in `pollSmtpBounceMailbox`. */
+export interface PollSmtpBounceMailboxOptions {
+  readonly chainedPollCount?: number | undefined;
+}
 
 /** Opened IMAP bounce mailbox configuration and cursor state (credentials decrypted). */
 export interface OpenedSmtpBounceMailbox {
@@ -176,6 +194,7 @@ export class SmtpBounceMailboxes extends Context.Service<
       CurrentOrganization
     >;
     readonly recordPollSuccess: (input: {
+      readonly expectedConfig?: SmtpBounceMailboxConfigFingerprint | undefined;
       readonly providerConnectionId: ProviderConnectionId;
       readonly uidValidity: number;
       readonly lastUid: number;
@@ -183,6 +202,7 @@ export class SmtpBounceMailboxes extends Context.Service<
       readonly nextPollAt: DateTime.Utc;
     }) => Effect.Effect<void, never, CurrentOrganization>;
     readonly recordPollFailure: (input: {
+      readonly expectedConfig?: SmtpBounceMailboxConfigFingerprint | undefined;
       readonly providerConnectionId: ProviderConnectionId;
       readonly error: string;
       readonly polledAt: DateTime.Utc;
@@ -608,6 +628,7 @@ const processPolledMessages = (input: {
 const handlePollFailure = (input: {
   readonly consecutiveFailures: number;
   readonly error: string;
+  readonly expectedConfig?: SmtpBounceMailboxConfigFingerprint | undefined;
   readonly now: DateTime.Utc;
   readonly providerConnectionId: ProviderConnectionId;
   readonly reason: string;
@@ -621,6 +642,7 @@ const handlePollFailure = (input: {
 
     const updatedFailures = yield* mailboxes.recordPollFailure({
       error: scrubbedError,
+      expectedConfig: input.expectedConfig,
       nextPollAt: DateTime.addDuration(
         input.now,
         Duration.minutes(backoffMinutes)
@@ -654,7 +676,8 @@ const handlePollFailure = (input: {
  * `Message-ID`, records events idempotently, and updates the poll cursor.
  */
 export const pollSmtpBounceMailbox = (
-  providerConnectionId: ProviderConnectionId
+  providerConnectionId: ProviderConnectionId,
+  options?: PollSmtpBounceMailboxOptions
 ) =>
   Effect.gen(function* pollMailbox() {
     const organizations = yield* Organizations;
@@ -668,6 +691,7 @@ export const pollSmtpBounceMailbox = (
 
     const mailboxes = yield* SmtpBounceMailboxes;
     const now = yield* DateTime.now;
+    const chainedPollCount = options?.chainedPollCount ?? 0;
 
     const loaded = yield* mailboxes
       .loadWithCredentials(providerConnectionId)
@@ -685,16 +709,27 @@ export const pollSmtpBounceMailbox = (
         .get(providerConnectionId)
         .pipe(Effect.option);
 
-      const consecutiveFailures =
-        Option.isSome(existing) &&
-        existing.value.provider === "smtp" &&
-        existing.value.bounceMailbox !== null
-          ? existing.value.bounceMailbox.consecutiveFailures
-          : 0;
+      const existingMailbox =
+        Option.isSome(existing) && existing.value.provider === "smtp"
+          ? existing.value.bounceMailbox
+          : null;
+
+      const consecutiveFailures = existingMailbox?.consecutiveFailures ?? 0;
+
+      const expectedConfig =
+        existingMailbox === null
+          ? undefined
+          : {
+              folder: existingMailbox.folder,
+              host: existingMailbox.host,
+              port: existingMailbox.port,
+              security: existingMailbox.security,
+            };
 
       return yield* handlePollFailure({
         consecutiveFailures,
         error: CREDENTIALS_UNREADABLE_POLL_ERROR,
+        expectedConfig,
         now,
         providerConnectionId,
         reason: "credentials_unreadable",
@@ -706,6 +741,14 @@ export const pollSmtpBounceMailbox = (
     }
 
     const mailbox = loaded.mailbox.value;
+
+    const expectedConfig: SmtpBounceMailboxConfigFingerprint = {
+      folder: mailbox.folder,
+      host: mailbox.host,
+      port: mailbox.port,
+      security: mailbox.security,
+    };
+
     const imap = yield* ImapClient;
 
     const batchResult = yield* imap
@@ -733,6 +776,7 @@ export const pollSmtpBounceMailbox = (
       return yield* handlePollFailure({
         consecutiveFailures: mailbox.consecutiveFailures,
         error: batchResult.error.detail,
+        expectedConfig,
         now,
         providerConnectionId,
         reason: batchResult.error.reason,
@@ -754,11 +798,15 @@ export const pollSmtpBounceMailbox = (
       uidValidity: batch.uidValidity,
     });
 
-    const nextPollAt = batch.hasMore
-      ? now
+    const shouldChainContinuation =
+      batch.hasMore && chainedPollCount < MAX_CHAINED_POLLS;
+
+    const nextPollAt = shouldChainContinuation
+      ? DateTime.addDuration(now, Duration.seconds(CHAINED_POLL_DELAY_SECONDS))
       : DateTime.addDuration(now, Duration.minutes(POLL_INTERVAL_MINUTES));
 
     yield* mailboxes.recordPollSuccess({
+      expectedConfig,
       lastUid: batch.highestSeenUid,
       nextPollAt,
       polledAt: now,
@@ -766,15 +814,22 @@ export const pollSmtpBounceMailbox = (
       uidValidity: batch.uidValidity,
     });
 
-    if (batch.hasMore) {
-      const queue = yield* Queue;
+    if (shouldChainContinuation) {
+      const continuation = new PollSmtpBounceMailbox({
+        chainedPollCount: chainedPollCount + 1,
+        organizationId,
+        providerConnectionId,
+      });
 
-      yield* queue.enqueue([
-        new PollSmtpBounceMailbox({
-          organizationId,
-          providerConnectionId,
-        }),
-      ]);
+      const maybeScheduler = yield* Effect.serviceOption(Scheduler);
+
+      if (Option.isSome(maybeScheduler)) {
+        yield* maybeScheduler.value.schedule(continuation, nextPollAt);
+      } else {
+        const queue = yield* Queue;
+
+        yield* queue.enqueue([continuation]);
+      }
     }
 
     return new SmtpBouncePollResult({

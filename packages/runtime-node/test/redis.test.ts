@@ -342,6 +342,39 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
   );
 
   vitestIt.live(
+    "RateLimiterRedis Lua script repairs missing TTL only when PTTL == -1 and resets the counter when PTTL <= 0",
+    () =>
+      Effect.gen(function* testLuaWindowReset() {
+        let capturedScript = "";
+
+        const captureConnection: RedisConnection = {
+          eval: () => Promise.resolve([1, 60_000]),
+          evalSha: (script) => {
+            capturedScript = script;
+
+            return Promise.resolve([1, 60_000]);
+          },
+          openSubscriber: () => Effect.fail(new Error("unused")),
+          publish: () => Promise.reject(new Error("unused")),
+        };
+
+        const limiter = makeRateLimiterRedis(captureConnection);
+
+        yield* limiter.consume("ip:reset", {
+          max: 5,
+          window: Duration.seconds(60),
+        });
+
+        assert.include(capturedScript, "if ttl == -1 then");
+        assert.include(capturedScript, "elseif ttl <= 0 then");
+        assert.include(
+          capturedScript,
+          "redis.call('SET', KEYS[1], 1, 'PX', ARGV[1])"
+        );
+      })
+  );
+
+  vitestIt.live(
     "Redis send_slots falls back to underlying Postgres implementation on Redis error or timeout",
     () =>
       Effect.gen(function* testSendSlotsFallback() {

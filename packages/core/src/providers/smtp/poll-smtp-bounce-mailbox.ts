@@ -8,6 +8,9 @@ import { Schema } from "effect";
 export class PollSmtpBounceMailbox extends Schema.TaggedClass<PollSmtpBounceMailbox>()(
   "PollSmtpBounceMailbox",
   {
+    chainedPollCount: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+    ),
     organizationId: OrganizationIdSchema,
     providerConnectionId: ProviderConnectionIdSchema,
   }

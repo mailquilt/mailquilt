@@ -155,19 +155,8 @@ const readNextStreamChunk = async <S extends StreamChunkReader>(
   }
 };
 
-const resolveContentType = async (file: ReturnType<S3Client["file"]>) => {
-  if (file.type.length > 0) {
-    return file.type;
-  }
-
-  try {
-    const stat = await file.stat();
-
-    return stat.type.length > 0 ? stat.type : "application/octet-stream";
-  } catch {
-    return "application/octet-stream";
-  }
-};
+const resolveContentType = (file: ReturnType<S3Client["file"]>) =>
+  file.type.length > 0 ? file.type : "application/octet-stream";
 
 /**
  * S3-compatible `Storage` adapter backed by Bun's native `S3Client` (Zig
@@ -213,7 +202,7 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
 
               try {
                 const body = await file.bytes();
-                const contentType = await resolveContentType(file);
+                const contentType = resolveContentType(file);
 
                 return Option.some({
                   body,
@@ -247,7 +236,7 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
 
               try {
                 const first = await reader.read();
-                const contentType = await resolveContentType(file);
+                const contentType = resolveContentType(file);
 
                 signal.removeEventListener("abort", cancelOnAbort);
 

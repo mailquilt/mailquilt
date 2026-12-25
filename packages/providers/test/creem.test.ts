@@ -1,7 +1,13 @@
 import { createHmac } from "node:crypto";
 
 import { assert, describe, it } from "@effect/vitest";
-import { BillingProvider, OutboundBlocked, OutboundGuard } from "@repo/core";
+import {
+  BillingProvider,
+  HostLookupFailed,
+  HostNotFound,
+  OutboundBlocked,
+  OutboundGuard,
+} from "@repo/core";
 import { BillingAccountIdSchema } from "@repo/domain";
 import {
   Context,
@@ -451,6 +457,55 @@ describe("Creem BillingProvider adapter", () => {
           assert.isFalse(error.detail.includes(SECRET_API_KEY));
         }
       }).pipe(Effect.provide(makeFakeCreemLayer()))
+  );
+
+  it.effect(
+    "reports HostLookupFailed and HostNotFound accurately instead of claiming an outbound guard refusal",
+    () =>
+      Effect.gen(function* reportsDnsErrors() {
+        const cases = [
+          {
+            error: new HostNotFound({ host: "api.creem.io" }),
+            expected: "Creem API host has no address.",
+          },
+          {
+            error: new HostLookupFailed({
+              detail: "ETIMEOUT",
+              host: "api.creem.io",
+            }),
+            expected: "Couldn't look up Creem API host.",
+          },
+        ] as const;
+
+        for (const testCase of cases) {
+          const http = HttpClient.make(() =>
+            Effect.die("should not call Creem HTTP endpoint")
+          );
+
+          const guard = OutboundGuard.of({
+            check: () => Effect.fail(testCase.error),
+          });
+
+          const error = yield* BillingProvider.pipe(
+            Effect.flatMap((billing) =>
+              billing.createPortalSession({ providerCustomerId: "cust_1" })
+            ),
+            Effect.flip,
+            Effect.provide(
+              creemBillingProviderLayer(DEFAULT_CONFIG).pipe(
+                Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+                Layer.provide(Layer.succeed(OutboundGuard, guard))
+              )
+            )
+          );
+
+          assert.strictEqual(error._tag, "BillingProviderUnavailable");
+
+          if (error._tag === "BillingProviderUnavailable") {
+            assert.strictEqual(error.detail, testCase.expected);
+          }
+        }
+      })
   );
 
   it.effect(

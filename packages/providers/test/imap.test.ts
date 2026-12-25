@@ -1399,4 +1399,43 @@ describe("IMAP client", () => {
         })
       )
   );
+
+  it.effect(
+    "reads single-line UID SEARCH responses larger than 64 KiB within the 256 KiB SEARCH budget",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* largeSearchLine() {
+          const messages: FakeMessage[] = [];
+
+          for (let uid = 10_000_001; uid <= 10_009_001; uid += 1) {
+            messages.push({
+              raw: new Uint8Array([1]),
+              size: 1,
+              uid,
+            });
+          }
+
+          const server = yield* startFakeImapServer({
+            messages,
+            mode: "none",
+            uidNext: 10_009_002,
+            uidValidity: 500,
+          });
+
+          const batch = yield* fetchNewWith({
+            lastUid: 10_000_000,
+            maxMessageBytes: 1024,
+            maxMessages: 2,
+            settings: settingsFor(server.port, "none"),
+            uidValidity: 500,
+          });
+
+          assert.strictEqual(batch.hasMore, true);
+          assert.deepStrictEqual(
+            batch.messages.map((msg) => msg.uid),
+            [10_000_001, 10_000_002]
+          );
+        })
+      )
+  );
 });

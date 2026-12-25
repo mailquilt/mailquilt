@@ -422,12 +422,26 @@ export const creemBillingProviderLayer = (config: CreemBillingConfig) =>
       const postJson = (path: string, body: CreemRequestBody) =>
         Effect.gen(function* callCreem() {
           yield* guard.check(host, HTTPS_PORT).pipe(
-            Effect.mapError(
-              () =>
-                new BillingProviderUnavailable({
-                  detail: "Creem API host was refused by the outbound guard.",
-                })
-            )
+            Effect.catchTags({
+              HostLookupFailed: () =>
+                Effect.fail(
+                  new BillingProviderUnavailable({
+                    detail: "Couldn't look up Creem API host.",
+                  })
+                ),
+              HostNotFound: () =>
+                Effect.fail(
+                  new BillingProviderUnavailable({
+                    detail: "Creem API host has no address.",
+                  })
+                ),
+              OutboundBlocked: () =>
+                Effect.fail(
+                  new BillingProviderUnavailable({
+                    detail: "Creem API host was refused by the outbound guard.",
+                  })
+                ),
+            })
           );
 
           const request = HttpClientRequest.post(`${baseUrl}${path}`).pipe(

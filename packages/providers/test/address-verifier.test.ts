@@ -1,5 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import { AddressVerifier, OutboundGuard } from "@repo/core";
+import {
+  AddressVerifier,
+  HostLookupFailed,
+  HostNotFound,
+  OutboundBlocked,
+  OutboundGuard,
+} from "@repo/core";
 import { Effect, Layer, Redacted, Ref } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { NetAddress } from "effect/net";
@@ -128,6 +134,56 @@ describe("Multi-vendor AddressVerifier dispatcher", () => {
           "bnc-key",
         ]);
         assert.strictEqual((yield* Ref.get(requestedUrls)).length, 6);
+      })
+  );
+
+  it.effect(
+    "distinguishes OutboundBlocked, HostNotFound, and HostLookupFailed in error details",
+    () =>
+      Effect.gen(function* distinguishesGuardErrors() {
+        const cases = [
+          {
+            error: new OutboundBlocked({ host: "api.zerobounce.net" }),
+            expected: "ZeroBounce host was refused by the outbound guard.",
+          },
+          {
+            error: new HostNotFound({ host: "api.zerobounce.net" }),
+            expected: "ZeroBounce host has no address.",
+          },
+          {
+            error: new HostLookupFailed({
+              detail: "SERVFAIL",
+              host: "api.zerobounce.net",
+            }),
+            expected: "Couldn't look up ZeroBounce host.",
+          },
+        ] as const;
+
+        for (const testCase of cases) {
+          const http = HttpClient.make(() =>
+            Effect.die("should not issue HTTP request")
+          );
+
+          const guard = OutboundGuard.of({
+            check: () => Effect.fail(testCase.error),
+          });
+
+          const layer = addressVerifierLayer.pipe(
+            Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+            Layer.provide(Layer.succeed(OutboundGuard, guard))
+          );
+
+          const failure = yield* AddressVerifier.pipe(
+            Effect.flatMap((verifier) =>
+              verifier.validateCredentials("zerobounce", Redacted.make("zb-k"))
+            ),
+            Effect.flip,
+            Effect.provide(layer)
+          );
+
+          assert.strictEqual(failure._tag, "AddressVerificationUnavailable");
+          assert.strictEqual(failure.detail, testCase.expected);
+        }
       })
   );
 });

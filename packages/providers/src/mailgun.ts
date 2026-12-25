@@ -163,11 +163,11 @@ const WebhookEntrySchema = Schema.Struct({
   urls: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
+const decodeWebhookEntry = Schema.decodeUnknownOption(WebhookEntrySchema);
+
 const DomainWebhooksResponseSchema = Schema.fromJsonString(
   Schema.Struct({
-    webhooks: Schema.optionalKey(
-      Schema.Record(Schema.String, WebhookEntrySchema)
-    ),
+    webhooks: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
   })
 );
 
@@ -547,7 +547,11 @@ export const mailgunProviderLayer = Layer.effect(
       buildRequest: (baseUrl: string) => HttpClientRequest.HttpClientRequest
     ) =>
       Effect.gen(function* callMailgunInspect() {
-        const host = yield* checkHost(region);
+        const host = yield* checkHost(region).pipe(
+          Effect.catchTag("SendDeferred", (deferred) =>
+            Effect.fail(deferred.failed)
+          )
+        );
 
         const request = buildRequest(`https://${host}`).pipe(
           HttpClientRequest.setHeader("accept", "application/json"),
@@ -1075,14 +1079,40 @@ export const mailgunProviderLayer = Layer.effect(
             existingResponse.text
           );
 
-          const existingWebhooks = Option.isSome(decodedExisting)
-            ? (decodedExisting.value.webhooks ?? {})
-            : {};
+          if (Option.isNone(decodedExisting)) {
+            return {
+              eventsConfigured: [],
+              httpSigningKey: null,
+              reason:
+                "Mailgun returned an unreadable webhook list. Configure the webhook and paste the signing key manually.",
+              webhookConfigured: false,
+            } satisfies MailgunConfiguredWebhooks;
+          }
+
+          const existingWebhooks = decodedExisting.value.webhooks ?? {};
 
           const eventsConfigured: string[] = [];
 
           for (const event of MAILGUN_WEBHOOK_EVENTS) {
-            const existingUrls = urlsFromWebhookEntry(existingWebhooks[event]);
+            const rawEntry = existingWebhooks[event];
+            let entry: typeof WebhookEntrySchema.Type | undefined;
+
+            if (rawEntry !== undefined && rawEntry !== null) {
+              const decodedEntry = decodeWebhookEntry(rawEntry);
+
+              if (Option.isNone(decodedEntry)) {
+                return {
+                  eventsConfigured,
+                  httpSigningKey: null,
+                  reason: `Mailgun returned an unreadable webhook entry for ${event}. Configure the webhook and paste the signing key manually.`,
+                  webhookConfigured: false,
+                } satisfies MailgunConfiguredWebhooks;
+              }
+
+              entry = decodedEntry.value;
+            }
+
+            const existingUrls = urlsFromWebhookEntry(entry);
 
             const outcome = yield* configureSingleWebhookEvent({
               apiKey: input.apiKey,

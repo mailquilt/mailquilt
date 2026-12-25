@@ -346,6 +346,20 @@ export const SmtpBounceMailboxesLive = Layer.effect(
           const polledAtDate = DateTime.toDate(input.polledAt);
           const nextPollAtDate = DateTime.toDate(input.nextPollAt);
 
+          const whereClause =
+            input.expectedConfig === undefined
+              ? inOrganization(organization, input.providerConnectionId)
+              : and(
+                  inOrganization(organization, input.providerConnectionId),
+                  eq(smtpBounceMailboxes.host, input.expectedConfig.host),
+                  eq(smtpBounceMailboxes.port, input.expectedConfig.port),
+                  eq(
+                    smtpBounceMailboxes.security,
+                    input.expectedConfig.security
+                  ),
+                  eq(smtpBounceMailboxes.folder, input.expectedConfig.folder)
+                );
+
           const [updated] = yield* db
             .update(smtpBounceMailboxes)
             .set({
@@ -355,7 +369,7 @@ export const SmtpBounceMailboxesLive = Layer.effect(
               nextPollAt: nextPollAtDate,
               updatedAt: polledAtDate,
             })
-            .where(inOrganization(organization, input.providerConnectionId))
+            .where(whereClause)
             .returning({
               consecutiveFailures: smtpBounceMailboxes.consecutiveFailures,
             })
@@ -370,18 +384,32 @@ export const SmtpBounceMailboxesLive = Layer.effect(
           const polledAtDate = DateTime.toDate(input.polledAt);
           const nextPollAtDate = DateTime.toDate(input.nextPollAt);
 
+          const whereClause =
+            input.expectedConfig === undefined
+              ? inOrganization(organization, input.providerConnectionId)
+              : and(
+                  inOrganization(organization, input.providerConnectionId),
+                  eq(smtpBounceMailboxes.host, input.expectedConfig.host),
+                  eq(smtpBounceMailboxes.port, input.expectedConfig.port),
+                  eq(
+                    smtpBounceMailboxes.security,
+                    input.expectedConfig.security
+                  ),
+                  eq(smtpBounceMailboxes.folder, input.expectedConfig.folder)
+                );
+
           yield* db
             .update(smtpBounceMailboxes)
             .set({
               consecutiveFailures: 0,
               lastError: null,
               lastPolledAt: polledAtDate,
-              lastUid: input.lastUid,
+              lastUid: sql`case when ${smtpBounceMailboxes.uidValidity} = ${input.uidValidity} then greatest(${smtpBounceMailboxes.lastUid}, ${input.lastUid}) else ${input.lastUid} end`,
               nextPollAt: nextPollAtDate,
               uidValidity: input.uidValidity,
               updatedAt: polledAtDate,
             })
-            .where(inOrganization(organization, input.providerConnectionId))
+            .where(whereClause)
             .pipe(Effect.orDie);
         }),
 

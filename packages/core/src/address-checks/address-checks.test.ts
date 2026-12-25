@@ -447,5 +447,58 @@ describe("built-in address checks in core", () => {
           }).pipe(Effect.provide(slowDns));
         })
     );
+
+    it.effect(
+      "enforces per-domain and overall wall-clock budgets in evaluateEmailAddressBatch and fails open cleanly when exhausted",
+      () =>
+        Effect.gen(function* testBatchBudgets() {
+          let lookups = 0;
+
+          const tarpitDns = Layer.succeed(
+            Dns.Dns,
+            Dns.make({
+              lookup: () => Effect.succeed([]),
+              resolve: () =>
+                Effect.gen(function* slowLookup() {
+                  lookups += 1;
+                  yield* Effect.sleep(Duration.seconds(60));
+
+                  return [];
+                }),
+            })
+          );
+
+          const emails = Array.from(
+            { length: 40 },
+            (_, idx) => `person@tarpit-${idx}.example`
+          );
+
+          yield* Effect.gen(function* runBoundedBatch() {
+            const batchFiber = yield* evaluateEmailAddressBatch(
+              emails,
+              settings({ mx: "block" }),
+              "import"
+            ).pipe(Effect.forkChild);
+
+            for (let step = 0; step < 5; step += 1) {
+              yield* Effect.yieldNow;
+              yield* TestClock.adjust(Duration.millis(2500));
+            }
+
+            const outcomes = yield* Fiber.join(batchFiber);
+
+            assert.strictEqual(outcomes.size, 40);
+
+            for (const email of emails) {
+              assert.deepStrictEqual(outcomes.get(email), {
+                flags: [],
+                status: "allowed",
+              });
+            }
+
+            assert.isBelow(lookups, 40);
+          }).pipe(Effect.provide(tarpitDns));
+        })
+    );
   });
 });

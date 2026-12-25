@@ -159,6 +159,7 @@ type CommandPart =
 interface CommandBudget {
   readonly maxBufferedBytes: number;
   readonly maxCommandBytes: number;
+  readonly maxLineBytes: number;
   readonly maxLiteralsPerResponse: number;
   readonly maxUntaggedPerCommand: number;
 }
@@ -171,13 +172,15 @@ interface CommandTracker {
 const METADATA_COMMAND_BUDGET: CommandBudget = {
   maxBufferedBytes: MAX_METADATA_BUFFERED_BYTES,
   maxCommandBytes: MAX_METADATA_COMMAND_BYTES,
+  maxLineBytes: MAX_LINE_BYTES,
   maxLiteralsPerResponse: MAX_METADATA_LITERALS_PER_RESPONSE,
   maxUntaggedPerCommand: MAX_METADATA_UNTAGGED_PER_COMMAND,
 };
 
 const SEARCH_COMMAND_BUDGET: CommandBudget = {
-  maxBufferedBytes: MAX_METADATA_BUFFERED_BYTES,
+  maxBufferedBytes: MAX_SEARCH_COMMAND_BYTES + BUFFER_PAUSE_MARGIN_BYTES,
   maxCommandBytes: MAX_SEARCH_COMMAND_BYTES,
+  maxLineBytes: MAX_SEARCH_COMMAND_BYTES,
   maxLiteralsPerResponse: MAX_METADATA_LITERALS_PER_RESPONSE,
   maxUntaggedPerCommand: MAX_METADATA_UNTAGGED_PER_COMMAND,
 };
@@ -185,6 +188,7 @@ const SEARCH_COMMAND_BUDGET: CommandBudget = {
 const SIZE_FETCH_COMMAND_BUDGET: CommandBudget = {
   maxBufferedBytes: MAX_METADATA_BUFFERED_BYTES,
   maxCommandBytes: MAX_SEARCH_COMMAND_BYTES,
+  maxLineBytes: MAX_LINE_BYTES,
   maxLiteralsPerResponse: MAX_METADATA_LITERALS_PER_RESPONSE,
   maxUntaggedPerCommand: MAX_FETCH_UNTAGGED_PER_COMMAND,
 };
@@ -201,6 +205,7 @@ const bodyFetchBudget = (maxMessageBytes: number, chunkSize: number) => {
   return {
     maxBufferedBytes: maxMessageBytes + FETCH_BUFFERED_HEADROOM_BYTES,
     maxCommandBytes: chunkSize === 1 ? rawMax : Math.min(rawMax, batchCap),
+    maxLineBytes: MAX_LINE_BYTES,
     maxLiteralsPerResponse: MAX_FETCH_LITERALS_PER_RESPONSE,
     maxUntaggedPerCommand: MAX_FETCH_UNTAGGED_PER_COMMAND,
   } satisfies CommandBudget;
@@ -593,7 +598,7 @@ const createImapConnection = (
         const crlfIndex = findCrlfInBuffer(chunks, headOffset);
 
         if (crlfIndex !== -1) {
-          if (crlfIndex > MAX_LINE_BYTES) {
+          if (crlfIndex > budget.maxLineBytes) {
             return yield* failAndDestroy(
               new SendFailed({
                 detail:
@@ -614,7 +619,7 @@ const createImapConnection = (
           return lineBytes.toString("latin1");
         }
 
-        if (bufferedBytes > MAX_LINE_BYTES) {
+        if (bufferedBytes > budget.maxLineBytes) {
           return yield* failAndDestroy(
             new SendFailed({
               detail:

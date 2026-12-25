@@ -552,7 +552,11 @@ export const sendGridProviderLayer = Layer.effect(
       buildRequest: (baseUrl: string) => HttpClientRequest.HttpClientRequest
     ) =>
       Effect.gen(function* callSendGridInspect() {
-        yield* checkHost;
+        yield* checkHost.pipe(
+          Effect.catchTag("SendDeferred", (deferred) =>
+            Effect.fail(deferred.failed)
+          )
+        );
 
         const request = buildRequest(SENDGRID_BASE_URL).pipe(
           HttpClientRequest.setHeader("accept", "application/json"),
@@ -673,7 +677,7 @@ export const sendGridProviderLayer = Layer.effect(
         const decoded = decodeEventWebhooksListResponse(response.text);
 
         if (Option.isNone(decoded) || decoded.value.webhooks === undefined) {
-          return { _tag: "none" as const };
+          return { _tag: "unreadable" as const };
         }
 
         const byId =
@@ -765,6 +769,13 @@ export const sendGridProviderLayer = Layer.effect(
         if (lookup._tag === "forbidden") {
           return degradedWebhookResult(
             "This SendGrid API key does not have Event Webhook management permissions. Set up the Event Webhook manually in SendGrid and paste its ECDSA verification key.",
+            input.existingWebhookId
+          );
+        }
+
+        if (lookup._tag === "unreadable") {
+          return degradedWebhookResult(
+            "SendGrid returned an unreadable Event Webhook list. Configure the Event Webhook manually in SendGrid and paste its ECDSA verification key.",
             input.existingWebhookId
           );
         }

@@ -681,6 +681,19 @@ describe("Postmark provider adapter", () => {
           requests[3]?.url,
           "https://api.postmarkapp.com/webhooks/101"
         );
+
+        yield* fake.enqueue({ body: "not-json", status: 200 });
+
+        const unreadable = yield* provider.configureWebhooks({
+          messageStream: "broadcast",
+          serverToken: Redacted.make(SERVER_TOKEN),
+          webhookSecret: Redacted.make(WEBHOOK_SECRET),
+          webhookUrl,
+        });
+
+        assert.isFalse(unreadable.webhookConfigured);
+        assert.include(unreadable.reason ?? "", "unreadable webhook list");
+        assert.lengthOf(yield* fake.requests, 6);
       }).pipe(Effect.provide(makeFakePostmarkLayer()))
   );
 
@@ -767,6 +780,63 @@ describe("Postmark provider adapter", () => {
           softBounce.feedback,
           Option.some({ kind: "soft-bounce", providerMessageId: "pm-soft-1" })
         );
+
+        const badEmail = yield* verifyPostmarkWebhook({
+          expectedSecret,
+          rawBody: JSON.stringify({
+            ID: 100,
+            MessageID: "pm-bad-addr",
+            RecordType: "Bounce",
+            Type: "BadEmailAddress",
+            TypeCode: 100_000,
+          }),
+          secretHeader: WEBHOOK_SECRET,
+        });
+
+        assert.deepStrictEqual(
+          badEmail.feedback,
+          Option.some({ kind: "hard-bounce", providerMessageId: "pm-bad-addr" })
+        );
+
+        const spamBounce = yield* verifyPostmarkWebhook({
+          expectedSecret,
+          rawBody: JSON.stringify({
+            ID: 101,
+            MessageID: "pm-spam-bounce",
+            RecordType: "Bounce",
+            Type: "SpamNotification",
+            TypeCode: 512,
+          }),
+          secretHeader: WEBHOOK_SECRET,
+        });
+
+        assert.deepStrictEqual(
+          spamBounce.feedback,
+          Option.some({
+            kind: "complaint",
+            providerMessageId: "pm-spam-bounce",
+          })
+        );
+
+        for (const infoType of [
+          { Type: "AutoResponder", TypeCode: 64 },
+          { Type: "Subscribe", TypeCode: 32 },
+          { Type: "AddressChange", TypeCode: 128 },
+          { Type: "ChallengeVerification", TypeCode: 16_384 },
+        ] as const) {
+          const ignored = yield* verifyPostmarkWebhook({
+            expectedSecret,
+            rawBody: JSON.stringify({
+              MessageID: `pm-info-${infoType.TypeCode}`,
+              RecordType: "Bounce",
+              Type: infoType.Type,
+              TypeCode: infoType.TypeCode,
+            }),
+            secretHeader: WEBHOOK_SECRET,
+          });
+
+          assert.isTrue(Option.isNone(ignored.feedback));
+        }
 
         const complaint = yield* verifyPostmarkWebhook({
           expectedSecret,

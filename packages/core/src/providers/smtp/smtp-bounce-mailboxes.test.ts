@@ -15,6 +15,7 @@ import { CurrentOrganization } from "../../organizations/current-organization.ts
 import { Organizations } from "../../organizations/organizations.ts";
 import { Queue } from "../../queue/queue.ts";
 import type { QueueMessage } from "../../queue/queue.ts";
+import { Scheduler } from "../../queue/scheduler.ts";
 import { signedTokensLayer } from "../../security/signed-tokens.ts";
 import { encodeUtf8 } from "../../shared/utf8.ts";
 import { ProviderConnections } from "../provider-connections.ts";
@@ -435,6 +436,109 @@ describe("SMTP IMAP bounce mailbox polling and due-poll pagination", () => {
         assert.strictEqual(receivedBatchSize, 2);
         assert.strictEqual(result.processed, 2);
         assert.strictEqual(result.recorded, 1);
+      }).pipe(Effect.provide(TOKENS_LAYER))
+  );
+
+  it.effect(
+    "passes expectedConfig to recordPollSuccess, schedules hasMore continuations with backoff, and stops chaining at MAX_CHAINED_POLLS",
+    () =>
+      Effect.gen(function* guardsConfigAndCapsChaining() {
+        const scheduled: {
+          readonly at: DateTime.Utc;
+          readonly message: QueueMessage;
+        }[] = [];
+
+        const enqueued: QueueMessage[] = [];
+        const successConfigs: unknown[] = [];
+
+        const makeLayers = () =>
+          Layer.mergeAll(
+            Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+            Layer.mock(Organizations, {
+              isSuspended: Effect.succeed(false),
+              ownerEmails: Effect.succeed({
+                organizationName: "Acme",
+                ownerEmails: [],
+              }),
+            }),
+            Layer.mock(SmtpBounceMailboxes, {
+              loadWithCredentials: () =>
+                Effect.succeed(
+                  Option.some({
+                    consecutiveFailures: 0,
+                    credentials: {
+                      password: Redacted.make("pw"),
+                      username: Redacted.make("user"),
+                    },
+                    folder: "Bounces",
+                    host: "imap.example.com",
+                    lastUid: 5,
+                    port: 993,
+                    returnPath: null,
+                    security: "tls" as const,
+                    uidValidity: 9,
+                    useVerp: false,
+                  })
+                ),
+              recordPollSuccess: (input) =>
+                Effect.sync(() => {
+                  successConfigs.push(input.expectedConfig);
+                }),
+            }),
+            Layer.mock(ImapClient, {
+              fetchNew: () =>
+                Effect.succeed({
+                  hasMore: true,
+                  highestSeenUid: 105,
+                  messages: [],
+                  uidValidity: 9,
+                }),
+            }),
+            Layer.mock(DeliveryFeedback, {}),
+            Layer.mock(ProviderConnections, {}),
+            Layer.mock(Queue, {
+              enqueue: (messages) =>
+                Effect.sync(() => {
+                  enqueued.push(...messages);
+                }),
+            }),
+            Layer.mock(Scheduler, {
+              schedule: (message, at) =>
+                Effect.sync(() => {
+                  scheduled.push({ at, message });
+                }),
+            }),
+            Layer.mock(SystemMailer, { send: () => Effect.void })
+          );
+
+        const first = yield* pollSmtpBounceMailbox(CONN_ID, {
+          chainedPollCount: 0,
+        }).pipe(Effect.provide(makeLayers()));
+
+        assert.isTrue(first.hasMore);
+        assert.deepStrictEqual(successConfigs, [
+          {
+            folder: "Bounces",
+            host: "imap.example.com",
+            port: 993,
+            security: "tls",
+          },
+        ]);
+        assert.lengthOf(enqueued, 0);
+        assert.lengthOf(scheduled, 1);
+        assert.strictEqual(scheduled[0]?.message._tag, "PollSmtpBounceMailbox");
+
+        if (scheduled[0]?.message._tag === "PollSmtpBounceMailbox") {
+          assert.strictEqual(scheduled[0].message.chainedPollCount, 1);
+        }
+
+        const capped = yield* pollSmtpBounceMailbox(CONN_ID, {
+          chainedPollCount: 5,
+        }).pipe(Effect.provide(makeLayers()));
+
+        assert.isTrue(capped.hasMore);
+        assert.lengthOf(scheduled, 1);
+        assert.lengthOf(enqueued, 0);
       }).pipe(Effect.provide(TOKENS_LAYER))
   );
 });
