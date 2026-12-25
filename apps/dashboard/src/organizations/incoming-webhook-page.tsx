@@ -7,7 +7,6 @@ import {
   INCOMING_WEBHOOK_AUTH_MODES,
   IncomingWebhookAuthHeader,
   IncomingWebhookAuthModeSchema,
-  IncomingWebhookName,
   MAX_EVENT_PROPERTY_KEYS,
   MAX_INCOMING_WEBHOOK_CUSTOM_FIELDS,
   MAX_INCOMING_WEBHOOK_TAGS,
@@ -44,6 +43,7 @@ import {
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import type { SquareChipTone } from "../brand/quilt-block.tsx";
+import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import {
   ArrowSquareOutIcon,
   CheckIcon,
@@ -79,6 +79,7 @@ import {
   formatWebhookDateTime,
   incomingWebhookErrorMessage,
   supportsCustomAuthHeader,
+  validateIncomingWebhookName,
   WEBHOOK_AUTH_MODE_SELECT_ITEMS,
   WEBHOOK_AUTH_MODE_SHORT_LABELS,
 } from "./incoming-webhooks-shared.ts";
@@ -86,7 +87,6 @@ import { RotateSecretDialog } from "./incoming-webhooks-tab.tsx";
 
 const NO_LIST_VALUE = "__none__";
 
-const decodeName = Schema.decodeUnknownOption(IncomingWebhookName);
 const decodeHeader = Schema.decodeUnknownOption(IncomingWebhookAuthHeader);
 const decodeAuthMode = Schema.decodeUnknownSync(IncomingWebhookAuthModeSchema);
 const decodeEventName = Schema.decodeUnknownOption(EventName);
@@ -620,10 +620,10 @@ const validateWebhookSubmission = (input: {
   readonly selectedTagIds: readonly TagId[];
 }) => {
   const nextErrors: WebhookFormErrors = {};
-  const parsedName = decodeName(input.name);
+  const nameResult = validateIncomingWebhookName(input.name);
 
-  if (Option.isNone(parsedName)) {
-    nextErrors.name = "Enter a name for the webhook.";
+  if (!nameResult.ok) {
+    nextErrors.name = nameResult.error;
   }
 
   const headerResult = validateAuthHeaderField(
@@ -635,12 +635,7 @@ const validateWebhookSubmission = (input: {
     nextErrors.authHeader = headerResult.error;
   }
 
-  const emailResult = validateOptionalJsonPath(
-    input.emailPath,
-    input.enabled
-      ? "Enter an email JSON path before enabling this webhook."
-      : undefined
-  );
+  const emailResult = validateOptionalJsonPath(input.emailPath);
 
   if (emailResult.error !== undefined) {
     nextErrors.emailPath = emailResult.error;
@@ -673,7 +668,7 @@ const validateWebhookSubmission = (input: {
     nextErrors.eventProperties = eventResult.eventPropErrors;
   }
 
-  if (countErrors(nextErrors) > 0 || Option.isNone(parsedName)) {
+  if (countErrors(nextErrors) > 0 || !nameResult.ok) {
     return { errors: nextErrors, ok: false } satisfies WebhookValidationResult;
   }
 
@@ -696,7 +691,7 @@ const validateWebhookSubmission = (input: {
         listId: resolvedListId,
         tagIds: input.selectedTagIds,
       },
-      name: parsedName.value,
+      name: nameResult.value,
     },
   } satisfies WebhookValidationResult;
 };
@@ -1759,6 +1754,71 @@ const EventSection = ({
   );
 };
 
+interface WebhookDraft {
+  readonly authHeader: string;
+  readonly authMode: IncomingWebhookAuthMode;
+  readonly customFieldRows: readonly CustomFieldRow[];
+  readonly dynamicTagPath: string;
+  readonly emailPath: string;
+  readonly enabled: boolean;
+  readonly eventName: string;
+  readonly eventPropertyRows: readonly EventPropertyRow[];
+  readonly listId: string;
+  readonly name: string;
+  readonly selectedTagIds: readonly TagId[];
+}
+
+const snapshotOfWebhook = (values: WebhookDraft) =>
+  JSON.stringify({
+    authHeader: values.authHeader,
+    authMode: values.authMode,
+    customFieldRows: values.customFieldRows.map((row) => [
+      row.fieldKey,
+      row.path,
+    ]),
+    dynamicTagPath: values.dynamicTagPath,
+    emailPath: values.emailPath,
+    enabled: values.enabled,
+    eventName: values.eventName,
+    eventPropertyRows: values.eventPropertyRows.map((row) => [
+      row.key,
+      row.path,
+    ]),
+    listId: values.listId,
+    name: values.name,
+    selectedTagIds: values.selectedTagIds,
+  });
+
+const areWebhookDraftsEqual = (left: WebhookDraft, right: WebhookDraft) =>
+  snapshotOfWebhook(left) === snapshotOfWebhook(right);
+
+const draftFromWebhook = (webhook: IncomingWebhook) =>
+  ({
+    authHeader: webhook.authHeader ?? "",
+    authMode: webhook.authMode,
+    customFieldRows: Object.entries(webhook.mapping.customFields).map(
+      ([fieldKey, path], idx) => ({
+        fieldKey,
+        id: `cf-${idx}-${fieldKey}`,
+        path,
+      })
+    ),
+    dynamicTagPath: webhook.mapping.dynamicTagPath ?? "",
+    emailPath: webhook.mapping.emailPath ?? "",
+    enabled: webhook.enabled,
+    eventName: webhook.mapping.event?.name ?? "",
+    eventPropertyRows: Object.entries(
+      webhook.mapping.event?.properties ?? {}
+    ).map(([key, path], idx) => ({
+      id: `ep-${idx}-${key}`,
+      key,
+      path,
+    })),
+    listId: webhook.mapping.listId ?? NO_LIST_VALUE,
+    name: webhook.name,
+    selectedTagIds: webhook.mapping.tagIds,
+  }) satisfies WebhookDraft;
+
 const WebhookEditorForm = ({
   contactFields,
   lists,
@@ -1797,88 +1857,17 @@ const WebhookEditorForm = ({
   const eventPropertyKeyRefs = useRef(new Map<string, HTMLInputElement>());
   const eventPropertyPathRefs = useRef(new Map<string, HTMLInputElement>());
 
-  const [name, setName] = useState(webhook.name);
+  const sourceDraft = useMemo(() => draftFromWebhook(webhook), [webhook]);
 
-  const [authMode, setAuthMode] = useState<IncomingWebhookAuthMode>(
-    webhook.authMode
+  const { draft, isDirty, markSaved, setDraft } = useSyncedDraft<WebhookDraft>(
+    sourceDraft,
+    {
+      isEqual: areWebhookDraftsEqual,
+      resetKey: webhook.id,
+    }
   );
 
-  const [authHeader, setAuthHeader] = useState(webhook.authHeader ?? "");
-  const [enabled, setEnabled] = useState(webhook.enabled);
-  const [emailPath, setEmailPath] = useState(webhook.mapping.emailPath ?? "");
-
-  const [customFieldRows, setCustomFieldRows] = useState<
-    readonly CustomFieldRow[]
-  >(() =>
-    Object.entries(webhook.mapping.customFields).map(
-      ([fieldKey, path], idx) => ({
-        fieldKey,
-        id: `cf-${idx}-${fieldKey}`,
-        path,
-      })
-    )
-  );
-
-  const [listId, setListId] = useState<string>(
-    webhook.mapping.listId ?? NO_LIST_VALUE
-  );
-
-  const [dynamicTagPath, setDynamicTagPath] = useState(
-    webhook.mapping.dynamicTagPath ?? ""
-  );
-
-  const [selectedTagIds, setSelectedTagIds] = useState<readonly TagId[]>(
-    webhook.mapping.tagIds
-  );
-
-  const [eventName, setEventName] = useState(webhook.mapping.event?.name ?? "");
-
-  const [eventPropertyRows, setEventPropertyRows] = useState<
-    readonly EventPropertyRow[]
-  >(() =>
-    Object.entries(webhook.mapping.event?.properties ?? {}).map(
-      ([key, path], idx) => ({
-        id: `ep-${idx}-${key}`,
-        key,
-        path,
-      })
-    )
-  );
-
-  const snapshotOfWebhook = (values: {
-    readonly authHeader: string;
-    readonly authMode: IncomingWebhookAuthMode;
-    readonly customFieldRows: readonly CustomFieldRow[];
-    readonly dynamicTagPath: string;
-    readonly emailPath: string;
-    readonly enabled: boolean;
-    readonly eventName: string;
-    readonly eventPropertyRows: readonly EventPropertyRow[];
-    readonly listId: string;
-    readonly name: string;
-    readonly selectedTagIds: readonly TagId[];
-  }) =>
-    JSON.stringify({
-      authHeader: values.authHeader,
-      authMode: values.authMode,
-      customFieldRows: values.customFieldRows.map((row) => [
-        row.fieldKey,
-        row.path,
-      ]),
-      dynamicTagPath: values.dynamicTagPath,
-      emailPath: values.emailPath,
-      enabled: values.enabled,
-      eventName: values.eventName,
-      eventPropertyRows: values.eventPropertyRows.map((row) => [
-        row.key,
-        row.path,
-      ]),
-      listId: values.listId,
-      name: values.name,
-      selectedTagIds: values.selectedTagIds,
-    });
-
-  const currentSnapshot = snapshotOfWebhook({
+  const {
     authHeader,
     authMode,
     customFieldRows,
@@ -1890,10 +1879,13 @@ const WebhookEditorForm = ({
     listId,
     name,
     selectedTagIds,
-  });
+  } = draft;
 
-  const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
-  const guard = useUnsavedChangesGuard(currentSnapshot !== savedSnapshot);
+  const updateDraft = (patch: Partial<WebhookDraft>) => {
+    setDraft((current) => ({ ...current, ...patch }));
+  };
+
+  const guard = useUnsavedChangesGuard(isDirty);
 
   const [selectedSampleId, setSelectedSampleId] = useState<string>(
     samples[0]?.id ?? ""
@@ -2040,12 +2032,11 @@ const WebhookEditorForm = ({
     }
 
     setErrors({});
-    const submittedSnapshot = currentSnapshot;
     updateWebhook.mutate(
       { ...result.payload, webhookId: webhook.id },
       {
-        onSuccess: () => {
-          setSavedSnapshot(submittedSnapshot);
+        onSuccess: (updated) => {
+          markSaved(draftFromWebhook(updated));
           toasts.add({ title: "Saved incoming webhook" });
         },
       }
@@ -2137,13 +2128,22 @@ const WebhookEditorForm = ({
           nameError={errors.name}
           nameRef={nameRef}
           onAuthHeaderChange={(value) => {
-            setAuthHeader(value);
+            updateDraft({ authHeader: value });
 
             if (errors.authHeader) {
               setErrors((prev) => ({ ...prev, authHeader: undefined }));
             }
           }}
-          onAuthModeChange={setAuthMode}
+          onAuthModeChange={(nextMode) => {
+            updateDraft({ authMode: nextMode });
+
+            if (
+              !supportsCustomAuthHeader(nextMode) &&
+              errors.authHeader !== undefined
+            ) {
+              setErrors((prev) => ({ ...prev, authHeader: undefined }));
+            }
+          }}
           onCopyUrl={async () => {
             try {
               await navigator.clipboard.writeText(webhook.endpointUrl);
@@ -2155,9 +2155,11 @@ const WebhookEditorForm = ({
               });
             }
           }}
-          onEnabledChange={setEnabled}
+          onEnabledChange={(nextEnabled) =>
+            updateDraft({ enabled: nextEnabled })
+          }
           onNameChange={(value) => {
-            setName(value);
+            updateDraft({ name: value });
 
             if (errors.name) {
               setErrors((prev) => ({ ...prev, name: undefined }));
@@ -2248,17 +2250,24 @@ const WebhookEditorForm = ({
               return;
             }
 
-            setCustomFieldRows((prev) => [
-              ...prev,
-              {
-                fieldKey: nextField.key,
-                id: nextRowId("cf"),
-                path: "",
-              },
-            ]);
+            setDraft((current) => ({
+              ...current,
+              customFieldRows: [
+                ...current.customFieldRows,
+                {
+                  fieldKey: nextField.key,
+                  id: nextRowId("cf"),
+                  path: "",
+                },
+              ],
+            }));
           }}
           onEmailPathChange={(value) => {
-            setEmailPath(value);
+            setDraft((current) => ({
+              ...current,
+              emailPath: value,
+              enabled: value.trim().length === 0 ? false : current.enabled,
+            }));
 
             if (errors.emailPath) {
               setErrors((prev) => ({ ...prev, emailPath: undefined }));
@@ -2269,18 +2278,24 @@ const WebhookEditorForm = ({
             registerMapRef(customFieldPathRefs.current, id, node)
           }
           onRemoveCustomField={(id) => {
-            setCustomFieldRows((prev) => prev.filter((item) => item.id !== id));
+            setDraft((current) => ({
+              ...current,
+              customFieldRows: current.customFieldRows.filter(
+                (item) => item.id !== id
+              ),
+            }));
             setErrors((prev) => ({
               ...prev,
               customFields: omitRowError(prev.customFields, id),
             }));
           }}
           onUpdateCustomField={(id, patch) => {
-            setCustomFieldRows((prev) =>
-              prev.map((item) =>
+            setDraft((current) => ({
+              ...current,
+              customFieldRows: current.customFieldRows.map((item) =>
                 item.id === id ? { ...item, ...patch } : item
-              )
-            );
+              ),
+            }));
             setErrors((prev) => ({
               ...prev,
               customFields: omitRowError(prev.customFields, id),
@@ -2298,18 +2313,28 @@ const WebhookEditorForm = ({
           hasSamples={samples.length > 0}
           listId={listId}
           lists={lists}
-          onAddTag={(tagId) => setSelectedTagIds((prev) => [...prev, tagId])}
+          onAddTag={(tagId) =>
+            setDraft((current) => ({
+              ...current,
+              selectedTagIds: [...current.selectedTagIds, tagId],
+            }))
+          }
           onDynamicTagPathChange={(value) => {
-            setDynamicTagPath(value);
+            updateDraft({ dynamicTagPath: value });
 
             if (errors.dynamicTagPath) {
               setErrors((prev) => ({ ...prev, dynamicTagPath: undefined }));
             }
           }}
-          onListIdChange={setListId}
+          onListIdChange={(nextListId) => updateDraft({ listId: nextListId })}
           onOpenPicker={openPathPicker}
           onRemoveTag={(tagId) =>
-            setSelectedTagIds((prev) => prev.filter((id) => id !== tagId))
+            setDraft((current) => ({
+              ...current,
+              selectedTagIds: current.selectedTagIds.filter(
+                (id) => id !== tagId
+              ),
+            }))
           }
           selectedTagIds={selectedTagIds}
           tagsById={tagsById}
@@ -2327,10 +2352,13 @@ const WebhookEditorForm = ({
           hasSamples={samples.length > 0}
           isSaving={isSavingForm}
           onAddProperty={() =>
-            setEventPropertyRows((prev) => [
-              ...prev,
-              { id: nextRowId("ep"), key: "", path: "" },
-            ])
+            setDraft((current) => ({
+              ...current,
+              eventPropertyRows: [
+                ...current.eventPropertyRows,
+                { id: nextRowId("ep"), key: "", path: "" },
+              ],
+            }))
           }
           onCancel={() => {
             void navigate({
@@ -2339,7 +2367,7 @@ const WebhookEditorForm = ({
             });
           }}
           onEventNameChange={(value) => {
-            setEventName(value);
+            updateDraft({ eventName: value });
 
             if (
               errors.eventName !== undefined ||
@@ -2361,20 +2389,24 @@ const WebhookEditorForm = ({
             registerMapRef(eventPropertyPathRefs.current, id, node)
           }
           onRemoveProperty={(id) => {
-            setEventPropertyRows((prev) =>
-              prev.filter((item) => item.id !== id)
-            );
+            setDraft((current) => ({
+              ...current,
+              eventPropertyRows: current.eventPropertyRows.filter(
+                (item) => item.id !== id
+              ),
+            }));
             setErrors((prev) => ({
               ...prev,
               eventProperties: omitRowError(prev.eventProperties, id),
             }));
           }}
           onUpdateProperty={(id, patch) => {
-            setEventPropertyRows((prev) =>
-              prev.map((item) =>
+            setDraft((current) => ({
+              ...current,
+              eventPropertyRows: current.eventPropertyRows.map((item) =>
                 item.id === id ? { ...item, ...patch } : item
-              )
-            );
+              ),
+            }));
             setErrors((prev) => ({
               ...prev,
               eventProperties: omitRowError(prev.eventProperties, id),

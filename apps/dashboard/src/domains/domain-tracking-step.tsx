@@ -557,7 +557,7 @@ export const DomainTrackingStep = ({
 
     const zone = normalizeHostname(zoneApex ?? domain.domain);
 
-    if (normalizeHostname(parsed.value) === zone) {
+    if (!isTrackingDomainInZone(parsed.value, domain.domain, zoneApex)) {
       setValidationError(
         `Enter a subdomain of ${zone}, such as ${defaultSuggestion}.`
       );

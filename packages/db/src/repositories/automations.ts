@@ -55,10 +55,12 @@ export const makeAutomationsLive = (config?: {
 
       return {
         ...makeCrudMethods({
+          applyStepCountDelta,
           coalesceStepCounts,
           db,
           flushPendingStepCounts,
           pendingStepCounts,
+          withCommittedStepCounts,
           withRandom,
         }),
         simulate: makeSimulateMethod(db),

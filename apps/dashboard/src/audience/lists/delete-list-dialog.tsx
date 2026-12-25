@@ -2,6 +2,7 @@ import { Banner } from "@cloudflare/kumo";
 import {
   ListInUseAutomationSchema,
   ListInUseCampaignSchema,
+  ListInUseIncomingWebhookSchema,
   ListInUseSegmentSchema,
 } from "@repo/domain";
 import type {
@@ -10,6 +11,7 @@ import type {
   List,
   ListInUseAutomation,
   ListInUseCampaign,
+  ListInUseIncomingWebhook,
   ListInUseSegment,
   Organization,
 } from "@repo/domain";
@@ -25,6 +27,11 @@ import { useDeleteList } from "../audience-api.ts";
 
 const BlockingAutomationsSchema = Schema.Array(ListInUseAutomationSchema);
 const BlockingCampaignsSchema = Schema.Array(ListInUseCampaignSchema);
+
+const BlockingIncomingWebhooksSchema = Schema.Array(
+  ListInUseIncomingWebhookSchema
+);
+
 const BlockingSegmentsSchema = Schema.Array(ListInUseSegmentSchema);
 
 const decodeBlockingAutomations = Schema.decodeUnknownOption(
@@ -33,6 +40,10 @@ const decodeBlockingAutomations = Schema.decodeUnknownOption(
 
 const decodeBlockingCampaigns = Schema.decodeUnknownOption(
   BlockingCampaignsSchema
+);
+
+const decodeBlockingIncomingWebhooks = Schema.decodeUnknownOption(
+  BlockingIncomingWebhooksSchema
 );
 
 const decodeBlockingSegments = Schema.decodeUnknownOption(
@@ -57,6 +68,7 @@ const BLOCKING_STATUS_COPY: Record<BlockingCampaignStatus, string> = {
 interface ListBlockers {
   readonly automations: readonly ListInUseAutomation[];
   readonly campaigns: readonly ListInUseCampaign[];
+  readonly incomingWebhooks: readonly ListInUseIncomingWebhook[];
   readonly segments: readonly ListInUseSegment[];
 }
 
@@ -73,6 +85,12 @@ const extractBlockers = (error: Error) => {
     ? Option.getOrUndefined(decodeBlockingCampaigns(error.campaigns))
     : [];
 
+  const incomingWebhooks = Predicate.hasProperty(error, "incomingWebhooks")
+    ? Option.getOrUndefined(
+        decodeBlockingIncomingWebhooks(error.incomingWebhooks)
+      )
+    : [];
+
   const segments = Predicate.hasProperty(error, "segments")
     ? Option.getOrUndefined(decodeBlockingSegments(error.segments))
     : [];
@@ -80,12 +98,13 @@ const extractBlockers = (error: Error) => {
   if (
     automations === undefined ||
     campaigns === undefined ||
+    incomingWebhooks === undefined ||
     segments === undefined
   ) {
     return;
   }
 
-  return { automations, campaigns, segments };
+  return { automations, campaigns, incomingWebhooks, segments };
 };
 
 const blockedDescription = (blockers: ListBlockers) => {
@@ -103,10 +122,18 @@ const blockedDescription = (blockers: ListBlockers) => {
     kinds.push("active or paused automations");
   }
 
+  if (blockers.incomingWebhooks.length > 0) {
+    kinds.push("incoming webhooks");
+  }
+
   if (kinds.length > 1) {
     const last = kinds.pop();
 
     return `This list is still used by ${kinds.join(", ")} and ${last}. Finish, update, or archive them first, then try deleting this list again.`;
+  }
+
+  if (blockers.incomingWebhooks.length > 0) {
+    return "Incoming webhooks still map contacts to this list. Update or remove those webhooks first, then try deleting this list again.";
   }
 
   if (blockers.automations.length > 0) {
@@ -317,6 +344,36 @@ export const DeleteListDialog = ({
                     onClick={() => onOpenChange(false)}
                     params={{ automationId: automation.id }}
                     to="/automations/$automationId"
+                  >
+                    Open
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {blockers.incomingWebhooks.length === 0 ? null : (
+            <ul
+              aria-label="Blocking incoming webhooks"
+              className="divide-y divide-kumo-hairline overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-base"
+            >
+              {blockers.incomingWebhooks.map((webhook) => (
+                <li
+                  className="flex items-center justify-between gap-4 px-3.5 py-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-2"
+                  key={webhook.id}
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium wrap-anywhere text-kumo-strong">
+                      {webhook.name}
+                    </p>
+                    <p className="mt-0.5 text-xs text-kumo-subtle">
+                      Incoming webhook
+                    </p>
+                  </div>
+                  <Link
+                    className="inline-flex min-h-6 shrink-0 items-center px-1 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                    onClick={() => onOpenChange(false)}
+                    params={{ webhookId: webhook.id }}
+                    to="/settings/webhooks/$webhookId"
                   >
                     Open
                   </Link>

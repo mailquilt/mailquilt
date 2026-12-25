@@ -22,6 +22,12 @@ export interface UnsavedChangesGuard {
   readonly returnFocus: React.RefObject<HTMLElement | null>;
 }
 
+interface PendingAction {
+  readonly allowNavigation: boolean;
+  readonly onCancel?: () => void;
+  readonly onProceed: () => void;
+}
+
 /**
  * Blocks in-app route changes (different pathname) and browser unload when
  * `isDirty` is true. Call `allowNextNavigation()` right before intentional
@@ -33,12 +39,16 @@ export const useUnsavedChangesGuard = (isDirty: boolean) => {
   const isDirtyRef = useRef(isDirty);
   const bypassRef = useRef(false);
   const returnFocus = useRef<HTMLElement | null>(null);
-  const pendingActionRef = useRef<(() => void) | null>(null);
+  const pendingActionRef = useRef<PendingAction | null>(null);
   const [pendingActionOpen, setPendingActionOpen] = useState(false);
 
   useLayoutEffect(() => {
     isDirtyRef.current = isDirty;
   }, [isDirty]);
+
+  const allowNextNavigation = useCallback(() => {
+    bypassRef.current = true;
+  }, []);
 
   const captureReturnFocus = useCallback(() => {
     const active = document.activeElement;
@@ -47,18 +57,25 @@ export const useUnsavedChangesGuard = (isDirty: boolean) => {
 
   useEffect(
     () =>
-      registerLeaveGuard((onProceed) => {
-        if (bypassRef.current || !isDirtyRef.current) {
-          return false;
-        }
+      registerLeaveGuard({
+        allowNextNavigation,
+        requestLeave: (onProceed, options) => {
+          if (bypassRef.current || !isDirtyRef.current) {
+            return false;
+          }
 
-        captureReturnFocus();
-        pendingActionRef.current = onProceed;
-        setPendingActionOpen(true);
+          captureReturnFocus();
+          pendingActionRef.current = {
+            allowNavigation: options?.allowNavigation ?? true,
+            onCancel: options?.onCancel,
+            onProceed,
+          };
+          setPendingActionOpen(true);
 
-        return true;
+          return true;
+        },
       }),
-    [captureReturnFocus]
+    [allowNextNavigation, captureReturnFocus]
   );
 
   const shouldBlockFn = useCallback(
@@ -105,18 +122,18 @@ export const useUnsavedChangesGuard = (isDirty: boolean) => {
     withResolver: true,
   });
 
-  const allowNextNavigation = useCallback(() => {
-    bypassRef.current = true;
-  }, []);
-
   const proceed = useCallback(() => {
     const action = pendingActionRef.current;
 
     if (action !== null) {
       pendingActionRef.current = null;
       setPendingActionOpen(false);
-      allowNextNavigation();
-      action();
+
+      if (action.allowNavigation) {
+        allowNextNavigation();
+      }
+
+      action.onProceed();
 
       return;
     }
@@ -125,9 +142,12 @@ export const useUnsavedChangesGuard = (isDirty: boolean) => {
   }, [allowNextNavigation, blocker]);
 
   const reset = useCallback(() => {
-    if (pendingActionRef.current !== null) {
+    const action = pendingActionRef.current;
+
+    if (action !== null) {
       pendingActionRef.current = null;
       setPendingActionOpen(false);
+      action.onCancel?.();
 
       return;
     }

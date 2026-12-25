@@ -10,7 +10,6 @@ import type { OnboardingEmailKind } from "@repo/domain";
 import {
   and,
   asc,
-  count,
   eq,
   gt,
   gte,
@@ -30,8 +29,6 @@ import {
   onboardingEmailPreferences,
   onboardingLifecycleEmails,
   organizations,
-  providerConnections,
-  sendingDomains,
   users,
 } from "../schema.ts";
 
@@ -50,6 +47,8 @@ const DAY_MS = 86_400_000;
 const TRIAL_ENDING_DAY_10_REMAINING_MS = 5 * DAY_MS;
 
 const TRIAL_ENDING_DAY_13_REMAINING_MS = 2 * DAY_MS;
+
+const CLAIM_BATCH_CHUNK_SIZE = 1000;
 
 const subtractDuration = (now: DateTime.Utc, duration: Duration.Duration) =>
   DateTime.toDateUtc(DateTime.subtractDuration(now, duration));
@@ -91,91 +90,120 @@ export const OnboardingEmailsLive = Layer.effect(
           Effect.orDie
         );
 
-    const isOptedIn = (userId: string) =>
-      db
-        .select({ enabled: onboardingEmailPreferences.enabled })
-        .from(onboardingEmailPreferences)
-        .where(eq(onboardingEmailPreferences.userId, userId))
-        .pipe(
-          Effect.map(([row]) => row?.enabled ?? true),
-          Effect.orDie
-        );
-
-    const countOrganizationsForAccount = (billingAccountId: string) =>
-      db
-        .select({ value: count() })
-        .from(organizations)
-        .where(
-          and(
-            eq(organizations.billingAccountId, billingAccountId),
-            isNull(organizations.suspendedAt)
-          )
-        )
-        .pipe(
-          Effect.map(([row]) => Number(row?.value ?? 0)),
-          Effect.orDie
-        );
-
-    const verifiedOwnersForBillingAccount = (
-      billingAccountId: string,
-      ownerUserId: string | null
+    const claimSendRecordsBatch = (
+      claims: readonly {
+        readonly emailKind: OnboardingEmailKind;
+        readonly scopeId: string;
+        readonly userId: string;
+      }[],
+      nowDate: Date
     ) =>
-      Effect.gen(function* collectVerifiedOwners() {
-        if (ownerUserId !== null) {
-          const [primary] = yield* db
-            .select({
-              email: users.email,
-              emailVerified: users.emailVerified,
-              id: users.id,
-            })
-            .from(users)
-            .where(eq(users.id, ownerUserId))
-            .pipe(Effect.orDie);
-
-          return primary !== undefined && primary.emailVerified
-            ? [
-                {
-                  email: primary.email,
-                  userId: UserIdSchema.make(primary.id),
-                },
-              ]
-            : [];
+      Effect.gen(function* insertClaimBatch() {
+        if (claims.length === 0) {
+          return new Set<string>();
         }
 
-        const seen = new Set<string>();
-        const recipients: OnboardingRecipient[] = [];
+        const claimed = new Set<string>();
 
-        const orgOwners = yield* db
-          .select({
-            email: users.email,
-            id: users.id,
-          })
-          .from(organizations)
-          .innerJoin(members, eq(members.organizationId, organizations.id))
-          .innerJoin(users, eq(users.id, members.userId))
-          .where(
-            and(
-              eq(organizations.billingAccountId, billingAccountId),
-              isNull(organizations.suspendedAt),
-              eq(members.role, "owner"),
-              eq(users.emailVerified, true)
+        for (
+          let offset = 0;
+          offset < claims.length;
+          offset += CLAIM_BATCH_CHUNK_SIZE
+        ) {
+          const chunk = claims.slice(offset, offset + CLAIM_BATCH_CHUNK_SIZE);
+
+          const inserted = yield* db
+            .insert(onboardingLifecycleEmails)
+            .values(
+              chunk.map((claim) => ({
+                emailKind: claim.emailKind,
+                scopeId: claim.scopeId,
+                sentAt: nowDate,
+                userId: claim.userId,
+              }))
             )
-          )
-          .orderBy(asc(members.createdAt), asc(members.id))
-          .pipe(Effect.orDie);
+            .onConflictDoNothing({
+              target: [
+                onboardingLifecycleEmails.userId,
+                onboardingLifecycleEmails.emailKind,
+                onboardingLifecycleEmails.scopeId,
+              ],
+            })
+            .returning({
+              emailKind: onboardingLifecycleEmails.emailKind,
+              scopeId: onboardingLifecycleEmails.scopeId,
+              userId: onboardingLifecycleEmails.userId,
+            })
+            .pipe(Effect.orDie);
 
-        for (const row of orgOwners) {
-          if (!seen.has(row.id)) {
-            seen.add(row.id);
-            recipients.push({
-              email: row.email,
-              userId: UserIdSchema.make(row.id),
-            });
+          for (const row of inserted) {
+            claimed.add(`${row.userId}\0${row.emailKind}\0${row.scopeId}`);
           }
         }
 
-        return recipients;
+        return claimed;
       });
+
+    const loadEligibleOrgAdmins = (orgIds: readonly string[]) =>
+      orgIds.length === 0
+        ? Effect.succeed(
+            new Map<
+              string,
+              readonly { readonly email: string; readonly userId: string }[]
+            >()
+          )
+        : db
+            .select({
+              email: users.email,
+              enabled: onboardingEmailPreferences.enabled,
+              organizationId: members.organizationId,
+              userId: users.id,
+            })
+            .from(members)
+            .innerJoin(users, eq(users.id, members.userId))
+            .leftJoin(
+              onboardingEmailPreferences,
+              eq(onboardingEmailPreferences.userId, users.id)
+            )
+            .where(
+              and(
+                inArray(members.organizationId, [...orgIds]),
+                inArray(members.role, ["owner", "admin"]),
+                eq(users.emailVerified, true)
+              )
+            )
+            .orderBy(
+              asc(members.organizationId),
+              asc(members.createdAt),
+              asc(members.id)
+            )
+            .pipe(
+              Effect.orDie,
+              Effect.map((rows) => {
+                const byOrg = new Map<
+                  string,
+                  { readonly email: string; readonly userId: string }[]
+                >();
+
+                for (const row of rows) {
+                  if (row.enabled === false) {
+                    continue;
+                  }
+
+                  const list = byOrg.get(row.organizationId);
+
+                  if (list === undefined) {
+                    byOrg.set(row.organizationId, [
+                      { email: row.email, userId: row.userId },
+                    ]);
+                  } else {
+                    list.push({ email: row.email, userId: row.userId });
+                  }
+                }
+
+                return byOrg;
+              })
+            );
 
     return {
       claimDueStalledNoOrgEmails: (now) =>
@@ -231,31 +259,27 @@ export const OnboardingEmailsLive = Layer.effect(
                 .orderBy(asc(users.createdAt), asc(users.id))
                 .pipe(Effect.orDie);
 
-              const claimed: OnboardingRecipient[] = [];
+              const eligible = candidates.filter(
+                (candidate) => candidate.enabled !== false
+              );
 
-              for (const candidate of candidates) {
-                if (candidate.enabled === false) {
-                  continue;
-                }
-
-                const didClaim = yield* claimSendRecord({
-                  emailKind: "stalled_no_org",
-                  nowDate,
+              const claimedKeys = yield* claimSendRecordsBatch(
+                eligible.map((candidate) => ({
+                  emailKind: "stalled_no_org" as const,
                   scopeId: "",
                   userId: candidate.userId,
-                });
+                })),
+                nowDate
+              );
 
-                if (!didClaim) {
-                  continue;
-                }
-
-                claimed.push({
+              return eligible
+                .filter((candidate) =>
+                  claimedKeys.has(`${candidate.userId}\0stalled_no_org\0`)
+                )
+                .map((candidate) => ({
                   email: candidate.email,
                   userId: UserIdSchema.make(candidate.userId),
-                });
-              }
-
-              return claimed;
+                }));
             })
           )
           .pipe(Effect.orDie),
@@ -294,119 +318,81 @@ export const OnboardingEmailsLive = Layer.effect(
                     or(
                       isNull(billingAccounts.status),
                       ne(billingAccounts.status, "read_only")
-                    )
+                    ),
+                    sql`exists (
+                      select 1 from provider_connections pc
+                      where pc.organization_id = ${organizations.id}
+                    )`,
+                    sql`exists (
+                      select 1 from sending_domains sd
+                      where sd.organization_id = ${organizations.id}
+                        and sd.last_check->>'status' in ('ready', 'warning')
+                    )`,
+                    sql`not exists (
+                      select 1 from campaigns c
+                      where c.organization_id = ${organizations.id}
+                        and (
+                          c.sending_started_at is not null
+                          or c.status in ('preparing', 'sending', 'paused', 'sent', 'cancelled')
+                        )
+                    )`,
+                    sql`not exists (
+                      select 1 from transactional_messages tm
+                      where tm.organization_id = ${organizations.id}
+                        and tm.status = 'sent'
+                    )`,
+                    sql`not exists (
+                      select 1 from billing_usage_periods bup
+                      where bup.organization_id = ${organizations.id}
+                        and bup.sent_count > 0
+                    )`
                   )
                 )
                 .orderBy(asc(organizations.createdAt), asc(organizations.id))
                 .pipe(Effect.orDie);
 
-              const claimed: StalledFirstSendEmailClaim[] = [];
+              const adminsByOrg = yield* loadEligibleOrgAdmins(
+                orgRows.map((org) => org.id)
+              );
+
+              const pendingClaims: {
+                readonly email: string;
+                readonly emailKind: OnboardingEmailKind;
+                readonly organizationName: string;
+                readonly scopeId: string;
+                readonly userId: string;
+              }[] = [];
 
               for (const org of orgRows) {
-                const [providerCountRow] = yield* db
-                  .select({ value: count() })
-                  .from(providerConnections)
-                  .where(eq(providerConnections.organizationId, org.id))
-                  .pipe(Effect.orDie);
-
-                if (Number(providerCountRow?.value ?? 0) === 0) {
-                  continue;
-                }
-
-                const [readyDomainRow] = yield* db
-                  .select({ value: count() })
-                  .from(sendingDomains)
-                  .where(
-                    and(
-                      eq(sendingDomains.organizationId, org.id),
-                      sql`${sendingDomains.lastCheck}->>'status' in ('ready', 'warning')`
-                    )
-                  )
-                  .pipe(Effect.orDie);
-
-                if (Number(readyDomainRow?.value ?? 0) === 0) {
-                  continue;
-                }
-
-                const [sendActivity] = yield* db
-                  .execute<{ readonly has_sent: boolean }>(sql`
-                    select (
-                      exists (
-                        select 1 from campaigns
-                        where organization_id = ${org.id}
-                          and (
-                            sending_started_at is not null
-                            or status in ('preparing', 'sending', 'paused', 'sent', 'cancelled')
-                          )
-                      )
-                      or exists (
-                        select 1 from transactional_messages
-                        where organization_id = ${org.id}
-                          and status = 'sent'
-                      )
-                      or exists (
-                        select 1 from billing_usage_periods
-                        where organization_id = ${org.id}
-                          and sent_count > 0
-                      )
-                    ) as has_sent
-                  `)
-                  .pipe(
-                    Effect.map(({ rows }) => rows),
-                    Effect.orDie
-                  );
-
-                if (sendActivity?.has_sent === true) {
-                  continue;
-                }
-
-                const adminMembers = yield* db
-                  .select({
-                    email: users.email,
-                    enabled: onboardingEmailPreferences.enabled,
-                    userId: users.id,
-                  })
-                  .from(members)
-                  .innerJoin(users, eq(users.id, members.userId))
-                  .leftJoin(
-                    onboardingEmailPreferences,
-                    eq(onboardingEmailPreferences.userId, users.id)
-                  )
-                  .where(
-                    and(
-                      eq(members.organizationId, org.id),
-                      inArray(members.role, ["owner", "admin"]),
-                      eq(users.emailVerified, true)
-                    )
-                  )
-                  .orderBy(asc(members.createdAt), asc(members.id))
-                  .pipe(Effect.orDie);
-
-                for (const recipient of adminMembers) {
-                  if (recipient.enabled === false) {
-                    continue;
-                  }
-
-                  const didClaim = yield* claimSendRecord({
+                for (const recipient of adminsByOrg.get(org.id) ?? []) {
+                  pendingClaims.push({
+                    email: recipient.email,
                     emailKind: "stalled_first_send",
-                    nowDate,
+                    organizationName: org.name,
                     scopeId: org.id,
                     userId: recipient.userId,
-                  });
-
-                  if (!didClaim) {
-                    continue;
-                  }
-
-                  claimed.push({
-                    email: recipient.email,
-                    organizationName: org.name,
-                    userId: UserIdSchema.make(recipient.userId),
                   });
                 }
               }
 
-              return claimed;
+              const claimedKeys = yield* claimSendRecordsBatch(
+                pendingClaims,
+                nowDate
+              );
+
+              return pendingClaims.flatMap((claim) =>
+                claimedKeys.has(
+                  `${claim.userId}\0stalled_first_send\0${claim.scopeId}`
+                )
+                  ? [
+                      {
+                        email: claim.email,
+                        organizationName: claim.organizationName,
+                        userId: UserIdSchema.make(claim.userId),
+                      } satisfies StalledFirstSendEmailClaim,
+                    ]
+                  : []
+              );
             })
           )
           .pipe(Effect.orDie),
@@ -427,108 +413,94 @@ export const OnboardingEmailsLive = Layer.effect(
                 Duration.hours(STALLED_SETUP_MAX_AGE_HOURS)
               );
 
-              const orgRows = yield* db
-                .select({
-                  billingStatus: billingAccounts.status,
-                  id: organizations.id,
-                  name: organizations.name,
-                })
-                .from(organizations)
-                .leftJoin(
-                  billingAccounts,
-                  eq(billingAccounts.id, organizations.billingAccountId)
-                )
-                .where(
-                  and(
-                    isNull(organizations.suspendedAt),
-                    lte(organizations.createdAt, maxCreatedAt),
-                    gte(organizations.createdAt, minCreatedAt),
-                    or(
-                      isNull(billingAccounts.status),
-                      ne(billingAccounts.status, "read_only")
+              const { rows: orgRows } = yield* db
+                .execute<{
+                  readonly has_provider: boolean;
+                  readonly has_ready_domain: boolean;
+                  readonly id: string;
+                  readonly name: string;
+                }>(sql`
+                  select
+                    o.id,
+                    o.name,
+                    exists (
+                      select 1 from provider_connections pc
+                      where pc.organization_id = o.id
+                    ) as has_provider,
+                    exists (
+                      select 1 from sending_domains sd
+                      where sd.organization_id = o.id
+                        and sd.last_check->>'status' in ('ready', 'warning')
+                    ) as has_ready_domain
+                  from organizations o
+                  left join billing_accounts ba on ba.id = o.billing_account_id
+                  where o.suspended_at is null
+                    and o.created_at <= ${maxCreatedAt}
+                    and o.created_at >= ${minCreatedAt}
+                    and (ba.status is null or ba.status <> 'read_only')
+                    and not (
+                      exists (
+                        select 1 from provider_connections pc
+                        where pc.organization_id = o.id
+                      )
+                      and exists (
+                        select 1 from sending_domains sd
+                        where sd.organization_id = o.id
+                          and sd.last_check->>'status' in ('ready', 'warning')
+                      )
                     )
-                  )
-                )
-                .orderBy(asc(organizations.createdAt), asc(organizations.id))
+                  order by o.created_at asc, o.id asc
+                `)
                 .pipe(Effect.orDie);
 
-              const claimed: StalledSetupEmailClaim[] = [];
+              const adminsByOrg = yield* loadEligibleOrgAdmins(
+                orgRows.map((org) => org.id)
+              );
+
+              const pendingClaims: {
+                readonly email: string;
+                readonly emailKind: OnboardingEmailKind;
+                readonly missingDomain: boolean;
+                readonly missingProvider: boolean;
+                readonly organizationName: string;
+                readonly scopeId: string;
+                readonly userId: string;
+              }[] = [];
 
               for (const org of orgRows) {
-                const [providerCountRow] = yield* db
-                  .select({ value: count() })
-                  .from(providerConnections)
-                  .where(eq(providerConnections.organizationId, org.id))
-                  .pipe(Effect.orDie);
-
-                const hasProvider = Number(providerCountRow?.value ?? 0) > 0;
-
-                const [readyDomainRow] = yield* db
-                  .select({ value: count() })
-                  .from(sendingDomains)
-                  .where(
-                    and(
-                      eq(sendingDomains.organizationId, org.id),
-                      sql`${sendingDomains.lastCheck}->>'status' in ('ready', 'warning')`
-                    )
-                  )
-                  .pipe(Effect.orDie);
-
-                const hasReadyDomain = Number(readyDomainRow?.value ?? 0) > 0;
-
-                if (hasProvider && hasReadyDomain) {
-                  continue;
-                }
-
-                const adminMembers = yield* db
-                  .select({
-                    email: users.email,
-                    enabled: onboardingEmailPreferences.enabled,
-                    userId: users.id,
-                  })
-                  .from(members)
-                  .innerJoin(users, eq(users.id, members.userId))
-                  .leftJoin(
-                    onboardingEmailPreferences,
-                    eq(onboardingEmailPreferences.userId, users.id)
-                  )
-                  .where(
-                    and(
-                      eq(members.organizationId, org.id),
-                      inArray(members.role, ["owner", "admin"]),
-                      eq(users.emailVerified, true)
-                    )
-                  )
-                  .orderBy(asc(members.createdAt), asc(members.id))
-                  .pipe(Effect.orDie);
-
-                for (const recipient of adminMembers) {
-                  if (recipient.enabled === false) {
-                    continue;
-                  }
-
-                  const didClaim = yield* claimSendRecord({
+                for (const recipient of adminsByOrg.get(org.id) ?? []) {
+                  pendingClaims.push({
+                    email: recipient.email,
                     emailKind: "stalled_setup",
-                    nowDate,
+                    missingDomain: !org.has_ready_domain,
+                    missingProvider: !org.has_provider,
+                    organizationName: org.name,
                     scopeId: org.id,
                     userId: recipient.userId,
-                  });
-
-                  if (!didClaim) {
-                    continue;
-                  }
-
-                  claimed.push({
-                    email: recipient.email,
-                    missingDomain: !hasReadyDomain,
-                    missingProvider: !hasProvider,
-                    organizationName: org.name,
-                    userId: UserIdSchema.make(recipient.userId),
                   });
                 }
               }
 
-              return claimed;
+              const claimedKeys = yield* claimSendRecordsBatch(
+                pendingClaims,
+                nowDate
+              );
+
+              return pendingClaims.flatMap((claim) =>
+                claimedKeys.has(
+                  `${claim.userId}\0stalled_setup\0${claim.scopeId}`
+                )
+                  ? [
+                      {
+                        email: claim.email,
+                        missingDomain: claim.missingDomain,
+                        missingProvider: claim.missingProvider,
+                        organizationName: claim.organizationName,
+                        userId: UserIdSchema.make(claim.userId),
+                      } satisfies StalledSetupEmailClaim,
+                    ]
+                  : []
+              );
             })
           )
           .pipe(Effect.orDie),
@@ -555,7 +527,12 @@ export const OnboardingEmailsLive = Layer.effect(
                   and(
                     eq(billingAccounts.status, "trialing"),
                     gt(billingAccounts.trialEndsAt, nowDate),
-                    lte(billingAccounts.trialEndsAt, maxTrialEndsAt)
+                    lte(billingAccounts.trialEndsAt, maxTrialEndsAt),
+                    sql`exists (
+                      select 1 from organizations o
+                      where o.billing_account_id = ${billingAccounts.id}
+                        and o.suspended_at is null
+                    )`
                   )
                 )
                 .orderBy(
@@ -564,18 +541,118 @@ export const OnboardingEmailsLive = Layer.effect(
                 )
                 .pipe(Effect.orDie);
 
-              const claimed: TrialEndingEmailClaim[] = [];
+              if (accounts.length === 0) {
+                return [];
+              }
 
-              for (const account of accounts) {
-                if (account.trialEndsAt === null) {
+              // WARNING: only fall back to organization owners when billing_accounts.owner_user_id is null so client organization owners under an Agency billing account never receive trial-ending notices.
+              const fallbackAccountIds = accounts
+                .filter((account) => account.ownerUserId === null)
+                .map((account) => account.id);
+
+              const primaryOwnerIds = [
+                ...new Set(
+                  accounts
+                    .map((account) => account.ownerUserId)
+                    .filter((ownerId): ownerId is string => ownerId !== null)
+                ),
+              ];
+
+              const primaryOwners =
+                primaryOwnerIds.length === 0
+                  ? []
+                  : yield* db
+                      .select({
+                        email: users.email,
+                        enabled: onboardingEmailPreferences.enabled,
+                        id: users.id,
+                      })
+                      .from(users)
+                      .leftJoin(
+                        onboardingEmailPreferences,
+                        eq(onboardingEmailPreferences.userId, users.id)
+                      )
+                      .where(
+                        and(
+                          inArray(users.id, primaryOwnerIds),
+                          eq(users.emailVerified, true)
+                        )
+                      )
+                      .pipe(Effect.orDie);
+
+              const primaryOwnerById = new Map(
+                primaryOwners.map((owner) => [owner.id, owner])
+              );
+
+              const orgOwners =
+                fallbackAccountIds.length === 0
+                  ? []
+                  : yield* db
+                      .select({
+                        billingAccountId: organizations.billingAccountId,
+                        email: users.email,
+                        enabled: onboardingEmailPreferences.enabled,
+                        id: users.id,
+                      })
+                      .from(organizations)
+                      .innerJoin(
+                        members,
+                        eq(members.organizationId, organizations.id)
+                      )
+                      .innerJoin(users, eq(users.id, members.userId))
+                      .leftJoin(
+                        onboardingEmailPreferences,
+                        eq(onboardingEmailPreferences.userId, users.id)
+                      )
+                      .where(
+                        and(
+                          inArray(
+                            organizations.billingAccountId,
+                            fallbackAccountIds
+                          ),
+                          isNull(organizations.suspendedAt),
+                          eq(members.role, "owner"),
+                          eq(users.emailVerified, true)
+                        )
+                      )
+                      .orderBy(asc(members.createdAt), asc(members.id))
+                      .pipe(Effect.orDie);
+
+              const orgOwnersByAccount = new Map<
+                string,
+                {
+                  readonly email: string;
+                  readonly enabled: boolean | null;
+                  readonly id: string;
+                }[]
+              >();
+
+              for (const row of orgOwners) {
+                if (row.billingAccountId === null) {
                   continue;
                 }
 
-                const orgCount = yield* countOrganizationsForAccount(
-                  account.id
-                );
+                const list = orgOwnersByAccount.get(row.billingAccountId);
 
-                if (orgCount === 0) {
+                if (list === undefined) {
+                  orgOwnersByAccount.set(row.billingAccountId, [row]);
+                } else {
+                  list.push(row);
+                }
+              }
+
+              const pendingClaims: {
+                readonly daysLeft: number;
+                readonly email: string;
+                readonly emailKind:
+                  | "trial_ending_day_10"
+                  | "trial_ending_day_13";
+                readonly scopeId: string;
+                readonly userId: string;
+              }[] = [];
+
+              for (const account of accounts) {
+                if (account.trialEndsAt === null) {
                   continue;
                 }
 
@@ -587,39 +664,64 @@ export const OnboardingEmailsLive = Layer.effect(
                 const emailKind: "trial_ending_day_10" | "trial_ending_day_13" =
                   isDay13 ? "trial_ending_day_13" : "trial_ending_day_10";
 
-                const owners = yield* verifiedOwnersForBillingAccount(
-                  account.id,
-                  account.ownerUserId
-                );
+                const seen = new Set<string>();
 
-                for (const owner of owners) {
-                  const optedIn = yield* isOptedIn(owner.userId);
+                const ownersForAccount: {
+                  readonly email: string;
+                  readonly enabled: boolean | null;
+                  readonly id: string;
+                }[] = [];
 
-                  if (!optedIn) {
+                if (account.ownerUserId === null) {
+                  for (const owner of orgOwnersByAccount.get(account.id) ??
+                    []) {
+                    if (!seen.has(owner.id)) {
+                      seen.add(owner.id);
+                      ownersForAccount.push(owner);
+                    }
+                  }
+                } else {
+                  const primary = primaryOwnerById.get(account.ownerUserId);
+
+                  if (primary !== undefined) {
+                    ownersForAccount.push(primary);
+                  }
+                }
+
+                for (const owner of ownersForAccount) {
+                  if (owner.enabled === false) {
                     continue;
                   }
 
-                  const didClaim = yield* claimSendRecord({
-                    emailKind,
-                    nowDate,
-                    scopeId: account.id,
-                    userId: owner.userId,
-                  });
-
-                  if (!didClaim) {
-                    continue;
-                  }
-
-                  claimed.push({
+                  pendingClaims.push({
                     daysLeft,
                     email: owner.email,
                     emailKind,
-                    userId: owner.userId,
+                    scopeId: account.id,
+                    userId: owner.id,
                   });
                 }
               }
 
-              return claimed;
+              const claimedKeys = yield* claimSendRecordsBatch(
+                pendingClaims,
+                nowDate
+              );
+
+              return pendingClaims.flatMap((claim) =>
+                claimedKeys.has(
+                  `${claim.userId}\0${claim.emailKind}\0${claim.scopeId}`
+                )
+                  ? [
+                      {
+                        daysLeft: claim.daysLeft,
+                        email: claim.email,
+                        emailKind: claim.emailKind,
+                        userId: UserIdSchema.make(claim.userId),
+                      } satisfies TrialEndingEmailClaim,
+                    ]
+                  : []
+              );
             })
           )
           .pipe(Effect.orDie),
@@ -656,31 +758,27 @@ export const OnboardingEmailsLive = Layer.effect(
                 .orderBy(asc(users.createdAt), asc(users.id))
                 .pipe(Effect.orDie);
 
-              const claimed: OnboardingRecipient[] = [];
+              const eligible = candidates.filter(
+                (candidate) => candidate.enabled !== false
+              );
 
-              for (const candidate of candidates) {
-                if (candidate.enabled === false) {
-                  continue;
-                }
-
-                const didClaim = yield* claimSendRecord({
-                  emailKind: "welcome",
-                  nowDate,
+              const claimedKeys = yield* claimSendRecordsBatch(
+                eligible.map((candidate) => ({
+                  emailKind: "welcome" as const,
                   scopeId: "",
                   userId: candidate.userId,
-                });
+                })),
+                nowDate
+              );
 
-                if (!didClaim) {
-                  continue;
-                }
-
-                claimed.push({
+              return eligible
+                .filter((candidate) =>
+                  claimedKeys.has(`${candidate.userId}\0welcome\0`)
+                )
+                .map((candidate) => ({
                   email: candidate.email,
                   userId: UserIdSchema.make(candidate.userId),
-                });
-              }
-
-              return claimed;
+                }));
             })
           )
           .pipe(Effect.orDie),

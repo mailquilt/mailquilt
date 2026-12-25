@@ -185,6 +185,24 @@ export const csvUploadTimeoutError = () =>
     detail: "CSV upload timed out.",
   });
 
+const concatBytes = (chunks: readonly Uint8Array[], totalBytes: number) => {
+  const [singleChunk] = chunks;
+
+  if (chunks.length === 1 && singleChunk !== undefined) {
+    return singleChunk;
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+
+  for (const part of chunks) {
+    merged.set(part, offset);
+    offset += part.byteLength;
+  }
+
+  return merged;
+};
+
 interface PlatformUploadState {
   dispositionIndex: ReturnType<typeof buildPlatformDispositionIndex> | null;
   headers: readonly string[] | null;
@@ -235,6 +253,8 @@ export const streamPlatformUpload = <
     };
 
     const zipChunks: Uint8Array[] = [];
+    const prefixChunks: Uint8Array[] = [];
+    let prefixByteLength = 0;
     const sampleRows: (readonly string[])[] = [];
 
     const decodeUtf8 = (chunk?: Uint8Array) =>
@@ -328,14 +348,44 @@ export const streamPlatformUpload = <
         }
       });
 
+    const feedCsvChunk = (chunk: Uint8Array) =>
+      Effect.gen(function* parseCsvBytes() {
+        const text = yield* decodeUtf8(chunk);
+        const parsed = parser.push(text);
+
+        if (!parsed.ok) {
+          return yield* new InvalidCsvFile({ detail: parsed.detail });
+        }
+
+        yield* acceptCsvRows(parsed.rows);
+      });
+
     yield* Stream.runForEach(stream, (chunk) =>
       Effect.gen(function* handleUploadChunk() {
         if (chunk.byteLength === 0) {
           return;
         }
 
+        let currentChunk = chunk;
+
         if (uploadState.mode === "undecided") {
-          const detectedZip = isZipFilename || looksLikeZipArchive(chunk);
+          let detectedZip: boolean;
+
+          if (isZipFilename) {
+            detectedZip = true;
+          } else {
+            prefixChunks.push(chunk);
+            prefixByteLength += chunk.byteLength;
+
+            if (prefixByteLength < 4) {
+              return;
+            }
+
+            currentChunk = concatBytes(prefixChunks, prefixByteLength);
+            prefixChunks.length = 0;
+            prefixByteLength = 0;
+            detectedZip = looksLikeZipArchive(currentChunk);
+          }
 
           if (detectedZip) {
             if (options.sourcePlatform !== "mailchimp") {
@@ -352,7 +402,7 @@ export const streamPlatformUpload = <
         }
 
         if (uploadState.mode === "zip") {
-          uploadState.zipByteLength += chunk.byteLength;
+          uploadState.zipByteLength += currentChunk.byteLength;
 
           if (uploadState.zipByteLength > MAX_CSV_IMPORT_BYTES) {
             return yield* new InvalidCsvFile({
@@ -360,37 +410,25 @@ export const streamPlatformUpload = <
             });
           }
 
-          zipChunks.push(chunk);
+          zipChunks.push(currentChunk);
 
           return;
         }
 
-        const text = yield* decodeUtf8(chunk);
-        const parsed = parser.push(text);
-
-        if (!parsed.ok) {
-          return yield* new InvalidCsvFile({ detail: parsed.detail });
-        }
-
-        yield* acceptCsvRows(parsed.rows);
+        yield* feedCsvChunk(currentChunk);
       })
     );
 
+    if (uploadState.mode === "undecided" && prefixByteLength > 0) {
+      const prefix = concatBytes(prefixChunks, prefixByteLength);
+      prefixChunks.length = 0;
+      prefixByteLength = 0;
+      uploadState.mode = "csv";
+      yield* feedCsvChunk(prefix);
+    }
+
     if (uploadState.mode === "zip") {
-      const [singleChunk] = zipChunks;
-      let archiveBytes: Uint8Array;
-
-      if (zipChunks.length === 1 && singleChunk !== undefined) {
-        archiveBytes = singleChunk;
-      } else {
-        archiveBytes = new Uint8Array(uploadState.zipByteLength);
-        let offset = 0;
-
-        for (const chunk of zipChunks) {
-          archiveBytes.set(chunk, offset);
-          offset += chunk.byteLength;
-        }
-      }
+      const archiveBytes = concatBytes(zipChunks, uploadState.zipByteLength);
 
       zipChunks.length = 0;
 

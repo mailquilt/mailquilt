@@ -193,9 +193,10 @@ export interface FieldDefinition {
 }
 
 export interface MergedImportContact {
-  readonly addressFlags: readonly AddressFlag[];
+  addressFlags: readonly AddressFlag[];
   disposition: ContactImportRowDisposition;
   readonly email: string;
+  hasAddressCheck: boolean;
   readonly lowerEmail: string;
   readonly fields: Map<string, TypedContactFieldValue>;
   readonly tags: Map<string, string>;

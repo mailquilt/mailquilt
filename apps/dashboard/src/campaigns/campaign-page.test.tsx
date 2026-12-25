@@ -2098,6 +2098,93 @@ describe("one campaign's page", () => {
     });
   });
 
+  it("shows non-owner copy instead of Choose a plan when a client-org owner does not own the billing account", async () => {
+    server.use(
+      ...ready({
+        hosted: true,
+        recipients: 5000,
+      }),
+      http.get(`${ORGANIZATION}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: {
+            betaMonthlyLimit: null,
+            billingInterval: "monthly",
+            createdAt: "2026-12-10T09:00:00.000Z",
+            deleteAfter: null,
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            firstSendAt: null,
+            graceEndsAt: null,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            highVolumeVerificationRequestedAt: null,
+            highVolumeVerifiedAt: null,
+            id: "bac_01h455vb4pex5vsknk084sn02q",
+            isBillingAccountOwner: false,
+            monthlySendLimit: 10_000,
+            organizationCount: 2,
+            organizationLimit: 2,
+            ownerUserId: "usr_01h455vb4pex5vsknk084sn02z",
+            perOrganizationMonthlySendLimit: null,
+            plan: "pro",
+            provider: "creem",
+            readOnlySince: null,
+            status: "trialing",
+            trialEndsAt: "2026-12-24T09:00:00.000Z",
+            trialExtendedAt: null,
+            updatedAt: "2026-12-10T09:00:00.000Z",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: {
+            alert100SentAt: null,
+            alert80SentAt: null,
+            combinedAllowance: null,
+            combinedSentCount: null,
+            combinedSoftBufferLimit: null,
+            highVolumeVerificationRequestedAt: null,
+            monthlyAllowance: 10_000,
+            organizationBreakdown: null,
+            periodEnd: "2026-12-24T09:00:00.000Z",
+            periodStart: "2026-12-10T09:00:00.000Z",
+            sentCount: 6000,
+            softBufferLimit: 11_000,
+          },
+        })
+      ),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage();
+
+    const checklist = await screen.findByRole("region", {
+      name: "Before you send",
+    });
+
+    expect({
+      choosePlanLink: within(checklist).queryByRole("link", {
+        name: "Choose a plan",
+      }),
+      detail: within(checklist).getByText(
+        "5,000 recipients exceeds your 4,000 remaining trial sends."
+      ).textContent,
+      ownerNote: within(checklist).getByText(
+        "Ask the account owner to choose a plan."
+      ).textContent,
+      scheduleDisabled: screen
+        .getByRole("button", { name: "Schedule" })
+        .hasAttribute("disabled"),
+      sendDisabled: screen
+        .getByRole("button", { name: "Send now" })
+        .hasAttribute("disabled"),
+    }).toStrictEqual({
+      choosePlanLink: null,
+      detail: "5,000 recipients exceeds your 4,000 remaining trial sends.",
+      ownerNote: "Ask the account owner to choose a plan.",
+      scheduleDisabled: true,
+      sendDisabled: true,
+    });
+  });
+
   it("never calls billing on self-hosted installs for a draft campaign", async () => {
     let billingCalled = false;
 

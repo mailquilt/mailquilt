@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { currentOrganizationId } from "@repo/core";
 import type {
   Automations,
@@ -931,23 +933,42 @@ export const makeRunLifecycleMethods = (deps: {
                 } satisfies MutationStepOutcome;
               }
 
-              const [foundTag] = yield* db
-                .select({ id: tags.id })
-                .from(tags)
+              // WARNING: lock the Contact row FOR NO KEY UPDATE before checking MAX_TAGS_PER_CONTACT so concurrent tag steps and Tag API writes serialize (matching TagsLive's contacts -> tags lock order).
+              const [foundContact] = yield* db
+                .select({ id: contacts.id })
+                .from(contacts)
                 .where(
                   and(
-                    eq(tags.organizationId, organization),
-                    eq(tags.id, input.tagId)
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, input.contactId)
                   )
                 )
-                .for("key share")
+                .for("no key update")
                 .pipe(Effect.orDie);
+
+              const [foundTag] =
+                foundContact === undefined
+                  ? []
+                  : yield* db
+                      .select({ id: tags.id })
+                      .from(tags)
+                      .where(
+                        and(
+                          eq(tags.organizationId, organization),
+                          eq(tags.id, input.tagId)
+                        )
+                      )
+                      .for("key share")
+                      .pipe(Effect.orDie);
 
               let stepStatus: "completed" | "skipped" = "completed";
               let detail: string | null = null;
               let changed = false;
 
-              if (foundTag === undefined) {
+              if (foundContact === undefined) {
+                stepStatus = "skipped";
+                detail = "Contact no longer exists.";
+              } else if (foundTag === undefined) {
                 stepStatus = "skipped";
                 detail = "Tag no longer exists.";
               } else if (input.action === "add") {
@@ -1265,15 +1286,30 @@ export const makeRunLifecycleMethods = (deps: {
             return rows.length > 0;
           }
 
+          const urlHash = createHash("sha256")
+            .update(condition.url, "utf-8")
+            .digest("hex");
+
           const { rows } = yield* db
             .execute(sql`
                 select 1
-                from delivery_events
-                where organization_id = ${organization}
-                  and automation_run_id = ${input.runId}
-                  and automation_step_id = ${condition.stepId}
-                  and kind = 'clicked'
-                  and url = ${condition.url}
+                where exists (
+                  select 1
+                  from automation_deliveries
+                  where organization_id = ${organization}
+                    and run_id = ${input.runId}
+                    and step_id = ${condition.stepId}
+                    and ${urlHash} = any(clicked_url_hashes)
+                )
+                or exists (
+                  select 1
+                  from delivery_events
+                  where organization_id = ${organization}
+                    and automation_run_id = ${input.runId}
+                    and automation_step_id = ${condition.stepId}
+                    and kind = 'clicked'
+                    and url = ${condition.url}
+                )
                 limit 1
               `)
             .pipe(Effect.orDie);
@@ -1286,12 +1322,23 @@ export const makeRunLifecycleMethods = (deps: {
             const { rows } = yield* db
               .execute(sql`
                   select 1
-                  from delivery_events
-                  where organization_id = ${organization}
-                    and automation_run_id = ${input.runId}
-                    and automation_step_id = ${condition.stepId}
-                    and kind = 'opened'
-                    and coalesce(likely_machine_open, false) = false
+                  where exists (
+                    select 1
+                    from automation_deliveries
+                    where organization_id = ${organization}
+                      and run_id = ${input.runId}
+                      and step_id = ${condition.stepId}
+                      and human_opened_at is not null
+                  )
+                  or exists (
+                    select 1
+                    from delivery_events
+                    where organization_id = ${organization}
+                      and automation_run_id = ${input.runId}
+                      and automation_step_id = ${condition.stepId}
+                      and kind = 'opened'
+                      and coalesce(likely_machine_open, false) = false
+                  )
                   limit 1
                 `)
               .pipe(Effect.orDie);

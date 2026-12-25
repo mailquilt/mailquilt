@@ -572,6 +572,11 @@ export const InstanceBillingAccountsSection = () => {
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
+
+  if (page !== safePage) {
+    setPage(safePage);
+  }
+
   const atFirstPage = safePage === 0;
   const atLastPage = safePage >= totalPages - 1;
   const pageStart = safePage * PAGE_SIZE;

@@ -1,7 +1,28 @@
+import { IncomingWebhookName } from "@repo/domain";
 import type { IncomingWebhook, IncomingWebhookAuthMode } from "@repo/domain";
-import { DateTime } from "effect";
+import { DateTime, Schema } from "effect";
 
 import { matchApiError } from "../api-errors.ts";
+
+const validateWebhookNameStandard =
+  Schema.toStandardSchemaV1(IncomingWebhookName)["~standard"].validate;
+
+/** Validates a webhook name and preserves the domain schema's exact error message. */
+export const validateIncomingWebhookName = (raw: string) => {
+  const result = validateWebhookNameStandard(raw);
+
+  if ("value" in result) {
+    return { ok: true as const, value: result.value };
+  }
+
+  return {
+    error:
+      "issues" in result
+        ? (result.issues[0]?.message ?? "Enter a name for the webhook.")
+        : "Enter a name for the webhook.",
+    ok: false as const,
+  };
+};
 
 /** Short badge labels for each signature verification preset. */
 export const WEBHOOK_AUTH_MODE_SHORT_LABELS: Record<

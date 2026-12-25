@@ -3366,5 +3366,149 @@ layer(TestApp, { timeout: "3 minutes" })(
           assert.strictEqual(waitCount?.failed, 0);
         })
     );
+
+    test.effect(
+      "keeps a paused Automation paused when republished, suppresses no-op field_changed triggers, and keeps archive step counts with exited <= entered",
+      () =>
+        Effect.gen(function* testPausedRepublishNoOpFieldAndArchiveCounts() {
+          const { client, params } = yield* setUpAutomationOrg(
+            "paused-republish.example"
+          );
+
+          const field = yield* client.contactFields.create({
+            params,
+            payload: { key: "tier", name: "Tier", type: "text" },
+          });
+
+          const list = yield* newList({ client, params }, "Archive Count List");
+
+          const contact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              fields: { [field.key]: "gold" },
+              listIds: [list.id],
+            },
+          });
+
+          const automation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "wait_1",
+                steps: [
+                  {
+                    id: "wait_1",
+                    kind: "wait",
+                    nextStepId: null,
+                    schedule: { amount: 1, kind: "duration", unit: "days" },
+                  },
+                ],
+                trigger: {
+                  fieldKey: field.key,
+                  kind: "field_changed",
+                  reEntry: "always",
+                  value: null,
+                },
+              },
+              name: "Tier Watcher",
+            },
+          });
+
+          const publishedV1 = yield* client.automations.publish({
+            params: { ...params, automationId: automation.id },
+          });
+
+          assert.strictEqual(publishedV1.status, "active");
+
+          const paused = yield* client.automations.pause({
+            params: { ...params, automationId: automation.id },
+          });
+
+          assert.strictEqual(paused.status, "paused");
+
+          yield* client.automations.update({
+            params: { ...params, automationId: automation.id },
+            payload: {
+              definition: {
+                entryStepId: "wait_1",
+                steps: [
+                  {
+                    id: "wait_1",
+                    kind: "wait",
+                    nextStepId: null,
+                    schedule: { amount: 2, kind: "duration", unit: "days" },
+                  },
+                ],
+                trigger: {
+                  fieldKey: field.key,
+                  kind: "field_changed",
+                  reEntry: "always",
+                  value: null,
+                },
+              },
+              name: "Tier Watcher",
+            },
+          });
+
+          const republished = yield* client.automations.publish({
+            params: { ...params, automationId: automation.id },
+          });
+
+          assert.strictEqual(republished.status, "paused");
+          assert.strictEqual(republished.publishedVersion?.versionNumber, 2);
+
+          const resumed = yield* client.automations.resume({
+            params: { ...params, automationId: automation.id },
+          });
+
+          assert.strictEqual(resumed.status, "active");
+
+          yield* client.contacts.update({
+            params: { ...params, contactId: contact.id },
+            payload: { fields: { [field.key]: "gold" } },
+          });
+
+          const runsAfterNoOp = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: {},
+          });
+
+          assert.strictEqual(runsAfterNoOp.total, 0);
+
+          yield* client.contacts.update({
+            params: { ...params, contactId: contact.id },
+            payload: { fields: { [field.key]: "platinum" } },
+          });
+
+          const runsAfterChange = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: {},
+          });
+
+          assert.strictEqual(runsAfterChange.total, 1);
+
+          yield* client.automations.archive({
+            params: { ...params, automationId: automation.id },
+          });
+
+          const versionId = republished.publishedVersionId;
+
+          if (versionId === null) {
+            assert.fail("Expected published versionId");
+          }
+
+          const stepCounts = yield* client.automations.getStepCounts({
+            params: { ...params, automationId: automation.id },
+            query: { versionId },
+          });
+
+          const waitCounts = stepCounts.find((row) => row.stepId === "wait_1");
+
+          assert.isDefined(waitCounts);
+          assert.strictEqual(waitCounts?.exited, 1);
+          assert.isAtMost(waitCounts?.exited ?? 0, waitCounts?.entered ?? 0);
+        })
+    );
   }
 );

@@ -197,7 +197,7 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
       if (!result.error) {
         const refreshed = await refreshSession();
 
-        if (!refreshed.ok) {
+        if (!refreshed.ok || !refreshed.hasSession) {
           throw new Error("Could not refresh session");
         }
       }
@@ -566,6 +566,21 @@ const signInProblemBanner = ({
   return null;
 };
 
+const reconcileTwoFactorMode = (
+  mode: "magic-link" | "password" | "two-factor",
+  initialTwoFactor: boolean
+) => {
+  if (initialTwoFactor && mode !== "two-factor") {
+    return "two-factor" as const;
+  }
+
+  if (!initialTwoFactor && mode === "two-factor") {
+    return "password" as const;
+  }
+
+  return null;
+};
+
 /**
  * Email and password sign-in, with optional OAuth providers, magic-link
  * sign-in, hosted Turnstile challenge, and two-factor verification (#32, #33, #38).
@@ -605,6 +620,18 @@ export const SignInForm = ({
       return "password";
     }
   );
+
+  const [prevInitialTwoFactor, setPrevInitialTwoFactor] =
+    useState(initialTwoFactor);
+
+  if (prevInitialTwoFactor !== initialTwoFactor) {
+    setPrevInitialTwoFactor(initialTwoFactor);
+    const nextMode = reconcileTwoFactorMode(mode, initialTwoFactor);
+
+    if (nextMode !== null) {
+      setMode(nextMode);
+    }
+  }
 
   const [dismissedInitialError, setDismissedInitialError] = useState(false);
 
@@ -672,7 +699,7 @@ export const SignInForm = ({
       if (!result.error && !isTwoFactorRedirect(result.data)) {
         const refreshed = await refreshSession();
 
-        if (!refreshed.ok) {
+        if (!refreshed.ok || !refreshed.hasSession) {
           throw new Error("Could not refresh session");
         }
       }

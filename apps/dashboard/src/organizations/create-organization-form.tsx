@@ -310,6 +310,16 @@ const BillingActionBanner = ({
               return;
             }
 
+            if (
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey ||
+              event.button !== 0
+            ) {
+              return;
+            }
+
             onOpenBilling?.();
           }}
           size="sm"

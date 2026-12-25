@@ -1893,4 +1893,123 @@ describe("Sending Domains in the dashboard", () => {
 
     expect(document.activeElement).toBe(heading);
   });
+
+  it("rejects tracking domain hostnames outside the sending domain zone", async () => {
+    let putCalls = 0;
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: true,
+          imageUploadsEnabled: false,
+          magicLinkEnabled: true,
+          publicPagesOrigin: null,
+          setUp: true,
+          signUp: "open",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: "links.hosted.example",
+          turnstileSiteKey: null,
+        })
+      ),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.put(`${ORGANIZATION}/tracking-domain`, () => {
+        putCalls += 1;
+
+        return HttpResponse.json(ACME);
+      }),
+      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD]))
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        organization={decodeOrg(ACME)}
+        sendingDomainId={SendingDomainIdSchema.make(ACME_DOMAIN_HELD.id)}
+      />
+    );
+
+    const input = await screen.findByLabelText("Tracking domain hostname");
+
+    fireEvent.change(input, { target: { value: "track.other.example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Include CNAME" }));
+
+    await expect(
+      screen.findByText(/Enter a subdomain of acme\.example/u)
+    ).resolves.toBeDefined();
+    expect(putCalls).toBe(0);
+  });
+
+  it("disables Cloudflare DNS dialog inputs and policy choices while a request is pending", async () => {
+    const { promise: pending, resolve: release } =
+      Promise.withResolvers<undefined>();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
+      http.post(
+        `${DOMAINS}/${ACME_DOMAIN_HELD.id}/cloudflare-dns`,
+        async () => {
+          await pending;
+
+          return HttpResponse.json({
+            actions: [],
+            mode: "preview",
+            zoneName: "acme.example",
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        organization={decodeOrg(ACME)}
+        sendingDomainId={SendingDomainIdSchema.make(ACME_DOMAIN_HELD.id)}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add records to Cloudflare" })
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    const tokenInput = within(dialog).getByLabelText(
+      "One-time Cloudflare API token"
+    );
+
+    const toggleButton = within(dialog).getByRole("button", {
+      name: "Show token",
+    });
+
+    fireEvent.change(tokenInput, { target: { value: "test-token-aaaa" } });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Preview changes" })
+    );
+
+    await expect
+      .poll(() => ({
+        inputDisabled: tokenInput.hasAttribute("disabled"),
+        radioDisabled:
+          within(dialog)
+            .getByRole("radio", { name: /Quarantine failing mail/u })
+            .getAttribute("aria-disabled") === "true",
+        toggleDisabled: toggleButton.hasAttribute("disabled"),
+      }))
+      .toStrictEqual({
+        inputDisabled: true,
+        radioDisabled: true,
+        toggleDisabled: true,
+      });
+
+    release(undefined);
+
+    await expect
+      .poll(() => ({
+        inputDisabled: tokenInput.hasAttribute("disabled"),
+        toggleDisabled: toggleButton.hasAttribute("disabled"),
+      }))
+      .toStrictEqual({ inputDisabled: false, toggleDisabled: false });
+  });
 });

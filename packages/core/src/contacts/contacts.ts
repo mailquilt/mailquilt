@@ -7,6 +7,7 @@ import type {
   ContactFieldFilterOperator,
   ContactFieldNotFound,
   ContactFieldsPatch,
+  ContactFieldValue,
   ContactGdprExport,
   ContactId,
   ContactNotFound,
@@ -152,7 +153,13 @@ export class Contacts extends Context.Service<
      */
     readonly update: (
       id: ContactId,
-      changes: ContactChanges
+      changes: ContactChanges,
+      onFieldsChanged?: (
+        changed: readonly {
+          readonly key: string;
+          readonly value: ContactFieldValue | null;
+        }[]
+      ) => Effect.Effect<void>
     ) => Effect.Effect<
       Contact,
       ContactNotFound | ContactAlreadyExists | InvalidContactFieldValue,
@@ -338,8 +345,23 @@ export const updateContact = (id: ContactId, changes: ContactChanges) =>
 
     let updated: Contact;
 
+    let changedFields: {
+      readonly key: string;
+      readonly value: ContactFieldValue | null;
+    }[] = [];
+
+    const recordChangedFields = (
+      changed: readonly {
+        readonly key: string;
+        readonly value: ContactFieldValue | null;
+      }[]
+    ) =>
+      Effect.sync(() => {
+        changedFields = [...changed];
+      });
+
     if (changes.email === undefined) {
-      updated = yield* contacts.update(id, changes);
+      updated = yield* contacts.update(id, changes, recordChangedFields);
     } else {
       const organizations = yield* Organizations;
       const settings = yield* organizations.addressCheckSettings;
@@ -350,21 +372,23 @@ export const updateContact = (id: ContactId, changes: ContactChanges) =>
         "api"
       );
 
-      updated = yield* contacts.update(id, {
-        ...changes,
-        addressFlags,
-      });
+      updated = yield* contacts.update(
+        id,
+        {
+          ...changes,
+          addressFlags,
+        },
+        recordChangedFields
+      );
     }
 
-    if (changes.fields !== undefined) {
-      for (const fieldKey of Object.keys(changes.fields)) {
-        yield* emitAutomationTrigger({
-          contactId: updated.id,
-          fieldKey,
-          kind: "field_changed",
-          value: updated.fields[fieldKey] ?? null,
-        });
-      }
+    for (const field of changedFields) {
+      yield* emitAutomationTrigger({
+        contactId: updated.id,
+        fieldKey: field.key,
+        kind: "field_changed",
+        value: field.value,
+      });
     }
 
     return updated;

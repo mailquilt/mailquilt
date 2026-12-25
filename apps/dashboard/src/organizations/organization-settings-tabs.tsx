@@ -739,6 +739,11 @@ const PendingInvitationsSection = ({
     );
   })();
 
+  const invitationsLoaded =
+    !loadingFirstTime(invitationsQuery) &&
+    !failedWithoutRealData(invitationsQuery) &&
+    invitationsQuery.data !== undefined;
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
@@ -747,9 +752,11 @@ const PendingInvitationsSection = ({
           ref={headingRef}
           tabIndex={-1}
         >
-          Pending invitations ({invitations.length})
+          {invitationsLoaded
+            ? `Pending invitations (${invitations.length})`
+            : "Pending invitations"}
         </h2>
-        {invitations.length > 0 ? (
+        {invitationsLoaded && invitations.length > 0 ? (
           <p className="text-xs text-kumo-subtle">
             Resending sends a new 7-day link and invalidates the previous link.
           </p>

@@ -1383,4 +1383,116 @@ describe(TrackingDomainPage, () => {
       screen.findByText(/DNS only \(grey cloud\)/u)
     ).resolves.toBeTruthy();
   });
+
+  it("explains that changing or clearing a hosted tracking domain immediately stops previously sent links with no fallback host", async () => {
+    const verifiedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: VERIFIED_CHECK,
+      trackingDomainVerifiedAt: "2026-12-19T12:05:00.000Z",
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([verifiedOrg]))
+    );
+
+    renderWithOrganizations(<Page />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear domain" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    expect(dialog.textContent).toContain(
+      "immediately stops previously sent open and click links"
+    );
+    expect(dialog.textContent).toContain(
+      "disables open and click tracking with no fallback host"
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await expect.poll(() => screen.queryByRole("alertdialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change domain" }));
+
+    expect(document.body.textContent).toContain(
+      "stop working immediately after saving, even if the old DNS record stays in place"
+    );
+    expect(document.body.textContent).toContain(
+      "Open and click tracking stay paused until the new hostname passes CNAME verification."
+    );
+  });
+
+  it("disables token input and visibility toggle while Cloudflare DNS preview is pending", async () => {
+    const unverifiedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-19T12:00:00.000Z",
+        cnameTarget: "track.mailquilt.test",
+        dnsHost: "cloudflare" as const,
+        dnsZoneApex: "fernhillcoffee.com",
+        foundTargets: [],
+        problem: "missing" as const,
+        status: "unverified" as const,
+      },
+      trackingDomainVerifiedAt: null,
+    };
+
+    const { promise: pending, resolve: release } =
+      Promise.withResolvers<undefined>();
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([unverifiedOrg])),
+      http.post(`${TRACKING_DOMAIN}/cloudflare-dns`, async () => {
+        await pending;
+
+        return HttpResponse.json({
+          actions: [],
+          mode: "preview",
+          zoneName: "fernhillcoffee.com",
+        });
+      })
+    );
+
+    renderWithOrganizations(<Page />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add CNAME to Cloudflare" })
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    const tokenInput = within(dialog).getByLabelText(
+      "One-time Cloudflare API token"
+    );
+
+    const toggleButton = within(dialog).getByRole("button", {
+      name: "Show token",
+    });
+
+    fireEvent.change(tokenInput, { target: { value: "test-token-aaaa" } });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Preview changes" })
+    );
+
+    await expect
+      .poll(() => ({
+        inputDisabled: tokenInput.hasAttribute("disabled"),
+        toggleDisabled: toggleButton.hasAttribute("disabled"),
+      }))
+      .toStrictEqual({ inputDisabled: true, toggleDisabled: true });
+
+    release(undefined);
+
+    await expect
+      .poll(() => ({
+        inputDisabled: tokenInput.hasAttribute("disabled"),
+        toggleDisabled: toggleButton.hasAttribute("disabled"),
+      }))
+      .toStrictEqual({ inputDisabled: false, toggleDisabled: false });
+  });
 });

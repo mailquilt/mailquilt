@@ -141,6 +141,7 @@ export const notifySignInRequired = () => {
 interface SessionRefreshResult {
   readonly ok: boolean;
   readonly hasSession: boolean;
+  readonly userId: string | null;
   readonly error: unknown;
 }
 
@@ -183,6 +184,7 @@ export const refreshSession = async () => {
       error: new Error("Session store unavailable"),
       hasSession: false,
       ok: false,
+      userId: null,
     } satisfies SessionRefreshResult;
   }
 
@@ -194,6 +196,7 @@ export const refreshSession = async () => {
     error,
     hasSession: data !== null,
     ok: error === null,
+    userId: data?.user.id ?? null,
   } satisfies SessionRefreshResult;
 };
 

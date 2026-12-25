@@ -5,8 +5,10 @@ import { CampaignSubject } from "../campaigns/campaign-content.ts";
 import {
   AutomationIdSchema,
   CampaignIdSchema,
+  IncomingWebhookIdSchema,
   SegmentIdSchema,
 } from "../ids.ts";
+import { IncomingWebhookName } from "../incoming-webhooks/incoming-webhook.ts";
 import { SegmentName } from "../segments/segment.ts";
 
 const BlockingCampaignStatusSchema = Schema.Literals([
@@ -51,14 +53,24 @@ export const ListInUseAutomationSchema = Schema.Struct({
 
 export type ListInUseAutomation = typeof ListInUseAutomationSchema.Type;
 
+/** An Incoming Webhook whose mapping references a List or Tag and blocks deleting it. */
+export const ListInUseIncomingWebhookSchema = Schema.Struct({
+  id: IncomingWebhookIdSchema,
+  name: IncomingWebhookName,
+}).annotate({ identifier: "ListInUseIncomingWebhook" });
+
+export type ListInUseIncomingWebhook =
+  typeof ListInUseIncomingWebhookSchema.Type;
+
 /**
  * The List cannot be deleted because active Campaigns (`scheduled`,
- * `preparing`, `sending`, or `paused`), saved Segments, or active/paused
- * Automations still depend on it.
+ * `preparing`, `sending`, or `paused`), saved Segments, active/paused
+ * Automations, or Incoming Webhook mappings still depend on it.
  */
 export class ListInUse extends Schema.TaggedError<ListInUse>()("ListInUse", {
   automations: Schema.Array(ListInUseAutomationSchema),
   campaigns: Schema.Array(ListInUseCampaignSchema),
+  incomingWebhooks: Schema.Array(ListInUseIncomingWebhookSchema),
   segments: Schema.Array(ListInUseSegmentSchema),
 }) {}
 

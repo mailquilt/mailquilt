@@ -526,7 +526,10 @@ describe("app shell", () => {
   it("notifies the user with a toast and redirects off a detail route when the remembered organization disappears", async () => {
     sessionStorage.setItem(
       "mailquilt.organization",
-      "org_01h455vb4pex5vsknk084sn999"
+      JSON.stringify({
+        organizationId: "org_01h455vb4pex5vsknk084sn999",
+        userId: SESSION.user.id,
+      })
     );
     server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
@@ -600,8 +603,14 @@ describe("app shell", () => {
 
   it("updates stale localStorage on fallback so a fresh tab does not repeat the fallback toast", async () => {
     const staleId = "org_01h455vb4pex5vsknk084sn999";
-    localStorage.setItem("mailquilt.organization", staleId);
-    sessionStorage.setItem("mailquilt.organization", staleId);
+
+    const rememberedStale = JSON.stringify({
+      organizationId: staleId,
+      userId: SESSION.user.id,
+    });
+
+    localStorage.setItem("mailquilt.organization", rememberedStale);
+    sessionStorage.setItem("mailquilt.organization", rememberedStale);
     server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
@@ -615,7 +624,12 @@ describe("app shell", () => {
     ).resolves.toBeDefined();
     await expect
       .poll(() => localStorage.getItem("mailquilt.organization"))
-      .toBe(BOLT.id);
+      .toBe(
+        JSON.stringify({
+          organizationId: BOLT.id,
+          userId: SESSION.user.id,
+        })
+      );
 
     cleanup();
     sessionStorage.clear();
@@ -637,8 +651,13 @@ describe("app shell", () => {
   it("suppresses the fallback toast and updates localStorage when leaving the active organization", async () => {
     let organizations = [ACME, BOLT];
 
-    localStorage.setItem("mailquilt.organization", ACME.id);
-    sessionStorage.setItem("mailquilt.organization", ACME.id);
+    const rememberedAcme = JSON.stringify({
+      organizationId: ACME.id,
+      userId: SESSION.user.id,
+    });
+
+    localStorage.setItem("mailquilt.organization", rememberedAcme);
+    sessionStorage.setItem("mailquilt.organization", rememberedAcme);
 
     server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
@@ -710,7 +729,12 @@ describe("app shell", () => {
     ).resolves.toBeDefined();
     await expect
       .poll(() => localStorage.getItem("mailquilt.organization"))
-      .toBe(BOLT.id);
+      .toBe(
+        JSON.stringify({
+          organizationId: BOLT.id,
+          userId: SESSION.user.id,
+        })
+      );
     expect(screen.queryByText(/is no longer available\./u)).toBeNull();
     sessionStorage.clear();
     localStorage.clear();

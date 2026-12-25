@@ -819,5 +819,104 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           }).pipe(Effect.provide(env));
         })
     );
+
+    test.effect(
+      "preserves human_opened_at and clicked_url_hashes on automation_deliveries after delivery_events are deleted",
+      () =>
+        Effect.gen(function* durableBranchFacts() {
+          const env = yield* setupTrackingDatabase;
+
+          yield* Effect.gen(function* runDurableFactsCheck() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const runId = AutomationRunIdSchema.make(
+              "aur_01h455vb4pex5vsknk084sn04a"
+            );
+
+            const stepId = StepIdSchema.make("step_durable_1");
+            const clickedUrl = "https://example.com/durable-link";
+
+            const sentAt = DateTime.toDateUtc(
+              DateTime.makeUnsafe("2026-12-19T10:00:00Z")
+            );
+
+            yield* sql`
+              insert into automations (id, organization_id, name, status, draft_definition)
+              values (
+                'aut_01h455vb4pex5vsknk084sn04a',
+                ${ORG_ID},
+                'Durable Facts Auto',
+                'draft',
+                '{"entryStepId":"step_durable_1","steps":[{"id":"step_durable_1","kind":"exit"}],"trigger":{"excludeMachineOpens":false,"kind":"email_opened","reEntry":"once"}}'::jsonb
+              )
+            `;
+            yield* sql`
+              insert into automation_versions (id, organization_id, automation_id, version_number, trigger, entry_step_id, steps)
+              values (
+                'auv_01h455vb4pex5vsknk084sn04a',
+                ${ORG_ID},
+                'aut_01h455vb4pex5vsknk084sn04a',
+                1,
+                '{"excludeMachineOpens":false,"kind":"email_opened","reEntry":"once"}'::jsonb,
+                ${stepId},
+                '[{"id":"step_durable_1","kind":"exit"}]'::jsonb
+              )
+            `;
+            yield* sql`
+              insert into automation_runs (id, organization_id, automation_id, version_id, contact_id, status)
+              values (
+                ${runId}, ${ORG_ID}, 'aut_01h455vb4pex5vsknk084sn04a', 'auv_01h455vb4pex5vsknk084sn04a', ${CONTACT_1}, 'running'
+              )
+            `;
+            yield* sql`
+              insert into automation_deliveries (organization_id, run_id, step_id, contact_id, email, provider_message_id, sent_at)
+              values (
+                ${ORG_ID}, ${runId}, ${stepId}, ${CONTACT_1}, 'ada@example.com', 'durable-msg-1', ${sentAt}
+              )
+            `;
+
+            yield* recordVerifiedOpen(
+              {
+                automationRunId: runId,
+                automationStepId: stepId,
+                contactId: CONTACT_1,
+                organizationId: ORG_ID,
+              },
+              {
+                receivedAt: DateTime.makeUnsafe("2026-12-19T10:05:00Z"),
+                userAgent: "Mozilla/5.0 Chrome/124",
+              }
+            );
+
+            yield* recordVerifiedClick({
+              automationRunId: runId,
+              automationStepId: stepId,
+              contactId: CONTACT_1,
+              organizationId: ORG_ID,
+              url: clickedUrl,
+            });
+
+            yield* sql`
+              delete from delivery_events
+              where organization_id = ${ORG_ID}
+                and automation_run_id = ${runId}
+            `;
+
+            const [row] = yield* sql<{
+              readonly clicked_url_hashes: readonly string[];
+              readonly human_opened_at: Date | null;
+            }>`
+              select human_opened_at, clicked_url_hashes
+              from automation_deliveries
+              where organization_id = ${ORG_ID}
+                and run_id = ${runId}
+                and step_id = ${stepId}
+            `;
+
+            assert.isNotNull(row?.human_opened_at);
+            assert.strictEqual(row?.clicked_url_hashes.length, 1);
+          }).pipe(Effect.provide(env));
+        })
+    );
   }
 );

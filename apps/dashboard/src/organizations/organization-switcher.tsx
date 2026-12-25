@@ -9,8 +9,10 @@ import { useOrganizationBilling } from "../billing/billing-api.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { CaretUpDownIcon, GearSixIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
-import { requestLeaveWithUnsavedChanges } from "../layout/leave-guard-registry.ts";
-import { useAccount } from "../layout/session-gates.tsx";
+import {
+  allowNextLeaveNavigation,
+  requestLeaveWithUnsavedChanges,
+} from "../layout/leave-guard-registry.ts";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import {
   useAcceptPendingInvitation,
@@ -41,7 +43,6 @@ const BILLING_QUOTA_QUERY_OPTIONS = {
 const selectOwnBillingAccount = ({
   billingData,
   isHosted,
-  userId,
 }: {
   readonly billingData:
     | {
@@ -50,7 +51,6 @@ const selectOwnBillingAccount = ({
       }
     | undefined;
   readonly isHosted: boolean;
-  readonly userId: string;
 }) => {
   if (!isHosted || billingData?.hosted !== true) {
     return null;
@@ -58,7 +58,7 @@ const selectOwnBillingAccount = ({
 
   const account = billingData.billingAccount;
 
-  return account?.ownerUserId === userId ? account : null;
+  return account?.isBillingAccountOwner === true ? account : null;
 };
 
 const selectOwnBillingOrg = ({
@@ -80,11 +80,7 @@ const selectOwnBillingOrg = ({
         org.ownBillingAccount === true &&
         org.role === "owner" &&
         org.id !== activeId
-    ) ??
-    organizations.find(
-      (org) => org.ownBillingAccount === true && org.id !== activeId
-    ) ??
-    null
+    ) ?? null
   );
 };
 
@@ -247,7 +243,6 @@ const ActiveOrganizationSwitcher = ({
   readonly active: Organization;
   readonly variant: "sidebar" | "topbar";
 }) => {
-  const account = useAccount();
   const { organizations, switchTo } = useOrganizations();
   const { isMobile, setOpenMobile, state } = useSidebar();
   const { pathname } = useLocation();
@@ -266,7 +261,6 @@ const ActiveOrganizationSwitcher = ({
   const ownBillingAccount = selectOwnBillingAccount({
     billingData: billing.data,
     isHosted,
-    userId: account.id,
   });
 
   const toasts = useConfirmationToast();
@@ -294,13 +288,17 @@ const ActiveOrganizationSwitcher = ({
   const leaveToBilling = (targetOrgId?: string) => {
     setDialogOpen(false);
 
-    if (closeDrawerOnSelect) {
-      setOpenMobile(false);
+    if (pathname !== "/billing") {
+      allowNextLeaveNavigation();
     }
 
     if (targetOrgId !== undefined) {
       switchTo(targetOrgId);
       void navigate({ to: "/billing" });
+    }
+
+    if (closeDrawerOnSelect) {
+      setOpenMobile(false);
     }
   };
 
@@ -325,8 +323,13 @@ const ActiveOrganizationSwitcher = ({
     );
   };
 
-  const selectOrganization = (organizationId: string) => {
+  const selectOrganization = (
+    organizationId: string,
+    onSwitched?: () => void,
+    onCancel?: () => void
+  ) => {
     if (organizationId === active.id) {
+      onSwitched?.();
       focusMainAfterDrawerClose();
 
       return;
@@ -334,15 +337,19 @@ const ActiveOrganizationSwitcher = ({
 
     const redirectTarget = parentRouteForOrganizationSwitch(pathname);
 
-    requestLeaveWithUnsavedChanges(() => {
-      switchTo(organizationId);
+    requestLeaveWithUnsavedChanges(
+      () => {
+        switchTo(organizationId);
 
-      if (redirectTarget !== null) {
-        void navigate(redirectTarget);
-      }
+        if (redirectTarget !== null) {
+          void navigate(redirectTarget);
+        }
 
-      focusMainAfterDrawerClose();
-    });
+        onSwitched?.();
+        focusMainAfterDrawerClose();
+      },
+      { onCancel }
+    );
   };
 
   const handleMenuOpenChange = (nextOpen: boolean) => {
@@ -559,12 +566,21 @@ const ActiveOrganizationSwitcher = ({
                             },
                             onSuccess: (joined) => {
                               problemToasts.clear();
-                              selectOrganization(joined.id);
 
-                              toasts.add({
-                                description: "You’re working in it now.",
-                                title: `Joined ${joined.name}`,
-                              });
+                              selectOrganization(
+                                joined.id,
+                                () => {
+                                  toasts.add({
+                                    description: "You’re working in it now.",
+                                    title: `Joined ${joined.name}`,
+                                  });
+                                },
+                                () => {
+                                  toasts.add({
+                                    title: `Joined ${joined.name}`,
+                                  });
+                                }
+                              );
                             },
                           });
                         }}
@@ -598,8 +614,13 @@ const ActiveOrganizationSwitcher = ({
               <DropdownMenu.Item
                 className={MENU_ROW}
                 onClick={() => {
-                  setDialogMounted(true);
-                  setDialogOpen(true);
+                  requestLeaveWithUnsavedChanges(
+                    () => {
+                      setDialogMounted(true);
+                      setDialogOpen(true);
+                    },
+                    { allowNavigation: false }
+                  );
                 }}
               >
                 <NewPatchSlot className="size-6" />
@@ -631,7 +652,15 @@ const ActiveOrganizationSwitcher = ({
             canOpenBilling={canOpenBilling}
             key={dialogSession}
             onCreated={(created) => {
+              const redirectTarget = parentRouteForOrganizationSwitch(pathname);
+
               setDialogOpen(false);
+
+              if (redirectTarget !== null) {
+                allowNextLeaveNavigation();
+                void navigate(redirectTarget);
+              }
+
               focusMainAfterDrawerClose();
 
               toasts.add({

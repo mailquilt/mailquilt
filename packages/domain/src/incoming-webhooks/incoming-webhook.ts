@@ -142,7 +142,10 @@ const IncomingWebhookEventMappingSchema = Schema.Struct({
 export const IncomingWebhookMappingSchema = Schema.Struct({
   customFields: Schema.Record(Schema.String, JsonPath).check(
     Schema.makeFilter(
-      (record) => Object.keys(record).every((key) => isContactFieldKey(key)),
+      (record) =>
+        Object.keys(record).every(
+          (key) => key === key.toLowerCase() && isContactFieldKey(key)
+        ),
       {
         message:
           "Custom field keys must start with a letter and use lowercase letters, numbers, and underscores.",

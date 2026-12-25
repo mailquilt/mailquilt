@@ -812,5 +812,166 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.isTrue(capped.every((entry) => entry.outcome === "skipped"));
         })
     );
+
+    test.effect(
+      "enrolls active Automations on webhook-applied triggers and blocks deleting referenced Lists and Tags with 409 ListInUse / TagInUse",
+      () =>
+        Effect.gen(function* testWebhookTriggersAndDeleteGuards() {
+          const { client: owner, org } = yield* signedInClient.pipe(
+            Effect.flatMap((session) =>
+              session.organizations
+                .create({ payload: { name: "Webhook Triggers Org" } })
+                .pipe(
+                  Effect.map((created) => ({ client: session, org: created }))
+                )
+            )
+          );
+
+          const params = { organizationId: org.id };
+          const secret = "test-token";
+
+          const list = yield* owner.lists.create({
+            params,
+            payload: { name: "Webhook Subscribers" },
+          });
+
+          const tag = yield* owner.tags.create({
+            params,
+            payload: { name: "Webhook VIP" },
+          });
+
+          const hook = yield* owner.incomingWebhooks.create({
+            params,
+            payload: {
+              authMode: "shared-secret",
+              captureMode: false,
+              enabled: true,
+              mapping: {
+                ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+                emailPath: "email",
+                event: { name: "order_paid", properties: {} },
+                listId: list.id,
+                tagIds: [tag.id],
+              },
+              name: "Order Hook",
+              secret: Redacted.make(secret),
+            },
+          });
+
+          const automation = yield* owner.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "exit_1",
+                steps: [{ id: "exit_1", kind: "exit" }],
+                trigger: {
+                  eventName: "order_paid",
+                  kind: "event_recorded",
+                  reEntry: "always",
+                },
+              },
+              name: "Order Paid Auto",
+            },
+          });
+
+          yield* owner.automations.publish({
+            params: { ...params, automationId: automation.id },
+          });
+
+          const listAuto = yield* owner.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "exit_1",
+                steps: [{ id: "exit_1", kind: "exit" }],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Webhook List Auto",
+            },
+          });
+
+          yield* owner.automations.publish({
+            params: { ...params, automationId: listAuto.id },
+          });
+
+          const tagAuto = yield* owner.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "exit_1",
+                steps: [{ id: "exit_1", kind: "exit" }],
+                trigger: {
+                  kind: "tag_added",
+                  reEntry: "once",
+                  tagId: tag.id,
+                },
+              },
+              name: "Webhook Tag Auto",
+            },
+          });
+
+          yield* owner.automations.publish({
+            params: { ...params, automationId: tagAuto.id },
+          });
+
+          const email = uniqueEmail();
+
+          const res = yield* postWebhook(
+            hook.endpointUrl,
+            JSON.stringify({ email }),
+            { "X-Mailquilt-Secret": secret }
+          );
+
+          assert.strictEqual(res.response.status, 200);
+          assert.strictEqual(res.json.status, "processed");
+
+          const eventRuns = yield* owner.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: {},
+          });
+
+          const listRuns = yield* owner.automations.listRuns({
+            params: { ...params, automationId: listAuto.id },
+            query: {},
+          });
+
+          const tagRuns = yield* owner.automations.listRuns({
+            params: { ...params, automationId: tagAuto.id },
+            query: {},
+          });
+
+          assert.strictEqual(eventRuns.total, 1);
+          assert.strictEqual(listRuns.total, 1);
+          assert.strictEqual(tagRuns.total, 1);
+
+          const blockedList = yield* owner.lists
+            .remove({ params: { ...params, listId: list.id } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(blockedList._tag, "ListInUse");
+
+          if (blockedList._tag === "ListInUse") {
+            assert.deepStrictEqual(blockedList.incomingWebhooks, [
+              { id: hook.id, name: "Order Hook" },
+            ]);
+          }
+
+          const blockedTag = yield* owner.tags
+            .remove({ params: { ...params, tagId: tag.id } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(blockedTag._tag, "TagInUse");
+
+          if (blockedTag._tag === "TagInUse") {
+            assert.deepStrictEqual(blockedTag.incomingWebhooks, [
+              { id: hook.id, name: "Order Hook" },
+            ]);
+          }
+        })
+    );
   }
 );

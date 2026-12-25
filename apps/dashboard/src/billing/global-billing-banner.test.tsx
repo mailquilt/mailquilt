@@ -919,4 +919,37 @@ describe(GlobalBillingBanner, () => {
     expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
     expect(screen.getByRole("link", { name: "Choose a plan" })).toBeDefined();
   });
+
+  it("hides owner billing CTAs when an organization owner does not own the shared billing account", async () => {
+    const soonEnd = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            isBillingAccountOwner: false,
+            monthlySendLimit: 10_000,
+            ownerUserId: null,
+            status: "trialing",
+            trialEndsAt: soonEnd,
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText(/Your trial ends in 1 day/u)
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Choose a plan" })).toBeNull();
+  });
 });
