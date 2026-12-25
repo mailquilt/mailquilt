@@ -105,6 +105,7 @@ export const ContactsHandlers = HttpApiBuilder.group(
             })
           ),
           authorizeOrganization(params.organizationId, {
+            extraScopes: ["events:read"],
             role: "member",
             scope: "contacts:read",
           })

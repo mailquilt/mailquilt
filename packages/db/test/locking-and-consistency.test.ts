@@ -29,12 +29,16 @@ import {
 } from "@repo/core";
 import { txtRecord } from "@repo/core/testing";
 import {
+  AutomationIdSchema,
+  AutomationRunIdSchema,
+  AutomationVersionIdSchema,
   ContactIdSchema,
   InvitationIdSchema,
   ListIdSchema,
   MemberIdSchema,
   OrganizationIdSchema,
   SendFailed,
+  StepIdSchema,
   UserIdSchema,
 } from "@repo/domain";
 import {
@@ -1219,6 +1223,11 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               "admin"
             );
             yield* assertFailureTag(
+              organizations.updatePostalAddress("1 Hijack Street"),
+              "InsufficientRole",
+              "admin"
+            );
+            yield* assertFailureTag(
               organizations.updateTrackingDomain("hijack.example"),
               "InsufficientRole",
               "admin"
@@ -1305,6 +1314,10 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                   security: "starttls",
                 },
               }),
+              "OrganizationNotFound"
+            );
+            yield* assertFailureTag(
+              organizations.updatePostalAddress("1 Removed Street"),
               "OrganizationNotFound"
             );
             yield* assertFailureTag(
@@ -2069,6 +2082,400 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           );
 
           assert.strictEqual(enrolledCount, 1);
+        })
+    );
+
+    test.effect(
+      "recordSendStepFailed persists in-flight synchronous bounce Suppressions and transitions paused runs to failed without double-counting exited archived runs",
+      () =>
+        Effect.gen(function* recordSendStepFailedAcrossPauseAndArchive() {
+          const { url } = yield* setupDatabase;
+          const pg = PgClient.layer({ url: Redacted.make(url) });
+          const database = DatabaseLive.pipe(Layer.provideMerge(pg));
+
+          const sessions = Layer.succeed(Sessions, {
+            currentUser: Effect.succeed(
+              Option.some({
+                email: "owner@example.com",
+                id: OWNER_ID,
+                ipAddress: Option.none(),
+                signedInAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
+              })
+            ),
+          });
+
+          const autoRepos = Layer.mergeAll(
+            pg,
+            sessions,
+            OrganizationsLive.pipe(
+              Layer.provide(database),
+              Layer.provide(SecureRandom.layerWebCrypto)
+            ),
+            RateLimiterLive.pipe(Layer.provide(database)),
+            AutomationsLive.pipe(
+              Layer.provide(database),
+              Layer.provide(SecureRandom.layerWebCrypto)
+            )
+          );
+
+          const automationId = AutomationIdSchema.make(
+            "aut_01h455vb4pex5vsknk084sn0a1"
+          );
+
+          const versionId = AutomationVersionIdSchema.make(
+            "auv_01h455vb4pex5vsknk084sn0a1"
+          );
+
+          const stepId = StepIdSchema.make("send_step_1");
+
+          const pausedRunId = AutomationRunIdSchema.make(
+            "aur_01h455vb4pex5vsknk084sn0a1"
+          );
+
+          const archivedRunId = AutomationRunIdSchema.make(
+            "aur_01h455vb4pex5vsknk084sn0a2"
+          );
+
+          const pausedContactId = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk084sn0a1"
+          );
+
+          const archivedContactId = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk084sn0a2"
+          );
+
+          const pausedEmail = "paused-bounce@auto.example";
+          const archivedEmail = "archived-bounce@auto.example";
+
+          yield* Effect.gen(function* runChecks() {
+            const sql = yield* SqlClient.SqlClient;
+            const automations = yield* Automations;
+
+            const triggerJson = JSON.stringify({
+              excludeMachineOpens: false,
+              kind: "email_opened",
+              reEntry: "once",
+            });
+
+            const stepsJson = JSON.stringify([
+              {
+                fromEmail: "news@auto.example",
+                fromName: "Acme",
+                html: "<p>Hello</p>",
+                id: stepId,
+                kind: "send",
+                nextStepId: null,
+                providerConnectionId: null,
+                replyTo: null,
+                subject: "Auto bounce",
+                text: null,
+                trackClicks: false,
+                trackOpens: false,
+              },
+            ]);
+
+            yield* sql`
+              insert into contacts (id, organization_id, email)
+              values
+                (${pausedContactId}, ${ORG_ID}, ${pausedEmail}),
+                (${archivedContactId}, ${ORG_ID}, ${archivedEmail})
+            `;
+
+            yield* sql`
+              insert into automations (id, organization_id, name, status, draft_definition)
+              values (
+                ${automationId},
+                ${ORG_ID},
+                'In-flight bounce automation',
+                'draft',
+                ${JSON.stringify({
+                  entryStepId: stepId,
+                  steps: JSON.parse(stepsJson),
+                  trigger: JSON.parse(triggerJson),
+                })}::jsonb
+              )
+            `;
+
+            yield* sql`
+              insert into automation_versions (id, organization_id, automation_id, version_number, trigger, entry_step_id, steps)
+              values (
+                ${versionId},
+                ${ORG_ID},
+                ${automationId},
+                1,
+                ${triggerJson}::jsonb,
+                ${stepId},
+                ${stepsJson}::jsonb
+              )
+            `;
+
+            yield* sql`
+              update automations
+              set status = 'active', published_version_id = ${versionId}
+              where id = ${automationId}
+            `;
+
+            yield* sql`
+              insert into automation_runs (id, organization_id, automation_id, version_id, contact_id, status, current_step_id)
+              values
+                (${pausedRunId}, ${ORG_ID}, ${automationId}, ${versionId}, ${pausedContactId}, 'running', ${stepId}),
+                (${archivedRunId}, ${ORG_ID}, ${automationId}, ${versionId}, ${archivedContactId}, 'running', ${stepId})
+            `;
+
+            yield* sql`
+              insert into automation_run_steps (organization_id, run_id, step_id, status)
+              values
+                (${ORG_ID}, ${pausedRunId}, ${stepId}, 'waiting'),
+                (${ORG_ID}, ${archivedRunId}, ${stepId}, 'waiting')
+            `;
+
+            yield* automations.pause(automationId);
+            yield* automations.recordSendStepFailed({
+              automationId,
+              detail: "550 5.1.1 User unknown",
+              runId: pausedRunId,
+              stepId,
+              syncBounce: {
+                contactEmail: pausedEmail,
+                contactId: pausedContactId,
+                kind: "hard-bounce",
+              },
+              versionId,
+            });
+
+            yield* automations.archive(automationId);
+            yield* automations.recordSendStepFailed({
+              automationId,
+              detail: "550 5.1.1 User unknown",
+              runId: archivedRunId,
+              stepId,
+              syncBounce: {
+                contactEmail: archivedEmail,
+                contactId: archivedContactId,
+                kind: "hard-bounce",
+              },
+              versionId,
+            });
+
+            const runRows = yield* sql<{
+              readonly id: string;
+              readonly status: string;
+            }>`
+              select id, status
+              from automation_runs
+              where organization_id = ${ORG_ID}
+                and id in (${pausedRunId}, ${archivedRunId})
+              order by id asc
+            `;
+
+            assert.deepStrictEqual(runRows, [
+              { id: pausedRunId, status: "failed" },
+              { id: archivedRunId, status: "exited" },
+            ]);
+
+            const stepRows = yield* sql<{
+              readonly run_id: string;
+              readonly status: string;
+            }>`
+              select run_id, status
+              from automation_run_steps
+              where organization_id = ${ORG_ID}
+                and run_id in (${pausedRunId}, ${archivedRunId})
+              order by run_id asc
+            `;
+
+            assert.deepStrictEqual(stepRows, [
+              { run_id: pausedRunId, status: "failed" },
+              { run_id: archivedRunId, status: "failed" },
+            ]);
+
+            const deliveryRows = yield* sql<{
+              readonly hard_bounced_at: Date | null;
+              readonly run_id: string;
+            }>`
+              select run_id, hard_bounced_at
+              from automation_deliveries
+              where organization_id = ${ORG_ID}
+                and run_id in (${pausedRunId}, ${archivedRunId})
+              order by run_id asc
+            `;
+
+            assert.lengthOf(deliveryRows, 2);
+            assert.isNotNull(deliveryRows[0]?.hard_bounced_at);
+            assert.isNotNull(deliveryRows[1]?.hard_bounced_at);
+
+            const suppressionRows = yield* sql<{
+              readonly email: string;
+              readonly reason: string;
+            }>`
+              select email, reason
+              from suppressions
+              where organization_id = ${ORG_ID}
+                and lower(email) in (${pausedEmail}, ${archivedEmail})
+              order by lower(email) asc
+            `;
+
+            assert.deepStrictEqual(suppressionRows, [
+              { email: archivedEmail, reason: "hard-bounce" },
+              { email: pausedEmail, reason: "hard-bounce" },
+            ]);
+
+            const [stepCounts] = yield* sql<{
+              readonly exited: number;
+              readonly failed: number;
+            }>`
+              select exited::int as exited, failed::int as failed
+              from automation_step_counts
+              where organization_id = ${ORG_ID}
+                and version_id = ${versionId}
+                and step_id = ${stepId}
+            `;
+
+            assert.deepStrictEqual(stepCounts, { exited: 2, failed: 2 });
+          }).pipe(
+            asMemberOf(ORG_ID, "owner"),
+            asSignedIn(),
+            Effect.provide(autoRepos)
+          );
+        })
+    );
+
+    test.effect(
+      "recordOutcomesBatch suppresses mixed synchronous hard and soft bounces in one set-based batch",
+      () =>
+        Effect.gen(function* verifyBatchedSyncBounceSuppressions() {
+          const { repos } = yield* setupDatabase;
+          const listId = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn0b1");
+
+          const hardA = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn0b1");
+          const hardB = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn0b2");
+          const softC = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn0b3");
+
+          yield* Effect.gen(function* runBatchSyncBounces() {
+            const sql = yield* SqlClient.SqlClient;
+            const organizations = yield* Organizations;
+            const connections = yield* ProviderConnections;
+            const campaigns = yield* Campaigns;
+
+            yield* organizations.updatePostalAddress("1 High Street");
+
+            const connection = yield* connections.create({
+              credentials: Option.none(),
+              emailsPerMinute: Option.none(),
+              from: { email: "news@syncbatch.example", name: "Acme" },
+              name: "Sync Batch SMTP",
+              provider: "smtp",
+              smtp: {
+                host: "smtp.syncbatch.example",
+                port: 587,
+                security: "starttls",
+              },
+            });
+
+            yield* sql`
+              insert into lists (id, organization_id, name)
+              values (${listId}, ${ORG_ID}, 'Sync Batch List')
+            `;
+
+            yield* sql`
+              insert into contacts (id, organization_id, email)
+              values
+                (${hardA}, ${ORG_ID}, 'hard-a@syncbatch.example'),
+                (${hardB}, ${ORG_ID}, 'hard-b@syncbatch.example'),
+                (${softC}, ${ORG_ID}, 'soft-c@syncbatch.example')
+            `;
+
+            yield* sql`
+              insert into subscriptions (id, organization_id, list_id, contact_id, status)
+              values
+                ('sub_01h455vb4pex5vsknk084sn0b1', ${ORG_ID}, ${listId}, ${hardA}, 'subscribed'),
+                ('sub_01h455vb4pex5vsknk084sn0b2', ${ORG_ID}, ${listId}, ${hardB}, 'subscribed'),
+                ('sub_01h455vb4pex5vsknk084sn0b3', ${ORG_ID}, ${listId}, ${softC}, 'subscribed')
+            `;
+
+            const draft = yield* campaigns.create({
+              excludedListIds: [],
+              excludedSegmentIds: [],
+              from: { email: "news@syncbatch.example", name: "Acme" },
+              html: "<p>Sync batch</p>",
+              listIds: [listId],
+              providerConnectionId: connection.id,
+              segmentIds: [],
+              subject: "Sync batch subject",
+              trackClicks: false,
+              trackOpens: false,
+            });
+
+            yield* campaigns.startSending(
+              draft.id,
+              100,
+              {
+                fromEmail: "news@syncbatch.example",
+                trackClicks: false,
+                trackOpens: false,
+              },
+              () => Effect.void
+            );
+
+            const baseTime = DateTime.makeUnsafe("2026-12-24T10:00:00.000Z");
+
+            yield* campaigns.claimBatch(
+              draft.id,
+              [hardA, hardB, softC],
+              baseTime
+            );
+
+            yield* campaigns.recordOutcomesBatch(draft.id, [
+              {
+                contactId: hardA,
+                failed: new SendFailed({
+                  detail: "550 5.1.1 User unknown",
+                  reason: "rejected",
+                }),
+                syncBounce: "hard-bounce",
+              },
+              {
+                contactId: hardB,
+                failed: new SendFailed({
+                  detail: "550 5.1.1 User unknown",
+                  reason: "rejected",
+                }),
+                syncBounce: "hard-bounce",
+              },
+              {
+                contactId: softC,
+                failed: new SendFailed({
+                  detail: "552 5.2.2 Mailbox full",
+                  reason: "rejected",
+                }),
+                syncBounce: "soft-bounce",
+              },
+            ]);
+
+            const suppressionRows = yield* sql<{
+              readonly email: string;
+              readonly reason: string;
+            }>`
+              select email, reason
+              from suppressions
+              where organization_id = ${ORG_ID}
+                and lower(email) in (
+                  'hard-a@syncbatch.example',
+                  'hard-b@syncbatch.example',
+                  'soft-c@syncbatch.example'
+                )
+              order by lower(email) asc
+            `;
+
+            assert.deepStrictEqual(suppressionRows, [
+              { email: "hard-a@syncbatch.example", reason: "hard-bounce" },
+              { email: "hard-b@syncbatch.example", reason: "hard-bounce" },
+            ]);
+          }).pipe(
+            asMemberOf(ORG_ID, "owner"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
         })
     );
   }

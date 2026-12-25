@@ -1,5 +1,5 @@
 import { RECENT_SIGN_IN_WINDOW_MINUTES } from "@repo/domain";
-import type { Plan } from "@repo/domain";
+import type { Plan, Role } from "@repo/domain";
 import { Predicate } from "effect";
 
 const SECONDS_PER_MINUTE = 60;
@@ -104,14 +104,32 @@ export const organizationLimitReachedMessage = (
   return `You’ve reached your plan’s organization limit. ${nextStep(null)}`;
 };
 
+const ROLE_REQUIREMENT_LABELS: Record<Role, string> = {
+  admin: "an organization owner or admin",
+  member: "an organization member",
+  owner: "an organization owner",
+};
+
+const insufficientRoleMessage = (error: Error) => {
+  if (
+    Predicate.hasProperty(error, "required") &&
+    (error.required === "owner" ||
+      error.required === "admin" ||
+      error.required === "member")
+  ) {
+    return `Only ${ROLE_REQUIREMENT_LABELS[error.required]} can perform this action.`;
+  }
+
+  return "Only an organization owner or admin can perform this action.";
+};
+
 const DEFAULT_API_ERROR_MESSAGES: Record<
   CommonApiErrorTag,
   ApiErrorHandler<string>
 > = {
   BillingAccountReadOnly:
     "This organization is read-only. Go to Billing to pick or reactivate a plan.",
-  InsufficientRole:
-    "Only an organization owner or admin can perform this action.",
+  InsufficientRole: (error) => insufficientRoleMessage(error),
   OrganizationLimitReached: (error) => organizationLimitReachedMessage(error),
   OrganizationSuspended:
     "Sending for this organization is suspended. Contact your instance administrator before sending.",

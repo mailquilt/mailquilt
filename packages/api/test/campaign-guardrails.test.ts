@@ -1,4 +1,5 @@
 import { assert, layer } from "@effect/vitest";
+import { MailquiltApi } from "@repo/contract";
 import { QueueInbox, SesOutbox, SystemMailerOutbox } from "@repo/core/testing";
 import {
   campaignAutoPausedEmailSubject,
@@ -10,11 +11,13 @@ import type { CampaignId, ListId, OrganizationId } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
 import { DateTime, Effect, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { newList } from "./campaign-emails.ts";
-import { QueueWorker, TestApp } from "./harness.ts";
+import { APP_URL, AppFetchWithClock, QueueWorker, TestApp } from "./harness.ts";
 import {
   nextSnsMessageId,
   notification,
@@ -112,6 +115,26 @@ const createSesCampaign = (
 const waitForSentCount = (owner: SesOrganization, campaignId: CampaignId) =>
   owner.client.campaigns.get({
     params: { ...owner.params, campaignId },
+  });
+
+const clockedApiClient = (token: string) =>
+  Effect.gen(function* makeClockedApiClient() {
+    const fetchWithClock = yield* AppFetchWithClock;
+    const context = yield* Effect.context<never>();
+    const run = Effect.runPromiseWith(context);
+
+    const clockedFetch: typeof globalThis.fetch = (input, init) =>
+      run(fetchWithClock(input, init));
+
+    return yield* HttpApiClient.make(MailquiltApi, {
+      baseUrl: APP_URL,
+      transformClient: HttpClient.mapRequest(
+        HttpClientRequest.setHeader("authorization", `Bearer ${token}`)
+      ),
+    }).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(FetchHttpClient.Fetch, clockedFetch)
+    );
   });
 
 const MINUTE_MS = 60_000;
@@ -812,6 +835,222 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.isNotNull(afterSend.lastImportedAt);
           assert.isNotNull(afterSend.lastSentAt);
+        })
+    );
+
+    test.effect(
+      "schedules sample evaluation instead of stranding when a Sample-first Campaign is paused as the last sample batch finishes",
+      () =>
+        Effect.gen(function* resumeAfterFinalSampleBatchPaused() {
+          const owner = yield* sesSetup;
+          const worker = yield* QueueWorker;
+          const inbox = yield* QueueInbox;
+          const list = yield* newList(owner, "Sample Pause Last");
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* seedSubscribedContacts(
+            owner.params.organizationId,
+            list.id,
+            "last-sample",
+            220
+          );
+
+          const draft = yield* createSesCampaign(owner, {
+            listId: list.id,
+            sampleFirst: true,
+            subject: `Sample Last Pause ${nextSnsMessageId()}`,
+          });
+
+          yield* owner.client.campaigns.send({
+            params: { ...owner.params, campaignId: draft.id },
+          });
+
+          yield* TestClock.withLive(worker.deliverAll);
+
+          const beforeReset = yield* waitForSentCount(owner, draft.id);
+
+          assert.isNotNull(beforeReset.sampleEvaluateAt);
+
+          yield* TestClock.setTime(
+            DateTime.toEpochMillis(beforeReset.sampleEvaluateAt)
+          );
+          yield* inbox.takeAll;
+          yield* TestClock.setTime(0);
+
+          yield* sql`
+            update campaigns
+            set status = 'paused',
+              pause_reason = 'manual',
+              sample_evaluate_at = null,
+              sample_evaluated_at = null
+            where id = ${draft.id}
+          `;
+
+          const resumed = yield* owner.client.campaigns.resume({
+            params: { ...owner.params, campaignId: draft.id },
+          });
+
+          assert.strictEqual(resumed.status, "sending");
+          assert.isNotNull(resumed.sampleEvaluateAt);
+          assert.isNull(resumed.sampleEvaluatedAt);
+
+          const evaluateAt = resumed.sampleEvaluateAt;
+
+          yield* TestClock.setTime(DateTime.toEpochMillis(evaluateAt));
+
+          const evalMessages = yield* inbox.takeAll;
+
+          assert.lengthOf(evalMessages, 1);
+
+          const [evalMessage] = evalMessages;
+
+          assert.isDefined(evalMessage);
+          assert.strictEqual(evalMessage._tag, "EvaluateCampaignSample");
+
+          yield* worker.deliver(evalMessage);
+          yield* TestClock.withLive(worker.deliverAll);
+
+          const completed = yield* waitForSentCount(owner, draft.id);
+
+          assert.strictEqual(completed.status, "sent");
+          assert.strictEqual(completed.recipients.sent, 220);
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "runs sample evaluation instead of dispatching the full audience when manually paused during hold and resumed after sampleEvaluateAt",
+      () =>
+        Effect.gen(function* resumeAfterHoldElapsed() {
+          const owner = yield* sesSetup;
+          const worker = yield* QueueWorker;
+          const inbox = yield* QueueInbox;
+          const list = yield* newList(owner, "Sample Hold Elapsed");
+          const subject = `Sample Hold Elapsed ${nextSnsMessageId()}`;
+
+          yield* seedSubscribedContacts(
+            owner.params.organizationId,
+            list.id,
+            "hold-elapsed",
+            220
+          );
+
+          const draft = yield* createSesCampaign(owner, {
+            listId: list.id,
+            sampleFirst: true,
+            subject,
+          });
+
+          yield* owner.client.campaigns.send({
+            params: { ...owner.params, campaignId: draft.id },
+          });
+
+          yield* TestClock.withLive(worker.deliverAll);
+
+          const waiting = yield* waitForSentCount(owner, draft.id);
+          const evaluateAt = waiting.sampleEvaluateAt;
+
+          assert.isNotNull(evaluateAt);
+
+          const sampleSent = yield* sentMessageIdsFor(subject);
+
+          assert.lengthOf(sampleSent, 100);
+
+          for (const target of sampleSent.slice(0, 5)) {
+            const status = yield* postSignedSns(
+              owner.url,
+              notification(sesBounce(target.messageId, "Permanent"))
+            );
+
+            assert.strictEqual(status, 200);
+          }
+
+          yield* owner.client.campaigns.pause({
+            params: { ...owner.params, campaignId: draft.id },
+          });
+
+          yield* TestClock.setTime(
+            DateTime.toEpochMillis(evaluateAt) + MINUTE_MS
+          );
+          yield* inbox.takeAll;
+
+          const apiKey = yield* owner.client.apiKeys.create({
+            params: owner.params,
+            payload: {
+              name: "Clocked Resume Key",
+              scopes: ["campaigns:write"],
+            },
+          });
+
+          const clockedClient = yield* clockedApiClient(apiKey.token);
+
+          const resumed = yield* clockedClient.campaigns.resume({
+            params: { ...owner.params, campaignId: draft.id },
+          });
+
+          assert.strictEqual(resumed.status, "sending");
+          assert.isNull(resumed.sampleEvaluatedAt);
+
+          yield* TestClock.setTime(0);
+
+          const messages = yield* inbox.takeAll;
+          const [evalMessage] = messages;
+
+          assert.lengthOf(messages, 1);
+          assert.isDefined(evalMessage);
+          assert.strictEqual(evalMessage._tag, "EvaluateCampaignSample");
+
+          yield* worker.deliver(evalMessage);
+
+          const evaluated = yield* waitForSentCount(owner, draft.id);
+
+          assert.strictEqual(evaluated.status, "paused");
+          assert.strictEqual(evaluated.pauseReason, "sample-failed");
+          assert.strictEqual(evaluated.recipients.sent, 100);
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "coerces sampleFirst to false when duplicating a Campaign whose connection is deleted or non-feedback-capable",
+      () =>
+        Effect.gen(function* duplicateNormalizesSampleFirst() {
+          const owner = yield* sesSetup;
+          const sql = yield* SqlClient.SqlClient;
+
+          const smtp = yield* owner.client.providerConnections.create({
+            params: owner.params,
+            payload: SMTP_ACCOUNT,
+          });
+
+          const source = yield* createSesCampaign(owner, {
+            sampleFirst: true,
+            subject: `Sample Duplicate Source ${nextSnsMessageId()}`,
+          });
+
+          assert.isTrue(source.sampleFirst);
+
+          yield* sql`
+            update campaigns
+            set provider_connection_id = ${smtp.id}
+            where id = ${source.id}
+          `;
+
+          const smtpCopy = yield* owner.client.campaigns.duplicate({
+            params: { ...owner.params, campaignId: source.id },
+          });
+
+          assert.isFalse(smtpCopy.sampleFirst);
+
+          yield* sql`
+            update campaigns
+            set provider_connection_id = null
+            where id = ${source.id}
+          `;
+
+          const nullCopy = yield* owner.client.campaigns.duplicate({
+            params: { ...owner.params, campaignId: source.id },
+          });
+
+          assert.isFalse(nullCopy.sampleFirst);
         })
     );
   }

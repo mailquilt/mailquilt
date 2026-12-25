@@ -2376,18 +2376,11 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
                 }
               }
             }
@@ -2655,16 +2648,13 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "InsufficientRole | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -3063,18 +3053,11 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
                 }
               }
             }
@@ -5885,7 +5868,7 @@
           }
         },
         "summary": "Export a Contact's data (JSON)",
-        "description": "Downloads a single-Contact GDPR JSON export containing the Contact's profile, custom fields, Tags, Subscriptions, Opt-out and Suppression status, engagement summary, full consent history, retained delivery events, and retained Contact Events. Does not require a recent sign-in.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
+        "description": "Downloads a single-Contact GDPR JSON export containing the Contact's profile, custom fields, Tags, Subscriptions, Opt-out and Suppression status, engagement summary, full consent history, retained delivery events, and retained Contact Events. Does not require a recent sign-in.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` and `events:read` scopes."
       }
     },
     "/api/organizations/{organizationId}/contacts/{contactId}/subscriptions/{listId}/unsubscribe": {
@@ -7864,7 +7847,7 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "InsufficientScope | BillingAccountReadOnly | OrganizationSuspended",
             "content": {
               "application/json": {
                 "schema": {
@@ -7874,6 +7857,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     }
                   ]
                 }
@@ -10749,16 +10735,13 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "InsufficientRole | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -13649,16 +13632,13 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "InsufficientRole | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -14194,16 +14174,13 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "InsufficientRole | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -14593,18 +14570,11 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
                 }
               }
             }
@@ -15308,18 +15278,11 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
                 }
               }
             }
@@ -25053,7 +25016,9 @@
                           "no-sending-domain",
                           "sending-domain-not-ready",
                           "organization-suspended",
-                          "tracking-domain-required"
+                          "tracking-domain-required",
+                          "billing-read-only",
+                          "plan-volume-limit-reached"
                         ]
                       },
                       {
@@ -27674,7 +27639,9 @@
                               "no-sending-domain",
                               "sending-domain-not-ready",
                               "organization-suspended",
-                              "tracking-domain-required"
+                              "tracking-domain-required",
+                              "billing-read-only",
+                              "plan-volume-limit-reached"
                             ]
                           },
                           {
@@ -27971,7 +27938,9 @@
                           "no-sending-domain",
                           "sending-domain-not-ready",
                           "organization-suspended",
-                          "tracking-domain-required"
+                          "tracking-domain-required",
+                          "billing-read-only",
+                          "plan-volume-limit-reached"
                         ]
                       },
                       {

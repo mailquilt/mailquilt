@@ -167,6 +167,9 @@ export const VirtualList = <T,>({
 
   const virtualItems = virtualizer.getVirtualItems();
 
+  const wrapperRole =
+    role === "rowgroup" || role === "listbox" ? "presentation" : undefined;
+
   return (
     <div
       aria-label={ariaLabel}
@@ -187,6 +190,7 @@ export const VirtualList = <T,>({
     >
       <div
         className={`mq-vlist-inner relative w-full ${innerClassName ?? ""}`}
+        role={wrapperRole}
         // SAFETY: CSS custom properties are accepted by React at runtime but omitted from React.CSSProperties.
         style={
           {
@@ -207,6 +211,7 @@ export const VirtualList = <T,>({
               data-index={virtualRow.index}
               key={virtualRow.key}
               ref={measureRows ? virtualizer.measureElement : undefined}
+              role={wrapperRole}
               // SAFETY: CSS custom properties are accepted by React at runtime but omitted from React.CSSProperties.
               style={
                 {

@@ -45,6 +45,16 @@ const TestRoutes = Layer.mergeAll(
   ),
   HttpRouter.add(
     "GET",
+    "/invitations/accept",
+    HttpServerResponse.text("<html></html>", {
+      contentType: "text/html; charset=utf-8",
+      headers: {
+        "cache-control": "no-cache",
+      },
+    })
+  ),
+  HttpRouter.add(
+    "GET",
     "/api/instance",
     HttpServerResponse.text("{}", { contentType: "application/json" })
   ),
@@ -562,6 +572,99 @@ describe("SecurityHeadersMiddleware through HttpRouter", () => {
         );
         assert.strictEqual(
           missingResetSubpath.headers.get("x-robots-tag"),
+          "noindex"
+        );
+      })
+  );
+
+  it.effect(
+    "attaches token-safe headers on /invitations/accept while preserving DASHBOARD_CSP",
+    () =>
+      withRouter(async (handler) => {
+        const inviteUrls = [
+          "https://mail.example.com/invitations/accept",
+          "https://mail.example.com/invitations/accept?token=test",
+          "https://mail.example.com/Invitations/Accept?token=abc",
+        ];
+
+        const inviteResponses = await Promise.all(
+          inviteUrls.map(async (url) => ({
+            response: await handler(new Request(url)),
+            url,
+          }))
+        );
+
+        for (const { response, url } of inviteResponses) {
+          assert.strictEqual(response.status, 200, `expected 200 for ${url}`);
+          assert.strictEqual(
+            response.headers.get("content-security-policy"),
+            DASHBOARD_CSP,
+            `expected DASHBOARD_CSP for ${url}`
+          );
+          assert.strictEqual(
+            response.headers.get("cache-control"),
+            "no-store",
+            `expected Cache-Control: no-store for ${url}`
+          );
+          assert.strictEqual(
+            response.headers.get("referrer-policy"),
+            "no-referrer",
+            `expected Referrer-Policy: no-referrer for ${url}`
+          );
+          assert.strictEqual(
+            response.headers.get("x-robots-tag"),
+            "noindex",
+            `expected X-Robots-Tag: noindex for ${url}`
+          );
+          assert.strictEqual(response.headers.get("x-frame-options"), "DENY");
+          assert.strictEqual(
+            response.headers.get("x-content-type-options"),
+            "nosniff"
+          );
+        }
+
+        const unsafeInvite = await handler(
+          new Request(
+            "https://mail.example.com/invitations/accept;foo?token=secret"
+          )
+        );
+
+        assert.strictEqual(unsafeInvite.status, 200);
+        assert.strictEqual(
+          unsafeInvite.headers.get("content-security-policy"),
+          API_CSP
+        );
+        assert.strictEqual(
+          unsafeInvite.headers.get("cache-control"),
+          "no-store"
+        );
+        assert.strictEqual(
+          unsafeInvite.headers.get("referrer-policy"),
+          "no-referrer"
+        );
+        assert.strictEqual(unsafeInvite.headers.get("x-robots-tag"), "noindex");
+
+        const missingInviteSubpath = await handler(
+          new Request(
+            "https://mail.example.com/invitations/accept/extra?token=abc"
+          )
+        );
+
+        assert.strictEqual(missingInviteSubpath.status, 404);
+        assert.strictEqual(
+          missingInviteSubpath.headers.get("content-security-policy"),
+          API_CSP
+        );
+        assert.strictEqual(
+          missingInviteSubpath.headers.get("cache-control"),
+          "no-store"
+        );
+        assert.strictEqual(
+          missingInviteSubpath.headers.get("referrer-policy"),
+          "no-referrer"
+        );
+        assert.strictEqual(
+          missingInviteSubpath.headers.get("x-robots-tag"),
           "noindex"
         );
       })

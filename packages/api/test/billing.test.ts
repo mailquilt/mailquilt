@@ -1685,7 +1685,7 @@ layer(
           payload: { name: "Trial Sandbox" },
         });
 
-        yield* TestClock.adjust(Duration.days(TRIAL_DURATION_DAYS));
+        yield* TestClock.adjust(Duration.days(TRIAL_DURATION_DAYS + 1));
         yield* maintainBillingLifecycle;
 
         const proBlocked = yield* owner.billing
@@ -1823,9 +1823,17 @@ layer(
       })
   );
 
-  test("declares BillingAccountReadOnly (403) on every mutating Organization endpoint except billing management, owner Organization deletion, and read-only previews", () => {
+  test("declares BillingAccountReadOnly (403) on every mutating Organization endpoint except billing management, owner Organization deletion, defensive security revocations, and read-only previews", () => {
     const EXEMPT_MUTATING_ENDPOINTS = new Set([
       "DELETE /api/organizations/{organizationId}",
+      "DELETE /api/organizations/{organizationId}/api-keys/{apiKeyId}",
+      "DELETE /api/organizations/{organizationId}/incoming-webhooks/{webhookId}",
+      "DELETE /api/organizations/{organizationId}/integrations/address-verification",
+      "DELETE /api/organizations/{organizationId}/invitations/{invitationId}",
+      "DELETE /api/organizations/{organizationId}/members/{memberId}",
+      "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}",
+      "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}/smtp-bounce-mailbox",
+      "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}/smtp-webhooks/signing-secret",
       "POST /api/organizations/{organizationId}/automations/{automationId}/simulate",
       "POST /api/organizations/{organizationId}/billing/checkout",
       "POST /api/organizations/{organizationId}/billing/extend-trial",
@@ -1877,6 +1885,173 @@ layer(
     assert.isAbove(checked.length, 40);
     assert.deepStrictEqual(missing, []);
   });
+
+  test.effect(
+    "permits defensive security revocations and credential removals while read_only while blocking creates and role changes",
+    () =>
+      Effect.gen(function* testReadOnlySecurityRevocations() {
+        const startMs = yield* TestClock.withLive(Clock.currentTimeMillis);
+        yield* TestClock.setTime(startMs);
+
+        const ownerEmail = uniqueEmail();
+        yield* signUp(ownerEmail);
+        const link = yield* verificationLinkFor(ownerEmail);
+
+        if (link === undefined) {
+          return yield* Effect.die(new Error("Missing verification email"));
+        }
+
+        yield* send("GET", link.slice(APP_URL.length));
+        const signInResponse = yield* signIn(ownerEmail, PASSWORD, uniqueIp());
+        const owner = yield* clientWithCookie(sessionCookie(signInResponse));
+
+        const org = yield* owner.organizations.create({
+          payload: { name: "Read-Only Security Actions Org" },
+        });
+
+        const params = { organizationId: org.id };
+
+        const apiKey = yield* owner.apiKeys.create({
+          params,
+          payload: { name: "Active Key", scopes: ["contacts:read"] },
+        });
+
+        const joined = yield* inviteAndJoin(owner, org.id, "member");
+
+        const pendingInvite = yield* owner.invitations.create({
+          params,
+          payload: { email: uniqueEmail(), role: "member" },
+        });
+
+        yield* owner.integrations.connectAddressVerification({
+          params,
+          payload: {
+            apiKey: Redacted.make("zb-test-key-read-only"),
+            vendor: "zerobounce",
+          },
+        });
+
+        const connection = yield* owner.providerConnections.create({
+          params,
+          payload: {
+            from: { email: "ops@example.com", name: "Ops" },
+            name: "Read-Only SMTP",
+            provider: "smtp",
+            smtp: {
+              host: "smtp.example.com",
+              port: 587,
+              security: "starttls",
+            },
+          },
+        });
+
+        yield* owner.providerConnections.saveSmtpBounceMailbox({
+          params: { ...params, providerConnectionId: connection.id },
+          payload: {
+            credentials: {
+              password: Redacted.make("imap-secret-pass"),
+              username: Redacted.make("imap-user"),
+            },
+            host: "imap.example.com",
+            port: 993,
+            security: "tls",
+          },
+        });
+
+        yield* owner.providerConnections.saveSmtpWebhookSecret({
+          params: { ...params, providerConnectionId: connection.id },
+          payload: { signingSecret: Redacted.make("a".repeat(32)) },
+        });
+
+        const incomingWebhook = yield* owner.incomingWebhooks.create({
+          params,
+          payload: {
+            authMode: "hmac-typeform",
+            name: "Read-Only Webhook",
+            secret: Redacted.make("tf_secret_read_only"),
+          },
+        });
+
+        yield* TestClock.adjust(Duration.days(TRIAL_DURATION_DAYS + 1));
+        yield* maintainBillingLifecycle;
+
+        const current = yield* owner.billing.get({ params });
+        assert.strictEqual(current.billingAccount?.status, "read_only");
+
+        const blockedKeyCreate = yield* owner.apiKeys
+          .create({
+            params,
+            payload: { name: "Blocked Key", scopes: ["contacts:read"] },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(blockedKeyCreate._tag, "BillingAccountReadOnly");
+
+        const blockedInviteCreate = yield* owner.invitations
+          .create({
+            params,
+            payload: { email: uniqueEmail(), role: "member" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(blockedInviteCreate._tag, "BillingAccountReadOnly");
+
+        const blockedRoleUpdate = yield* owner.members
+          .updateRole({
+            params: { ...params, memberId: joined.member.id },
+            payload: { role: "admin" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(blockedRoleUpdate._tag, "BillingAccountReadOnly");
+
+        yield* owner.apiKeys.revoke({
+          params: { ...params, apiKeyId: apiKey.apiKey.id },
+        });
+        yield* owner.invitations.revoke({
+          params: { ...params, invitationId: pendingInvite.id },
+        });
+        yield* owner.members.remove({
+          params: { ...params, memberId: joined.member.id },
+        });
+        yield* owner.incomingWebhooks.remove({
+          params: { ...params, webhookId: incomingWebhook.id },
+        });
+        yield* owner.integrations.disconnectAddressVerification({ params });
+
+        const withoutBounceMailbox =
+          yield* owner.providerConnections.removeSmtpBounceMailbox({
+            params: { ...params, providerConnectionId: connection.id },
+          });
+
+        assert.isNull(withoutBounceMailbox.bounceMailbox);
+
+        const withoutWebhookSecret =
+          yield* owner.providerConnections.removeSmtpWebhookSecret({
+            params: { ...params, providerConnectionId: connection.id },
+          });
+
+        assert.isFalse(withoutWebhookSecret.webhookConfigured);
+
+        yield* owner.providerConnections.delete({
+          params: { ...params, providerConnectionId: connection.id },
+        });
+
+        assert.deepStrictEqual(
+          yield* owner.incomingWebhooks.list({ params }),
+          []
+        );
+        assert.isNull(
+          yield* owner.integrations.getAddressVerification({ params })
+        );
+        assert.deepStrictEqual(
+          yield* owner.providerConnections.list({ params }),
+          []
+        );
+        assert.deepStrictEqual(yield* owner.invitations.list({ params }), []);
+        assert.strictEqual((yield* owner.members.list({ params })).length, 1);
+      }).pipe(Effect.provide(TestClock.layer()))
+  );
 
   test.effect(
     "extends an eligible trial once by 7 days, restores unexpired read_only trials, enforces eligibility gates, and preserves billing_usage_periods when an organization is deleted",

@@ -10,9 +10,11 @@ import {
   readVerificationEmail,
   rememberVerificationEmail,
 } from "../../auth/check-inbox.tsx";
+import { useInstanceStatusOfGate } from "../../instance/setup-gate.tsx";
 import { SignedOutOnly } from "../../layout/session-gates.tsx";
 
 const CheckYourInbox = () => {
+  const { turnstileSiteKey } = useInstanceStatusOfGate();
   const { state } = useLocation();
   const navigate = useNavigate();
 
@@ -42,6 +44,7 @@ const CheckYourInbox = () => {
             to: "/check-your-inbox",
           });
         }}
+        turnstileSiteKey={turnstileSiteKey}
       />
     </SignedOutOnly>
   );

@@ -211,7 +211,7 @@ describe("Accept invitation page", () => {
     renderInvite("signed-invite-token");
 
     fireEvent.change(await screen.findByLabelText("Your name"), {
-      target: { value: "Priya Nair" },
+      target: { value: "  Priya Nair  " },
     });
     fireEvent.change(screen.getByLabelText("Password"), {
       target: { value: "strong-invite-password-987" },

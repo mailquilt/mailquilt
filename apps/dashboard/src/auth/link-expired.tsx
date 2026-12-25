@@ -10,9 +10,11 @@ import { SendLinkForm } from "./send-link-form.tsx";
 export const LinkExpired = ({
   error,
   onSent,
+  turnstileSiteKey,
 }: {
-  error: string;
-  onSent: (email: string) => void;
+  readonly error: string;
+  readonly onSent: (email: string) => void;
+  readonly turnstileSiteKey?: string | null | undefined;
 }) => {
   const expired = error === "TOKEN_EXPIRED";
 
@@ -23,7 +25,7 @@ export const LinkExpired = ({
       >
         {expired ? "This link has expired" : "This link doesn’t work"}
       </AuthHeading>
-      <SendLinkForm onSent={onSent} />
+      <SendLinkForm onSent={onSent} turnstileSiteKey={turnstileSiteKey} />
       <p className="mt-6 text-center text-base text-kumo-subtle">
         Already verified?{" "}
         <Link

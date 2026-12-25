@@ -582,4 +582,113 @@ describe("sign-in form", () => {
 
     expect(screen.queryByRole("link", { name: "Forgot password?" })).toBeNull();
   });
+
+  it("renders a separate Turnstile widget in VerifyFirst and sends its fresh token on hosted resend", async () => {
+    const widgetCallbacks = new Map<string, (token: string) => void>();
+    const resetCalls: string[] = [];
+    let nextWidgetNumber = 1;
+    let verifyHeader: string | null = null;
+    let verifyRequests = 0;
+
+    window.turnstile = {
+      remove: () => {},
+      render: (_container, options) => {
+        const id = `sign-in-widget-${nextWidgetNumber}`;
+        nextWidgetNumber += 1;
+        widgetCallbacks.set(id, options.callback);
+
+        return id;
+      },
+      reset: (widgetId) => {
+        resetCalls.push(widgetId);
+      },
+    };
+
+    server.use(
+      http.post("*/api/auth/sign-in/email", () =>
+        HttpResponse.json(
+          { code: "EMAIL_NOT_VERIFIED", message: "Email not verified" },
+          { status: 403 }
+        )
+      ),
+      http.post("*/api/auth/send-verification-email", ({ request }) => {
+        verifyRequests += 1;
+        verifyHeader = request.headers.get("x-turnstile-token");
+
+        if (verifyRequests === 1) {
+          return HttpResponse.json(
+            { code: "CAPTCHA_FAILED", message: "Captcha failed" },
+            { status: 403 }
+          );
+        }
+
+        return HttpResponse.json({ status: true });
+      })
+    );
+
+    try {
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <SignInForm turnstileSiteKey="0x4HOSTEDSITEKEY" />
+        </QueryClientProvider>
+      );
+
+      act(() => {
+        widgetCallbacks.get("sign-in-widget-1")?.("sign-in-token");
+      });
+      submit();
+
+      const resendButton = await screen.findByRole("button", {
+        name: "Send a new link",
+      });
+
+      expect({
+        hasSecondWidget: widgetCallbacks.has("sign-in-widget-2"),
+        resetCalls,
+      }).toStrictEqual({
+        hasSecondWidget: true,
+        resetCalls: ["sign-in-widget-1"],
+      });
+
+      fireEvent.click(resendButton);
+
+      await screen.findByText(
+        "Complete the verification challenge and try again."
+      );
+      expect(verifyRequests).toBe(0);
+
+      act(() => {
+        widgetCallbacks.get("sign-in-widget-2")?.("verify-fresh-token-1");
+      });
+      fireEvent.click(resendButton);
+
+      await screen.findByText(
+        "The link couldn’t be sent. Wait a minute, then try again."
+      );
+
+      const firstResetState = {
+        resetCalls: [...resetCalls],
+        verifyHeader,
+      };
+
+      act(() => {
+        widgetCallbacks.get("sign-in-widget-2")?.("verify-fresh-token-2");
+      });
+      fireEvent.click(resendButton);
+
+      await screen.findByText("We sent a new link to ada@example.com.");
+      expect({
+        firstResetState,
+        secondVerifyHeader: verifyHeader,
+      }).toStrictEqual({
+        firstResetState: {
+          resetCalls: ["sign-in-widget-1", "sign-in-widget-2"],
+          verifyHeader: "verify-fresh-token-1",
+        },
+        secondVerifyHeader: "verify-fresh-token-2",
+      });
+    } finally {
+      delete window.turnstile;
+    }
+  });
 });

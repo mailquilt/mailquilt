@@ -227,8 +227,6 @@ const mapSendGridEventItem = (item: typeof SendGridWebhookItemSchema.Type) => {
       bounceType === "blocked" || status.startsWith("4")
         ? "soft-bounce"
         : "hard-bounce";
-  } else if (event === "deferred") {
-    kind = "soft-bounce";
   }
 
   if (kind === undefined) {
@@ -311,7 +309,7 @@ const verifyEcdsaSignature = (
  * Verifies an inbound SendGrid Event Webhook request against a connection's
  * sealed ECDSA P-256 SPKI public key using native `node:crypto`, enforcing a
  * ±15 minute timestamp window over `timestampHeader + rawBodyBytes`, then maps
- * bounce, dropped, deferred, and spamreport items to `ProviderFeedback`.
+ * bounce, dropped, and spamreport items to `ProviderFeedback`.
  */
 export const verifySendGridWebhook = (input: SendGridVerifyWebhookInput) =>
   Effect.suspend(() => {

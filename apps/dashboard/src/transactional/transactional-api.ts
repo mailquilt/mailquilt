@@ -1,3 +1,4 @@
+import { PlanVolumeLimitReached } from "@repo/domain";
 import type {
   OrganizationId,
   SendTransactionalMessagePayload,
@@ -18,6 +19,7 @@ import {
   isTerminalClientError,
   retryUnlessSignedOut,
 } from "../api.ts";
+import { invalidateAllBillingQueries } from "../billing/billing-api.ts";
 import type { TransactionalSearch } from "./transactional-search.ts";
 
 const TRANSACTIONAL_POLL_MS = 3000;
@@ -164,6 +166,11 @@ export const useSendTransactionalTest = (organizationId: OrganizationId) => {
           payload,
         })
       ),
+    onError: (error) => {
+      if (error instanceof PlanVolumeLimitReached) {
+        void invalidateAllBillingQueries(queryClient);
+      }
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: [...transactionalKey(organizationId), "pages"],

@@ -162,6 +162,8 @@ const PG_IDENTIFIER_MAX_BYTES = 63;
 
 const CHILD_INDEX_HASH_LENGTH = 12;
 
+const MAX_CHILD_INDEX_NAME_ATTEMPTS = 100;
+
 interface ParsedCreateIndexConcurrently {
   readonly indexName: string;
   readonly rest: string;
@@ -441,26 +443,47 @@ const parseCreateIndexConcurrently = (statement: string) => {
   };
 };
 
+const isDropIndexConcurrently = (statement: string) => {
+  const body = stripLeadingCommentsAndTrailingSemicolons(statement);
+  let pos = readKeyword(body, 0, "DROP");
+
+  if (pos < 0) {
+    return false;
+  }
+
+  pos = readKeyword(body, pos, "INDEX");
+
+  if (pos < 0) {
+    return false;
+  }
+
+  return readKeyword(body, pos, "CONCURRENTLY") >= 0;
+};
+
 const quoteIdentifier = (identifier: string) =>
   `"${identifier.replaceAll('"', '""')}"`;
 
 const formatQualifiedName = (schema: string, name: string) =>
   `${quoteIdentifier(schema)}.${quoteIdentifier(name)}`;
 
-const buildChildIndexName = (partitionName: string, indexName: string) => {
-  const direct = `${partitionName}_${indexName}`;
+const buildChildIndexName = (
+  partitionName: string,
+  indexName: string,
+  suffix = ""
+) => {
+  const direct = `${partitionName}_${indexName}${suffix}`;
 
   if (Buffer.byteLength(direct, "utf-8") <= PG_IDENTIFIER_MAX_BYTES) {
     return direct;
   }
 
   const hash = createHash("sha256")
-    .update(`${partitionName}\0${indexName}`)
+    .update(`${partitionName}\0${indexName}${suffix}`)
     .digest("hex")
     .slice(0, CHILD_INDEX_HASH_LENGTH);
 
   const maxPrefixBytes = PG_IDENTIFIER_MAX_BYTES - 1 - hash.length;
-  let prefix = direct;
+  let prefix = `${partitionName}_${indexName}`;
 
   while (Buffer.byteLength(prefix, "utf-8") > maxPrefixBytes) {
     prefix = prefix.slice(0, -1);
@@ -468,6 +491,96 @@ const buildChildIndexName = (partitionName: string, indexName: string) => {
 
   return `${prefix}_${hash}`;
 };
+
+const withClearedLockTimeout = <A, E, R>(
+  connection: Connection,
+  lockTimeout: string,
+  effect: Effect.Effect<A, E, R>
+) =>
+  // WARNING: clear lock_timeout strictly around CONCURRENTLY DDL so WaitForLockers does not abort behind a >5s query and leave an INVALID index behind, while restoring lock_timeout before non-concurrent DDL.
+  Effect.acquireUseRelease(
+    connection.execute(
+      "select set_config('lock_timeout', '0', false)",
+      [],
+      undefined
+    ),
+    () => effect,
+    () =>
+      connection
+        .execute(
+          "select set_config('lock_timeout', $1, false)",
+          [lockTimeout],
+          undefined
+        )
+        .pipe(Effect.ignore)
+  );
+
+const isChildIndexAttachedToOtherParent = (
+  connection: Connection,
+  partitionSchema: string,
+  childIndexName: string,
+  parentSchema: string,
+  parentIndexName: string
+) =>
+  Effect.gen(function* checkAttachedParent() {
+    const rows = yield* connection.execute(
+      `select 1
+       from pg_class as c
+       join pg_namespace as n on n.oid = c.relnamespace
+       join pg_inherits as ii on ii.inhrelid = c.oid
+       join pg_class as pidx on pidx.oid = ii.inhparent
+       join pg_namespace as pidx_ns on pidx_ns.oid = pidx.relnamespace
+       where n.nspname = $1
+         and c.relname = $2
+         and not (pidx_ns.nspname = $3 and pidx.relname = $4)
+       limit 1`,
+      [partitionSchema, childIndexName, parentSchema, parentIndexName],
+      undefined
+    );
+
+    return rows.length > 0;
+  });
+
+const resolveChildIndexName = (
+  connection: Connection,
+  partitionSchema: string,
+  partitionName: string,
+  parentSchema: string,
+  parentIndexName: string
+) =>
+  Effect.gen(function* pickNonCollidingChildIndexName() {
+    for (
+      let attempt = 0;
+      attempt <= MAX_CHILD_INDEX_NAME_ATTEMPTS;
+      attempt += 1
+    ) {
+      const suffix = attempt === 0 ? "" : `_r${attempt}`;
+
+      const candidate = buildChildIndexName(
+        partitionName,
+        parentIndexName,
+        suffix
+      );
+
+      const attachedElsewhere = yield* isChildIndexAttachedToOtherParent(
+        connection,
+        partitionSchema,
+        candidate,
+        parentSchema,
+        parentIndexName
+      );
+
+      if (!attachedElsewhere) {
+        return candidate;
+      }
+    }
+
+    return yield* Effect.die(
+      new Error(
+        `Could not derive a non-colliding child index name for ${partitionSchema}.${partitionName} and parent index ${parentSchema}.${parentIndexName}`
+      )
+    );
+  });
 
 const dropInvalidNonPartitionedIndex = (
   connection: Connection,
@@ -502,7 +615,8 @@ const executePartitionedCreateIndexConcurrently = (
   connection: Connection,
   tableOid: string,
   schemaName: string,
-  parsed: ParsedCreateIndexConcurrently
+  parsed: ParsedCreateIndexConcurrently,
+  lockTimeout: string
 ) =>
   Effect.gen(function* createPartitionedIndexConcurrently() {
     const existingRows = yield* connection.execute(
@@ -564,21 +678,30 @@ const executePartitionedCreateIndexConcurrently = (
         continue;
       }
 
-      const childIndexName = buildChildIndexName(
+      const childIndexName = yield* resolveChildIndexName(
+        connection,
+        row.partition_schema,
         row.partition_name,
+        schemaName,
         parsed.indexName
       );
 
-      yield* dropInvalidNonPartitionedIndex(
+      yield* withClearedLockTimeout(
         connection,
-        row.partition_schema,
-        childIndexName
-      );
+        lockTimeout,
+        Effect.gen(function* buildChildIndexConcurrently() {
+          yield* dropInvalidNonPartitionedIndex(
+            connection,
+            row.partition_schema,
+            childIndexName
+          );
 
-      yield* connection.executeUnprepared(
-        `CREATE ${uniqueSql}INDEX CONCURRENTLY IF NOT EXISTS ${quoteIdentifier(childIndexName)} ON ${formatQualifiedName(row.partition_schema, row.partition_name)} ${parsed.rest}`,
-        [],
-        undefined
+          yield* connection.executeUnprepared(
+            `CREATE ${uniqueSql}INDEX CONCURRENTLY IF NOT EXISTS ${quoteIdentifier(childIndexName)} ON ${formatQualifiedName(row.partition_schema, row.partition_name)} ${parsed.rest}`,
+            [],
+            undefined
+          );
+        })
       );
 
       yield* connection.executeUnprepared(
@@ -592,7 +715,8 @@ const executePartitionedCreateIndexConcurrently = (
 const executeCreateIndexConcurrently = (
   connection: Connection,
   statement: string,
-  parsed: ParsedCreateIndexConcurrently
+  parsed: ParsedCreateIndexConcurrently,
+  lockTimeout: string
 ) =>
   Effect.gen(function* runCreateIndexConcurrently() {
     const tableRows = yield* connection.execute(
@@ -611,7 +735,11 @@ const executeCreateIndexConcurrently = (
     const [tableRow] = tableRows;
 
     if (tableRow === undefined || !isTableInfoRow(tableRow)) {
-      yield* connection.executeUnprepared(statement, [], undefined);
+      yield* withClearedLockTimeout(
+        connection,
+        lockTimeout,
+        connection.executeUnprepared(statement, [], undefined)
+      );
 
       return;
     }
@@ -621,18 +749,25 @@ const executeCreateIndexConcurrently = (
         connection,
         tableRow.oid,
         tableRow.schema_name,
-        parsed
+        parsed,
+        lockTimeout
       );
 
       return;
     }
 
-    yield* dropInvalidNonPartitionedIndex(
+    yield* withClearedLockTimeout(
       connection,
-      tableRow.schema_name,
-      parsed.indexName
+      lockTimeout,
+      Effect.gen(function* buildNonPartitionedConcurrently() {
+        yield* dropInvalidNonPartitionedIndex(
+          connection,
+          tableRow.schema_name,
+          parsed.indexName
+        );
+        yield* connection.executeUnprepared(statement, [], undefined);
+      })
     );
-    yield* connection.executeUnprepared(statement, [], undefined);
   });
 
 const applyNonTransactionalMigration = (
@@ -641,13 +776,6 @@ const applyNonTransactionalMigration = (
   lockTimeout: string
 ) =>
   Effect.gen(function* runNonTransactionalMigration() {
-    // WARNING: clear lock_timeout before non-transactional CONCURRENTLY DDL so WaitForLockers does not abort behind a >5s query and leave an INVALID index behind.
-    yield* connection.execute(
-      "select set_config('lock_timeout', '0', false)",
-      [],
-      undefined
-    );
-
     for (const statement of migration.sql) {
       if (!hasExecutableSql(statement)) {
         continue;
@@ -655,23 +783,30 @@ const applyNonTransactionalMigration = (
 
       const parsed = parseCreateIndexConcurrently(statement);
 
-      yield* parsed === null
-        ? connection.executeUnprepared(statement, [], undefined)
-        : executeCreateIndexConcurrently(connection, statement, parsed);
+      if (parsed !== null) {
+        yield* executeCreateIndexConcurrently(
+          connection,
+          statement,
+          parsed,
+          lockTimeout
+        );
+        continue;
+      }
+
+      if (isDropIndexConcurrently(statement)) {
+        yield* withClearedLockTimeout(
+          connection,
+          lockTimeout,
+          connection.executeUnprepared(statement, [], undefined)
+        );
+        continue;
+      }
+
+      yield* connection.executeUnprepared(statement, [], undefined);
     }
 
     yield* recordAppliedMigration(connection, migration);
-  }).pipe(
-    Effect.ensuring(
-      connection
-        .execute(
-          "select set_config('lock_timeout', $1, false)",
-          [lockTimeout],
-          undefined
-        )
-        .pipe(Effect.ignore)
-    )
-  );
+  });
 
 const migrateMixedFolder = (
   sqlClient: SqlClient.SqlClient,

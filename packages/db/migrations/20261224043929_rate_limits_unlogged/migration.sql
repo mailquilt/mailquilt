@@ -1,4 +1,3 @@
--- Rate-limit counters are ephemeral fixed windows that safely reset on crash
--- recovery; switching the table to UNLOGGED eliminates WAL writes on every
--- rate-limited API and auth request.
-ALTER TABLE "rate_limits" SET UNLOGGED;
+-- No-op: rate_limits stays LOGGED so upgrades never rewrite the live table
+-- under an ACCESS EXCLUSIVE lock.
+SELECT 1;

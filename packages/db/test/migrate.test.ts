@@ -1748,7 +1748,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         }
 
         const [rateLimitsPersistence] = yield* Effect.gen(
-          function* checkRateLimitsUnlogged() {
+          function* checkRateLimitsLogged() {
             const sql = yield* SqlClient.SqlClient;
 
             return yield* sql<{ readonly relpersistence: string }>`
@@ -1760,7 +1760,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
           }
         ).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
 
-        assert.strictEqual(rateLimitsPersistence?.relpersistence, "u");
+        assert.strictEqual(rateLimitsPersistence?.relpersistence, "p");
 
         interface ExplainNode {
           readonly "Index Name"?: string;
@@ -2248,14 +2248,14 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
   );
 
   test.effect(
-    "backfills automation_step_counts.failed from pre-upgrade failed automation_run_steps rows",
+    "adds automation_step_counts.failed defaulting to 0 without running an unbounded automation_run_steps backfill",
     () =>
-      Effect.gen(function* verifyAutomationStepCountsFailedBackfill() {
+      Effect.gen(function* verifyAutomationStepCountsFailedDefault() {
         const url = yield* emptyDatabase;
         const client = PgClient.layer({ url: Redacted.make(url) });
 
         const priorDir = mkdtempSync(
-          path.join(tmpdir(), "mailquilt-failed-backfill-")
+          path.join(tmpdir(), "mailquilt-failed-default-")
         );
 
         try {
@@ -2313,7 +2313,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
 
           yield* migrateFromOneReplica(url);
 
-          const rows = yield* Effect.gen(function* readBackfilled() {
+          const rows = yield* Effect.gen(function* readDefaulted() {
             const sql = yield* SqlClient.SqlClient;
 
             return yield* sql<{
@@ -2329,10 +2329,243 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
           }).pipe(Effect.provide(client));
 
           assert.deepStrictEqual(rows, [
-            { entered: 2, failed: 2, step_id: "stp_send" },
+            { entered: 2, failed: 0, step_id: "stp_send" },
           ]);
         } finally {
           rmSync(priorDir, { force: true, recursive: true });
+        }
+      })
+  );
+
+  test.effect(
+    "retries a partitioned rename-swap migration idempotently when child index names are already attached to the renamed parent index",
+    () =>
+      Effect.gen(function* verifyPartitionedRenameSwapRetry() {
+        const url = yield* emptyDatabase;
+        const client = PgClient.layer({ url: Redacted.make(url) });
+
+        yield* migrateFromOneReplica(url);
+
+        const folder = mkdtempSync(
+          path.join(tmpdir(), "mailquilt-partitioned-rename-retry-")
+        );
+
+        try {
+          yield* Effect.gen(function* seedPartitionedTable() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              create table delivery_swap_retry_test (
+                id integer not null,
+                bucket integer not null,
+                run_id text
+              ) partition by range (bucket)
+            `;
+            yield* sql`
+              create table delivery_swap_retry_test_2026_12
+              partition of delivery_swap_retry_test
+              for values from (0) to (100)
+            `;
+            yield* sql`
+              create index "delivery_swap_retry_org_automation_run_step_idx"
+              on delivery_swap_retry_test (bucket, run_id)
+            `;
+            yield* sql`
+              insert into delivery_swap_retry_test (id, bucket, run_id)
+              values (1, 10, 'run_1'), (2, 20, null)
+            `;
+          }).pipe(Effect.provide(client));
+
+          const migDir = path.join(
+            folder,
+            "20990113000000_partitioned_rename_swap"
+          );
+
+          mkdirSync(migDir);
+          writeFileSync(
+            path.join(migDir, "migration.sql"),
+            [
+              "-- mailquilt:no-transaction",
+              'CREATE INDEX CONCURRENTLY IF NOT EXISTS "delivery_swap_retry_org_automation_run_step_partial_idx" ON "delivery_swap_retry_test" ("bucket","run_id") WHERE "run_id" is not null;--> statement-breakpoint',
+              'DROP INDEX IF EXISTS "delivery_swap_retry_org_automation_run_step_idx";--> statement-breakpoint',
+              'ALTER INDEX IF EXISTS "delivery_swap_retry_org_automation_run_step_partial_idx" RENAME TO "delivery_swap_retry_org_automation_run_step_idx";--> statement-breakpoint',
+              'CREATE TABLE IF NOT EXISTS "swap_retry_tail_marker" (id integer primary key);',
+            ].join("\n")
+          );
+
+          yield* migrateFromOneReplica(url, folder);
+
+          // WARNING: simulate a crash after the parent rename-swap and before recording the journal row so the next boot replays the full migration against the already-renamed parent and its original child index names.
+          yield* Effect.gen(function* simulatePostRenameCrash() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              delete from drizzle.__drizzle_migrations
+              where name = '20990113000000_partitioned_rename_swap'
+            `;
+            yield* sql`drop table if exists swap_retry_tail_marker`;
+          }).pipe(Effect.provide(client));
+
+          yield* migrateFromOneReplica(url, folder);
+
+          const inspected = yield* Effect.gen(function* inspectAfterRetry() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const [parent] = yield* sql<{
+              readonly indexdef: string;
+              readonly indisvalid: boolean;
+            }>`
+              select i.indisvalid, pi.indexdef
+              from pg_index as i
+              join pg_class as c on c.oid = i.indexrelid
+              join pg_namespace as n on n.oid = c.relnamespace
+              join pg_indexes as pi
+                on pi.schemaname = n.nspname
+               and pi.indexname = c.relname
+              where n.nspname = 'public'
+                and c.relname = 'delivery_swap_retry_org_automation_run_step_idx'
+            `;
+
+            const children = yield* sql<{
+              readonly child_name: string;
+              readonly indisvalid: boolean;
+            }>`
+              select child.relname as child_name, ci.indisvalid
+              from pg_inherits as ii
+              join pg_class as pidx on pidx.oid = ii.inhparent
+              join pg_namespace as pidx_ns on pidx_ns.oid = pidx.relnamespace
+              join pg_class as child on child.oid = ii.inhrelid
+              join pg_index as ci on ci.indexrelid = child.oid
+              where pidx_ns.nspname = 'public'
+                and pidx.relname = 'delivery_swap_retry_org_automation_run_step_idx'
+            `;
+
+            const [marker] = yield* sql<{ readonly exists: boolean }>`
+              select to_regclass('public.swap_retry_tail_marker') is not null as exists
+            `;
+
+            const [journal] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from drizzle.__drizzle_migrations
+              where name = '20990113000000_partitioned_rename_swap'
+            `;
+
+            return { children, journal, marker, parent };
+          }).pipe(Effect.provide(client));
+
+          assert.strictEqual(inspected.parent?.indisvalid, true);
+          assert.include(
+            inspected.parent?.indexdef ?? "",
+            "WHERE (run_id IS NOT NULL)"
+          );
+          assert.strictEqual(inspected.children.length, 1);
+          assert.strictEqual(inspected.children[0]?.indisvalid, true);
+          assert.strictEqual(inspected.marker?.exists, true);
+          assert.strictEqual(inspected.journal?.count, 1);
+        } finally {
+          rmSync(folder, { force: true, recursive: true });
+        }
+      })
+  );
+
+  test.effect(
+    "scopes lock_timeout = '0' strictly to CONCURRENTLY statements and restores lock_timeout for non-concurrent DDL inside -- mailquilt:no-transaction migrations",
+    () =>
+      Effect.gen(function* verifyScopedLockTimeoutInNoTransactionMigration() {
+        const url = yield* emptyDatabase;
+        const client = PgClient.layer({ url: Redacted.make(url) });
+
+        yield* migrateFromOneReplica(url);
+
+        const folder = mkdtempSync(
+          path.join(tmpdir(), "mailquilt-scoped-lock-timeout-")
+        );
+
+        try {
+          yield* Effect.gen(function* seedTables() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              create table scoped_lock_timeout_test (
+                id integer primary key,
+                tag text not null
+              )
+            `;
+            yield* sql`
+              create index "scoped_lock_timeout_legacy_idx"
+              on scoped_lock_timeout_test (tag)
+            `;
+          }).pipe(Effect.provide(client));
+
+          const verifyDir = path.join(
+            folder,
+            "20990114000000_verify_scoped_lock_timeout"
+          );
+
+          mkdirSync(verifyDir);
+          writeFileSync(
+            path.join(verifyDir, "migration.sql"),
+            [
+              "-- mailquilt:no-transaction",
+              `DO $$ BEGIN IF current_setting('lock_timeout') <> '100ms' THEN RAISE EXCEPTION 'expected lock_timeout 100ms before CONCURRENTLY, got %', current_setting('lock_timeout'); END IF; END $$;--> statement-breakpoint`,
+              'CREATE INDEX CONCURRENTLY IF NOT EXISTS "scoped_lock_timeout_new_idx" ON "scoped_lock_timeout_test" ("tag");--> statement-breakpoint',
+              `DO $$ BEGIN IF current_setting('lock_timeout') <> '100ms' THEN RAISE EXCEPTION 'expected lock_timeout 100ms after CREATE INDEX CONCURRENTLY, got %', current_setting('lock_timeout'); END IF; END $$;--> statement-breakpoint`,
+              'DROP INDEX CONCURRENTLY IF EXISTS "scoped_lock_timeout_new_idx";--> statement-breakpoint',
+              `DO $$ BEGIN IF current_setting('lock_timeout') <> '100ms' THEN RAISE EXCEPTION 'expected lock_timeout 100ms after DROP INDEX CONCURRENTLY, got %', current_setting('lock_timeout'); END IF; END $$;`,
+            ].join("\n")
+          );
+
+          yield* migrateFromOneReplica(url, folder, { lockTimeout: "100ms" });
+
+          const blockedDir = path.join(
+            folder,
+            "20990114000001_blocked_non_concurrent_drop"
+          );
+
+          mkdirSync(blockedDir);
+          writeFileSync(
+            path.join(blockedDir, "migration.sql"),
+            [
+              "-- mailquilt:no-transaction",
+              'DROP INDEX IF EXISTS "scoped_lock_timeout_legacy_idx";',
+            ].join("\n")
+          );
+
+          const lockHeld = yield* Deferred.make<undefined>();
+          const releaseLock = yield* Deferred.make<undefined>();
+
+          const locker = yield* Effect.gen(function* holdAccessShareLock() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql.withTransaction(
+              Effect.gen(function* lockTable() {
+                yield* sql`lock table scoped_lock_timeout_test in access share mode`;
+                yield* Deferred.succeed(lockHeld, undefined);
+                yield* Deferred.await(releaseLock);
+              })
+            );
+          }).pipe(Effect.provide(client), Effect.orDie, Effect.forkChild);
+
+          yield* Deferred.await(lockHeld);
+
+          const lockErr = yield* migrateFromOneReplica(url, folder, {
+            lockTimeout: "100ms",
+          }).pipe(
+            Effect.flip,
+            Effect.ensuring(
+              Deferred.succeed(releaseLock, undefined).pipe(
+                Effect.andThen(Fiber.join(locker))
+              )
+            )
+          );
+
+          assert.strictEqual(lockErr._tag, "SqlError");
+
+          if (lockErr._tag === "SqlError") {
+            assert.match(String(lockErr.reason.cause), /lock timeout/iu);
+          }
+        } finally {
+          rmSync(folder, { force: true, recursive: true });
         }
       })
   );

@@ -235,8 +235,6 @@ const mapSendGridEvent = (item: typeof SendGridEventItemSchema.Type) => {
       bounceType === "blocked" || status.startsWith("4")
         ? "soft-bounce"
         : "hard-bounce";
-  } else if (event === "deferred") {
-    kind = "soft-bounce";
   }
 
   if (kind === undefined) {

@@ -460,7 +460,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     );
 
     const fieldTrigger = await screen.findByRole("button", {
-      name: "Custom field",
+      name: /^Custom field /u,
     });
 
     const conditionTrigger = screen.getByRole("combobox", {
@@ -498,7 +498,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     );
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Custom field" })
+      await screen.findByRole("button", { name: /^Custom field /u })
     );
 
     const listbox = await screen.findByRole("listbox", {

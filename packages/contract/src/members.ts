@@ -59,7 +59,6 @@ export class MembersApi extends HttpApiGroup.make("members")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
-          BillingAccountReadOnlyError,
           RecentSignInRequiredError,
           MemberNotFoundError,
           LastOwnerRequiredError,

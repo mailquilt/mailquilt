@@ -2,6 +2,7 @@ import {
   currentOrganizationId,
   DeliveryFeedback,
   messageIdCandidates,
+  normalizeMessageId,
 } from "@repo/core";
 import type {
   AutoPausedCampaign,
@@ -74,7 +75,6 @@ interface AutomationDeliveryRow extends FeedbackTimestamps {
 interface UnsubscribeRecipientRow {
   readonly campaign_id: string;
   readonly contact_id: string;
-  readonly email: string | null;
   readonly provider_message_id: string | null;
   readonly unsubscribed_at: Date | null;
 }
@@ -83,13 +83,11 @@ interface UnsubscribeAutomationDeliveryRow {
   readonly run_id: string;
   readonly step_id: string;
   readonly contact_id: string;
-  readonly email: string;
   readonly provider_message_id: string | null;
   readonly unsubscribed_at: Date | null;
 }
 
 interface ContactOptOutRow {
-  readonly email: string;
   readonly id: string;
   readonly opted_out_at: Date | null;
 }
@@ -1606,10 +1604,44 @@ export const DeliveryFeedbackLive = Layer.effect(
         `);
       });
 
+    const resolveExistingContactId = (
+      organization: OrganizationId,
+      contactId: string,
+      recipientEmail: string
+    ) =>
+      Effect.gen(function* resolveContact() {
+        const { rows: lockedContacts } = yield* lockContactForUpdate(
+          organization,
+          contactId
+        );
+
+        if (lockedContacts.length > 0) {
+          return contactId;
+        }
+
+        if (recipientEmail === "") {
+          return;
+        }
+
+        const { rows: contactRows } = yield* db.execute<{
+          readonly id: string;
+        }>(sql`
+          select id
+          from contacts
+          where organization_id = ${organization}
+            and lower(email) = lower(${recipientEmail})
+          limit 1
+          for no key update
+        `);
+
+        return contactRows[0]?.id;
+      });
+
     const recordUnsubscribeForCampaign = (
       organization: OrganizationId,
       recipient: UnsubscribeRecipientRow,
-      fallbackEmail: string
+      resolvedContactId: string | undefined,
+      recipientEmail: string
     ) =>
       Effect.gen(function* recordCampaignUnsubscribe() {
         if (recipient.unsubscribed_at === null) {
@@ -1646,17 +1678,16 @@ export const DeliveryFeedbackLive = Layer.effect(
           `);
         }
 
-        yield* optOutContactById(organization, recipient.contact_id);
-        yield* insertUnsubscribedSuppression(
-          organization,
-          recipient.email ?? fallbackEmail
-        );
+        yield* resolvedContactId === undefined
+          ? insertUnsubscribedSuppression(organization, recipientEmail)
+          : optOutContactById(organization, resolvedContactId);
       });
 
     const recordUnsubscribeForAutomation = (
       organization: OrganizationId,
       delivery: UnsubscribeAutomationDeliveryRow,
-      fallbackEmail: string
+      resolvedContactId: string | undefined,
+      recipientEmail: string
     ) =>
       Effect.gen(function* recordAutomationUnsubscribe() {
         if (delivery.unsubscribed_at === null) {
@@ -1699,11 +1730,9 @@ export const DeliveryFeedbackLive = Layer.effect(
           `);
         }
 
-        yield* optOutContactById(organization, delivery.contact_id);
-        yield* insertUnsubscribedSuppression(
-          organization,
-          delivery.email || fallbackEmail
-        );
+        yield* resolvedContactId === undefined
+          ? insertUnsubscribedSuppression(organization, recipientEmail)
+          : optOutContactById(organization, resolvedContactId);
       });
 
     return {
@@ -1793,7 +1822,10 @@ export const DeliveryFeedbackLive = Layer.effect(
                 unsubscribe.providerMessageId?.trim() ?? "";
 
               // WARNING: Postmark sends synchronous verification probes with this all-zero MessageID and dummy `john@example.com`; never fall through to contact lookup or suppression inserts for it.
-              if (providerMessageId === POSTMARK_TEST_PROBE_MESSAGE_ID) {
+              if (
+                normalizeMessageId(providerMessageId) ===
+                POSTMARK_TEST_PROBE_MESSAGE_ID
+              ) {
                 return;
               }
 
@@ -1803,25 +1835,35 @@ export const DeliveryFeedbackLive = Layer.effect(
                 return;
               }
 
-              if (providerMessageId !== "") {
+              const providerMessageCandidates =
+                messageIdCandidates(providerMessageId);
+
+              if (providerMessageCandidates.length > 0) {
+                const candidatePayload = JSON.stringify(
+                  providerMessageCandidates
+                );
+
                 // WARNING: look up the immutable contact_id unlocked first, then lock contacts before campaign_recipients/automation_deliveries to match UnsubscribesLive and prevent 40P01 deadlocks.
                 const { rows: campaignMatches } = yield* db.execute<{
                   readonly campaign_id: string;
                   readonly contact_id: string;
                 }>(sql`
-                  select campaign_id, contact_id
-                  from campaign_recipients
-                  where organization_id = ${organization}
-                    and provider_message_id = ${providerMessageId}
+                  select cr.campaign_id, cr.contact_id
+                  from campaign_recipients as cr
+                  inner join jsonb_array_elements_text(${candidatePayload}::jsonb) as c(value)
+                    on cr.provider_message_id = c.value
+                  where cr.organization_id = ${organization}
+                    and cr.provider_message_id is not null
                   limit 1
                 `);
 
                 const [campaignMatch] = campaignMatches;
 
                 if (campaignMatch !== undefined) {
-                  yield* lockContactForUpdate(
+                  const resolvedContactId = yield* resolveExistingContactId(
                     organization,
-                    campaignMatch.contact_id
+                    campaignMatch.contact_id,
+                    recipientEmail
                   );
 
                   const { rows: recipients } =
@@ -1829,7 +1871,6 @@ export const DeliveryFeedbackLive = Layer.effect(
                       select
                         campaign_id,
                         contact_id,
-                        email,
                         provider_message_id,
                         unsubscribed_at
                       from campaign_recipients
@@ -1846,6 +1887,7 @@ export const DeliveryFeedbackLive = Layer.effect(
                     yield* recordUnsubscribeForCampaign(
                       organization,
                       recipient,
+                      resolvedContactId,
                       recipientEmail
                     );
                   }
@@ -1858,19 +1900,22 @@ export const DeliveryFeedbackLive = Layer.effect(
                   readonly step_id: string;
                   readonly contact_id: string;
                 }>(sql`
-                  select run_id, step_id, contact_id
-                  from automation_deliveries
-                  where organization_id = ${organization}
-                    and provider_message_id = ${providerMessageId}
+                  select ad.run_id, ad.step_id, ad.contact_id
+                  from automation_deliveries as ad
+                  inner join jsonb_array_elements_text(${candidatePayload}::jsonb) as c(value)
+                    on ad.provider_message_id = c.value
+                  where ad.organization_id = ${organization}
+                    and ad.provider_message_id is not null
                   limit 1
                 `);
 
                 const [automationMatch] = automationMatches;
 
                 if (automationMatch !== undefined) {
-                  yield* lockContactForUpdate(
+                  const resolvedContactId = yield* resolveExistingContactId(
                     organization,
-                    automationMatch.contact_id
+                    automationMatch.contact_id,
+                    recipientEmail
                   );
 
                   const { rows: automationRows } =
@@ -1879,7 +1924,6 @@ export const DeliveryFeedbackLive = Layer.effect(
                         run_id,
                         step_id,
                         contact_id,
-                        email,
                         provider_message_id,
                         unsubscribed_at
                       from automation_deliveries
@@ -1896,6 +1940,7 @@ export const DeliveryFeedbackLive = Layer.effect(
                     yield* recordUnsubscribeForAutomation(
                       organization,
                       delivery,
+                      resolvedContactId,
                       recipientEmail
                     );
                   }
@@ -1910,7 +1955,7 @@ export const DeliveryFeedbackLive = Layer.effect(
 
               const { rows: contactRows } =
                 yield* db.execute<ContactOptOutRow>(sql`
-                  select id, email, opted_out_at
+                  select id, opted_out_at
                   from contacts
                   where organization_id = ${organization}
                     and lower(email) = lower(${recipientEmail})
@@ -1944,8 +1989,6 @@ export const DeliveryFeedbackLive = Layer.effect(
                   userAgent: null,
                 });
               }
-
-              yield* insertUnsubscribedSuppression(organization, contact.email);
             })
           )
           .pipe(Effect.orDie),

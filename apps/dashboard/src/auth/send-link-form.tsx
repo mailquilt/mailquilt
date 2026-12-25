@@ -2,6 +2,7 @@ import { Banner } from "@cloudflare/kumo";
 import { EmailAddress } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
+import { useCallback, useState } from "react";
 
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -12,16 +13,38 @@ import {
   SEND_LINK_LABEL,
   useSendVerificationLink,
 } from "./send-verification-link.ts";
+import {
+  TURNSTILE_REQUIRED_MESSAGE,
+  TurnstileWidget,
+} from "./turnstile-widget.tsx";
 
 const LinkRequest = Schema.Struct({ email: EmailAddress });
 
 /** Asks for the address and sends a fresh verification link to it. */
 export const SendLinkForm = ({
   onSent,
+  turnstileSiteKey,
 }: {
-  onSent: (email: string) => void;
+  readonly onSent: (email: string) => void;
+  readonly turnstileSiteKey?: string | null | undefined;
 }) => {
   const send = useSendVerificationLink({ onSent });
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileError, setTurnstileError] = useState<string | null>(null);
+  const [resetSignal, setResetSignal] = useState(0);
+
+  const handleToken = useCallback((token: string | null) => {
+    setTurnstileToken(token);
+
+    if (token !== null) {
+      setTurnstileError(null);
+    }
+  }, []);
+
+  const resetTurnstile = useCallback(() => {
+    setTurnstileToken(null);
+    setResetSignal((count) => count + 1);
+  }, []);
 
   const form = useForm({
     defaultValues: { email: "" },
@@ -30,7 +53,27 @@ export const SendLinkForm = ({
         return;
       }
 
-      send.mutate(value.email);
+      if (turnstileSiteKey && !turnstileToken) {
+        setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+
+        return;
+      }
+
+      send.mutate(
+        { email: value.email, token: turnstileToken },
+        {
+          onError: () => {
+            if (turnstileSiteKey) {
+              resetTurnstile();
+            }
+          },
+          onSuccess: () => {
+            if (turnstileSiteKey) {
+              resetTurnstile();
+            }
+          },
+        }
+      );
     },
     validators: { onSubmit: Schema.toStandardSchemaV1(LinkRequest) },
   });
@@ -69,6 +112,12 @@ export const SendLinkForm = ({
           variant="error"
         />
       ) : null}
+      <TurnstileWidget
+        error={turnstileError}
+        onToken={handleToken}
+        resetSignal={resetSignal}
+        siteKey={turnstileSiteKey}
+      />
       <BusyButton
         busy={send.isPending}
         busyLabel="Sending…"

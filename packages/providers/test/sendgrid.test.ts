@@ -892,10 +892,6 @@ describe("SendGrid provider adapter", () => {
             feedback: { kind: "hard-bounce", providerMessageId: "sg_msg_4" },
           },
           {
-            eventId: "ev_def",
-            feedback: { kind: "soft-bounce", providerMessageId: "sg_msg_5" },
-          },
-          {
             eventId: "ev_spam",
             feedback: { kind: "complaint", providerMessageId: "sg_msg_6" },
           },
@@ -909,7 +905,7 @@ describe("SendGrid provider adapter", () => {
           timestampHeader,
         });
 
-        assert.strictEqual(verifiedPem.items.length, 6);
+        assert.strictEqual(verifiedPem.items.length, 5);
 
         const staleTimestamp = String(1_760_000_000 - 901);
 

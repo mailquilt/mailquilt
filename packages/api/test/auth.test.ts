@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { formatWithOptions } from "node:util";
 
 import { assert, layer } from "@effect/vitest";
-import { SystemMailerOutbox } from "@repo/core/testing";
+import { SystemMailerOutbox, TelemetryOutbox } from "@repo/core/testing";
 import {
   EmailAddress,
   MAGIC_LINK_EMAIL_SUBJECT,
@@ -1571,7 +1571,7 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
 
         assert.strictEqual(signedUp.status, 200);
 
-        for (let attempt = 1; attempt <= 3; attempt += 1) {
+        for (let attempt = 1; attempt <= 2; attempt += 1) {
           const response = yield* send(
             "POST",
             "/api/auth/send-verification-email",
@@ -2666,6 +2666,9 @@ layer(
         assert.isDefined(uninvitedRow);
         assert.strictEqual(uninvitedRow.count, 0);
 
+        const telemetry = yield* TelemetryOutbox;
+        yield* telemetry.clear;
+
         const allowedCallback = yield* runGithubCallback(invitedEmail, 777_002);
 
         assert.strictEqual(allowedCallback.status, 302);
@@ -2673,6 +2676,16 @@ layer(
           (yield* sessionFor(activeCookies(allowedCallback)))?.user.email,
           invitedEmail
         );
+
+        const capturedEvents = yield* telemetry.events;
+
+        const signUpTelemetry = capturedEvents.find(
+          (entry) => entry.event === "account_signed_up"
+        );
+
+        assert.isDefined(signUpTelemetry);
+        assert.strictEqual(signUpTelemetry.properties.auth_method, "github");
+        assert.strictEqual(signUpTelemetry.properties.via_invitation, true);
       })
   );
 });

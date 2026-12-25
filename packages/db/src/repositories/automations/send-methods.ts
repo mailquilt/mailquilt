@@ -738,11 +738,7 @@ export const makeSendMethods = (deps: {
 
               const [run] = runRows;
 
-              if (
-                run === undefined ||
-                run.status !== "running" ||
-                run.current_step_id !== input.stepId
-              ) {
+              if (run === undefined) {
                 return;
               }
 
@@ -763,6 +759,20 @@ export const makeSendMethods = (deps: {
               ) {
                 return;
               }
+
+              const inFlightSend = existingStep?.status === "waiting";
+              const isCurrentStep = run.current_step_id === input.stepId;
+
+              if (
+                !inFlightSend &&
+                (run.status !== "running" || !isCurrentStep)
+              ) {
+                return;
+              }
+
+              const shouldTransitionRun =
+                (run.status === "running" || run.status === "paused") &&
+                isCurrentStep;
 
               yield* db
                 .insert(automationRunSteps)
@@ -787,7 +797,7 @@ export const makeSendMethods = (deps: {
                 {
                   automationId: input.automationId,
                   enteredDelta: 1,
-                  exitedDelta: 1,
+                  exitedDelta: shouldTransitionRun ? 1 : 0,
                   failedDelta: 1,
                   organizationId: organization,
                   stepId: input.stepId,
@@ -796,19 +806,21 @@ export const makeSendMethods = (deps: {
                 committedDeltas
               );
 
-              yield* db
-                .execute(sql`
-                  update automation_runs
-                  set status = 'failed',
-                    current_step_id = null,
-                    wake_at = null,
-                    completed_at = now(),
-                    updated_at = now()
-                  where organization_id = ${organization}
-                    and id = ${input.runId}
-                    and status = 'running'
-                `)
-                .pipe(Effect.orDie);
+              if (shouldTransitionRun) {
+                yield* db
+                  .execute(sql`
+                    update automation_runs
+                    set status = 'failed',
+                      current_step_id = null,
+                      wake_at = null,
+                      completed_at = now(),
+                      updated_at = now()
+                    where organization_id = ${organization}
+                      and id = ${input.runId}
+                      and status in ('running', 'paused')
+                  `)
+                  .pipe(Effect.orDie);
+              }
 
               if (input.syncBounce !== undefined) {
                 const { contactEmail, contactId, kind } = input.syncBounce;

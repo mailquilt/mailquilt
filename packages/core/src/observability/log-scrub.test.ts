@@ -112,6 +112,66 @@ describe(scrubLogText, () => {
     );
   });
 
+  it("redacts incoming webhook path tokens across casing, trailing-slash, duplicate-slash, and delimiter variants", () => {
+    const cases = [
+      {
+        expected: "POST /api/webhooks/incoming/[redacted]",
+        input: "POST /api/webhooks/incoming/1.whk_payload.sig_secret_123",
+        secret: "1.whk_payload.sig_secret_123",
+      },
+      {
+        expected: "POST /API/Webhooks/Incoming/[redacted]/",
+        input: "POST /API/Webhooks/Incoming/1.Upper_Payload.Sig_456/",
+        secret: "1.Upper_Payload.Sig_456",
+      },
+      {
+        expected: "POST /api/webhooks/incoming/[redacted];extra=1",
+        input: "POST /api/webhooks/incoming/1.semi_payload.sig_789;extra=1",
+        secret: "1.semi_payload.sig_789",
+      },
+      {
+        expected: "POST /api//webhooks//incoming//[redacted]",
+        input: "POST /api//webhooks//incoming//1.dup_payload.sig_000",
+        secret: "1.dup_payload.sig_000",
+      },
+      {
+        expected:
+          "https://mail.example.com/api/webhooks/incoming/[redacted]?debug=1",
+        input:
+          "https://mail.example.com/api/webhooks/incoming/1.url_payload.sig_999?debug=1",
+        secret: "1.url_payload.sig_999",
+      },
+      {
+        expected: "ResponseError (500 POST /api/webhooks/incoming/[redacted])",
+        input:
+          "ResponseError (500 POST /api/webhooks/incoming/1.err_payload.sig_888)",
+        secret: "1.err_payload.sig_888",
+      },
+    ];
+
+    for (const { expected, input, secret } of cases) {
+      const scrubbed = scrubLogText(input);
+
+      assert.strictEqual(scrubbed, expected);
+      assert.isFalse(scrubbed.includes(secret), `should redact ${secret}`);
+    }
+
+    assert.strictEqual(
+      scrubUrl(
+        "https://mail.example.com/api/webhooks/incoming/1.whk_payload.sig_123;foo=bar?bob@example.com#top"
+      ),
+      "https://mail.example.com/api/webhooks/incoming/[redacted]"
+    );
+    assert.strictEqual(
+      scrubLogText("POST /api/webhooks/incoming"),
+      "POST /api/webhooks/incoming"
+    );
+    assert.strictEqual(
+      scrubLogText("POST /api/webhooks/incoming/"),
+      "POST /api/webhooks/incoming/"
+    );
+  });
+
   it("redacts semicolon-delimited token query parameters", () => {
     const cases = [
       {

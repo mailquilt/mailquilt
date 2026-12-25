@@ -268,7 +268,7 @@ const API_ENDPOINT_AUTH = {
   },
   "GET /api/organizations/:organizationId/contacts/:contactId/export": {
     access: "api-key",
-    scopes: ["contacts:read"],
+    scopes: ["contacts:read", "events:read"],
   },
   "GET /api/organizations/:organizationId/contacts/export": {
     access: "session-only",
@@ -1091,6 +1091,64 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.isTrue(
             allowedContactPreview.html.includes("grace@example.com")
           );
+        })
+    );
+
+    test.effect(
+      "requires both contacts:read and events:read scopes for single-Contact GDPR exports",
+      () =>
+        Effect.gen(function* exportContactRequiresEventsScope() {
+          const owner = yield* signedInClient;
+
+          const org = yield* owner.organizations.create({
+            payload: { name: "GDPR Scope Org" },
+          });
+
+          const params = { organizationId: org.id };
+
+          const contact = yield* owner.contacts.create({
+            params,
+            payload: { email: "gdpr-scope@example.com" },
+          });
+
+          const contactsOnlyKey = yield* owner.apiKeys.create({
+            params,
+            payload: { name: "Contacts only", scopes: ["contacts:read"] },
+          });
+
+          const contactsAndEventsKey = yield* owner.apiKeys.create({
+            params,
+            payload: {
+              name: "Contacts and events",
+              scopes: ["contacts:read", "events:read"],
+            },
+          });
+
+          const contactsOnlyClient = yield* clientWithApiKey(
+            contactsOnlyKey.token
+          );
+
+          const bothClient = yield* clientWithApiKey(
+            contactsAndEventsKey.token
+          );
+
+          const denied = yield* Effect.flip(
+            contactsOnlyClient.contacts.exportContact({
+              params: { ...params, contactId: contact.id },
+            })
+          );
+
+          assert.strictEqual(denied._tag, "InsufficientScope");
+
+          if (denied._tag === "InsufficientScope") {
+            assert.strictEqual(denied.required, "events:read");
+          }
+
+          const allowed = yield* bothClient.contacts.exportContact({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.strictEqual(allowed.body.contact.id, contact.id);
         })
     );
 

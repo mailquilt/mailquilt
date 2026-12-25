@@ -9,6 +9,8 @@ import { unsubscribePath } from "./campaign-emails.ts";
 import { APP_URL, AppFetch, QueueWorker, TestApp } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 
+const PREFERENCES_PATH = /href="(?<path>\/preferences\?token=[^"]+)"/u;
+
 const SMTP_PAYLOAD = {
   credentials: {
     password: Redacted.make("secret"),
@@ -669,6 +671,527 @@ layer(TestApp, { timeout: "2 minutes" })(
           const afterHtml = yield* Effect.promise(() => afterResponse.text());
           assert.include(afterHtml, "You won’t get marketing email");
           assert.include(afterHtml, "/preferences?token=");
+        })
+    );
+
+    test.effect(
+      "opts out a Contact on a List+Segment Campaign via web form and RFC 8058 One-Click when they are already unsubscribed from the targeted List",
+      () =>
+        Effect.gen(function* listAndSegmentUnsubscribeOptsOut() {
+          const owner = yield* ownOrganization;
+          const { client, params } = owner;
+          const worker = yield* QueueWorker;
+          const outbox = yield* SmtpOutbox;
+          const fetch = yield* AppFetch;
+
+          yield* client.organizations.updatePostalAddress({
+            params,
+            payload: { postalAddress: "14 Mill Lane\nBristol" },
+          });
+
+          const connection = yield* client.providerConnections.create({
+            params,
+            payload: SMTP_PAYLOAD,
+          });
+
+          yield* addReadySendingDomain(owner);
+
+          const targetedList = yield* client.lists.create({
+            params,
+            payload: { name: "Targeted List" },
+          });
+
+          const otherList = yield* client.lists.create({
+            params,
+            payload: { name: "Other Active List" },
+          });
+
+          const vipTag = yield* client.tags.create({
+            params,
+            payload: { name: "vip-list-seg" },
+          });
+
+          const webContact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              listIds: [targetedList.id, otherList.id],
+            },
+          });
+
+          const oneClickContact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              listIds: [targetedList.id, otherList.id],
+            },
+          });
+
+          yield* client.contacts.addTag({
+            params: { ...params, contactId: webContact.id, tagId: vipTag.id },
+          });
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: oneClickContact.id,
+              tagId: vipTag.id,
+            },
+          });
+
+          yield* client.contacts.unsubscribe({
+            params: {
+              ...params,
+              contactId: webContact.id,
+              listId: targetedList.id,
+            },
+          });
+          yield* client.contacts.unsubscribe({
+            params: {
+              ...params,
+              contactId: oneClickContact.id,
+              listId: targetedList.id,
+            },
+          });
+
+          const vipSegment = yield* client.segments.create({
+            params,
+            payload: {
+              definition: {
+                match: "all",
+                rules: [{ kind: "tag", operator: "has", tagId: vipTag.id }],
+              },
+              name: "VIP List+Segment",
+            },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              excludedSegmentIds: [],
+              from: { email: "news@acme.example", name: "Acme" },
+              html: "<p>List and Segment drop</p>",
+              listIds: [targetedList.id],
+              providerConnectionId: connection.id,
+              segmentIds: [vipSegment.id],
+              subject: "List+Segment drop",
+            },
+          });
+
+          const sentBefore = (yield* outbox.sent).length;
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+          yield* worker.deliverAll;
+
+          const delivered = (yield* outbox.sent)
+            .slice(sentBefore)
+            .map((entry) => entry.email);
+
+          const webEmail = delivered.find(
+            (email) => email.to === webContact.email
+          );
+
+          const oneClickEmail = delivered.find(
+            (email) => email.to === oneClickContact.email
+          );
+
+          assert.isDefined(webEmail);
+          assert.isDefined(oneClickEmail);
+
+          const webUnsubUrl = `${APP_URL}${unsubscribePath(webEmail ?? assert.fail())}`;
+
+          const oneClickUnsubUrl = `${APP_URL}${unsubscribePath(oneClickEmail ?? assert.fail())}`;
+
+          const webGet = yield* Effect.promise(() => fetch(webUnsubUrl));
+          assert.strictEqual(webGet.status, 200);
+          const webHtml = yield* Effect.promise(() => webGet.text());
+          assert.include(webHtml, "will stop sending marketing email to");
+
+          const webPost = yield* Effect.promise(() =>
+            fetch(webUnsubUrl, {
+              body: "from=page",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+              redirect: "manual",
+            })
+          );
+
+          assert.strictEqual(webPost.status, 303);
+
+          const oneClickPost = yield* Effect.promise(() =>
+            fetch(oneClickUnsubUrl, {
+              body: "List-Unsubscribe=One-Click",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+            })
+          );
+
+          assert.strictEqual(oneClickPost.status, 200);
+
+          const webAfter = yield* client.contacts.get({
+            params: { ...params, contactId: webContact.id },
+          });
+
+          const oneClickAfter = yield* client.contacts.get({
+            params: { ...params, contactId: oneClickContact.id },
+          });
+
+          assert.isNotNull(webAfter.optedOutAt);
+          assert.isNotNull(oneClickAfter.optedOutAt);
+
+          const followUpCount = yield* client.campaigns.countRecipients({
+            params,
+            query: { segmentIds: [vipSegment.id] },
+          });
+
+          assert.strictEqual(followUpCount.recipients, 0);
+        })
+    );
+
+    test.effect(
+      "keeps a List+Segment unsubscribe scoped across redirect and retry for subscribed Contacts, and opts out pending targeted Subscriptions",
+      () =>
+        Effect.gen(function* listAndSegmentRedirectAndPending() {
+          const owner = yield* ownOrganization;
+          const { client, params } = owner;
+          const worker = yield* QueueWorker;
+          const outbox = yield* SmtpOutbox;
+          const fetch = yield* AppFetch;
+
+          yield* client.organizations.updatePostalAddress({
+            params,
+            payload: { postalAddress: "14 Mill Lane\nBristol" },
+          });
+
+          const connection = yield* client.providerConnections.create({
+            params,
+            payload: SMTP_PAYLOAD,
+          });
+
+          yield* addReadySendingDomain(owner);
+
+          const targetedList = yield* client.lists.create({
+            params,
+            payload: { name: "Targeted Active List" },
+          });
+
+          const pendingDoiList = yield* client.lists.create({
+            params,
+            payload: { doubleOptIn: true, name: "Targeted Pending List" },
+          });
+
+          const otherList = yield* client.lists.create({
+            params,
+            payload: { name: "Untargeted Active List" },
+          });
+
+          const vipTag = yield* client.tags.create({
+            params,
+            payload: { name: "vip-redirect-pending" },
+          });
+
+          const subscribedContact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              listIds: [targetedList.id, otherList.id],
+            },
+          });
+
+          const pendingContact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              listIds: [pendingDoiList.id, otherList.id],
+            },
+          });
+
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: subscribedContact.id,
+              tagId: vipTag.id,
+            },
+          });
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: pendingContact.id,
+              tagId: vipTag.id,
+            },
+          });
+
+          const vipSegment = yield* client.segments.create({
+            params,
+            payload: {
+              definition: {
+                match: "all",
+                rules: [{ kind: "tag", operator: "has", tagId: vipTag.id }],
+              },
+              name: "VIP Redirect Pending",
+            },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              excludedSegmentIds: [],
+              from: { email: "news@acme.example", name: "Acme" },
+              html: "<p>List and Segment redirect check</p>",
+              listIds: [targetedList.id, pendingDoiList.id],
+              providerConnectionId: connection.id,
+              segmentIds: [vipSegment.id],
+              subject: "List+Segment redirect check",
+            },
+          });
+
+          const sentBefore = (yield* outbox.sent).length;
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+          yield* worker.deliverAll;
+
+          const delivered = (yield* outbox.sent)
+            .slice(sentBefore)
+            .map((entry) => entry.email)
+            .filter((email) => email.subject === "List+Segment redirect check");
+
+          const subscribedEmail = delivered.find(
+            (email) => email.to === subscribedContact.email
+          );
+
+          const pendingEmail = delivered.find(
+            (email) => email.to === pendingContact.email
+          );
+
+          assert.isDefined(subscribedEmail);
+          assert.isDefined(pendingEmail);
+
+          const subscribedUnsubUrl = `${APP_URL}${unsubscribePath(subscribedEmail ?? assert.fail())}`;
+
+          const pendingUnsubUrl = `${APP_URL}${unsubscribePath(pendingEmail ?? assert.fail())}`;
+
+          const firstPost = yield* Effect.promise(() =>
+            fetch(subscribedUnsubUrl, {
+              body: "from=page",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+              redirect: "manual",
+            })
+          );
+
+          assert.strictEqual(firstPost.status, 303);
+
+          const afterRedirect = yield* Effect.promise(() =>
+            fetch(subscribedUnsubUrl)
+          );
+
+          assert.strictEqual(afterRedirect.status, 200);
+          const afterHtml = yield* Effect.promise(() => afterRedirect.text());
+          assert.include(afterHtml, "You’re unsubscribed");
+          assert.notInclude(afterHtml, "will stop sending marketing email to");
+
+          const retryPost = yield* Effect.promise(() =>
+            fetch(subscribedUnsubUrl, {
+              body: "List-Unsubscribe=One-Click",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+            })
+          );
+
+          assert.strictEqual(retryPost.status, 200);
+
+          const subscribedAfter = yield* client.contacts.get({
+            params: { ...params, contactId: subscribedContact.id },
+          });
+
+          assert.isNull(subscribedAfter.optedOutAt);
+
+          const pendingGet = yield* Effect.promise(() =>
+            fetch(pendingUnsubUrl)
+          );
+
+          assert.strictEqual(pendingGet.status, 200);
+          const pendingHtml = yield* Effect.promise(() => pendingGet.text());
+          assert.include(pendingHtml, "will stop sending marketing email to");
+
+          const pendingPost = yield* Effect.promise(() =>
+            fetch(pendingUnsubUrl, {
+              body: "from=page",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+              redirect: "manual",
+            })
+          );
+
+          assert.strictEqual(pendingPost.status, 303);
+
+          const pendingAfter = yield* client.contacts.get({
+            params: { ...params, contactId: pendingContact.id },
+          });
+
+          assert.isNotNull(pendingAfter.optedOutAt);
+        })
+    );
+
+    test.effect(
+      "allows re-unsubscribing from a Segment-only Campaign after lifting Opt-out via /preferences",
+      () =>
+        Effect.gen(function* segmentOnlyReunsubscribeAfterPreferences() {
+          const owner = yield* ownOrganization;
+          const { client, params } = owner;
+          const worker = yield* QueueWorker;
+          const outbox = yield* SmtpOutbox;
+          const fetch = yield* AppFetch;
+
+          yield* client.organizations.updatePostalAddress({
+            params,
+            payload: { postalAddress: "14 Mill Lane\nBristol" },
+          });
+
+          const connection = yield* client.providerConnections.create({
+            params,
+            payload: SMTP_PAYLOAD,
+          });
+
+          yield* addReadySendingDomain(owner);
+
+          const newsletter = yield* client.lists.create({
+            params,
+            payload: { name: "Newsletter" },
+          });
+
+          const vipTag = yield* client.tags.create({
+            params,
+            payload: { name: "vip-reunsubscribe" },
+          });
+
+          const contact = yield* client.contacts.create({
+            params,
+            payload: { email: uniqueEmail(), listIds: [newsletter.id] },
+          });
+
+          yield* client.contacts.addTag({
+            params: { ...params, contactId: contact.id, tagId: vipTag.id },
+          });
+
+          const vipSegment = yield* client.segments.create({
+            params,
+            payload: {
+              definition: {
+                match: "all",
+                rules: [{ kind: "tag", operator: "has", tagId: vipTag.id }],
+              },
+              name: "VIP Re-unsubscribe",
+            },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              excludedSegmentIds: [],
+              from: { email: "news@acme.example", name: "Acme" },
+              html: "<p>Segment-only drop</p>",
+              providerConnectionId: connection.id,
+              segmentIds: [vipSegment.id],
+              subject: "Segment-only re-unsubscribe",
+            },
+          });
+
+          const sentBefore = (yield* outbox.sent).length;
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+          yield* worker.deliverAll;
+
+          const delivered = (yield* outbox.sent)
+            .slice(sentBefore)
+            .map((entry) => entry.email);
+
+          const email = delivered.find((entry) => entry.to === contact.email);
+
+          assert.isDefined(email);
+
+          const unsubscribeUrl = `${APP_URL}${unsubscribePath(email ?? assert.fail())}`;
+
+          const firstUnsub = yield* Effect.promise(() =>
+            fetch(unsubscribeUrl, {
+              body: "List-Unsubscribe=One-Click",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+            })
+          );
+
+          assert.strictEqual(firstUnsub.status, 200);
+
+          const optedOut = yield* client.contacts.get({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.isNotNull(optedOut.optedOutAt);
+
+          const stoppedPage = yield* Effect.promise(() =>
+            fetch(unsubscribeUrl)
+          );
+
+          assert.strictEqual(stoppedPage.status, 200);
+          const stoppedHtml = yield* Effect.promise(() => stoppedPage.text());
+
+          const preferencesHref =
+            stoppedHtml.match(PREFERENCES_PATH)?.groups?.path;
+
+          assert.isDefined(preferencesHref);
+
+          const subscribePath = (preferencesHref ?? assert.fail()).replace(
+            "/preferences?",
+            "/preferences/subscribe?"
+          );
+
+          const resubscribe = yield* Effect.promise(() =>
+            fetch(`${APP_URL}${subscribePath}`, {
+              body: `list=${encodeURIComponent(newsletter.id)}`,
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+              redirect: "manual",
+            })
+          );
+
+          assert.strictEqual(resubscribe.status, 303);
+
+          const lifted = yield* client.contacts.get({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.isNull(lifted.optedOutAt);
+
+          const secondGet = yield* Effect.promise(() => fetch(unsubscribeUrl));
+
+          assert.strictEqual(secondGet.status, 200);
+          const secondHtml = yield* Effect.promise(() => secondGet.text());
+
+          assert.include(secondHtml, "will stop sending marketing email to");
+
+          const secondUnsub = yield* Effect.promise(() =>
+            fetch(unsubscribeUrl, {
+              body: "List-Unsubscribe=One-Click",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+            })
+          );
+
+          assert.strictEqual(secondUnsub.status, 200);
+
+          const optedOutAgain = yield* client.contacts.get({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.isNotNull(optedOutAgain.optedOutAt);
         })
     );
 

@@ -15,7 +15,15 @@ import type {
   ProviderConnectionId,
   SubscriptionStatus,
 } from "@repo/domain";
-import { Context, DateTime, Duration, Effect, Option, Schema } from "effect";
+import {
+  Cause,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Option,
+  Schema,
+} from "effect";
 import type { Types } from "effect";
 
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
@@ -26,6 +34,7 @@ import {
 } from "../billing/billing.ts";
 import { BatchDeferred } from "../campaigns/campaign-errors.ts";
 import { PublicPagesUrl } from "../instance/instance-config.ts";
+import { scrubLogText } from "../observability/log-scrub.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
@@ -43,6 +52,7 @@ import {
 import { buildSmtpBounceEnvelope } from "../providers/smtp/smtp-verp.ts";
 import { asQueuedFor, QUEUE_RETRIES } from "../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
+import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import type { SendConfirmationEmail } from "./list-jobs.ts";
 import { preferencesPath } from "./preferences-link.ts";
 
@@ -527,6 +537,17 @@ export const sendConfirmationEmail = (
         });
       }
 
-      yield* recordHostedAcceptedSend;
+      yield* recordHostedAcceptedSend.pipe(
+        catchNonInterruptCause((cause) =>
+          Effect.logWarning(
+            "Failed to record hosted send usage after confirmation email committed",
+            {
+              cause: scrubLogText(Cause.pretty(cause)),
+              contactId: message.contactId,
+              organizationId: message.organizationId,
+            }
+          )
+        )
+      );
     }
   }).pipe(asQueuedFor(message));

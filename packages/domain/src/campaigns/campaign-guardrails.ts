@@ -61,10 +61,12 @@ const ONE_HUNDRED = 100;
 
 /**
  * Whether a specific Provider Connection can report asynchronous bounce and
- * complaint feedback. Amazon SES qualifies (no persisted SNS verification flag
- * is stored on `SesAccount`); Mailgun, Postmark, and SendGrid qualify only when
- * `webhookConfigured` is `true`; SMTP connections qualify when either an IMAP
- * bounce mailbox or a signed feedback webhook is configured.
+ * complaint feedback. Amazon SES qualifies unconditionally (even though
+ * `SesAccount.snsConfirmedAt` tracks SNS subscription confirmation, SES remains
+ * eligible for backward compatibility with existing connections); Mailgun,
+ * Postmark, and SendGrid qualify only when `webhookConfigured` is `true`; SMTP
+ * connections qualify when either an IMAP bounce mailbox or a signed feedback
+ * webhook is configured.
  */
 export const isFeedbackCapableConnection = (
   connection:
