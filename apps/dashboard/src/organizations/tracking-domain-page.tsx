@@ -53,8 +53,6 @@ import { TrackedLinkPreview } from "./tracked-link-preview.tsx";
 import { TrackingDomainCloudflareDialog } from "./tracking-domain-cloudflare-dialog.tsx";
 import { verifiedHttpsCopy } from "./tracking-domain-copy.ts";
 
-const CRUMBS = [{ href: "/settings", label: "Settings" }] as const;
-
 const CHECK_AGAIN_MS = 60_000;
 const NOW_EVERY_MS = 30_000;
 
@@ -1391,7 +1389,6 @@ export const TrackingDomainPage = ({
       <PageFrame>
         <div className="mq-capped">
           <PageHeader
-            crumbs={CRUMBS}
             description="Tracked links and open pixels use this domain instead of the app’s own address."
             title="Tracking domain"
           />
@@ -1658,7 +1655,6 @@ export const TrackingDomainPage = ({
               </LinkButton>
             )
           }
-          crumbs={CRUMBS}
           description={
             <>
               {headerDescription}{" "}

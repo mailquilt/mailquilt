@@ -890,7 +890,6 @@ export const CustomFieldsPage = ({
             </Button>
           ) : undefined
         }
-        crumbs={[{ href: "/contacts", label: "Contacts" }]}
         description={
           fields === undefined
             ? "Typed attributes you can import, filter by, and insert into campaigns with merge tags."
