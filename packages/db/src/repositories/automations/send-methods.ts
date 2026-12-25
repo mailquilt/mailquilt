@@ -125,6 +125,31 @@ const evaluateClaimSendSnapshot = (
   } as const;
 };
 
+const shouldRecordSendFailure = (input: {
+  readonly claimedByCaller: boolean | undefined;
+  readonly existingStepStatus: string | undefined;
+  readonly isCurrentStep: boolean;
+  readonly runStatus: string;
+}) => {
+  if (
+    input.existingStepStatus !== undefined &&
+    input.existingStepStatus !== "waiting"
+  ) {
+    return false;
+  }
+
+  if (
+    input.existingStepStatus === "waiting" &&
+    input.claimedByCaller === false
+  ) {
+    return false;
+  }
+
+  const inFlightSend = input.existingStepStatus === "waiting";
+
+  return inFlightSend || (input.runStatus === "running" && input.isCurrentStep);
+};
+
 export const makeSendMethods = (deps: {
   readonly applyStepCountDelta: (
     delta: StepCountDelta,
@@ -480,6 +505,8 @@ export const makeSendMethods = (deps: {
                   ? input.providerMessageId
                   : null;
 
+              const enteredDelta = run?.status === "exited" ? 0 : 1;
+
               const { rows: sentResultRows } = yield* (
                 coalesceStepCounts
                   ? db.execute<{ readonly inserted: boolean }>(sql`
@@ -652,13 +679,13 @@ export const makeSendMethods = (deps: {
                             ${input.automationId},
                             ${input.versionId},
                             ${input.stepId},
-                            1,
+                            ${enteredDelta}::int,
                             0,
                             1,
                             0
                           from inserted_delivery
                           on conflict (organization_id, version_id, step_id) do update
-                            set entered = automation_step_counts.entered + 1,
+                            set entered = automation_step_counts.entered + ${enteredDelta}::int,
                               sent = automation_step_counts.sent + 1,
                               updated_at = now()
                         )
@@ -669,7 +696,7 @@ export const makeSendMethods = (deps: {
               if (coalesceStepCounts && sentResultRows[0]?.inserted === true) {
                 committedDeltas.push({
                   automationId: input.automationId,
-                  enteredDelta: 1,
+                  enteredDelta,
                   organizationId: organization,
                   sentDelta: 1,
                   stepId: input.stepId,
@@ -753,19 +780,15 @@ export const makeSendMethods = (deps: {
                 )
                 .pipe(Effect.orDie);
 
-              if (
-                existingStep !== undefined &&
-                existingStep.status !== "waiting"
-              ) {
-                return;
-              }
-
-              const inFlightSend = existingStep?.status === "waiting";
               const isCurrentStep = run.current_step_id === input.stepId;
 
               if (
-                !inFlightSend &&
-                (run.status !== "running" || !isCurrentStep)
+                !shouldRecordSendFailure({
+                  claimedByCaller: input.claimedByCaller,
+                  existingStepStatus: existingStep?.status,
+                  isCurrentStep,
+                  runStatus: run.status,
+                })
               ) {
                 return;
               }
@@ -796,7 +819,7 @@ export const makeSendMethods = (deps: {
               yield* applyStepCountDelta(
                 {
                   automationId: input.automationId,
-                  enteredDelta: 1,
+                  enteredDelta: run.status === "exited" ? 0 : 1,
                   exitedDelta: shouldTransitionRun ? 1 : 0,
                   failedDelta: 1,
                   organizationId: organization,

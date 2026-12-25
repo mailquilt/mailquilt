@@ -43,6 +43,22 @@ const baseTrigger = {
   reEntry: "once" as const,
 };
 
+const withWaitDuration = (
+  amount: number,
+  unit: "minutes" | "hours" | "days"
+) => ({
+  entryStepId: "wait_1",
+  steps: [
+    {
+      id: "wait_1",
+      kind: "wait",
+      nextStepId: null,
+      schedule: { amount, kind: "duration", unit },
+    },
+  ],
+  trigger: baseTrigger,
+});
+
 describe("Automation DAG validation", () => {
   it("accepts a valid acyclic welcome series with wait, branch on earlier send, tag, and exit", () => {
     const definition: AutomationDefinition = {
@@ -418,6 +434,22 @@ describe("Automation DAG validation", () => {
         }),
       /60 KB/u
     );
+  });
+
+  it("enforces the 365-day maximum accurately across minutes, hours, and days", () => {
+    const decodeDef = Schema.decodeUnknownSync(AutomationDefinitionSchema);
+
+    assert.doesNotThrow(() =>
+      decodeDef(withWaitDuration(365 * 24 * 60, "minutes"))
+    );
+    assert.doesNotThrow(() => decodeDef(withWaitDuration(365 * 24, "hours")));
+    assert.doesNotThrow(() => decodeDef(withWaitDuration(365, "days")));
+
+    assert.throws(() =>
+      decodeDef(withWaitDuration(365 * 24 * 60 + 1, "minutes"))
+    );
+    assert.throws(() => decodeDef(withWaitDuration(365 * 24 + 1, "hours")));
+    assert.throws(() => decodeDef(withWaitDuration(366, "days")));
   });
 });
 

@@ -288,15 +288,17 @@ const traceSimulationSteps = (input: {
           stepId: step.id,
           title: "Send email",
         });
-      } else {
-        traced.push({
-          detail: `"${step.subject}" from ${step.fromEmail}`,
-          kind: "send",
-          outcome: "would-send",
-          stepId: step.id,
-          title: "Send email",
-        });
+
+        break;
       }
+
+      traced.push({
+        detail: `"${step.subject}" from ${step.fromEmail}`,
+        kind: "send",
+        outcome: "would-send",
+        stepId: step.id,
+        title: "Send email",
+      });
 
       currentId = step.nextStepId;
       continue;

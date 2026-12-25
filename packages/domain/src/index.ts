@@ -1082,6 +1082,7 @@ export {
   collectAutomationReferences,
   MAX_AUTOMATION_HOP_DEPTH,
   MAX_AUTOMATION_STEPS,
+  MAX_WAIT_DURATION_BY_UNIT,
   MAX_CONCURRENT_RUNS_PER_CONTACT,
   StepIdSchema,
   validateAutomationDefinition,

@@ -707,11 +707,17 @@ const verifySendingDomainForStep = (
 
     if (domainCheck._tag === "dns_error") {
       if (attempt <= QUEUE_RETRIES) {
+        yield* automations.releaseSendStepClaim({
+          runId: run.runId,
+          stepId: step.id,
+        });
+
         return yield* new BatchDeferred();
       }
 
       yield* automations.recordSendStepFailed({
         automationId: run.automationId,
+        claimedByCaller: true,
         detail: `Sending domain DNS lookup failed: ${domainCheck.detail}`,
         runId: run.runId,
         stepId: step.id,
@@ -724,6 +730,7 @@ const verifySendingDomainForStep = (
     if (domainCheck._tag === "domain_blocked") {
       yield* automations.recordSendStepFailed({
         automationId: run.automationId,
+        claimedByCaller: true,
         detail: domainCheck.detail,
         runId: run.runId,
         stepId: step.id,
@@ -852,6 +859,35 @@ const executeSendStep = (
     const connections = yield* ProviderConnections;
     const { hosted } = yield* DeploymentMode;
 
+    const claim = yield* automations.claimSendStep({
+      automationId: run.automationId,
+      contactId: run.contactId,
+      loadContactFields:
+        step.html.includes("{{") || step.subject.includes("{{"),
+      runId: run.runId,
+      stepId: step.id,
+      trigger: run.trigger,
+      versionId: run.versionId,
+    });
+
+    if (claim._tag === "already_executed") {
+      yield* automations.advancePastExecutedStep({
+        nextStepId: step.nextStepId,
+        runId: run.runId,
+        stepId: step.id,
+      });
+
+      return step.nextStepId !== null;
+    }
+
+    if (claim._tag === "in_flight") {
+      return yield* new BatchStillSending();
+    }
+
+    if (claim._tag !== "claimed") {
+      return false;
+    }
+
     const domainReady = yield* verifySendingDomainForStep(run, step, attempt);
 
     if (!domainReady) {
@@ -864,6 +900,7 @@ const executeSendStep = (
         automations
           .recordSendStepFailed({
             automationId: run.automationId,
+            claimedByCaller: true,
             detail:
               "Monthly plan send volume soft buffer (110%) reached. Upgrade your plan or wait for the next billing period.",
             runId: run.runId,
@@ -886,6 +923,7 @@ const executeSendStep = (
     if (connectionId === null) {
       yield* automations.recordSendStepFailed({
         automationId: run.automationId,
+        claimedByCaller: true,
         detail: "No provider connection is configured for this send step.",
         runId: run.runId,
         stepId: step.id,
@@ -917,6 +955,7 @@ const executeSendStep = (
     if (initial._tag === "unavailable") {
       yield* automations.recordSendStepFailed({
         automationId: run.automationId,
+        claimedByCaller: true,
         detail: initial.detail,
         runId: run.runId,
         stepId: step.id,
@@ -942,6 +981,7 @@ const executeSendStep = (
       if (Option.isNone(slot)) {
         yield* automations.recordSendStepFailed({
           automationId: run.automationId,
+          claimedByCaller: true,
           detail: "The provider connection was removed.",
           runId: run.runId,
           stepId: step.id,
@@ -964,35 +1004,6 @@ const executeSendStep = (
       }
     }
 
-    const claim = yield* automations.claimSendStep({
-      automationId: run.automationId,
-      contactId: run.contactId,
-      loadContactFields:
-        step.html.includes("{{") || step.subject.includes("{{"),
-      runId: run.runId,
-      stepId: step.id,
-      trigger: run.trigger,
-      versionId: run.versionId,
-    });
-
-    if (claim._tag === "already_executed") {
-      yield* automations.advancePastExecutedStep({
-        nextStepId: step.nextStepId,
-        runId: run.runId,
-        stepId: step.id,
-      });
-
-      return step.nextStepId !== null;
-    }
-
-    if (claim._tag === "in_flight") {
-      return yield* new BatchStillSending();
-    }
-
-    if (claim._tag !== "claimed") {
-      return false;
-    }
-
     let active = initial.opened;
 
     if (shouldReloadCredentials) {
@@ -1001,6 +1012,7 @@ const executeSendStep = (
       if (reloaded._tag === "unavailable") {
         yield* automations.recordSendStepFailed({
           automationId: run.automationId,
+          claimedByCaller: true,
           detail: reloaded.detail,
           runId: run.runId,
           stepId: step.id,
@@ -1037,6 +1049,7 @@ const executeSendStep = (
             return automations
               .recordSendStepFailed({
                 automationId: run.automationId,
+                claimedByCaller: true,
                 detail: error.failed.detail,
                 runId: run.runId,
                 stepId: step.id,
@@ -1049,6 +1062,7 @@ const executeSendStep = (
             return automations
               .recordSendStepFailed({
                 automationId: run.automationId,
+                claimedByCaller: true,
                 detail: error.failed.detail,
                 runId: run.runId,
                 stepId: step.id,
@@ -1065,6 +1079,7 @@ const executeSendStep = (
           return automations
             .recordSendStepFailed({
               automationId: run.automationId,
+              claimedByCaller: true,
               detail: error.detail,
               runId: run.runId,
               stepId: step.id,
@@ -1123,17 +1138,15 @@ const advanceWaitingRun = (
     const automations = yield* Automations;
     const now = yield* DateTime.now;
 
-    if (
-      iteration === 0 &&
-      message.expectedWakeAt !== null &&
-      run.wakeAt !== null &&
-      DateTime.toEpochMillis(run.wakeAt) !==
-        DateTime.toEpochMillis(message.expectedWakeAt)
-    ) {
-      return false;
-    }
-
-    if (run.wakeAt !== null && DateTime.isGreaterThan(run.wakeAt, now)) {
+    if (iteration === 0 && message.expectedWakeAt !== null) {
+      if (
+        run.wakeAt === null ||
+        DateTime.toEpochMillis(run.wakeAt) !==
+          DateTime.toEpochMillis(message.expectedWakeAt)
+      ) {
+        return false;
+      }
+    } else if (run.wakeAt !== null && DateTime.isGreaterThan(run.wakeAt, now)) {
       return false;
     }
 

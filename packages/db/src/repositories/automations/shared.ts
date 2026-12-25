@@ -61,9 +61,23 @@ export const decodeAutomationTrigger = Schema.decodeUnknownEffect(
   AutomationTriggerSchema
 );
 
-export const decodeAutomationSteps = Schema.decodeUnknownEffect(
+const AutomationStepsJson = Schema.toCodecJson(
   AutomationDraftSchema.fields.definition.fields.steps
 );
+
+const AutomationDefinitionJson = Schema.toCodecJson(
+  AutomationDraftSchema.fields.definition
+);
+
+export const encodeAutomationStepsJson =
+  Schema.encodeEffect(AutomationStepsJson);
+
+export const encodeAutomationDefinitionJson = Schema.encodeEffect(
+  AutomationDefinitionJson
+);
+
+export const decodeAutomationSteps =
+  Schema.decodeUnknownEffect(AutomationStepsJson);
 
 export const decodeNormalizedSteps = Schema.decodeUnknownEffect(
   Schema.Array(AutomationStepSchema)
@@ -87,7 +101,7 @@ export const decodeAutomationSimulationResult = Schema.decodeUnknownEffect(
 );
 
 export const decodeAutomationDefinition = Schema.decodeUnknownEffect(
-  AutomationDraftSchema.fields.definition
+  AutomationDefinitionJson
 );
 
 export const decodeNormalizedDefinition = Schema.decodeUnknownEffect(
@@ -327,6 +341,10 @@ export const persistPublishedVersion = (
 
     const versionNumber = (maxRows[0]?.max_version ?? 0) + 1;
 
+    const encodedSteps = yield* encodeAutomationStepsJson(
+      input.draft.steps
+    ).pipe(Effect.orDie);
+
     yield* db
       .insert(automationVersions)
       .values({
@@ -334,7 +352,7 @@ export const persistPublishedVersion = (
         entryStepId: input.entryStepId,
         id: input.versionId,
         organizationId: input.organization,
-        steps: input.draft.steps,
+        steps: encodedSteps,
         trigger: input.draft.trigger,
         versionNumber,
       })

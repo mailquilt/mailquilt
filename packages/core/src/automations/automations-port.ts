@@ -456,6 +456,7 @@ export class Automations extends Context.Service<
      */
     readonly recordSendStepFailed: (input: {
       readonly automationId: AutomationId;
+      readonly claimedByCaller?: boolean;
       readonly detail: string;
       readonly runId: AutomationRunId;
       readonly stepId: StepId;

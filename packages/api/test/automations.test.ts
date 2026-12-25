@@ -3080,6 +3080,14 @@ layer(TestApp, { timeout: "3 minutes" })(
             },
           });
 
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: suppressedContact.id,
+              tagId: vipTag.id,
+            },
+          });
+
           yield* client.suppressions.add({
             params,
             payload: { emails: [suppressedEmail] },
@@ -3090,6 +3098,14 @@ layer(TestApp, { timeout: "3 minutes" })(
             payload: {
               email: uniqueEmail(),
               listIds: [list.id],
+            },
+          });
+
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: optedOutContact.id,
+              tagId: vipTag.id,
             },
           });
 
@@ -3199,6 +3215,19 @@ layer(TestApp, { timeout: "3 minutes" })(
           assert.strictEqual(draftSuppressed.eligible, false);
           assert.strictEqual(draftSuppressed.suppressedReason, "manual");
           assert.strictEqual(draftSuppressed.steps[0]?.outcome, "stopped");
+          assert.deepStrictEqual(
+            draftSuppressed.steps.map((entry) => ({
+              kind: entry.kind,
+              outcome: entry.outcome,
+              stepId: entry.stepId,
+            })),
+            [
+              { kind: "trigger", outcome: "stopped", stepId: null },
+              { kind: "wait", outcome: "waiting", stepId: "wait_1" },
+              { kind: "branch", outcome: "yes-branch", stepId: "branch_1" },
+              { kind: "send", outcome: "skipped", stepId: "send_vip" },
+            ]
+          );
 
           const draftOptedOut = yield* client.automations.simulate({
             params: { ...params, automationId: automation.id },
@@ -3208,6 +3237,8 @@ layer(TestApp, { timeout: "3 minutes" })(
           assert.strictEqual(draftOptedOut.eligible, false);
           assert.strictEqual(draftOptedOut.optedOut, true);
           assert.strictEqual(draftOptedOut.steps[0]?.outcome, "stopped");
+          assert.strictEqual(draftOptedOut.steps.at(-1)?.kind, "send");
+          assert.strictEqual(draftOptedOut.steps.at(-1)?.outcome, "skipped");
 
           const published = yield* client.automations.publish({
             params: { ...params, automationId: automation.id },
