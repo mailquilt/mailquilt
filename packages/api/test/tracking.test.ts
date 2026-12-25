@@ -1085,6 +1085,7 @@ layer(makeTestApp({ trackingRecorder: "batched" }), { timeout: "2 minutes" })(
           assert.deepStrictEqual(rows, [
             { count: 10, kind: "clicked" },
             { count: 10, kind: "opened" },
+            { count: 1, kind: "sent" },
           ]);
         }).pipe(Effect.provide(TestClock.layer()))
     );
