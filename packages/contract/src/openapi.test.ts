@@ -68,7 +68,7 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["contacts.consentEvents", ["contacts:read"]],
   ["contacts.create", ["contacts:write", "lists:write"]],
   ["contacts.detachTags", ["contacts:write", "tags:write"]],
-  ["contacts.exportContact", ["contacts:read"]],
+  ["contacts.exportContact", ["contacts:read", "events:read"]],
   ["contacts.get", ["contacts:read"]],
   ["contacts.list", ["contacts:read", "lists:read", "tags:read"]],
   ["contacts.remove", ["contacts:write"]],

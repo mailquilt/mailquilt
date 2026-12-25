@@ -114,7 +114,6 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
-          BillingAccountReadOnlyError,
           InvitationNotFoundError,
           RateLimitedError,
         ],

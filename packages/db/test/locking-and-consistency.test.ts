@@ -1219,6 +1219,11 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               "admin"
             );
             yield* assertFailureTag(
+              organizations.updatePostalAddress("1 Hijack Street"),
+              "InsufficientRole",
+              "admin"
+            );
+            yield* assertFailureTag(
               organizations.updateTrackingDomain("hijack.example"),
               "InsufficientRole",
               "admin"
@@ -1305,6 +1310,10 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                   security: "starttls",
                 },
               }),
+              "OrganizationNotFound"
+            );
+            yield* assertFailureTag(
+              organizations.updatePostalAddress("1 Removed Street"),
               "OrganizationNotFound"
             );
             yield* assertFailureTag(

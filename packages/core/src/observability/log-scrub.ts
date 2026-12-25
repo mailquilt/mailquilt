@@ -12,6 +12,9 @@ const TOKEN_QUERY_PATTERN = /(?<param>[?&;]token=)[^&#;\s"')]+/giu;
 const RESET_PASSWORD_PATH_TOKEN_PATTERN =
   /(?<prefix>(?<!\/)\/+api\/+auth\/+reset-password\/+)[^/?#;\s"')]+/giu;
 
+const INCOMING_WEBHOOK_PATH_TOKEN_PATTERN =
+  /(?<prefix>(?<!\/)\/+api\/+webhooks\/+incoming\/+)[^/?#;\s"')]+/giu;
+
 const EMAIL_ADDRESS_PATTERN =
   /(?<![A-Z0-9._-])[A-Z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Z0-9-]{1,63}\.)+[A-Z]{2,63}\b/giu;
 
@@ -67,10 +70,10 @@ const containsAsciiIgnoreCase = (haystack: string, lowerNeedle: string) => {
 
 /**
  * Redacts credentials, bearer tokens, Mailquilt API keys, AWS credential
- * scopes, signed token query parameters, password-reset path tokens, and email
- * addresses from text before writing it to logs or trace spans. Cheap literal
- * prechecks skip regex evaluation on clean strings while preserving exact
- * scrubbing semantics.
+ * scopes, signed token query parameters, password-reset and incoming-webhook
+ * path tokens, and email addresses from text before writing it to logs or
+ * trace spans. Cheap literal prechecks skip regex evaluation on clean strings
+ * while preserving exact scrubbing semantics.
  */
 export const scrubLogText = (text: string) => {
   if (text.length === 0) {
@@ -105,12 +108,18 @@ export const scrubLogText = (text: string) => {
     output = output.replaceAll(TOKEN_QUERY_PATTERN, "$<param>[redacted]");
   }
 
-  if (
-    output.includes("/") &&
-    containsAsciiIgnoreCase(output, "reset-password/")
-  ) {
+  const hasSlash = output.includes("/");
+
+  if (hasSlash && containsAsciiIgnoreCase(output, "reset-password/")) {
     output = output.replaceAll(
       RESET_PASSWORD_PATH_TOKEN_PATTERN,
+      "$<prefix>[redacted]"
+    );
+  }
+
+  if (hasSlash && containsAsciiIgnoreCase(output, "incoming/")) {
+    output = output.replaceAll(
+      INCOMING_WEBHOOK_PATH_TOKEN_PATTERN,
       "$<prefix>[redacted]"
     );
   }

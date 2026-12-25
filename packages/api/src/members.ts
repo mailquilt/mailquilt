@@ -27,7 +27,7 @@ export const MembersHandlers = HttpApiBuilder.group(
       )
       .handle("remove", ({ params }) =>
         removeMember(params.memberId).pipe(
-          asWritableMemberOf(params.organizationId, "owner"),
+          asMemberOf(params.organizationId, "owner"),
           signedIn
         )
       )

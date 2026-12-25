@@ -94,7 +94,7 @@ export const InvitationsHandlers = HttpApiBuilder.group(
       )
       .handle("revoke", ({ params }) =>
         revokeInvitation(params.invitationId).pipe(
-          asWritableMemberOf(params.organizationId, "owner"),
+          asMemberOf(params.organizationId, "owner"),
           signedIn
         )
       )

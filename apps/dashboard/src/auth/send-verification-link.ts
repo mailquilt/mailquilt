@@ -1,6 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
 
-import { authClient, EMAIL_VERIFIED_PATH } from "./auth-client.ts";
+import {
+  authClient,
+  EMAIL_VERIFIED_PATH,
+  turnstileFetchOptions,
+} from "./auth-client.ts";
 
 /** The one name every screen uses for this action. */
 export const SEND_LINK_LABEL = "Send a new link";
@@ -11,10 +15,14 @@ export const LINK_SENT_MESSAGE = (email: string) =>
 export const LINK_NOT_SENT_MESSAGE =
   "The link couldn’t be sent. Wait a minute, then try again.";
 
-const sendVerificationLink = async (email: string) => {
+const sendVerificationLink = async (input: {
+  readonly email: string;
+  readonly token: string | null;
+}) => {
   const { error } = await authClient.sendVerificationEmail({
     callbackURL: EMAIL_VERIFIED_PATH,
-    email,
+    email: input.email,
+    fetchOptions: turnstileFetchOptions(input.token),
   });
 
   if (error) {
@@ -23,7 +31,7 @@ const sendVerificationLink = async (email: string) => {
     });
   }
 
-  return email;
+  return input.email;
 };
 
 /**
