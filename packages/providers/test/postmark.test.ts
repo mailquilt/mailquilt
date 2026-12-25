@@ -1144,4 +1144,74 @@ describe("Postmark provider adapter", () => {
         assert.isTrue(Exit.isFailure(timeoutExit));
       }).pipe(Effect.provide(makeFakePostmarkLayer()))
   );
+
+  it.effect(
+    "classifies HTTP 403 as reason auth across send, sendBatch, inspect, and createBroadcastStream",
+    () =>
+      Effect.gen(function* classifies403AsAuth() {
+        const provider = yield* PostmarkProvider;
+        const fake = yield* FakePostmark;
+
+        const settings = {
+          account: {
+            messageStream: "broadcast",
+            streamType: "broadcast" as const,
+          },
+          credentials: { serverToken: Redacted.make(SERVER_TOKEN) },
+        };
+
+        yield* fake.enqueue(
+          {
+            body: JSON.stringify({ ErrorCode: 10, Message: "Denied" }),
+            status: 403,
+          },
+          {
+            body: JSON.stringify({ ErrorCode: 10, Message: "Denied" }),
+            status: 403,
+          },
+          { body: "Forbidden", status: 403 },
+          { body: "Forbidden", status: 403 }
+        );
+
+        const sendErr = yield* Effect.flip(
+          provider.send(settings, makeBatchTestEmail(1))
+        );
+
+        assert.strictEqual(sendErr._tag, "SendFailed");
+
+        if (sendErr._tag === "SendFailed") {
+          assert.strictEqual(sendErr.reason, "auth");
+        }
+
+        if (provider.sendBatch === undefined) {
+          return assert.fail("Expected PostmarkProvider.sendBatch");
+        }
+
+        const batchErr = yield* Effect.flip(
+          provider.sendBatch(settings, [makeBatchTestEmail(1)])
+        );
+
+        assert.strictEqual(batchErr._tag, "SendFailed");
+
+        if (batchErr._tag === "SendFailed") {
+          assert.strictEqual(batchErr.reason, "auth");
+        }
+
+        const inspectErr = yield* Effect.flip(
+          provider.inspect({ serverToken: Redacted.make(SERVER_TOKEN) })
+        );
+
+        assert.strictEqual(inspectErr.reason, "auth");
+
+        const streamErr = yield* Effect.flip(
+          provider.createBroadcastStream({
+            id: "broadcast",
+            name: "Broadcasts",
+            serverToken: Redacted.make(SERVER_TOKEN),
+          })
+        );
+
+        assert.strictEqual(streamErr.reason, "auth");
+      }).pipe(Effect.provide(makeFakePostmarkLayer()))
+  );
 });

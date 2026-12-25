@@ -29,6 +29,8 @@ import { Instance } from "./instance.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
 import type { SystemMailerTarget } from "./system-mailer-config.ts";
 import {
+  sendBillingPaymentFailedEmail,
+  sendBillingReadOnlyReminderEmail,
   sendEmailVerification,
   sendInvitationEmail,
   sendMagicLinkEmail,
@@ -668,6 +670,47 @@ describe("System Mailer account emails", () => {
 
         assert.strictEqual(withoutOrigin.length, 1);
         assert.notInclude(withoutOrigin[0]?.html ?? "", "<img ");
+      })
+  );
+
+  it.effect(
+    "links payment-failed and read-only reminder emails to /billing rather than the dashboard root",
+    () =>
+      Effect.gen(function* sendsBillingEmailsWithBillingPath() {
+        const sent: SystemEmail[] = [];
+
+        const recordingMailer = Layer.succeed(SystemMailer, {
+          send: (email) =>
+            Effect.sync(() => {
+              sent.push(email);
+            }),
+        });
+
+        const publicUrl = Layer.succeed(PublicUrl, {
+          origin: "https://app.mailquilt.example",
+        });
+
+        yield* Effect.gen(function* triggerBillingEmails() {
+          yield* sendBillingPaymentFailedEmail({
+            graceEndsAt: DateTime.makeUnsafe("2026-12-30T00:00:00.000Z"),
+            to: "owner@example.com",
+          });
+          yield* sendBillingReadOnlyReminderEmail({
+            day: 1,
+            deleteAfter: DateTime.makeUnsafe("2027-01-20T00:00:00.000Z"),
+            to: "owner@example.com",
+          });
+        }).pipe(Effect.provide(Layer.mergeAll(recordingMailer, publicUrl)));
+
+        assert.strictEqual(sent.length, 2);
+
+        for (const email of sent) {
+          assert.include(email.text, "https://app.mailquilt.example/billing");
+          assert.include(
+            email.html ?? "",
+            'href="https://app.mailquilt.example/billing"'
+          );
+        }
       })
   );
 });

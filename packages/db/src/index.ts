@@ -46,7 +46,10 @@ export { ApiKeysBatchedLive } from "./repositories/api-keys.ts";
 
 export { AutomationsBatchedLive } from "./repositories/automations.ts";
 
-export { BillingAccountsBatchedLive } from "./repositories/billing-accounts.ts";
+export {
+  BillingAccountsBatchedLive,
+  makeBillingAccountsLive,
+} from "./repositories/billing-accounts.ts";
 
 export { ContactEventPartitionsLive } from "./partitions/contact-event-partitions.ts";
 

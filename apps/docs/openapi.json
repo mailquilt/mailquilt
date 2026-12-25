@@ -1667,14 +1667,12 @@
                     "enum": ["monthly", "annual"]
                   },
                   "extraOrganizations": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 1000
+                    "type": "number",
+                    "enum": [0]
                   },
                   "extraVolumeBlocks": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 100
+                    "type": "number",
+                    "enum": [0]
                   },
                   "plan": {
                     "type": "string",
@@ -1689,7 +1687,7 @@
           "required": true
         },
         "summary": "Create billing checkout session",
-        "description": "Creates a Creem checkout session URL for the Organization's hosted Billing Account (owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Creates a Creem checkout session URL for the Organization's hosted Billing Account (Billing Account owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/billing/portal": {
@@ -1791,7 +1789,7 @@
           }
         },
         "summary": "Create billing portal session",
-        "description": "Creates a Creem customer billing portal URL for the Organization's hosted Billing Account (owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Creates a Creem customer billing portal URL for the Organization's hosted Billing Account (Billing Account owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/billing/plan": {
@@ -1937,7 +1935,7 @@
           "required": true
         },
         "summary": "Update billing Plan and add-ons",
-        "description": "Updates an active hosted subscription's Plan, billing interval, extra Organizations, or extra 10M send-volume blocks (owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Updates an active hosted subscription's Plan, billing interval, extra Organizations, or extra 10M send-volume blocks (Billing Account owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/billing/high-volume-verification-request": {
@@ -2019,7 +2017,7 @@
           }
         },
         "summary": "Request high-volume verification",
-        "description": "Records an owner's request for one-time >10M/month high-volume account verification so instance admins see pending requests (owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Records an owner's request for one-time >10M/month high-volume account verification so instance admins see pending requests (Billing Account owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/billing/extend-trial": {
@@ -2111,7 +2109,7 @@
           }
         },
         "summary": "Extend trial by 7 days",
-        "description": "Grants a one-time 7-day extension to an eligible hosted trial that has not yet sent an email or subscribed (owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Grants a one-time 7-day extension to an eligible hosted trial that has not yet sent an email or subscribed (Billing Account owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/api-keys": {
@@ -33107,6 +33105,9 @@
             "type": "string",
             "pattern": "^bac_[0-7][0-9a-hjkmnp-tv-z]{25}$"
           },
+          "isBillingAccountOwner": {
+            "type": "boolean"
+          },
           "monthlySendLimit": {
             "type": "integer",
             "minimum": 1,
@@ -33208,6 +33209,7 @@
           "highVolumeVerificationRequestedAt",
           "highVolumeVerifiedAt",
           "id",
+          "isBillingAccountOwner",
           "monthlySendLimit",
           "organizationCount",
           "organizationLimit",

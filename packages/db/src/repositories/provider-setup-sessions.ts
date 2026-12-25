@@ -26,6 +26,8 @@ const EXTERNAL_ID_BYTES = 24;
 
 const PRUNE_BATCH_SIZE = 5000;
 
+const MAX_PRUNE_CHUNKS_PER_RUN = 200;
+
 const decodeSessionId = Schema.decodeUnknownEffect(
   ProviderSetupSessionIdSchema
 );
@@ -241,7 +243,7 @@ export const ProviderSetupSessionsLive = Layer.effect(
           const cutoffDate = DateTime.toDateUtc(now);
           let totalDeleted = 0;
 
-          for (;;) {
+          for (let chunk = 0; chunk < MAX_PRUNE_CHUNKS_PER_RUN; chunk += 1) {
             const { rows } = yield* db.execute<{
               readonly deleted: number;
             }>(sql`
@@ -265,9 +267,11 @@ export const ProviderSetupSessionsLive = Layer.effect(
             totalDeleted += deleted;
 
             if (deleted < PRUNE_BATCH_SIZE) {
-              return totalDeleted;
+              break;
             }
           }
+
+          return totalDeleted;
         }).pipe(Effect.orDie),
     };
   })

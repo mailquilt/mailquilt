@@ -28,7 +28,7 @@ import {
   TRIAL_DURATION_DAYS,
   TRIAL_EXTENSION_DAYS,
 } from "@repo/domain";
-import type { OrganizationId } from "@repo/domain";
+import type { OrganizationBilling, OrganizationId } from "@repo/domain";
 import { creemBillingProviderLayer } from "@repo/providers/creem";
 import type { CreemBillingConfig } from "@repo/providers/creem";
 import {
@@ -105,6 +105,58 @@ const decodeCheckoutRequest = Schema.decodeUnknownOption(
 );
 
 let lastCheckoutSuccessUrl: string | null = null;
+
+type Client = Effect.Success<typeof signedInClient>;
+
+const assertNonOwnerBillingIsolated = (
+  billing: OrganizationBilling,
+  expectedAccountId: string
+) => {
+  assert.strictEqual(billing.billingAccount?.id, expectedAccountId);
+  assert.strictEqual(billing.billingAccount?.isBillingAccountOwner, false);
+  assert.isNull(billing.billingAccount?.ownerUserId);
+  assert.strictEqual(billing.billingAccount?.organizationCount, 1);
+  assert.isNull(billing.usage?.combinedSentCount);
+  assert.isNull(billing.usage?.combinedAllowance);
+  assert.isNull(billing.usage?.combinedSoftBufferLimit);
+};
+
+const assertClientOwnerMutationsRefused = (
+  client: Client,
+  params: { readonly organizationId: OrganizationId }
+) =>
+  Effect.gen(function* verifyRefusedMutations() {
+    const errors = yield* Effect.all([
+      client.billing
+        .createCheckout({
+          params,
+          payload: { billingInterval: "monthly", plan: "agency" },
+        })
+        .pipe(Effect.flip),
+      client.billing.createPortal({ params }).pipe(Effect.flip),
+      client.billing
+        .updatePlan({
+          params,
+          payload: {
+            billingInterval: "annual",
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            plan: "agency",
+          },
+        })
+        .pipe(Effect.flip),
+      client.billing
+        .requestHighVolumeVerification({ params })
+        .pipe(Effect.flip),
+      client.billing.extendTrial({ params }).pipe(Effect.flip),
+    ]);
+
+    assert.strictEqual(errors.length, 5);
+
+    for (const error of errors) {
+      assert.strictEqual(error._tag, "InsufficientRole");
+    }
+  });
 
 const makeFakeCreemProvider = (config: CreemBillingConfig = CREEM_CONFIG) => {
   const http = HttpClient.make((request) => {
@@ -476,6 +528,7 @@ layer(
 
         assert.strictEqual(billingAccount.status, "trialing");
         assert.strictEqual(billingAccount.plan, "pro");
+        assert.strictEqual(billingAccount.isBillingAccountOwner, true);
         assert.strictEqual(billingAccount.organizationCount, 1);
         assert.strictEqual(billingAccount.organizationLimit, 2);
         assert.strictEqual(billingAccount.monthlySendLimit, 10_000);
@@ -510,37 +563,61 @@ layer(
           params: { organizationId: secondTrialOrg.id },
         });
 
-        const checkoutExtraVolumeBlocked = yield* owner.billing
-          .createCheckout({
-            params,
-            payload: {
-              billingInterval: "monthly",
-              extraVolumeBlocks: 1,
-              plan: "scale",
-            },
-          })
-          .pipe(Effect.flip);
+        const appFetch = yield* AppFetch;
+        const checkoutTestUser = yield* signedInAccount;
+        const checkoutTestCookie = checkoutTestUser.cookie;
 
-        assert.strictEqual(
-          checkoutExtraVolumeBlocked._tag,
-          "BillingPlanChangeNotAllowed"
+        const checkoutTestClient = yield* clientWithCookie(checkoutTestCookie);
+
+        const checkoutTestOrg = yield* checkoutTestClient.organizations.create({
+          payload: { name: "Checkout Add-On Schema Org" },
+        });
+
+        const checkoutExtraVolumeRes = yield* Effect.promise(() =>
+          appFetch(
+            `${APP_URL}/api/organizations/${checkoutTestOrg.id}/billing/checkout`,
+            {
+              body: JSON.stringify({
+                billingInterval: "monthly",
+                extraVolumeBlocks: 1,
+                plan: "scale",
+              }),
+              headers: {
+                "content-type": "application/json",
+                cookie: checkoutTestCookie,
+                origin: APP_URL,
+              },
+              method: "POST",
+            }
+          )
         );
 
-        const checkoutExtraOrgsBlocked = yield* owner.billing
-          .createCheckout({
-            params,
-            payload: {
-              billingInterval: "monthly",
-              extraOrganizations: 1,
-              plan: "agency",
-            },
-          })
-          .pipe(Effect.flip);
+        assert.strictEqual(checkoutExtraVolumeRes.status, 400);
 
-        assert.strictEqual(
-          checkoutExtraOrgsBlocked._tag,
-          "BillingPlanChangeNotAllowed"
+        const checkoutExtraOrgsRes = yield* Effect.promise(() =>
+          appFetch(
+            `${APP_URL}/api/organizations/${checkoutTestOrg.id}/billing/checkout`,
+            {
+              body: JSON.stringify({
+                billingInterval: "monthly",
+                extraOrganizations: 1,
+                plan: "agency",
+              }),
+              headers: {
+                "content-type": "application/json",
+                cookie: checkoutTestCookie,
+                origin: APP_URL,
+              },
+              method: "POST",
+            }
+          )
         );
+
+        assert.strictEqual(checkoutExtraOrgsRes.status, 400);
+
+        yield* checkoutTestClient.organizations.delete({
+          params: { organizationId: checkoutTestOrg.id },
+        });
 
         const telemetryOutbox = yield* TelemetryOutbox;
         yield* telemetryOutbox.clear;
@@ -1204,10 +1281,25 @@ layer(
         const memberCanReadOrg1Billing =
           yield* org1OnlyMember.client.billing.get({ params: params1 });
 
-        assert.strictEqual(
-          memberCanReadOrg1Billing.billingAccount?.id,
+        assertNonOwnerBillingIsolated(
+          memberCanReadOrg1Billing,
           billingAccountId
         );
+
+        const org1ClientOwner = yield* inviteAndJoin(owner, org1.id, "owner");
+
+        const clientOwnerBilling = yield* org1ClientOwner.client.billing.get({
+          params: params1,
+        });
+
+        assertNonOwnerBillingIsolated(clientOwnerBilling, billingAccountId);
+        yield* assertClientOwnerMutationsRefused(
+          org1ClientOwner.client,
+          params1
+        );
+
+        const mailerOutbox = yield* SystemMailerOutbox;
+        const sentBeforeCancel = (yield* mailerOutbox.sent).length;
 
         const memberCannotManageOrg1Checkout =
           yield* org1OnlyMember.client.billing
@@ -1251,6 +1343,16 @@ layer(
         );
 
         assert.strictEqual(cancelRes.status, 200);
+
+        const cancelEmails = (yield* mailerOutbox.sent)
+          .slice(sentBeforeCancel)
+          .filter((email) => email.subject.includes("read-only"));
+
+        assert.strictEqual(cancelEmails.length, 1);
+        assert.notInclude(
+          cancelEmails.map((email) => email.to),
+          org1ClientOwner.email
+        );
 
         const org1WriteBlocked = yield* owner.lists
           .create({ params: params1, payload: { name: "Blocked 1" } })

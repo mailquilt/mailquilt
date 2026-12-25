@@ -26,10 +26,10 @@ import {
   Option,
   Redacted,
   Schema,
-  Stream,
 } from "effect";
 import type { Deferred, Exit } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import type { HttpClientResponse } from "effect/http";
 import {
   encodeWord,
   isPlainText,
@@ -37,7 +37,12 @@ import {
 } from "nodemailer/lib/mime-funcs";
 
 import { formatFailureDetail } from "./failure-detail.ts";
-import { singleFlight } from "./provider-http.ts";
+import {
+  boundedBodyText,
+  drainResponse,
+  makeCachedHostCheck,
+  singleFlight,
+} from "./provider-http.ts";
 import { unanswered } from "./unanswered.ts";
 
 const REQUEST_TIMEOUT = Duration.seconds(30);
@@ -49,6 +54,10 @@ const ACCOUNT_PATH = "/v2/email/account";
 const IDENTITIES_PATH = "/v2/email/email-identities";
 
 const MAX_INSPECTED_IDENTITIES = 10;
+
+const SES_HTTPS_PORT = 443;
+
+const SES_LIST_MAX_RESPONSE_BYTES = 128 * 1024;
 
 // oxlint-disable-next-line unicorn/text-encoding-identifier-case -- SES's API documents its charset as `UTF-8`.
 const CHARSET = "UTF-8";
@@ -200,16 +209,38 @@ const ErrorBody = Schema.Struct({
   Message: Schema.optionalKey(Schema.String),
 });
 
-const decodeSent = Schema.decodeUnknownEffect(Sent);
+const decodeBoundedJson = <A>(
+  response: HttpClientResponse.HttpClientResponse,
+  decoder: (input: string) => Effect.Effect<A, unknown>,
+  maxBytes?: number
+) => boundedBodyText(response, "SES", maxBytes).pipe(Effect.flatMap(decoder));
 
-const decodeAccount = Schema.decodeUnknownEffect(Account);
+const decodeBoundedJsonOption = <A>(
+  response: HttpClientResponse.HttpClientResponse,
+  decoder: (input: string) => Option.Option<A>,
+  maxBytes?: number
+) =>
+  boundedBodyText(response, "SES", maxBytes).pipe(
+    Effect.map(decoder),
+    Effect.orElseSucceed(() => Option.none<A>())
+  );
 
-const decodeIdentityList = Schema.decodeUnknownOption(IdentityListResponse);
+const decodeSentJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Sent));
 
-const decodeIdentityDetail = Schema.decodeUnknownOption(IdentityDetailResponse);
+const decodeAccountJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Account)
+);
 
-const decodeCreatedIdentity = Schema.decodeUnknownOption(
-  CreatedIdentityResponse
+const decodeIdentityListJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(IdentityListResponse)
+);
+
+const decodeIdentityDetailJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(IdentityDetailResponse)
+);
+
+const decodeCreatedIdentityJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(CreatedIdentityResponse)
 );
 
 const decodeDkimSelector = Schema.decodeUnknownOption(DkimSelector);
@@ -280,9 +311,15 @@ const errorTypeOf = (
   });
 };
 
-const refusal = (response: HttpClientResponse.HttpClientResponse) =>
+const refusal = (
+  response: HttpClientResponse.HttpClientResponse,
+  onAuthError?: () => void
+) =>
   Effect.gen(function* refusalOf() {
-    const text = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
+    const text = yield* boundedBodyText(response, "SES").pipe(
+      Effect.orElseSucceed(() => "")
+    );
+
     const body = decodeErrorBody(text);
     const type = errorTypeOf(response.headers["x-amzn-errortype"], body);
 
@@ -307,6 +344,10 @@ const refusal = (response: HttpClientResponse.HttpClientResponse) =>
       ACCOUNT_ERRORS.has(type) ||
       response.status === FORBIDDEN
     ) {
+      if (AUTH_ERRORS.has(type) || response.status === FORBIDDEN) {
+        onAuthError?.();
+      }
+
       return new SendFailed({ detail, reason: "auth" });
     }
 
@@ -356,8 +397,6 @@ const MAX_RATE_CACHE_ENTRIES = 256;
 const MAX_ROLE_CACHE_ENTRIES = 256;
 
 const MAX_SIGNING_KEY_CACHE_ENTRIES = 256;
-
-const MAX_DRAIN_BYTES = 64 * 1024;
 
 const EMPTY_SHA256_HEX =
   "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -597,24 +636,6 @@ const signAwsV4Request = (
   return Object.fromEntries(normalizedHeaders.entries());
 };
 
-const drainResponse = (response: HttpClientResponse.HttpClientResponse) => {
-  if (response.status === 204 || response.headers["content-length"] === "0") {
-    return Effect.void;
-  }
-
-  let drained = 0;
-
-  return response.stream.pipe(
-    Stream.takeWhile((chunk) => {
-      drained += chunk.byteLength;
-
-      return drained <= MAX_DRAIN_BYTES;
-    }),
-    Stream.runDrain,
-    Effect.ignore
-  );
-};
-
 interface CachedRoleCredentials {
   readonly accessKeyId: string;
   readonly expiresAtMs: number;
@@ -738,8 +759,25 @@ export const sesProviderLayer = Layer.effect(
   SesProvider,
   Effect.gen(function* sesProvider() {
     const http = yield* HttpClient.HttpClient;
+    const checkCachedHost = yield* makeCachedHostCheck("SES");
     const setupConfig = yield* Effect.serviceOption(SesSetupConfig);
     const roleCache = new Map<string, CachedRoleCredentials>();
+
+    const evictRoleCache = (settings: SesSettings) => {
+      if (
+        "externalId" in settings.credentials &&
+        settings.account.roleArn !== null
+      ) {
+        roleCache.delete(
+          roleCacheKey(
+            settings.account.region,
+            settings.account.roleArn.trim(),
+            Redacted.value(settings.credentials.externalId)
+          )
+        );
+      }
+    };
+
     const signingKeyCache = new Map<string, CachedSigningKey>();
 
     const roleInFlight = new Map<
@@ -797,7 +835,10 @@ export const sesProviderLayer = Layer.effect(
               return rechecked;
             }
 
-            const stsUrl = `https://sts.${region}.amazonaws.com/`;
+            const stsHost = `sts.${region}.amazonaws.com`;
+            const stsUrl = `https://${stsHost}/`;
+
+            yield* checkCachedHost(stsHost, SES_HTTPS_PORT);
 
             const body = new URLSearchParams({
               Action: "AssumeRole",
@@ -839,12 +880,15 @@ export const sesProviderLayer = Layer.effect(
                 )
               )
               .pipe(
+                Effect.provideService(FetchHttpClient.RequestInit, {
+                  redirect: "manual",
+                }),
                 Effect.catchTag("HttpClientError", (failure) =>
                   Effect.fail(unanswered("AWS STS", failure))
                 )
               );
 
-            const xml = yield* response.text.pipe(
+            const xml = yield* boundedBodyText(response, "AWS STS").pipe(
               Effect.orElseSucceed(() => "")
             );
 
@@ -946,7 +990,11 @@ export const sesProviderLayer = Layer.effect(
       json?: string
     ) =>
       Effect.gen(function* signedRequest() {
+        const host = `email.${settings.account.region}.amazonaws.com`;
         const url = `${endpoint(settings)}${path}`;
+
+        yield* checkCachedHost(host, SES_HTTPS_PORT);
+
         const creds = yield* resolveSigningCredentials(settings);
 
         const headers = yield* Effect.try({
@@ -972,11 +1020,28 @@ export const sesProviderLayer = Layer.effect(
           HttpClientRequest.setHeaders(headers)
         );
 
-        return yield* http.execute(
-          json === undefined
-            ? unsent
-            : HttpClientRequest.bodyText(unsent, json, "application/json")
-        );
+        const response = yield* http
+          .execute(
+            json === undefined
+              ? unsent
+              : HttpClientRequest.bodyText(unsent, json, "application/json")
+          )
+          .pipe(
+            Effect.provideService(FetchHttpClient.RequestInit, {
+              redirect: "manual",
+            })
+          );
+
+        const headerType =
+          response.headers["x-amzn-errortype"] === undefined
+            ? ""
+            : normalizeErrorType(response.headers["x-amzn-errortype"]);
+
+        if (response.status === FORBIDDEN || AUTH_ERRORS.has(headerType)) {
+          evictRoleCache(settings);
+        }
+
+        return response;
       });
 
     const inspectIdentity = (
@@ -994,17 +1059,19 @@ export const sesProviderLayer = Layer.effect(
           Effect.orElseSucceed(() => null)
         );
 
-        if (
-          response === null ||
-          response.status < 200 ||
-          response.status > 299
-        ) {
+        if (response === null) {
           return Option.none<typeof SesDiscoveredIdentity.Type>();
         }
 
-        const parsed = yield* response.json.pipe(
-          Effect.map(decodeIdentityDetail),
-          Effect.orElseSucceed(() => Option.none())
+        if (response.status < 200 || response.status > 299) {
+          yield* drainResponse(response);
+
+          return Option.none<typeof SesDiscoveredIdentity.Type>();
+        }
+
+        const parsed = yield* decodeBoundedJsonOption(
+          response,
+          decodeIdentityDetailJson
         );
 
         if (Option.isNone(parsed)) {
@@ -1052,14 +1119,15 @@ export const sesProviderLayer = Layer.effect(
           );
 
           if (response.status < 200 || response.status > 299) {
-            return yield* refusal(response).pipe(
-              Effect.map(toSendFailedOnly),
-              Effect.flatMap(Effect.fail)
-            );
+            return yield* refusal(response, () =>
+              evictRoleCache(settings)
+            ).pipe(Effect.map(toSendFailedOnly), Effect.flatMap(Effect.fail));
           }
 
-          const created = yield* response.json.pipe(
-            Effect.map(decodeCreatedIdentity),
+          const created = yield* decodeBoundedJsonOption(
+            response,
+            decodeCreatedIdentityJson
+          ).pipe(
             Effect.flatMap(Effect.fromOption),
             Effect.mapError(
               () =>
@@ -1098,12 +1166,15 @@ export const sesProviderLayer = Layer.effect(
               })
             ).pipe(Effect.orElseSucceed(() => null));
 
-            if (
-              mailFromResponse !== null &&
-              mailFromResponse.status >= 200 &&
-              mailFromResponse.status < 300
-            ) {
-              returnPath = Option.getOrNull(decodeDomainName(candidate));
+            if (mailFromResponse !== null) {
+              yield* drainResponse(mailFromResponse);
+
+              if (
+                mailFromResponse.status >= 200 &&
+                mailFromResponse.status < 300
+              ) {
+                returnPath = Option.getOrNull(decodeDomainName(candidate));
+              }
             }
           }
 
@@ -1133,14 +1204,15 @@ export const sesProviderLayer = Layer.effect(
           );
 
           if (accountResponse.status < 200 || accountResponse.status > 299) {
-            return yield* refusal(accountResponse).pipe(
-              Effect.map(toSendFailedOnly),
-              Effect.flatMap(Effect.fail)
-            );
+            return yield* refusal(accountResponse, () =>
+              evictRoleCache(settings)
+            ).pipe(Effect.map(toSendFailedOnly), Effect.flatMap(Effect.fail));
           }
 
-          const account = yield* accountResponse.json.pipe(
-            Effect.flatMap(decodeAccount),
+          const account = yield* decodeBoundedJson(
+            accountResponse,
+            decodeAccountJson
+          ).pipe(
             Effect.mapError(
               () =>
                 new SendFailed({
@@ -1160,32 +1232,35 @@ export const sesProviderLayer = Layer.effect(
           let canListIdentities = false;
           const identities: (typeof SesDiscoveredIdentity.Type)[] = [];
 
-          if (
-            listResponse !== null &&
-            listResponse.status >= 200 &&
-            listResponse.status < 300
-          ) {
-            canListIdentities = true;
+          if (listResponse !== null) {
+            if (listResponse.status >= 200 && listResponse.status < 300) {
+              canListIdentities = true;
 
-            const listed = yield* listResponse.json.pipe(
-              Effect.map(decodeIdentityList),
-              Effect.orElseSucceed(() => Option.none())
-            );
-
-            const candidates = (
-              Option.isSome(listed) ? (listed.value.EmailIdentities ?? []) : []
-            ).slice(0, MAX_INSPECTED_IDENTITIES);
-
-            for (const candidate of candidates) {
-              const detail = yield* inspectIdentity(
-                settings,
-                candidate.IdentityName,
-                candidate.IdentityType
+              const listed = yield* decodeBoundedJsonOption(
+                listResponse,
+                decodeIdentityListJson,
+                SES_LIST_MAX_RESPONSE_BYTES
               );
 
-              if (Option.isSome(detail)) {
-                identities.push(detail.value);
+              const candidates = (
+                Option.isSome(listed)
+                  ? (listed.value.EmailIdentities ?? [])
+                  : []
+              ).slice(0, MAX_INSPECTED_IDENTITIES);
+
+              for (const candidate of candidates) {
+                const detail = yield* inspectIdentity(
+                  settings,
+                  candidate.IdentityName,
+                  candidate.IdentityType
+                );
+
+                if (Option.isSome(detail)) {
+                  identities.push(detail.value);
+                }
               }
+            } else {
+              yield* drainResponse(listResponse);
             }
           }
 
@@ -1234,15 +1309,13 @@ export const sesProviderLayer = Layer.effect(
               const rate = yield* request(settings, "GET", ACCOUNT_PATH).pipe(
                 Effect.flatMap((response) => {
                   if (response.status >= 200 && response.status < 300) {
-                    return Effect.succeed(response);
+                    return decodeBoundedJson(response, decodeAccountJson);
                   }
 
                   return drainResponse(response).pipe(
-                    Effect.andThen(HttpClientResponse.filterStatusOk(response))
+                    Effect.andThen(Effect.fail("non-ok" as const))
                   );
                 }),
-                Effect.flatMap((response) => response.json),
-                Effect.flatMap(decodeAccount),
                 Effect.map((account) =>
                   Option.some(account.SendQuota.MaxSendRate).pipe(
                     Option.filter((value) => value > 0)
@@ -1275,15 +1348,13 @@ export const sesProviderLayer = Layer.effect(
         request(settings, "GET", ACCOUNT_PATH).pipe(
           Effect.flatMap((response) => {
             if (response.status >= 200 && response.status < 300) {
-              return Effect.succeed(response);
+              return decodeBoundedJson(response, decodeAccountJson);
             }
 
             return drainResponse(response).pipe(
-              Effect.andThen(HttpClientResponse.filterStatusOk(response))
+              Effect.andThen(Effect.fail("non-ok" as const))
             );
           }),
-          Effect.flatMap((response) => response.json),
-          Effect.flatMap(decodeAccount),
           Effect.map((account) =>
             Option.fromUndefinedOr(account.ProductionAccessEnabled)
           ),
@@ -1305,11 +1376,12 @@ export const sesProviderLayer = Layer.effect(
           );
 
           if (response.status < 200 || response.status > 299) {
-            return yield* refusal(response).pipe(Effect.flatMap(Effect.fail));
+            return yield* refusal(response, () =>
+              evictRoleCache(settings)
+            ).pipe(Effect.flatMap(Effect.fail));
           }
 
-          const sent = yield* response.json.pipe(
-            Effect.flatMap(decodeSent),
+          const sent = yield* decodeBoundedJson(response, decodeSentJson).pipe(
             Effect.mapError(
               () =>
                 new SendFailed({

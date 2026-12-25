@@ -9,7 +9,9 @@ const MAX_MIME_DEPTH = 8;
 
 const MAX_MIME_PARTS = 64;
 
-const MAX_HEADER_LINES = 256;
+const MAX_HEADER_ENTRIES = 256;
+
+const MAX_PHYSICAL_HEADER_LINES = 2048;
 
 const ENHANCED_STATUS_PATTERN =
   /^(?<cls>[45])\.(?<sub1>0|[1-9]\d*)\.(?<sub2>0|[1-9]\d*)$/u;
@@ -62,7 +64,8 @@ const parseHeadersAndBody = (raw: string) => {
   const headers = new Map<string, string[]>();
   let currentName: string | null = null;
   let currentValue = "";
-  let lineCount = 0;
+  let headerCount = 0;
+  let physicalLineCount = 0;
 
   const flush = () => {
     if (currentName === null) {
@@ -79,11 +82,11 @@ const parseHeadersAndBody = (raw: string) => {
   };
 
   for (const line of lines) {
-    if (lineCount >= MAX_HEADER_LINES) {
+    if (physicalLineCount >= MAX_PHYSICAL_HEADER_LINES) {
       break;
     }
 
-    lineCount += 1;
+    physicalLineCount += 1;
 
     if (line.startsWith(" ") || line.startsWith("\t")) {
       if (currentName !== null) {
@@ -94,6 +97,13 @@ const parseHeadersAndBody = (raw: string) => {
     }
 
     flush();
+
+    if (headerCount >= MAX_HEADER_ENTRIES) {
+      currentName = null;
+      currentValue = "";
+      break;
+    }
+
     const colonIndex = line.indexOf(":");
 
     if (colonIndex <= 0) {
@@ -104,6 +114,7 @@ const parseHeadersAndBody = (raw: string) => {
 
     currentName = line.slice(0, colonIndex).trim().toLowerCase();
     currentValue = line.slice(colonIndex + 1).trim();
+    headerCount += 1;
   }
 
   flush();

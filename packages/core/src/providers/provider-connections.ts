@@ -49,7 +49,15 @@ import {
   TEST_EMAIL_LIMIT,
   TestEmailSent,
 } from "@repo/domain";
-import { Context, DateTime, Duration, Effect, Option, Redacted } from "effect";
+import {
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Redacted,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Hex } from "effect/encoding";
 
@@ -1811,12 +1819,24 @@ export const configurePostmarkWebhooks = (id: ProviderConnectionId) =>
     const webhookSecret =
       existingSecret ?? (yield* generatePostmarkWebhookSecret);
 
-    const clearStagedSecret = connections
-      .updatePostmarkWebhookConfig(id, {
+    const clearStagedSecret = Effect.gen(function* clearIfStillStaged() {
+      const current = yield* connections.withCredentials(id);
+
+      if (
+        current.provider !== "postmark" ||
+        current.connection.postmark.webhookConfigured ||
+        current.credentials.webhookSecret === undefined ||
+        Redacted.value(current.credentials.webhookSecret) !==
+          Redacted.value(webhookSecret)
+      ) {
+        return;
+      }
+
+      yield* connections.updatePostmarkWebhookConfig(id, {
         webhookConfigured: false,
         webhookSecret: undefined,
-      })
-      .pipe(Effect.ignore);
+      });
+    }).pipe(Effect.ignore);
 
     // WARNING: Postmark probes the webhook URL synchronously during POST/PUT /webhooks, so any newly generated secret must be persisted before calling Postmark.
     if (stagedNewSecret) {
@@ -1846,8 +1866,10 @@ export const configurePostmarkWebhooks = (id: ProviderConnectionId) =>
         webhookUrl,
       })
       .pipe(
-        Effect.tapError(() =>
-          stagedNewSecret ? clearStagedSecret : Effect.void
+        Effect.onExit((exit) =>
+          Exit.isFailure(exit) && stagedNewSecret
+            ? clearStagedSecret
+            : Effect.void
         )
       );
 

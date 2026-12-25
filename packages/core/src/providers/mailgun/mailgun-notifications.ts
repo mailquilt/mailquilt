@@ -5,6 +5,7 @@ import {
 } from "@repo/domain";
 import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
+import { Digest } from "effect/crypto";
 
 import {
   DeliveryFeedback,
@@ -12,6 +13,7 @@ import {
 } from "../../delivery/delivery-feedback.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
+import { encodeUtf8 } from "../../shared/utf8.ts";
 import { ProviderConnections } from "../provider-connections.ts";
 import { buildMailgunNotificationsUrl } from "./mailgun-notifications-url.ts";
 import { InvalidMailgunWebhook, MailgunProvider } from "./mailgun-provider.ts";
@@ -77,11 +79,39 @@ const inOrganizationOf =
       Effect.provideService(CurrentOrganization, { id: target.organizationId })
     );
 
+const MS_PER_SECOND = 1000;
+
+const sha256Hex = (value: string) =>
+  Effect.gen(function* computeSha256Hex() {
+    const digest = yield* Digest.Digest;
+
+    return yield* digest.digestHex(Digest.sha256, encodeUtf8(value));
+  }).pipe(Effect.provide(Digest.layerWebCrypto), Effect.orDie);
+
+const buildSignatureClaim = (
+  timestamp: DateTime.Utc,
+  token: string | undefined,
+  expiresAt: DateTime.Utc
+) => {
+  if (token === undefined || token.length === 0) {
+    return Effect.succeed(undefined);
+  }
+
+  const timestampSeconds = Math.floor(
+    DateTime.toEpochMillis(timestamp) / MS_PER_SECOND
+  );
+
+  return sha256Hex(`${timestampSeconds}:${token}`).pipe(
+    Effect.map((hash) => ({ expiresAt, id: `mailgun-sig:${hash}` }))
+  );
+};
+
 /**
  * Handles one Mailgun webhook posted to a Mailgun Provider Connection's signed
  * notifications URL: verifies the connection still exists and has a sealed
  * HTTP webhook signing key, verifies Mailgun's HMAC-SHA256 signature and
- * timestamp window, deduplicates on `mailgun:<eventId>`, records bounces and
+ * timestamp window, claims the signature token to block swapped-payload
+ * replays, deduplicates on `mailgun:<eventId>`, records bounces and
  * complaints through `DeliveryFeedback`, and alerts owners if a Campaign is
  * automatically paused.
  */
@@ -90,6 +120,7 @@ export const receiveMailgunNotification = (
   body: string
 ) =>
   Effect.gen(function* receiveNotification() {
+    // WARNING: Mailgun signs only `${timestamp}${token}` (not `event-data`), so every verified signature token is claimed even for ignored events to block swapped-payload replays.
     const connections = yield* ProviderConnections;
     const mailgun = yield* MailgunProvider;
     const feedback = yield* DeliveryFeedback;
@@ -149,16 +180,35 @@ export const receiveMailgunNotification = (
       now,
     });
 
+    const expiresAt = DateTime.addDuration(now, MAILGUN_REPLAY_LIFETIME);
+
+    const signatureClaim = yield* buildSignatureClaim(
+      verified.timestamp,
+      verified.token,
+      expiresAt
+    );
+
     if (Option.isNone(verified.feedback)) {
+      if (signatureClaim !== undefined) {
+        const signatureFresh = yield* feedback
+          .claimMessage(signatureClaim)
+          .pipe(inOrganizationOf(target));
+
+        if (!signatureFresh) {
+          yield* Effect.logWarning(
+            "Mailgun webhook signature token was already used; ignoring replay"
+          );
+        }
+      }
+
       return;
     }
-
-    const expiresAt = DateTime.addDuration(now, MAILGUN_REPLAY_LIFETIME);
 
     const autoPaused = yield* feedback
       .record(
         { expiresAt, id: `mailgun:${verified.eventId}` },
-        verified.feedback.value
+        verified.feedback.value,
+        signatureClaim === undefined ? undefined : [signatureClaim]
       )
       .pipe(inOrganizationOf(target));
 

@@ -367,7 +367,7 @@ export const sendBillingPaymentFailedEmail = (input: {
 
     const rendered = billingPaymentFailedEmailContent({
       appOrigin,
-      billingUrl: appOrigin,
+      billingUrl: appOrigin === null ? null : `${appOrigin}/billing`,
       graceEndsIso: DateTimeMod.formatIso(input.graceEndsAt),
     });
 
@@ -389,7 +389,7 @@ export const sendBillingReadOnlyReminderEmail = (input: {
 
     const rendered = billingReadOnlyReminderEmailContent({
       appOrigin,
-      billingUrl: appOrigin,
+      billingUrl: appOrigin === null ? null : `${appOrigin}/billing`,
       day: input.day,
       deleteAfterIso: DateTimeMod.formatIso(input.deleteAfter),
     });

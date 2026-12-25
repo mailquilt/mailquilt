@@ -820,6 +820,127 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 ["reader4@example.test", "complaint"],
               ]
             );
+
+            assert.isDefined(feedback.recordBatchWithCount);
+
+            if (feedback.recordBatchWithCount !== undefined) {
+              const counted = yield* feedback.recordBatchWithCount([
+                {
+                  feedback: {
+                    expectedRecipient: "reader2@example.test",
+                    kind: "soft-bounce",
+                    providerMessageId: "msg-cnt_test_0002@acme.example",
+                  },
+                  message: { expiresAt: activeExpiry, id: "count-evt-new" },
+                },
+                {
+                  feedback: {
+                    expectedRecipient: "reader1@example.test",
+                    kind: "hard-bounce",
+                    providerMessageId: "msg-cnt_test_0001@acme.example",
+                  },
+                  message: {
+                    expiresAt: activeExpiry,
+                    id: "count-evt-already-hard",
+                  },
+                },
+                {
+                  feedback: {
+                    expectedRecipient: "wrong@example.test",
+                    kind: "complaint",
+                    providerMessageId: "msg-cnt_test_0005@acme.example",
+                  },
+                  message: {
+                    expiresAt: activeExpiry,
+                    id: "count-evt-mismatch",
+                  },
+                },
+                {
+                  feedback: {
+                    expectedRecipient: "reader2@example.test",
+                    kind: "soft-bounce",
+                    providerMessageId: "msg-cnt_test_0002@acme.example",
+                  },
+                  message: {
+                    expiresAt: activeExpiry,
+                    id: "count-evt-dup-in-batch",
+                  },
+                },
+                {
+                  feedback: {
+                    kind: "hard-bounce",
+                    providerMessageId: "unknown-count-message-id",
+                  },
+                  message: {
+                    expiresAt: activeExpiry,
+                    id: "count-evt-unknown",
+                  },
+                },
+              ]);
+
+              assert.strictEqual(counted.recordedCount, 1);
+              assert.deepStrictEqual(counted.autoPaused, []);
+            }
+
+            const sigClaim = {
+              expiresAt: activeExpiry,
+              id: "mailgun-sig:atomic-test-token",
+            };
+
+            const primaryFirst = {
+              expiresAt: activeExpiry,
+              id: "mailgun:atomic-evt-1",
+            };
+
+            const firstWithSig = yield* feedback.record(
+              primaryFirst,
+              {
+                expectedRecipient: "reader6@example.test",
+                kind: "hard-bounce",
+                providerMessageId: "msg-cnt_test_0006@acme.example",
+              },
+              [sigClaim]
+            );
+
+            assert.isTrue(Option.isNone(firstWithSig));
+
+            const swappedReplay = yield* feedback.record(
+              { expiresAt: activeExpiry, id: "mailgun:atomic-evt-2" },
+              {
+                expectedRecipient: "reader7@example.test",
+                kind: "hard-bounce",
+                providerMessageId: "msg-cnt_test_0007@acme.example",
+              },
+              [sigClaim]
+            );
+
+            assert.isTrue(Option.isNone(swappedReplay));
+
+            const [reader6Row] = yield* sql<{ readonly bounced: boolean }>`
+              select (hard_bounced_at is not null) as bounced
+              from campaign_recipients
+              where organization_id = ${ORG_ID}
+                and campaign_id = ${draft.id}
+                and email = 'reader6@example.test'
+            `;
+
+            const [reader7Row] = yield* sql<{ readonly bounced: boolean }>`
+              select (hard_bounced_at is not null) as bounced
+              from campaign_recipients
+              where organization_id = ${ORG_ID}
+                and campaign_id = ${draft.id}
+                and email = 'reader7@example.test'
+            `;
+
+            assert.isTrue(reader6Row?.bounced);
+            assert.isFalse(reader7Row?.bounced);
+
+            assert.isTrue(
+              yield* feedback.claimMessage({
+                expiresAt: activeExpiry,
+                id: "mailgun:atomic-evt-2",
+              })
+            );
           }).pipe(runAsOwner, Effect.provide(repos));
         })
     );

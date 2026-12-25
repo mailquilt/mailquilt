@@ -59,11 +59,12 @@ export interface MailgunVerifyWebhookInput {
   readonly now: DateTime.Utc;
 }
 
-/** A verified Mailgun webhook event with its replay ID, timestamp, and mapped delivery feedback (if any). */
+/** A verified Mailgun webhook event with its replay ID, timestamp, signature token, and mapped delivery feedback (if any). */
 export interface VerifiedMailgunWebhook {
   readonly eventId: string;
   readonly feedback: Option.Option<ProviderFeedback>;
   readonly timestamp: DateTime.Utc;
+  readonly token?: string;
 }
 
 /**
