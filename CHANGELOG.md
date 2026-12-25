@@ -4,6 +4,61 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-25
+
+Broad post-v0.8.0 security, reliability, database, billing, and dashboard hardening pass across 40 pull requests (0 new or removed OpenAPI operations — **198 operations** total; 5 additive database migrations), plus zero-config local disk image storage with built-in S3 migration for single-node self-hosting ([ADR 0031](docs/adr/0031-local-disk-image-storage-for-single-node-self-hosting.md)) and a self-hosted GitHub star/sponsor prompt.
+
+### Added
+
+- **Zero-config local disk image storage & S3 sync for self-hosting ([ADR 0031](docs/adr/0031-local-disk-image-storage-for-single-node-self-hosting.md); #792)**
+  - Added local disk storage behind the `Storage` port for single-node self-hosted installs (`MAILQUILT_HOSTED=false` and `MAILQUILT_RUNTIME_MODE=all`) using a persistent `storage` volume mounted at `/var/lib/mailquilt/storage` in [compose.yaml](compose.yaml) and [compose.coolify.yaml](compose.coolify.yaml) (pre-created in `Dockerfile` for both JIT and AOT images), or an explicit absolute path via `STORAGE_LOCAL_DIR`.
+  - Protected against accidental ephemeral writes with mountpoint detection (`/proc/self/mountinfo` + `stat.dev` fallback), startup writability probes, strict `realpath` prefix containment, symlink refusal (`O_NOFOLLOW`), and atomic temp-file writes. `S3_*` always takes precedence over the default mount.
+  - Added the `sync-local-to-s3` server subcommand (`bun apps/server/dist/main.mjs sync-local-to-s3` on JIT, `./mailquilt-server sync-local-to-s3` on AOT) to migrate local images to S3/R2 while preserving all existing `/images/:organizationId/:imageId` URLs, plus admin-only `InstanceSettings.imageStorage` and `pendingLocalStorageSync` readiness warnings on `/instance`.
+  - Added `has_local_storage` to anonymous `instance_heartbeat` telemetry while keeping `has_s3` strictly S3-only.
+
+- **Self-hosted GitHub star & sponsor prompt (#790)**
+  - Added a dismissible GitHub star and sponsor prompt on self-hosted Home Overview (`MAILQUILT_HOSTED=false`), a persistent link in Instance Settings, and `.github/FUNDING.yml`.
+
+### Security
+
+- **2FA step-up, Contact PII API-key scopes, Turnstile & public rate limits (#739, #770)**
+  - Enforced 2FA on step-up confirmation: `POST /api/account/step-up` now rejects password-only confirmation with `403 TwoFactorSignInRequired` when 2FA is enabled (`StepUpStatus.twoFactorEnabled` added).
+  - Required the `contacts:read` scope in addition to `campaigns:read` / `automations:read` for API-key calls to `GET .../campaigns/:campaignId/issues` and `GET .../automations/:automationId/runs`, which return Contact email PII.
+  - Enforced Turnstile on verification email resends, attached token-safe headers on `/invitations/accept`, and added bounded rate limiting and per-Organization upload concurrency caps across Contact import uploads, public tracking routes, preferences, and image endpoints.
+  - Allowed defensive security actions (revoking API keys, deleting incoming webhooks, integrations, invitations, members, and provider connections) while a hosted Billing Account is `read_only`.
+
+### Changed
+
+- **Database, boot migrations, Suppressions & unsubscribe integrity (#738, #740, #767, #772, #781, #782)**
+  - Hardened boot migrations for zero-downtime upgrades: scoped `lock_timeout` clearing strictly to `CONCURRENTLY` DDL, converted remaining `v0.8.0` index migrations to `CREATE INDEX CONCURRENTLY`, removed the live-table `SET UNLOGGED` rewrite from `rate_limits`, and fixed partition and AB-BA lock ordering.
+  - Added 5 additive migrations: `20261225022149_billing_missed_schedule_reasons`, `20261225025256_automation_branch_facts_and_run_steps_index`, `20261225065240_campaign_opt_out_on_unsubscribe`, `20261225070946_clamp_wait_duration_schedule`, and `20261225071353_confirmation_delivery_claims`.
+  - Preserved Organization-wide Opt-out on unsubscribe from any Campaign with an included Segment (`campaigns.opt_out_on_unsubscribe`), enforced monotonic Suppression ranks, deduplicated double opt-in confirmation sends via `confirmation_delivery_claims`, checked Suppressions against snapshotted `campaign_recipients.email`, ignored transient SendGrid `deferred` webhook events, and guarded Tag deletion with `409 TagInUse` when referenced by an Incoming Webhook mapping.
+
+- **Sending, Automations, Webhooks & Contact Imports reliability (#742, #749, #771, #777, #780)**
+  - Hardened Campaign/Transactional lifecycle guardrails (adding `"billing-read-only"` and `"plan-volume-limit-reached"` to `MissedScheduleReason`), fixed plain-text merge tags, fixed inline `startSending` clearing `sampleFirst` when `sampleSize` is null, and improved sample-health and outcome flushing.
+  - Hardened Automations execution with `DateTimeUtc` wire codecs, two-phase send claims, per-unit 365-day wait duration clamping, branch facts (`human_opened_at`, `clicked_url_hashes`), and Contact Import precedence and durability.
+
+- **Hosted Billing & multi-Organization isolation (#744, #747, #778, #781, #783)**
+  - Enforced Billing Account owner authorization on billing mutations (`BillingAccount.isBillingAccountOwner`), exposed `BillingAccount.organizationReadOnly` with a dedicated non-owner excess-Organization banner, enforced cross-Organization redaction, pinned Creem webhooks with replay-window guards and add-on preservation, tightened checkout add-on schema validation (`extraOrganizations: 0`, `extraVolumeBlocks: 0`), preserved single-Org Scale volume, and fixed usage rollover durability.
+
+- **Runtime, graceful shutdown, Providers, Redis & Compose hardening (#743, #745, #768, #776, #788)**
+  - Hardened sequential shutdown drain ordering and interruptible flushers across API and worker modes, raising `stop_grace_period` to `90s` in [compose.yaml](compose.yaml), [compose.coolify.yaml](compose.coolify.yaml), and [compose.cloud.yaml](compose.cloud.yaml).
+  - Hardened `OutboundGuard` deferral, tenant queue grouping, Redis invalidation/send-slot fallback, S3 error handling, SMTP/IMAP/Postmark/Mailgun adapters, and Cloudflare DNS 30-second response-body timeouts.
+  - Required `VALKEY_PASSWORD` (`--requirepass`) and digest-pinned `pgbouncer` and `valkey` images in [compose.cloud.yaml](compose.cloud.yaml), and synchronized OpenAPI metadata and ops documentation.
+
+- **Dashboard UI/UX, accessibility & responsive polish (#741, #746, #748, #750, #751, #752, #769, #773, #774, #775, #779, #785, #789)**
+  - Unified dashboard alert and billing banners on rounded `NoticeBanner` and aligned JS/CSS media queries onto Tailwind v4 `rem` breakpoints.
+  - Completed two dashboard quality sweeps across Home, Campaigns, Templates, Transactional, Audience, Segments, Automations, Providers, Sending Domains, Tracking Domains, Billing, Organizations, Auth, and Instance settings—fixing focus traps, `SearchablePicker` ARIA, clean-draft sync, live Sending Domain preflight, SES poll cache races, and dialog focus behavior.
+
+- **Engineering guardrails & test hygiene (#786, #787, #791)**
+  - Pruned redundant tests, unified shared test harnesses, enforced test-hygiene lint rules and file-size budgets, and added zero-Docker migration guardrails (`bun run check:migrations`) with live schema parity checks.
+
+- **Compatibility & upgrade notes**
+  - **OpenAPI:** 0 added and 0 removed operations (**198 operations**). Additive response fields: `InstanceSettings.imageStorage`, `InstanceSettings.pendingLocalStorageSync`, `BillingAccount.isBillingAccountOwner`, `BillingAccount.organizationReadOnly`, `StepUpStatus.twoFactorEnabled`, and two new `MissedScheduleReason` literals.
+  - **API key scopes & 2FA step-up:** API keys calling `GET .../campaigns/:campaignId/issues` or `GET .../automations/:automationId/runs` must now also hold `contacts:read`. Accounts with 2FA enabled can no longer satisfy `POST /api/account/step-up` with password-only confirmation (`403 TwoFactorSignInRequired`).
+  - **Self-hosted Docker & Coolify upgrades:** All 5 new migrations run automatically on boot. Existing Compose stacks without the new `storage:/var/lib/mailquilt/storage` volume continue working unchanged (image uploads stay disabled until you mount the volume or set `S3_*`). Existing `S3_*` configs keep using S3 automatically.
+  - **Cloud Compose (`compose.cloud.yaml`):** Set `VALKEY_PASSWORD` in `.env` before upgrading `compose.cloud.yaml` stacks.
+
 ## [0.8.0] - 2026-12-24
 
 Horizontal scaling & Cloud runtime stack (`MAILQUILT_RUNTIME_MODE` `all`/`api`/`worker` split, optional `REDIS_URL` backend, transaction-mode PgBouncer support, and `compose.cloud.yaml`), async `preparing` snapshotting for large Campaigns (>20,000 recipients), operational metrics (OTLP + internal Prometheus), deterministic performance budgets & nightly benchmark guard, bounded retention pruning, **198 OpenAPI operations** (+1 new endpoint, 0 removed), 7 database migrations (including non-transactional `CREATE INDEX CONCURRENTLY`), a broad hot-path performance pass, and a 20-PR structural refactor sweep.

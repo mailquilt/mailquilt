@@ -35,7 +35,7 @@ Mailquilt ships a dedicated [`compose.coolify.yaml`](https://github.com/mailquil
     | Cloudflare proxy in front of Coolify | `CF-Connecting-IP` |
     | Caddy (unless configured to overwrite `X-Real-IP`) | Leave empty |
 
-    You can also pin `MAILQUILT_VERSION` to a release tag (such as `0.8.0` for the default Bun JIT image, or `0.8.0-aot` / `latest-aot` for the experimental low-RAM AOT image—see [Choosing a runtime variant](/self-hosting/docker#choosing-a-runtime-variant-jit-vs-aot)) and set any pre-wired optional variables—`S3_*` to use object storage instead of the built-in `storage` volume, Google/GitHub OAuth credentials, `TURNSTILE_*`, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, or `DISABLE_TELEMETRY`. To pass advanced overrides such as `SYSTEM_MAILER_*`, `OTEL_*`, or `PUBLIC_PAGES_URL`, add them to the `mailquilt` service's `environment:` section in Coolify's compose editor (see [Configuration Reference](/self-hosting/configuration)).
+    You can also pin `MAILQUILT_VERSION` to a release tag (such as `0.8.1` for the default Bun JIT image, or `0.8.1-aot` / `latest-aot` for the experimental low-RAM AOT image—see [Choosing a runtime variant](/self-hosting/docker#choosing-a-runtime-variant-jit-vs-aot)) and set any pre-wired optional variables—`S3_*` to use object storage instead of the built-in `storage` volume, Google/GitHub OAuth credentials, `TURNSTILE_*`, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, or `DISABLE_TELEMETRY`. To pass advanced overrides such as `SYSTEM_MAILER_*`, `OTEL_*`, or `PUBLIC_PAGES_URL`, add them to the `mailquilt` service's `environment:` section in Coolify's compose editor (see [Configuration Reference](/self-hosting/configuration)).
 
   </Step>
 

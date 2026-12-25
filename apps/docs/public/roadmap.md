@@ -15,9 +15,9 @@
 - **Templates & Sending:** Visual block editor, MJML & raw HTML Templates, merge tags, automatic plain text & test sends, Amazon SES (IAM roles on hosted, access keys on self-hosted) & SMTP, live DKIM & DMARC send gate, scheduling, pause/resume/cancel.
 - **Reporting & API:** Campaign reports with delivery, click, unsubscribe, and bounce/complaint counts plus explicit Apple Mail Privacy Protection open notice, RFC 8058 one-click List-Unsubscribe headers, Public REST API & scoped `mq_` keys, Docker + PostgreSQL self-host image.
 
-## Phase 2 · Shipped (`v0.2.0` – `v0.8.0`) — Replace Sendy, listmonk, Mailchimp & Kit
+## Phase 2 · Shipped (`v0.2.0` – `v0.8.1`) — Replace Sendy, listmonk, Mailchimp & Kit
 
-- **Exit bar:** Paid hosted launch and native multi-provider support (shipped through `v0.8.0`).
+- **Exit bar:** Paid hosted launch and native multi-provider support (shipped through `v0.8.1`).
 - **Migration & Hygiene:** Importers (Mailchimp, Kit, Substack, Sendy, listmonk), built-in syntax/MX/disposable/role checks, sample-first sends & auto-pause on bounce/complaint spikes, optional BYO ZeroBounce, MillionVerifier, and Bouncer verification.
 - **Targeting & Events:** Contact & List detail pages, consent logs & GDPR JSON export, Tags, dynamic SQL-evaluated Segments, Events API, signed Incoming Webhooks, Transactional Messages API with 24-hour idempotency, custom Tracking Domains with on-demand TLS.
 - **Core Automations:** Visual builder (send, wait, branch, Tag, update & exit steps), triggers (list join, tag added/removed, field changed, event recorded, link clicked, email opened with Apple MPP warning), live Suppression & Opt-out check before every send.
