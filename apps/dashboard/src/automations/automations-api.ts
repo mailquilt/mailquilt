@@ -292,8 +292,12 @@ export const usePauseAutomation = (organizationId: OrganizationId) => {
       callApi((client) =>
         client.automations.pause({ params: { automationId, organizationId } })
       ),
-    onSuccess: (paused) =>
-      syncAutomationCache(queryClient, organizationId, paused),
+    onSuccess: async (paused) => {
+      await syncAutomationCache(queryClient, organizationId, paused);
+      void queryClient.invalidateQueries({
+        queryKey: runsKey(organizationId, paused.id),
+      });
+    },
   });
 };
 
@@ -306,8 +310,12 @@ export const useResumeAutomation = (organizationId: OrganizationId) => {
       callApi((client) =>
         client.automations.resume({ params: { automationId, organizationId } })
       ),
-    onSuccess: (resumed) =>
-      syncAutomationCache(queryClient, organizationId, resumed),
+    onSuccess: async (resumed) => {
+      await syncAutomationCache(queryClient, organizationId, resumed);
+      void queryClient.invalidateQueries({
+        queryKey: runsKey(organizationId, resumed.id),
+      });
+    },
   });
 };
 

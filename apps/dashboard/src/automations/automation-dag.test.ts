@@ -4,6 +4,7 @@ import {
   AutomationVersionIdSchema,
   CampaignHtml,
   CampaignSubject,
+  ContactFieldIdSchema,
   ListIdSchema,
   MailAddress,
   MAX_TEMPLATE_CONTENT_BYTES,
@@ -31,6 +32,15 @@ import {
   sendStepHasCustomContent,
   validateDraftDefinition,
 } from "./automation-dag.ts";
+import {
+  readAutomationDetailSearch,
+  readAutomationsIndexSearch,
+} from "./automation-search.ts";
+import {
+  isValidEventPropertyValue,
+  isValidHttpUrl,
+  parseTypedFieldValue,
+} from "./step-inspector/shared.tsx";
 
 const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
 const TAG_ID = TagIdSchema.make("tag_01h455vb4pex5vsknk084sn02q");
@@ -821,5 +831,151 @@ describe("Reordering steps in an automation definition", () => {
     };
 
     expect(hasUnpublishedVersionChanges(fakeAutomation, changed)).toBeTruthy();
+  });
+
+  it("rejects overlong, control-character, and NUL inputs against domain schemas", () => {
+    const overlongUrl = `https://example.com/${"a".repeat(4097)}`;
+    const controlUrl = "https://example.com/\npath";
+    const nulUrl = "https://example.com/\0path";
+
+    expect({
+      control: isValidHttpUrl(controlUrl),
+      nul: isValidHttpUrl(nulUrl),
+      overlong: isValidHttpUrl(overlongUrl),
+      valid: isValidHttpUrl("https://example.com/ok"),
+    }).toStrictEqual({
+      control: false,
+      nul: false,
+      overlong: false,
+      valid: true,
+    });
+
+    expect({
+      fieldNul: parseTypedFieldValue(undefined, "hello\0world").ok,
+      fieldOk: parseTypedFieldValue(undefined, "x".repeat(500)).ok,
+      fieldOverlong: parseTypedFieldValue(undefined, "x".repeat(501)).ok,
+    }).toStrictEqual({
+      fieldNul: false,
+      fieldOk: true,
+      fieldOverlong: false,
+    });
+
+    const updateId = StepIdSchema.make("upd_1");
+
+    const invalidDef: AutomationDefinition = {
+      entryStepId: updateId,
+      steps: [
+        {
+          fieldKey: "plan",
+          id: updateId,
+          kind: "update_field",
+          nextStepId: null,
+          value: "x".repeat(501),
+        },
+      ],
+      trigger: {
+        kind: "link_clicked",
+        reEntry: "once",
+        url: overlongUrl,
+      },
+    };
+
+    const issues = validateDraftDefinition(
+      invalidDef,
+      {
+        connections: [],
+        domains: [],
+        fields: [
+          {
+            createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+            id: ContactFieldIdSchema.make("fld_01h455vb4pex5vsknk084sn02q"),
+            key: "plan",
+            name: "Plan",
+            type: "text",
+          },
+        ],
+        lists: [],
+        tags: [],
+      },
+      { forPublish: false }
+    );
+
+    expect({
+      hasStepIssue: issues.some((issue) => issue.stepId === updateId),
+      hasTriggerIssue: issues.some((issue) =>
+        issue.message.startsWith("Trigger:")
+      ),
+    }).toStrictEqual({
+      hasStepIssue: true,
+      hasTriggerIssue: true,
+    });
+  });
+
+  it("coerces numeric and boolean URL search params for event, email, and stepId", () => {
+    expect(readAutomationsIndexSearch({ event: 404 })).toStrictEqual({
+      event: "404",
+    });
+    expect(readAutomationsIndexSearch({ event: true })).toStrictEqual({
+      event: "true",
+    });
+    expect(
+      readAutomationDetailSearch({ email: 42, stepId: 1, tab: "runs" })
+    ).toStrictEqual({
+      email: "42",
+      stepId: "1",
+      tab: "runs",
+    });
+  });
+
+  it("validates event property values against AutomationStepSchema without the 4 KiB EventProperties cap", () => {
+    expect(isValidEventPropertyValue("x".repeat(4090))).toBeTruthy();
+    expect(isValidEventPropertyValue("ok\0bad")).toBeFalsy();
+  });
+
+  it("flags send steps with invalid text or replyTo via AutomationStepSchema fallback", () => {
+    const sendId = StepIdSchema.make("send_1");
+
+    const validSendStep = {
+      document: null,
+      fromEmail: MailAddress.make("hello@example.com"),
+      fromName: null,
+      html: CampaignHtml.make("<p>Hi</p>"),
+      id: sendId,
+      kind: "send" as const,
+      nextStepId: null,
+      providerConnectionId: null,
+      replyTo: null,
+      subject: CampaignSubject.make("Welcome"),
+      text: null,
+      trackClicks: true,
+      trackOpens: false,
+    };
+
+    const invalidTextIssues = validateDraftDefinition(
+      {
+        ...BASE_DEF,
+        entryStepId: sendId,
+        steps: [{ ...validSendStep, text: "hello\0world" }],
+      },
+      LOOKUP,
+      { forPublish: false }
+    );
+
+    const invalidReplyToIssues = validateDraftDefinition(
+      {
+        ...BASE_DEF,
+        entryStepId: sendId,
+        steps: [{ ...validSendStep, replyTo: "not-an-email" }],
+      },
+      LOOKUP,
+      { forPublish: false }
+    );
+
+    expect(
+      invalidTextIssues.some((issue) => issue.stepId === sendId)
+    ).toBeTruthy();
+    expect(
+      invalidReplyToIssues.some((issue) => issue.stepId === sendId)
+    ).toBeTruthy();
   });
 });

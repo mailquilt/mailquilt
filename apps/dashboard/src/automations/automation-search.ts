@@ -9,10 +9,14 @@ import {
 import { flow, Schema } from "effect";
 import type { Types } from "effect";
 
-import { droppedIfInvalid, oneCursor } from "../search-in-url.ts";
+import {
+  coercedString,
+  droppedIfInvalid,
+  oneCursor,
+} from "../search-in-url.ts";
 
 const AutomationsIndexSearchInUrl = Schema.Struct({
-  event: Schema.optionalKey(droppedIfInvalid(EventName)),
+  event: Schema.optionalKey(droppedIfInvalid(coercedString(EventName))),
 });
 
 /** URL search state for `/automations`, allowing deep-links to create an event-triggered automation (ADR 0012). */
@@ -31,10 +35,10 @@ const TabSchema = Schema.Literals(["flow", "runs"]);
 const AutomationDetailSearchInUrl = Schema.Struct({
   after: Schema.optionalKey(droppedIfInvalid(AutomationRunIdSchema)),
   before: Schema.optionalKey(droppedIfInvalid(AutomationRunIdSchema)),
-  email: Schema.optionalKey(droppedIfInvalid(ContactSearch)),
+  email: Schema.optionalKey(droppedIfInvalid(coercedString(ContactSearch))),
   runId: Schema.optionalKey(droppedIfInvalid(AutomationRunIdSchema)),
   status: Schema.optionalKey(droppedIfInvalid(AutomationRunStatusSchema)),
-  stepId: Schema.optionalKey(droppedIfInvalid(StepIdSchema)),
+  stepId: Schema.optionalKey(droppedIfInvalid(coercedString(StepIdSchema))),
   tab: Schema.optionalKey(droppedIfInvalid(TabSchema)),
   versionId: Schema.optionalKey(droppedIfInvalid(AutomationVersionIdSchema)),
 });

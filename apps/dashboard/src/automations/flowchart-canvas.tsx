@@ -560,14 +560,81 @@ const handleBranchTabKeyDown = (
   tabs[next === "yes" ? 0 : 1]?.focus();
 };
 
+type FlowChainItem =
+  | { readonly kind: "ref"; readonly stepId: StepId }
+  | {
+      readonly kind: "step";
+      readonly step: Exclude<AutomationStep, { readonly kind: "branch" }>;
+    }
+  | {
+      readonly kind: "branch";
+      readonly noChain: readonly FlowChainItem[];
+      readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+      readonly yesChain: readonly FlowChainItem[];
+    };
+
+const buildFlowChain = (
+  startStepId: StepId | null,
+  stepsById: ReadonlyMap<StepId, AutomationStep>,
+  renderedStepIds: Set<StepId>
+) => {
+  const items: FlowChainItem[] = [];
+  let currentId: StepId | null = startStepId;
+
+  while (currentId !== null) {
+    if (renderedStepIds.has(currentId)) {
+      items.push({ kind: "ref", stepId: currentId });
+      break;
+    }
+
+    const step = stepsById.get(currentId);
+
+    if (step === undefined) {
+      break;
+    }
+
+    renderedStepIds.add(currentId);
+
+    if (step.kind === "branch") {
+      const yesChain = buildFlowChain(
+        step.yesStepId,
+        stepsById,
+        renderedStepIds
+      );
+
+      const noChain = buildFlowChain(step.noStepId, stepsById, renderedStepIds);
+
+      items.push({
+        kind: "branch",
+        noChain,
+        step,
+        yesChain,
+      });
+      break;
+    }
+
+    items.push({ kind: "step", step });
+
+    if (step.kind === "exit") {
+      break;
+    }
+
+    currentId = step.nextStepId;
+  }
+
+  return items;
+};
+
 const BranchNodeChildren = ({
   branchStep,
   context,
-  visited,
+  noChain,
+  yesChain,
 }: {
   readonly branchStep: Extract<AutomationStep, { readonly kind: "branch" }>;
   readonly context: ChainContext;
-  readonly visited: ReadonlySet<StepId>;
+  readonly noChain: readonly FlowChainItem[];
+  readonly yesChain: readonly FlowChainItem[];
 }) => {
   const [mobileBranch, setMobileBranch] = useState<"no" | "yes">("yes");
 
@@ -659,14 +726,7 @@ const BranchNodeChildren = ({
             terminal={branchStep.yesStepId === null}
           />
 
-          {branchStep.yesStepId === null ? null : (
-            <StepChain
-              context={context}
-              inBranch
-              startStepId={branchStep.yesStepId}
-              visited={visited}
-            />
-          )}
+          <StepChain context={context} inBranch items={yesChain} />
         </div>
 
         <div
@@ -697,14 +757,7 @@ const BranchNodeChildren = ({
             terminal={branchStep.noStepId === null}
           />
 
-          {branchStep.noStepId === null ? null : (
-            <StepChain
-              context={context}
-              inBranch
-              startStepId={branchStep.noStepId}
-              visited={visited}
-            />
-          )}
+          <StepChain context={context} inBranch items={noChain} />
         </div>
       </div>
     </>
@@ -802,61 +855,46 @@ const StepNodeCard = ({
 const StepChain = ({
   context,
   inBranch,
-  startStepId,
-  visited,
+  items,
 }: {
   readonly context: ChainContext;
   readonly inBranch: boolean;
-  readonly startStepId: StepId;
-  readonly visited: ReadonlySet<StepId>;
-}) => {
-  const nodes: React.ReactNode[] = [];
-  const localVisited = new Set(visited);
-  let currentId: StepId | null = startStepId;
-
-  while (currentId !== null) {
-    if (localVisited.has(currentId)) {
-      nodes.push(
+  readonly items: readonly FlowChainItem[];
+}) =>
+  items.map((item) => {
+    if (item.kind === "ref") {
+      return (
         <div
           className="rounded-md border border-kumo-hairline bg-kumo-elevated px-3 py-1.5 text-xs text-kumo-subtle"
-          key={`ref:${currentId}`}
+          key={`ref:${item.stepId}`}
         >
-          Continues to {currentId}
+          Continues to {item.stepId}
         </div>
       );
-      break;
     }
 
-    const step = context.stepsById.get(currentId);
-
-    if (step === undefined) {
-      break;
-    }
-
-    localVisited.add(currentId);
-
-    const stepDescription = describeStep(
-      step,
-      context.definition.steps,
-      context.lookup
-    );
-
-    if (step.kind === "branch") {
-      nodes.push(
-        <div className="flex w-full flex-col items-center" key={step.id}>
-          <StepNodeCard context={context} inBranch={inBranch} step={step} />
-          <BranchNodeChildren
-            branchStep={step}
+    if (item.kind === "branch") {
+      return (
+        <div className="flex w-full flex-col items-center" key={item.step.id}>
+          <StepNodeCard
             context={context}
-            visited={localVisited}
+            inBranch={inBranch}
+            step={item.step}
+          />
+          <BranchNodeChildren
+            branchStep={item.step}
+            context={context}
+            noChain={item.noChain}
+            yesChain={item.yesChain}
           />
         </div>
       );
-      break;
     }
 
+    const { step } = item;
+
     if (step.kind === "exit") {
-      nodes.push(
+      return (
         <StepNodeCard
           context={context}
           inBranch={inBranch}
@@ -864,12 +902,15 @@ const StepChain = ({
           step={step}
         />
       );
-      break;
     }
 
-    const { nextStepId } = step;
+    const stepDescription = describeStep(
+      step,
+      context.definition.steps,
+      context.lookup
+    );
 
-    nodes.push(
+    return (
       <div className="flex w-full flex-col items-center" key={step.id}>
         <StepNodeCard context={context} inBranch={inBranch} step={step} />
         <SeamInsertion
@@ -882,16 +923,11 @@ const StepChain = ({
           onStepPick={context.handleStepPick}
           readOnly={context.readOnly}
           slot={{ kind: "after", stepId: step.id }}
-          terminal={nextStepId === null}
+          terminal={step.nextStepId === null}
         />
       </div>
     );
-
-    currentId = nextStepId;
-  }
-
-  return nodes;
-};
+  });
 
 const EmptyFlowSlot = ({
   isMobile,
@@ -1152,6 +1188,11 @@ export const FlowchartCanvas = ({
     onInsertStep(slot, kind, triggerEl);
   };
 
+  const flowChain = useMemo(
+    () => buildFlowChain(definition.entryStepId, stepsById, new Set<StepId>()),
+    [definition.entryStepId, stepsById]
+  );
+
   const chainContext: ChainContext = {
     activeSlotKey: openPicker === null ? null : slotKeyOf(openPicker.slot),
     atStepLimit,
@@ -1261,8 +1302,7 @@ export const FlowchartCanvas = ({
             <StepChain
               context={chainContext}
               inBranch={false}
-              startStepId={definition.entryStepId}
-              visited={new Set()}
+              items={flowChain}
             />
           </>
         )}

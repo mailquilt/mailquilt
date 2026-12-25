@@ -13,6 +13,7 @@ import type {
 } from "@mailquilt/editor";
 import "@mailquilt/editor/react";
 import {
+  CampaignHtml,
   campaignHtmlBytes,
   MailAddress,
   MAX_CAMPAIGN_HTML_BYTES,
@@ -126,6 +127,7 @@ const SAMPLE_EMAIL = "preview@example.com";
 const ADDRESS_SLOT = "Your postal address goes here";
 const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
 const decodeRecipientEmail = Schema.decodeUnknownOption(MailAddress);
+const decodeCampaignHtml = Schema.decodeUnknownOption(CampaignHtml);
 
 const plainTextValidationError = (text: string | null) => {
   if (text === null) {
@@ -342,6 +344,10 @@ const htmlSaveValidationError = ({
     return "Enter email HTML content before saving.";
   }
 
+  if (html.includes("\0")) {
+    return "Email HTML cannot contain NUL characters.";
+  }
+
   const textError = plainTextValidationError(text);
 
   if (textError !== null) {
@@ -363,10 +369,18 @@ const htmlSaveValidationError = ({
       return `Email content exceeds the ${MAX_KB} KB limit (document, HTML, and plain text combined). Trim content before saving.`;
     }
 
-    return null;
+    return Option.isNone(decodeCampaignHtml(html))
+      ? "Email HTML isn’t valid. Remove unsupported characters and try again."
+      : null;
   }
 
-  return overBudget ? `Email HTML must stay under ${MAX_KB} KB.` : null;
+  if (overBudget) {
+    return `Email HTML must stay under ${MAX_KB} KB.`;
+  }
+
+  return Option.isNone(decodeCampaignHtml(html))
+    ? "Email HTML isn’t valid. Remove unsupported characters and try again."
+    : null;
 };
 
 type PendingEditorConfirm =

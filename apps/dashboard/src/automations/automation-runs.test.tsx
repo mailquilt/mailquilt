@@ -971,4 +971,228 @@ describe("step inspector event suggestions", () => {
     ).resolves.toBeTruthy();
     expect(onSearchChange).not.toHaveBeenCalled();
   });
+
+  it("keeps the Runs filter toolbar mounted while clearing a zero-match filter over placeholder data", async () => {
+    const unfilteredGate = Promise.withResolvers<undefined>();
+
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        async ({ request }) => {
+          const url = new URL(request.url);
+
+          if (url.searchParams.get("status") === "failed") {
+            return HttpResponse.json({
+              next: null,
+              previous: null,
+              runs: [],
+              start: 0,
+              total: 0,
+              versions: [],
+            });
+          }
+
+          await unfilteredGate.promise;
+
+          return HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [RUN_WAITING],
+            start: 0,
+            total: 1,
+            versions: [],
+          });
+        }
+      )
+    );
+
+    const Harness = () => {
+      const [search, setSearch] = useState<AutomationDetailSearch>({
+        status: "failed",
+        tab: "runs",
+      });
+
+      return (
+        <AutomationDetailPage
+          automationId={AUT_ID}
+          onSearchChange={setSearch}
+          organization={organization}
+          search={search}
+        />
+      );
+    };
+
+    renderWithOrganizations(<Harness />);
+
+    const clearBtn = await screen.findByRole("button", {
+      name: "Clear filters",
+    });
+
+    fireEvent.click(clearBtn);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Search by contact email")).toBeTruthy();
+    });
+    expect(screen.queryByText("No runs yet")).toBeNull();
+
+    unfilteredGate.resolve(undefined);
+
+    await expect(
+      screen.findByRole("button", { name: /diego\.morales@sunbelt\.io/u })
+    ).resolves.toBeTruthy();
+  });
+
+  it("invalidates Runs queries when pausing and resuming an automation", async () => {
+    let runStatus: "paused" | "waiting" = "waiting";
+    let status: "active" | "paused" = "active";
+    let runsFetches = 0;
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json({ ...ACTIVE_AUTOMATION, status })
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/pause`,
+        () => {
+          status = "paused";
+          runStatus = "paused";
+
+          return HttpResponse.json({ ...ACTIVE_AUTOMATION, status });
+        }
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/resume`,
+        () => {
+          status = "active";
+          runStatus = "waiting";
+
+          return HttpResponse.json({ ...ACTIVE_AUTOMATION, status });
+        }
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () => {
+          runsFetches += 1;
+
+          return HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [{ ...RUN_WAITING, status: runStatus }],
+            start: 0,
+            total: 1,
+            versions: [],
+          });
+        }
+      ),
+      ...baseHandlers().filter(
+        (handler) =>
+          !String(handler.info.path).endsWith(`/automations/${AUT_ID}`)
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{ tab: "runs" }}
+      />
+    );
+
+    await screen.findByText("Waiting");
+    const fetchesBeforePause = runsFetches;
+
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+
+    await waitFor(() => {
+      expect(runsFetches).toBeGreaterThan(fetchesBeforePause);
+    });
+    await expect(screen.findByText("Paused")).resolves.toBeTruthy();
+
+    const fetchesBeforeResume = runsFetches;
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+
+    await waitFor(() => {
+      expect(runsFetches).toBeGreaterThan(fetchesBeforeResume);
+    });
+    await expect(screen.findByText("Waiting")).resolves.toBeTruthy();
+  });
+
+  it("keeps focus inside RunHistoryInspector when retrying a failed step history load and uses dialog element on mobile", async () => {
+    let failSteps = true;
+    window.happyDOM?.setViewport({ height: 844, width: 390 });
+
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [RUN_FAILED],
+            start: 0,
+            total: 1,
+            versions: [],
+          })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs/${RUN_FAILED.id}/steps`,
+        () =>
+          failSteps
+            ? HttpResponse.json({ message: "Boom" }, { status: 500 })
+            : HttpResponse.json([
+                {
+                  detail: null,
+                  executedAt: "2026-11-14T14:22:30.000Z",
+                  runId: RUN_FAILED.id,
+                  status: "completed",
+                  stepId: "send_1",
+                },
+              ])
+      )
+    );
+
+    try {
+      renderWithOrganizations(
+        <AutomationDetailPage
+          automationId={AUT_ID}
+          onSearchChange={() => {}}
+          organization={organization}
+          search={{
+            runId: AutomationRunIdSchema.make(RUN_FAILED.id),
+            tab: "runs",
+          }}
+        />
+      );
+
+      const dialog = await screen.findByRole("dialog", {
+        name: "Run step history",
+      });
+
+      expect(dialog.tagName).toBe("DIALOG");
+      expect(dialog.getAttribute("aria-modal")).toBe("true");
+
+      const retryBtn = await within(dialog).findByRole("button", {
+        name: "Try again",
+      });
+
+      retryBtn.focus();
+      failSteps = false;
+      fireEvent.click(retryBtn);
+
+      await within(dialog).findByText(/Step history \(1 step recorded\)/u);
+
+      const closeBtn = within(dialog).getByRole("button", {
+        name: "Close step history",
+      });
+
+      expect(dialog.contains(document.activeElement)).toBeTruthy();
+      expect(document.activeElement).toBe(closeBtn);
+    } finally {
+      window.happyDOM?.setViewport({ height: 768, width: 1024 });
+    }
+  });
 });

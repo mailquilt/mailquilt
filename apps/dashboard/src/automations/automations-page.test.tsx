@@ -1348,4 +1348,49 @@ describe("automations starter blueprints", () => {
     ).resolves.toBeTruthy();
     expect(document.activeElement).toBe(eventInput);
   });
+
+  it("reconciles New automation list picker when lists load after a retry", async () => {
+    let failLists = true;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        failLists
+          ? HttpResponse.json({ message: "Boom" }, { status: 500 })
+          : HttpResponse.json([LIST_ROAST])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([TAG_ENGAGED])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([DEFAULT_PROVIDER])
+      ),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json([ACTIVE_SUMMARY])
+      )
+    );
+
+    renderWithOrganizations(<AutomationsPage organization={organization} />);
+
+    const alert = await screen.findByRole("alert");
+    failLists = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Couldn’t load lists/u)).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "New automation" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "New automation",
+    });
+
+    await waitFor(() => {
+      expect(within(dialog).getByText(LIST_ROAST.name)).toBeTruthy();
+    });
+  });
 });

@@ -13,6 +13,8 @@ import type {
   Tag,
 } from "@repo/domain";
 import {
+  AutomationStepSchema,
+  AutomationTriggerSchema,
   CampaignHtml,
   CampaignSubject,
   MailAddress,
@@ -1271,6 +1273,12 @@ export const sendingDomainStatusForEmail = (
   };
 };
 
+const decodeAutomationTrigger = Schema.decodeUnknownOption(
+  AutomationTriggerSchema
+);
+
+const decodeAutomationStep = Schema.decodeUnknownOption(AutomationStepSchema);
+
 const validateTriggerReferences = (
   trigger: AutomationTrigger,
   lookup: AutomationLookup
@@ -1430,7 +1438,11 @@ const validateSingleStep = (
   allSteps: readonly AutomationStep[]
 ) => {
   if (step.kind === "send") {
-    return validateSendStep(step, lookup, forPublish);
+    const sendIssues = validateSendStep(step, lookup, forPublish);
+
+    if (sendIssues.length > 0) {
+      return sendIssues;
+    }
   }
 
   if (
@@ -1458,7 +1470,20 @@ const validateSingleStep = (
   }
 
   if (step.kind === "branch") {
-    return validateBranchStep(step, lookup, forPublish, allSteps);
+    const branchIssues = validateBranchStep(step, lookup, forPublish, allSteps);
+
+    if (branchIssues.length > 0) {
+      return branchIssues;
+    }
+  }
+
+  if (Option.isNone(decodeAutomationStep(step))) {
+    return [
+      {
+        message: `${STEP_KIND_LABELS[step.kind]} step: Check this step’s values for unsupported characters or length limits.`,
+        stepId: step.id,
+      },
+    ];
   }
 
   return [] satisfies readonly DraftValidationIssue[];
@@ -1485,6 +1510,11 @@ export const validateDraftDefinition = (
 
   if (triggerIssue !== null) {
     issues.push(triggerIssue);
+  } else if (Option.isNone(decodeAutomationTrigger(definition.trigger))) {
+    issues.push({
+      message:
+        "Trigger: Check this trigger’s values for unsupported characters or length limits.",
+    });
   }
 
   const structural = validateAutomationDefinition(definition, {

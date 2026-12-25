@@ -16,7 +16,7 @@ import {
 } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requestLeaveWithUnsavedChanges } from "../layout/leave-guard-registry.ts";
@@ -3677,5 +3677,476 @@ describe("automation flowchart builder", () => {
       document.documentElement.style.fontSize = originalFontSize;
       window.happyDOM?.setViewport({ height: 768, width: 1024 });
     }
+  });
+
+  it("clears stale event property value on operator toggle and rejects NUL inline", async () => {
+    const eventAutomation = {
+      ...ACTIVE_AUTOMATION,
+      draftDefinition: {
+        entryStepId: "branch_1",
+        steps: [
+          {
+            condition: {
+              kind: "event_property",
+              operator: "eq",
+              propertyKey: "plan",
+              value: "pro",
+            },
+            id: "branch_1",
+            kind: "branch",
+            noStepId: null,
+            yesStepId: null,
+          },
+        ],
+        trigger: {
+          eventName: "order_placed",
+          kind: "event_recorded",
+          reEntry: "once",
+        },
+      },
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(eventAutomation)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Event plan equals/u })
+    );
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Branch step inspector",
+    });
+
+    const valueInput = within(inspector).getByLabelText("Value");
+    expect(valueInput).toHaveProperty("value", "pro");
+
+    fireEvent.change(valueInput, { target: { value: "bad\0value" } });
+    await expect(
+      within(inspector).findByText("Value cannot contain NUL characters.")
+    ).resolves.toBeTruthy();
+
+    await chooseSelectOption(
+      within(inspector).getByRole("combobox", { name: "Operator" }),
+      "Is set"
+    );
+    await waitFor(() => {
+      expect(within(inspector).queryByLabelText("Value")).toBeNull();
+    });
+
+    await chooseSelectOption(
+      within(inspector).getByRole("combobox", { name: "Operator" }),
+      "Equals"
+    );
+
+    expect(within(inspector).getByLabelText("Value")).toHaveProperty(
+      "value",
+      ""
+    );
+    expect(
+      within(inspector).queryByText("Value cannot contain NUL characters.")
+    ).toBeNull();
+  });
+
+  it("matches Wait duration unit select height class with the duration input on phones", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Wait.*Wait 3 days/u })
+    );
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Wait step inspector",
+    });
+
+    const unitSelect = within(inspector).getByRole("combobox", {
+      name: "Duration unit",
+    });
+
+    expect(unitSelect.className).toContain("max-sm:h-11");
+    expect(unitSelect.className).toContain("pointer-coarse:h-11");
+  });
+
+  it("rejects NUL bytes in HTML email editor mode inline without throwing", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Edit email" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Edit email content",
+    });
+
+    const htmlTextarea = await within(dialog).findByLabelText("Email HTML");
+    fireEvent.change(htmlTextarea, { target: { value: "<p>hi\0</p>" } });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Apply content" })
+    );
+
+    await expect(
+      within(dialog).findByText("Email HTML cannot contain NUL characters.")
+    ).resolves.toBeTruthy();
+  });
+
+  it("renders converging diamond DAG steps at most once with reference nodes", async () => {
+    const mergeStep = {
+      id: "add_merge",
+      kind: "add_tag",
+      nextStepId: null,
+      tagId: "tag_01h455vb4pex5vsknk084sn02q",
+    };
+
+    const diamondAutomation = {
+      ...ACTIVE_AUTOMATION,
+      draftDefinition: {
+        entryStepId: "b_1",
+        steps: [
+          {
+            condition: {
+              kind: "has_tag",
+              tagId: "tag_01h455vb4pex5vsknk084sn02q",
+            },
+            id: "b_1",
+            kind: "branch",
+            noStepId: "b_2",
+            yesStepId: "b_2",
+          },
+          {
+            condition: {
+              kind: "has_tag",
+              tagId: "tag_01h455vb4pex5vsknk084sn02q",
+            },
+            id: "b_2",
+            kind: "branch",
+            noStepId: "add_merge",
+            yesStepId: "add_merge",
+          },
+          mergeStep,
+        ],
+        trigger: ACTIVE_AUTOMATION.draftDefinition.trigger,
+      },
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(diamondAutomation)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await screen.findByText("Continues to b_2");
+
+    const outerBranchGrid = document.querySelector(".mq-branch-grid");
+    const outerYesCol = outerBranchGrid?.children.item(0);
+    const outerNoCol = outerBranchGrid?.children.item(1);
+    const innerBranchGrid = outerYesCol?.querySelector(".mq-branch-grid");
+    const innerYesCol = innerBranchGrid?.children.item(0);
+    const innerNoCol = innerBranchGrid?.children.item(1);
+
+    expect({
+      addMergeCount: document.querySelectorAll('[data-step-id="add_merge"]')
+        .length,
+      b2Count: document.querySelectorAll('[data-step-id="b_2"]').length,
+      innerNoHasAddMerge: Boolean(
+        innerNoCol?.querySelector('[data-step-id="add_merge"]')
+      ),
+      innerNoHasStub:
+        innerNoCol?.textContent?.includes("Continues to add_merge") ?? false,
+      innerYesHasAddMerge: Boolean(
+        innerYesCol?.querySelector('[data-step-id="add_merge"]')
+      ),
+      outerNoHasB2: Boolean(outerNoCol?.querySelector('[data-step-id="b_2"]')),
+      outerNoHasStub:
+        outerNoCol?.textContent?.includes("Continues to b_2") ?? false,
+      outerYesHasAddMerge: Boolean(
+        outerYesCol?.querySelector('[data-step-id="add_merge"]')
+      ),
+      outerYesHasB2: Boolean(
+        outerYesCol?.querySelector('[data-step-id="b_2"]')
+      ),
+    }).toStrictEqual({
+      addMergeCount: 1,
+      b2Count: 1,
+      innerNoHasAddMerge: false,
+      innerNoHasStub: true,
+      innerYesHasAddMerge: true,
+      outerNoHasB2: false,
+      outerNoHasStub: true,
+      outerYesHasAddMerge: true,
+      outerYesHasB2: true,
+    });
+  });
+
+  it("closes StepInspector cleanly, clears invalid error, and unlocks mobile body scroll when background refetch removes the step", async () => {
+    window.happyDOM?.setViewport({ height: 844, width: 390 });
+    let stepRemoved = false;
+
+    const removedAutomation = {
+      ...ACTIVE_AUTOMATION,
+      draftDefinition: {
+        ...ACTIVE_AUTOMATION.draftDefinition,
+        steps: ACTIVE_AUTOMATION.draftDefinition.steps
+          .filter((s) => s.id !== "wait_1")
+          .map((s) => (s.id === "send_1" ? { ...s, nextStepId: null } : s)),
+      },
+      updatedAt: "2026-11-11T10:00:00.000Z",
+    };
+
+    const queryClients: ReturnType<typeof useQueryClient>[] = [];
+
+    const ClientCapture = () => {
+      const client = useQueryClient();
+
+      useEffect(() => {
+        queryClients.push(client);
+      }, [client]);
+
+      return null;
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () =>
+          HttpResponse.json(stepRemoved ? removedAutomation : ACTIVE_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    try {
+      renderWithOrganizations(
+        <>
+          <ClientCapture />
+          <AutomationDetailPage
+            automationId={AUT_ID}
+            onSearchChange={() => {}}
+            organization={organization}
+            search={{}}
+          />
+        </>
+      );
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: /^Wait.*Wait 3 days/u })
+      );
+
+      const dialog = await screen.findByRole("dialog", {
+        name: "Wait step inspector",
+      });
+
+      expect({
+        ariaModal: dialog.getAttribute("aria-modal"),
+        overflow: document.body.style.overflow,
+        tagName: dialog.tagName,
+      }).toStrictEqual({
+        ariaModal: "true",
+        overflow: "hidden",
+        tagName: "DIALOG",
+      });
+
+      const durationInput = within(dialog).getByLabelText("Duration");
+      fireEvent.change(durationInput, { target: { value: "0" } });
+      await within(dialog).findByRole("alert");
+
+      stepRemoved = true;
+
+      await act(async () => {
+        await queryClients.at(-1)?.invalidateQueries();
+      });
+
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("dialog", { name: "Wait step inspector" })
+        ).toBeNull();
+      });
+
+      expect({
+        inspectorState:
+          document.querySelector<HTMLElement>(".mq-auto-workspace")?.dataset
+            .inspector,
+        overflow: document.body.style.overflow,
+      }).toStrictEqual({
+        inspectorState: "closed",
+        overflow: "",
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /^Send email/u }));
+      await expect(
+        screen.findByRole("dialog", { name: "Send email step inspector" })
+      ).resolves.toBeTruthy();
+    } finally {
+      document.body.style.overflow = "";
+      window.happyDOM?.setViewport({ height: 768, width: 1024 });
+    }
+  });
+
+  it("ignores same-target clicks during invalid edits, clears selectedTarget when switching to Runs, and restores focus after DetailSubbar link navigation", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () =>
+          HttpResponse.json({
+            ...ACTIVE_AUTOMATION,
+            draftDefinition: {
+              ...ACTIVE_AUTOMATION.draftDefinition,
+              steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((s) =>
+                s.id === "send_1"
+                  ? { ...s, fromEmail: "hello@unverified-example.com" }
+                  : s
+              ),
+            },
+          })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [],
+            start: 0,
+            total: 0,
+            versions: [],
+          })
+      ),
+      ...commonHandlers()
+    );
+
+    const Harness = () => {
+      const [search, setSearch] = useState<AutomationDetailSearch>({});
+
+      return (
+        <AutomationDetailPage
+          automationId={AUT_ID}
+          onSearchChange={setSearch}
+          organization={organization}
+          search={search}
+        />
+      );
+    };
+
+    renderWithOrganizations(<Harness />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Publish v3/u }));
+
+    const alert = await screen.findByRole("alert");
+
+    const fixLink = within(alert).getByRole("button", {
+      name: /Send email step: Add and verify sending domain unverified-example\.com/u,
+    });
+
+    fireEvent.click(fixLink);
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Send email step inspector",
+    });
+
+    const subjectInput = within(inspector).getByLabelText("Subject");
+    fireEvent.change(subjectInput, { target: { value: " " } });
+
+    const sendBtn = document.querySelector<HTMLButtonElement>(
+      '[data-step-id="send_1"]'
+    );
+
+    if (sendBtn === null) {
+      throw new Error("Expected send_1 node button to be rendered.");
+    }
+
+    fireEvent.click(sendBtn);
+
+    expect(
+      within(inspector).queryByRole("button", { name: "Discard invalid edit" })
+    ).toBeNull();
+
+    fireEvent.click(
+      within(inspector).getByRole("button", { name: "Close inspector" })
+    );
+    fireEvent.click(
+      await within(inspector).findByRole("button", {
+        name: "Discard invalid edit",
+      })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("complementary", {
+          name: "Send email step inspector",
+        })
+      ).toBeNull();
+    });
+    expect(document.activeElement).toBe(sendBtn);
+
+    fireEvent.click(sendBtn);
+    await screen.findByRole("complementary", {
+      name: "Send email step inspector",
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Runs/u }));
+    await screen.findByText("No runs yet");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Flow" }));
+    await screen.findByRole("button", { name: /^Wait.*Wait 3 days/u });
+    expect(
+      screen.queryByRole("complementary", {
+        name: "Send email step inspector",
+      })
+    ).toBeNull();
   });
 });
