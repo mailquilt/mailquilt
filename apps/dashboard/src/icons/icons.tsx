@@ -21,6 +21,7 @@ import {
   Delete02Icon,
   Download01Icon,
   Edit02Icon,
+  FavouriteIcon,
   FileImportIcon,
   FlashIcon,
   Flowchart01Icon,
@@ -50,6 +51,7 @@ import {
   SidebarLeftIcon,
   SquareLock02Icon,
   SquareUnlock02Icon,
+  StarIcon as HugeStarIcon,
   Sun03Icon,
   Tag01Icon,
   Tag02Icon,
@@ -221,6 +223,7 @@ export const FileArrowUpIcon = hugeicon(FileImportIcon, "FileArrowUpIcon");
 export const FileCsvIcon = hugeicon(Csv01Icon, "FileCsvIcon");
 export const GearSixIcon = hugeicon(Settings02Icon, "GearSixIcon");
 export const HardDrivesIcon = hugeicon(ServerStack01Icon, "HardDrivesIcon");
+export const HeartIcon = hugeicon(FavouriteIcon, "HeartIcon");
 export const HouseIcon = hugeicon(Home03Icon, "HouseIcon");
 export const LayoutIcon = hugeicon(WebDesign01Icon, "LayoutIcon");
 export const LinkIcon = hugeicon(Link02Icon, "LinkIcon");
@@ -249,6 +252,7 @@ export const PlayIcon = hugeicon(HugePlayIcon, "PlayIcon");
 export const PlusIcon = hugeicon(Add01Icon, "PlusIcon");
 export const SidebarSimpleIcon = hugeicon(SidebarLeftIcon, "SidebarSimpleIcon");
 export const SignOutIcon = hugeicon(Logout03Icon, "SignOutIcon");
+export const StarIcon = hugeicon(HugeStarIcon, "StarIcon");
 export const SunIcon = hugeicon(Sun03Icon, "SunIcon");
 export const ArchiveIcon = hugeicon(Archive01Icon, "ArchiveIcon");
 export const ClockIcon = hugeicon(Clock01Icon, "ClockIcon");

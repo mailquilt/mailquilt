@@ -90,6 +90,7 @@ import {
   useUpdateTelemetry,
 } from "./instance-api.ts";
 import { InstanceBillingAccountsSection } from "./instance-billing-accounts-section.tsx";
+import { OpenSourceSection } from "./support-mailquilt.tsx";
 import { TelemetryDocsLink } from "./telemetry-docs-link.tsx";
 
 const signUpErrorMessage = (error: Error) =>
@@ -1643,7 +1644,7 @@ const Settings = ({
         )}
         <TelemetrySection telemetry={settings.telemetry} />
         <InstanceOrganizationsSection />
-        {hosted ? <InstanceBillingAccountsSection /> : null}
+        {hosted ? <InstanceBillingAccountsSection /> : <OpenSourceSection />}
       </div>
     </>
   );
