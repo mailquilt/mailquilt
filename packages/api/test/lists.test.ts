@@ -551,7 +551,8 @@ layer(TestApp, { timeout: "2 minutes" })("Lists", (test) => {
 
         yield* sql`
           update organizations
-          set suspended_at = now()
+          set suspended_at = now(),
+              suspended_reason = 'Policy violation'
           where id = ${params.organizationId}
         `;
 

@@ -1,4 +1,5 @@
 import { assert, layer } from "@effect/vitest";
+import { MailquiltApi } from "@repo/contract";
 import { QueueInbox, SesOutbox, SystemMailerOutbox } from "@repo/core/testing";
 import {
   campaignAutoPausedEmailSubject,
@@ -10,11 +11,13 @@ import type { CampaignId, ListId, OrganizationId } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
 import { DateTime, Effect, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { newList } from "./campaign-emails.ts";
-import { QueueWorker, TestApp } from "./harness.ts";
+import { APP_URL, AppFetchWithClock, QueueWorker, TestApp } from "./harness.ts";
 import {
   nextSnsMessageId,
   notification,
@@ -112,6 +115,26 @@ const createSesCampaign = (
 const waitForSentCount = (owner: SesOrganization, campaignId: CampaignId) =>
   owner.client.campaigns.get({
     params: { ...owner.params, campaignId },
+  });
+
+const clockedApiClient = (token: string) =>
+  Effect.gen(function* makeClockedApiClient() {
+    const fetchWithClock = yield* AppFetchWithClock;
+    const context = yield* Effect.context<never>();
+    const run = Effect.runPromiseWith(context);
+
+    const clockedFetch: typeof globalThis.fetch = (input, init) =>
+      run(fetchWithClock(input, init));
+
+    return yield* HttpApiClient.make(MailquiltApi, {
+      baseUrl: APP_URL,
+      transformClient: HttpClient.mapRequest(
+        HttpClientRequest.setHeader("authorization", `Bearer ${token}`)
+      ),
+    }).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(FetchHttpClient.Fetch, clockedFetch)
+    );
   });
 
 const MINUTE_MS = 60_000;
@@ -843,7 +866,16 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           yield* TestClock.withLive(worker.deliverAll);
+
+          const beforeReset = yield* waitForSentCount(owner, draft.id);
+
+          assert.isNotNull(beforeReset.sampleEvaluateAt);
+
+          yield* TestClock.setTime(
+            DateTime.toEpochMillis(beforeReset.sampleEvaluateAt)
+          );
           yield* inbox.takeAll;
+          yield* TestClock.setTime(0);
 
           yield* sql`
             update campaigns
@@ -866,7 +898,11 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           yield* TestClock.setTime(DateTime.toEpochMillis(evaluateAt));
 
-          const [evalMessage] = yield* inbox.takeAll;
+          const evalMessages = yield* inbox.takeAll;
+
+          assert.lengthOf(evalMessages, 1);
+
+          const [evalMessage] = evalMessages;
 
           assert.isDefined(evalMessage);
           assert.strictEqual(evalMessage._tag, "EvaluateCampaignSample");
@@ -932,17 +968,29 @@ layer(TestApp, { timeout: "2 minutes" })(
             params: { ...owner.params, campaignId: draft.id },
           });
 
-          yield* inbox.takeAll;
           yield* TestClock.setTime(
             DateTime.toEpochMillis(evaluateAt) + MINUTE_MS
           );
+          yield* inbox.takeAll;
 
-          const resumed = yield* owner.client.campaigns.resume({
+          const apiKey = yield* owner.client.apiKeys.create({
+            params: owner.params,
+            payload: {
+              name: "Clocked Resume Key",
+              scopes: ["campaigns:write"],
+            },
+          });
+
+          const clockedClient = yield* clockedApiClient(apiKey.token);
+
+          const resumed = yield* clockedClient.campaigns.resume({
             params: { ...owner.params, campaignId: draft.id },
           });
 
           assert.strictEqual(resumed.status, "sending");
           assert.isNull(resumed.sampleEvaluatedAt);
+
+          yield* TestClock.setTime(0);
 
           const messages = yield* inbox.takeAll;
           const [evalMessage] = messages;
