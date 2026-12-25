@@ -75,6 +75,7 @@ const baseAccount = {
   monthlySendLimit: 1_000_000,
   organizationCount: 1,
   organizationLimit: 1,
+  organizationReadOnly: false,
   ownerUserId: "usr_01jq8m4k9v2x7m3n5p8q1r2s3t",
   perOrganizationMonthlySendLimit: null,
   plan: "pro",
@@ -643,6 +644,7 @@ describe("Organization Billing tab", () => {
             ...baseAccount,
             deleteAfter: "2027-01-19T00:00:00.000Z",
             hasProviderSubscription: false,
+            organizationReadOnly: true,
             readOnlySince: "2026-12-20T00:00:00.000Z",
             status: "read_only",
           },
@@ -795,6 +797,7 @@ describe("Organization Billing tab", () => {
           billingAccount: {
             ...baseAccount,
             deleteAfter: "2027-01-19T00:00:00.000Z",
+            organizationReadOnly: true,
             readOnlySince: "2026-12-20T00:00:00.000Z",
             status: "read_only",
           },
@@ -928,6 +931,7 @@ describe("Organization Billing tab", () => {
             monthlySendLimit: 20_000_000,
             organizationCount: 6,
             organizationLimit: 7,
+            organizationReadOnly: true,
             perOrganizationMonthlySendLimit: 1_000_000,
             plan: "agency",
             readOnlySince: "2026-12-20T00:00:00.000Z",
@@ -1932,6 +1936,7 @@ describe("Organization Billing tab", () => {
             monthlySendLimit: 10_000_000,
             organizationCount: 3,
             organizationLimit: 5,
+            organizationReadOnly: true,
             perOrganizationMonthlySendLimit: 1_000_000,
             plan: "agency",
             readOnlySince: "2026-12-20T00:00:00.000Z",
@@ -2592,6 +2597,7 @@ describe("trial extension CTA", () => {
             hasProviderCustomer: false,
             hasProviderSubscription: false,
             monthlySendLimit: 10_000,
+            organizationReadOnly: true,
             readOnlySince: "2026-12-22T00:00:00.000Z",
             status: "read_only",
             trialEndsAt: "2026-12-22T00:00:00.000Z",
@@ -2970,5 +2976,41 @@ describe("trial extension CTA", () => {
         "Only the billing account owner can change the plan or open billing."
       )
     ).toBeDefined();
+  });
+
+  it("shows a read-only alert without owner CTAs for non-owners in an excess Agency organization", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            isBillingAccountOwner: false,
+            monthlySendLimit: 1_000_000,
+            organizationCount: 1,
+            organizationLimit: 1,
+            organizationReadOnly: true,
+            ownerUserId: null,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: "agency",
+            status: "active",
+          })
+        )
+      )
+    );
+
+    renderSettingsBilling({ organization: MEMBER_ORG });
+
+    await expect(
+      screen.findByText(
+        "This organization is over the plan limit and read-only"
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText(
+        "Sending and writes stay paused for this organization until the billing account owner updates the plan or removes excess organizations."
+      )
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: "Add extra organizations" })
+    ).toBeNull();
   });
 });

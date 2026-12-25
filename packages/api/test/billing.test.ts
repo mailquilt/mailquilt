@@ -110,13 +110,18 @@ type Client = Effect.Success<typeof signedInClient>;
 
 const assertNonOwnerBillingIsolated = (
   billing: OrganizationBilling,
-  expectedAccountId: string
+  expectedAccountId: string,
+  expectedOrganizationReadOnly = false
 ) => {
   assert.strictEqual(billing.billingAccount?.id, expectedAccountId);
   assert.strictEqual(billing.billingAccount?.isBillingAccountOwner, false);
   assert.isNull(billing.billingAccount?.ownerUserId);
   assert.strictEqual(billing.billingAccount?.organizationCount, 1);
   assert.strictEqual(billing.billingAccount?.organizationLimit, 1);
+  assert.strictEqual(
+    billing.billingAccount?.organizationReadOnly,
+    expectedOrganizationReadOnly
+  );
   assert.strictEqual(billing.billingAccount?.extraOrganizations, 0);
   assert.strictEqual(billing.billingAccount?.extraVolumeBlocks, 0);
   assert.isNull(billing.billingAccount?.firstSendAt);
@@ -2047,6 +2052,19 @@ layer(
         assert.strictEqual(afterActivate.billingAccount?.status, "active");
         assert.strictEqual(afterActivate.billingAccount?.organizationCount, 2);
         assert.strictEqual(afterActivate.billingAccount?.organizationLimit, 1);
+        assert.strictEqual(
+          afterActivate.billingAccount?.organizationReadOnly,
+          false
+        );
+
+        const org2AfterActivate = yield* owner.billing.get({
+          params: { organizationId: org2.id },
+        });
+
+        assert.strictEqual(
+          org2AfterActivate.billingAccount?.organizationReadOnly,
+          true
+        );
 
         const org1List = yield* owner.lists.create({
           params: params1,
@@ -2070,6 +2088,125 @@ layer(
 
         const afterDelete = yield* owner.billing.get({ params: params1 });
         assert.strictEqual(afterDelete.billingAccount?.organizationCount, 1);
+      })
+  );
+
+  test.effect(
+    "exposes organizationReadOnly without leaking sibling org counts to non-owners in excess Agency organizations",
+    () =>
+      Effect.gen(function* testExcessAgencyNonOwnerReadOnly() {
+        const owner = yield* signedInClient;
+
+        const org1 = yield* owner.organizations.create({
+          payload: { name: "Excess Agency Org 1" },
+        });
+
+        const params1 = { organizationId: org1.id };
+        const initial = yield* owner.billing.get({ params: params1 });
+        const billingAccountId = initial.billingAccount?.id;
+
+        if (billingAccountId === undefined) {
+          return yield* Effect.die(new Error("Expected Billing Account ID"));
+        }
+
+        const activateRes = yield* postCreemWebhook({
+          eventType: "checkout.completed",
+          id: "evt_excess_agency_activate",
+          object: {
+            customer: { id: "cust_excess_agency_1" },
+            metadata: { billingAccountId },
+            product: { id: "prod_agency_mo" },
+            subscription: { id: "sub_excess_agency_1" },
+          },
+        });
+
+        assert.strictEqual(activateRes.status, 200);
+
+        const upgraded = yield* owner.billing.updatePlan({
+          params: params1,
+          payload: {
+            billingInterval: "monthly",
+            extraOrganizations: 1,
+            extraVolumeBlocks: 0,
+            plan: "agency",
+          },
+        });
+
+        assert.strictEqual(upgraded.billingAccount?.organizationLimit, 6);
+
+        let sixthOrgId = org1.id;
+
+        for (let index = 2; index <= 6; index += 1) {
+          const created = yield* owner.organizations.create({
+            payload: { name: `Excess Agency Org ${index}` },
+          });
+
+          if (index === 6) {
+            sixthOrgId = created.id;
+          }
+        }
+
+        const org1Member = yield* inviteAndJoin(owner, org1.id, "member");
+        const org6Member = yield* inviteAndJoin(owner, sixthOrgId, "member");
+
+        const cancelRes = yield* postCreemWebhook({
+          eventType: "subscription.canceled",
+          id: "evt_excess_agency_cancel",
+          object: {
+            customer: "cust_excess_agency_1",
+            id: "sub_excess_agency_1",
+          },
+        });
+
+        assert.strictEqual(cancelRes.status, 200);
+
+        const reactivateRes = yield* postCreemWebhook({
+          eventType: "checkout.completed",
+          id: "evt_excess_agency_reactivate",
+          object: {
+            customer: { id: "cust_excess_agency_1" },
+            metadata: { billingAccountId },
+            product: { id: "prod_agency_mo" },
+            subscription: { id: "sub_excess_agency_2" },
+          },
+        });
+
+        assert.strictEqual(reactivateRes.status, 200);
+
+        const afterReactivate = yield* owner.billing.get({ params: params1 });
+        assert.strictEqual(afterReactivate.billingAccount?.status, "active");
+        assert.strictEqual(
+          afterReactivate.billingAccount?.extraOrganizations,
+          0
+        );
+        assert.strictEqual(
+          afterReactivate.billingAccount?.organizationLimit,
+          5
+        );
+        assert.strictEqual(
+          afterReactivate.billingAccount?.organizationCount,
+          6
+        );
+
+        const org1MemberBilling = yield* org1Member.client.billing.get({
+          params: params1,
+        });
+
+        assertNonOwnerBillingIsolated(
+          org1MemberBilling,
+          billingAccountId,
+          false
+        );
+
+        const org6MemberBilling = yield* org6Member.client.billing.get({
+          params: { organizationId: sixthOrgId },
+        });
+
+        assertNonOwnerBillingIsolated(
+          org6MemberBilling,
+          billingAccountId,
+          true
+        );
       })
   );
 

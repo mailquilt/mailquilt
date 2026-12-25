@@ -75,6 +75,7 @@ const billingPayload = (
     monthlySendLimit: 1_000_000,
     organizationCount: overrides.organizationCount ?? 1,
     organizationLimit: overrides.organizationLimit ?? 1,
+    organizationReadOnly: overrides.status === "read_only",
     ownerUserId: overrides.ownerUserId ?? OWNER_USER_ID,
     perOrganizationMonthlySendLimit: null,
     plan: overrides.plan ?? "pro",

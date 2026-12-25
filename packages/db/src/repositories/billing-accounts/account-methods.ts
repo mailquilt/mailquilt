@@ -30,6 +30,7 @@ import {
 import type {
   BillingAccount,
   BillingAccountId,
+  BillingStatus,
   OnboardingGoal,
   OrganizationId,
   UserId,
@@ -65,6 +66,16 @@ import {
 } from "./shared.ts";
 import type { BillingSharedQueries } from "./shared.ts";
 import type { BillingUsageFlusher } from "./usage-flusher.ts";
+
+const isOrganizationRankReadOnly = (
+  status: BillingStatus,
+  rankIndex: number,
+  organizationLimit: number
+) =>
+  status === "read_only" ||
+  (status !== "trialing" &&
+    status !== "beta" &&
+    rankIndex >= organizationLimit);
 
 export const makeBillingAccountMethods = (deps: {
   readonly coalesceUsage: boolean;
@@ -405,6 +416,12 @@ export const makeBillingAccountMethods = (deps: {
                 where sibling.billing_account_id = ${billingAccounts.id}
               )`,
               ownerEmail: users.email,
+              rankIndex: sql<number>`case when ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
+                select count(*)::int
+                from organizations as sibling
+                where sibling.billing_account_id = ${organizations.billingAccountId}
+                  and (sibling.created_at, sibling.id) < (${organizations.createdAt}, ${organizations.id})
+              ) end`,
             })
             .from(organizations)
             .innerJoin(
@@ -430,6 +447,12 @@ export const makeBillingAccountMethods = (deps: {
             actualOrgCount
           ).pipe(Effect.orDie);
 
+          const organizationReadOnly = isOrganizationRankReadOnly(
+            payload.status,
+            toSafeCount(joined.rankIndex),
+            payload.organizationLimit
+          );
+
           const redactedPayload = redactBillingAccountPayloadForNonOwner(
             payload,
             isBillingAccountOwner
@@ -438,6 +461,7 @@ export const makeBillingAccountMethods = (deps: {
           const account = yield* decodeBillingAccount({
             ...redactedPayload,
             isBillingAccountOwner,
+            organizationReadOnly,
           }).pipe(Effect.orDie);
 
           const period = billingUsagePeriodFor(
@@ -807,6 +831,7 @@ export const makeBillingAccountMethods = (deps: {
                 const decoded = yield* decodeBillingAccount({
                   ...payload,
                   isBillingAccountOwner: true,
+                  organizationReadOnly: false,
                 }).pipe(Effect.orDie);
 
                 usageFlusher.invalidateAccountCache(updated.id);
@@ -952,6 +977,7 @@ export const makeBillingAccountMethods = (deps: {
               const decodedAccount = yield* decodeBillingAccount({
                 ...payload,
                 isBillingAccountOwner: true,
+                organizationReadOnly: false,
               }).pipe(Effect.orDie);
 
               usageFlusher.invalidateAccountCache(input.billingAccountId);

@@ -62,6 +62,7 @@ const BILLING_RESPONSE = {
     monthlySendLimit: 1_000_000,
     organizationCount: 1,
     organizationLimit: 1,
+    organizationReadOnly: false,
     ownerUserId: "usr_01jq8m4k9v2x7m3n5p8q1r2s3t",
     perOrganizationMonthlySendLimit: null,
     plan: "pro",

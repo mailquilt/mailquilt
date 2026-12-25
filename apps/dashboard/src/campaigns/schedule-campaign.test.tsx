@@ -927,6 +927,7 @@ describe("scheduling a campaign", () => {
             monthlySendLimit: 1000,
             organizationCount: 1,
             organizationLimit: 2,
+            organizationReadOnly: false,
             ownerUserId: "usr_01h455vb4pex5vsknk084sn02q",
             perOrganizationMonthlySendLimit: null,
             plan: "pro",
