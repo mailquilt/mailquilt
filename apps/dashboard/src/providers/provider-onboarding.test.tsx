@@ -1183,37 +1183,44 @@ describe("provider and domain onboarding assistants", () => {
   });
 
   it("recovers focus to Start 1-click AWS setup when IAM role ARN unmounts on Enter-submit or polling expiry, and drops superseded in-flight inspections", async () => {
-    let expirePoll = false;
+    const sessionIds = [
+      "pss_01h455vb4pex5vsknk084sn050",
+      "pss_01h455vb4pex5vsknk084sn051",
+      "pss_01h455vb4pex5vsknk084sn052",
+    ] as const;
+
+    let sessionCount = 0;
     const deferredInspect = Deferred.makeUnsafe<Response>();
+    const deferredExpiredPoll = Deferred.makeUnsafe<Response>();
 
     server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([])),
-      http.post(SES_SESSIONS, () =>
-        HttpResponse.json(
+      http.post(SES_SESSIONS, () => {
+        const id = sessionIds[sessionCount] ?? sessionIds[2];
+
+        sessionCount += 1;
+
+        return HttpResponse.json(
           makeSesSetupSession({
             authMode: "iam-role",
-            id: "pss_01h455vb4pex5vsknk084sn050",
+            id,
             snsConfirmedAt: null,
           }),
           { status: 201 }
-        )
-      ),
-      http.get(`${SES_SESSIONS}/:setupSessionId`, () => {
-        if (expirePoll) {
-          return HttpResponse.json(
-            {
-              _tag: "SesSetupSessionNotFound",
-              setupSessionId: "pss_01h455vb4pex5vsknk084sn050",
-            },
-            { status: 404 }
-          );
+        );
+      }),
+      http.get(`${SES_SESSIONS}/:setupSessionId`, async ({ params }) => {
+        const id = String(params.setupSessionId);
+
+        if (id === sessionIds[2]) {
+          return await Effect.runPromise(Deferred.await(deferredExpiredPoll));
         }
 
         return HttpResponse.json(
           makeSesSetupSession({
             authMode: "iam-role",
-            id: "pss_01h455vb4pex5vsknk084sn050",
+            id,
             snsConfirmedAt: null,
           })
         );
@@ -1222,7 +1229,7 @@ describe("provider and domain onboarding assistants", () => {
         HttpResponse.json(
           {
             _tag: "SesSetupSessionExpired",
-            setupSessionId: "pss_01h455vb4pex5vsknk084sn050",
+            setupSessionId: sessionIds[0],
           },
           { status: 409 }
         )
@@ -1302,13 +1309,25 @@ describe("provider and domain onboarding assistants", () => {
       expect(screen.queryByText(/AWS credentials verified/u)).toBeNull();
     });
 
-    expirePoll = true;
     fireEvent.click(startAfterReset);
 
     const roleInputThird =
       await screen.findByLabelText<HTMLInputElement>("IAM role ARN");
 
     roleInputThird.focus();
+
+    Deferred.doneUnsafe(
+      deferredExpiredPoll,
+      Effect.succeed(
+        HttpResponse.json(
+          {
+            _tag: "SesSetupSessionNotFound",
+            setupSessionId: sessionIds[2],
+          },
+          { status: 404 }
+        )
+      )
+    );
 
     const startAfterPollExpiry = await screen.findByRole("button", {
       name: "Start 1-click AWS setup",

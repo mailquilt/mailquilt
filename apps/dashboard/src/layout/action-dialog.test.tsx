@@ -42,18 +42,97 @@ const pressBackdrop = () => {
 
 const EMPTY_REF: React.RefObject<HTMLElement | null> = { current: null };
 
+const flushAnimationFrames = async () => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+
+  requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+  await promise;
+};
+
+const installDeferredAnimations = () => {
+  const original = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    "getAnimations"
+  );
+
+  let current: {
+    readonly animation: {
+      readonly effect: {
+        readonly getTiming: () => {
+          readonly duration: number;
+          readonly iterations: number;
+        };
+      };
+      readonly finished: Promise<boolean>;
+      readonly pending: boolean;
+      playState: AnimationPlayState;
+    };
+    readonly resolve: (value: boolean) => void;
+  } | null = null;
+
+  const start = () => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+
+    current = {
+      animation: {
+        effect: {
+          getTiming: () => ({ duration: 200, iterations: 1 }),
+        },
+        finished: promise,
+        pending: false,
+        playState: "running",
+      },
+      resolve,
+    };
+  };
+
+  start();
+
+  Object.defineProperty(HTMLElement.prototype, "getAnimations", {
+    configurable: true,
+    value: () =>
+      current === null || current.animation.playState === "finished"
+        ? []
+        : [current.animation],
+    writable: true,
+  });
+
+  return {
+    finish: () => {
+      if (current !== null && current.animation.playState !== "finished") {
+        current.animation.playState = "finished";
+        current.resolve(true);
+      }
+    },
+    restart: start,
+    restore: () => {
+      if (original === undefined) {
+        Reflect.deleteProperty(HTMLElement.prototype, "getAnimations");
+
+        return;
+      }
+
+      Object.defineProperty(HTMLElement.prototype, "getAnimations", original);
+    },
+  };
+};
+
 interface TestDialogProps {
   readonly open?: boolean;
   readonly busy?: boolean;
   readonly destructive?: boolean;
+  readonly initialFocus?: React.RefObject<HTMLElement | null>;
   readonly finalFocus?: React.RefObject<HTMLElement | null>;
   readonly onOpenChange?: (open: boolean) => void;
+  readonly children?: React.ReactNode;
 }
 
 const TestDialog = ({
   busy = false,
+  children,
   destructive = false,
   finalFocus = EMPTY_REF,
+  initialFocus,
   onOpenChange = noop,
   open = true,
 }: TestDialogProps) => (
@@ -64,11 +143,12 @@ const TestDialog = ({
     destructive={destructive}
     finalFocus={finalFocus}
     formId="test-action-form"
+    initialFocus={initialFocus}
     onOpenChange={onOpenChange}
     open={open}
     title="Delete item?"
   >
-    <form id="test-action-form" />
+    {children ?? <form id="test-action-form" />}
   </ActionDialog>
 );
 
@@ -339,5 +419,221 @@ describe(ActionDialog, () => {
     );
 
     await expect.poll(() => document.activeElement?.id).toBe("main");
+  });
+
+  it("moves focus to initialFocus on desktop when the open animation finishes without prior interaction", async () => {
+    setViewport(true);
+    const animations = installDeferredAnimations();
+
+    try {
+      const nameRef: React.RefObject<HTMLInputElement | null> = {
+        current: null,
+      };
+
+      render(
+        <TestDialog initialFocus={nameRef} open>
+          <form id="test-action-form">
+            <input aria-label="Automation name" ref={nameRef} />
+          </form>
+        </TestDialog>
+      );
+
+      await act(async () => {
+        animations.finish();
+        await Promise.resolve();
+      });
+
+      await expect.poll(() => document.activeElement).toBe(nameRef.current);
+    } finally {
+      animations.restore();
+    }
+  });
+
+  it("does not steal focus back to initialFocus when the user interacts inside the dialog and opens a portal before the open animation finishes", async () => {
+    setViewport(true);
+    const animations = installDeferredAnimations();
+
+    try {
+      const nameRef: React.RefObject<HTMLInputElement | null> = {
+        current: null,
+      };
+
+      const triggerRef: React.RefObject<HTMLButtonElement | null> = {
+        current: null,
+      };
+
+      const portalOptionRef: React.RefObject<HTMLButtonElement | null> = {
+        current: null,
+      };
+
+      render(
+        <>
+          <TestDialog initialFocus={nameRef} open>
+            <form id="test-action-form">
+              <input aria-label="Automation name" ref={nameRef} />
+              <button ref={triggerRef} type="button">
+                Pick list
+              </button>
+            </form>
+          </TestDialog>
+          <div data-testid="portal-popover">
+            <button ref={portalOptionRef} type="button">
+              Onboarding
+            </button>
+          </div>
+        </>
+      );
+
+      const trigger = triggerRef.current;
+      const portalOption = portalOptionRef.current;
+
+      expect(trigger).not.toBeNull();
+      expect(portalOption).not.toBeNull();
+
+      if (trigger === null || portalOption === null) {
+        return;
+      }
+
+      await expect
+        .poll(() => document.activeElement?.getAttribute("role"))
+        .toBe("dialog");
+
+      fireEvent.pointerDown(trigger);
+      trigger.focus();
+      portalOption.focus();
+
+      await act(async () => {
+        animations.finish();
+        await flushAnimationFrames();
+      });
+
+      expect(document.activeElement).toBe(portalOption);
+      expect(document.activeElement).not.toBe(nameRef.current);
+    } finally {
+      animations.restore();
+    }
+  });
+
+  it("does not steal focus back to initialFocus when a footer button is focused before the open animation finishes", async () => {
+    setViewport(true);
+    const animations = installDeferredAnimations();
+
+    try {
+      const nameRef: React.RefObject<HTMLInputElement | null> = {
+        current: null,
+      };
+
+      render(
+        <TestDialog initialFocus={nameRef} open>
+          <form id="test-action-form">
+            <input aria-label="Automation name" ref={nameRef} />
+          </form>
+        </TestDialog>
+      );
+
+      const submitButton = screen.getByRole("button", { name: "Delete item" });
+
+      await expect
+        .poll(() => document.activeElement?.getAttribute("role"))
+        .toBe("dialog");
+
+      submitButton.focus();
+
+      await act(async () => {
+        animations.finish();
+        await flushAnimationFrames();
+      });
+
+      expect(document.activeElement).toBe(submitButton);
+      expect(document.activeElement).not.toBe(nameRef.current);
+    } finally {
+      animations.restore();
+    }
+  });
+
+  it("resets the interaction guard on close so initialFocus runs again when reopened", async () => {
+    setViewport(true);
+    const animations = installDeferredAnimations();
+
+    try {
+      const nameRef: React.RefObject<HTMLInputElement | null> = {
+        current: null,
+      };
+
+      const triggerRef: React.RefObject<HTMLButtonElement | null> = {
+        current: null,
+      };
+
+      const view = render(
+        <TestDialog initialFocus={nameRef} open>
+          <form id="test-action-form">
+            <input aria-label="Automation name" ref={nameRef} />
+            <button ref={triggerRef} type="button">
+              Pick list
+            </button>
+          </form>
+        </TestDialog>
+      );
+
+      const trigger = triggerRef.current;
+
+      expect(trigger).not.toBeNull();
+
+      if (trigger === null) {
+        return;
+      }
+
+      await expect
+        .poll(() => document.activeElement?.getAttribute("role"))
+        .toBe("dialog");
+
+      fireEvent.pointerDown(trigger);
+      trigger.focus();
+
+      await act(async () => {
+        animations.finish();
+        await flushAnimationFrames();
+      });
+
+      expect(document.activeElement).toBe(trigger);
+
+      animations.restart();
+      view.rerender(
+        <TestDialog initialFocus={nameRef} open={false}>
+          <form id="test-action-form">
+            <input aria-label="Automation name" ref={nameRef} />
+            <button ref={triggerRef} type="button">
+              Pick list
+            </button>
+          </form>
+        </TestDialog>
+      );
+
+      await act(async () => {
+        animations.finish();
+        await Promise.resolve();
+      });
+
+      animations.restart();
+      view.rerender(
+        <TestDialog initialFocus={nameRef} open>
+          <form id="test-action-form">
+            <input aria-label="Automation name" ref={nameRef} />
+            <button ref={triggerRef} type="button">
+              Pick list
+            </button>
+          </form>
+        </TestDialog>
+      );
+
+      await act(async () => {
+        animations.finish();
+        await Promise.resolve();
+      });
+
+      await expect.poll(() => document.activeElement).toBe(nameRef.current);
+    } finally {
+      animations.restore();
+    }
   });
 });

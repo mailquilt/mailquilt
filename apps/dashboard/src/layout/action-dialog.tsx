@@ -80,10 +80,36 @@ const DesktopActionDialog = ({
   readonly open: boolean;
   readonly title: string;
 }) => {
-  // WARNING: LayerDialog focuses its own frame as it opens and takes no initialFocus or finalFocus, so focus moves once the open or close has finished.
+  const interactedWhileOpening = useRef(false);
+
+  useEffect(() => {
+    if (!open) {
+      interactedWhileOpening.current = false;
+    }
+  }, [open]);
+
+  const markInteractedWhileOpening = () => {
+    interactedWhileOpening.current = true;
+  };
+
+  // WARNING: LayerDialog focuses its own frame as it opens and takes no initialFocus or finalFocus, so focus moves once the open or close has finished unless the user already interacted inside the dialog while it was opening.
   const settle = (isOpen: boolean) => {
     if (isOpen) {
-      initialFocus?.current?.focus();
+      const dialogFrame =
+        insideDialog.current?.closest<HTMLElement>(
+          '[role="dialog"], [role="alertdialog"]'
+        ) ?? null;
+
+      const { activeElement } = document;
+
+      const focusAlreadyInsideFrame =
+        dialogFrame !== null &&
+        activeElement !== dialogFrame &&
+        dialogFrame.contains(activeElement);
+
+      if (!interactedWhileOpening.current && !focusAlreadyInsideFrame) {
+        initialFocus?.current?.focus();
+      }
 
       return;
     }
@@ -132,7 +158,12 @@ const DesktopActionDialog = ({
           </span>
         </LayerDialog.Description>
         <LayerDialog.Body>
-          <div className="mq-dialog-body" ref={insideDialog}>
+          <div
+            className="mq-dialog-body"
+            onFocusCapture={markInteractedWhileOpening}
+            onPointerDownCapture={markInteractedWhileOpening}
+            ref={insideDialog}
+          >
             {children}
           </div>
         </LayerDialog.Body>

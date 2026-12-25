@@ -1,7 +1,13 @@
 import { Button } from "@cloudflare/kumo";
 import { Dialog } from "@cloudflare/kumo/primitives/dialog";
 import { Drawer } from "@cloudflare/kumo/primitives/drawer";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { XIcon } from "../icons/icons.tsx";
 import {
@@ -388,16 +394,35 @@ export const SplitBrowserDialog = ({
     onOpenChange(nextOpen);
   };
 
+  const popupRef = useRef<HTMLDivElement>(null);
+  const interactedWhileOpening = useRef(false);
+
+  useEffect(() => {
+    if (!open) {
+      interactedWhileOpening.current = false;
+    }
+  }, [open]);
+
+  const markInteractedWhileOpening = (
+    event: React.SyntheticEvent<HTMLElement>
+  ) => {
+    if (event.target !== event.currentTarget) {
+      interactedWhileOpening.current = true;
+    }
+  };
+
   if (isDesktop) {
     return (
       <Dialog.Root
         onOpenChange={handleOpenChange}
         onOpenChangeComplete={(isOpen) => {
           if (isOpen) {
-            if (isWideDesktop) {
-              initialFocusDesktop.current?.focus();
-            } else {
-              initialFocusCompact.current?.focus();
+            if (!interactedWhileOpening.current) {
+              if (isWideDesktop) {
+                initialFocusDesktop.current?.focus();
+              } else {
+                initialFocusCompact.current?.focus();
+              }
             }
 
             return;
@@ -412,7 +437,13 @@ export const SplitBrowserDialog = ({
         <Dialog.Portal>
           <Dialog.Backdrop className="fixed inset-0 z-60 bg-(--mq-scrim) transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
           <div className="fixed inset-0 z-61 flex items-center justify-center p-4 lg:p-6">
-            <Dialog.Popup className="flex h-[min(86vh,760px)] w-full max-w-[1040px] flex-col overflow-hidden rounded-2xl border border-kumo-line bg-kumo-base shadow-sheet transition duration-150 outline-none data-[ending-style]:scale-[0.98] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.98] data-[starting-style]:opacity-0">
+            <Dialog.Popup
+              className="flex h-[min(86vh,760px)] w-full max-w-[1040px] flex-col overflow-hidden rounded-2xl border border-kumo-line bg-kumo-base shadow-sheet transition duration-150 outline-none data-[ending-style]:scale-[0.98] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.98] data-[starting-style]:opacity-0"
+              initialFocus={popupRef}
+              onFocusCapture={markInteractedWhileOpening}
+              onPointerDownCapture={markInteractedWhileOpening}
+              ref={popupRef}
+            >
               {isWideDesktop ? (
                 <DesktopWideLayout
                   busy={busy}
