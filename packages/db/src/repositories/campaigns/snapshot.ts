@@ -23,6 +23,7 @@ import { DateTime, Effect, Option } from "effect";
 import {
   billingAccounts,
   campaignRecipients,
+  campaignSegments,
   campaigns,
   providerConnections,
   smtpBounceMailboxes,
@@ -785,6 +786,12 @@ export const makeCampaignSnapshotMethods = (deps: {
                   )
                 )
                 .returning({
+                  hasIncludedSegments: sql<boolean>`exists (
+                    select 1 from ${campaignSegments}
+                    where ${campaignSegments.organizationId} = ${organization}
+                      and ${campaignSegments.campaignId} = ${id}
+                      and not ${campaignSegments.excluded}
+                  )`,
                   providerConnectionId: campaigns.providerConnectionId,
                   sampleFirst: campaigns.sampleFirst,
                 })
@@ -875,6 +882,7 @@ export const makeCampaignSnapshotMethods = (deps: {
                   .set({
                     feedbackTracked: connectionFeedbackCapable,
                     nextDispatchBatch: 0,
+                    optOutOnUnsubscribe: started.hasIncludedSegments,
                     recipientsTotal: 0,
                     sampleFirst: useSampleFirst,
                     sampleSize: null,
@@ -938,6 +946,7 @@ export const makeCampaignSnapshotMethods = (deps: {
                 .set({
                   feedbackTracked: connectionFeedbackCapable,
                   nextDispatchBatch: initialWindowCount,
+                  optOutOnUnsubscribe: started.hasIncludedSegments,
                   recipientsTotal: recipients,
                   sampleFirst: useSampleFirst,
                   sampleSize,

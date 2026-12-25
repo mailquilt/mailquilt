@@ -61,27 +61,41 @@ const sleepWallClock = (ms: number) =>
     });
   });
 
-const acquireAdvisoryLock = (connection: Connection) =>
-  Effect.gen(function* pollAdvisoryLock() {
-    for (;;) {
-      // WARNING: poll pg_try_advisory_lock instead of blocking inside pg_advisory_lock; a blocked pg_advisory_lock query holds an open virtual transaction that deadlocks (40P01) with CREATE/DROP INDEX CONCURRENTLY's WaitForLockers phase on the lock holder.
-      const rows = yield* connection.execute(
-        "select pg_try_advisory_lock($1) as acquired",
-        [MIGRATION_ADVISORY_LOCK],
-        undefined
-      );
+const withMigrationAdvisoryLock = <A, E, R>(
+  connection: Connection,
+  use: Effect.Effect<A, E, R>
+) =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* pollAndRunUnderAdvisoryLock() {
+      for (;;) {
+        // WARNING: poll pg_try_advisory_lock instead of blocking inside pg_advisory_lock; a blocked pg_advisory_lock query holds an open virtual transaction that deadlocks (40P01) with CREATE/DROP INDEX CONCURRENTLY's WaitForLockers phase on the lock holder.
+        const rows = yield* connection.execute(
+          "select pg_try_advisory_lock($1) as acquired",
+          [MIGRATION_ADVISORY_LOCK],
+          undefined
+        );
 
-      if (
-        rows[0] !== undefined &&
-        isAdvisoryLockRow(rows[0]) &&
-        rows[0].acquired
-      ) {
-        return;
+        if (
+          rows[0] !== undefined &&
+          isAdvisoryLockRow(rows[0]) &&
+          rows[0].acquired
+        ) {
+          return yield* Effect.ensuring(
+            Effect.suspend(() => restore(use)),
+            connection
+              .execute(
+                "select pg_advisory_unlock($1)",
+                [MIGRATION_ADVISORY_LOCK],
+                undefined
+              )
+              .pipe(Effect.ignore)
+          );
+        }
+
+        yield* restore(sleepWallClock(ADVISORY_LOCK_RETRY_MS));
       }
-
-      yield* sleepWallClock(ADVISORY_LOCK_RETRY_MS);
-    }
-  });
+    })
+  );
 
 const isNonTransactionalMigration = (migration: MigrationMeta) => {
   const firstSegment = migration.sql[0] ?? "";
@@ -726,8 +740,12 @@ const executeCreateIndexConcurrently = (
          n.nspname as schema_name
        from pg_class as c
        join pg_namespace as n on n.oid = c.relnamespace
-       where n.nspname = coalesce($1, current_schema())
-         and c.relname = $2`,
+       where (
+           ($1::text is not null and n.nspname = $1)
+           or ($1::text is null and pg_table_is_visible(c.oid))
+         )
+         and c.relname = $2
+         and c.relkind in ('r', 'p', 'm')`,
       [parsed.tableSchema, parsed.tableName],
       undefined
     );
@@ -849,72 +867,63 @@ const migrateMixedFolder = (
           undefined
         );
 
-        return yield* Effect.acquireUseRelease(
-          acquireAdvisoryLock(connection),
-          () =>
-            Effect.gen(function* applyPendingMigrations() {
-              // WARNING: bound lock_timeout after taking the advisory lock, so DDL blocked by live traffic fails fast instead of queueing queries behind it while replicas waiting on the advisory lock still wait for the first to finish.
-              yield* connection.execute(
-                "select set_config('lock_timeout', $1, false)",
-                [lockTimeout],
-                undefined
-              );
+        return yield* withMigrationAdvisoryLock(
+          connection,
+          Effect.gen(function* applyPendingMigrations() {
+            // WARNING: bound lock_timeout after taking the advisory lock, so DDL blocked by live traffic fails fast instead of queueing queries behind it while replicas waiting on the advisory lock still wait for the first to finish.
+            yield* connection.execute(
+              "select set_config('lock_timeout', $1, false)",
+              [lockTimeout],
+              undefined
+            );
 
-              yield* connection.executeUnprepared(
-                'create schema if not exists "drizzle"',
-                [],
-                undefined
-              );
-              yield* connection.executeUnprepared(
-                `create table if not exists "drizzle"."__drizzle_migrations" (
-                  id serial primary key,
-                  hash text not null,
-                  created_at bigint,
-                  name text,
-                  applied_at timestamp with time zone default now()
-                )`,
-                [],
-                undefined
-              );
+            yield* connection.executeUnprepared(
+              'create schema if not exists "drizzle"',
+              [],
+              undefined
+            );
+            yield* connection.executeUnprepared(
+              `create table if not exists "drizzle"."__drizzle_migrations" (
+                id serial primary key,
+                hash text not null,
+                created_at bigint,
+                name text,
+                applied_at timestamp with time zone default now()
+              )`,
+              [],
+              undefined
+            );
 
-              const appliedRows = yield* connection.execute(
-                'select name from "drizzle"."__drizzle_migrations" where name is not null',
-                [],
-                undefined
-              );
+            const appliedRows = yield* connection.execute(
+              'select name from "drizzle"."__drizzle_migrations" where name is not null',
+              [],
+              undefined
+            );
 
-              const appliedNames = new Set<string>();
+            const appliedNames = new Set<string>();
 
-              for (const row of appliedRows) {
-                if (isAppliedRow(row)) {
-                  appliedNames.add(row.name);
-                }
+            for (const row of appliedRows) {
+              if (isAppliedRow(row)) {
+                appliedNames.add(row.name);
               }
+            }
 
-              const pending = migrations.filter(
-                (migration) =>
-                  migration.name === undefined ||
-                  !appliedNames.has(migration.name)
-              );
+            const pending = migrations.filter(
+              (migration) =>
+                migration.name === undefined ||
+                !appliedNames.has(migration.name)
+            );
 
-              for (const migration of pending) {
-                yield* isNonTransactionalMigration(migration)
-                  ? applyNonTransactionalMigration(
-                      connection,
-                      migration,
-                      lockTimeout
-                    )
-                  : applyTransactionalMigration(connection, migration);
-              }
-            }),
-          () =>
-            connection
-              .execute(
-                "select pg_advisory_unlock($1)",
-                [MIGRATION_ADVISORY_LOCK],
-                undefined
-              )
-              .pipe(Effect.ignore)
+            for (const migration of pending) {
+              yield* isNonTransactionalMigration(migration)
+                ? applyNonTransactionalMigration(
+                    connection,
+                    migration,
+                    lockTimeout
+                  )
+                : applyTransactionalMigration(connection, migration);
+            }
+          })
         );
       }).pipe(Effect.ensuring(resetSessionSettings));
     })

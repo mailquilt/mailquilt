@@ -14,7 +14,15 @@ import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
 import { migrate } from "drizzle-orm/effect-postgres/migrator";
 import { getTableConfig } from "drizzle-orm/pg-core";
-import { Deferred, Duration, Effect, Fiber, Redacted } from "effect";
+import {
+  Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Redacted,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
@@ -2567,6 +2575,136 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         } finally {
           rmSync(folder, { force: true, recursive: true });
         }
+      })
+  );
+
+  test.effect(
+    "interrupts a waiting migrateMixedFolder replica promptly while another session holds the migration advisory lock",
+    () =>
+      Effect.gen(function* interruptsAdvisoryLockWait() {
+        const url = yield* emptyDatabase;
+
+        yield* migrateFromOneReplica(url);
+
+        const advisoryHeld = yield* Deferred.make<undefined>();
+        const releaseAdvisory = yield* Deferred.make<undefined>();
+
+        const holder = yield* Effect.gen(function* holdAdvisoryLock() {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql.withTransaction(
+            Effect.gen(function* lockUntilReleased() {
+              yield* sql`select pg_advisory_xact_lock(4242001)`;
+              yield* Deferred.succeed(advisoryHeld, undefined);
+              yield* Deferred.await(releaseAdvisory);
+            })
+          );
+        }).pipe(
+          Effect.provide(PgClient.layer({ url: Redacted.make(url) })),
+          Effect.orDie,
+          Effect.forkChild
+        );
+
+        yield* Deferred.await(advisoryHeld);
+
+        const folder = yield* withTempMigrationFolder(
+          "mailquilt-interrupt-advisory-",
+          "20990115000000_interrupt_advisory",
+          "-- mailquilt:no-transaction\nSELECT 1;\n"
+        );
+
+        const waiter = yield* migrateFromOneReplica(url, folder).pipe(
+          Effect.exit,
+          Effect.forkChild
+        );
+
+        yield* TestClock.withLive(Effect.sleep(Duration.millis(120)));
+
+        yield* Fiber.interrupt(waiter);
+
+        const waiterExit = yield* Fiber.await(waiter);
+
+        yield* Deferred.succeed(releaseAdvisory, undefined);
+        yield* Fiber.join(holder);
+
+        assert.isTrue(Exit.isFailure(waiterExit));
+
+        if (Exit.isFailure(waiterExit)) {
+          assert.isTrue(Cause.hasInterrupts(waiterExit.cause));
+        }
+      })
+  );
+
+  test.effect(
+    "resolves unqualified partitioned tables along search_path when another schema precedes public",
+    () =>
+      Effect.gen(function* resolvesAlongSearchPath() {
+        const url = yield* emptyDatabase;
+
+        yield* migrateFromOneReplica(url);
+
+        const client = PgClient.layer({ url: Redacted.make(url) });
+
+        yield* Effect.gen(function* createLeadingSchemaAndPartitionedTable() {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql.unsafe('create schema "leading_empty"');
+          yield* sql.unsafe(`
+            create table "public"."part_search_path_test" (
+              id bigint not null,
+              bucket integer not null
+            ) partition by range (bucket)
+          `);
+          yield* sql.unsafe(`
+            create table "public"."part_search_path_test_p1"
+              partition of "public"."part_search_path_test"
+              for values from (0) to (10)
+          `);
+        }).pipe(Effect.provide(client));
+
+        const searchPathUrl = new URL(url);
+        searchPathUrl.searchParams.set(
+          "options",
+          "-c search_path=leading_empty,public"
+        );
+
+        const folder = yield* withTempMigrationFolder(
+          "mailquilt-search-path-concurrent-",
+          "20990116000000_search_path_concurrent_idx",
+          [
+            "-- mailquilt:no-transaction",
+            'CREATE INDEX CONCURRENTLY IF NOT EXISTS "part_search_path_idx" ON "part_search_path_test" ("bucket");',
+          ].join("\n")
+        );
+
+        yield* migrateFromOneReplica(searchPathUrl.toString(), folder, {
+          lockTimeout: "100ms",
+        });
+
+        const childIndexes = yield* Effect.gen(function* checkChildIndex() {
+          const sql = yield* SqlClient.SqlClient;
+
+          return yield* sql<{
+            readonly indisvalid: boolean;
+            readonly partition_name: string;
+          }>`
+            select
+              tbl.relname as partition_name,
+              ci.indisvalid
+            from pg_inherits as ii
+            join pg_class as pidx on pidx.oid = ii.inhparent
+            join pg_namespace as pns on pns.oid = pidx.relnamespace
+            join pg_index as ci on ci.indexrelid = ii.inhrelid
+            join pg_class as tbl on tbl.oid = ci.indrelid
+            where pns.nspname = 'public'
+              and pidx.relname = 'part_search_path_idx'
+            order by tbl.relname
+          `;
+        }).pipe(Effect.provide(client));
+
+        assert.deepStrictEqual(childIndexes, [
+          { indisvalid: true, partition_name: "part_search_path_test_p1" },
+        ]);
       })
   );
 });
