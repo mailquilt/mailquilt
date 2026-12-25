@@ -23,7 +23,11 @@ import { notifySignInRequired } from "../../auth/auth-client.ts";
 import { QuiltStatusBlock } from "../../brand/quilt-block.tsx";
 import { BusyButton } from "../../layout/busy-button.tsx";
 import { useConfirmationToast } from "../../layout/toast.tsx";
-import { useMediaQuery, VirtualList } from "../../layout/virtual-list.tsx";
+import {
+  MIN_SM_QUERY,
+  useMediaQuery,
+  VirtualList,
+} from "../../layout/virtual-list.tsx";
 import { triggerDownload } from "../csv-download.ts";
 import { formatDateTime } from "../format.ts";
 import { StatusBlock } from "../subscription-status.tsx";
@@ -380,7 +384,7 @@ export const ContactConsentCard = ({
 }) => {
   const headingId = useId();
   const [filter, setFilter] = useState<ConsentFilter>("all");
-  const isDesktop = useMediaQuery("(min-width: 640px)", true);
+  const isDesktop = useMediaQuery(MIN_SM_QUERY, true);
 
   const pendingListIds = useMemo(() => {
     const ids = new Set<string>();

@@ -21,7 +21,12 @@ import { PageAreaLoading } from "../../layout/page-states.tsx";
 import { TablePage } from "../../layout/table-page.tsx";
 import { TableRegion, Toolbar } from "../../layout/table-region.tsx";
 import { useConfirmationToast } from "../../layout/toast.tsx";
-import { useMediaQuery, VirtualList } from "../../layout/virtual-list.tsx";
+import {
+  MIN_SM_QUERY,
+  MIN_XL_QUERY,
+  useMediaQuery,
+  VirtualList,
+} from "../../layout/virtual-list.tsx";
 import { useLists } from "../audience-api.ts";
 import { formatCount, formatDay, sentenceEnd } from "../format.ts";
 import { STATUS_LABELS, StatusBlock } from "../subscription-status.tsx";
@@ -30,8 +35,6 @@ import { DeleteListDialog } from "./delete-list-dialog.tsx";
 import { NewListDialog } from "./new-list-dialog.tsx";
 import { RenameListDialog } from "./rename-list-dialog.tsx";
 
-const DESKTOP = "(min-width: 640px)";
-const WIDE = "(min-width: 1280px)";
 const WIDE_ROW_HEIGHT = 48;
 const TABLET_ROW_HEIGHT = 68;
 const PHONE_ROW_HEIGHT = 96;
@@ -246,8 +249,8 @@ const ListsTable = ({
   onDelete: (list: List, trigger: HTMLButtonElement | null) => void;
   onRename: (list: List, trigger: HTMLButtonElement | null) => void;
 }) => {
-  const isDesktop = useMediaQuery(DESKTOP);
-  const isWide = useMediaQuery(WIDE);
+  const isDesktop = useMediaQuery(MIN_SM_QUERY);
+  const isWide = useMediaQuery(MIN_XL_QUERY);
 
   let estimateSize = PHONE_ROW_HEIGHT;
 

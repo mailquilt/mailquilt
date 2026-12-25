@@ -80,6 +80,8 @@ const loadedMenuButton = async () => {
 };
 
 describe("app shell", () => {
+  const originalFontSize = document.documentElement.style.fontSize;
+
   beforeEach(() => {
     server.use(
       instanceStatusHandler(),
@@ -88,6 +90,7 @@ describe("app shell", () => {
   });
 
   afterEach(() => {
+    document.documentElement.style.fontSize = originalFontSize;
     window.happyDOM?.setViewport({ height: 768, width: 1024 });
   });
 
@@ -828,5 +831,28 @@ describe("app shell", () => {
 
     expect(billingLink.textContent).toContain("Trial ends today");
     expect(billingLink.textContent).not.toContain("Trial, 0d left");
+  });
+
+  it("recomputes the 64rem sidebar breakpoint on resize after a live root font-size increase", async () => {
+    document.documentElement.style.fontSize = "16px";
+    window.happyDOM?.setViewport({ height: 900, width: 1440 });
+    server.use(...signedIn, ...quietOrganization);
+
+    renderShell();
+    await screen.findByRole("button", { name: new RegExp(ACME.name, "u") });
+
+    // WARNING: happy-dom initializes MediaQueryList's internal change tracker to false until the first resize; prime it at 1439px so MIN_LG_QUERY starts at true as in real browsers.
+    act(() => {
+      window.happyDOM?.setViewport({ height: 900, width: 1439 });
+    });
+
+    act(() => {
+      document.documentElement.style.fontSize = "20px";
+      window.happyDOM?.setViewport({ height: 900, width: 1200 });
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Open navigation" })
+    ).toBeDefined();
   });
 });

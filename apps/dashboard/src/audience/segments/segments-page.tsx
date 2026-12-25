@@ -19,7 +19,11 @@ import { EmptyState, LoadFailed } from "../../layout/empty-state.tsx";
 import { PageAreaLoading } from "../../layout/page-states.tsx";
 import { TablePage } from "../../layout/table-page.tsx";
 import { TableRegion, Toolbar } from "../../layout/table-region.tsx";
-import { useMediaQuery, VirtualList } from "../../layout/virtual-list.tsx";
+import {
+  MIN_SM_QUERY,
+  useMediaQuery,
+  VirtualList,
+} from "../../layout/virtual-list.tsx";
 import {
   useContactFields,
   useLists,
@@ -31,7 +35,6 @@ import { DeleteSegmentDialog } from "./delete-segment-dialog.tsx";
 import { summarizeSegmentDefinition } from "./segment-summary.ts";
 import type { SegmentContextData } from "./segment-summary.ts";
 
-const DESKTOP = "(min-width: 640px)";
 const DESKTOP_ROW_HEIGHT = 64;
 const PHONE_ROW_HEIGHT = 88;
 const SEGMENTS_LIST_MAX_HEIGHT = 560;
@@ -136,7 +139,7 @@ const SegmentsVirtualTable = ({
   onDelete: (segment: Segment, trigger: HTMLButtonElement) => void;
   rows: readonly SegmentRowData[];
 }) => {
-  const isDesktop = useMediaQuery(DESKTOP);
+  const isDesktop = useMediaQuery(MIN_SM_QUERY);
 
   return (
     <div aria-label="Segments" aria-rowcount={rows.length + 1} role="table">

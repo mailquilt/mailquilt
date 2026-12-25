@@ -15,8 +15,7 @@ import {
   isDesktopNow,
   isReachableFocusTarget,
 } from "./dialog-helpers.ts";
-
-const WIDE_DESKTOP = "(min-width: 1024px)";
+import { MIN_LG_QUERY } from "./virtual-list.tsx";
 
 const subscribeToMedia = (queryString: string, onChange: () => void) => {
   const query = window.matchMedia(queryString);
@@ -29,9 +28,9 @@ const subscribeToDesktop = (onChange: () => void) =>
   subscribeToMedia(DESKTOP, onChange);
 
 const subscribeToWideDesktop = (onChange: () => void) =>
-  subscribeToMedia(WIDE_DESKTOP, onChange);
+  subscribeToMedia(MIN_LG_QUERY, onChange);
 
-const isWideDesktopNow = () => window.matchMedia(WIDE_DESKTOP).matches;
+const isWideDesktopNow = () => window.matchMedia(MIN_LG_QUERY).matches;
 const isFalseWhilePrerendering = () => false;
 
 const DISMISSALS_HELD_WHILE_BUSY = new Set([
@@ -313,9 +312,9 @@ const DesktopCompactLayout = ({
 /**
  * Shared split-pane browser modal used by Starter templates and Automation
  * blueprints. Renders a full-height 2-pane `Dialog.Root` (`256px` left rail
- * aligned with a `60px` top datum) on `>=1024px`, steps down to a grouped
- * `<select>` inside `Dialog.Root` on `640–1023px`, and switches to a swipeable
- * `Drawer.Root` bottom sheet on phones (`<640px`).
+ * aligned with a `60px` top datum) on `>=64rem`, steps down to a grouped
+ * `<select>` inside `Dialog.Root` on `40–63.999rem`, and switches to a
+ * swipeable `Drawer.Root` bottom sheet on phones (`<40rem`).
  */
 export const SplitBrowserDialog = ({
   busy,

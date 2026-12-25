@@ -724,7 +724,7 @@ export const ScheduleCampaignDialog = ({
         {problem === undefined ? null : (
           <Banner role="alert" title={problem} variant="error" />
         )}
-        <div className="grid grid-cols-1 items-start gap-3 min-[420px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 items-start gap-3 min-[26.25rem]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
           <DayField
             day={day}
             error={alertOf(dayMessage, attempt)?.message}

@@ -795,7 +795,7 @@ aside.mq-frame {
   padding-right: 0;
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 63.999rem) {
   .mq-ledger-open {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -831,7 +831,7 @@ aside.mq-frame {
   padding-block: 0.875rem;
 }
 
-@media (max-width: 639px) {
+@media (max-width: 39.999rem) {
   .mq-meta-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.875rem 1rem;
@@ -967,22 +967,21 @@ aside.mq-frame {
   outline: none;
 }
 
-@media (max-width: 1023px) {
-  .mq-page-wrap {
-    padding: 0 0.5rem 0.5rem;
-  }
-
-  .mq-page {
-    min-height: calc(100svh - 3.5rem - 0.5rem);
-  }
+/* Match Kumo Sidebar.Provider's rendered mobile bar directly so inset seams and min-height never desync under text zoom. */
+.mq-page-wrap:has(> .mq-frame-bar) {
+  padding: 0 0.5rem 0.5rem;
 }
 
-@media (max-width: 639px) {
-  .mq-page-wrap {
+.mq-page-wrap:has(> .mq-frame-bar) > .mq-page {
+  min-height: calc(100svh - 3.5rem - 0.5rem);
+}
+
+@media (max-width: 39.999rem) {
+  .mq-page-wrap:has(> .mq-frame-bar) {
     padding: 0;
   }
 
-  .mq-page {
+  .mq-page-wrap:has(> .mq-frame-bar) > .mq-page {
     min-height: calc(100svh - 3.5rem);
     border-radius: 0.75rem 0.75rem 0 0;
   }
@@ -1135,10 +1134,8 @@ aside.mq-frame {
 }
 
 /* Tabbing never lands on a control hidden under the sticky bar on phones and tablets (WCAG 2.4.11). */
-@media (max-width: 1023px) {
-  html[data-theme="mailquilt"] {
-    scroll-padding-top: 4.5rem;
-  }
+html[data-theme="mailquilt"]:has(.mq-frame-bar) {
+  scroll-padding-top: 4.5rem;
 }
 
 /* One gutter for the whole page block, so banners above PageFrame and edge-to-edge tables line up with it. */
@@ -1180,14 +1177,14 @@ aside.mq-frame {
   margin-inline: 0;
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 63.999rem) {
   .mq-page,
   .mq-page-body {
     --gutter: 1.75rem;
   }
 }
 
-@media (max-width: 639px) {
+@media (max-width: 39.999rem) {
   .mq-page,
   .mq-page-body {
     --gutter: 1rem;
@@ -1507,7 +1504,7 @@ aside.mq-frame {
 }
 
 /* On phones the actions stack in a centred column at one width, the main one on top, so two never wrap into a ragged pair. A label too long for the column, such as one naming a long List, wraps (inside a long word too) and the button grows to hold it. */
-@media (max-width: 639px) {
+@media (max-width: 39.999rem) {
   .mq-state-actions {
     flex-direction: column;
     align-items: stretch;
@@ -1754,7 +1751,7 @@ aside.mq-frame {
 }
 
 /* Agency per-organization usage table: three columns on roomy viewports, two-line rows on phones and compact two-column 1024-1279px viewports so organization names stay full width and percentages never clip. */
-@media (max-width: 639px), (min-width: 1024px) and (max-width: 1279px) {
+@media (max-width: 39.999rem), (min-width: 64rem) and (max-width: 79.999rem) {
   .mq-usage-table thead {
     position: absolute;
     width: 1px;
@@ -2088,7 +2085,7 @@ aside.mq-frame {
  * The rows keep role="row" and "cell", since changing display drops table
  * semantics in some browsers.
  */
-@media (max-width: 639px) {
+@media (max-width: 39.999rem) {
   .mq-stack thead {
     display: none;
   }
@@ -2192,8 +2189,8 @@ aside.mq-frame {
   }
 }
 
-/* The smallest phones: the address gets the whole first line, and the date moves beside the Lists. */
-@media (max-width: 359px) {
+/* The smallest phones (and zoomed narrow phones): the address gets the whole first line, and the date moves beside the Lists. */
+@media (max-width: 22.499rem) {
   .mq-stack:not(.mq-no-check) tbody tr {
     grid-template-areas:
       "check main main"
@@ -2208,7 +2205,7 @@ aside.mq-frame {
 }
 
 /* Above a table, its filters. They stay put while rows are selected. On phones each takes its own row, so a long List name shows more than its first letters. */
-@media (max-width: 639px) {
+@media (max-width: 39.999rem) {
   .mq-toolbar > * {
     flex: 1 1 100%;
   }
@@ -2370,21 +2367,22 @@ aside.mq-frame {
   opacity: 0.2;
 }
 
-@media (min-width: 1024px) {
-  .mq-frame-wrapper:has(.mq-frame[data-state="collapsed"]) .mq-selbar {
-    left: calc(
-      var(--sidebar-width-icon) + (100vw - var(--sidebar-width-icon)) / 2
-    );
-  }
-}
-
-@media (max-width: 1023px) {
+:where(
+    .mq-frame-wrapper:not(:has(.mq-frame-bar)):has(
+        .mq-frame[data-state="collapsed"]
+      )
+  )
   .mq-selbar {
-    left: 50%;
-  }
+  left: calc(
+    var(--sidebar-width-icon) + (100vw - var(--sidebar-width-icon)) / 2
+  );
 }
 
-@media (max-width: 639px) {
+:where(.mq-frame-wrapper:has(.mq-frame-bar)) .mq-selbar {
+  left: 50%;
+}
+
+@media (max-width: 39.999rem) {
   :root[data-theme="mailquilt"] {
     --mq-selbar-reach: 7rem;
   }
@@ -2435,7 +2433,7 @@ aside.mq-frame {
   transition: translate var(--duration-ui) var(--ease-out-strong);
 }
 
-@media (max-width: 639px) {
+@media (max-width: 39.999rem) {
   [data-theme="mailquilt"] [role="region"][aria-label="Notifications"] {
     --mq-toast-base-bottom: 1rem;
   }
@@ -2519,7 +2517,7 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
     transform: translateX(-50%);
   }
 
-  @media (max-width: 639px) {
+  @media (max-width: 39.999rem) {
     @starting-style {
       .mq-selbar {
         transform: none;
@@ -2579,7 +2577,7 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
   padding-top: 0.125rem;
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 63.999rem) {
   .mq-section {
     grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
@@ -2602,7 +2600,7 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
   gap: 0.5rem;
 }
 
-@media (max-width: 639px) {
+@media (max-width: 39.999rem) {
   .mq-form-end > :not(p) {
     flex: 1 0 fit-content;
     height: auto;
@@ -2636,7 +2634,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
  * A signed-out page below 1024px fits the window without scrolling, so a toast that stays would
  * cover its footer link. The block grows by the toast's height, so the link can scroll clear of it.
  */
-@media (max-width: 1023px) {
+@media (max-width: 63.999rem) {
   html[data-theme="mailquilt"]:has(.mq-lasting-toast) .mq-auth footer {
     padding-bottom: 8rem;
   }
@@ -2917,7 +2915,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 639px) {
+@media (max-width: 39.999rem) {
   .mq-consent-seg-btn {
     padding: 0.1875rem 0.5rem;
   }

@@ -15,7 +15,7 @@ import { ActionDialog } from "../../layout/action-dialog.tsx";
 import { PatchLoader, SlotArt } from "../../layout/empty-state.tsx";
 import { SearchablePicker } from "../../layout/searchable-picker.tsx";
 import { useConfirmationToast } from "../../layout/toast.tsx";
-import { useMediaQuery } from "../../layout/virtual-list.tsx";
+import { MIN_SM_QUERY, useMediaQuery } from "../../layout/virtual-list.tsx";
 import { useRefreshSuppressions, useSuppressBatch } from "../audience-api.ts";
 import { downloadCsvFile } from "../csv-download.ts";
 import { formatCount, formatRows, formatSize } from "../format.ts";
@@ -26,8 +26,6 @@ import {
   readCsv,
 } from "./csv-addresses.ts";
 import type { ColumnAddresses, CsvFile } from "./csv-addresses.ts";
-
-const DESKTOP = "(min-width: 640px)";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
@@ -310,7 +308,7 @@ export const ImportSuppressionsDialog = ({
   const refresh = useRefreshSuppressions(organization.id);
   const sendBatch = useSuppressBatch(organization.id);
   const toasts = useConfirmationToast();
-  const isDesktop = useMediaQuery(DESKTOP);
+  const isDesktop = useMediaQuery(MIN_SM_QUERY);
   const formId = useId();
   const columnLabelId = useId();
   const columnTriggerId = useId();
