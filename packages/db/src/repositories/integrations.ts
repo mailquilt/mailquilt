@@ -20,6 +20,7 @@ import {
   IntegrationApiKey,
   IntegrationIdSchema,
   IntegrationNotFound,
+  InvalidIntegrationApiKey,
   newIntegrationId,
 } from "@repo/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -437,6 +438,7 @@ export const IntegrationsLive = Layer.effect(
                     enabled: integrations.enabled,
                     id: integrations.id,
                     settings: integrations.settings,
+                    vendor: integrations.vendor,
                   })
                   .from(integrations)
                   .where(
@@ -450,6 +452,17 @@ export const IntegrationsLive = Layer.effect(
 
                 if (existing === undefined) {
                   return yield* new IntegrationNotFound();
+                }
+
+                if (
+                  input.apiKey !== undefined &&
+                  input.expectedVendor !== undefined &&
+                  existing.vendor !== input.expectedVendor
+                ) {
+                  return yield* new InvalidIntegrationApiKey({
+                    detail:
+                      "The address verification provider changed while validating the new API key. Please try again.",
+                  });
                 }
 
                 const sealed =

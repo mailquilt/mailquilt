@@ -103,11 +103,12 @@ const runReceive = (applied: AppliedIncomingWebhookOutcome | null) =>
 
 describe("receiveIncomingWebhook automation triggers", () => {
   it.effect(
-    "emits list_joined, tag_added, and event_recorded when newly applied",
+    "emits field_changed, list_joined, tag_added, and event_recorded when newly applied",
     () =>
       Effect.gen(function* emitAll() {
         const { emitted, result } = yield* runReceive({
           addedTagIds: [TAG_NEW],
+          changedFields: [{ key: "plan", value: "pro" }],
           contactId: CONTACT_ID,
           event: {
             id: EVENT_ID,
@@ -119,6 +120,12 @@ describe("receiveIncomingWebhook automation triggers", () => {
 
         assert.strictEqual(result.status, "processed");
         assert.deepStrictEqual(emitted, [
+          {
+            contactId: CONTACT_ID,
+            fieldKey: "plan",
+            kind: "field_changed",
+            value: "pro",
+          },
           { contactId: CONTACT_ID, kind: "list_joined", listId: LIST_ID },
           { contactId: CONTACT_ID, kind: "tag_added", tagId: TAG_NEW },
           {
@@ -138,6 +145,7 @@ describe("receiveIncomingWebhook automation triggers", () => {
       Effect.gen(function* skipDuplicates() {
         const { emitted, result } = yield* runReceive({
           addedTagIds: [],
+          changedFields: [],
           contactId: CONTACT_ID,
           event: null,
           joinedListId: null,

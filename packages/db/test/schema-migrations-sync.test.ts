@@ -262,6 +262,7 @@ describe("schema and migrations sync", () => {
       "confirmation_deliveries_created_at_idx",
       "confirmation_deliveries_organization_id_contact_id_idx",
       "confirmation_deliveries_soft_bounces_idx",
+      "confirmation_delivery_claims_created_at_idx",
       "contact_consent_events_organization_id_contact_id_idx",
       "contact_consent_events_organization_id_list_id_idx",
       "contact_engagement_org_last_clicked_at_idx",

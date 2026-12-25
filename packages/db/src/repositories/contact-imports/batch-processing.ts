@@ -9,6 +9,7 @@ import type {
   AddressFlag,
   ContactImportId,
   ContactImportMapping,
+  ListId,
   OrganizationId,
 } from "@repo/domain";
 import {
@@ -18,7 +19,6 @@ import {
   MAX_TAGS_PER_ORGANIZATION,
   newContactId,
   newSubscriptionId,
-  newSuppressionId,
   newTagId,
 } from "@repo/domain";
 import {
@@ -36,6 +36,7 @@ import { DateTime, Effect } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { toContactFieldValueRow } from "../../helpers/contact-field-values.ts";
+import { upsertSuppressionsBatch } from "../../helpers/suppression-rules.ts";
 import {
   contactConsentEvents,
   contactFields,
@@ -61,6 +62,7 @@ import {
   decodeMapping,
   decodeSourcePlatform,
   deleteStagedRowsForImports,
+  EMAIL_TRIM_CHARS,
   emptyBatchOutcome,
   FIELD_UPSERT_CHUNK_SIZE,
   importColumns,
@@ -77,7 +79,10 @@ import type {
   FieldDefinition,
   MergedImportContact,
   MergedSuppressionEntry,
+  SkippedRowRecord,
 } from "./shared.ts";
+
+const CONFIRMATION_ENQUEUE_CHUNK_SIZE = 2000;
 
 export const makeBatchProcessingMethods = ({
   db,
@@ -509,32 +514,14 @@ export const makeBatchProcessingMethods = ({
         entries,
         SUPPRESSION_INSERT_CHUNK_SIZE
       )) {
-        const ids = yield* Effect.all(
-          chunk.map(() => withRandom(newSuppressionId))
-        );
+        const upserted = yield* upsertSuppressionsBatch(
+          db,
+          random,
+          organization,
+          chunk
+        ).pipe(Effect.orDie);
 
-        const emails = chunk.map((entry) => entry.email);
-        const reasons = chunk.map((entry) => entry.reason);
-
-        const { rows: inserted } = yield* db
-          .execute<{ readonly id: string }>(sql`
-            insert into suppressions (id, organization_id, email, reason)
-            select
-              u.id,
-              ${organization},
-              u.email,
-              u.reason
-            from unnest(
-              ${sql.param(ids)}::text[],
-              ${sql.param(emails)}::text[],
-              ${sql.param(reasons)}::text[]
-            ) as u(id, email, reason)
-            on conflict do nothing
-            returning id
-          `)
-          .pipe(Effect.orDie);
-
-        insertedCount += inserted.length;
+        insertedCount += upserted.length;
       }
 
       return insertedCount;
@@ -1094,12 +1081,13 @@ export const makeBatchProcessingMethods = ({
       string,
       { readonly id: string; optedOut: boolean }
     >,
-    suppressionsByLowerEmail: ReadonlyMap<string, MergedSuppressionEntry>,
-    onPending: (pending: readonly PendingSubscription[]) => Effect.Effect<void>
+    suppressionsByLowerEmail: ReadonlyMap<string, MergedSuppressionEntry>
   ) =>
     Effect.gen(function* insertBatchSubscriptions() {
+      const emptyPending: readonly PendingSubscription[] = [];
+
       if (targetLists.length === 0) {
-        return 0;
+        return { pendingCount: 0, pendingToEnqueue: emptyPending };
       }
 
       // WARNING: Opted-out Contacts, non-subscribed/unsubscribed/suppressed rows are never subscribed by an import; existing Subscriptions (including unsubscribed) are preserved by ON CONFLICT DO NOTHING.
@@ -1111,7 +1099,7 @@ export const makeBatchProcessingMethods = ({
       );
 
       if (eligibleContactIds.length === 0) {
-        return 0;
+        return { pendingCount: 0, pendingToEnqueue: emptyPending };
       }
 
       const doubleOptInListIds = new Set<string>();
@@ -1250,17 +1238,225 @@ export const makeBatchProcessingMethods = ({
         }
       }
 
-      if (pendingToEnqueue.length > 0) {
-        yield* onPending(pendingToEnqueue);
-      }
-
       const pendingContactIds = new Set<string>();
 
       for (const item of pendingToEnqueue) {
         pendingContactIds.add(item.contactId);
       }
 
-      return pendingContactIds.size;
+      return {
+        pendingCount: pendingContactIds.size,
+        pendingToEnqueue,
+      };
+    });
+
+  const collectSurvivingPendingSubscriptions = (
+    organization: OrganizationId,
+    importId: ContactImportId,
+    mapping: ContactImportMapping,
+    listIds: readonly string[],
+    createdSince: Date
+  ) =>
+    Effect.gen(function* loadSurvivingPending() {
+      if (listIds.length === 0) {
+        const emptyPending: readonly PendingSubscription[] = [];
+
+        return emptyPending;
+      }
+
+      const { rows } = yield* db
+        .execute<{ readonly contactId: string; readonly listId: string }>(sql`
+          select distinct
+            s.contact_id as "contactId",
+            s.list_id as "listId"
+          from contact_import_rows as r
+          inner join contacts as c
+            on c.organization_id = ${organization}
+           and lower(c.email) = lower(trim(${EMAIL_TRIM_CHARS} from (r.values ->> (${mapping.emailColumn}::int))))
+          inner join subscriptions as s
+            on s.organization_id = ${organization}
+           and s.contact_id = c.id
+           and s.list_id in (${sql.join(
+             listIds.map((listId) => sql`${listId}`),
+             sql`, `
+           )})
+           and s.status = 'pending'
+           and s.consent_source is null
+           and s.created_at >= ${createdSince.toISOString()}::timestamptz
+          where r.organization_id = ${organization}
+            and r.import_id = ${importId}
+            and r.disposition = 'subscribed'
+            and not exists (
+              select 1 from contact_import_skipped_rows as sr
+              where sr.organization_id = ${organization}
+                and sr.import_id = ${importId}
+                and sr.row_number = r.row_number
+            )
+            and exists (
+              select 1 from contact_consent_events as e
+              where e.organization_id = s.organization_id
+                and e.contact_id = s.contact_id
+                and e.list_id = s.list_id
+                and e.action = 'subscribed'
+                and e.source = 'import'
+                and e.occurred_at >= ${createdSince.toISOString()}::timestamptz
+            )
+            and c.opted_out_at is null
+            and not exists (
+              select 1 from suppressions as x
+              where x.organization_id = ${organization}
+                and lower(x.email) = lower(c.email)
+            )
+          order by s.list_id asc, s.contact_id asc
+        `)
+        .pipe(Effect.orDie);
+
+      return rows.map((row) => ({
+        contactId: ContactIdSchema.make(row.contactId),
+        listId: ListIdSchema.make(row.listId),
+      }));
+    });
+
+  const enqueueFinalBatchConfirmations = (params: {
+    readonly batchPending: number;
+    readonly batchPendingToEnqueue: readonly PendingSubscription[];
+    readonly createdSince: Date;
+    readonly importId: ContactImportId;
+    readonly listIds: readonly string[];
+    readonly mapping: ContactImportMapping;
+    readonly onPending: (
+      pending: readonly PendingSubscription[]
+    ) => Effect.Effect<void>;
+    readonly organization: OrganizationId;
+    readonly priorPendingCount: number;
+    readonly priorProcessedRows: number;
+  }) =>
+    Effect.gen(function* enqueueConfirmations() {
+      // WARNING: defer SendConfirmationEmail until the final batch commits so a later batch in the same import marking the address unsubscribed, opted_out, hard_bounce, or complaint prevents sending a confirmation email.
+      if (params.priorProcessedRows === 0) {
+        for (const chunk of sliceIntoChunks(
+          params.batchPendingToEnqueue,
+          CONFIRMATION_ENQUEUE_CHUNK_SIZE
+        )) {
+          yield* params.onPending(chunk);
+        }
+
+        return;
+      }
+
+      if (params.priorPendingCount + params.batchPending === 0) {
+        return;
+      }
+
+      const survivingPending = yield* collectSurvivingPendingSubscriptions(
+        params.organization,
+        params.importId,
+        params.mapping,
+        params.listIds,
+        params.createdSince
+      );
+
+      for (const chunk of sliceIntoChunks(
+        survivingPending,
+        CONFIRMATION_ENQUEUE_CHUNK_SIZE
+      )) {
+        yield* params.onPending(chunk);
+      }
+    });
+
+  const completeEmptyImportBatch = (params: {
+    readonly createdCount: number;
+    readonly createdSince: Date;
+    readonly importId: ContactImportId;
+    readonly listIds: readonly ListId[];
+    readonly mapping: ContactImportMapping;
+    readonly onPending: (
+      pending: readonly PendingSubscription[]
+    ) => Effect.Effect<void>;
+    readonly organization: OrganizationId;
+    readonly pendingCount: number;
+    readonly processedRows: number;
+    readonly updatedCount: number;
+  }) =>
+    Effect.gen(function* finalizeEmptyBatch() {
+      if (params.pendingCount > 0 && params.listIds.length > 0) {
+        yield* enqueueFinalBatchConfirmations({
+          batchPending: 0,
+          batchPendingToEnqueue: [],
+          createdSince: params.createdSince,
+          importId: params.importId,
+          listIds: params.listIds,
+          mapping: params.mapping,
+          onPending: params.onPending,
+          organization: params.organization,
+          priorPendingCount: params.pendingCount,
+          priorProcessedRows: params.processedRows,
+        });
+      }
+
+      yield* db
+        .update(contactImports)
+        .set({
+          completedAt: sql`now()`,
+          status: "completed",
+          updatedAt: sql`now()`,
+        })
+        .where(
+          and(
+            eq(contactImports.organizationId, params.organization),
+            eq(contactImports.id, params.importId)
+          )
+        )
+        .pipe(Effect.orDie);
+
+      return {
+        cleanupStagedRows: true,
+        hasMore: false,
+        importedListIds:
+          params.createdCount + params.updatedCount > 0
+            ? params.listIds
+            : NO_IMPORTED_LISTS,
+        retry: false,
+      };
+    });
+
+  const insertSkippedBatchRows = (
+    organization: OrganizationId,
+    importId: ContactImportId,
+    skipped: readonly SkippedRowRecord[]
+  ) =>
+    Effect.gen(function* persistSkippedRows() {
+      if (skipped.length === 0) {
+        return;
+      }
+
+      const skippedRowNumbers = skipped.map((entry) => entry.rowNumber);
+      const skippedEmails = skipped.map((entry) => entry.email);
+      const skippedReasons = skipped.map((entry) => entry.reason);
+
+      yield* db
+        .execute(sql`
+          insert into contact_import_skipped_rows (
+            organization_id,
+            import_id,
+            row_number,
+            email,
+            reason
+          )
+          select
+            ${organization},
+            ${importId},
+            u.row_number,
+            u.email,
+            u.reason
+          from unnest(
+            ${sql.param(skippedRowNumbers)}::int[],
+            ${sql.param(skippedEmails)}::text[],
+            ${sql.param(skippedReasons)}::text[]
+          ) as u(row_number, email, reason)
+          on conflict (import_id, row_number) do nothing
+        `)
+        .pipe(Effect.orDie);
     });
 
   const loadBatchFieldDefinitions = (
@@ -1480,30 +1676,18 @@ export const makeBatchProcessingMethods = ({
                     .pipe(Effect.orDie));
 
                 if (stagedRows.length === 0) {
-                  yield* db
-                    .update(contactImports)
-                    .set({
-                      completedAt: sql`now()`,
-                      status: "completed",
-                      updatedAt: sql`now()`,
-                    })
-                    .where(
-                      and(
-                        eq(contactImports.organizationId, organization),
-                        eq(contactImports.id, id)
-                      )
-                    )
-                    .pipe(Effect.orDie);
-
-                  return {
-                    cleanupStagedRows: true,
-                    hasMore: false,
-                    importedListIds:
-                      importRow.createdCount + importRow.updatedCount > 0
-                        ? listIds
-                        : NO_IMPORTED_LISTS,
-                    retry: false,
-                  };
+                  return yield* completeEmptyImportBatch({
+                    createdCount: importRow.createdCount,
+                    createdSince: importRow.startedAt ?? importRow.createdAt,
+                    importId: id,
+                    listIds,
+                    mapping,
+                    onPending,
+                    organization,
+                    pendingCount: importRow.pendingCount,
+                    processedRows: importRow.processedRows,
+                    updatedCount: importRow.updatedCount,
+                  });
                 }
 
                 const fieldDefinitionsByKey = yield* loadBatchFieldDefinitions(
@@ -1553,6 +1737,7 @@ export const makeBatchProcessingMethods = ({
                 let batchOptedOut = 0;
                 let batchUnsubscribed = 0;
                 let batchPending = 0;
+                let batchPendingToEnqueue: readonly PendingSubscription[] = [];
 
                 if (mergedByLowerEmail.size > 0) {
                   const tagIdByLowerName = yield* resolveBatchTags(
@@ -1597,48 +1782,19 @@ export const makeBatchProcessingMethods = ({
                     contactByLowerEmail
                   );
 
-                  batchPending = yield* subscribeBatchContacts(
+                  const subscribed = yield* subscribeBatchContacts(
                     organization,
                     targetLists,
                     mergedByLowerEmail,
                     contactByLowerEmail,
-                    suppressionsByLowerEmail,
-                    onPending
-                  );
-                }
-
-                if (skipped.length > 0) {
-                  const skippedRowNumbers = skipped.map(
-                    (entry) => entry.rowNumber
+                    suppressionsByLowerEmail
                   );
 
-                  const skippedEmails = skipped.map((entry) => entry.email);
-                  const skippedReasons = skipped.map((entry) => entry.reason);
-
-                  yield* db
-                    .execute(sql`
-                      insert into contact_import_skipped_rows (
-                        organization_id,
-                        import_id,
-                        row_number,
-                        email,
-                        reason
-                      )
-                      select
-                        ${organization},
-                        ${id},
-                        u.row_number,
-                        u.email,
-                        u.reason
-                      from unnest(
-                        ${sql.param(skippedRowNumbers)}::int[],
-                        ${sql.param(skippedEmails)}::text[],
-                        ${sql.param(skippedReasons)}::text[]
-                      ) as u(row_number, email, reason)
-                      on conflict (import_id, row_number) do nothing
-                    `)
-                    .pipe(Effect.orDie);
+                  batchPending = subscribed.pendingCount;
+                  batchPendingToEnqueue = subscribed.pendingToEnqueue;
                 }
+
+                yield* insertSkippedBatchRows(organization, id, skipped);
 
                 const lastRowNumber =
                   stagedRows.at(-1)?.rowNumber ?? importRow.processedRows;
@@ -1670,6 +1826,21 @@ export const makeBatchProcessingMethods = ({
                     )
                   )
                   .pipe(Effect.orDie);
+
+                if (isFinalBatch) {
+                  yield* enqueueFinalBatchConfirmations({
+                    batchPending,
+                    batchPendingToEnqueue,
+                    createdSince: importRow.startedAt ?? importRow.createdAt,
+                    importId: id,
+                    listIds: targetLists.map((list) => list.id),
+                    mapping,
+                    onPending,
+                    organization,
+                    priorPendingCount: importRow.pendingCount,
+                    priorProcessedRows: importRow.processedRows,
+                  });
+                }
 
                 if (!isFinalBatch && onContinue !== undefined) {
                   yield* onContinue();

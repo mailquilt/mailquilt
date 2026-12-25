@@ -272,6 +272,36 @@ export const ConfirmationsLive = Layer.effect(
           }));
         }).pipe(Effect.orDie),
 
+      claimDelivery: ({ claimId }) =>
+        Effect.gen(function* claimConfirmationDelivery() {
+          const organization = yield* currentOrganizationId;
+
+          const { rows } = yield* db.execute<{
+            readonly claim_id: string;
+          }>(sql`
+            insert into confirmation_delivery_claims (
+              organization_id,
+              claim_id
+            )
+            values (${organization}, ${claimId})
+            on conflict (organization_id, claim_id) do nothing
+            returning claim_id
+          `);
+
+          return rows.length > 0;
+        }).pipe(Effect.orDie),
+
+      releaseClaim: ({ claimId }) =>
+        Effect.gen(function* releaseConfirmationClaim() {
+          const organization = yield* currentOrganizationId;
+
+          yield* db.execute(sql`
+            delete from confirmation_delivery_claims
+            where organization_id = ${organization}
+              and claim_id = ${claimId}
+          `);
+        }).pipe(Effect.orDie),
+
       recordDelivery: (delivery) =>
         Effect.gen(function* recordConfirmationDelivery() {
           const organization = yield* currentOrganizationId;
@@ -332,12 +362,12 @@ export const ConfirmationsLive = Layer.effect(
 
               const [row] = rows;
 
-              if (row !== undefined) {
+              if (row !== undefined || kind === "hard-bounce") {
                 yield* suppressAddressForFeedback(
                   db,
                   random,
                   organization,
-                  row.email,
+                  row?.email ?? email,
                   kind
                 );
               }

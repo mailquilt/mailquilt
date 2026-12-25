@@ -30,6 +30,18 @@ const INVALID_UTF8_DETAIL =
   "The file isn't valid UTF-8. Save it as UTF-8 CSV and try again.";
 
 const MAILCHIMP_FILE_ORDER: Record<ContactImportRowDisposition, number> = {
+  complaint: 0,
+  hard_bounce: 1,
+  non_subscribed: 4,
+  opted_out: 2,
+  subscribed: 5,
+  unsubscribed: 3,
+};
+
+const MAILCHIMP_SOURCE_FILE_DISPLAY_ORDER: Record<
+  ContactImportRowDisposition,
+  number
+> = {
   complaint: 4,
   hard_bounce: 2,
   non_subscribed: 3,
@@ -504,6 +516,26 @@ export const stageMailchimpZipBuffer = <E1, R1, E2, R2>(
     }
 
     yield* flushBatch;
+
+    sourceFiles.sort((left, right) => {
+      const orderDiff =
+        MAILCHIMP_SOURCE_FILE_DISPLAY_ORDER[left.disposition] -
+        MAILCHIMP_SOURCE_FILE_DISPLAY_ORDER[right.disposition];
+
+      if (orderDiff !== 0) {
+        return orderDiff;
+      }
+
+      if (left.name < right.name) {
+        return -1;
+      }
+
+      if (left.name > right.name) {
+        return 1;
+      }
+
+      return 0;
+    });
 
     return {
       headers: unifiedHeaders,

@@ -24,7 +24,7 @@ import { currentOrganizationId } from "../organizations/current-organization.ts"
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { requireOrganizationNotSuspended } from "../organizations/organizations.ts";
 import { Queue } from "../queue/queue.ts";
-import { SendConfirmationEmail } from "./list-jobs.ts";
+import { newConfirmationClaimId, SendConfirmationEmail } from "./list-jobs.ts";
 import { SignupPageCache } from "./signup-page-cache.ts";
 
 /** What a new List is made from. */
@@ -260,18 +260,28 @@ export const addToList = (list: ListId, contacts: readonly ContactId[]) =>
       list,
       contacts,
       (pendingContactIds) =>
-        pendingContactIds.length === 0
-          ? Effect.void
-          : queue.enqueue(
-              pendingContactIds.map(
-                (contactId) =>
-                  new SendConfirmationEmail({
-                    contactId,
-                    listId: list,
-                    organizationId,
-                  })
-              )
-            ),
+        Effect.gen(function* enqueueListConfirmations() {
+          if (pendingContactIds.length === 0) {
+            return;
+          }
+
+          const jobs: SendConfirmationEmail[] = [];
+
+          for (const contactId of pendingContactIds) {
+            const claimId = yield* newConfirmationClaimId;
+
+            jobs.push(
+              new SendConfirmationEmail({
+                claimId,
+                contactId,
+                listId: list,
+                organizationId,
+              })
+            );
+          }
+
+          yield* queue.enqueue(jobs);
+        }),
       source,
       (addedIds) =>
         Effect.sync(() => {
@@ -303,12 +313,17 @@ export const resendListConfirmation = (listId: ListId, contactId: ContactId) =>
     const organizationId = yield* currentOrganizationId;
 
     yield* lists.resendConfirmation(listId, contactId, () =>
-      queue.enqueue([
-        new SendConfirmationEmail({
-          contactId,
-          listId,
-          organizationId,
-        }),
-      ])
+      Effect.gen(function* enqueueResentConfirmation() {
+        const claimId = yield* newConfirmationClaimId;
+
+        yield* queue.enqueue([
+          new SendConfirmationEmail({
+            claimId,
+            contactId,
+            listId,
+            organizationId,
+          }),
+        ]);
+      })
     );
   });

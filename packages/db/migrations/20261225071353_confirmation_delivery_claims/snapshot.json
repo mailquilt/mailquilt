@@ -1,0 +1,186 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "0a25ccff-8ae7-4162-91c2-733dc1999bb5",
+  "prevIds": ["b7c8122f-2236-4f5a-b39d-25e2f9b321a6"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "confirmation_delivery_claims"],
+      "writes": [
+        "s|tbl|public.confirmation_delivery_claims",
+        "n|tbl|public.confirmation_delivery_claims",
+        "e|tbl|public.confirmation_delivery_claims",
+        "n|rel|public.confirmation_delivery_claims",
+        "n|type|public.confirmation_delivery_claims",
+        "n|rel|public.confirmation_delivery_claims_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "confirmation_delivery_claims",
+        "confirmation_delivery_claims_created_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.confirmation_delivery_claims_created_at_idx",
+        "n|idx|public.confirmation_delivery_claims_created_at_idx",
+        "e|idx|public.confirmation_delivery_claims_created_at_idx",
+        "n|rel|public.confirmation_delivery_claims_created_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.confirmation_delivery_claims",
+        "n|sch|public",
+        "n|col|public.confirmation_delivery_claims.created_at",
+        "n|col|public.confirmation_delivery_claims.organization_id",
+        "n|col|public.confirmation_delivery_claims.claim_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "confirmation_delivery_claims"],
+      "writes": [
+        "s|fk|public.confirmation_delivery_claims.confirmation_delivery_claims_cZsHjryR1UHX_fkey",
+        "n|fk|public.confirmation_delivery_claims.confirmation_delivery_claims_cZsHjryR1UHX_fkey",
+        "e|fk|public.confirmation_delivery_claims.confirmation_delivery_claims_cZsHjryR1UHX_fkey",
+        "n|con|public.confirmation_delivery_claims.confirmation_delivery_claims_cZsHjryR1UHX_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.confirmation_delivery_claims",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.confirmation_delivery_claims.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "confirmation_delivery_claims",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "confirmation_delivery_claims",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "confirmation_delivery_claims",
+        "name": "claim_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "confirmation_delivery_claims",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "confirmation_delivery_claims",
+        "name": "confirmation_delivery_claims_created_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "claim_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "confirmation_delivery_claims",
+        "name": "confirmation_delivery_claims_cZsHjryR1UHX_fkey",
+        "nameExplicit": false,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "confirmation_delivery_claims",
+        "name": "confirmation_delivery_claims_pkey",
+        "columns": ["organization_id", "claim_id"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

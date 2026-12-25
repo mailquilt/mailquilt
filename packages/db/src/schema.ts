@@ -953,6 +953,34 @@ export const confirmationDeliveries = pgTable(
 );
 
 /**
+ * Deduplication claims for queued double opt-in confirmation sends, keyed by
+ * `(organization_id, claim_id)` so retries of the same job share one claim
+ * while an explicit resend gets a fresh claim without inserting synthetic rows
+ * into `confirmation_deliveries`.
+ */
+export const confirmationDeliveryClaims = pgTable(
+  "confirmation_delivery_claims",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    claimId: text("claim_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.organizationId, table.claimId],
+      name: "confirmation_delivery_claims_pkey",
+    }),
+    index("confirmation_delivery_claims_created_at_idx").on(
+      table.createdAt,
+      table.organizationId,
+      table.claimId
+    ),
+  ]
+);
+
+/**
  * An Organization-wide block on one email address (`sup_…`): no Campaign
  * goes to it, whatever its Subscriptions. The address is kept as entered and
  * unique per Organization regardless of case, and needn't belong to a

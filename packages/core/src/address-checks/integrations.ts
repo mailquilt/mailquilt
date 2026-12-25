@@ -7,6 +7,7 @@ import type {
   ContactId,
   InsufficientRole,
   IntegrationId,
+  InvalidIntegrationApiKey,
   OrganizationNotFound,
 } from "@repo/domain";
 import {
@@ -96,10 +97,15 @@ export class Integrations extends Context.Service<
     >;
     /** Updates an existing address verification Integration's toggle, policy, or rotated key (admin+). */
     readonly updateAddressVerification: (
-      input: UpdateAddressVerificationParams
+      input: UpdateAddressVerificationParams & {
+        readonly expectedVendor?: AddressVerificationVendor | undefined;
+      }
     ) => Effect.Effect<
       AddressVerificationIntegration,
-      IntegrationNotFound | OrganizationNotFound | InsufficientRole,
+      | IntegrationNotFound
+      | InvalidIntegrationApiKey
+      | OrganizationNotFound
+      | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
     /** Deletes the Organization's address verification Integration and its sealed API key (admin+). */
@@ -245,6 +251,11 @@ export const updateAddressVerificationIntegration = (
 
       yield* enforceVerifyRateLimit;
       yield* verifier.validateCredentials(existing.value.vendor, input.apiKey);
+
+      return yield* integrations.updateAddressVerification({
+        ...input,
+        expectedVendor: existing.value.vendor,
+      });
     }
 
     return yield* integrations.updateAddressVerification(input);

@@ -40,6 +40,7 @@ import {
 } from "@repo/domain";
 import type {
   ContactFieldType,
+  ContactFieldValue,
   IncomingWebhookMapping,
   JsonValue,
   ListId,
@@ -474,10 +475,15 @@ export const IncomingWebhooksLive = Layer.effect(
       customFields: Readonly<Record<string, JsonValue>>
     ) =>
       Effect.gen(function* upsertMappedFields() {
+        const emptyChanged: readonly {
+          readonly key: string;
+          readonly value: ContactFieldValue;
+        }[] = [];
+
         const customFieldEntries = Object.entries(customFields);
 
         if (customFieldEntries.length === 0) {
-          return;
+          return emptyChanged;
         }
 
         const fieldKeys = customFieldEntries.map(([key]) => key);
@@ -495,10 +501,17 @@ export const IncomingWebhooksLive = Layer.effect(
               inArray(contactFields.key, fieldKeys)
             )
           )
+          .orderBy(asc(contactFields.id))
+          .for("key share")
           .pipe(Effect.orDie);
 
         const byKey = new Map(definedFields.map((field) => [field.key, field]));
         const valueRows = [];
+
+        const entryByFieldId = new Map<
+          string,
+          { readonly key: string; readonly value: ContactFieldValue }
+        >();
 
         for (const [key, rawValue] of customFieldEntries) {
           const definition = byKey.get(key);
@@ -516,6 +529,7 @@ export const IncomingWebhooksLive = Layer.effect(
             continue;
           }
 
+          entryByFieldId.set(definition.id, { key, value: coerced.value });
           valueRows.push(
             toContactFieldValueRow(
               organization,
@@ -526,25 +540,41 @@ export const IncomingWebhooksLive = Layer.effect(
           );
         }
 
-        if (valueRows.length > 0) {
-          yield* db
-            .insert(contactFieldValues)
-            .values(valueRows)
-            .onConflictDoUpdate({
-              set: {
-                updatedAt: sql`now()`,
-                valueBoolean: sql`excluded.value_boolean`,
-                valueDate: sql`excluded.value_date`,
-                valueNumber: sql`excluded.value_number`,
-                valueText: sql`excluded.value_text`,
-              },
-              target: [
-                contactFieldValues.contactId,
-                contactFieldValues.fieldId,
-              ],
-            })
-            .pipe(Effect.orDie);
+        if (valueRows.length === 0) {
+          return emptyChanged;
         }
+
+        const upserted = yield* db
+          .insert(contactFieldValues)
+          .values(valueRows)
+          .onConflictDoUpdate({
+            set: {
+              updatedAt: sql`now()`,
+              valueBoolean: sql`excluded.value_boolean`,
+              valueDate: sql`excluded.value_date`,
+              valueNumber: sql`excluded.value_number`,
+              valueText: sql`excluded.value_text`,
+            },
+            setWhere: sql`${contactFieldValues.valueText} is distinct from excluded.value_text or ${contactFieldValues.valueNumber} is distinct from excluded.value_number or ${contactFieldValues.valueDate} is distinct from excluded.value_date or ${contactFieldValues.valueBoolean} is distinct from excluded.value_boolean`,
+            target: [contactFieldValues.contactId, contactFieldValues.fieldId],
+          })
+          .returning({ fieldId: contactFieldValues.fieldId })
+          .pipe(Effect.orDie);
+
+        const changed: {
+          readonly key: string;
+          readonly value: ContactFieldValue;
+        }[] = [];
+
+        for (const row of upserted) {
+          const entry = entryByFieldId.get(row.fieldId);
+
+          if (entry !== undefined) {
+            changed.push(entry);
+          }
+        }
+
+        return changed;
       });
 
     const subscribeContactToMappedList = (input: {
@@ -695,6 +725,8 @@ export const IncomingWebhooksLive = Layer.effect(
               sql`lower(${tags.name}) = lower(${validTagName.value})`
             )
           )
+          .orderBy(asc(tags.id))
+          .for("key share")
           .pipe(Effect.orDie);
 
         if (existingDynamic !== undefined) {
@@ -735,6 +767,8 @@ export const IncomingWebhooksLive = Layer.effect(
               sql`lower(${tags.name}) = lower(${validTagName.value})`
             )
           )
+          .orderBy(asc(tags.id))
+          .for("key share")
           .pipe(Effect.orDie);
 
         return raced?.id ?? null;
@@ -759,6 +793,8 @@ export const IncomingWebhooksLive = Layer.effect(
                 inArray(tags.id, [...tagIds])
               )
             )
+            .orderBy(asc(tags.id))
+            .for("key share")
             .pipe(Effect.orDie);
 
           for (const row of existingFixed) {
@@ -870,7 +906,7 @@ export const IncomingWebhooksLive = Layer.effect(
                 let outcome: AppliedIncomingWebhookOutcome | null = null;
 
                 if (contact !== undefined) {
-                  yield* upsertContactFields(
+                  const changedFields = yield* upsertContactFields(
                     organization,
                     contact.id,
                     input.customFields
@@ -919,6 +955,7 @@ export const IncomingWebhooksLive = Layer.effect(
 
                   outcome = {
                     addedTagIds,
+                    changedFields,
                     contactId: ContactIdSchema.make(contact.id),
                     event: recordedEvent,
                     joinedListId,

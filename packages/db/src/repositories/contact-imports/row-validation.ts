@@ -167,8 +167,7 @@ const recordSuppressionRow = (
   email: string,
   lowerEmail: string,
   disposition: "complaint" | "hard_bounce",
-  suppressionsByLowerEmail: Map<string, MergedSuppressionEntry>,
-  mergedByLowerEmail: Map<string, MergedImportContact>
+  suppressionsByLowerEmail: Map<string, MergedSuppressionEntry>
 ) => {
   const reason: SuppressionReason =
     disposition === "complaint" ? "complaint" : "hard-bounce";
@@ -183,20 +182,10 @@ const recordSuppressionRow = (
       reason
     );
   }
-
-  const existingContact = mergedByLowerEmail.get(lowerEmail);
-
-  if (existingContact !== undefined) {
-    existingContact.disposition = mergeRowDisposition(
-      existingContact.disposition,
-      disposition
-    );
-  }
 };
 
 const mergeValidatedContactRow = (
   mergedByLowerEmail: Map<string, MergedImportContact>,
-  suppressionsByLowerEmail: ReadonlyMap<string, MergedSuppressionEntry>,
   entry: {
     readonly addressFlags: readonly AddressFlag[];
     readonly disposition: ContactImportRowDisposition;
@@ -208,18 +197,6 @@ const mergeValidatedContactRow = (
     readonly verification?: ImportEmailVerificationResult | undefined;
   }
 ) => {
-  const existingSuppression = suppressionsByLowerEmail.get(entry.lowerEmail);
-
-  const effectiveDisposition =
-    existingSuppression === undefined
-      ? entry.disposition
-      : mergeRowDisposition(
-          entry.disposition,
-          existingSuppression.reason === "complaint"
-            ? "complaint"
-            : "hard_bounce"
-        );
-
   const existing = mergedByLowerEmail.get(entry.lowerEmail);
 
   if (existing === undefined) {
@@ -231,7 +208,7 @@ const mergeValidatedContactRow = (
 
     mergedByLowerEmail.set(entry.lowerEmail, {
       addressFlags: entry.addressFlags,
-      disposition: effectiveDisposition,
+      disposition: entry.disposition,
       email: entry.email,
       fields: entry.fields,
       hasAddressCheck: entry.hasAddressCheck,
@@ -247,7 +224,7 @@ const mergeValidatedContactRow = (
   existing.rowCount += 1;
   existing.disposition = mergeRowDisposition(
     existing.disposition,
-    effectiveDisposition
+    entry.disposition
   );
 
   if (entry.hasAddressCheck && !existing.hasAddressCheck) {
@@ -325,8 +302,7 @@ export const validateBatchRows = (
         email,
         lowerEmail,
         disposition,
-        suppressionsByLowerEmail,
-        mergedByLowerEmail
+        suppressionsByLowerEmail
       );
       continue;
     }
@@ -378,7 +354,7 @@ export const validateBatchRows = (
         ? []
         : parsePlatformTagsCell(cells[mapping.tagsColumn] ?? "");
 
-    mergeValidatedContactRow(mergedByLowerEmail, suppressionsByLowerEmail, {
+    mergeValidatedContactRow(mergedByLowerEmail, {
       addressFlags,
       disposition,
       email,

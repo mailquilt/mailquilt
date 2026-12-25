@@ -11,6 +11,7 @@ import {
   OrganizationIdSchema,
 } from "@repo/domain";
 import type {
+  ContactFieldValue,
   ContactId,
   EventId,
   EventPropertiesRecord,
@@ -46,7 +47,10 @@ import type { CurrentUser } from "../account/current-user.ts";
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
 import { isOrganizationIdBillingReadOnly } from "../billing/billing.ts";
 import { PublicUrl } from "../instance/instance-config.ts";
-import { SendConfirmationEmail } from "../lists/list-jobs.ts";
+import {
+  newConfirmationClaimId,
+  SendConfirmationEmail,
+} from "../lists/list-jobs.ts";
 import {
   CurrentOrganization,
   currentOrganizationId,
@@ -105,6 +109,10 @@ export interface IncomingWebhookPendingConfirmation {
 /** Newly persisted changes produced by `applyMapping` that trigger Automations. */
 export interface AppliedIncomingWebhookOutcome {
   readonly addedTagIds: readonly TagId[];
+  readonly changedFields: readonly {
+    readonly key: string;
+    readonly value: ContactFieldValue;
+  }[];
   readonly contactId: ContactId;
   readonly event: {
     readonly id: EventId;
@@ -725,7 +733,16 @@ export const receiveIncomingWebhook = (
         event: mapped.event,
         listId: webhook.mapping.listId,
         onPending: (pending) =>
-          queue.enqueue([new SendConfirmationEmail(pending)]),
+          Effect.gen(function* enqueueWebhookConfirmation() {
+            const claimId = yield* newConfirmationClaimId;
+
+            yield* queue.enqueue([
+              new SendConfirmationEmail({
+                ...pending,
+                claimId,
+              }),
+            ]);
+          }),
         tagIds: webhook.mapping.tagIds,
         webhookId: webhook.id,
       })
@@ -733,6 +750,15 @@ export const receiveIncomingWebhook = (
 
     if (applied !== null) {
       yield* Effect.gen(function* emitWebhookTriggers() {
+        for (const field of applied.changedFields) {
+          yield* emitAutomationTrigger({
+            contactId: applied.contactId,
+            fieldKey: field.key,
+            kind: "field_changed",
+            value: field.value,
+          });
+        }
+
         if (applied.joinedListId !== null) {
           yield* emitAutomationTrigger({
             contactId: applied.contactId,

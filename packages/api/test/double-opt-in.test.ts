@@ -31,6 +31,7 @@ import {
   Queue,
   Redacted,
 } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { ownOrganization } from "./accounts.ts";
@@ -1031,6 +1032,93 @@ layer(TestApp, { timeout: "2 minutes" })("Double opt-in Lists", (test) => {
         assert.isDefined(
           sent.find((entry) => entry.email.to === "slot-still-ok@example.com")
         );
+      })
+  );
+
+  test.effect(
+    "allows resendConfirmation after an initial send with a fresh claimId and deduplicates retries of the same job",
+    () =>
+      Effect.gen(function* verifyResendAndClaimDedup() {
+        const owner = yield* ownOrganization;
+        const { client, params } = owner;
+        const smtp = yield* SmtpOutbox;
+        const inbox = yield* QueueInbox;
+        const worker = yield* QueueWorker;
+        const sql = yield* SqlClient.SqlClient;
+
+        const sentBefore = (yield* smtp.sent).length;
+        yield* connectSmtp(owner);
+
+        const list = yield* client.lists.create({
+          params,
+          payload: { doubleOptIn: true, name: "Resend Claims" },
+        });
+
+        const contact = yield* client.contacts.create({
+          params,
+          payload: {
+            email: "resend-claim@example.com",
+            listIds: [list.id],
+          },
+        });
+
+        const initialJobs = yield* inbox.takeAll;
+        assert.lengthOf(initialJobs, 1);
+
+        const [initialJob] = initialJobs;
+        assert.isDefined(initialJob);
+        assert.strictEqual(initialJob?._tag, "SendConfirmationEmail");
+
+        if (initialJob === undefined) {
+          return;
+        }
+
+        yield* worker.deliver(initialJob, 1);
+        yield* worker.deliver(initialJob, 2);
+
+        const afterInitial = yield* smtp.sent;
+        assert.strictEqual(afterInitial.length - sentBefore, 1);
+
+        yield* client.lists.resendConfirmation({
+          params: {
+            ...params,
+            contactId: contact.id,
+            listId: list.id,
+          },
+        });
+
+        const resentJobs = yield* inbox.takeAll;
+        assert.lengthOf(resentJobs, 1);
+
+        const [resentJob] = resentJobs;
+        assert.isDefined(resentJob);
+        assert.strictEqual(resentJob?._tag, "SendConfirmationEmail");
+
+        if (
+          resentJob === undefined ||
+          resentJob._tag !== "SendConfirmationEmail" ||
+          initialJob._tag !== "SendConfirmationEmail"
+        ) {
+          return;
+        }
+
+        assert.isDefined(initialJob.claimId);
+        assert.isDefined(resentJob.claimId);
+        assert.notStrictEqual(resentJob.claimId, initialJob.claimId);
+
+        yield* worker.deliver(resentJob, 1);
+
+        const afterResend = yield* smtp.sent;
+        assert.strictEqual(afterResend.length - sentBefore, 2);
+
+        const [syntheticClaims] = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count
+          from confirmation_deliveries
+          where organization_id = ${params.organizationId}
+            and provider_message_id like 'claim:%'
+        `;
+
+        assert.strictEqual(syntheticClaims?.count, 0);
       })
   );
 });

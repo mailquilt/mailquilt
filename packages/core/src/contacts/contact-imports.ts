@@ -33,7 +33,10 @@ import {
 } from "../address-checks/integrations.ts";
 import type { AddressVerificationWithCredentials } from "../address-checks/integrations.ts";
 import { isOrganizationBillingReadOnly } from "../billing/billing.ts";
-import { SendConfirmationEmail } from "../lists/list-jobs.ts";
+import {
+  newConfirmationClaimId,
+  SendConfirmationEmail,
+} from "../lists/list-jobs.ts";
 import {
   bucketCount,
   bucketDurationMs,
@@ -552,19 +555,29 @@ export const processContactImport = (
       });
 
     const enqueuePending = (pending: readonly PendingSubscription[]) =>
-      pending.length === 0
-        ? Effect.void
-        : queue.enqueue(
-            pending.map(
-              ({ contactId, listId }) =>
-                new SendConfirmationEmail({
-                  bulk: true,
-                  contactId,
-                  listId,
-                  organizationId: message.organizationId,
-                })
-            )
+      Effect.gen(function* enqueueConfirmations() {
+        if (pending.length === 0) {
+          return;
+        }
+
+        const jobs: SendConfirmationEmail[] = [];
+
+        for (const { contactId, listId } of pending) {
+          const claimId = yield* newConfirmationClaimId;
+
+          jobs.push(
+            new SendConfirmationEmail({
+              bulk: true,
+              claimId,
+              contactId,
+              listId,
+              organizationId: message.organizationId,
+            })
           );
+        }
+
+        yield* queue.enqueue(jobs);
+      });
 
     const runBatches = Effect.gen(function* processBatches() {
       for (let batch = 0; batch < MAX_IMPORT_BATCHES_PER_DELIVERY; batch += 1) {

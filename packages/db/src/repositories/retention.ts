@@ -816,6 +816,32 @@ export const OperationalRetentionLive = Layer.effect(
 
           reachedLimit ||= confirmationResult.reachedLimit;
 
+          const confirmationClaimsResult = yield* pruneTableInBoundedChunks(
+            () =>
+              executeDeleteChunk(sql`
+                with doomed as (
+                  select organization_id, claim_id
+                  from confirmation_delivery_claims
+                  where created_at < ${fixedCutoff}::timestamptz
+                  order by created_at asc, organization_id asc, claim_id asc
+                  limit ${chunkSize}
+                  for update skip locked
+                ),
+                removed as (
+                  delete from confirmation_delivery_claims as cdc
+                  using doomed as d
+                  where cdc.organization_id = d.organization_id
+                    and cdc.claim_id = d.claim_id
+                  returning 1
+                )
+                select count(*)::int as deleted from removed
+              `),
+            chunkSize,
+            maxChunks
+          );
+
+          reachedLimit ||= confirmationClaimsResult.reachedLimit;
+
           const skippedRowsResult = yield* pruneExpiredImportSkippedRows(
             db,
             fixedCutoff,

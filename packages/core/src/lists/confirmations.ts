@@ -152,6 +152,22 @@ export class Confirmations extends Context.Service<
       CurrentOrganizationTag
     >;
     /**
+     * Atomically claims a queued double opt-in confirmation send by its
+     * `claimId` before invoking the Provider so retries of the same job never
+     * deliver duplicates while an explicit resend gets a fresh `claimId`
+     * (ADR 0014). Returns `true` if claimed, or `false` if already claimed.
+     */
+    readonly claimDelivery: (claim: {
+      readonly claimId: string;
+    }) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+    /**
+     * Releases a confirmation send claim after a deferred or permanently failed
+     * Provider refusal so a retry may attempt delivery again.
+     */
+    readonly releaseClaim: (claim: {
+      readonly claimId: string;
+    }) => Effect.Effect<void, never, CurrentOrganizationTag>;
+    /**
      * Records a sent confirmation email's Provider message ID so SES bounces
      * and complaints can match it back to the address and apply Suppression
      * rules. Duplicate message IDs are ignored.
@@ -276,6 +292,75 @@ export const confirmSubscription = (
     }
   });
 
+const sendConfirmationWithClaim = (params: {
+  readonly active: Parameters<typeof sendThrough>[0];
+  readonly attempt: number;
+  readonly claimId: string | undefined;
+  readonly confirmations: Confirmations["Service"];
+  readonly contactId: ContactId;
+  readonly email: OutgoingEmail;
+}) =>
+  Effect.gen(function* deliverWithClaim() {
+    const claimKey =
+      params.claimId === undefined ? undefined : { claimId: params.claimId };
+
+    if (claimKey !== undefined) {
+      const claimed = yield* params.confirmations.claimDelivery(claimKey);
+
+      if (!claimed) {
+        return Option.none();
+      }
+    }
+
+    const releaseClaimIfSet = () =>
+      claimKey === undefined
+        ? Effect.void
+        : params.confirmations.releaseClaim(claimKey);
+
+    return yield* sendThrough(params.active, params.email).pipe(
+      Effect.map(Option.some),
+      Effect.catchTag("SendDeferred", (deferred) => {
+        if (params.attempt <= QUEUE_RETRIES) {
+          return releaseClaimIfSet().pipe(
+            Effect.andThen(Effect.fail(new BatchDeferred()))
+          );
+        }
+
+        // WARNING: never log the recipient's email address or message content (docs/security.md).
+        return Effect.logWarning(
+          `Confirmation email couldn't be sent after retries (${deferred.failed.reason})`
+        ).pipe(Effect.as(Option.none()));
+      }),
+      Effect.catchTag("SendBounced", (bounced) =>
+        params.confirmations
+          .recordSyncBounce({
+            contactId: params.contactId,
+            email: params.email.to,
+            kind: bounced.kind,
+          })
+          .pipe(
+            Effect.andThen(
+              // WARNING: never log the recipient's email address or message content (docs/security.md).
+              Effect.logWarning(
+                `Confirmation email bounced synchronously (${bounced.kind})`
+              )
+            ),
+            Effect.as(Option.none())
+          )
+      ),
+      Effect.catchTag("SendFailed", (failed) =>
+        releaseClaimIfSet().pipe(
+          Effect.andThen(
+            Effect.logWarning(
+              `Confirmation email couldn't be sent (${failed.reason})`
+            )
+          ),
+          Effect.as(Option.none())
+        )
+      )
+    );
+  });
+
 /**
  * Sends one double opt-in confirmation email through the Organization's
  * Provider Connection (never the System Mailer). Skips Subscriptions that are
@@ -388,6 +473,10 @@ export const sendConfirmationEmail = (
     }
 
     const recheckPending = Effect.gen(function* recheckPendingConfirmation() {
+      if (yield* isOrganizationBillingReadOnly) {
+        return Option.none();
+      }
+
       const rechecked = yield* confirmations.pendingFor(
         message.listId,
         message.contactId
@@ -492,41 +581,14 @@ export const sendConfirmationEmail = (
       }
     }
 
-    const sent = yield* sendThrough(active, email).pipe(
-      Effect.map(Option.some),
-      Effect.catchTag("SendDeferred", (deferred) => {
-        if (attempt <= QUEUE_RETRIES) {
-          return Effect.fail(new BatchDeferred());
-        }
-
-        // WARNING: never log the recipient's email address or message content (docs/security.md).
-        return Effect.logWarning(
-          `Confirmation email couldn't be sent after retries (${deferred.failed.reason})`
-        ).pipe(Effect.as(Option.none()));
-      }),
-      Effect.catchTag("SendBounced", (bounced) =>
-        confirmations
-          .recordSyncBounce({
-            contactId: message.contactId,
-            email: current.email,
-            kind: bounced.kind,
-          })
-          .pipe(
-            Effect.andThen(
-              // WARNING: never log the recipient's email address or message content (docs/security.md).
-              Effect.logWarning(
-                `Confirmation email bounced synchronously (${bounced.kind})`
-              )
-            ),
-            Effect.as(Option.none())
-          )
-      ),
-      Effect.catchTag("SendFailed", (failed) =>
-        Effect.logWarning(
-          `Confirmation email couldn't be sent (${failed.reason})`
-        ).pipe(Effect.as(Option.none()))
-      )
-    );
+    const sent = yield* sendConfirmationWithClaim({
+      active,
+      attempt,
+      claimId: message.claimId,
+      confirmations,
+      contactId: message.contactId,
+      email,
+    });
 
     if (Option.isSome(sent)) {
       if (sent.value.messageId.length > 0) {

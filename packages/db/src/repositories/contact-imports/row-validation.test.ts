@@ -54,7 +54,7 @@ describe("contact import row validation precedence and hygiene flags", () => {
     assert.deepStrictEqual(merged?.addressFlags, ["role"]);
   });
 
-  it("escalates merged contact disposition to complaint/hard_bounce when suppression rows follow subscribed rows", () => {
+  it("records suppression rows separately without overwriting consent disposition on duplicate rows", () => {
     const result = validateBatchRows(
       [
         {
@@ -82,8 +82,56 @@ describe("contact import row validation precedence and hygiene flags", () => {
     const merged = result.mergedByLowerEmail.get("bob@example.com");
     const suppression = result.suppressionsByLowerEmail.get("bob@example.com");
 
-    assert.strictEqual(merged?.disposition, "complaint");
+    assert.strictEqual(merged?.disposition, "subscribed");
     assert.strictEqual(suppression?.reason, "complaint");
+  });
+
+  it("preserves unsubscribed and opted_out dispositions alongside hard_bounce and complaint suppressions in the same batch", () => {
+    const result = validateBatchRows(
+      [
+        {
+          disposition: "unsubscribed",
+          rowNumber: 1,
+          values: ["unsub@example.com"],
+        },
+        {
+          disposition: "hard_bounce",
+          rowNumber: 2,
+          values: ["unsub@example.com"],
+        },
+        {
+          disposition: "complaint",
+          rowNumber: 3,
+          values: ["optout@example.com"],
+        },
+        {
+          disposition: "opted_out",
+          rowNumber: 4,
+          values: ["optout@example.com"],
+        },
+      ],
+      MAPPING,
+      "csv",
+      new Map(),
+      new Map()
+    );
+
+    assert.strictEqual(
+      result.mergedByLowerEmail.get("unsub@example.com")?.disposition,
+      "unsubscribed"
+    );
+    assert.strictEqual(
+      result.suppressionsByLowerEmail.get("unsub@example.com")?.reason,
+      "hard-bounce"
+    );
+    assert.strictEqual(
+      result.mergedByLowerEmail.get("optout@example.com")?.disposition,
+      "opted_out"
+    );
+    assert.strictEqual(
+      result.suppressionsByLowerEmail.get("optout@example.com")?.reason,
+      "complaint"
+    );
   });
 
   it("keeps existing vendor flags while replacing built-in flags", () => {
