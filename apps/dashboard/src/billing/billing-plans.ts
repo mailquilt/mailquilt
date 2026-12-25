@@ -281,11 +281,7 @@ export const formatShortBillingDate = (dt: DateTime.Utc) =>
 export const daysRemainingUntil = (dt: DateTime.Utc, nowMs = Date.now()) =>
   Math.max(0, Math.ceil((DateTime.toEpochMillis(dt) - nowMs) / MS_PER_DAY));
 
-/**
- * Whether `account` is a hosted trial (active or trial-ended `read_only`
- * inside its 30-day recovery window) with zero sends and no prior extension.
- */
-export const isTrialAccountEligibleForExtension = (
+const isTrialAccountEligibleForExtension = (
   account: Pick<
     BillingAccount,
     | "deleteAfter"
@@ -327,13 +323,17 @@ export const canExtendTrial = (
     | "deleteAfter"
     | "firstSendAt"
     | "hasProviderSubscription"
+    | "isBillingAccountOwner"
     | "status"
     | "trialEndsAt"
     | "trialExtendedAt"
   >,
   role: Organization["role"],
   nowMs = Date.now()
-) => role === "owner" && isTrialAccountEligibleForExtension(account, nowMs);
+) =>
+  role === "owner" &&
+  account.isBillingAccountOwner &&
+  isTrialAccountEligibleForExtension(account, nowMs);
 
 /** Whether `account` is an expired trial in `read_only` (distinct from a canceled paid plan). */
 export const isTrialEndedReadOnly = (
@@ -359,7 +359,8 @@ export const formatSendAllowance = (
 
   if (
     account.plan === "agency" &&
-    account.perOrganizationMonthlySendLimit !== null
+    account.perOrganizationMonthlySendLimit !== null &&
+    account.monthlySendLimit !== account.perOrganizationMonthlySendLimit
   ) {
     return `Up to ${formatCount(account.monthlySendLimit)} emails/month (${formatCount(account.perOrganizationMonthlySendLimit)} per organization)`;
   }

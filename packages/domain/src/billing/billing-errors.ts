@@ -59,16 +59,18 @@ export type PlanVolumeLimitScope = typeof PlanVolumeLimitScopeSchema.Type;
 /**
  * The hosted Billing Account (or Agency Organization) has reached its monthly
  * send-volume ceiling (100% for starting/scheduling new Campaigns; 110% soft
- * buffer for Transactional Messages and Automation Send Steps).
+ * buffer for Transactional Messages and Automation Send Steps). Account-scoped
+ * figures are `null` for non-Billing-Account-owner callers and API keys so
+ * sibling Organization totals are never exposed.
  */
 export class PlanVolumeLimitReached extends Schema.TaggedError<PlanVolumeLimitReached>()(
   "PlanVolumeLimitReached",
   {
-    allowance: Schema.Int,
-    limit: Schema.Int,
+    allowance: Schema.NullOr(Schema.Int),
+    limit: Schema.NullOr(Schema.Int),
     plan: PlanSchema,
     scope: PlanVolumeLimitScopeSchema,
-    sentCount: Schema.Int,
+    sentCount: Schema.NullOr(Schema.Int),
   }
 ) {}
 

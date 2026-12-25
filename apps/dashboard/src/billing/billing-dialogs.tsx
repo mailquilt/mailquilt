@@ -1,5 +1,6 @@
 import { Banner, Button, Input } from "@cloudflare/kumo";
 import {
+  excessOrganizationsAfterCheckout,
   ExtraOrganizations,
   ExtraVolumeBlocks,
   monthlySendLimitFor,
@@ -320,6 +321,50 @@ const resolveUsageCapWarning = (input: {
   return null;
 };
 
+const resolveReactivationExcessWarning = (input: {
+  readonly isCheckoutFlow: boolean;
+  readonly organizationCount: number;
+  readonly selectedPlan: Plan;
+}) => {
+  if (!input.isCheckoutFlow || input.selectedPlan !== "agency") {
+    return { excessOrgsAfterCheckout: 0, warning: null };
+  }
+
+  const excessOrgsAfterCheckout = excessOrganizationsAfterCheckout(
+    input.selectedPlan,
+    input.organizationCount
+  );
+
+  if (excessOrgsAfterCheckout <= 0) {
+    return { excessOrgsAfterCheckout: 0, warning: null };
+  }
+
+  const orgWord =
+    excessOrgsAfterCheckout === 1 ? "organization" : "organizations";
+
+  return {
+    excessOrgsAfterCheckout,
+    warning: {
+      description: `${formatCount(excessOrgsAfterCheckout)} ${orgWord} above the 5-organization Agency base limit will stay read-only after checkout (with sending paused) until you add extra organizations under Add-ons.`,
+      title:
+        excessOrgsAfterCheckout === 1
+          ? "1 organization stays read-only after checkout"
+          : `${formatCount(excessOrgsAfterCheckout)} organizations stay read-only after checkout`,
+    },
+  };
+};
+
+const resolveChangePlanActionLabel = (
+  isCheckoutFlow: boolean,
+  unchanged: boolean
+) => {
+  if (isCheckoutFlow) {
+    return "Continue to checkout";
+  }
+
+  return unchanged ? "Done" : "Update plan";
+};
+
 const resolveChangePlanState = (
   account: BillingAccount,
   selectedPlan: Plan,
@@ -396,16 +441,18 @@ const resolveChangePlanState = (
     usage,
   });
 
-  let actionLabel = "Update plan";
+  const { excessOrgsAfterCheckout, warning: reactivationExcessWarning } =
+    resolveReactivationExcessWarning({
+      isCheckoutFlow,
+      organizationCount: account.organizationCount,
+      selectedPlan,
+    });
 
-  if (isCheckoutFlow) {
-    actionLabel = "Continue to checkout";
-  } else if (unchanged) {
-    actionLabel = "Done";
-  }
+  const actionLabel = resolveChangePlanActionLabel(isCheckoutFlow, unchanged);
 
   const showAddOnNote =
     isCheckoutFlow &&
+    excessOrgsAfterCheckout === 0 &&
     (account.extraOrganizations > 0 || account.extraVolumeBlocks > 0);
 
   return {
@@ -421,6 +468,7 @@ const resolveChangePlanState = (
     nextExtraVolumeBlocks,
     nextTotal,
     orgLimitError,
+    reactivationExcessWarning,
     removedAddOnsWarning,
     showAddOnNote,
     title: isCheckoutFlow ? "Choose a paid plan" : "Change plan",
@@ -607,6 +655,18 @@ export const ChangePlanDialog = ({
           ) : null}
         </div>
         <div aria-live="polite" className="flex flex-col gap-4 empty:hidden">
+          {state.reactivationExcessWarning === null ? null : (
+            <Banner icon={<WarningIcon />} variant="alert">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <p className="text-sm leading-snug font-medium">
+                  {state.reactivationExcessWarning.title}
+                </p>
+                <p className="text-sm leading-snug text-pretty">
+                  {state.reactivationExcessWarning.description}
+                </p>
+              </div>
+            </Banner>
+          )}
           {state.removedAddOnsWarning === null ? null : (
             <Banner icon={<WarningIcon />} variant="alert">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">

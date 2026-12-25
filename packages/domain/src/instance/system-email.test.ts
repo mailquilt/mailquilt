@@ -251,6 +251,7 @@ describe("system email rendering", () => {
       scope: "organization",
       sentCount: 850_000,
       softBufferLimit: 1_100_000,
+      status: "active",
       threshold: 80,
     });
 
@@ -268,6 +269,7 @@ describe("system email rendering", () => {
       scope: "account",
       sentCount: 8_500_000,
       softBufferLimit: 11_000_000,
+      status: "active",
       threshold: 80,
     });
 
@@ -281,6 +283,7 @@ describe("system email rendering", () => {
       scope: "account",
       sentCount: 850_000,
       softBufferLimit: 1_100_000,
+      status: "active",
       threshold: 80,
     });
 
@@ -294,10 +297,42 @@ describe("system email rendering", () => {
       scope: "account",
       sentCount: 8_500_000,
       softBufferLimit: 11_000_000,
+      status: "active",
       threshold: 80,
     });
 
     assert.include(scale.text, "+$150/mo (+10M emails/month)");
+
+    const trialing = billingUsageAlertEmailContent({
+      allowance: 10_000,
+      appOrigin: "https://app.mailquilt.example",
+      billingUrl: "https://app.mailquilt.example/billing",
+      plan: "pro",
+      scope: "account",
+      sentCount: 10_000,
+      softBufferLimit: 11_000,
+      status: "trialing",
+      threshold: 100,
+    });
+
+    assert.include(trialing.text, "until you choose a paid plan.");
+    assert.notInclude(trialing.text, "next billing period");
+    assert.notInclude(trialing.text, "Upgrade to Scale");
+
+    const beta = billingUsageAlertEmailContent({
+      allowance: 500_000,
+      appOrigin: "https://app.mailquilt.example",
+      billingUrl: "https://app.mailquilt.example/billing",
+      plan: "scale",
+      scope: "account",
+      sentCount: 400_000,
+      softBufferLimit: 550_000,
+      status: "beta",
+      threshold: 80,
+    });
+
+    assert.include(beta.text, "comped beta limit");
+    assert.notInclude(beta.text, "+$150/mo");
   });
 
   it("renders /billing links in payment-failed and read-only reminder emails", () => {

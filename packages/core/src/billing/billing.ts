@@ -30,7 +30,7 @@ import {
 } from "@repo/domain";
 import { Cause, Context, DateTime, Duration, Effect, Option } from "effect";
 
-import { CurrentUser } from "../account/current-user.ts";
+import { CurrentUser, optionalCurrentUserId } from "../account/current-user.ts";
 import { TrackingDomainCache } from "../delivery/tracking-domain-cache.ts";
 import { ImageCache } from "../images/image-cache.ts";
 import { Storage } from "../images/storage.ts";
@@ -92,6 +92,7 @@ export interface BillingUsageAlert {
   readonly scope: PlanVolumeLimitScope;
   readonly sentCount: number;
   readonly softBufferLimit: number;
+  readonly status: BillingStatus;
   readonly threshold: UsageAlertThreshold;
 }
 
@@ -219,7 +220,8 @@ export class BillingAccounts extends Context.Service<
      */
     readonly checkSendVolume: (
       mode: SendVolumeGateMode,
-      now: DateTime.Utc
+      now: DateTime.Utc,
+      actingUserId?: UserId | null
     ) => Effect.Effect<void, PlanVolumeLimitReached, CurrentOrganization>;
     /**
      * Atomically increments `billing_usage_periods.sent_count` for
@@ -482,8 +484,9 @@ const checkHostedSendVolume = (mode: SendVolumeGateMode) =>
     }
 
     const now = yield* DateTime.now;
+    const actingUserId = Option.getOrNull(yield* optionalCurrentUserId);
 
-    yield* billingAccounts.value.checkSendVolume(mode, now);
+    yield* billingAccounts.value.checkSendVolume(mode, now, actingUserId);
   });
 
 /**
@@ -557,6 +560,7 @@ export const recordHostedAcceptedSends = (count: number) =>
         scope: alert.scope,
         sentCount: alert.sentCount,
         softBufferLimit: alert.softBufferLimit,
+        status: alert.status,
         threshold: alert.threshold,
         to,
       }).pipe(Effect.provideService(SystemMailer, mailer.value));
@@ -637,7 +641,17 @@ export const createBillingCheckout = (input: {
 
     const extraOrganizations = input.extraOrganizations ?? 0;
     const extraVolumeBlocks = input.extraVolumeBlocks ?? 0;
-    const { account } = record.value;
+    const { account, providerSubscriptionId } = record.value;
+
+    if (
+      providerSubscriptionId !== null &&
+      (account.status === "active" || account.status === "past_due")
+    ) {
+      return yield* new BillingPlanChangeNotAllowed({
+        detail:
+          "This billing account already has an active subscription. Use Change plan, Add-ons, or the billing portal to modify it.",
+      });
+    }
 
     if (extraOrganizations > 0 || extraVolumeBlocks > 0) {
       return yield* new BillingPlanChangeNotAllowed({

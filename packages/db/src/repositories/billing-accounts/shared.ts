@@ -14,7 +14,7 @@ import {
   PlanSchema,
   READ_ONLY_RETENTION_DAYS,
 } from "@repo/domain";
-import type { Plan, ReadOnlyReminderDay } from "@repo/domain";
+import type { BillingStatus, Plan, ReadOnlyReminderDay } from "@repo/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Duration, Effect, Schema } from "effect";
@@ -154,6 +154,58 @@ export const buildBillingAccountPayload = (
       updatedAt: DateTime.fromDateUnsafe(row.updatedAt),
     };
   });
+
+/**
+ * Single redaction boundary for non-Billing-Account-owner callers (client-org
+ * owners, members, and API keys) so sibling Organization totals, add-ons, and
+ * account-wide timestamps are never exposed.
+ */
+export const redactBillingAccountPayloadForNonOwner = <
+  T extends {
+    readonly betaMonthlyLimit: number | null;
+    readonly extraOrganizations: number;
+    readonly extraVolumeBlocks: number;
+    readonly firstSendAt: DateTime.Utc | null;
+    readonly highVolumeVerificationRequestedAt: DateTime.Utc | null;
+    readonly highVolumeVerifiedAt: DateTime.Utc | null;
+    readonly monthlySendLimit: number;
+    readonly organizationCount: number;
+    readonly organizationLimit: number;
+    readonly ownerUserId: string | null;
+    readonly perOrganizationMonthlySendLimit: number | null;
+    readonly plan: Plan;
+    readonly status: BillingStatus;
+  },
+>(
+  payload: T,
+  isBillingAccountOwner: boolean
+) => {
+  if (isBillingAccountOwner) {
+    return payload;
+  }
+
+  const baseMonthlyLimit =
+    payload.perOrganizationMonthlySendLimit ??
+    monthlySendLimitFor({
+      betaMonthlyLimit: payload.betaMonthlyLimit,
+      extraVolumeBlocks: 0,
+      plan: payload.plan,
+      status: payload.status,
+    });
+
+  return {
+    ...payload,
+    extraOrganizations: 0,
+    extraVolumeBlocks: 0,
+    firstSendAt: null,
+    highVolumeVerificationRequestedAt: null,
+    highVolumeVerifiedAt: null,
+    monthlySendLimit: baseMonthlyLimit,
+    organizationCount: 1,
+    organizationLimit: 1,
+    ownerUserId: null,
+  };
+};
 
 export const decodeInstanceRow = (
   row: RawBillingAccountRow,

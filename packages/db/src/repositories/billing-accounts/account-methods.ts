@@ -59,6 +59,7 @@ import {
   decodeStatus,
   dueReminderDayFor,
   normalizedAddOnsForPlan,
+  redactBillingAccountPayloadForNonOwner,
   toNullableUtc,
   toSafeCount,
 } from "./shared.ts";
@@ -336,7 +337,11 @@ export const makeBillingAccountMethods = (deps: {
               const currentCount = yield* shared.countOrganizations(account.id);
 
               if (currentCount >= limit) {
-                return yield* new OrganizationLimitReached({ limit, plan });
+                return yield* new OrganizationLimitReached({
+                  limit,
+                  plan,
+                  status,
+                });
               }
 
               const id = yield* withRandom(newOrganizationId);
@@ -422,10 +427,14 @@ export const makeBillingAccountMethods = (deps: {
             count
           ).pipe(Effect.orDie);
 
+          const redactedPayload = redactBillingAccountPayloadForNonOwner(
+            payload,
+            isBillingAccountOwner
+          );
+
           const account = yield* decodeBillingAccount({
-            ...payload,
+            ...redactedPayload,
             isBillingAccountOwner,
-            ownerUserId: isBillingAccountOwner ? payload.ownerUserId : null,
           }).pipe(Effect.orDie);
 
           const period = billingUsagePeriodFor(
@@ -557,7 +566,11 @@ export const makeBillingAccountMethods = (deps: {
           return Option.some({ plan, status });
         }),
 
-      checkSendVolume: (mode: SendVolumeGateMode, now: DateTime.Utc) =>
+      checkSendVolume: (
+        mode: SendVolumeGateMode,
+        now: DateTime.Utc,
+        actingUserId: UserId | null = null
+      ) =>
         Effect.gen(function* checkCurrentOrgSendVolume() {
           const organizationId = yield* currentOrganizationId;
           const nowDate = DateTime.toDateUtc(now);
@@ -616,12 +629,21 @@ export const makeBillingAccountMethods = (deps: {
               : softBufferLimitFor(snapshot.combinedAllowance);
 
           if (snapshot.combinedSentCount >= combinedLimit) {
+            const ownerUserId = snapshot.accountRow?.ownerUserId ?? null;
+
+            const isBillingAccountOwner =
+              actingUserId !== null && ownerUserId === actingUserId;
+
             return yield* new PlanVolumeLimitReached({
-              allowance: snapshot.combinedAllowance,
-              limit: combinedLimit,
+              allowance: isBillingAccountOwner
+                ? snapshot.combinedAllowance
+                : null,
+              limit: isBillingAccountOwner ? combinedLimit : null,
               plan: snapshot.plan,
               scope: "account",
-              sentCount: snapshot.combinedSentCount,
+              sentCount: isBillingAccountOwner
+                ? snapshot.combinedSentCount
+                : null,
             });
           }
         }),

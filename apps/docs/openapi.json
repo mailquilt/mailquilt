@@ -25546,14 +25546,28 @@
             "enum": ["PlanVolumeLimitReached"]
           },
           "allowance": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "limit": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "plan": {
             "type": "string",
@@ -25564,9 +25578,16 @@
             "enum": ["account", "organization"]
           },
           "sentCount": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -32564,6 +32585,7 @@
           "trackingDomainLastCheck",
           "suspendedAt",
           "suspendedReason",
+          "ownBillingAccount",
           "role"
         ],
         "additionalProperties": false
@@ -33489,9 +33511,13 @@
           "plan": {
             "type": "string",
             "enum": ["pro", "scale", "agency"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["trialing", "beta", "active", "past_due", "read_only"]
           }
         },
-        "required": ["_tag", "limit", "plan"],
+        "required": ["_tag", "limit", "plan", "status"],
         "additionalProperties": false
       },
       "OnboardingEmailPreferencesEncoded": {

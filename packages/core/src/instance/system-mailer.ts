@@ -16,6 +16,7 @@ import {
 } from "@repo/domain";
 import type {
   AutoPauseReason,
+  BillingStatus,
   CampaignId,
   Plan,
   PlanVolumeLimitScope,
@@ -409,6 +410,7 @@ export const sendBillingUsageAlertEmail = (input: {
   readonly scope: PlanVolumeLimitScope;
   readonly sentCount: number;
   readonly softBufferLimit: number;
+  readonly status: BillingStatus;
   readonly threshold: UsageAlertThreshold;
   readonly to: string;
 }) =>
@@ -427,6 +429,7 @@ export const sendBillingUsageAlertEmail = (input: {
       scope: input.scope,
       sentCount: input.sentCount,
       softBufferLimit: input.softBufferLimit,
+      status: input.status,
       threshold: input.threshold,
     });
 

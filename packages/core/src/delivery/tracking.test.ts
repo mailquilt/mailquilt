@@ -786,6 +786,7 @@ describe(TrackingDomainCache, () => {
                 id: ORG_ID,
                 name: "Acme",
                 onboardingGoal: null,
+                ownBillingAccount: false,
                 postalAddress: null,
                 role: "owner" as const,
                 suspendedAt: null,

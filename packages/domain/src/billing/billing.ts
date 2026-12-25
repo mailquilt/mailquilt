@@ -144,6 +144,15 @@ export const organizationLimitFor = (
     : planLimit;
 };
 
+/**
+ * Number of Organizations that remain read-only after a fresh base-plan
+ * checkout (which resets `extraOrganizations` to `0`) for `plan`.
+ */
+export const excessOrganizationsAfterCheckout = (
+  plan: Plan,
+  organizationCount: number
+) => Math.max(0, organizationCount - includedOrganizationsForPlan(plan));
+
 /** Effective combined monthly send limit for a Billing Account (`beta` defaults to 1M/mo when unset). */
 export const monthlySendLimitFor = (account: {
   readonly betaMonthlyLimit: number | null;

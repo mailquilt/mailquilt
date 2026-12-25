@@ -98,6 +98,16 @@ export const organizationLimitReachedMessage = (
     const orgNoun = error.limit === 1 ? "organization" : "organizations";
     const limitLabel = error.limit.toLocaleString("en");
 
+    if (Predicate.hasProperty(error, "status")) {
+      if (error.status === "trialing") {
+        return `Your free trial limit of ${limitLabel} ${orgNoun} has been reached. ${nextStep(error.plan)}`;
+      }
+
+      if (error.status === "beta") {
+        return `Your beta account limit of ${limitLabel} ${orgNoun} has been reached. ${nextStep(error.plan)}`;
+      }
+    }
+
     return `Your ${PLAN_LABELS[error.plan]} plan limit of ${limitLabel} ${orgNoun} has been reached. ${nextStep(error.plan)}`;
   }
 

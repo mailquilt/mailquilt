@@ -106,7 +106,7 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   /** Why an instance admin suspended this Organization, or `null` when active. */
   suspendedReason: Schema.NullOr(SuspensionReason),
   /** Whether this Organization belongs to the signed-in person's own hosted Billing Account. */
-  ownBillingAccount: Schema.optionalKey(Schema.Boolean),
+  ownBillingAccount: Schema.Boolean,
   /** The role of the person asking. */
   role: RoleSchema,
 }) {}

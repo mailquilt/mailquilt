@@ -857,9 +857,25 @@ describe(GlobalBillingBanner, () => {
     await expect(
       screen.findByText("Your organization’s 14-day free trial has ended")
     ).resolves.toBeDefined();
-    expect(screen.getByRole("link", { name: "Export contacts" })).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Choose a plan" })).toBeNull();
+    expect({
+      askOwnerShown:
+        screen.queryByText(
+          /Ask the billing account owner to choose a plan\./u
+        ) !== null,
+      choosePlanShown:
+        screen.queryByRole("link", { name: "Choose a plan" }) !== null,
+      exportContactsShown:
+        screen.queryByRole("link", { name: "Export contacts" }) !== null,
+      extendShown:
+        screen.queryByRole("button", { name: "Extend 7 days" }) !== null,
+      extendTextShown: screen.queryByText(/extend the trial/iu) !== null,
+    }).toStrictEqual({
+      askOwnerShown: true,
+      choosePlanShown: false,
+      exportContactsShown: true,
+      extendShown: false,
+      extendTextShown: false,
+    });
   });
 
   it("shows Extend 7 days on Day-13 expiring-soon banner for eligible 0-send owners and hides it after sending or extending", async () => {
@@ -949,7 +965,64 @@ describe(GlobalBillingBanner, () => {
     await expect(
       screen.findByText(/Your trial ends in 1 day/u)
     ).resolves.toBeDefined();
+    expect(
+      screen.getByText(
+        "Ask the billing account owner to choose a plan to keep sending."
+      )
+    ).toBeDefined();
     expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Choose a plan" })).toBeNull();
+  });
+
+  it("surfaces an over-limit read-only banner when an active Agency account exceeds its organization limit", async () => {
+    const overLimit = resolveGlobalBillingNotice(
+      buildBillingAccount({
+        extraOrganizations: 0,
+        organizationCount: 7,
+        organizationLimit: 5,
+        plan: "agency",
+        status: "active",
+      })
+    );
+
+    expect(overLimit).toStrictEqual({
+      excessCount: 2,
+      kind: "over_org_limit",
+      limit: 5,
+    });
+
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            extraOrganizations: 0,
+            monthlySendLimit: 10_000_000,
+            organizationCount: 7,
+            organizationLimit: 5,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: "agency",
+            status: "active",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText(
+        "2 organizations are over your plan limit and read-only"
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen
+        .getByRole("link", { name: "Add extra organizations" })
+        .getAttribute("href")
+    ).toBe("/billing");
   });
 });

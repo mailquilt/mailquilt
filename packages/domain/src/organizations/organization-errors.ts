@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { PlanSchema } from "../billing/billing.ts";
+import { BillingStatusSchema, PlanSchema } from "../billing/billing.ts";
 import { ApiKeyScopeSchema } from "./api-key.ts";
 import { RoleSchema } from "./organization.ts";
 
@@ -32,6 +32,7 @@ export class OrganizationLimitReached extends Schema.TaggedError<OrganizationLim
   {
     limit: Schema.Int,
     plan: PlanSchema,
+    status: BillingStatusSchema,
   }
 ) {}
 

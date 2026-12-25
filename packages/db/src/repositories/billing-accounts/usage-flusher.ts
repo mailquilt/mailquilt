@@ -748,13 +748,29 @@ export const makeBillingUsageFlusher = (deps: {
                     u."sentCount",
                     u."alert80SentAt",
                     u."alert100SentAt",
-                    coalesce((
-                      select sum(other.sent_count)::bigint
-                      from billing_usage_periods other
-                      where other.billing_account_id = u."billingAccountId"
-                        and other.period_start = u."periodStart"
-                        and other.organization_id <> u."organizationId"
-                    ), 0)::bigint as "otherSentCount"
+                    (
+                      coalesce((
+                        select sum(u2."sentCount")::bigint
+                        from upserted u2
+                        where u2."billingAccountId" = u."billingAccountId"
+                          and u2."periodStart" = u."periodStart"
+                          and u2."organizationId" <> u."organizationId"
+                      ), 0)::bigint
+                      + coalesce((
+                        select sum(other.sent_count)::bigint
+                        from billing_usage_periods other
+                        where other.billing_account_id = u."billingAccountId"
+                          and other.period_start = u."periodStart"
+                          and other.organization_id <> u."organizationId"
+                          and not exists (
+                            select 1
+                            from upserted u2
+                            where u2."billingAccountId" = other.billing_account_id
+                              and u2."organizationId" = other.organization_id
+                              and u2."periodStart" = other.period_start
+                          )
+                      ), 0)::bigint
+                    )::bigint as "otherSentCount"
                   from upserted u
                 `)
                   .pipe(
@@ -1189,6 +1205,20 @@ export const makeBillingUsageFlusher = (deps: {
         }
 
         const nowDate = DateTime.toDateUtc(now);
+
+        const outsideCachedPeriod =
+          nowDate.getTime() < snapshot.periodStart.getTime() ||
+          nowDate.getTime() >= snapshot.periodEnd.getTime();
+
+        if (outsideCachedPeriod) {
+          guardCache.delete(organizationId);
+
+          return yield* recordAcceptedSendsForOrgDirect(
+            organizationId,
+            delta,
+            now
+          );
+        }
 
         if (
           !snapshot.firstSendRecorded ||

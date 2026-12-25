@@ -9,6 +9,7 @@ import {
 } from "../instance/system-email.ts";
 import {
   billingUsagePeriodFor,
+  excessOrganizationsAfterCheckout,
   hasReachedUsageThreshold,
   monthlySendLimitFor,
   organizationLimitFor,
@@ -141,6 +142,10 @@ describe("hosted billing volume allowances and usage periods", () => {
       activePeriod.periodEnd.toISOString(),
       "2027-01-01T00:00:00.000Z"
     );
+
+    assert.strictEqual(excessOrganizationsAfterCheckout("agency", 5), 0);
+    assert.strictEqual(excessOrganizationsAfterCheckout("agency", 7), 2);
+    assert.strictEqual(excessOrganizationsAfterCheckout("pro", 2), 1);
   });
 
   it("renders 80% and 100% billing usage alert emails with escaped values and /billing link", () => {
@@ -153,6 +158,7 @@ describe("hosted billing volume allowances and usage periods", () => {
       scope: "account",
       sentCount: 800_000,
       softBufferLimit: 1_100_000,
+      status: "active",
       threshold: 80,
     });
 
@@ -176,6 +182,7 @@ describe("hosted billing volume allowances and usage periods", () => {
       scope: "organization",
       sentCount: 1_000_000,
       softBufferLimit: 1_100_000,
+      status: "active",
       threshold: 100,
     });
 

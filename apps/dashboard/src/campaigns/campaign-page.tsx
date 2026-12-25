@@ -909,20 +909,23 @@ const MISSED_WHY = {
 
 const missedStillHoldsAction = (
   reason: MissedScheduleReason | null,
-  organization: Organization
+  organization: Organization,
+  billing: OrganizationBilling | undefined
 ) => {
-  const isOwner = hasRole(organization.role, "owner");
+  const isBillingOwner =
+    hasRole(organization.role, "owner") &&
+    billing?.billingAccount?.isBillingAccountOwner === true;
 
   if (reason === "billing-read-only") {
-    return isOwner
+    return isBillingOwner
       ? "Reactivate your plan in Billing before scheduling it again or sending it now."
-      : "Ask an organization owner to reactivate the plan in Billing before scheduling it again or sending it now.";
+      : "Ask the billing account owner to reactivate the plan in Billing before scheduling it again or sending it now.";
   }
 
   if (reason === "plan-volume-limit-reached") {
-    return isOwner
+    return isBillingOwner
       ? "Upgrade your plan or add capacity in Billing, or wait for the next billing period, before scheduling it again or sending it now."
-      : "Ask an organization owner to upgrade the plan or add capacity in Billing, or wait for the next billing period, before scheduling it again or sending it now.";
+      : "Ask the billing account owner to upgrade the plan or add capacity in Billing, or wait for the next billing period, before scheduling it again or sending it now.";
   }
 
   return "Fix the item below to schedule it again or send it now.";
@@ -957,11 +960,13 @@ const missedWhyFor = (
 };
 
 const MissedBanner = ({
+  billing,
   counted,
   organization,
   schedule,
   stillHolds,
 }: {
+  billing: OrganizationBilling | undefined;
   counted: number | undefined;
   organization: Organization;
   schedule: Schedule;
@@ -974,7 +979,7 @@ const MissedBanner = ({
   if (stillHolds) {
     return (
       <Banner
-        description={`${why} ${missedStillHoldsAction(schedule.missed, organization)}`}
+        description={`${why} ${missedStillHoldsAction(schedule.missed, organization, billing)}`}
         title={title}
       />
     );
@@ -1020,17 +1025,27 @@ const ScheduledProblemBanner = ({
       : `Ask an organization admin or owner to finish CNAME verification for ${unverifiedTrackingDomain} in Organization settings, or cancel the schedule and turn off tracking, or it goes back to being a draft at its time.`;
   }
 
-  const trialCapMessage =
-    trialCap !== undefined && trialCap.remaining > 0
-      ? {
-          description: `You have ${formatCount(trialCap.remaining)} ${trialCap.remaining === 1 ? "trial send" : "trial sends"} left, which is below this campaign’s audience. It will still start at ${missedWhen(schedule)} while sends remain. Choose a plan in Billing or reduce the audience before then.`,
-          title: "Exceeds your remaining trial sends",
-        }
-      : {
-          description:
-            "You’ve used all your free trial sends. Choose a plan in Billing before then, or it goes back to being a draft at its time.",
-          title: `It won’t be sent at ${missedWhen(schedule)}`,
-        };
+  const isBillingOwner =
+    hasRole(organization.role, "owner") &&
+    trialCap?.isBillingAccountOwner === true;
+
+  let trialCapMessage = {
+    description: isBillingOwner
+      ? "You’ve used all your free trial sends. Choose a plan in Billing before then, or it goes back to being a draft at its time."
+      : "You’ve used all your free trial sends. Ask the billing account owner to choose a plan in Billing before then, or it goes back to being a draft at its time.",
+    title: `It won’t be sent at ${missedWhen(schedule)}`,
+  };
+
+  if (trialCap !== undefined && trialCap.remaining > 0) {
+    const trialUnit = trialCap.remaining === 1 ? "trial send" : "trial sends";
+
+    trialCapMessage = {
+      description: isBillingOwner
+        ? `You have ${formatCount(trialCap.remaining)} ${trialUnit} left, which is below this campaign’s audience. It will still start at ${missedWhen(schedule)} while sends remain. Choose a plan in Billing or reduce the audience before then.`
+        : `You have ${formatCount(trialCap.remaining)} ${trialUnit} left, which is below this campaign’s audience. It will still start at ${missedWhen(schedule)} while sends remain. Ask the billing account owner to choose a plan in Billing or reduce the audience before then.`,
+      title: "Exceeds your remaining trial sends",
+    };
+  }
 
   const said = {
     address: {
@@ -1208,6 +1223,7 @@ const PageBanner = ({
     <div className="flex flex-col gap-3">
       {showMissed ? (
         <MissedBanner
+          billing={billing}
           counted={counted}
           organization={organization}
           schedule={schedule}

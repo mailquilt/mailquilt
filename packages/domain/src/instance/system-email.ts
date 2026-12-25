@@ -1,4 +1,5 @@
 import type {
+  BillingStatus,
   Plan,
   ReadOnlyReminderDay,
   UsageAlertThreshold,
@@ -966,8 +967,17 @@ export const billingReadOnlyReminderEmailContent = (input: {
 
 const usageUpgradeRecommendation = (
   plan: Plan,
-  scope: "account" | "organization"
+  scope: "account" | "organization",
+  status: BillingStatus
 ) => {
+  if (status === "trialing") {
+    return "Choose a paid plan (starting with Pro at 1M emails/month) from Billing settings to keep sending.";
+  }
+
+  if (status === "beta") {
+    return "This account is on a comped beta limit. Contact support or choose a paid plan from Billing settings if you need higher monthly volume.";
+  }
+
   if (plan === "agency" && scope === "organization") {
     return "This organization has a fixed 1M emails/month cap on the Agency plan. Extra +10M capacity blocks only raise the combined Agency pool and do not lift this per-organization limit; move this organization to a dedicated Scale plan (10M emails/month) or contact support if it needs higher monthly volume.";
   }
@@ -993,6 +1003,7 @@ export const billingUsageAlertEmailContent = (input: {
   readonly scope: "account" | "organization";
   readonly sentCount: number;
   readonly softBufferLimit: number;
+  readonly status: BillingStatus;
   readonly threshold: UsageAlertThreshold;
 }) => {
   const subject = billingUsageAlertEmailSubject(input.threshold);
@@ -1001,7 +1012,12 @@ export const billingUsageAlertEmailContent = (input: {
   const sentLabel = input.sentCount.toLocaleString("en-US");
   const allowanceLabel = input.allowance.toLocaleString("en-US");
   const bufferLabel = input.softBufferLimit.toLocaleString("en-US");
-  const recommendation = usageUpgradeRecommendation(input.plan, input.scope);
+
+  const recommendation = usageUpgradeRecommendation(
+    input.plan,
+    input.scope,
+    input.status
+  );
 
   const scopeLabel =
     input.scope === "organization" &&
@@ -1015,9 +1031,14 @@ export const billingUsageAlertEmailContent = (input: {
       ? "100% of send volume reached"
       : "80% of send volume used";
 
+  const pausedUntilPhrase =
+    input.status === "trialing"
+      ? "until you choose a paid plan."
+      : "until you upgrade or the next billing period begins.";
+
   const bodyText =
     input.threshold === 100
-      ? `You have reached 100% of your current Mailquilt send allowance (${sentLabel} of ${allowanceLabel} emails). Already-sending campaigns will finish normally, and transactional emails and active automations remain protected up to the 10% soft buffer (${bufferLabel} emails), while starting or scheduling new campaigns is paused until you upgrade or the next billing period begins. ${recommendation}`
+      ? `You have reached 100% of your current Mailquilt send allowance (${sentLabel} of ${allowanceLabel} emails). Already-sending campaigns will finish normally, and transactional emails and active automations remain protected up to the 10% soft buffer (${bufferLabel} emails), while starting or scheduling new campaigns is paused ${pausedUntilPhrase} ${recommendation}`
       : `You have used 80% of your current Mailquilt send allowance (${sentLabel} of ${allowanceLabel} emails). Already-sending campaigns are never interrupted mid-batch, and transactional emails and active automations have a 10% soft buffer (up to ${bufferLabel} emails). ${recommendation}`;
 
   const rows: DetailRow[] = [

@@ -326,4 +326,62 @@ describe("billing use-case authorization and rollback", () => {
         assert.strictEqual(applyCalls, 2);
       })
   );
+
+  it.effect(
+    "refuses createBillingCheckout when the Billing Account already has an active or past_due live subscription",
+    () =>
+      Effect.gen(function* testDuplicateCheckoutGuard() {
+        let checkoutCalls = 0;
+
+        const recordCheckoutCall = () => {
+          checkoutCalls += 1;
+
+          return Effect.die("unexpected checkout call");
+        };
+
+        for (const status of ["active", "past_due"] as const) {
+          const base = makeAccountRecord(true);
+
+          const record = {
+            ...base,
+            account: new BillingAccount({
+              ...base.account,
+              status,
+            }),
+          };
+
+          const deps = Layer.mergeAll(
+            Layer.succeed(DeploymentMode, { hosted: true }),
+            Layer.succeed(PublicUrl, {
+              origin: "https://app.mailquilt.example",
+            }),
+            Layer.succeed(CurrentUser, {
+              email: "agency-owner@example.com",
+              id: OWNER_ID,
+              ipAddress: Option.none(),
+              sessionId: "sess_owner",
+              signedInAt: NOW,
+            }),
+            Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+            Layer.mock(BillingProvider, {
+              configured: true,
+              createCheckoutSession: recordCheckoutCall,
+              provider: "creem",
+            }),
+            Layer.mock(BillingAccounts, {
+              forCurrentOrganization: () => Effect.succeed(Option.some(record)),
+            })
+          );
+
+          const err = yield* createBillingCheckout({
+            billingInterval: "monthly",
+            plan: "agency",
+          }).pipe(Effect.flip, Effect.provide(deps));
+
+          assert.strictEqual(err._tag, "BillingPlanChangeNotAllowed");
+        }
+
+        assert.strictEqual(checkoutCalls, 0);
+      })
+  );
 });
