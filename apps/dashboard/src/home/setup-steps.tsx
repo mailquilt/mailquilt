@@ -835,6 +835,18 @@ const StepNextAction = ({
     );
   }
 
+  if (index === 4 && (state === "next" || unlocked)) {
+    return (
+      <Step5Action
+        canManage={canManage}
+        missingPostalAddress={missingPostalAddress}
+        onAddPostalAddress={onAddPostalAddress}
+        postalTriggerRef={postalTriggerRef}
+        track={track}
+      />
+    );
+  }
+
   if (state !== "next") {
     return null;
   }
@@ -850,18 +862,6 @@ const StepNextAction = ({
         secondary={domainSecondary}
         track={track}
         unready={unreadyDomain}
-      />
-    );
-  }
-
-  if (index === 4) {
-    return (
-      <Step5Action
-        canManage={canManage}
-        missingPostalAddress={missingPostalAddress}
-        onAddPostalAddress={onAddPostalAddress}
-        postalTriggerRef={postalTriggerRef}
-        track={track}
       />
     );
   }
@@ -1565,7 +1565,9 @@ const setupFailureProgress = ({
   audienceQueries,
   hasSetupData,
   isMature,
+  lists,
   setupQueries,
+  skipEmptyChildWait,
   transactional,
 }: {
   readonly audienceQueries: readonly {
@@ -1575,6 +1577,11 @@ const setupFailureProgress = ({
   }[];
   readonly hasSetupData: boolean;
   readonly isMature: boolean;
+  readonly lists: Parameters<typeof failedWithoutRealData>[0] & {
+    readonly isError: boolean;
+    readonly isFetching: boolean;
+    readonly refetch: () => Promise<object>;
+  };
   readonly setupQueries: readonly (Parameters<
     typeof failedWithoutRealData
   >[0] & {
@@ -1582,6 +1589,7 @@ const setupFailureProgress = ({
     readonly isFetching: boolean;
     readonly refetch: () => Promise<object>;
   })[];
+  readonly skipEmptyChildWait: boolean;
   readonly transactional:
     | {
         readonly data: { readonly total: number } | undefined;
@@ -1599,15 +1607,21 @@ const setupFailureProgress = ({
     transactional
   );
 
+  const listsFailed =
+    !skipEmptyChildWait && !isMature && failedWithoutRealData(lists);
+
   if (setupQueries.some(failedWithoutRealData) || !hasSetupData) {
     if (isMature) {
       return { doneCount: 1, isMature: true } satisfies SetupProgress;
     }
 
-    const failedQueries =
-      transactionalFailed && transactional !== undefined
-        ? [...setupQueries, transactional]
-        : setupQueries;
+    const failedQueries = [
+      ...setupQueries,
+      ...(listsFailed ? [lists] : []),
+      ...(transactionalFailed && transactional !== undefined
+        ? [transactional]
+        : []),
+    ];
 
     return {
       doneCount: 1,
@@ -1617,9 +1631,23 @@ const setupFailureProgress = ({
   }
 
   if (transactionalFailed && transactional !== undefined) {
+    const failedQueries = [
+      ...audienceQueries,
+      ...(listsFailed ? [lists] : []),
+      transactional,
+    ];
+
     return {
       doneCount: 1,
-      failed: retryFailedQueries([...audienceQueries, transactional]),
+      failed: retryFailedQueries(failedQueries),
+      isMature: false,
+    } satisfies SetupProgress;
+  }
+
+  if (listsFailed) {
+    return {
+      doneCount: 1,
+      failed: retryFailedQueries([...audienceQueries, lists]),
       isMature: false,
     } satisfies SetupProgress;
   }
@@ -1730,19 +1758,21 @@ const resolveCampaignSetupState = ({
     } satisfies SetupProgress;
   }
 
-  const hasSignupForm = listsHaveSignupForm(lists.data);
-
   const failure = setupFailureProgress({
     audienceQueries,
     hasSetupData: connections.data !== undefined && domains.data !== undefined,
     isMature,
+    lists,
     setupQueries,
+    skipEmptyChildWait,
     transactional,
   });
 
   if (failure !== undefined) {
     return failure;
   }
+
+  const hasSignupForm = listsHaveSignupForm(lists.data);
 
   const [first] = connections.data ?? [];
 
@@ -1852,7 +1882,7 @@ export const useSetupProgress = (options?: {
 
   const checkDefaultGoalTransactional =
     active !== null &&
-    active.onboardingGoal === null &&
+    !isTransactionalGoal &&
     campaignOverview.data?.total === 0;
 
   const transactional = useTransactionalPage(
@@ -2121,12 +2151,22 @@ export const SetupSteps = ({
           const stepState: StepState =
             index === 3 && step4Done ? "done" : baseState;
 
-          const unlocked =
+          const unlockedStep4 =
             index === 3 &&
             rawProgress !== undefined &&
             hasOrganization &&
             !step4Done &&
             doneCount < 3;
+
+          const unlockedMemberTxStep5 =
+            index === 4 &&
+            rawProgress !== undefined &&
+            track === "transactional_api" &&
+            !canManage &&
+            doneCount >= 3 &&
+            stepState === "later";
+
+          const unlocked = unlockedStep4 || unlockedMemberTxStep5;
 
           const step4Primary =
             index === 3 && (stepState === "next" || step4TakesPrimary);

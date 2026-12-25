@@ -14,7 +14,7 @@ import { DateTime, Schema } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
-import { callApi, loadingFirstTime } from "../api.ts";
+import { callApi, failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { downloadCsvFile } from "../audience/csv-download.ts";
 import { formatCount } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
@@ -466,7 +466,7 @@ export const CampaignDeliveryIssues = ({
         <PatchLoader />
       </output>
     );
-  } else if (page === undefined || issuesQuery.isError) {
+  } else if (failedWithoutRealData(issuesQuery) || page === undefined) {
     body = (
       <LoadFailed
         description="Mailquilt couldn’t load the contacts affected by this delivery issue. Try again."

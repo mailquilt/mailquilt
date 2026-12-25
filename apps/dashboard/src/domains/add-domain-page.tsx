@@ -249,6 +249,11 @@ export const AddDomainPage = ({
           <form.Field
             name="domain"
             validators={{
+              onChange: () => {
+                if (add.error !== null) {
+                  add.reset();
+                }
+              },
               onSubmit: ({ value }) => domainIssue(value),
             }}
           >
@@ -289,6 +294,11 @@ export const AddDomainPage = ({
                       <form.Field
                         name={`selectors[${index}]`}
                         validators={{
+                          onChange: () => {
+                            if (add.error !== null) {
+                              add.reset();
+                            }
+                          },
                           onSubmit: ({ fieldApi, value }) =>
                             selectorIssue(
                               value,
@@ -360,6 +370,11 @@ export const AddDomainPage = ({
           <form.Field
             name="returnPath"
             validators={{
+              onChange: () => {
+                if (add.error !== null) {
+                  add.reset();
+                }
+              },
               onSubmit: ({ value }) =>
                 value.trim() === ""
                   ? undefined
@@ -384,7 +399,10 @@ export const AddDomainPage = ({
           {add.error === null ? null : (
             <Banner
               role="alert"
-              title={failureOf(add.error, form.state.values.domain.trim())}
+              title={failureOf(
+                add.error,
+                add.variables?.domain ?? form.state.values.domain.trim()
+              )}
               variant="error"
             />
           )}

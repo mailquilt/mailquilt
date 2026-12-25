@@ -144,6 +144,10 @@ const nobodyWhy = (
   lists: readonly List[],
   segments: readonly Segment[]
 ) => {
+  if (campaign.listIds.length === 0 && campaign.segmentIds.length === 0) {
+    return "The lists or segments this draft targeted were deleted. Edit the draft to choose an audience before sending.";
+  }
+
   const names = listsInWords(
     audienceNamesOf(campaign.listIds, campaign.segmentIds, lists, segments)
   );

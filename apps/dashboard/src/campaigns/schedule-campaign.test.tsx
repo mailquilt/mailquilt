@@ -1013,4 +1013,26 @@ describe("scheduling a campaign", () => {
     ).toBeFalsy();
     expect(screen.queryByText(/already been sent/u)).toBeNull();
   });
+
+  it("marks the DayField trigger aria-invalid when submitting without choosing a day", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Schedule" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Schedule this campaign",
+    });
+
+    submit(dialog);
+
+    const dayTrigger = within(dialog).getByRole("button", { name: /Day/u });
+
+    await expect
+      .poll(() => dayTrigger.getAttribute("aria-invalid"))
+      .toBe("true");
+  });
 });

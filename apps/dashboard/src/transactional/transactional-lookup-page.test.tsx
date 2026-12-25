@@ -1028,6 +1028,52 @@ describe("Transactional page", () => {
     await expect(screen.findByRole("alert")).resolves.toBeDefined();
     expect(submittedCount).toBe(1);
   });
+
+  it("shows a View log button after clicking Send another on the quickstart card", async () => {
+    let txCalls = 0;
+
+    mockSupportEndpoints({
+      domains: [makeDomain("ready")],
+      providers: [makeProvider(true)],
+      templates: [],
+    });
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () => {
+        txCalls += 1;
+
+        if (txCalls === 1) {
+          return HttpResponse.json(emptyPage());
+        }
+
+        return HttpResponse.json({
+          messages: [makeMessage({ id: MSG_1, to: "ada@example.com" })],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        });
+      }),
+      http.post(`*/api/organizations/${ORG.id}/transactional/send`, () =>
+        HttpResponse.json({ id: MSG_1, status: "queued" }, { status: 202 })
+      )
+    );
+
+    renderWithOrganizations(<StatefulTransactionalPage />);
+
+    const toInput = await screen.findByLabelText("To email");
+    fireEvent.change(toInput, { target: { value: "ada@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send test email" }));
+
+    await expect(screen.findByText(/Sent to/u)).resolves.toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Send another" }));
+
+    const viewLog = await screen.findByRole("button", { name: "View log" });
+    fireEvent.click(viewLog);
+
+    await expect(
+      screen.findByRole("button", { name: "API quickstart" })
+    ).resolves.toBeDefined();
+  });
 });
 
 describe(readTransactionalSearch, () => {

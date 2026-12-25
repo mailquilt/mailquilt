@@ -1509,7 +1509,10 @@ describe("setup steps", () => {
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
       NO_CAMPAIGN_OVERVIEW,
       NO_CONTACTS,
-      http.get(
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.post(
         "*/api/organizations/:organizationId/lists",
         () => new HttpResponse(null, { status: 500 })
       )
@@ -2438,5 +2441,128 @@ describe("setup steps", () => {
     await expect(
       screen.findByRole("link", { name: "Connect provider" })
     ).resolves.toBeDefined();
+  });
+
+  it("graduates a migrate_list organization to HomeOverview when it has zero campaigns and transactional sends", async () => {
+    const migrateOrg = { ...ACME, onboardingGoal: "migrate_list" as const };
+    let txCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([migrateOrg])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      NO_CAMPAIGN_OVERVIEW,
+      NO_CONTACTS,
+      http.get(CAMPAIGNS, () =>
+        HttpResponse.json({
+          campaigns: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/suppressions", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          suppressions: [],
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/api-keys", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/transactional", () => {
+        txCalls += 1;
+
+        return HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 2,
+        });
+      })
+    );
+
+    renderWithOrganizations(<Home />);
+
+    await expect(
+      screen.findByText("Recent transactional")
+    ).resolves.toBeDefined();
+    expect(txCalls).toBeGreaterThanOrEqual(1);
+  });
+
+  it("surfaces a failed lists query in campaign setup and retries lists on Try again", async () => {
+    let listCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      NO_CAMPAIGN_OVERVIEW,
+      NO_CONTACTS,
+      http.get("*/api/organizations/:organizationId/lists", () => {
+        listCalls += 1;
+
+        if (listCalls === 1) {
+          return new HttpResponse(null, { status: 500 });
+        }
+
+        return HttpResponse.json([]);
+      })
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByText("Your setup didn’t load")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await expect.poll(() => listCalls).toBeGreaterThanOrEqual(2);
+    await expect(
+      screen.findByRole("button", { name: "Add a test contact" })
+    ).resolves.toBeDefined();
+  });
+
+  it("unlocks Open Transactional for member-role users on the transactional_api track once the domain is verified", async () => {
+    const memberTxOrg = {
+      ...ACME,
+      onboardingGoal: "transactional_api" as const,
+      role: "member" as const,
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([memberTxOrg])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      http.get("*/api/organizations/:organizationId/transactional", () =>
+        HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      )
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByRole("link", { name: "Open Transactional" })
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText(
+        "Ask an organization admin or owner to create an API key in Settings."
+      )
+    ).toBeDefined();
   });
 });

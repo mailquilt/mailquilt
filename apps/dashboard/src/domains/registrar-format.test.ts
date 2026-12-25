@@ -480,4 +480,46 @@ describe("registrar-aware DNS formatting and BIND zone export", () => {
 
     expect(otherZone).toBeNull();
   });
+
+  it("omits out-of-zone SES returnPath SPF and MX records from BIND export while keeping in-zone records", () => {
+    const externalReturnPath = decodeDomain({
+      ...ACME_DOMAIN_HELD,
+      check: {
+        ...ACME_DOMAIN_HELD.check,
+        dmarc: {
+          ...ACME_DOMAIN_HELD.check.dmarc,
+          name: "_dmarc.news.example.com",
+          problem: "missing",
+          record: null,
+          status: "fail",
+        },
+        spf: {
+          ...ACME_DOMAIN_HELD.check.spf,
+          name: "bounce.other.example",
+          problem: "missing",
+          record: null,
+          status: "warn",
+        },
+      },
+      domain: "news.example.com",
+      returnPath: "bounce.other.example",
+    });
+
+    const sesSubdomain = {
+      ...SES_CONNECTION,
+      from: { email: "news@news.example.com", name: null },
+    };
+
+    const records = recordsOf(externalReturnPath, [sesSubdomain], "none");
+
+    const zone = buildBindZoneFile(
+      externalReturnPath.domain,
+      records,
+      "example.com"
+    );
+
+    expect(zone).not.toBeNull();
+    expect(zone).toContain("_dmarc.news.example.com.");
+    expect(zone).not.toContain("bounce.other.example.");
+  });
 });

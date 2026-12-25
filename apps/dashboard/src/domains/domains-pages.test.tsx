@@ -2012,4 +2012,180 @@ describe("Sending Domains in the dashboard", () => {
       }))
       .toStrictEqual({ inputDisabled: false, toggleDisabled: false });
   });
+
+  it("shows the inherited parent DMARC host in DmarcPolicyPicker for subdomains with policy none", async () => {
+    const subdomain = {
+      ...ACME_DOMAIN_HELD,
+      check: {
+        ...ACME_DOMAIN_HELD.check,
+        dmarc: {
+          ...ACME_DOMAIN_HELD.check.dmarc,
+          name: "_dmarc.example.com",
+          problem: "policy-none",
+          record: "v=DMARC1; p=none",
+          status: "fail",
+        },
+      },
+      domain: "news.example.com",
+    };
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.get(DOMAINS, () => HttpResponse.json([subdomain]))
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        organization={decodeOrg(ACME)}
+        sendingDomainId={SendingDomainIdSchema.make(subdomain.id)}
+      />
+    );
+
+    await expect(
+      screen.findByText(/Update your existing/u)
+    ).resolves.toBeDefined();
+    expect(screen.getAllByText("_dmarc.example.com").length).toBeGreaterThan(0);
+    expect(screen.queryByText("_dmarc.news.example.com")).toBeNull();
+  });
+
+  it("does not trigger a duplicate check when EditDomainDialog saves and clears firstCheckRunning if the recheck fails", async () => {
+    let checkCalls = 0;
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
+      http.put(`${DOMAINS}/${ACME_DOMAIN_HELD.id}`, () =>
+        HttpResponse.json({ ...ACME_DOMAIN_HELD, check: null })
+      ),
+      http.post(CHECK, () => {
+        checkCalls += 1;
+
+        return HttpResponse.json(
+          { _tag: "DnsLookupFailed", detail: "NXDOMAIN", name: "acme.example" },
+          { status: 502 }
+        );
+      })
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        organization={decodeOrg(ACME)}
+        sendingDomainId={SendingDomainIdSchema.make(ACME_DOMAIN_HELD.id)}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: `More for ${ACME_DOMAIN_HELD.domain}`,
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Edit domain" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: `Edit ${ACME_DOMAIN_HELD.domain}`,
+    });
+
+    fireEvent.change(within(dialog).getByLabelText("Selector 1"), {
+      target: { value: "s2" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    );
+
+    await expect
+      .poll(() =>
+        screen.queryByRole("dialog", {
+          name: `Edit ${ACME_DOMAIN_HELD.domain}`,
+        })
+      )
+      .toBeNull();
+    expect(checkCalls).toBe(1);
+    expect(
+      screen.getByRole("button", { name: "Download BIND file" })
+    ).toBeDefined();
+    expect(screen.queryByText("Checking its DNS records…")).toBeNull();
+  });
+
+  it("clears SendingDomainAlreadyExists error on input edit in AddDomainPage", async () => {
+    server.use(
+      organizations,
+      http.post(DOMAINS, () =>
+        HttpResponse.json(
+          { _tag: "SendingDomainAlreadyExists" },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<AddDomainPage organization={decodeOrg(ACME)} />);
+
+    const domainInput = await screen.findByRole("textbox", { name: "Domain" });
+    fireEvent.change(domainInput, { target: { value: "acme.example" } });
+    fireEvent.change(screen.getByLabelText("Selector 1"), {
+      target: { value: "s1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add domain" }));
+
+    await expect(
+      screen.findByText(
+        "acme.example is already added. Open it from Domains to see its records."
+      )
+    ).resolves.toBeDefined();
+
+    fireEvent.change(domainInput, { target: { value: "new.example" } });
+
+    await expect.poll(() => screen.queryByText(/is already added/u)).toBeNull();
+  });
+
+  it("rejects a non-ASCII Cloudflare API token before calling the server in CloudflareDnsDialog", async () => {
+    let calls = 0;
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
+      http.post(`${DOMAINS}/${ACME_DOMAIN_HELD.id}/cloudflare-dns`, () => {
+        calls += 1;
+
+        return HttpResponse.json({
+          actions: [],
+          mode: "preview",
+          zoneName: "acme.example",
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        organization={decodeOrg(ACME)}
+        sendingDomainId={SendingDomainIdSchema.make(ACME_DOMAIN_HELD.id)}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add records to Cloudflare" })
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    const tokenInput = within(dialog).getByLabelText(
+      "One-time Cloudflare API token"
+    );
+
+    fireEvent.change(tokenInput, { target: { value: "tokén-non-ascii" } });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Preview changes" })
+    );
+
+    await expect(
+      within(dialog).findByText(
+        "Use only printable ASCII characters without line breaks."
+      )
+    ).resolves.toBeDefined();
+    expect(calls).toBe(0);
+  });
 });

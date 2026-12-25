@@ -1,6 +1,7 @@
 import type { CampaignReport } from "@repo/domain";
 import { CampaignIdSchema, Organization } from "@repo/domain";
 import {
+  act,
   cleanup,
   fireEvent,
   screen,
@@ -9,7 +10,7 @@ import {
 } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
@@ -1010,5 +1011,82 @@ describe("sample-first sending and auto-pause UI", () => {
     expect(document.body.textContent).not.toContain(
       "hard-bounce rate reached 0.0%"
     );
+  });
+
+  it("refreshes the Step 2 countdown clock immediately when sampleEvaluateAt transitions from null", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    try {
+      const start = new Date("2026-11-26T09:00:00.000Z");
+      vi.setSystemTime(start);
+
+      const sendingSample = {
+        ...SENDING,
+        listIds: [IMPORTED_LIST.id],
+        providerConnectionId: SMTP_WITH_BOUNCE_MAILBOX.id,
+        recipients: { failed: 0, sent: 100, total: 2000 },
+        sampleEvaluateAt: null,
+        sampleEvaluatedAt: null,
+        sampleFirst: true,
+        sampleSize: 100,
+        sendingStartedAt: start.toISOString(),
+        status: "sending",
+      };
+
+      const withEvaluateAt = {
+        ...sendingSample,
+        sampleEvaluateAt: "2026-11-26T09:45:00.000Z",
+      };
+
+      let showEvaluateAt = false;
+
+      server.use(
+        ...ready({
+          connections: [SMTP_WITH_BOUNCE_MAILBOX],
+          lists: [IMPORTED_LIST],
+          recipients: 2000,
+        }),
+        http.get(CAMPAIGN, () =>
+          HttpResponse.json(showEvaluateAt ? withEvaluateAt : sendingSample)
+        ),
+        http.get(REPORT_URL, () =>
+          HttpResponse.json({
+            bounced: 0,
+            clicked: 0,
+            complained: 0,
+            delivered: 100,
+            failed: 0,
+            feedbackTracked: true,
+            hardBounced: 0,
+            links: [],
+            opened: 0,
+            opensInflatedByPrivacyProtection: false,
+            sent: 100,
+            softBounced: 0,
+            unsubscribed: 0,
+          })
+        )
+      );
+
+      renderCampaign();
+
+      await expect(
+        screen.findByText("Sample-first check in progress")
+      ).resolves.toBeDefined();
+
+      showEvaluateAt = true;
+      vi.setSystemTime(new Date("2026-11-26T09:15:00.000Z"));
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2500);
+      });
+
+      await expect(
+        screen.findByText(/Evaluates in 30 min/u)
+      ).resolves.toBeDefined();
+      expect(screen.queryByText(/Evaluates in 45 min/u)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

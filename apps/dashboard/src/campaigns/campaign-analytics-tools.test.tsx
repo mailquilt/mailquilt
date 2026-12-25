@@ -1144,7 +1144,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
 
     await expect(screen.findByText("Hello friend")).resolves.toBeDefined();
 
-    fireEvent.click(screen.getByRole("combobox", { name: "Preview as" }));
+    fireEvent.click(screen.getByRole("combobox", { name: /Preview as/u }));
 
     const option = await screen.findByRole("option", { name: PRIYA.email });
 
@@ -1325,5 +1325,70 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       href: "/settings/tracking-domain",
       target: "_blank",
     });
+  });
+
+  it("includes selected contact value in Preview as accessible name and shows No contacts match on unmatched search", async () => {
+    server.use(
+      ...ready(),
+      http.get(CONTACTS, ({ request }) => {
+        const search = new URL(request.url).searchParams.get("search") ?? "";
+
+        if (search.toLowerCase().includes("nomatch")) {
+          return HttpResponse.json({
+            contacts: [],
+            next: null,
+            previous: null,
+            start: 0,
+            total: 0,
+          });
+        }
+
+        return HttpResponse.json(CONTACT_PAGE);
+      }),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.post(PREVIEW, () =>
+        HttpResponse.json({
+          html: "<p>Hi there</p>",
+          subject: "Hello friend",
+          text: "Hi there",
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const trigger = await screen.findByRole("combobox", {
+      name: /Preview as.*Sample values/u,
+    });
+
+    fireEvent.click(trigger);
+
+    const option = await screen.findByRole("option", { name: PRIYA.email });
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.pointerUp(option, { pointerType: "mouse" });
+    fireEvent.click(option);
+
+    await expect
+      .poll(() => trigger.textContent?.includes(PRIYA.email))
+      .toBe(true);
+
+    expect(
+      screen.getByRole("combobox", {
+        name: new RegExp(`Preview as.*${PRIYA.email}`, "u"),
+      })
+    ).toBeDefined();
+
+    fireEvent.click(trigger);
+
+    const searchInput = await screen.findByLabelText(
+      "Filter preview contacts by email"
+    );
+
+    fireEvent.change(searchInput, { target: { value: "nomatch@example.com" } });
+
+    await expect(
+      screen.findByText(/No contacts match “nomatch@example\.com”\./u)
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("option", { name: PRIYA.email })).toBeNull();
   });
 });

@@ -473,4 +473,57 @@ describe("Campaign delivery issues", () => {
       matchMediaSpy.mockRestore();
     }
   });
+
+  it("keeps LoadFailed mounted while retrying and preserves loaded rows on background refetch error", async () => {
+    let calls = 0;
+    const retryGate = Promise.withResolvers<undefined>();
+
+    server.use(
+      http.get(ISSUES, async () => {
+        calls += 1;
+
+        if (calls === 1) {
+          return new HttpResponse(null, { status: 500 });
+        }
+
+        if (calls === 2) {
+          await retryGate.promise;
+
+          return HttpResponse.json({
+            issues: [
+              {
+                contactId: CONTACT_A,
+                email: "bounce@example.com",
+                reason: "550",
+                recordedAt: "2026-11-24T10:45:00.000Z",
+                suppressed: true,
+                type: "hard-bounce",
+              },
+            ],
+            next: null,
+            previous: null,
+            start: 0,
+            total: 1,
+          });
+        }
+
+        return new HttpResponse(null, { status: 500 });
+      })
+    );
+
+    renderIssues(makeReport({ bounced: 1, hardBounced: 1 }));
+
+    await expect(
+      screen.findByText("Couldn’t load delivery issues")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByText("Couldn’t load delivery issues")).toBeDefined();
+
+    retryGate.resolve(undefined);
+
+    await expect(
+      screen.findByRole("link", { name: "bounce@example.com" })
+    ).resolves.toBeDefined();
+  });
 });

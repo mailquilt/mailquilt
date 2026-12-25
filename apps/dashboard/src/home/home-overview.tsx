@@ -276,12 +276,26 @@ const scheduleSummary = (
   };
 };
 
-const domainSummary = (blockedCount: number, totalCount: number) => {
+const domainSummary = (
+  blockedCount: number,
+  totalCount: number,
+  readyCount: number
+) => {
   if (blockedCount > 0) {
     return `${plural(blockedCount, "domain needs", "domains need")} DNS fixes`;
   }
 
-  return totalCount === 0 ? "No domains added" : "All domains passing";
+  if (totalCount === 0) {
+    return "No domains added";
+  }
+
+  const uncheckedCount = Math.max(0, totalCount - readyCount - blockedCount);
+
+  if (uncheckedCount > 0) {
+    return `${plural(uncheckedCount, "domain", "domains")} not checked yet`;
+  }
+
+  return "All domains passing";
 };
 
 const MissingProviderBanner = ({
@@ -1134,7 +1148,11 @@ const overviewDataOf = ({
     contactTotalCapped: contactsTotalCapped,
     delivered,
     deliveredDetail: deliveredDetailOf(delivered),
-    domainDetail: domainSummary(blockedDomains.length, domains.length),
+    domainDetail: domainSummary(
+      blockedDomains.length,
+      domains.length,
+      readyCount
+    ),
     domains,
     listNames: new Map(lists.map((list) => [list.id, list.name])),
     lists,
@@ -1564,6 +1582,12 @@ const overviewQueryDefaults = ({
   suppressedTotalCapped: suppressedTotalCapped === true,
 });
 
+const shouldTrackTransactional = (
+  isGoalTx: boolean,
+  campaignTotalKnown: number | undefined,
+  isTransactionalMode: boolean
+) => isGoalTx || campaignTotalKnown === 0 || isTransactionalMode;
+
 const isOverviewLoading = ({
   apiKeysWaiting,
   coreLoading,
@@ -1646,10 +1670,13 @@ const useHomeOverviewData = (organization: Organization) => {
     domainsQuery,
   ] as const;
 
-  const queries =
-    campaignTotalKnown === 0 || isTransactionalMode
-      ? [...coreQueries, transactionalQuery]
-      : coreQueries;
+  const queries = shouldTrackTransactional(
+    isGoalTx,
+    campaignTotalKnown,
+    isTransactionalMode
+  )
+    ? [...coreQueries, transactionalQuery]
+    : coreQueries;
 
   const defaults = overviewQueryDefaults({
     connections: connectionsQuery.data,

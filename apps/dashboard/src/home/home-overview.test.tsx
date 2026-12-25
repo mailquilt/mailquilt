@@ -1416,4 +1416,90 @@ describe(HomeOverview, () => {
       screen.findByText("Recent transactional")
     ).resolves.toBeDefined();
   });
+
+  it("retries transactionalQuery when campaigns, campaignOverview, and transactional all fail together on a transactional_api org", async () => {
+    const txOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      onboardingGoal: "transactional_api",
+    });
+
+    let txCalls = 0;
+
+    mockOverviewApis([ACME_DOMAIN]);
+    server.use(
+      http.get("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json({
+          campaigns: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/campaigns/overview", () =>
+        HttpResponse.error()
+      ),
+      http.get("*/api/organizations/:organizationId/transactional", () => {
+        txCalls += 1;
+
+        if (txCalls === 1) {
+          return HttpResponse.error();
+        }
+
+        return HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        });
+      }),
+      http.get("*/api/organizations/:organizationId/api-keys", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<HomeOverview organization={txOrg} />);
+
+    await expect(
+      screen.findByText("Your overview didn’t load")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await expect.poll(() => txCalls).toBeGreaterThanOrEqual(2);
+  });
+
+  it("shows unchecked Sending Domains as not checked yet instead of All domains passing", async () => {
+    const uncheckedDomain = { ...ACME_DOMAIN, check: null };
+
+    mockOverviewApis([uncheckedDomain]);
+    server.use(
+      http.get("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json({
+          campaigns: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/campaigns/overview", () =>
+        HttpResponse.json({
+          delivered: { campaigns: 1, sent: 10, total: 10 },
+          drafts: 0,
+          hasActiveCampaign: true,
+          nextScheduled: null,
+          total: 1,
+        })
+      )
+    );
+
+    renderWithOrganizations(<HomeOverview organization={organization} />);
+
+    await expect(
+      screen.findByText("1 domain not checked yet")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("All domains passing")).toBeNull();
+  });
 });
