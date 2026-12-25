@@ -6,7 +6,7 @@ It runs anywhere Docker runs, backed by Postgres with built-in local disk image 
 
 ## Status
 
-**v0.8.0** is Mailquilt's latest open-source release (horizontal scaling with `api`/`worker` runtime split, optional Redis backend, PgBouncer & `compose.cloud.yaml`, async `preparing` snapshotting for large Campaigns, OTLP/Prometheus metrics, bounded retention pruning, and broad Postgres/delivery performance work on Bun 1.5). See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for what comes next.
+**v0.8.1** is Mailquilt's latest open-source release (zero-config local disk image storage with built-in S3 migration, post-v0.8.0 security, database, billing, runtime, and dashboard hardening on top of horizontal scaling with `api`/`worker` runtime split, optional Redis backend, PgBouncer & `compose.cloud.yaml`, async `preparing` snapshotting, and OTLP/Prometheus metrics on Bun 1.5). See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for what comes next.
 
 What works today:
 
@@ -29,8 +29,8 @@ You need Docker with Compose. [compose.yaml](compose.yaml) runs the published mu
 Download [compose.yaml](compose.yaml) and create a `.env` file next to it:
 
 ```sh
-# Pin a release tag such as 0.8.0 in production (defaults to latest, Bun JIT;
-# append -aot such as latest-aot / 0.8.0-aot for the experimental low-RAM AOT image)
+# Pin a release tag such as 0.8.1 in production (defaults to latest, Bun JIT;
+# append -aot such as latest-aot / 0.8.1-aot for the experimental low-RAM AOT image)
 MAILQUILT_VERSION=latest
 # At least 32 random characters: openssl rand -base64 32
 AUTH_SECRET=
