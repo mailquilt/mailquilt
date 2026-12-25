@@ -3315,6 +3315,96 @@ describe("QueueWorkersLive and maintenance", () => {
   );
 
   vitestIt.effect(
+    "makeQueueWorkersLive aborts a hung in-flight maintenance worker fiber when stopTimeoutMs expires",
+    () =>
+      Effect.gen(function* verifiesScheduledWorkerAbort() {
+        const handlers = new Map<string, WorkHandler<unknown>>();
+        const jobStarted = yield* Deferred.make<undefined>();
+        const releaseOffWork = yield* Deferred.make<undefined>();
+        let jobInterrupted = false;
+
+        const fakeBoss = Layer.mock(Boss, {
+          insert: () => Promise.resolve(null),
+          markWorkersDrained: () => {},
+          offWork: async (name) => {
+            if (name === MAINTENANCE_QUEUE) {
+              await Effect.runPromise(Deferred.await(releaseOffWork));
+            }
+          },
+          schedule: () => Promise.resolve(),
+          // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
+          work: ((
+            name: string,
+            _opts: WorkOptions,
+            handler: WorkHandler<unknown>
+          ) => {
+            handlers.set(name, handler);
+
+            return Promise.resolve(`worker-${name}`);
+          }) as PgBoss["work"],
+        });
+
+        const scope = yield* Scope.make();
+
+        yield* Layer.buildWithScope(
+          makeQueueWorkersLive({ stopTimeoutMs: 25 }).pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                fakeBoss,
+                workerPorts({
+                  partitions: Layer.mock(DeliveryEventPartitions, {
+                    createAhead: () => Effect.void,
+                    dropOlderThan: () =>
+                      Effect.gen(function* hangDropPartitions() {
+                        yield* Deferred.succeed(jobStarted, undefined);
+
+                        return yield* Effect.never.pipe(
+                          Effect.onInterrupt(() =>
+                            Effect.sync(() => {
+                              jobInterrupted = true;
+                            })
+                          )
+                        );
+                      }),
+                  }),
+                })
+              )
+            )
+          ),
+          scope
+        );
+
+        const maintenanceHandler = handlers.get(MAINTENANCE_QUEUE);
+        assert.isDefined(maintenanceHandler);
+
+        if (maintenanceHandler !== undefined) {
+          const job: Job<unknown> = {
+            data: null,
+            expireInSeconds: 3600,
+            heartbeatSeconds: 30,
+            id: "job-maintenance-hang",
+            name: MAINTENANCE_QUEUE,
+            retryCount: 0,
+            signal: new AbortController().signal,
+          };
+
+          const workFiber = yield* Effect.tryPromise(() =>
+            maintenanceHandler([job])
+          ).pipe(Effect.exit, Effect.forkChild);
+
+          yield* Deferred.await(jobStarted);
+          yield* Scope.close(scope, Exit.void);
+          yield* Deferred.succeed(releaseOffWork, undefined);
+
+          const workExit = yield* Fiber.join(workFiber);
+          assert.isTrue(Exit.isFailure(workExit));
+        }
+
+        assert.isTrue(jobInterrupted);
+      })
+  );
+
+  vitestIt.effect(
     "makeQueueWorkersLive forwards ImageCache, SignupPageCache, and TrackingDomainCache into maintenance jobs",
     () =>
       Effect.gen(function* verifiesCacheForwarding() {

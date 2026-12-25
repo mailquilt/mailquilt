@@ -2138,6 +2138,9 @@ export const makeQueueWorkersLive = (options?: {
 
       const shutdownAbort = new AbortController();
 
+      const combineJobSignal = (signal: AbortSignal) =>
+        AbortSignal.any([signal, shutdownAbort.signal]);
+
       // WARNING: wait for all in-flight worker jobs in parallel (bounded by stopTimeoutMs), abort timed-out worker fibers, and mark workers drained so acquireBoss does not wait a second BOSS_STOP_TIMEOUT_MS before flushers and Postgres pools close.
       yield* Effect.addFinalizer(() =>
         Effect.gen(function* drainQueueWorkers() {
@@ -2225,7 +2228,7 @@ export const makeQueueWorkersLive = (options?: {
               await Promise.all(
                 jobs.map((job) =>
                   run(consumeQueueJobs([job], queueName), {
-                    signal: AbortSignal.any([job.signal, shutdownAbort.signal]),
+                    signal: combineJobSignal(job.signal),
                   })
                 )
               );
@@ -2314,7 +2317,7 @@ export const makeQueueWorkersLive = (options?: {
                       Effect.asVoid
                     )
                   ),
-                  { signal: job.signal }
+                  { signal: combineJobSignal(job.signal) }
                 )
               )
             );
@@ -2356,7 +2359,7 @@ export const makeQueueWorkersLive = (options?: {
                       Effect.asVoid
                     )
                   ),
-                  { signal: job.signal }
+                  { signal: combineJobSignal(job.signal) }
                 )
               )
             );
@@ -2385,7 +2388,7 @@ export const makeQueueWorkersLive = (options?: {
                     MAINTENANCE_QUEUE,
                     runMaintenanceJob(job.id)
                   ),
-                  { signal: job.signal }
+                  { signal: combineJobSignal(job.signal) }
                 )
               )
             );

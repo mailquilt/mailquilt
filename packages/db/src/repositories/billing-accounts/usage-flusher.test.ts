@@ -17,6 +17,7 @@ import {
 import { Reactivity } from "effect/reactivity";
 import { SqlClient, Statement } from "effect/sql";
 import type { SqlConnection, SqlError } from "effect/sql";
+import { TestClock } from "effect/testing";
 
 import { AGENCY_COMBINED_ALERT_ORG_ID } from "./shared.ts";
 import type { BillingSharedQueries, RawBillingAccountRow } from "./shared.ts";
@@ -697,6 +698,89 @@ describe("billing usage flusher & alerts unit guards", () => {
         const flattened = new Set(recordedParams.flat());
         assert.isTrue(flattened.has(AGENCY_COMBINED_ALERT_ORG_ID));
         assert.isFalse(flattened.has(ORG_ID));
+      })
+  );
+
+  it.effect(
+    "interrupts hung shutdown flush after USAGE_SHUTDOWN_FLUSH_TIMEOUT and requeues deltas without leaking inFlightUsage",
+    () =>
+      Effect.gen(function* testShutdownFlushTimeoutInterrupt() {
+        const account = makeAccountRow();
+        const captured = captureLogs();
+        let flushStarted = false;
+        let flushInterrupted = false;
+
+        const db = yield* makeFakeDb((query) => {
+          if (query.includes("jsonb_to_recordset")) {
+            flushStarted = true;
+
+            return Effect.never.pipe(
+              Effect.onInterrupt(() =>
+                Effect.sync(() => {
+                  flushInterrupted = true;
+                })
+              )
+            );
+          }
+
+          return Effect.succeed([makeAccountSelectArrayRow(account)]);
+        });
+
+        const scope = yield* Scope.make();
+
+        const flusher = yield* makeBillingUsageFlusher({
+          coalesceUsage: true,
+          db,
+          flushInterval: Duration.hours(1),
+          guardCacheTtlMs: 60_000,
+          shared: makeUnusedShared(),
+          usageAlerts: makeUnusedAlerts(),
+        }).pipe(Scope.provide(scope));
+
+        seedUnder75Guard(flusher, account, 500);
+        yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 100, NOW);
+
+        const closeFiber = yield* Scope.close(scope, Exit.void).pipe(
+          Effect.provide(captured.layer),
+          Effect.forkChild
+        );
+
+        yield* Effect.yieldNow;
+        assert.isTrue(flushStarted);
+
+        yield* TestClock.adjust(Duration.seconds(6));
+        yield* Fiber.join(closeFiber);
+
+        assert.isTrue(flushInterrupted);
+        assert.isTrue(
+          captured.logs.some((line) =>
+            line.includes(
+              "Timed out flushing coalesced billing_usage_periods updates during shutdown"
+            )
+          )
+        );
+
+        const cached = flusher.getCachedGuard(ORG_ID, Date.now());
+        assert.isDefined(cached);
+
+        if (cached !== undefined) {
+          assert.isTrue(
+            flusher.isCachedEntryUnder75(
+              cached,
+              ORG_ID,
+              DateTime.toDateUtc(NOW),
+              149
+            )
+          );
+          assert.isFalse(
+            flusher.isCachedEntryUnder75(
+              cached,
+              ORG_ID,
+              DateTime.toDateUtc(NOW),
+              150
+            )
+          );
+        }
       })
   );
 });

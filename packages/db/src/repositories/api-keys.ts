@@ -144,77 +144,94 @@ const makeApiKeysLive = (options?: {
       };
 
       const flushPendingLastUsed = flushSemaphore.withPermits(1)(
-        Effect.gen(function* flushApiKeyLastUsed() {
-          const batch = yield* Effect.uninterruptible(
-            Effect.sync(() => {
-              const entries = [...pendingLastUsed.entries()].toSorted(
-                ([a], [b]) => compareAscii(a, b)
-              );
-
-              pendingLastUsed.clear();
-
-              return entries;
-            })
-          );
-
-          if (batch.length === 0) {
-            return;
-          }
-
-          for (
-            let offset = 0;
-            offset < batch.length;
-            offset += LAST_USED_FLUSH_CHUNK_SIZE
-          ) {
-            const chunk = batch.slice(
-              offset,
-              offset + LAST_USED_FLUSH_CHUNK_SIZE
+        Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* flushApiKeyLastUsed() {
+            const batch = [...pendingLastUsed.entries()].toSorted(([a], [b]) =>
+              compareAscii(a, b)
             );
 
-            const ids = sql`array[${sql.join(
-              chunk.map(([id]) => sql`${id}`),
-              sql`, `
-            )}]::text[]`;
+            pendingLastUsed.clear();
 
-            const timestamps = sql`array[${sql.join(
-              chunk.map(([, timestamp]) => sql`${timestamp.toISOString()}`),
-              sql`, `
-            )}]::timestamptz[]`;
+            if (batch.length === 0) {
+              return;
+            }
 
-            yield* db
-              .execute(sql`
-                update api_keys as k
-                set last_used_at = v.last_used_at
-                from unnest(${ids}, ${timestamps}) as v(id, last_used_at)
-                where k.id = v.id
-                  and (k.last_used_at is null or k.last_used_at < v.last_used_at)
-              `)
-              .pipe(
-                Effect.asVoid,
-                Effect.orDie,
-                Effect.onInterrupt(() =>
-                  Effect.sync(() => {
-                    requeuePendingChunk(batch.slice(offset));
-                  })
-                ),
-                Effect.catchCause((cause) =>
-                  Cause.hasInterruptsOnly(cause)
-                    ? Effect.failCause(cause)
-                    : Effect.uninterruptible(
-                        Effect.sync(() => {
-                          requeuePendingChunk(chunk);
-                        })
-                      ).pipe(
-                        Effect.andThen(
-                          Effect.logWarning(
-                            "Failed to flush coalesced API key last_used_at updates"
-                          )
-                        )
+            const flushState = {
+              currentChunkRequeued: false,
+              nextOffset: 0,
+            };
+
+            yield* restore(
+              Effect.gen(function* flushApiKeyLastUsedChunks() {
+                for (
+                  ;
+                  flushState.nextOffset < batch.length;
+                  flushState.nextOffset += LAST_USED_FLUSH_CHUNK_SIZE
+                ) {
+                  flushState.currentChunkRequeued = false;
+
+                  const chunk = batch.slice(
+                    flushState.nextOffset,
+                    flushState.nextOffset + LAST_USED_FLUSH_CHUNK_SIZE
+                  );
+
+                  const ids = sql`array[${sql.join(
+                    chunk.map(([id]) => sql`${id}`),
+                    sql`, `
+                  )}]::text[]`;
+
+                  const timestamps = sql`array[${sql.join(
+                    chunk.map(
+                      ([, timestamp]) => sql`${timestamp.toISOString()}`
+                    ),
+                    sql`, `
+                  )}]::timestamptz[]`;
+
+                  yield* db
+                    .execute(sql`
+                      update api_keys as k
+                      set last_used_at = v.last_used_at
+                      from unnest(${ids}, ${timestamps}) as v(id, last_used_at)
+                      where k.id = v.id
+                        and (k.last_used_at is null or k.last_used_at < v.last_used_at)
+                    `)
+                    .pipe(
+                      Effect.asVoid,
+                      Effect.orDie,
+                      Effect.catchCause((cause) =>
+                        Cause.hasInterrupts(cause)
+                          ? Effect.failCause(cause)
+                          : Effect.uninterruptible(
+                              Effect.sync(() => {
+                                requeuePendingChunk(chunk);
+                                flushState.currentChunkRequeued = true;
+                              })
+                            ).pipe(
+                              Effect.andThen(
+                                Effect.logWarning(
+                                  "Failed to flush coalesced API key last_used_at updates"
+                                )
+                              )
+                            )
                       )
-                )
-              );
-          }
-        })
+                    );
+                }
+              })
+            ).pipe(
+              Effect.onInterrupt(() =>
+                Effect.sync(() => {
+                  requeuePendingChunk(
+                    batch.slice(
+                      flushState.currentChunkRequeued
+                        ? flushState.nextOffset + LAST_USED_FLUSH_CHUNK_SIZE
+                        : flushState.nextOffset
+                    )
+                  );
+                })
+              )
+            );
+          })
+        )
       );
 
       if (coalesceLastUsed) {
