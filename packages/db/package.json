@@ -10,6 +10,7 @@
   },
   "scripts": {
     "check-types": "bun check --no-script",
+    "check:migrations": "bun scripts/check-migrations.ts",
     "generate": "bun --bun drizzle-kit generate",
     "migrate": "bun scripts/migrate.ts",
     "test": "bun --bun vitest run"
