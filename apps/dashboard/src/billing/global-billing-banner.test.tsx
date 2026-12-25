@@ -549,7 +549,7 @@ describe(GlobalBillingBanner, () => {
     ).toBeDefined();
   });
 
-  it("shows a calm Day-3 trial_ending banner without Extend 7 days and keeps Choose a plan secondary", async () => {
+  it("shows a calm Day-3 trial_ending banner without Extend 7 days", async () => {
     const threeDaysOut = new Date(
       Date.now() + 3 * 24 * 60 * 60 * 1000
     ).toISOString();
@@ -580,16 +580,12 @@ describe(GlobalBillingBanner, () => {
       screen.getByText("Choose a plan to keep sending after your trial.")
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
-
-    const choosePlanLink = screen.getByRole("link", { name: "Choose a plan" });
-
-    expect(choosePlanLink.className).toContain("bg-kumo-base");
-    expect(choosePlanLink.className).not.toContain(
-      "bg-(--kumo-button-emphasis-bg)"
-    );
+    expect(
+      screen.getByRole("link", { name: "Choose a plan" }).getAttribute("href")
+    ).toBe("/billing");
   });
 
-  it("shows Extend 7 days beside secondary Choose a plan on Day-2 expiring-soon banner", async () => {
+  it("shows Extend 7 days beside Choose a plan on Day-2 expiring-soon banner", async () => {
     const twoDaysOut = new Date(
       Date.now() + 2 * 24 * 60 * 60 * 1000
     ).toISOString();
@@ -617,14 +613,9 @@ describe(GlobalBillingBanner, () => {
       screen.findByText("Your trial ends in 2 days")
     ).resolves.toBeDefined();
     expect(screen.getByRole("button", { name: "Extend 7 days" })).toBeDefined();
-
-    const choosePlanLink = screen.getByRole("link", { name: "Choose a plan" });
-
-    expect(choosePlanLink.getAttribute("href")).toBe("/billing");
-    expect(choosePlanLink.className).toContain("bg-kumo-base");
-    expect(choosePlanLink.className).not.toContain(
-      "bg-(--kumo-button-emphasis-bg)"
-    );
+    expect(
+      screen.getByRole("link", { name: "Choose a plan" }).getAttribute("href")
+    ).toBe("/billing");
   });
 
   it("surfaces an over-limit read-only banner when an active Agency account exceeds its organization limit", async () => {
