@@ -44,14 +44,16 @@ const parseFirstSlotMs = (reply: RedisEvalReply) => {
 
 type SendSlotPort = Pick<
   typeof ProviderConnections.Service,
-  "takeSendSlot" | "takeSendSlots"
+  "get" | "takeSendSlot" | "takeSendSlots"
 >;
 
 /**
  * Wraps `ProviderConnections` overriding ONLY `takeSendSlot` and
  * `takeSendSlots` with an atomic Redis Lua script matching Postgres `send_slots`
- * math (ADR 0018). Any transient Redis error or timeout logs a scrubbed warning
- * and falls back seamlessly to the underlying Postgres implementation.
+ * math (ADR 0018). Checks `underlying.get(id)` first so deleted or foreign
+ * connections return `Option.none()` without mutating Redis. Any transient
+ * Redis error or timeout logs a scrubbed warning and falls back seamlessly to
+ * the underlying Postgres implementation.
  */
 export const wrapProviderConnectionsWithRedisSendSlots = <
   T extends SendSlotPort,
@@ -62,6 +64,12 @@ export const wrapProviderConnectionsWithRedisSendSlots = <
 ) => {
   const commandTimeoutMs =
     options?.commandTimeoutMs ?? REDIS_COMMAND_TIMEOUT_MS;
+
+  const connectionExists = (id: ProviderConnectionId) =>
+    underlying.get(id).pipe(
+      Effect.as(true),
+      Effect.catchTag("ProviderConnectionNotFound", () => Effect.succeed(false))
+    );
 
   const leaseFirstSlot = (
     id: ProviderConnectionId,
@@ -104,37 +112,54 @@ export const wrapProviderConnectionsWithRedisSendSlots = <
     ...underlying,
 
     takeSendSlot: (id, interval, now) =>
-      leaseFirstSlot(id, Duration.toMillis(interval), now).pipe(
-        Effect.matchEffect({
-          onFailure: (error) =>
-            Effect.logWarning(
-              "Redis send_slots failed; falling back to Postgres send_slots"
-            ).pipe(
-              Effect.annotateLogs({ reason: scrubRedisError(error) }),
-              Effect.andThen(underlying.takeSendSlot(id, interval, now))
-            ),
-          onSuccess: (slot) => Effect.succeed(Option.some(slot)),
+      connectionExists(id).pipe(
+        Effect.flatMap((exists) => {
+          if (!exists) {
+            return Effect.succeed(Option.none<DateTime.Utc>());
+          }
+
+          return leaseFirstSlot(id, Duration.toMillis(interval), now).pipe(
+            Effect.matchEffect({
+              onFailure: (error) =>
+                Effect.logWarning(
+                  "Redis send_slots failed; falling back to Postgres send_slots"
+                ).pipe(
+                  Effect.annotateLogs({ reason: scrubRedisError(error) }),
+                  Effect.andThen(underlying.takeSendSlot(id, interval, now))
+                ),
+              onSuccess: (slot) => Effect.succeed(Option.some(slot)),
+            })
+          );
         })
       ),
 
-    takeSendSlots: (id, interval, count, now) => {
-      const leasedCount = Math.max(1, Math.trunc(count));
-      const totalStepMs = Duration.toMillis(interval) * leasedCount;
+    takeSendSlots: (id, interval, count, now) =>
+      connectionExists(id).pipe(
+        Effect.flatMap((exists) => {
+          if (!exists) {
+            return Effect.succeed(Option.none());
+          }
 
-      return leaseFirstSlot(id, totalStepMs, now).pipe(
-        Effect.matchEffect({
-          onFailure: (error) =>
-            Effect.logWarning(
-              "Redis send_slots failed; falling back to Postgres send_slots"
-            ).pipe(
-              Effect.annotateLogs({ reason: scrubRedisError(error) }),
-              Effect.andThen(underlying.takeSendSlots(id, interval, count, now))
-            ),
-          onSuccess: (firstSlot) =>
-            Effect.succeed(Option.some({ count: leasedCount, firstSlot })),
+          const leasedCount = Math.max(1, Math.trunc(count));
+          const totalStepMs = Duration.toMillis(interval) * leasedCount;
+
+          return leaseFirstSlot(id, totalStepMs, now).pipe(
+            Effect.matchEffect({
+              onFailure: (error) =>
+                Effect.logWarning(
+                  "Redis send_slots failed; falling back to Postgres send_slots"
+                ).pipe(
+                  Effect.annotateLogs({ reason: scrubRedisError(error) }),
+                  Effect.andThen(
+                    underlying.takeSendSlots(id, interval, count, now)
+                  )
+                ),
+              onSuccess: (firstSlot) =>
+                Effect.succeed(Option.some({ count: leasedCount, firstSlot })),
+            })
+          );
         })
-      );
-    },
+      ),
   } satisfies SendSlotPort & T;
 };
 

@@ -345,4 +345,96 @@ describe("SMTP IMAP bounce mailbox polling and due-poll pagination", () => {
         assert.lengthOf(enqueued1200, 1000);
       })
   );
+
+  it.effect(
+    "reports the actual recorded count from DeliveryFeedback.recordBatchWithCount instead of batchItems.length",
+    () =>
+      Effect.gen(function* reportsDeduplicatedCount() {
+        const token1 = yield* signSmtpFeedbackToken(ORG_ID, {
+          campaignId: CAMPAIGN_ID,
+          contactId: CONTACT_1,
+          kind: "campaign",
+        });
+
+        const token2 = yield* signSmtpFeedbackToken(ORG_ID, {
+          campaignId: CAMPAIGN_ID,
+          contactId: CONTACT_2,
+          kind: "campaign",
+        });
+
+        let receivedBatchSize = 0;
+
+        const result = yield* pollSmtpBounceMailbox(CONN_ID).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+              Layer.mock(Organizations, {
+                isSuspended: Effect.succeed(false),
+                ownerEmails: Effect.succeed({
+                  organizationName: "Acme",
+                  ownerEmails: [],
+                }),
+              }),
+              Layer.mock(SmtpBounceMailboxes, {
+                loadWithCredentials: () =>
+                  Effect.succeed(
+                    Option.some({
+                      consecutiveFailures: 0,
+                      credentials: {
+                        password: Redacted.make("pw"),
+                        username: Redacted.make("user"),
+                      },
+                      folder: "INBOX",
+                      host: "imap.example.com",
+                      lastUid: 0,
+                      port: 993,
+                      returnPath: null,
+                      security: "tls" as const,
+                      uidValidity: 7,
+                      useVerp: false,
+                    })
+                  ),
+                recordPollSuccess: () => Effect.void,
+              }),
+              Layer.mock(ImapClient, {
+                fetchNew: () =>
+                  Effect.succeed({
+                    hasMore: false,
+                    highestSeenUid: 20,
+                    messages: [
+                      {
+                        oversized: false,
+                        raw: makeDsnBytes("alice@example.com", token1),
+                        uid: 19,
+                      },
+                      {
+                        oversized: false,
+                        raw: makeDsnBytes("bob@example.com", token2),
+                        uid: 20,
+                      },
+                    ],
+                    uidValidity: 7,
+                  }),
+              }),
+              Layer.mock(DeliveryFeedback, {
+                recordBatch: () => Effect.die("expected recordBatchWithCount"),
+                recordBatchWithCount: (items) =>
+                  Effect.sync(() => {
+                    receivedBatchSize = items.length;
+
+                    return { autoPaused: [], recordedCount: 1 };
+                  }),
+              }),
+              Layer.mock(ProviderConnections, {}),
+              Layer.mock(Queue, { enqueue: () => Effect.void }),
+              Layer.mock(SystemMailer, { send: () => Effect.void })
+            )
+          )
+        );
+
+        assert.strictEqual(receivedBatchSize, 2);
+        assert.strictEqual(result.processed, 2);
+        assert.strictEqual(result.recorded, 1);
+      }).pipe(Effect.provide(TOKENS_LAYER))
+  );
 });

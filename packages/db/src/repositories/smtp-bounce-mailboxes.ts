@@ -78,6 +78,7 @@ interface ExistingMailboxRow {
   readonly credentialsKeyVersion: number;
   readonly folder: string;
   readonly host: string;
+  readonly lastPolledAt: Date | null;
   readonly lastUid: number;
   readonly port: number;
   readonly security: string;
@@ -96,6 +97,16 @@ const isSameMailboxServer = (
   existing.port === input.port &&
   existing.security === input.security;
 
+const isSameMailbox = (
+  existing: ExistingMailboxRow,
+  input: {
+    readonly folder: string;
+    readonly host: string;
+    readonly port: number;
+    readonly security: string;
+  }
+) => isSameMailboxServer(existing, input) && existing.folder === input.folder;
+
 const resolveNextCursor = (
   existing: ExistingMailboxRow | undefined,
   input: {
@@ -109,10 +120,7 @@ const resolveNextCursor = (
     readonly security: string;
   }
 ) => {
-  const sameMailbox =
-    existing !== undefined &&
-    isSameMailboxServer(existing, input) &&
-    existing.folder === input.folder;
+  const sameMailbox = existing !== undefined && isSameMailbox(existing, input);
 
   const preserveCursor =
     sameMailbox &&
@@ -120,10 +128,12 @@ const resolveNextCursor = (
     existing.uidValidity === input.initialCursor.uidValidity;
 
   const uidValidity =
-    input.initialCursor?.uidValidity ?? existing?.uidValidity ?? null;
+    input.initialCursor?.uidValidity ??
+    (sameMailbox ? (existing?.uidValidity ?? null) : null);
 
   const fallbackLastUid =
-    input.initialCursor?.lastUid ?? existing?.lastUid ?? 0;
+    input.initialCursor?.lastUid ??
+    (sameMailbox ? (existing?.lastUid ?? 0) : 0);
 
   return {
     lastUid: preserveCursor ? existing.lastUid : fallbackLastUid,
@@ -473,6 +483,7 @@ export const SmtpBounceMailboxesLive = Layer.effect(
                       smtpBounceMailboxes.credentialsKeyVersion,
                     folder: smtpBounceMailboxes.folder,
                     host: smtpBounceMailboxes.host,
+                    lastPolledAt: smtpBounceMailboxes.lastPolledAt,
                     lastUid: smtpBounceMailboxes.lastUid,
                     port: smtpBounceMailboxes.port,
                     security: smtpBounceMailboxes.security,
@@ -523,6 +534,11 @@ export const SmtpBounceMailboxesLive = Layer.effect(
                   input
                 );
 
+                const lastPolledAt =
+                  existing !== undefined && isSameMailbox(existing, input)
+                    ? existing.lastPolledAt
+                    : null;
+
                 yield* db
                   .insert(smtpBounceMailboxes)
                   .values({
@@ -533,7 +549,7 @@ export const SmtpBounceMailboxesLive = Layer.effect(
                     folder: input.folder,
                     host: input.host,
                     lastError: null,
-                    lastPolledAt: null,
+                    lastPolledAt,
                     lastUid,
                     nextPollAt: nowDate,
                     organizationId: organization,
@@ -553,6 +569,7 @@ export const SmtpBounceMailboxesLive = Layer.effect(
                       folder: input.folder,
                       host: input.host,
                       lastError: null,
+                      lastPolledAt,
                       lastUid,
                       nextPollAt: nowDate,
                       port: input.port,

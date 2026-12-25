@@ -1,5 +1,5 @@
 import { assert, describe, it, layer } from "@effect/vitest";
-import { SesProvider, sesSetupConfigLayer } from "@repo/core";
+import { OutboundGuard, SesProvider, sesSetupConfigLayer } from "@repo/core";
 import type { OutgoingEmail, SesSettings } from "@repo/core";
 import { AwsV4Signer } from "aws4fetch";
 import {
@@ -13,8 +13,14 @@ import {
   Ref,
   Schema,
 } from "effect";
-import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientError,
+  HttpClientResponse,
+} from "effect/http";
 import type { HttpClientRequest } from "effect/http";
+import { NetAddress } from "effect/net";
 import { TestClock } from "effect/testing";
 
 import { MAX_FAILURE_DETAIL_LENGTH } from "../src/failure-detail.ts";
@@ -207,7 +213,17 @@ const SesEndpointLive = Layer.effectContext(
   })
 );
 
-const SesLive = sesProviderLayer.pipe(Layer.provideMerge(SesEndpointLive));
+const AllowAllGuardLive = Layer.succeed(OutboundGuard, {
+  check: (_host, port) =>
+    Effect.succeed(
+      NetAddress.inetAddressFromIpStringUnsafe("54.239.28.85", port)
+    ),
+});
+
+const SesLive = sesProviderLayer.pipe(
+  Layer.provideMerge(SesEndpointLive),
+  Layer.provide(AllowAllGuardLive)
+);
 
 const NAME_ADDRESS = /^(?:"?(?<name>.*?)"?\s)?<(?<address>[^>]+)>$/u;
 
@@ -824,6 +840,7 @@ const makeHostedSesHarness = (
 
     const sesLayer = sesProviderLayer.pipe(
       Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+      Layer.provide(AllowAllGuardLive),
       Layer.provide(
         sesSetupConfigLayer({
           hostedAwsAccountId,
@@ -1349,7 +1366,8 @@ describe("SES Provider caching and single-flight deduplication", () => {
         );
 
         const providerLayer = sesProviderLayer.pipe(
-          Layer.provide(Layer.succeed(HttpClient.HttpClient, http))
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+          Layer.provide(AllowAllGuardLive)
         );
 
         yield* Effect.gen(function* exerciseRateCache() {
@@ -1514,6 +1532,7 @@ describe("SES Provider caching and single-flight deduplication", () => {
 
         const sesLayer = sesProviderLayer.pipe(
           Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+          Layer.provide(AllowAllGuardLive),
           Layer.provide(
             sesSetupConfigLayer({
               hostedAwsAccountId: Option.some(HOSTED_ACCOUNT_ID),
@@ -1658,6 +1677,7 @@ describe("SES Provider caching and single-flight deduplication", () => {
 
         const sesLayer = sesProviderLayer.pipe(
           Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+          Layer.provide(AllowAllGuardLive),
           Layer.provide(
             sesSetupConfigLayer({
               hostedAwsAccountId: Option.some(HOSTED_ACCOUNT_ID),
@@ -1801,7 +1821,8 @@ describe("SES Provider caching and single-flight deduplication", () => {
         );
 
         const sesLayer = sesProviderLayer.pipe(
-          Layer.provide(Layer.succeed(HttpClient.HttpClient, http))
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+          Layer.provide(AllowAllGuardLive)
         );
 
         yield* Effect.gen(function* runDrainChecks() {
@@ -1837,6 +1858,114 @@ describe("SES Provider caching and single-flight deduplication", () => {
           );
           assert.strictEqual(multiChunkCount, 3);
         }).pipe(Effect.provide(sesLayer));
+      })
+  );
+
+  it.effect(
+    "evicts cached STS role credentials when SES returns an auth/token error and enforces redirect: manual",
+    () =>
+      Effect.gen(function* evictsRoleCacheOnAuthError() {
+        let stsCalls = 0;
+        let sesCalls = 0;
+        const redirects: unknown[] = [];
+
+        const http = HttpClient.make((request) =>
+          Effect.gen(function* respond() {
+            const init = yield* Effect.serviceOption(
+              FetchHttpClient.RequestInit
+            );
+
+            redirects.push(
+              Option.isSome(init) ? init.value.redirect : undefined
+            );
+
+            if (request.url.startsWith("https://sts.")) {
+              stsCalls += 1;
+
+              return HttpClientResponse.fromWeb(
+                request,
+                new Response(
+                  `<AssumeRoleResponse><AssumeRoleResult><Credentials>` +
+                    `<AccessKeyId>ASIATEST${stsCalls}</AccessKeyId>` +
+                    `<SecretAccessKey>secret-${stsCalls}</SecretAccessKey>` +
+                    `<SessionToken>token-${stsCalls}</SessionToken>` +
+                    `<Expiration>2099-01-01T00:00:00Z</Expiration>` +
+                    `</Credentials></AssumeRoleResult></AssumeRoleResponse>`,
+                  { headers: { "content-type": "text/xml" }, status: 200 }
+                )
+              );
+            }
+
+            sesCalls += 1;
+
+            if (sesCalls === 1) {
+              return HttpClientResponse.fromWeb(
+                request,
+                Response.json(
+                  { message: "Token expired" },
+                  {
+                    headers: {
+                      "x-amzn-errortype": "ExpiredTokenException",
+                    },
+                    status: 400,
+                  }
+                )
+              );
+            }
+
+            return HttpClientResponse.fromWeb(
+              request,
+              Response.json({ MessageId: "ses-after-refresh" }, { status: 200 })
+            );
+          })
+        );
+
+        const evictRoleSettings: SesSettings = {
+          account: {
+            authMode: "iam-role",
+            configurationSetName: null,
+            region: "us-east-1",
+            roleArn: "arn:aws:iam::222222222222:role/MailquiltSesRole",
+          },
+          credentials: {
+            authMode: "iam-role",
+            externalId: Redacted.make("ext-evict-test"),
+          },
+        };
+
+        const sesLayer = sesProviderLayer.pipe(
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+          Layer.provide(AllowAllGuardLive),
+          Layer.provide(
+            sesSetupConfigLayer({
+              hostedAwsAccountId: Option.some(HOSTED_ACCOUNT_ID),
+              hostedAwsCredentials: Option.some(HOSTED_CREDENTIALS),
+            })
+          )
+        );
+
+        yield* Effect.gen(function* sendTwice() {
+          const ses = yield* SesProvider;
+          const first = yield* Effect.flip(ses.send(evictRoleSettings, EMAIL));
+
+          assert.strictEqual(first._tag, "SendFailed");
+
+          if (first._tag === "SendFailed") {
+            assert.strictEqual(first.reason, "auth");
+          }
+
+          const second = yield* ses.send(evictRoleSettings, EMAIL);
+          assert.strictEqual(second.messageId, "ses-after-refresh");
+        }).pipe(Effect.provide(sesLayer));
+
+        assert.strictEqual(stsCalls, 2);
+        assert.strictEqual(sesCalls, 2);
+        assert.deepStrictEqual(redirects, [
+          "manual",
+          "manual",
+          "manual",
+          "manual",
+        ]);
       })
   );
 });

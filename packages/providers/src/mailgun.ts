@@ -416,6 +416,7 @@ export const verifyMailgunWebhook = (input: MailgunVerifyWebhookInput) =>
         eventData.message?.headers?.["message-id"]
       ),
       timestamp: DateTime.makeUnsafe(timestampSeconds * MS_PER_SECOND),
+      token: signature.token,
     } satisfies VerifiedMailgunWebhook);
   });
 
@@ -500,7 +501,7 @@ const classifySendStatus = (status: number) => {
 };
 
 const classifyInspectStatus = (status: number) => {
-  if (status === 401) {
+  if (status === 401 || status === 403) {
     return new SendFailed({
       detail: "Mailgun rejected that API key.",
       reason: "auth",

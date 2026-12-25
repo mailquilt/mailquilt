@@ -15,6 +15,8 @@ const decodePage = Schema.decodeUnknownEffect(SecurityEventPage);
 
 const PRUNE_BATCH_SIZE = 5000;
 
+const MAX_PRUNE_CHUNKS_PER_RUN = 200;
+
 const securityEventColumns = {
   actorEmail: securityEvents.actorEmail,
   actorUserId: securityEvents.actorUserId,
@@ -76,7 +78,7 @@ export const SecurityEventsLive = Layer.effect(
           const cutoffDate = DateTime.toDateUtc(cutoff);
           let totalDeleted = 0;
 
-          while (true) {
+          for (let chunk = 0; chunk < MAX_PRUNE_CHUNKS_PER_RUN; chunk += 1) {
             const { rows } = yield* db.execute<{
               readonly deleted: number;
             }>(sql`
@@ -100,9 +102,11 @@ export const SecurityEventsLive = Layer.effect(
             totalDeleted += deleted;
 
             if (deleted < PRUNE_BATCH_SIZE) {
-              return totalDeleted;
+              break;
             }
           }
+
+          return totalDeleted;
         }).pipe(Effect.orDie),
 
       record: (event) =>

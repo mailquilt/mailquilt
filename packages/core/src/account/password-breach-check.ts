@@ -2,6 +2,7 @@ import { Context, Duration, Effect, Layer, Stream } from "effect";
 import { Digest } from "effect/crypto";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
+import { readBoundedResponseText } from "../shared/bounded-response.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import { encodeUtf8 } from "../shared/utf8.ts";
 
@@ -124,7 +125,10 @@ export const HibpPasswordBreachCheckerLive = Layer.effect(
             );
           }
 
-          const body = yield* response.text;
+          const body = yield* readBoundedResponseText(
+            response,
+            "HIBP range check"
+          );
 
           return parseHibpRangeCount(body, suffix) > 0;
         }).pipe(

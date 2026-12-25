@@ -200,21 +200,25 @@ export const makePostgresPortsLive = (options?: {
 
   const queueEnqueueOnly = options?.queueEnqueueOnly ?? false;
 
-  const basePorts = Layer.mergeAll(
+  const dataPorts = Layer.mergeAll(
     DatabasePortsLive,
     batchedApiKeys ? BatchedApiKeysOverrideLive : Layer.empty,
     batchedCounters ? BatchedAutomationsOverrideLive : Layer.empty,
-    makeDirectPartitionsOverrideLive(queueEnqueueOnly),
-    makePgBossLive({ enqueueOnly: queueEnqueueOnly })
+    makeDirectPartitionsOverrideLive(queueEnqueueOnly)
   );
 
-  const portsWithRedis = RedisOverridesLive.pipe(Layer.provideMerge(basePorts));
+  const portsWithRedis = RedisOverridesLive.pipe(Layer.provideMerge(dataPorts));
 
-  const composedPorts = batchedBillingAccounts
+  const portsWithBilling = batchedBillingAccounts
     ? BillingAccountsBatchedOverrideLive.pipe(
         Layer.provideMerge(portsWithRedis)
       )
     : portsWithRedis;
+
+  // WARNING: layer pg-boss above dataPorts, RedisOverridesLive, and BillingAccountsBatchedOverrideLive so graceful worker drain completes before batched flushers, Redis subscribers, and the direct partition pool close (SIGTERM ordering).
+  const composedPorts = makePgBossLive({ enqueueOnly: queueEnqueueOnly }).pipe(
+    Layer.provideMerge(portsWithBilling)
+  );
 
   return composedPorts.pipe(
     Layer.provideMerge(PostgresLive),
