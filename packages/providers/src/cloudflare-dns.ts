@@ -143,9 +143,12 @@ export const cloudflareDnsLayer = Layer.effect(
     const http = yield* HttpClient.HttpClient;
     const checkCachedHost = yield* makeCachedHostCheck(PROVIDER);
 
-    const execute = (
+    const execute = <A>(
       token: Redacted.Redacted<string>,
-      request: HttpClientRequest.HttpClientRequest
+      request: HttpClientRequest.HttpClientRequest,
+      readResponse: (
+        response: HttpClientResponse.HttpClientResponse
+      ) => Effect.Effect<A, SendFailed>
     ) =>
       Effect.gen(function* executeRequest() {
         const apiToken = Redacted.value(token);
@@ -175,7 +178,7 @@ export const cloudflareDnsLayer = Layer.effect(
           return yield* refusal(response).pipe(Effect.flatMap(Effect.fail));
         }
 
-        return response;
+        return yield* readResponse(response);
       }).pipe(
         Effect.timeout(REQUEST_TIMEOUT),
         Effect.catchTag("TimeoutError", () => Effect.fail(TIMED_OUT))
@@ -196,7 +199,7 @@ export const cloudflareDnsLayer = Layer.effect(
             payload.priority = record.priority ?? 10;
           }
 
-          const response = yield* execute(
+          yield* execute(
             apiToken,
             HttpClientRequest.post(
               `${BASE_URL}/zones/${encodeURIComponent(zoneId)}/dns_records`
@@ -205,24 +208,23 @@ export const cloudflareDnsLayer = Layer.effect(
                 JSON.stringify(payload),
                 "application/json"
               )
-            )
+            ),
+            drainResponse
           );
-
-          yield* drainResponse(response);
         }),
 
       findZone: (apiToken, domain) =>
         Effect.gen(function* findMatchingZone() {
           for (const candidate of zoneCandidatesOf(domain)) {
-            const response = yield* execute(
+            const parsed = yield* execute(
               apiToken,
               HttpClientRequest.get(
                 `${BASE_URL}/zones?name=${encodeURIComponent(candidate)}&status=active`
-              )
-            );
-
-            const parsed = yield* boundedBodyText(response, PROVIDER).pipe(
-              Effect.map(decodeZones)
+              ),
+              (response) =>
+                boundedBodyText(response, PROVIDER).pipe(
+                  Effect.map(decodeZones)
+                )
             );
 
             const first = Option.isSome(parsed)
@@ -245,15 +247,15 @@ export const cloudflareDnsLayer = Layer.effect(
 
       listRecords: (apiToken, zoneId, name) =>
         Effect.gen(function* listDnsRecords() {
-          const response = yield* execute(
+          const parsed = yield* execute(
             apiToken,
             HttpClientRequest.get(
               `${BASE_URL}/zones/${encodeURIComponent(zoneId)}/dns_records?name=${encodeURIComponent(name)}&per_page=100`
-            )
-          );
-
-          const parsed = yield* boundedBodyText(response, PROVIDER).pipe(
-            Effect.map(decodeDnsRecords)
+            ),
+            (response) =>
+              boundedBodyText(response, PROVIDER).pipe(
+                Effect.map(decodeDnsRecords)
+              )
           );
 
           if (Option.isNone(parsed)) {

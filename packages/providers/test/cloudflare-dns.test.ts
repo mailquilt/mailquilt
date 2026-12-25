@@ -322,6 +322,38 @@ it.effect(
       assert.strictEqual(timedOut.reason, "failed");
       assert.include(timedOut.detail, "30s");
 
+      const stalledBodyHttp = HttpClient.make((request) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(
+              new ReadableStream({
+                start() {},
+              }),
+              { status: 200 }
+            )
+          )
+        )
+      );
+
+      const stalledBodyLayer = cloudflareDnsLayer.pipe(
+        Layer.provide(Layer.succeed(HttpClient.HttpClient, stalledBodyHttp)),
+        Layer.provide(AllowAllGuardLive)
+      );
+
+      const stalledBodyFiber = yield* Effect.gen(function* callStalledBody() {
+        const dns = yield* CloudflareDns;
+
+        return yield* dns.listRecords(TOKEN, "zone_acme", "acme.example");
+      }).pipe(Effect.provide(stalledBodyLayer), Effect.flip, Effect.forkChild);
+
+      yield* TestClock.adjust(Duration.seconds(31));
+
+      const bodyTimedOut = yield* Fiber.join(stalledBodyFiber);
+
+      assert.strictEqual(bodyTimedOut.reason, "failed");
+      assert.include(bodyTimedOut.detail, "30s");
+
       const connectHttp = HttpClient.make((request) =>
         Effect.fail(
           new HttpClientError.HttpClientError({
