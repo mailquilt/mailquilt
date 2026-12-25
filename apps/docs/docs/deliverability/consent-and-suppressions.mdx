@@ -38,7 +38,7 @@ How each recipient action behaves:
 
 1. **Unsubscribe (`/unsubscribe?token=…`):**
    - `GET` only renders a confirmation button so mail scanners never unsubscribe recipients accidentally.
-   - `POST` (from the button or a mail client's RFC 8058 one-click header) unsubscribes the Contact from **every List the Campaign targeted**.
+   - `POST` (from the button or a mail client's RFC 8058 one-click header) unsubscribes the Contact from **every List a List-only Campaign targeted**, or records an Organization-wide **Opt-out** for any Campaign that includes a Segment (Segment-only or List + Segment) so the Contact cannot keep matching that Segment through another List.
 2. **Stop all marketing email (Opt-out):**
    - Offered on the unsubscribe page; sets an Organization-wide **Opt-out** on the Contact (`opted_out_at`).
    - Blocks every future Campaign in that Organization, regardless of List Subscriptions.

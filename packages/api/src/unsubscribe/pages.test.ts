@@ -97,4 +97,22 @@ describe("unsubscribe pages", () => {
     assert.include(html, 'action="/unsubscribe/all?token=t"');
     assert.include(html, "Stop all marketing email");
   });
+
+  it("shows organization-wide opt-out copy even when listNames is non-empty", () => {
+    const html = confirmOptOutPage(
+      {
+        ...HOSTILE,
+        listNames: ["Weekly picks"],
+        optOutOnUnsubscribe: true,
+        organizationName: "Acme",
+      },
+      "/unsubscribe?token=t"
+    );
+
+    assert.include(html, "<h1>Unsubscribe from Acme?</h1>");
+    assert.include(html, "Acme will stop sending marketing email to ");
+    assert.notInclude(html, "Weekly picks");
+    assert.notInclude(html, "Stop all marketing email");
+    assert.include(html, 'href="/preferences?token=t"');
+  });
 });

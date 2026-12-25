@@ -232,36 +232,12 @@ export const UnsubscribesLive = Layer.effect(
                 order by l.name
               ) as list_names,
               (
-                not exists(
-                  select 1 from subscriptions s
-                  join campaign_lists cl on cl.organization_id = s.organization_id
-                    and cl.list_id = s.list_id
-                    and cl.campaign_id = cmp.id
-                    and not cl.excluded
-                  where s.organization_id = cmp.organization_id
-                    and s.contact_id = c.id
-                    and (
-                      s.status = 'subscribed'
-                      or (
-                        s.status = 'unsubscribed'
-                        and exists(
-                          select 1 from campaign_recipients cr
-                          where cr.organization_id = cmp.organization_id
-                            and cr.campaign_id = cmp.id
-                            and cr.contact_id = c.id
-                            and cr.unsubscribed_at is not null
-                        )
-                      )
-                    )
-                )
-                and (
-                  cmp.opt_out_on_unsubscribe
-                  or exists(
-                    select 1 from campaign_segments cs
-                    where cs.organization_id = cmp.organization_id
-                      and cs.campaign_id = cmp.id
-                      and not cs.excluded
-                  )
+                cmp.opt_out_on_unsubscribe
+                or exists(
+                  select 1 from campaign_segments cs
+                  where cs.organization_id = cmp.organization_id
+                    and cs.campaign_id = cmp.id
+                    and not cs.excluded
                 )
               ) as opt_out_on_unsubscribe,
               exists(
@@ -389,36 +365,12 @@ export const UnsubscribesLive = Layer.effect(
                 readonly opt_out_on_unsubscribe: boolean;
               }>(sql`
                 select (
-                  not exists(
-                    select 1 from subscriptions s
-                    join campaign_lists cl on cl.organization_id = s.organization_id
-                      and cl.list_id = s.list_id
-                      and cl.campaign_id = cmp.id
-                      and not cl.excluded
-                    where s.organization_id = cmp.organization_id
-                      and s.contact_id = ${contactId}
-                      and (
-                        s.status = 'subscribed'
-                        or (
-                          s.status = 'unsubscribed'
-                          and exists(
-                            select 1 from campaign_recipients cr
-                            where cr.organization_id = cmp.organization_id
-                              and cr.campaign_id = cmp.id
-                              and cr.contact_id = ${contactId}
-                              and cr.unsubscribed_at is not null
-                          )
-                        )
-                      )
-                  )
-                  and (
-                    cmp.opt_out_on_unsubscribe
-                    or exists(
-                      select 1 from campaign_segments cs
-                      where cs.organization_id = cmp.organization_id
-                        and cs.campaign_id = cmp.id
-                        and not cs.excluded
-                    )
+                  cmp.opt_out_on_unsubscribe
+                  or exists(
+                    select 1 from campaign_segments cs
+                    where cs.organization_id = cmp.organization_id
+                      and cs.campaign_id = cmp.id
+                      and not cs.excluded
                   )
                 ) as opt_out_on_unsubscribe
                 from campaigns cmp

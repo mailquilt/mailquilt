@@ -968,7 +968,7 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
-      "keeps a List+Segment unsubscribe scoped across redirect and retry for subscribed Contacts, and opts out pending targeted Subscriptions",
+      "opts out both subscribed and pending Contacts on a List+Segment Campaign across GET confirmation, web form, redirect, and RFC 8058 One-Click",
       () =>
         Effect.gen(function* listAndSegmentRedirectAndPending() {
           const owner = yield* ownOrganization;
@@ -1017,6 +1017,14 @@ layer(TestApp, { timeout: "2 minutes" })(
             },
           });
 
+          const oneClickSubscribedContact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              listIds: [targetedList.id, otherList.id],
+            },
+          });
+
           const pendingContact = yield* client.contacts.create({
             params,
             payload: {
@@ -1029,6 +1037,13 @@ layer(TestApp, { timeout: "2 minutes" })(
             params: {
               ...params,
               contactId: subscribedContact.id,
+              tagId: vipTag.id,
+            },
+          });
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: oneClickSubscribedContact.id,
               tagId: vipTag.id,
             },
           });
@@ -1081,16 +1096,42 @@ layer(TestApp, { timeout: "2 minutes" })(
             (email) => email.to === subscribedContact.email
           );
 
+          const oneClickSubscribedEmail = delivered.find(
+            (email) => email.to === oneClickSubscribedContact.email
+          );
+
           const pendingEmail = delivered.find(
             (email) => email.to === pendingContact.email
           );
 
           assert.isDefined(subscribedEmail);
+          assert.isDefined(oneClickSubscribedEmail);
           assert.isDefined(pendingEmail);
 
           const subscribedUnsubUrl = `${APP_URL}${unsubscribePath(subscribedEmail ?? assert.fail())}`;
 
+          const oneClickSubscribedUnsubUrl = `${APP_URL}${unsubscribePath(oneClickSubscribedEmail ?? assert.fail())}`;
+
           const pendingUnsubUrl = `${APP_URL}${unsubscribePath(pendingEmail ?? assert.fail())}`;
+
+          const subscribedGet = yield* Effect.promise(() =>
+            fetch(subscribedUnsubUrl)
+          );
+
+          assert.strictEqual(subscribedGet.status, 200);
+
+          const subscribedGetHtml = yield* Effect.promise(() =>
+            subscribedGet.text()
+          );
+
+          assert.include(
+            subscribedGetHtml,
+            "will stop sending marketing email to"
+          );
+          assert.notInclude(
+            subscribedGetHtml,
+            "Unsubscribe from Targeted Active List?"
+          );
 
           const firstPost = yield* Effect.promise(() =>
             fetch(subscribedUnsubUrl, {
@@ -1109,8 +1150,8 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(afterRedirect.status, 200);
           const afterHtml = yield* Effect.promise(() => afterRedirect.text());
-          assert.include(afterHtml, "You’re unsubscribed");
-          assert.notInclude(afterHtml, "will stop sending marketing email to");
+          assert.include(afterHtml, "You won’t get marketing email from");
+          assert.notInclude(afterHtml, "You’re unsubscribed");
 
           const retryPost = yield* Effect.promise(() =>
             fetch(subscribedUnsubUrl, {
@@ -1122,11 +1163,26 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(retryPost.status, 200);
 
+          const oneClickPost = yield* Effect.promise(() =>
+            fetch(oneClickSubscribedUnsubUrl, {
+              body: "List-Unsubscribe=One-Click",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+            })
+          );
+
+          assert.strictEqual(oneClickPost.status, 200);
+
           const subscribedAfter = yield* client.contacts.get({
             params: { ...params, contactId: subscribedContact.id },
           });
 
-          assert.isNull(subscribedAfter.optedOutAt);
+          const oneClickSubscribedAfter = yield* client.contacts.get({
+            params: { ...params, contactId: oneClickSubscribedContact.id },
+          });
+
+          assert.isNotNull(subscribedAfter.optedOutAt);
+          assert.isNotNull(oneClickSubscribedAfter.optedOutAt);
 
           const pendingGet = yield* Effect.promise(() =>
             fetch(pendingUnsubUrl)
@@ -1152,6 +1208,25 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           assert.isNotNull(pendingAfter.optedOutAt);
+
+          const followUpSegmentCount = yield* client.campaigns.countRecipients({
+            params,
+            query: { segmentIds: [vipSegment.id] },
+          });
+
+          const followUpHybridCount = yield* client.campaigns.countRecipients({
+            params,
+            query: { listIds: [targetedList.id], segmentIds: [vipSegment.id] },
+          });
+
+          assert.strictEqual(followUpSegmentCount.recipients, 0);
+          assert.strictEqual(followUpHybridCount.recipients, 0);
+
+          const report = yield* client.campaigns.report({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.strictEqual(report.unsubscribed, 3);
         })
     );
 
