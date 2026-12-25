@@ -189,7 +189,7 @@ const API_ENDPOINT_AUTH = {
   },
   "GET /api/organizations/:organizationId/automations/:automationId/runs": {
     access: "api-key",
-    scopes: ["automations:read"],
+    scopes: ["automations:read", "contacts:read"],
   },
   "GET /api/organizations/:organizationId/automations/:automationId/runs/:runId/steps":
     {
@@ -211,7 +211,7 @@ const API_ENDPOINT_AUTH = {
   },
   "GET /api/organizations/:organizationId/campaigns/:campaignId/issues": {
     access: "api-key",
-    scopes: ["campaigns:read"],
+    scopes: ["campaigns:read", "contacts:read"],
   },
   "GET /api/organizations/:organizationId/campaigns/:campaignId/report": {
     access: "api-key",

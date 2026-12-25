@@ -25,4 +25,5 @@ export class StepUpConfirmed extends Schema.Class<StepUpConfirmed>(
 export class StepUpStatus extends Schema.Class<StepUpStatus>("StepUpStatus")({
   hasPassword: Schema.Boolean,
   socialProviders: Schema.Array(SocialAuthProviderSchema),
+  twoFactorEnabled: Schema.Boolean,
 }) {}

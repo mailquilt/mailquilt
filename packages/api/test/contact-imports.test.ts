@@ -12,7 +12,7 @@ import {
   MAX_CSV_IMPORT_BYTES,
   PAGE_SIZE,
 } from "@repo/domain";
-import { Effect, Exit, Stream } from "effect";
+import { Effect, Exit, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
@@ -939,6 +939,104 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
           .pipe(Effect.flip);
 
         assert.strictEqual(rejectCompleted._tag, "ContactImportNotStartable");
+      })
+  );
+
+  it.effect(
+    "returns 429 with Retry-After headers when an Organization exceeds the active import cap",
+    () =>
+      Effect.gen(function* enforceActiveImportCap() {
+        const { cookie, organizationId, params } = yield* Effect.gen(
+          function* createOwner() {
+            const ownerCookie = yield* signedInPerson;
+            const ownerClient = yield* clientWithCookie(ownerCookie);
+
+            const organization = yield* ownerClient.organizations.create({
+              payload: { name: "Import Cap Org" },
+            });
+
+            return {
+              client: ownerClient,
+              cookie: ownerCookie,
+              organizationId: organization.id,
+              params: { organizationId: organization.id },
+            };
+          }
+        );
+
+        const fetchApp = yield* AppFetch;
+        const createdIds = [];
+
+        for (let index = 0; index < 5; index += 1) {
+          const uploadRes = yield* Effect.promise(() =>
+            fetchApp(
+              `${APP_URL}/api/organizations/${organizationId}/contact-imports?filename=batch-${index}.csv`,
+              {
+                body: `email\ncap-${index}@example.com\n`,
+                headers: {
+                  "content-type": "text/csv",
+                  cookie,
+                  origin: APP_URL,
+                },
+                method: "POST",
+              }
+            )
+          );
+
+          assert.strictEqual(uploadRes.status, 201);
+
+          const created = Schema.decodeUnknownSync(
+            Schema.Struct({ id: Schema.String })
+          )(yield* Effect.promise(() => uploadRes.json()));
+
+          createdIds.push(created.id);
+        }
+
+        const blocked = yield* Effect.promise(() =>
+          fetchApp(
+            `${APP_URL}/api/organizations/${organizationId}/contact-imports?filename=batch-5.csv`,
+            {
+              body: "email\ncap-5@example.com\n",
+              headers: {
+                "content-type": "text/csv",
+                cookie,
+                origin: APP_URL,
+              },
+              method: "POST",
+            }
+          )
+        );
+
+        assert.strictEqual(blocked.status, 429);
+        assert.strictEqual(blocked.headers.get("ratelimit-limit"), "10");
+        assert.strictEqual(blocked.headers.get("ratelimit-remaining"), "0");
+        const retryAfter = Number(blocked.headers.get("retry-after"));
+        assert.isTrue(Number.isFinite(retryAfter));
+        assert.isAbove(retryAfter, 0);
+
+        const firstId = ContactImportIdSchema.make(createdIds[0] ?? "");
+        const ownerClient = yield* clientWithCookie(cookie);
+
+        yield* ownerClient.contactImports.discard({
+          params: { ...params, importId: firstId },
+        });
+
+        const afterDiscard = yield* Effect.promise(() =>
+          fetchApp(
+            `${APP_URL}/api/organizations/${organizationId}/contact-imports?filename=batch-after.csv`,
+            {
+              body: "email\ncap-after@example.com\n",
+              headers: {
+                "content-type": "text/csv",
+                cookie,
+                origin: APP_URL,
+              },
+              method: "POST",
+            }
+          )
+        );
+
+        assert.strictEqual(afterDiscard.status, 201);
       })
   );
 });

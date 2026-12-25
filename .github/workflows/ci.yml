@@ -82,7 +82,7 @@ jobs:
           }
 
           emit docs '^apps/docs/'
-          emit dashboard '^(apps/dashboard/|packages/contract/|packages/domain/|packages/api/src/security-headers\.ts$|packages/api/src/public-pages/shell\.ts$)'
+          emit dashboard '^(apps/dashboard/|packages/contract/|packages/domain/|packages/api/src/security-headers\.ts$|packages/api/src/public-pages/(shell\.ts|public-pages\.css)$)'
           emit api_db '^(packages/|apps/server/|compose[^/]*\.yaml$)'
           emit unit '^(packages/|apps/server/|apps/docs/|compose[^/]*\.yaml$)'
           emit types '^(apps/|packages/|e2e/)'

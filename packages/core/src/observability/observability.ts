@@ -1,3 +1,4 @@
+import { EMAIL_LOGO_PATH } from "@repo/domain";
 import {
   Cause,
   Config,
@@ -87,7 +88,7 @@ const QUIET_EXACT_PATHS = new Set([
   "/t/o",
   "/t/c",
   "/favicon.svg",
-  "/mailquilt-logo-dark.png",
+  EMAIL_LOGO_PATH,
   "/api/internal/tls-allow",
 ]);
 

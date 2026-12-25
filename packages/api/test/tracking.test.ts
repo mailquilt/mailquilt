@@ -1,16 +1,31 @@
 import { assert, layer } from "@effect/vitest";
 import {
+  DeploymentMode,
+  makeTrackingDomainCache,
+  Organizations,
+  PublicPagesUrl,
+  signClickToken,
   SignedTokens,
   signedTokensLayer,
+  signOpenToken,
   StartScheduledCampaign,
+  TrackingDomainCache,
   TrackingRecorder,
 } from "@repo/core";
 import { cnameRecord, DnsZone } from "@repo/core/testing";
-import { Clock, Effect } from "effect";
+import {
+  CampaignIdSchema,
+  ContactIdSchema,
+  OrganizationIdSchema,
+} from "@repo/domain";
+import { Clock, Effect, Layer, Option, Redacted } from "effect";
+import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
+import { AuthConfig } from "../src/auth/config.ts";
 import { API_CSP } from "../src/security-headers.ts";
+import { TrackingRateLimiter, TrackingRoutes } from "../src/tracking/routes.ts";
 import { ownOrganization } from "./accounts.ts";
 import { newList, sentWith } from "./campaign-emails.ts";
 import {
@@ -980,6 +995,215 @@ layer(makeTestApp({ trackingRecorder: "batched" }), { timeout: "2 minutes" })(
             { likely_machine_open: false },
           ]);
         }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "returns 200/302 without writing extra delivery_events when tracking hits per-target rate limits",
+      () =>
+        Effect.gen(function* throttledTracking() {
+          const owner = yield* setupOrganization;
+          const { client, params } = owner;
+          const { organizationId } = params;
+          const worker = yield* QueueWorker;
+          const recorder = yield* TrackingRecorder;
+          const fetchWithClock = yield* AppFetchWithClock;
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* client.contacts.create({
+            params,
+            payload: { email: "throttle@example.com", listIds: [owner.listId] },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@acme.example" },
+              html: '<html><body><p><a href="https://example.com/throttle">Link</a></p></body></html>',
+              listIds: [owner.listId],
+              providerConnectionId: owner.connectionId,
+              subject: "Throttle test",
+              trackClicks: true,
+              trackOpens: true,
+            },
+          });
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+          yield* worker.deliverAll;
+
+          const sent = yield* sentWith("Throttle test");
+          const openUrl = sent[0]?.html?.match(TRACK_OPEN_SRC)?.groups?.src;
+
+          const clickUrl = [
+            ...(sent[0]?.html?.matchAll(TRACK_CLICK_HREFS) ?? []),
+          ][0]?.groups?.href;
+
+          assert.isDefined(openUrl);
+          assert.isDefined(clickUrl);
+
+          for (let attempt = 0; attempt < 13; attempt += 1) {
+            const openRes = yield* fetchWithClock(openUrl, {
+              headers: {
+                "user-agent":
+                  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/124.0.0.0",
+              },
+              redirect: "manual",
+            });
+
+            const clickRes = yield* fetchWithClock(clickUrl, {
+              redirect: "manual",
+            });
+
+            assert.strictEqual(openRes.status, 200);
+            assert.strictEqual(
+              openRes.headers.get("content-type"),
+              "image/gif"
+            );
+            assert.strictEqual(clickRes.status, 302);
+            assert.strictEqual(
+              clickRes.headers.get("location"),
+              "https://example.com/throttle"
+            );
+          }
+
+          yield* recorder.flush;
+
+          const rows = yield* sql<{
+            readonly count: number;
+            readonly kind: string;
+          }>`
+            select kind, count(*)::int as count
+            from delivery_events
+            where organization_id = ${organizationId}
+              and campaign_id = ${campaign.id}
+            group by kind
+            order by kind asc
+          `;
+
+          assert.deepStrictEqual(rows, [
+            { count: 10, kind: "clicked" },
+            { count: 10, kind: "opened" },
+            { count: 1, kind: "sent" },
+          ]);
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "returns 200/302 without recording when TrackingRateLimiter throws a defect",
+      () =>
+        Effect.gen(function* defectingTrackingLimiter() {
+          let recordedOpens = 0;
+          let recordedClicks = 0;
+
+          const orgId = OrganizationIdSchema.make(
+            "org_01h455vb4pex5vsknk084sn02q"
+          );
+
+          const campaignId = CampaignIdSchema.make(
+            "cmp_01h455vb4pex5vsknk084sn02q"
+          );
+
+          const contactId = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk084sn02q"
+          );
+
+          const tokensLayer = signedTokensLayer(TEST_ENCRYPTION_KEYS);
+
+          const openToken = yield* signOpenToken({
+            campaignId,
+            contactId,
+            organizationId: orgId,
+          }).pipe(Effect.provide(tokensLayer));
+
+          const clickToken = yield* signClickToken({
+            campaignId,
+            contactId,
+            organizationId: orgId,
+            url: "https://example.com/safe-redirect",
+          }).pipe(Effect.provide(tokensLayer));
+
+          const testDeps = Layer.mergeAll(
+            tokensLayer,
+            Layer.succeed(AuthConfig, {
+              appUrl: APP_URL,
+              clientIpHeader: Option.none(),
+              secret: Redacted.make("test-auth-secret-at-least-32-chars!!"),
+              socialProviders: {
+                github: Option.none(),
+                google: Option.none(),
+              },
+            }),
+            Layer.succeed(TrackingDomainCache, makeTrackingDomainCache()),
+            Layer.succeed(DeploymentMode, { hosted: false }),
+            Layer.succeed(PublicPagesUrl, {
+              origin: APP_URL,
+              separateDomain: false,
+            }),
+            Layer.mock(Organizations, {
+              trackingDomain: Effect.succeed(
+                Option.some({
+                  domain: null,
+                  verifiedAt: null,
+                })
+              ),
+            }),
+            Layer.succeed(TrackingRateLimiter, {
+              consume: () => Effect.die(new Error("limiter crashed")),
+            }),
+            Layer.succeed(TrackingRecorder, {
+              flush: Effect.void,
+              recordClick: () =>
+                Effect.sync(() => {
+                  recordedClicks += 1;
+                }),
+              recordOpen: () =>
+                Effect.sync(() => {
+                  recordedOpens += 1;
+                }),
+            })
+          );
+
+          const ctx = yield* Layer.build(testDeps);
+          const { dispose, handler } = HttpRouter.toWebHandler(TrackingRoutes);
+
+          try {
+            const openRes = yield* Effect.promise(() =>
+              handler(
+                new Request(
+                  `${APP_URL}/t/o?token=${encodeURIComponent(openToken)}`
+                ),
+                ctx
+              )
+            );
+
+            const clickRes = yield* Effect.promise(() =>
+              handler(
+                new Request(
+                  `${APP_URL}/t/c?token=${encodeURIComponent(clickToken)}`,
+                  { redirect: "manual" }
+                ),
+                ctx
+              )
+            );
+
+            assert.strictEqual(openRes.status, 200);
+            assert.strictEqual(
+              openRes.headers.get("content-type"),
+              "image/gif"
+            );
+            assert.strictEqual(clickRes.status, 302);
+            assert.strictEqual(
+              clickRes.headers.get("location"),
+              "https://example.com/safe-redirect"
+            );
+            assert.strictEqual(recordedOpens, 0);
+            assert.strictEqual(recordedClicks, 0);
+          } finally {
+            yield* Effect.promise(() => dispose());
+          }
+        })
     );
   }
 );

@@ -1,3 +1,5 @@
+export { EMAIL_LOGO_PATH } from "@repo/domain";
+
 export {
   AccountSessions,
   confirmAccountStepUp,
@@ -259,6 +261,7 @@ export {
   CONTACT_IMPORT_BATCH_SIZE,
   CONTACT_IMPORT_FAILED_MESSAGE,
   ContactImports,
+  countActiveContactImports,
   discardContactImport,
   estimateContactImportVerification,
   getContactImport,
@@ -660,6 +663,8 @@ export {
 export type { StoredSetupSession } from "./providers/ses/ses-setup-sessions.ts";
 
 export {
+  consumeRateLimit,
+  makeInMemoryRateLimiter,
   makeRateLimiterPrunerLive,
   pruneExpiredRateLimits,
   RateLimiter,

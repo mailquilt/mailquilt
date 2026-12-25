@@ -163,6 +163,7 @@ const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "TrackingDomainUnavailable",
   "TransactionalMessageNotFound",
   "TrialExtensionNotEligible",
+  "TwoFactorSignInRequired",
   "Unauthorized",
   "UnprocessableEntity",
 ]);

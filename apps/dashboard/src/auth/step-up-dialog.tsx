@@ -65,8 +65,13 @@ const resolveActionLabel = ({
 
 const resolvePasswordlessCopy = (
   socialProviders: readonly ("google" | "github")[],
-  targetName: string
+  targetName: string,
+  twoFactorEnabled: boolean
 ) => {
+  if (twoFactorEnabled) {
+    return `Your account uses two-factor authentication. Sign out and sign back in with your authenticator app to return straight to ${targetName}.`;
+  }
+
   if (socialProviders.length === 1 && socialProviders[0] === "google") {
     return `Your account signs in with Google. Sign out and sign back in to return straight to ${targetName}.`;
   }
@@ -178,6 +183,7 @@ const PasswordlessContent = ({
   signOutError,
   socialProviders,
   targetName,
+  twoFactorEnabled,
 }: {
   readonly accountRow: React.ReactNode;
   readonly formId: string;
@@ -186,6 +192,7 @@ const PasswordlessContent = ({
   readonly signOutError: Error | null;
   readonly socialProviders: readonly ("google" | "github")[];
   readonly targetName: string;
+  readonly twoFactorEnabled: boolean;
 }) => {
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -219,7 +226,7 @@ const PasswordlessContent = ({
     >
       {accountRow}
       <p className="text-sm leading-relaxed text-kumo-subtle">
-        {resolvePasswordlessCopy(socialProviders, targetName)}
+        {resolvePasswordlessCopy(socialProviders, targetName, twoFactorEnabled)}
       </p>
       <SignOutErrorAlert error={signOutError} />
     </form>
@@ -264,7 +271,9 @@ const PasswordContent = ({
   });
 
   const visibleConfirmError =
-    confirmError !== null && !isApiErrorTag(confirmError, "PasswordNotSet")
+    confirmError !== null &&
+    !isApiErrorTag(confirmError, "PasswordNotSet") &&
+    !isApiErrorTag(confirmError, "TwoFactorSignInRequired")
       ? resolveConfirmErrorMessage(confirmError)
       : null;
 
@@ -328,6 +337,7 @@ const renderDialogBody = ({
   signOutError,
   socialProviders,
   targetName,
+  twoFactorEnabled,
 }: {
   readonly accountRow: React.ReactNode;
   readonly confirmError: Error | null;
@@ -346,6 +356,7 @@ const renderDialogBody = ({
   readonly signOutError: Error | null;
   readonly socialProviders: readonly ("google" | "github")[];
   readonly targetName: string;
+  readonly twoFactorEnabled: boolean;
 }) => {
   if (isLoading) {
     return (
@@ -397,6 +408,7 @@ const renderDialogBody = ({
       signOutError={signOutError}
       socialProviders={socialProviders}
       targetName={targetName}
+      twoFactorEnabled={twoFactorEnabled}
     />
   );
 };
@@ -404,8 +416,15 @@ const renderDialogBody = ({
 const handleStepUpError = (
   error: Error,
   onPasswordNotSet: () => void,
+  onTwoFactorRequired: () => void,
   passwordRef: React.RefObject<HTMLInputElement | null>
 ) => {
+  if (isApiErrorTag(error, "TwoFactorSignInRequired")) {
+    onTwoFactorRequired();
+
+    return;
+  }
+
   if (isApiErrorTag(error, "PasswordNotSet")) {
     onPasswordNotSet();
 
@@ -435,6 +454,7 @@ const deriveDialogMeta = ({
   isLoading,
   passwordlessForced,
   signOutPending,
+  twoFactorForced,
 }: {
   readonly action?: string;
   readonly activeOrgName: string | undefined;
@@ -443,6 +463,7 @@ const deriveDialogMeta = ({
     | {
         readonly hasPassword: boolean;
         readonly socialProviders: readonly ("google" | "github")[];
+        readonly twoFactorEnabled: boolean;
       }
     | undefined;
   readonly formId: string;
@@ -450,9 +471,16 @@ const deriveDialogMeta = ({
   readonly isLoading: boolean;
   readonly passwordlessForced: boolean;
   readonly signOutPending: boolean;
+  readonly twoFactorForced: boolean;
 }) => {
+  const twoFactorEnabled = data?.twoFactorEnabled === true || twoFactorForced;
+
   const hasPassword =
-    !isLoading && !isError && data?.hasPassword === true && !passwordlessForced;
+    !isLoading &&
+    !isError &&
+    data?.hasPassword === true &&
+    !passwordlessForced &&
+    !twoFactorEnabled;
 
   return {
     actionLabel: resolveActionLabel({
@@ -467,6 +495,7 @@ const deriveDialogMeta = ({
     socialProviders: data?.socialProviders ?? [],
     targetName: activeOrgName ?? "this page",
     title: hasPassword ? "Confirm your password" : "Confirm your sign-in",
+    twoFactorEnabled,
   };
 };
 
@@ -499,13 +528,33 @@ export const StepUpReauthDialog = ({
   const account = useOptionalAccount();
   const activeOrg = useContext(OrganizationsContext)?.active ?? null;
   const [passwordlessForced, setPasswordlessForced] = useState(false);
+  const [twoFactorForced, setTwoFactorForced] = useState(false);
+  const [prevOpen, setPrevOpen] = useState(open);
+
+  const resetForcedModes = () => {
+    setPasswordlessForced(false);
+    setTwoFactorForced(false);
+  };
+
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+
+    if (open) {
+      resetForcedModes();
+    }
+  }
 
   const statusQuery = useStepUpStatus(open);
   const signOut = useSignOutAndReturn();
 
   const confirm = useConfirmStepUp({
     onError: (error) =>
-      handleStepUpError(error, () => setPasswordlessForced(true), passwordRef),
+      handleStepUpError(
+        error,
+        () => setPasswordlessForced(true),
+        () => setTwoFactorForced(true),
+        passwordRef
+      ),
     onSuccess: () => {
       toasts.add({
         description: `You can continue for the next ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`,
@@ -530,6 +579,7 @@ export const StepUpReauthDialog = ({
     isLoading,
     passwordlessForced,
     signOutPending: signOut.isPending,
+    twoFactorForced,
   });
 
   const triggerSignOut = () => {
@@ -564,7 +614,10 @@ export const StepUpReauthDialog = ({
       finalFocus={finalFocus ?? fallbackFocusRef}
       formId={meta.formId}
       initialFocus={meta.hasPassword ? passwordRef : undefined}
-      onExited={onExited}
+      onExited={() => {
+        resetForcedModes();
+        onExited?.();
+      }}
       onOpenChange={onOpenChange}
       open={open}
       title={meta.title}
@@ -592,6 +645,7 @@ export const StepUpReauthDialog = ({
         signOutError: signOut.error,
         socialProviders: meta.socialProviders,
         targetName: meta.targetName,
+        twoFactorEnabled: meta.twoFactorEnabled,
       })}
     </ActionDialog>
   );

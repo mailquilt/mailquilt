@@ -1,9 +1,9 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
-@source "../../../../apps/dashboard/node_modules/@cloudflare/kumo/dist/components/button.js";
-@source "../../../../apps/dashboard/node_modules/@cloudflare/kumo/dist/chunks/button-*.js";
-@source not "../../../../apps/dashboard/node_modules/@cloudflare/kumo/dist/chunks/button-group-*.js";
+@source "../../node_modules/@cloudflare/kumo/dist/components/button.js";
+@source "../../node_modules/@cloudflare/kumo/dist/chunks/button-*.js";
+@source not "../../node_modules/@cloudflare/kumo/dist/chunks/button-group-*.js";
 
 @custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
 

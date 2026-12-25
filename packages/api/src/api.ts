@@ -62,6 +62,7 @@ import { TagsHandlers } from "./tags.ts";
 import { TemplatesHandlers } from "./templates.ts";
 import {
   DefaultTrackingDomainCacheMiddleware,
+  DefaultTrackingRateLimiterMiddleware,
   TrackingRoutes,
 } from "./tracking/routes.ts";
 import { TlsAllowRoutes } from "./tracking/tls-allow.ts";
@@ -150,7 +151,7 @@ const isHostAllowedForRequest = (
     pathname === "/api/internal/tls-allow" ||
     pathname === "/api/internal/metrics"
   ) {
-    return requestHostname !== publicPagesHostname;
+    return requestHostname !== null && requestHostname !== publicPagesHostname;
   }
 
   if (isSharedPublicStaticPath(pathname)) {
@@ -393,6 +394,7 @@ export const ApiLive = Layer.mergeAll(
     Layer.provide(DefaultImageCacheMiddleware),
     Layer.provide(DefaultSignupPageCacheMiddleware),
     Layer.provide(DefaultTrackingDomainCacheMiddleware),
+    Layer.provide(DefaultTrackingRateLimiterMiddleware),
     Layer.provide(OriginIsolationRouteMiddleware)
   ),
   HttpMetricsMiddleware,

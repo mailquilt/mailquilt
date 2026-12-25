@@ -98,6 +98,22 @@ export const makeCrudMethods = ({ db, random }: ContactImportDeps) => {
     }).pipe(Effect.catchCause(() => Effect.void));
 
   return {
+    countActive: () =>
+      Effect.gen(function* countActiveImports() {
+        const organization = yield* currentOrganizationId;
+
+        const { rows } = yield* db
+          .execute<{ readonly count: number }>(sql`
+            select count(*)::int as count
+            from contact_imports
+            where organization_id = ${organization}
+              and status in ('pending_mapping', 'queued', 'processing')
+          `)
+          .pipe(Effect.orDie);
+
+        return rows[0]?.count ?? 0;
+      }),
+
     // WARNING: never wrap upload stream parsing in a single Postgres transaction; a slow client stream would hold a pooled connection and transaction open for the entire upload. Each staged batch writes in its own short statement, and `staged_at` stays NULL until EOF so incomplete uploads remain invisible and unstartable.
     createFromStream: (
       filename: string | null,
@@ -974,6 +990,7 @@ export const makeCrudMethods = ({ db, random }: ContactImportDeps) => {
         .pipe(Effect.catchTag("SqlError", Effect.die)),
   } satisfies Pick<
     ContactImports["Service"],
+    | "countActive"
     | "createFromStream"
     | "discard"
     | "estimateVerification"

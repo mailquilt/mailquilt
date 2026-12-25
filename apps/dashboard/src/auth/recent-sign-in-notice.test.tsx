@@ -118,7 +118,11 @@ describe("recent sign-in error banner", () => {
 
     server.use(
       http.get("*/api/account/step-up", () =>
-        HttpResponse.json({ hasPassword: true, socialProviders: [] })
+        HttpResponse.json({
+          hasPassword: true,
+          socialProviders: [],
+          twoFactorEnabled: false,
+        })
       ),
       http.post("*/api/account/step-up", async ({ request }) => {
         const body = Schema.decodeUnknownSync(
@@ -163,7 +167,11 @@ describe("recent sign-in error banner", () => {
     server.use(
       http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
       http.get("*/api/account/step-up", () =>
-        HttpResponse.json({ hasPassword: false, socialProviders: [] })
+        HttpResponse.json({
+          hasPassword: false,
+          socialProviders: [],
+          twoFactorEnabled: false,
+        })
       ),
       http.get("*/api/auth/get-session", () =>
         HttpResponse.json(signedIn ? ACTIVE_SESSION : null)
@@ -209,7 +217,11 @@ describe("recent sign-in error banner", () => {
     server.use(
       http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
       http.get("*/api/account/step-up", () =>
-        HttpResponse.json({ hasPassword: false, socialProviders: [] })
+        HttpResponse.json({
+          hasPassword: false,
+          socialProviders: [],
+          twoFactorEnabled: false,
+        })
       ),
       http.get("*/api/auth/get-session", () =>
         HttpResponse.json(ACTIVE_SESSION)
@@ -242,7 +254,11 @@ describe("recent sign-in error banner", () => {
     server.use(
       http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
       http.get("*/api/account/step-up", () =>
-        HttpResponse.json({ hasPassword: false, socialProviders: [] })
+        HttpResponse.json({
+          hasPassword: false,
+          socialProviders: [],
+          twoFactorEnabled: false,
+        })
       ),
       http.get("*/api/auth/get-session", () =>
         HttpResponse.json(signedIn ? ACTIVE_SESSION : null)
@@ -488,7 +504,11 @@ describe("recent sign-in disclosure freshness", () => {
         })
       ),
       http.get("*/api/account/step-up", () =>
-        HttpResponse.json({ hasPassword: true, socialProviders: [] })
+        HttpResponse.json({
+          hasPassword: true,
+          socialProviders: [],
+          twoFactorEnabled: false,
+        })
       ),
       http.post("*/api/account/step-up", () => {
         currentCreatedAt = freshIso;
@@ -564,7 +584,11 @@ describe("recent sign-in disclosure freshness", () => {
         })
       ),
       http.get("*/api/account/step-up", () =>
-        HttpResponse.json({ hasPassword: true, socialProviders: [] })
+        HttpResponse.json({
+          hasPassword: true,
+          socialProviders: [],
+          twoFactorEnabled: false,
+        })
       ),
       http.post("*/api/account/step-up", () => {
         currentCreatedAt = freshIso;

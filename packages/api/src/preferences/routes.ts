@@ -1,4 +1,7 @@
+import { createHash } from "node:crypto";
+
 import {
+  consumeRateLimit,
   preferencesPage,
   scrubLogText,
   stopAllFromPreferences,
@@ -12,11 +15,14 @@ import type {
   Unsubscribes,
 } from "@repo/core";
 import type { ConsentProof } from "@repo/domain";
-import { Cause, Effect, Layer, Option, Schema } from "effect";
+import { Cause, Duration, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, UrlParams } from "effect/http";
 
 import { AuthConfig } from "../auth/config.ts";
-import { consentProofFromRequest } from "../client-ip.ts";
+import {
+  clientIpFromHeaderOrPeer,
+  consentProofFromRequest,
+} from "../client-ip.ts";
 import {
   formFields,
   htmlPage,
@@ -30,8 +36,22 @@ import {
   failedPreferencesPage,
   noListsPage,
   preferencesPage as preferencesHtml,
+  rateLimitedPreferencesPage,
 } from "./pages.ts";
 import type { PreferencesNotice, PreferencesStep } from "./pages.ts";
+
+const PREFERENCES_IP_LIMIT = {
+  max: 30,
+  window: Duration.minutes(1),
+} as const;
+
+const PREFERENCES_TOKEN_LIMIT = {
+  max: 10,
+  window: Duration.minutes(1),
+} as const;
+
+const hashTokenKey = (token: string) =>
+  createHash("sha256").update(token).digest("hex").slice(0, 24);
 
 const withToken = (path: string, token: string) =>
   `${path}?token=${encodeURIComponent(token)}`;
@@ -156,8 +176,37 @@ const act = (step: {
     const footer = yield* publicPageFooter;
     const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
-    return yield* step.run(token, list, proof).pipe(
+    const ip = Option.getOrNull(
+      clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader)
+    );
+
+    const limitCheck = Effect.gen(function* checkPreferencesRateLimits() {
+      if (ip !== null) {
+        yield* consumeRateLimit(`preferences:ip:${ip}`, PREFERENCES_IP_LIMIT);
+      }
+
+      if (token !== "") {
+        yield* consumeRateLimit(
+          `preferences:token:${hashTokenKey(token)}`,
+          PREFERENCES_TOKEN_LIMIT
+        );
+      }
+    });
+
+    return yield* limitCheck.pipe(
+      Effect.andThen(step.run(token, list, proof)),
       Effect.as(seeOther(step.done(token, list))),
+      Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
+        Effect.succeed(
+          precompressedErrorPage(
+            request,
+            "preferences-rate-limited",
+            footer,
+            () => rateLimitedPreferencesPage(footer),
+            { retryAfterSeconds, status: 429 }
+          )
+        )
+      ),
       Effect.catchTag("InvalidToken", () =>
         Effect.succeed(
           precompressedErrorPage(

@@ -106,6 +106,7 @@ export const AutomationsHandlers = HttpApiBuilder.group(
       .handle("listRuns", ({ params, query }) =>
         listAutomationRuns(params.automationId, query).pipe(
           authorizeOrganization(params.organizationId, {
+            extraScopes: ["contacts:read"],
             role: "member",
             scope: "automations:read",
           })

@@ -274,40 +274,45 @@ export const AccountSessionsLive = Layer.effect(
           ),
 
       getStepUpAuthMethods: (userId) =>
-        db
-          .select({
-            password: accounts.password,
-            providerId: accounts.providerId,
-          })
-          .from(accounts)
-          .where(eq(accounts.userId, userId))
-          .pipe(
-            Effect.map((rows) => {
-              const hasPassword = rows.some(
-                (row) =>
-                  row.providerId === "credential" &&
-                  row.password !== null &&
-                  row.password !== ""
-              );
+        Effect.gen(function* readStepUpAuthMethods() {
+          const [rows, userRows] = yield* Effect.all([
+            db
+              .select({
+                password: accounts.password,
+                providerId: accounts.providerId,
+              })
+              .from(accounts)
+              .where(eq(accounts.userId, userId))
+              .pipe(Effect.orDie),
+            db
+              .select({ twoFactorEnabled: users.twoFactorEnabled })
+              .from(users)
+              .where(eq(users.id, userId))
+              .limit(1)
+              .pipe(Effect.orDie),
+          ]);
 
-              const providers = new Set<"google" | "github">();
+          const hasPassword = rows.some(
+            (row) =>
+              row.providerId === "credential" &&
+              row.password !== null &&
+              row.password !== ""
+          );
 
-              for (const row of rows) {
-                if (
-                  row.providerId === "google" ||
-                  row.providerId === "github"
-                ) {
-                  providers.add(row.providerId);
-                }
-              }
+          const providers = new Set<"google" | "github">();
 
-              return {
-                hasPassword,
-                socialProviders: [...providers].toSorted(),
-              };
-            }),
-            Effect.orDie
-          ),
+          for (const row of rows) {
+            if (row.providerId === "google" || row.providerId === "github") {
+              providers.add(row.providerId);
+            }
+          }
+
+          return {
+            hasPassword,
+            socialProviders: [...providers].toSorted(),
+            twoFactorEnabled: userRows[0]?.twoFactorEnabled === true,
+          };
+        }),
 
       refreshSessionCreatedAt: ({ now, sessionId, userId }) => {
         const nowDate = DateTime.toDateUtc(now);

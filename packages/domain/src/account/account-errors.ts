@@ -46,3 +46,9 @@ export class SignInRequired extends Schema.TaggedError<SignInRequired>()(
   "SignInRequired",
   {}
 ) {}
+
+/** Password-only step-up is refused when two-factor authentication is enabled on the account. */
+export class TwoFactorSignInRequired extends Schema.TaggedError<TwoFactorSignInRequired>()(
+  "TwoFactorSignInRequired",
+  {}
+) {}

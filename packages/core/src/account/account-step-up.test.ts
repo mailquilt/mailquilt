@@ -80,6 +80,7 @@ describe("account step-up re-authentication", () => {
                 Effect.succeed({
                   hasPassword: true,
                   socialProviders: ["github", "google"],
+                  twoFactorEnabled: false,
                 }),
               refreshSessionCreatedAt: () => Effect.succeed(true),
             })
@@ -113,7 +114,11 @@ describe("account step-up re-authentication", () => {
               findCredentialPasswordHash: () =>
                 Effect.succeed(Option.some("stored-hash")),
               getStepUpAuthMethods: () =>
-                Effect.succeed({ hasPassword: true, socialProviders: [] }),
+                Effect.succeed({
+                  hasPassword: true,
+                  socialProviders: [],
+                  twoFactorEnabled: false,
+                }),
               refreshSessionCreatedAt: (input) => {
                 refreshed.push(input);
 
@@ -152,7 +157,11 @@ describe("account step-up re-authentication", () => {
                 findCredentialPasswordHash: () =>
                   Effect.succeed(Option.some("stored-hash")),
                 getStepUpAuthMethods: () =>
-                  Effect.succeed({ hasPassword: true, socialProviders: [] }),
+                  Effect.succeed({
+                    hasPassword: true,
+                    socialProviders: [],
+                    twoFactorEnabled: false,
+                  }),
                 refreshSessionCreatedAt: () => {
                   calledRefresh = true;
 
@@ -187,6 +196,7 @@ describe("account step-up re-authentication", () => {
                   Effect.succeed({
                     hasPassword: false,
                     socialProviders: ["google"],
+                    twoFactorEnabled: false,
                   }),
                 refreshSessionCreatedAt: () => Effect.succeed(true),
               })
@@ -215,7 +225,11 @@ describe("account step-up re-authentication", () => {
                 findCredentialPasswordHash: () =>
                   Effect.succeed(Option.some("stored-hash")),
                 getStepUpAuthMethods: () =>
-                  Effect.succeed({ hasPassword: true, socialProviders: [] }),
+                  Effect.succeed({
+                    hasPassword: true,
+                    socialProviders: [],
+                    twoFactorEnabled: false,
+                  }),
                 refreshSessionCreatedAt: () => Effect.succeed(true),
               })
             )
@@ -237,7 +251,11 @@ describe("account step-up re-authentication", () => {
                 findCredentialPasswordHash: () =>
                   Effect.succeed(Option.some("stored-hash")),
                 getStepUpAuthMethods: () =>
-                  Effect.succeed({ hasPassword: true, socialProviders: [] }),
+                  Effect.succeed({
+                    hasPassword: true,
+                    socialProviders: [],
+                    twoFactorEnabled: false,
+                  }),
                 refreshSessionCreatedAt: () => Effect.succeed(false),
               })
             )
@@ -257,7 +275,11 @@ describe("account step-up re-authentication", () => {
         findCredentialPasswordHash: () =>
           Effect.succeed(Option.some("stored-hash")),
         getStepUpAuthMethods: () =>
-          Effect.succeed({ hasPassword: true, socialProviders: [] }),
+          Effect.succeed({
+            hasPassword: true,
+            socialProviders: [],
+            twoFactorEnabled: false,
+          }),
         refreshSessionCreatedAt: () => Effect.succeed(true),
       });
 
@@ -279,5 +301,50 @@ describe("account step-up re-authentication", () => {
 
       assert.strictEqual(limited._tag, "RateLimited");
     })
+  );
+
+  it.effect(
+    "refuses password-only step-up with TwoFactorSignInRequired without refreshing or checking the password when 2FA is enabled",
+    () =>
+      Effect.gen(function* rejectPasswordOnlyForTwoFactor() {
+        let calledVerify = false;
+        let calledRefresh = false;
+
+        const env = Layer.mergeAll(
+          userLayer(),
+          makeLimiterLayer(),
+          Layer.succeed(AccountSessions, {
+            findCredentialPasswordHash: () =>
+              Effect.succeed(Option.some("stored-hash")),
+            getStepUpAuthMethods: () =>
+              Effect.succeed({
+                hasPassword: true,
+                socialProviders: [],
+                twoFactorEnabled: true,
+              }),
+            refreshSessionCreatedAt: () => {
+              calledRefresh = true;
+
+              return Effect.succeed(true);
+            },
+          })
+        );
+
+        const status = yield* getAccountStepUpStatus.pipe(Effect.provide(env));
+        assert.isTrue(status.twoFactorEnabled);
+
+        const error = yield* confirmAccountStepUp({
+          password: Redacted.make("correct-password"),
+          verifyPassword: () => {
+            calledVerify = true;
+
+            return Effect.succeed(true);
+          },
+        }).pipe(Effect.provide(env), Effect.flip);
+
+        assert.strictEqual(error._tag, "TwoFactorSignInRequired");
+        assert.isFalse(calledVerify);
+        assert.isFalse(calledRefresh);
+      })
   );
 });

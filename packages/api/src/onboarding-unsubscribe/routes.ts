@@ -107,7 +107,7 @@ const showPage = Effect.gen(function* showOnboardingUnsubscribePage() {
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(
         Effect.as(
-          htmlResponse(onboardingFailedPage(pathOf(token), footer), 500)
+          htmlResponse(onboardingFailedPage("load", pathOf(token), footer), 500)
         )
       )
     )
@@ -148,7 +148,10 @@ const submitOptOut = Effect.gen(function* submitOnboardingOptOut() {
         Effect.as(
           oneClick
             ? oneClickText("Unsubscribing didn’t work.", 500)
-            : htmlResponse(onboardingFailedPage(pathOf(token), footer), 500)
+            : htmlResponse(
+                onboardingFailedPage("unsubscribe", pathOf(token), footer),
+                500
+              )
         )
       )
     )

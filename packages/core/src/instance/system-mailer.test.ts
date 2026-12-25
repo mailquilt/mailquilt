@@ -16,7 +16,6 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { CurrentUser } from "../account/current-user.ts";
 import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
 import { SendDeferred } from "../providers/send-errors.ts";
@@ -24,6 +23,7 @@ import { SendGridProvider } from "../providers/sendgrid/sendgrid-provider.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
 import { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
 import { RateLimiter } from "../security/rate-limiter.ts";
+import { InstanceAdmin } from "./instance-admin.ts";
 import { PublicUrl } from "./instance-config.ts";
 import { Instance } from "./instance.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
@@ -350,12 +350,8 @@ describe("SystemMailerLive warning logs", () => {
         const sendgridCalls: string[] = [];
 
         const testDeps = Layer.mergeAll(
-          Layer.succeed(CurrentUser, {
-            email: "admin@example.com",
+          Layer.succeed(InstanceAdmin, {
             id: UserIdSchema.make("usr_system_mailer_test"),
-            ipAddress: Option.some("203.0.113.10"),
-            sessionId: "sess_system_mailer_test",
-            signedInAt: DateTime.makeUnsafe("2026-12-23T00:00:00.000Z"),
           }),
           Layer.succeed(RateLimiter, {
             consume: () =>

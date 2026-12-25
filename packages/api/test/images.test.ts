@@ -314,4 +314,60 @@ layer(TestApp, { timeout: "120 seconds" })("image uploads", (it) => {
         assert.strictEqual(stillThere.status, 200);
       })
   );
+
+  it.effect(
+    "returns 429 with Retry-After and RateLimit headers when image uploads exceed the per-Organization limit",
+    () =>
+      Effect.gen(function* testImageUploadRateLimit() {
+        const cookie = yield* signedInPerson;
+        const client = yield* clientWithCookie(cookie);
+        const fetchApp = yield* AppFetch;
+
+        const org = yield* client.organizations.create({
+          payload: { name: "Rate Limited Images" },
+        });
+
+        for (let index = 0; index < 30; index += 1) {
+          const ok = yield* Effect.promise(() =>
+            fetchApp(
+              `${APP_URL}/api/organizations/${org.id}/images?filename=img-${index}.png`,
+              {
+                body: PNG_BYTES,
+                headers: {
+                  "content-type": "image/png",
+                  cookie,
+                  origin: APP_URL,
+                },
+                method: "POST",
+              }
+            )
+          );
+
+          assert.strictEqual(ok.status, 201);
+        }
+
+        const limited = yield* Effect.promise(() =>
+          fetchApp(
+            `${APP_URL}/api/organizations/${org.id}/images?filename=img-over.png`,
+            {
+              body: PNG_BYTES,
+              headers: {
+                "content-type": "image/png",
+                cookie,
+                origin: APP_URL,
+              },
+              method: "POST",
+            }
+          )
+        );
+
+        assert.strictEqual(limited.status, 429);
+        assert.strictEqual(limited.headers.get("ratelimit-limit"), "30");
+        assert.strictEqual(limited.headers.get("ratelimit-remaining"), "0");
+        const retryAfter = Number(limited.headers.get("retry-after"));
+        assert.isTrue(Number.isFinite(retryAfter));
+        assert.isAbove(retryAfter, 0);
+        assert.isAtMost(retryAfter, 600);
+      })
+  );
 });

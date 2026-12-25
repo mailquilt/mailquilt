@@ -84,11 +84,18 @@
             }
           },
           "403": {
-            "description": "InvalidPassword",
+            "description": "InvalidPassword | TwoFactorSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidPasswordEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidPasswordEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TwoFactorSignInRequiredEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -17796,7 +17803,7 @@
           }
         },
         "summary": "List Campaign delivery issues",
-        "description": "Returns a cursor-paged list of recipients affected by a delivery issue (`hard-bounce`, `soft-bounce`, `complaint`, or `failed`) for a Campaign, ordered by `contactId` descending, including any recorded reason, current Suppression state, and timestamp.\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
+        "description": "Returns a cursor-paged list of recipients affected by a delivery issue (`hard-bounce`, `soft-bounce`, `complaint`, or `failed`) for a Campaign, ordered by `contactId` descending, including any recorded reason, current Suppression state, and timestamp.\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` and `contacts:read` scopes."
       }
     },
     "/api/organizations/{organizationId}/campaigns/{campaignId}/duplicate": {
@@ -20166,7 +20173,7 @@
           }
         },
         "summary": "List Automation Runs",
-        "description": "Returns a cursor-paged list of Automation Runs (`aur_…`, 50 per page, newest first), filterable by `status`, `versionId`, `stepId`, and Contact `email` substring, along with published `versions` summaries.\n\nRequires a signed-in session or an Organization API key with the `automations:read` scope."
+        "description": "Returns a cursor-paged list of Automation Runs (`aur_…`, 50 per page, newest first), filterable by `status`, `versionId`, `stepId`, and Contact `email` substring, along with published `versions` summaries.\n\nRequires a signed-in session or an Organization API key with the `automations:read` and `contacts:read` scopes."
       }
     },
     "/api/organizations/{organizationId}/automations/{automationId}/runs/{runId}/steps": {
@@ -33508,6 +33515,17 @@
         "required": ["_tag"],
         "additionalProperties": false
       },
+      "TwoFactorSignInRequiredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TwoFactorSignInRequired"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
       "InvalidPasswordEncoded": {
         "type": "object",
         "properties": {
@@ -33541,9 +33559,12 @@
               "type": "string",
               "enum": ["google", "github"]
             }
+          },
+          "twoFactorEnabled": {
+            "type": "boolean"
           }
         },
-        "required": ["hasPassword", "socialProviders"],
+        "required": ["hasPassword", "socialProviders", "twoFactorEnabled"],
         "additionalProperties": false
       }
     },

@@ -104,6 +104,12 @@ export interface ContactImportBatchResult {
 export class ContactImports extends Context.Service<
   ContactImports,
   {
+    /** Counts active (`pending_mapping`, `queued`, `processing`) imports in the Organization. */
+    readonly countActive: () => Effect.Effect<
+      number,
+      never,
+      CurrentOrganization
+    >;
     /**
      * Streams a CSV byte stream outside a single long-lived transaction,
      * validates its structure and row/column limits, stages its data rows in
@@ -226,6 +232,15 @@ export class ContactImports extends Context.Service<
     ) => Effect.Effect<number>;
   }
 >()("@repo/core/ContactImports") {}
+
+/** Counts active (`pending_mapping`, `queued`, `processing`) Contact imports in the current Organization. */
+export const countActiveContactImports = Effect.gen(
+  function* countActiveImports() {
+    const contactImports = yield* ContactImports;
+
+    return yield* contactImports.countActive();
+  }
+);
 
 /** Streams and stages a CSV or platform export archive for column mapping. */
 export const uploadContactImport = (

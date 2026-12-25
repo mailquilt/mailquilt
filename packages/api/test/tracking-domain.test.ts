@@ -8,7 +8,12 @@ import {
 import { CLOUDFLARE_DNS_PUSH_LIMIT, DomainName } from "@repo/domain";
 import { Effect, Redacted } from "effect";
 
-import { adminClient, ownOrganization } from "./accounts.ts";
+import {
+  adminClient,
+  clientWithCookie,
+  ownOrganization,
+  signedInPerson,
+} from "./accounts.ts";
 import { newList, sentWith } from "./campaign-emails.ts";
 import { APP_URL, AppFetch, makeTestApp, QueueWorker } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
@@ -308,6 +313,77 @@ layer(
             .pipe(Effect.flip);
 
           assert.strictEqual(limited._tag, "RateLimited");
+
+          const secondOwnerCookie = yield* signedInPerson;
+          const secondClient = yield* clientWithCookie(secondOwnerCookie);
+          const fetchApp = yield* AppFetch;
+
+          const secondOrg = yield* secondClient.organizations.create({
+            payload: { name: "CF HTTP Rate Limit Org" },
+          });
+
+          yield* secondClient.organizations.updateTrackingDomain({
+            params: { organizationId: secondOrg.id },
+            payload: { trackingDomain: "track.cf-http-rl.example" },
+          });
+
+          for (
+            let index = 0;
+            index < CLOUDFLARE_DNS_PUSH_LIMIT.max;
+            index += 1
+          ) {
+            const ok = yield* Effect.promise(() =>
+              fetchApp(
+                `${APP_URL}/api/organizations/${secondOrg.id}/tracking-domain/cloudflare-dns`,
+                {
+                  body: JSON.stringify({
+                    apiToken: "cf_ephemeral_http_rl",
+                    mode: "preview",
+                  }),
+                  headers: {
+                    "content-type": "application/json",
+                    cookie: secondOwnerCookie,
+                    origin: APP_URL,
+                  },
+                  method: "POST",
+                }
+              )
+            );
+
+            assert.strictEqual(ok.status, 200);
+          }
+
+          const httpLimited = yield* Effect.promise(() =>
+            fetchApp(
+              `${APP_URL}/api/organizations/${secondOrg.id}/tracking-domain/cloudflare-dns`,
+              {
+                body: JSON.stringify({
+                  apiToken: "cf_ephemeral_http_rl",
+                  mode: "preview",
+                }),
+                headers: {
+                  "content-type": "application/json",
+                  cookie: secondOwnerCookie,
+                  origin: APP_URL,
+                },
+                method: "POST",
+              }
+            )
+          );
+
+          assert.strictEqual(httpLimited.status, 429);
+          assert.strictEqual(
+            httpLimited.headers.get("ratelimit-limit"),
+            String(CLOUDFLARE_DNS_PUSH_LIMIT.max)
+          );
+          assert.strictEqual(
+            httpLimited.headers.get("ratelimit-remaining"),
+            "0"
+          );
+          const retryAfter = Number(httpLimited.headers.get("retry-after"));
+          assert.isTrue(Number.isFinite(retryAfter));
+          assert.isAbove(retryAfter, 0);
+          assert.isAtMost(retryAfter, CLOUDFLARE_DNS_PUSH_LIMIT.minutes * 60);
         })
     );
 
@@ -405,6 +481,48 @@ layer(
             (yield* ask("?domain=pages.mailquilt.test", {
               origin: PUBLIC_PAGES_ORIGIN,
             })).status,
+            404
+          );
+          assert.strictEqual(
+            (yield* Effect.promise(() =>
+              fetchApp(
+                `${APP_URL}/api/internal/tls-allow?domain=pages.mailquilt.test`,
+                {
+                  headers: {
+                    authorization: `Bearer ${TLS_SECRET}`,
+                    host: "pages.mailquilt.test.",
+                  },
+                }
+              )
+            )).status,
+            404
+          );
+          assert.strictEqual(
+            (yield* Effect.promise(() =>
+              fetchApp(
+                `${APP_URL}/api/internal/tls-allow?domain=pages.mailquilt.test`,
+                {
+                  headers: {
+                    authorization: `Bearer ${TLS_SECRET}`,
+                    host: "evil.example/path",
+                  },
+                }
+              )
+            )).status,
+            404
+          );
+          assert.strictEqual(
+            (yield* Effect.promise(() =>
+              fetchApp(
+                `${APP_URL}/api/internal/tls-allow?domain=pages.mailquilt.test`,
+                {
+                  headers: {
+                    authorization: `Bearer ${TLS_SECRET}`,
+                    host: ".",
+                  },
+                }
+              )
+            )).status,
             404
           );
 

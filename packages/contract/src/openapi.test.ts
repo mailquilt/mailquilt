@@ -1,5 +1,6 @@
 import type { ApiKeyScope } from "@repo/domain";
 import { API_KEY_SCOPES } from "@repo/domain";
+import { Option, Schema } from "effect";
 import type { OpenApi } from "effect/http-api";
 import { describe, expect, it } from "vitest";
 
@@ -26,7 +27,7 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["automations.getRunSteps", ["automations:read"]],
   ["automations.getStepCounts", ["automations:read"]],
   ["automations.list", ["automations:read"]],
-  ["automations.listRuns", ["automations:read"]],
+  ["automations.listRuns", ["automations:read", "contacts:read"]],
   ["automations.pause", ["automations:write"]],
   ["automations.publish", ["automations:write"]],
   ["automations.remove", ["automations:write"]],
@@ -41,7 +42,7 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["campaigns.delete", ["campaigns:write"]],
   ["campaigns.duplicate", ["campaigns:write"]],
   ["campaigns.get", ["campaigns:read"]],
-  ["campaigns.issues", ["campaigns:read"]],
+  ["campaigns.issues", ["campaigns:read", "contacts:read"]],
   ["campaigns.list", ["campaigns:read"]],
   ["campaigns.overview", ["campaigns:read"]],
   ["campaigns.pause", ["campaigns:write"]],
@@ -338,6 +339,163 @@ describe("OpenAPI security metadata", () => {
     expect(previewDescription).toContain("`campaigns:read`");
     expect(previewDescription).toContain("`contacts:read`");
     expect(previewDescription).toContain("`contactId`");
+  });
+
+  it("requires contacts:read on every API-key read endpoint whose response returns Contact email addresses", () => {
+    const spec = mailquiltOpenApiDocument();
+
+    const JsonSchemaNode = Schema.Struct({
+      $ref: Schema.optionalKey(Schema.String),
+      allOf: Schema.optionalKey(Schema.Array(Schema.Json)),
+      anyOf: Schema.optionalKey(Schema.Array(Schema.Json)),
+      items: Schema.optionalKey(Schema.Json),
+      oneOf: Schema.optionalKey(Schema.Array(Schema.Json)),
+      properties: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+    });
+
+    const decodeNode = Schema.decodeUnknownOption(JsonSchemaNode);
+
+    const decodeSchemaRecord = Schema.decodeUnknownOption(
+      Schema.Record(Schema.String, Schema.Json)
+    );
+
+    const decodeResponses = Schema.decodeUnknownOption(
+      Schema.Struct({
+        responses: Schema.optionalKey(
+          Schema.Record(
+            Schema.String,
+            Schema.Struct({
+              content: Schema.optionalKey(
+                Schema.Record(
+                  Schema.String,
+                  Schema.Struct({ schema: Schema.optionalKey(Schema.Json) })
+                )
+              ),
+            })
+          )
+        ),
+      })
+    );
+
+    const schemas: Readonly<Record<string, Schema.Json>> = Option.getOrElse(
+      decodeSchemaRecord(spec.components.schemas),
+      () => ({})
+    );
+
+    const findContactEmailFields = (
+      rawNode: Schema.Json,
+      path: string,
+      seen: ReadonlySet<string>,
+      acc: string[]
+    ) => {
+      const decoded = decodeNode(rawNode);
+
+      if (Option.isNone(decoded)) {
+        return;
+      }
+
+      const node = decoded.value;
+
+      if (node.$ref !== undefined) {
+        const refName = node.$ref.replace("#/components/schemas/", "");
+
+        if (seen.has(refName)) {
+          return;
+        }
+
+        const nextSeen = new Set(seen);
+        nextSeen.add(refName);
+        const referenced = schemas[refName];
+
+        if (referenced !== undefined) {
+          findContactEmailFields(referenced, path, nextSeen, acc);
+        }
+
+        return;
+      }
+
+      if (node.properties !== undefined) {
+        for (const [key, value] of Object.entries(node.properties)) {
+          const nextPath = `${path}.${key}`;
+
+          if (
+            (key === "email" ||
+              key === "contactEmail" ||
+              key === "recipientEmail") &&
+            !nextPath.endsWith(".from.email")
+          ) {
+            acc.push(nextPath);
+          }
+
+          findContactEmailFields(value, nextPath, seen, acc);
+        }
+      }
+
+      if (node.items !== undefined) {
+        findContactEmailFields(node.items, `${path}[]`, seen, acc);
+      }
+
+      for (const branch of [node.anyOf, node.oneOf, node.allOf]) {
+        if (branch === undefined) {
+          continue;
+        }
+
+        for (const sub of branch) {
+          findContactEmailFields(sub, path, seen, acc);
+        }
+      }
+    };
+
+    const checkedOperations: string[] = [];
+    const exemptOperations = new Set(["suppressions.list"]);
+
+    for (const [operationId, operation] of collectOperations(spec)) {
+      const usesBearer =
+        operation.security?.some((req) => "bearerAuth" in req) === true;
+
+      if (!usesBearer || exemptOperations.has(operationId)) {
+        continue;
+      }
+
+      const scopes = mentionedScopes(operation.description);
+
+      if (scopes.includes("contacts:write")) {
+        continue;
+      }
+
+      const emailFields: string[] = [];
+      const decodedOp = decodeResponses(operation);
+
+      const responses = Option.isSome(decodedOp)
+        ? (decodedOp.value.responses ?? {})
+        : {};
+
+      for (const [status, response] of Object.entries(responses)) {
+        if (!status.startsWith("2")) {
+          continue;
+        }
+
+        const responseSchema = response.content?.["application/json"]?.schema;
+
+        if (responseSchema !== undefined) {
+          findContactEmailFields(responseSchema, "", new Set(), emailFields);
+        }
+      }
+
+      if (emailFields.length === 0) {
+        continue;
+      }
+
+      checkedOperations.push(operationId);
+      expect(
+        scopes,
+        `${operationId} returns Contact email fields (${emailFields.join(", ")}) and must require contacts:read`
+      ).toContain("contacts:read");
+    }
+
+    expect(checkedOperations).toContain("campaigns.issues");
+    expect(checkedOperations).toContain("automations.listRuns");
+    expect(checkedOperations.length).toBeGreaterThanOrEqual(8);
   });
 
   it("provides a non-empty summary and description for every operation and display metadata for every tag", () => {

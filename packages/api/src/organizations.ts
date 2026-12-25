@@ -15,9 +15,12 @@ import {
   updateTrackingDomain,
   verifyTrackingDomain,
 } from "@repo/core";
+import { CLOUDFLARE_DNS_PUSH_LIMIT } from "@repo/domain";
+import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { asWritableMemberOf } from "./auth/authorize.ts";
+import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /**
@@ -78,6 +81,14 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("publishTrackingDomainCloudflareDns", ({ params, payload }) =>
         publishTrackingDomainToCloudflare(payload).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: CLOUDFLARE_DNS_PUSH_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
