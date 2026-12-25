@@ -31,6 +31,7 @@ import {
   SystemMailerConfig,
   SystemMailerConfigFromEnv,
   SystemMailerLive,
+  TelemetryConfigFromEnv,
   TelemetryFromEnv,
   TelemetryRuntimeInfo,
   trackingDomainCacheLayer,
@@ -48,7 +49,8 @@ import {
   EmailLinksFromEnv,
   ImapClientLive,
   MailgunProviderLive,
-  makePostgresPortsLive,
+  makePgBossLive,
+  makePostgresDataPortsLive,
   migrateOnBoot,
   PostmarkProviderLive,
   QueueConfigFromEnv,
@@ -211,6 +213,7 @@ const BaseConfigLive = Layer.mergeAll(
   SmtpProviderLive,
   StorageFromEnv,
   SystemMailerConfigFromEnv,
+  TelemetryConfigFromEnv,
   UpdateCheckerLive
 ).pipe(Layer.provideMerge(DeploymentModeFromEnv));
 
@@ -236,6 +239,7 @@ const AsyncSystemMailerLive = SystemMailerAfterResponding.pipe(
   Layer.provide(SystemMailerLive)
 );
 
+// WARNING: layer makePgBossLive above BillingAccountsBatchedOverrideLive, AsyncSystemMailerLive/SystemMailerLive, and Postgres data ports (ApiKeysBatchedLive, AutomationsBatchedLive) so pg-boss stops before batched flushers and the System Mailer close on SIGTERM. TrackingRecorderBatchedLive stays above makePgBossLive because flushing tracking events enqueues automation triggers.
 const AllRuntimePortsLive = Layer.mergeAll(
   BillingCampaignDispatchLaneLive,
   makeRateLimiterPrunerLive(),
@@ -244,12 +248,16 @@ const AllRuntimePortsLive = Layer.mergeAll(
   TrackingRecorderBatchedLive
 ).pipe(
   Layer.provideMerge(
-    BillingAccountsBatchedOverrideLive.pipe(
-      Layer.provideMerge(AsyncSystemMailerLive),
+    makePgBossLive({ enqueueOnly: false }).pipe(
       Layer.provideMerge(
-        makePostgresPortsLive({
-          batchedBillingAccounts: false,
-        })
+        BillingAccountsBatchedOverrideLive.pipe(
+          Layer.provideMerge(AsyncSystemMailerLive),
+          Layer.provideMerge(
+            makePostgresDataPortsLive({
+              batchedBillingAccounts: false,
+            })
+          )
+        )
       )
     )
   )
@@ -262,14 +270,18 @@ const ApiRuntimePortsLive = Layer.mergeAll(
   TrackingRecorderBatchedLive
 ).pipe(
   Layer.provideMerge(
-    BillingAccountsBatchedOverrideLive.pipe(
-      Layer.provideMerge(AsyncSystemMailerLive),
+    makePgBossLive({ enqueueOnly: true }).pipe(
       Layer.provideMerge(
-        makePostgresPortsLive({
-          batchedApiKeys: true,
-          batchedBillingAccounts: false,
-          queueEnqueueOnly: true,
-        })
+        BillingAccountsBatchedOverrideLive.pipe(
+          Layer.provideMerge(AsyncSystemMailerLive),
+          Layer.provideMerge(
+            makePostgresDataPortsLive({
+              batchedApiKeys: true,
+              batchedBillingAccounts: false,
+              queueEnqueueOnly: true,
+            })
+          )
+        )
       )
     )
   )
@@ -282,14 +294,18 @@ const WorkerRuntimePortsLive = Layer.mergeAll(
   TelemetryLive
 ).pipe(
   Layer.provideMerge(
-    BillingAccountsBatchedOverrideLive.pipe(
-      Layer.provideMerge(SystemMailerLive),
+    makePgBossLive({ enqueueOnly: false }).pipe(
       Layer.provideMerge(
-        makePostgresPortsLive({
-          batchedApiKeys: false,
-          batchedBillingAccounts: false,
-          queueEnqueueOnly: false,
-        })
+        BillingAccountsBatchedOverrideLive.pipe(
+          Layer.provideMerge(SystemMailerLive),
+          Layer.provideMerge(
+            makePostgresDataPortsLive({
+              batchedApiKeys: false,
+              batchedBillingAccounts: false,
+              queueEnqueueOnly: false,
+            })
+          )
+        )
       )
     )
   )

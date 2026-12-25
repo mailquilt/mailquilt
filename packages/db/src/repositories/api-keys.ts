@@ -21,6 +21,7 @@ import {
   Option,
   Schedule,
   Schema,
+  Semaphore,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -118,6 +119,7 @@ const makeApiKeysLive = (options?: {
       );
 
       const pendingLastUsed = new Map<string, Date>();
+      const flushSemaphore = Semaphore.makeUnsafe(1);
 
       const LAST_USED_FLUSH_CHUNK_SIZE = 1000;
 
@@ -141,77 +143,82 @@ const makeApiKeysLive = (options?: {
         }
       };
 
-      const flushPendingLastUsed = Effect.gen(function* flushApiKeyLastUsed() {
-        if (pendingLastUsed.size === 0) {
-          return;
-        }
+      const flushPendingLastUsed = flushSemaphore.withPermits(1)(
+        Effect.gen(function* flushApiKeyLastUsed() {
+          const batch = yield* Effect.uninterruptible(
+            Effect.sync(() => {
+              const entries = [...pendingLastUsed.entries()].toSorted(
+                ([a], [b]) => compareAscii(a, b)
+              );
 
-        const batch = [...pendingLastUsed.entries()].toSorted(([a], [b]) =>
-          compareAscii(a, b)
-        );
+              pendingLastUsed.clear();
 
-        pendingLastUsed.clear();
-
-        for (
-          let offset = 0;
-          offset < batch.length;
-          offset += LAST_USED_FLUSH_CHUNK_SIZE
-        ) {
-          const chunk = batch.slice(
-            offset,
-            offset + LAST_USED_FLUSH_CHUNK_SIZE
+              return entries;
+            })
           );
 
-          const ids = sql`array[${sql.join(
-            chunk.map(([id]) => sql`${id}`),
-            sql`, `
-          )}]::text[]`;
+          if (batch.length === 0) {
+            return;
+          }
 
-          const timestamps = sql`array[${sql.join(
-            chunk.map(([, timestamp]) => sql`${timestamp.toISOString()}`),
-            sql`, `
-          )}]::timestamptz[]`;
+          for (
+            let offset = 0;
+            offset < batch.length;
+            offset += LAST_USED_FLUSH_CHUNK_SIZE
+          ) {
+            const chunk = batch.slice(
+              offset,
+              offset + LAST_USED_FLUSH_CHUNK_SIZE
+            );
 
-          yield* db
-            .execute(sql`
-              update api_keys as k
-              set last_used_at = v.last_used_at
-              from unnest(${ids}, ${timestamps}) as v(id, last_used_at)
-              where k.id = v.id
-                and (k.last_used_at is null or k.last_used_at < v.last_used_at)
-            `)
-            .pipe(
-              Effect.asVoid,
-              Effect.orDie,
-              Effect.catchCause((cause) =>
-                Cause.hasInterruptsOnly(cause)
-                  ? Effect.failCause(cause)
-                  : Effect.sync(() => {
-                      requeuePendingChunk(chunk);
-                    }).pipe(
-                      Effect.andThen(
-                        Effect.logWarning(
-                          "Failed to flush coalesced API key last_used_at updates"
+            const ids = sql`array[${sql.join(
+              chunk.map(([id]) => sql`${id}`),
+              sql`, `
+            )}]::text[]`;
+
+            const timestamps = sql`array[${sql.join(
+              chunk.map(([, timestamp]) => sql`${timestamp.toISOString()}`),
+              sql`, `
+            )}]::timestamptz[]`;
+
+            yield* db
+              .execute(sql`
+                update api_keys as k
+                set last_used_at = v.last_used_at
+                from unnest(${ids}, ${timestamps}) as v(id, last_used_at)
+                where k.id = v.id
+                  and (k.last_used_at is null or k.last_used_at < v.last_used_at)
+              `)
+              .pipe(
+                Effect.asVoid,
+                Effect.orDie,
+                Effect.onInterrupt(() =>
+                  Effect.sync(() => {
+                    requeuePendingChunk(batch.slice(offset));
+                  })
+                ),
+                Effect.catchCause((cause) =>
+                  Cause.hasInterruptsOnly(cause)
+                    ? Effect.failCause(cause)
+                    : Effect.uninterruptible(
+                        Effect.sync(() => {
+                          requeuePendingChunk(chunk);
+                        })
+                      ).pipe(
+                        Effect.andThen(
+                          Effect.logWarning(
+                            "Failed to flush coalesced API key last_used_at updates"
+                          )
                         )
                       )
-                    )
-              )
-            );
-        }
-      });
+                )
+              );
+          }
+        })
+      );
 
       if (coalesceLastUsed) {
-        yield* Effect.forkScoped(
-          Effect.sleep(flushInterval).pipe(
-            Effect.andThen(
-              Effect.repeat(
-                flushPendingLastUsed,
-                Schedule.spaced(flushInterval)
-              )
-            )
-          )
-        );
-
+        // WARNING: register the shutdown drain before forkScoped so LIFO scope close interrupts the periodic loop first (waiting for any in-flight flush to unwind) and then drains remaining timestamps.
         yield* Effect.addFinalizer(() =>
           flushPendingLastUsed.pipe(
             Effect.timeoutOption(LAST_USED_SHUTDOWN_FLUSH_TIMEOUT),
@@ -221,6 +228,17 @@ const makeApiKeysLive = (options?: {
                     "Timed out flushing coalesced API key last_used_at updates during shutdown"
                   )
                 : Effect.void
+            )
+          )
+        );
+
+        yield* Effect.forkScoped(
+          Effect.sleep(flushInterval).pipe(
+            Effect.andThen(
+              Effect.repeat(
+                flushPendingLastUsed,
+                Schedule.spaced(flushInterval)
+              )
             )
           )
         );

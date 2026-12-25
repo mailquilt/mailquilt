@@ -457,13 +457,18 @@ export const logBossWarning = (warning: BossWarningEvent) => {
 };
 
 /**
- * Maximum time pg-boss waits for in-flight jobs during graceful shutdown.
- * Paired with `QueueWorkersLive` stopping new polls immediately on SIGTERM,
- * HTTP drain (10s), System Mailer drain (10s), telemetry flush (2s), and queue
- * SQL pool close (5s), total shutdown stays inside `compose.yaml`'s 60s
- * `stop_grace_period`.
+ * Maximum time `QueueWorkersLive` waits for in-flight jobs during graceful
+ * shutdown (and `acquireBoss` waits if `QueueWorkersLive` was not stopped
+ * first). Once `QueueWorkersLive` drains or aborts timed-out worker fibers,
+ * `acquireBoss` calls `boss.stop({ graceful: false })` so shutdown never waits
+ * a second 20s timeout. Combined sequential worst-case drain in `all` mode:
+ * workers (20s) + HTTP (10s) + tracking (15s) + queue SQL close (5s) + billing
+ * (5s) + System Mailer (10s) + Redis (2s) + automations/API keys (5s) = 72s,
+ * comfortably inside the 90s `stop_grace_period` across all Compose files.
  */
 export const BOSS_STOP_TIMEOUT_MS = 20_000;
+
+const WORKER_ABORT_SETTLE_MS = 500;
 
 /**
  * Bounded shutdown timeout for enqueue-only `api` replicas that run no active
@@ -863,6 +868,7 @@ export const migratePgBoss = Effect.gen(function* runPgBossMigrate() {
 export interface QueueBoss {
   readonly getReindexCommands?: PgBoss["getReindexCommands"];
   readonly insert: PgBoss["insert"];
+  readonly markWorkersDrained?: () => void;
   readonly offWork: PgBoss["offWork"];
   readonly schedule: PgBoss["schedule"];
   readonly work: PgBoss["work"];
@@ -911,6 +917,7 @@ export const acquireBoss = <T extends BossLifecycle>(
   options?: {
     readonly enqueueOnly?: boolean;
     readonly listenNotify?: boolean;
+    readonly workersDrained?: { value: boolean };
   }
 ) =>
   Effect.gen(function* setupBoss() {
@@ -918,6 +925,7 @@ export const acquireBoss = <T extends BossLifecycle>(
     const runFork = Effect.runForkWith(context);
     const enqueueOnly = options?.enqueueOnly ?? false;
     const listenNotify = options?.listenNotify ?? DEFAULT_QUEUE_LISTEN_NOTIFY;
+    const workersDrained = options?.workersDrained ?? { value: false };
 
     const boss = yield* Effect.acquireRelease(
       Effect.promise(async () => {
@@ -936,12 +944,16 @@ export const acquireBoss = <T extends BossLifecycle>(
       }),
       (instance) =>
         Effect.promise(() =>
-          instance.stop({
-            graceful: true,
-            timeout: enqueueOnly
-              ? ENQUEUE_ONLY_BOSS_STOP_TIMEOUT_MS
-              : BOSS_STOP_TIMEOUT_MS,
-          })
+          instance.stop(
+            workersDrained.value
+              ? { graceful: false }
+              : {
+                  graceful: true,
+                  timeout: enqueueOnly
+                    ? ENQUEUE_ONLY_BOSS_STOP_TIMEOUT_MS
+                    : BOSS_STOP_TIMEOUT_MS,
+                }
+          )
         )
     );
 
@@ -1177,6 +1189,8 @@ const makeBossLive = (options?: { readonly enqueueOnly?: boolean }) => {
             useListenNotify: listenNotify,
           });
 
+      const workersDrained = { value: false };
+
       return yield* acquireBoss(
         () => {
           const instance = new PgBoss(runtimeOptions);
@@ -1185,6 +1199,9 @@ const makeBossLive = (options?: { readonly enqueueOnly?: boolean }) => {
             createQueue: instance.createQueue.bind(instance),
             getReindexCommands: instance.getReindexCommands.bind(instance),
             insert: instance.insert.bind(instance),
+            markWorkersDrained: () => {
+              workersDrained.value = true;
+            },
             offWork: instance.offWork.bind(instance),
             on: instance.on.bind(instance),
             schedule: instance.schedule.bind(instance),
@@ -1196,7 +1213,7 @@ const makeBossLive = (options?: { readonly enqueueOnly?: boolean }) => {
             work: instance.work.bind(instance),
           };
         },
-        { enqueueOnly, listenNotify }
+        { enqueueOnly, listenNotify, workersDrained }
       );
     })
   );
@@ -2119,31 +2136,72 @@ export const makeQueueWorkersLive = (options?: {
         readonly queueName: string;
       }[] = [];
 
-      // WARNING: wait for all in-flight worker jobs in parallel (bounded by stopTimeoutMs) so SIGTERM finishes draining before batched flushers, AsyncSystemMailer, and Postgres pools close.
+      const shutdownAbort = new AbortController();
+
+      // WARNING: wait for all in-flight worker jobs in parallel (bounded by stopTimeoutMs), abort timed-out worker fibers, and mark workers drained so acquireBoss does not wait a second BOSS_STOP_TIMEOUT_MS before flushers and Postgres pools close.
       yield* Effect.addFinalizer(() =>
-        Effect.promise(async () => {
+        Effect.gen(function* drainQueueWorkers() {
           if (registeredWorkers.length === 0) {
             return;
           }
 
-          const abortTimeout = new AbortController();
+          const timedOut = yield* Effect.promise(async () => {
+            const abortTimeout = new AbortController();
 
-          const drainAll = Promise.allSettled(
-            [...registeredWorkers]
-              .toReversed()
-              .map(({ id, queueName }) =>
-                boss.offWork(queueName, { id, wait: true })
-              )
-          );
+            const drainAll = Promise.allSettled(
+              [...registeredWorkers]
+                .toReversed()
+                .map(({ id, queueName }) =>
+                  boss.offWork(queueName, { id, wait: true })
+                )
+            );
 
-          const timeout = sleepMs(stopTimeoutMs, null, {
-            signal: abortTimeout.signal,
-          }).catch(Fn.constVoid);
+            const timeout = sleepMs(stopTimeoutMs, "timeout" as const, {
+              signal: abortTimeout.signal,
+            }).catch(Fn.constVoid);
 
-          try {
-            await Promise.race([drainAll, timeout]);
-          } finally {
-            abortTimeout.abort();
+            let didTimeout = false;
+
+            try {
+              const outcome = await Promise.race([
+                drainAll.then(() => "drained" as const),
+                timeout,
+              ]);
+
+              didTimeout = outcome === "timeout";
+            } finally {
+              abortTimeout.abort();
+            }
+
+            if (didTimeout) {
+              shutdownAbort.abort();
+
+              const settleAbort = new AbortController();
+
+              try {
+                await Promise.race([
+                  drainAll,
+                  sleepMs(
+                    Math.min(WORKER_ABORT_SETTLE_MS, stopTimeoutMs),
+                    null,
+                    { signal: settleAbort.signal }
+                  ).catch(Fn.constVoid),
+                ]);
+              } finally {
+                settleAbort.abort();
+              }
+            }
+
+            boss.markWorkersDrained?.();
+
+            return didTimeout;
+          });
+
+          if (timedOut) {
+            yield* Effect.logWarning(
+              "Timed out draining queue workers during shutdown; aborted in-flight worker fibers",
+              { stopTimeoutMs }
+            );
           }
         }).pipe(Effect.ignore)
       );
@@ -2167,7 +2225,7 @@ export const makeQueueWorkersLive = (options?: {
               await Promise.all(
                 jobs.map((job) =>
                   run(consumeQueueJobs([job], queueName), {
-                    signal: job.signal,
+                    signal: AbortSignal.any([job.signal, shutdownAbort.signal]),
                   })
                 )
               );

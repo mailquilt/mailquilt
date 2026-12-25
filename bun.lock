@@ -88,6 +88,7 @@
       "devDependencies": {
         "@effect/vitest": "catalog:",
         "@repo/typescript-config": "workspace:*",
+        "@types/bun": "catalog:",
         "@types/node": "catalog:",
         "typescript": "catalog:",
         "vitest": "catalog:",

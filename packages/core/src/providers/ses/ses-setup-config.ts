@@ -1,5 +1,4 @@
-import { Config, Context, Effect, Layer, Option } from "effect";
-import type { Redacted } from "effect";
+import { Config, Context, Effect, Layer, Option, Redacted } from "effect";
 
 const DEFAULT_ROLE_TEMPLATE_URL =
   "https://mailquilt-public-assets.s3.ap-southeast-2.amazonaws.com/cfn/v1/mailquilt-ses-role-v1.yaml";
@@ -44,7 +43,18 @@ const optionalTrimmed = (name: string) =>
   );
 
 const optionalRedacted = (name: string) =>
-  Config.Redacted(name).pipe(Config.option);
+  Config.Redacted(name).pipe(
+    Config.option,
+    Config.map(
+      Option.flatMap((value) => {
+        const trimmed = Redacted.value(value).trim();
+
+        return trimmed === ""
+          ? Option.none()
+          : Option.some(Redacted.make(trimmed));
+      })
+    )
+  );
 
 /**
  * Reads optional AWS CloudFormation template URLs and hosted IAM Role

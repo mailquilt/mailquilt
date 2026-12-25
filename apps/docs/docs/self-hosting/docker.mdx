@@ -196,7 +196,7 @@ cosign verify-attestation \
 ## Health checks, backups, and upgrades
 
 - **Health endpoint:** `GET /health` returns HTTP `200` when the server and PostgreSQL are healthy. `compose.yaml` checks it every 10 seconds with a 30-second start period.
-- **Graceful shutdown:** `compose.yaml` sets `stop_grace_period: 45s` so an in-flight Campaign batch and System Mailer queue can drain cleanly before exit.
+- **Graceful shutdown:** `compose.yaml` sets `stop_grace_period: 90s` so queue workers (20s), HTTP (10s), tracking events (15s), queue SQL close (5s), billing usage (5s), the System Mailer (10s), Redis (2s), and automations/API-key flushers (5s) can drain cleanly (up to 72s sequential worst case) before exit.
 - **Backups:** Back up both your PostgreSQL database (`pg_dump`) and your `.env` file. Losing `ENCRYPTION_KEYS` makes stored Provider Connection credentials unreadable and invalidates existing signed unsubscribe, preferences, confirmation, and Amazon SNS webhook links.
 - **Upgrades:** Pin `MAILQUILT_VERSION` to the new release tag, pull the image, and recreate the `app` container. Migrations are expand-then-contract and run automatically on boot:
 

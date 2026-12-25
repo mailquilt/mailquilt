@@ -946,6 +946,7 @@ export type {
 
 export {
   sendTelemetryHeartbeat,
+  TelemetryConfigFromEnv,
   TelemetryFromEnv,
 } from "./observability/telemetry.ts";
 

@@ -55,7 +55,7 @@ Mailquilt ships a dedicated [`compose.coolify.yaml`](https://github.com/mailquil
 
 - **Keep your generated `ENCRYPTION_KEYS` backed up.** Copy the evaluated value of `ENCRYPTION_KEYS` from Coolify's environment tab into your password manager or backup vault. Losing it makes saved Provider Connection credentials unreadable and invalidates existing signed links and Amazon SNS webhook URLs.
 - **Persistent PostgreSQL volume.** `compose.coolify.yaml` mounts a named `postgres` volume at `/var/lib/postgresql` and schedules regular health checks with `pg_isready`. Enable Coolify's scheduled PostgreSQL backups for production installs.
-- **Graceful stops.** `stop_grace_period: 45s` lets active Campaign batches and System Mailer sends finish cleanly during redeployments.
+- **Graceful stops.** `stop_grace_period: 90s` lets queue workers, HTTP requests, buffered flushers, and System Mailer sends drain cleanly (up to 72s sequential worst case) during redeployments.
 - **Separate public domain (optional).** To serve unsubscribe, preferences, confirmation, signup pages, and uploaded images from a cookieless domain (for example `https://pages.example.com`), point a second HTTPS domain at the same `mailquilt` service, add `PUBLIC_PAGES_URL=${PUBLIC_PAGES_URL:-}` under `mailquilt.environment` in Coolify's compose editor, and set `PUBLIC_PAGES_URL=https://pages.example.com`.
 
 ## Next steps

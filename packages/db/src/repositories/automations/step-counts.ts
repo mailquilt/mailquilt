@@ -187,27 +187,33 @@ export const makeStepCountManager = (
 
     const flushPendingStepCounts = flushSemaphore.withPermits(1)(
       Effect.gen(function* flushStepCounts() {
-        if (pendingStepCounts.size === 0) {
+        const batch = yield* Effect.uninterruptible(
+          Effect.sync(() => {
+            const entries = [...pendingStepCounts.values()].toSorted((a, b) => {
+              const orgCmp = compareAscii(a.organizationId, b.organizationId);
+
+              if (orgCmp !== 0) {
+                return orgCmp;
+              }
+
+              const verCmp = compareAscii(a.versionId, b.versionId);
+
+              if (verCmp !== 0) {
+                return verCmp;
+              }
+
+              return compareAscii(a.stepId, b.stepId);
+            });
+
+            pendingStepCounts.clear();
+
+            return entries;
+          })
+        );
+
+        if (batch.length === 0) {
           return;
         }
-
-        const batch = [...pendingStepCounts.values()].toSorted((a, b) => {
-          const orgCmp = compareAscii(a.organizationId, b.organizationId);
-
-          if (orgCmp !== 0) {
-            return orgCmp;
-          }
-
-          const verCmp = compareAscii(a.versionId, b.versionId);
-
-          if (verCmp !== 0) {
-            return verCmp;
-          }
-
-          return compareAscii(a.stepId, b.stepId);
-        });
-
-        pendingStepCounts.clear();
 
         for (
           let offset = 0;
@@ -322,12 +328,19 @@ export const makeStepCountManager = (
             )
             .pipe(
               Effect.orDie,
+              Effect.onInterrupt(() =>
+                Effect.sync(() => {
+                  requeueStepCountChunk(batch.slice(offset));
+                })
+              ),
               Effect.catchCause((cause) =>
                 Cause.hasInterruptsOnly(cause)
                   ? Effect.failCause(cause)
-                  : Effect.sync(() => {
-                      requeueStepCountChunk(chunk);
-                    }).pipe(
+                  : Effect.uninterruptible(
+                      Effect.sync(() => {
+                        requeueStepCountChunk(chunk);
+                      })
+                    ).pipe(
                       Effect.andThen(
                         Effect.logWarning(
                           "Failed to flush coalesced automation_step_counts updates"
@@ -337,7 +350,7 @@ export const makeStepCountManager = (
               )
             );
         }
-      }).pipe(Effect.uninterruptible)
+      })
     );
 
     const enqueueCommittedStepCounts = (deltas: readonly StepCountDelta[]) =>
@@ -400,7 +413,7 @@ export const makeStepCountManager = (
       });
 
     if (coalesceStepCounts) {
-      // WARNING: register the shutdown drain before forkScoped so LIFO scope close interrupts the periodic loop first (waiting for any in-flight uninterruptible flush) and then drains remaining deltas.
+      // WARNING: register the shutdown drain before forkScoped so LIFO scope close interrupts the periodic loop first (waiting for any in-flight flush to unwind) and then drains remaining deltas within STEP_COUNT_SHUTDOWN_FLUSH_TIMEOUT.
       yield* Effect.addFinalizer(() =>
         flushPendingStepCounts.pipe(
           Effect.timeoutOption(STEP_COUNT_SHUTDOWN_FLUSH_TIMEOUT),

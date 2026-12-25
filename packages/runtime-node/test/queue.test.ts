@@ -3259,10 +3259,14 @@ describe("QueueWorkersLive and maintenance", () => {
 
         const boundedScope = yield* Scope.make();
         let boundedClosed = false;
+        let workersDrainedMarked = false;
         const hangForever = yield* Deferred.make<undefined>();
 
         const hangingBoss = Layer.mock(Boss, {
           insert: () => Promise.resolve(null),
+          markWorkersDrained: () => {
+            workersDrainedMarked = true;
+          },
           offWork: () => Effect.runPromise(Deferred.await(hangForever)),
           schedule: () => Promise.resolve(),
           // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
@@ -3286,6 +3290,27 @@ describe("QueueWorkersLive and maintenance", () => {
         );
 
         assert.isTrue(boundedClosed);
+        assert.isTrue(workersDrainedMarked);
+
+        const drainedFlag = { value: true };
+        let drainedStopOptions: StopOptions | undefined;
+
+        yield* acquireBoss(
+          () => ({
+            createQueue: () => Promise.resolve(),
+            on: () => {},
+            start: () => Promise.resolve(),
+            stop: (options?: StopOptions) => {
+              drainedStopOptions = options;
+
+              return Promise.resolve();
+            },
+            updateQueue: () => Promise.resolve(),
+          }),
+          { workersDrained: drainedFlag }
+        ).pipe(Effect.scoped);
+
+        assert.deepStrictEqual(drainedStopOptions, { graceful: false });
       })
   );
 

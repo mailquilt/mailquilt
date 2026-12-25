@@ -448,6 +448,37 @@ export const makeTelemetryLayer = (options: TelemetryLayerOptions) =>
     })
   );
 
+const readTelemetryEnvSettings = Effect.gen(
+  function* readTelemetryEnvSettings() {
+    const rawDisabled = yield* Config.option(
+      Config.String("DISABLE_TELEMETRY")
+    ).pipe(Effect.orDie);
+
+    const rawHost = yield* Config.option(Config.String("POSTHOG_HOST")).pipe(
+      Effect.orDie
+    );
+
+    const explicitDisabled = yield* parseOptionalBooleanFlag(
+      "DISABLE_TELEMETRY",
+      Option.getOrUndefined(rawDisabled)
+    );
+
+    const host = yield* parsePostHogHost(Option.getOrUndefined(rawHost)).pipe(
+      Effect.orDie
+    );
+
+    return { explicitDisabled, host };
+  }
+);
+
+/**
+ * Validates `DISABLE_TELEMETRY` and `POSTHOG_HOST` before database migrations
+ * run so typos fail startup without mutating Postgres schemas.
+ */
+export const TelemetryConfigFromEnv = Layer.effectDiscard(
+  readTelemetryEnvSettings
+);
+
 /**
  * Configures server-side telemetry from the environment (ADR 0024):
  *
@@ -463,10 +494,7 @@ export const makeTelemetryLayer = (options: TelemetryLayerOptions) =>
 export const TelemetryFromEnv = Layer.unwrap(
   Effect.gen(function* telemetryFromEnv() {
     const { hosted } = yield* DeploymentMode;
-
-    const rawDisabled = yield* Config.option(
-      Config.String("DISABLE_TELEMETRY")
-    ).pipe(Effect.orDie);
+    const { explicitDisabled, host } = yield* readTelemetryEnvSettings;
 
     const rawDoNotTrack = yield* Config.option(
       Config.String("DO_NOT_TRACK")
@@ -485,19 +513,6 @@ export const TelemetryFromEnv = Layer.unwrap(
     const rawApiKey = yield* Config.option(
       Config.Redacted("POSTHOG_API_KEY")
     ).pipe(Effect.orDie);
-
-    const rawHost = yield* Config.option(Config.String("POSTHOG_HOST")).pipe(
-      Effect.orDie
-    );
-
-    const explicitDisabled = yield* parseOptionalBooleanFlag(
-      "DISABLE_TELEMETRY",
-      Option.getOrUndefined(rawDisabled)
-    );
-
-    const host = yield* parsePostHogHost(Option.getOrUndefined(rawHost)).pipe(
-      Effect.orDie
-    );
 
     const disabledByEnvironment =
       explicitDisabled ||
