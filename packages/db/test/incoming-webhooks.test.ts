@@ -449,7 +449,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             const sql = yield* SqlClient.SqlClient;
 
             yield* sql`
-              insert into contact_fields (id, organization_id, key, label, type)
+              insert into contact_fields (id, organization_id, key, name, type)
               values ('fld_01h455vb4pex5vsknk084sn02q', ${ORG_ID}, 'plan', 'Plan', 'text')
             `;
           }).pipe(Effect.provide(pg));
