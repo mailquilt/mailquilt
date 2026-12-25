@@ -525,4 +525,49 @@ layer(TestApp, { timeout: "2 minutes" })("Lists", (test) => {
         assert.strictEqual(missingList._tag, "ListNotFound");
       })
   );
+
+  test.effect(
+    "refuses to resend a confirmation email for a suspended Organization",
+    () =>
+      Effect.gen(function* refuseSuspendedResendConfirmation() {
+        const { client, params } = yield* ownOrganization;
+        const inbox = yield* QueueInbox;
+        const sql = yield* SqlClient.SqlClient;
+
+        const doubleOptInList = yield* client.lists.create({
+          params,
+          payload: { doubleOptIn: true, name: "Suspended news" },
+        });
+
+        const pendingContact = yield* client.contacts.create({
+          params,
+          payload: {
+            email: "suspended-pending@example.com",
+            listIds: [doubleOptInList.id],
+          },
+        });
+
+        yield* inbox.takeAll;
+
+        yield* sql`
+          update organizations
+          set suspended_at = now(),
+              suspended_reason = 'Policy violation'
+          where id = ${params.organizationId}
+        `;
+
+        const error = yield* client.lists
+          .resendConfirmation({
+            params: {
+              ...params,
+              contactId: pendingContact.id,
+              listId: doubleOptInList.id,
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(error._tag, "OrganizationSuspended");
+        assert.lengthOf(yield* inbox.takeAll, 0);
+      })
+  );
 });

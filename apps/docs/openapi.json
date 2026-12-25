@@ -7849,7 +7849,7 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "InsufficientScope | BillingAccountReadOnly | OrganizationSuspended",
             "content": {
               "application/json": {
                 "schema": {
@@ -7859,6 +7859,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     }
                   ]
                 }
@@ -25015,7 +25018,9 @@
                           "no-sending-domain",
                           "sending-domain-not-ready",
                           "organization-suspended",
-                          "tracking-domain-required"
+                          "tracking-domain-required",
+                          "billing-read-only",
+                          "plan-volume-limit-reached"
                         ]
                       },
                       {
@@ -27636,7 +27641,9 @@
                               "no-sending-domain",
                               "sending-domain-not-ready",
                               "organization-suspended",
-                              "tracking-domain-required"
+                              "tracking-domain-required",
+                              "billing-read-only",
+                              "plan-volume-limit-reached"
                             ]
                           },
                           {
@@ -27933,7 +27940,9 @@
                           "no-sending-domain",
                           "sending-domain-not-ready",
                           "organization-suspended",
-                          "tracking-domain-required"
+                          "tracking-domain-required",
+                          "billing-read-only",
+                          "plan-volume-limit-reached"
                         ]
                       },
                       {

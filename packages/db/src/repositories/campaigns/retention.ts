@@ -29,7 +29,8 @@ interface ExpiredCampaignRow {
 
 interface PruneChunkRow {
   readonly deleted: number;
-  readonly last_campaign_id: string | null;
+  readonly first_campaign_id: string | null;
+  readonly has_earlier_rows: boolean;
 }
 
 const findExpiredTerminalCampaignWindow = (
@@ -111,7 +112,14 @@ const deleteExpiredRecipientChunk = (
       )
       select
         count(*)::int as deleted,
-        max(campaign_id) as last_campaign_id
+        min(campaign_id) as first_campaign_id,
+        exists (
+          select 1
+          from campaign_recipients as r
+          where r.campaign_id = any(${sqlTextArray(campaignIds)})
+            ${minCampaignClause}
+            and r.campaign_id < (select min(campaign_id) from removed)
+        ) as has_earlier_rows
       from removed
     `)
     .pipe(
@@ -175,7 +183,8 @@ export const makeCampaignRetentionMethods = (db: EffectPgDatabase) =>
               );
 
             const deleted = rows[0]?.deleted ?? 0;
-            const lastCampaignId = rows[0]?.last_campaign_id ?? null;
+            const firstCampaignId = rows[0]?.first_campaign_id ?? null;
+            const hasEarlierRows = rows[0]?.has_earlier_rows === true;
 
             totalDeleted += deleted;
 
@@ -183,11 +192,13 @@ export const makeCampaignRetentionMethods = (db: EffectPgDatabase) =>
               chunksExecuted += 1;
             }
 
-            if (deleted < chunkSize || lastCampaignId === null) {
+            if (deleted < chunkSize || firstCampaignId === null) {
               break;
             }
 
-            minCampaignId = lastCampaignId;
+            if (!hasEarlierRows) {
+              minCampaignId = firstCampaignId;
+            }
           }
 
           yield* markPrunedCampaigns(db, windowCampaignIds);

@@ -50,6 +50,8 @@ const MissedScheduleReasonSchema = Schema.Literals([
   "sending-domain-not-ready",
   "organization-suspended",
   "tracking-domain-required",
+  "billing-read-only",
+  "plan-volume-limit-reached",
 ]);
 
 export type MissedScheduleReason = typeof MissedScheduleReasonSchema.Type;

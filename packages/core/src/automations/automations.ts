@@ -31,7 +31,7 @@ import {
   withFooterHtml,
   withFooterText,
 } from "@repo/domain";
-import { DateTime, Duration, Effect, Option, Schema } from "effect";
+import { Cause, DateTime, Duration, Effect, Option, Schema } from "effect";
 import type { Types } from "effect";
 
 import { CurrentUser } from "../account/current-user.ts";
@@ -51,6 +51,7 @@ import {
 } from "../campaigns/unsubscribe.ts";
 import { DeploymentMode } from "../instance/instance-config.ts";
 import { preferencesUrl } from "../lists/preferences-link.ts";
+import { scrubLogText } from "../observability/log-scrub.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
 import {
@@ -76,6 +77,7 @@ import {
   requireReadySendingDomain,
   requireReadySendingDomainCached,
 } from "../sending-domains/sending-domains.ts";
+import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import { plainTextOf } from "../shared/plain-text.ts";
 import { AdvanceAutomationRun } from "./advance-automation-run.ts";
 import { emitAutomationTrigger } from "./automation-triggers.ts";
@@ -1079,7 +1081,22 @@ const executeSendStep = (
               versionId: run.versionId,
             });
 
-            yield* recordHostedAcceptedSend;
+            const organizationId = yield* currentOrganizationId;
+
+            yield* recordHostedAcceptedSend.pipe(
+              catchNonInterruptCause((cause) =>
+                Effect.logWarning(
+                  "Failed to record hosted send usage after automation send committed",
+                  {
+                    automationId: run.automationId,
+                    cause: scrubLogText(Cause.pretty(cause)),
+                    organizationId,
+                    runId: run.runId,
+                    stepId: step.id,
+                  }
+                )
+              )
+            );
 
             return advanced;
           }),

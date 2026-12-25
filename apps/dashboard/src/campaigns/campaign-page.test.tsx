@@ -1107,6 +1107,133 @@ describe("one campaign's page", () => {
     });
   });
 
+  it("explains billing read-only and monthly send cap missed schedules accurately without suspension copy", async () => {
+    const readOnlyDraft = {
+      ...DRAFT,
+      schedule: {
+        at: "2026-11-25T09:00:00.000Z",
+        missed: "billing-read-only",
+        timeZone: "UTC",
+      },
+    };
+
+    server.use(
+      ...ready({ hosted: true }),
+      http.get(`${ORGANIZATION}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: {
+            betaMonthlyLimit: null,
+            billingInterval: "monthly",
+            createdAt: "2026-11-01T09:00:00.000Z",
+            deleteAfter: "2026-12-25T09:00:00.000Z",
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            firstSendAt: null,
+            graceEndsAt: null,
+            hasProviderCustomer: true,
+            hasProviderSubscription: false,
+            highVolumeVerificationRequestedAt: null,
+            highVolumeVerifiedAt: null,
+            id: "bac_01h455vb4pex5vsknk084sn02q",
+            monthlySendLimit: 10_000,
+            organizationCount: 1,
+            organizationLimit: 2,
+            ownerUserId: "usr_01h455vb4pex5vsknk084sn02q",
+            perOrganizationMonthlySendLimit: null,
+            plan: "pro",
+            provider: "creem",
+            readOnlySince: "2026-11-24T09:00:00.000Z",
+            status: "read_only",
+            trialEndsAt: null,
+            trialExtendedAt: null,
+            updatedAt: "2026-11-24T09:00:00.000Z",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.get(CAMPAIGN, () => HttpResponse.json(readOnlyDraft))
+    );
+    renderPage();
+
+    await screen.findByText(
+      "This billing account was read-only then, so it went back to being a draft. Reactivate your plan in Billing before scheduling it again or sending it now."
+    );
+    expect(screen.queryByText(/suspended/u)).toBeNull();
+    expect(screen.queryByText("Schedule it again, or send it now.")).toBeNull();
+
+    cleanup();
+
+    const volumeLimitDraft = {
+      ...DRAFT,
+      schedule: {
+        at: "2026-11-25T09:00:00.000Z",
+        missed: "plan-volume-limit-reached",
+        timeZone: "UTC",
+      },
+    };
+
+    server.use(
+      ...ready({ hosted: true }),
+      http.get(`${ORGANIZATION}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: {
+            betaMonthlyLimit: null,
+            billingInterval: "monthly",
+            createdAt: "2026-11-01T09:00:00.000Z",
+            deleteAfter: null,
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            firstSendAt: null,
+            graceEndsAt: null,
+            hasProviderCustomer: true,
+            hasProviderSubscription: true,
+            highVolumeVerificationRequestedAt: null,
+            highVolumeVerifiedAt: null,
+            id: "bac_01h455vb4pex5vsknk084sn02q",
+            monthlySendLimit: 10_000,
+            organizationCount: 1,
+            organizationLimit: 2,
+            ownerUserId: "usr_01h455vb4pex5vsknk084sn02q",
+            perOrganizationMonthlySendLimit: null,
+            plan: "pro",
+            provider: "creem",
+            readOnlySince: null,
+            status: "active",
+            trialEndsAt: null,
+            trialExtendedAt: null,
+            updatedAt: "2026-11-24T09:00:00.000Z",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: {
+            alert100SentAt: "2026-11-24T09:00:00.000Z",
+            alert80SentAt: "2026-11-20T09:00:00.000Z",
+            combinedAllowance: null,
+            combinedSentCount: null,
+            combinedSoftBufferLimit: null,
+            highVolumeVerificationRequestedAt: null,
+            monthlyAllowance: 10_000,
+            organizationBreakdown: null,
+            periodEnd: "2026-12-01T09:00:00.000Z",
+            periodStart: "2026-11-01T09:00:00.000Z",
+            sentCount: 10_000,
+            softBufferLimit: 11_000,
+          },
+        })
+      ),
+      http.get(CAMPAIGN, () => HttpResponse.json(volumeLimitDraft))
+    );
+    renderPage();
+
+    await screen.findByText(
+      "This organization had reached its monthly send cap then, so it went back to being a draft. Upgrade your plan or add capacity in Billing, or wait for the next billing period, before scheduling it again or sending it now."
+    );
+    expect(screen.queryByText(/suspended/u)).toBeNull();
+    expect(screen.queryByText("Schedule it again, or send it now.")).toBeNull();
+  });
+
   it("unblocks a missed tracking-domain draft once open and click tracking are turned off", async () => {
     const missedUntracked = {
       ...DRAFT,

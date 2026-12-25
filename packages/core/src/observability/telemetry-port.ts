@@ -467,6 +467,8 @@ export type TelemetryEvent =
           | "no_recipients"
           | "domain_not_ready"
           | "organization_suspended"
+          | "billing_read_only"
+          | "plan_volume_limit_reached"
           | "other";
       };
     }
