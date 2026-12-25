@@ -2600,8 +2600,10 @@ export const CampaignPage = ({
     campaign.data !== null &&
     isUnsent(campaign.data);
 
+  const hostedUnsent = unsent && instanceStatus.data?.hosted === true;
+
   const billing = useOrganizationBilling(organization.id, {
-    enabled: instanceStatus.data?.hosted === true && unsent,
+    enabled: hostedUnsent,
   });
 
   const count = useRecipientCount(
@@ -2614,19 +2616,33 @@ export const CampaignPage = ({
   const refreshPages = useRefreshCampaignPages(organization.id);
   const seenStatus = useRef(campaign.data?.status);
   const status = campaign.data?.status;
+  const { refetch: billingAgain } = billing;
   const { refetch: countAgain } = count;
   const { refetch: checkedAgain } = domains;
   const { refetch: connectionsAgain } = connections;
 
-  // WARNING: a scheduled Campaign that couldn't start at its time comes back as a draft; the count, domains, connections, and organization kept from while it waited would say who'd get it now and whether it can go, so they're asked for again. Declared before the effect below, which moves seenStatus on.
+  // WARNING: a scheduled Campaign that couldn't start at its time comes back as a draft; the count, domains, connections, billing, and organization kept from while it waited would say who'd get it now and whether it can go, so they're asked for again. Declared before the effect below, which moves seenStatus on.
   useEffect(() => {
     if (seenStatus.current === "scheduled" && status === "draft") {
       countAgain();
       checkedAgain();
       connectionsAgain();
+
+      if (hostedUnsent) {
+        billingAgain();
+      }
+
       void refreshOrganization();
     }
-  }, [checkedAgain, connectionsAgain, countAgain, refreshOrganization, status]);
+  }, [
+    billingAgain,
+    checkedAgain,
+    connectionsAgain,
+    countAgain,
+    hostedUnsent,
+    refreshOrganization,
+    status,
+  ]);
 
   // WARNING: only a send this page watched finish gets a toast; a Campaign opened already sent doesn't.
   useEffect(() => {
@@ -2667,7 +2683,6 @@ export const CampaignPage = ({
   ]);
 
   const trackedUnsent = isTrackedUnsent(campaign.data);
-  const hostedUnsent = unsent && instanceStatus.data?.hosted === true;
 
   // WARNING: a draft's or scheduled Campaign's page waits for its recipient count, instance hosted mode (and billing on hosted installs) so readiness and Send now / Schedule never flip after the page draws.
   const queries = unsent
