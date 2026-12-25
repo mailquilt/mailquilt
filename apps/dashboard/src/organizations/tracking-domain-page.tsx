@@ -1,7 +1,8 @@
-import { Banner, Button, LinkButton } from "@cloudflare/kumo";
+import { Banner, Button, Input, LinkButton } from "@cloudflare/kumo";
 import { hasRole, DnsLookupFailed, DomainName } from "@repo/domain";
 import type { CampaignId, Organization } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
+import type { AnyFieldApi } from "@tanstack/react-form";
 import { DateTime, Schema } from "effect";
 import {
   Fragment,
@@ -30,6 +31,7 @@ import {
   dnsHostMeta,
   formatRecordNameForHost,
 } from "../domains/registrar-format.ts";
+import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ArrowSquareOutIcon, CheckIcon } from "../icons/icons.tsx";
@@ -287,6 +289,84 @@ const CnameRecordBlock = ({
   );
 };
 
+const InlineTrackingDomainField = ({
+  actionLabel,
+  busy,
+  description,
+  field,
+  formId,
+  inputRef,
+}: {
+  readonly actionLabel: string;
+  readonly busy: boolean;
+  readonly description: React.ReactNode;
+  readonly field: AnyFieldApi;
+  readonly formId: string;
+  readonly inputRef: React.RefObject<HTMLInputElement | null>;
+}) => {
+  const inputId = useId();
+  const labelId = `${inputId}-label`;
+  const helperId = `${inputId}-helper`;
+  const errorId = `${inputId}-error`;
+  const { message, submissions } = useFieldError(field);
+  const invalid = message !== undefined;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label
+        className="text-base font-medium text-kumo-default"
+        htmlFor={inputId}
+        id={labelId}
+      >
+        Tracking domain
+      </label>
+      <div className="grid grid-cols-1 gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <Input
+          aria-describedby={invalid ? errorId : helperId}
+          aria-invalid={invalid}
+          aria-labelledby={labelId}
+          autoCapitalize="none"
+          autoComplete="off"
+          className="w-full min-w-0 font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+          id={inputId}
+          name={field.name}
+          onChange={(event) => field.handleChange(event.target.value)}
+          placeholder="track.yourdomain.com"
+          ref={inputRef}
+          size="base"
+          spellCheck={false}
+          value={String(field.state.value)}
+          variant={invalid ? "error" : "default"}
+        />
+        <BusyButton
+          busy={busy}
+          busyLabel="Saving…"
+          className="shrink-0 max-sm:order-3 max-sm:mt-1.5 max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+          form={formId}
+          type="submit"
+          variant="primary"
+        >
+          {actionLabel}
+        </BusyButton>
+        {invalid ? (
+          <p
+            className="text-sm text-kumo-danger sm:col-span-2"
+            id={errorId}
+            key={submissions}
+            role="alert"
+          >
+            {message}
+          </p>
+        ) : (
+          <p className="text-sm text-kumo-subtle sm:col-span-2" id={helperId}>
+            {description}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const DomainEntryForm = ({
   actionLabel,
   busy,
@@ -390,20 +470,31 @@ const DomainEntryForm = ({
           }}
           name="trackingDomain"
         >
-          {(field) => (
-            <FormField
-              autoCapitalize="none"
-              autoComplete="off"
-              className="w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-              description={fieldDescription}
-              field={field}
-              label="Tracking domain"
-              placeholder="track.yourdomain.com"
-              ref={inputRef}
-              size="base"
-              spellCheck={false}
-            />
-          )}
+          {(field) =>
+            onCancel === undefined || cancelLabel === undefined ? (
+              <InlineTrackingDomainField
+                actionLabel={actionLabel}
+                busy={busy}
+                description={fieldDescription}
+                field={field}
+                formId={formId}
+                inputRef={inputRef}
+              />
+            ) : (
+              <FormField
+                autoCapitalize="none"
+                autoComplete="off"
+                className="w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                description={fieldDescription}
+                field={field}
+                label="Tracking domain"
+                placeholder="track.yourdomain.com"
+                ref={inputRef}
+                size="base"
+                spellCheck={false}
+              />
+            )
+          }
         </form.Field>
 
         {error === null ? null : (
@@ -414,8 +505,8 @@ const DomainEntryForm = ({
           />
         )}
 
-        <div className="mq-form-end">
-          {onCancel === undefined || cancelLabel === undefined ? null : (
+        {onCancel === undefined || cancelLabel === undefined ? null : (
+          <div className="mq-form-end">
             <Button
               disabled={busy}
               onClick={onCancel}
@@ -424,17 +515,17 @@ const DomainEntryForm = ({
             >
               {cancelLabel}
             </Button>
-          )}
-          <BusyButton
-            busy={busy}
-            busyLabel="Saving…"
-            form={formId}
-            type="submit"
-            variant="primary"
-          >
-            {actionLabel}
-          </BusyButton>
-        </div>
+            <BusyButton
+              busy={busy}
+              busyLabel="Saving…"
+              form={formId}
+              type="submit"
+              variant="primary"
+            >
+              {actionLabel}
+            </BusyButton>
+          </div>
+        )}
       </form>
 
       <TrackedLinkPreview trackingDomain={typed} />
