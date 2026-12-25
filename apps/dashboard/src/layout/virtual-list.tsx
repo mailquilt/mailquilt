@@ -11,7 +11,9 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react";
 
@@ -65,6 +67,7 @@ export interface VirtualListProps<T> {
   readonly className?: string;
   readonly estimateSize: number;
   readonly getItemKey?: (item: T, index: number) => string | number;
+  readonly header?: React.ReactNode;
   readonly id?: string;
   readonly innerClassName?: string;
   readonly items: readonly T[];
@@ -93,6 +96,7 @@ export const VirtualList = <T,>({
   className,
   estimateSize,
   getItemKey,
+  header,
   id,
   innerClassName,
   items,
@@ -106,7 +110,37 @@ export const VirtualList = <T,>({
   tabIndex,
 }: VirtualListProps<T>) => {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const hasHeader = header !== undefined;
+  const [scrollMargin, setScrollMargin] = useState(0);
   const fallbackHeight = maxHeight ?? DEFAULT_FALLBACK_HEIGHT;
+
+  useLayoutEffect(() => {
+    if (!hasHeader) {
+      setScrollMargin(0);
+
+      return;
+    }
+
+    const updateMargin = () => {
+      const next = innerRef.current?.offsetTop ?? 0;
+
+      setScrollMargin((prev) => (prev === next ? prev : next));
+    };
+
+    updateMargin();
+
+    const scrollEl = scrollRef.current;
+
+    if (scrollEl === null || typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const observer = new ResizeObserver(updateMargin);
+    observer.observe(scrollEl);
+
+    return () => observer.disconnect();
+  }, [hasHeader]);
 
   const observeElementRect = useCallback(
     (
@@ -152,6 +186,7 @@ export const VirtualList = <T,>({
       : undefined,
     observeElementRect,
     overscan,
+    scrollMargin,
   });
 
   useImperativeHandle(
@@ -179,8 +214,19 @@ export const VirtualList = <T,>({
 
   const virtualItems = virtualizer.getVirtualItems();
 
-  const wrapperRole =
-    role === "rowgroup" || role === "listbox" ? "presentation" : undefined;
+  let innerRole: React.AriaRole | undefined;
+  let rowRole: React.AriaRole | undefined;
+
+  if (role === "table") {
+    innerRole = "rowgroup";
+    rowRole = "presentation";
+  } else if (role === "rowgroup" || role === "listbox") {
+    innerRole = "presentation";
+    rowRole = "presentation";
+  }
+
+  const resolvedMaxHeight =
+    maxHeight === undefined ? undefined : maxHeight + scrollMargin;
 
   return (
     <div
@@ -194,15 +240,19 @@ export const VirtualList = <T,>({
       role={role}
       // SAFETY: CSS custom properties are accepted by React at runtime but omitted from React.CSSProperties.
       style={
-        maxHeight === undefined
+        resolvedMaxHeight === undefined
           ? undefined
-          : ({ "--mq-vlist-max-h": `${maxHeight}px` } as React.CSSProperties)
+          : ({
+              "--mq-vlist-max-h": `${resolvedMaxHeight}px`,
+            } as React.CSSProperties)
       }
       tabIndex={tabIndex}
     >
+      {header}
       <div
         className={`mq-vlist-inner relative w-full ${innerClassName ?? ""}`}
-        role={wrapperRole}
+        ref={innerRef}
+        role={innerRole}
         // SAFETY: CSS custom properties are accepted by React at runtime but omitted from React.CSSProperties.
         style={
           {
@@ -223,11 +273,11 @@ export const VirtualList = <T,>({
               data-index={virtualRow.index}
               key={virtualRow.key}
               ref={measureRows ? virtualizer.measureElement : undefined}
-              role={wrapperRole}
+              role={rowRole}
               // SAFETY: CSS custom properties are accepted by React at runtime but omitted from React.CSSProperties.
               style={
                 {
-                  "--mq-vlist-y": `${virtualRow.start}px`,
+                  "--mq-vlist-y": `${virtualRow.start - virtualizer.options.scrollMargin}px`,
                 } as React.CSSProperties
               }
             >

@@ -372,4 +372,46 @@ describe("SearchablePickerList and SearchablePicker", () => {
       listboxAfterFilter: null,
     });
   });
+
+  it("exposes table → rowgroup → presentation → row semantics when VirtualList renders a sticky header", () => {
+    render(
+      <VirtualList
+        aria-label="Segments"
+        aria-rowcount={2}
+        estimateSize={48}
+        header={
+          <div className="sticky top-0 z-20" role="rowgroup">
+            <div className="contents" role="row">
+              <div role="columnheader">Segment</div>
+            </div>
+          </div>
+        }
+        items={[{ id: "s1", label: "Active readers" }]}
+        renderItem={(item) => (
+          <div role="row">
+            <span role="cell">{item.label}</span>
+          </div>
+        )}
+        role="table"
+      />
+    );
+
+    const table = screen.getByRole("table", { name: "Segments" });
+
+    expect({
+      bodyRowgroupRole: table
+        .querySelector(".mq-vlist-inner")
+        ?.getAttribute("role"),
+      headerCount: table.querySelectorAll('[role="columnheader"]').length,
+      rowCount: table.querySelectorAll('[role="row"]').length,
+      rowWrapperRole: table
+        .querySelector(".mq-vlist-row")
+        ?.getAttribute("role"),
+    }).toStrictEqual({
+      bodyRowgroupRole: "rowgroup",
+      headerCount: 1,
+      rowCount: 2,
+      rowWrapperRole: "presentation",
+    });
+  });
 });

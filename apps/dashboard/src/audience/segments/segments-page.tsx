@@ -142,38 +142,39 @@ const SegmentsVirtualTable = ({
   const isDesktop = useMediaQuery(MIN_SM_QUERY);
 
   return (
-    <div aria-label="Segments" aria-rowcount={rows.length + 1} role="table">
-      <div
-        className="hidden [scrollbar-gutter:stable] grid-cols-[minmax(0,1fr)_10.5rem_3rem] items-center gap-x-4 overflow-y-auto border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
-        role="rowgroup"
-      >
-        <div className="contents" role="row">
-          <div role="columnheader">Segment</div>
-          <div className="text-right" role="columnheader">
-            Updated
-          </div>
-          <div role="columnheader">
-            <span className="sr-only">Actions</span>
+    <VirtualList
+      aria-label="Segments"
+      aria-rowcount={rows.length + 1}
+      estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
+      getItemKey={(row) => row.segment.id}
+      header={
+        <div
+          className="sticky top-0 z-20 hidden grid-cols-[minmax(0,1fr)_10.5rem_3rem] items-center gap-x-4 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
+          role="rowgroup"
+        >
+          <div className="contents" role="row">
+            <div role="columnheader">Segment</div>
+            <div className="text-right" role="columnheader">
+              Updated
+            </div>
+            <div role="columnheader">
+              <span className="sr-only">Actions</span>
+            </div>
           </div>
         </div>
-      </div>
-      <VirtualList
-        className="[scrollbar-gutter:stable]"
-        estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
-        getItemKey={(row) => row.segment.id}
-        items={rows}
-        maxHeight={SEGMENTS_LIST_MAX_HEIGHT}
-        measureRows
-        renderItem={(row, index) => (
-          <SegmentRow
-            isLast={index === rows.length - 1}
-            onDelete={onDelete}
-            row={row}
-          />
-        )}
-        role="rowgroup"
-      />
-    </div>
+      }
+      items={rows}
+      maxHeight={SEGMENTS_LIST_MAX_HEIGHT}
+      measureRows
+      renderItem={(row, index) => (
+        <SegmentRow
+          isLast={index === rows.length - 1}
+          onDelete={onDelete}
+          row={row}
+        />
+      )}
+      role="table"
+    />
   );
 };
 

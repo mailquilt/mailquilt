@@ -668,40 +668,41 @@ const TagsVirtualTable = ({
   const isDesktop = useMediaQuery(MIN_SM_QUERY);
 
   return (
-    <div aria-label="Tags" aria-rowcount={tags.length + 1} role="table">
-      <div
-        className="hidden [scrollbar-gutter:stable] grid-cols-[minmax(0,1fr)_8rem_9.5rem_3.5rem] items-center gap-x-4 overflow-y-auto border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
-        role="rowgroup"
-      >
-        <div className="contents" role="row">
-          <div role="columnheader">Name</div>
-          <div className="text-right" role="columnheader">
-            Contacts
-          </div>
-          <div role="columnheader">Created</div>
-          <div role="columnheader">
-            <span className="sr-only">Actions</span>
+    <VirtualList
+      aria-label="Tags"
+      aria-rowcount={tags.length + 1}
+      estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
+      getItemKey={(tag) => tag.id}
+      header={
+        <div
+          className="sticky top-0 z-20 hidden grid-cols-[minmax(0,1fr)_8rem_9.5rem_3.5rem] items-center gap-x-4 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
+          role="rowgroup"
+        >
+          <div className="contents" role="row">
+            <div role="columnheader">Name</div>
+            <div className="text-right" role="columnheader">
+              Contacts
+            </div>
+            <div role="columnheader">Created</div>
+            <div role="columnheader">
+              <span className="sr-only">Actions</span>
+            </div>
           </div>
         </div>
-      </div>
-      <VirtualList
-        className="[scrollbar-gutter:stable]"
-        estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
-        getItemKey={(tag) => tag.id}
-        items={tags}
-        maxHeight={TAGS_LIST_MAX_HEIGHT}
-        measureRows={!isDesktop}
-        renderItem={(tag, index) => (
-          <TagRow
-            isLast={index === tags.length - 1}
-            onDelete={onDelete}
-            onRename={onRename}
-            tag={tag}
-          />
-        )}
-        role="rowgroup"
-      />
-    </div>
+      }
+      items={tags}
+      maxHeight={TAGS_LIST_MAX_HEIGHT}
+      measureRows={!isDesktop}
+      renderItem={(tag, index) => (
+        <TagRow
+          isLast={index === tags.length - 1}
+          onDelete={onDelete}
+          onRename={onRename}
+          tag={tag}
+        />
+      )}
+      role="table"
+    />
   );
 };
 
