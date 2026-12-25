@@ -7,18 +7,23 @@ import {
   OrganizationIdSchema,
   UserIdSchema,
 } from "@repo/domain";
-import { DateTime, Effect, Layer, Option } from "effect";
+import { DateTime, Duration, Effect, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
 
 import { CurrentUser } from "../account/current-user.ts";
 import { DeploymentMode, PublicUrl } from "../instance/instance-config.ts";
+import { SystemMailer } from "../instance/system-mailer.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { BillingProvider } from "./billing-provider.ts";
 import type { UpdateSubscriptionRequest } from "./billing-provider.ts";
 import {
+  BILLING_WEBHOOK_MAX_AGE_DAYS,
+  BILLING_WEBHOOK_MAX_FUTURE_SKEW_MINUTES,
   BillingAccounts,
   createBillingCheckout,
   createBillingPortal,
   extendOrganizationTrial,
+  receiveBillingWebhook,
   requestHighVolumeVerification,
   updateBillingPlan,
 } from "./billing.ts";
@@ -223,6 +228,102 @@ describe("billing use-case authorization and rollback", () => {
         assert.strictEqual(providerCalls[0]?.extraOrganizations, 2);
         assert.strictEqual(providerCalls[1]?.billingInterval, "monthly");
         assert.strictEqual(providerCalls[1]?.extraOrganizations, 0);
+      })
+  );
+
+  it.effect(
+    "rejects stale and future-dated billing webhooks before calling applyWebhookEvent and accepts boundary-fresh events",
+    () =>
+      Effect.gen(function* testWebhookFreshnessWindow() {
+        yield* TestClock.setTime(DateTime.toEpochMillis(NOW));
+
+        let applyCalls = 0;
+
+        const runWithOccurredAt = (occurredAt: DateTime.Utc) =>
+          receiveBillingWebhook("{}", "test-sig-aaaa").pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                Layer.succeed(DeploymentMode, { hosted: true }),
+                Layer.mock(SystemMailer, {
+                  send: () => Effect.void,
+                }),
+                Layer.mock(BillingProvider, {
+                  configured: true,
+                  parseWebhookEvent: () =>
+                    Effect.succeed({
+                      _tag: "subscription_canceled" as const,
+                      billingAccountId: BILLING_ACCOUNT_ID,
+                      eventId: "evt_freshness_1",
+                      occurredAt,
+                      provider: "creem" as const,
+                      providerCustomerId: "cust_1",
+                      providerSubscriptionId: "sub_1",
+                    }),
+                  provider: "creem",
+                  verifyWebhookSignature: () => Effect.void,
+                }),
+                Layer.mock(BillingAccounts, {
+                  applyWebhookEvent: () => {
+                    applyCalls += 1;
+
+                    return Effect.succeed({
+                      notification: null,
+                      status: "processed" as const,
+                    });
+                  },
+                })
+              )
+            )
+          );
+
+        const tooOld = DateTime.subtractDuration(
+          NOW,
+          Duration.sum(
+            Duration.days(BILLING_WEBHOOK_MAX_AGE_DAYS),
+            Duration.seconds(1)
+          )
+        );
+
+        const tooFarInFuture = DateTime.addDuration(
+          NOW,
+          Duration.sum(
+            Duration.minutes(BILLING_WEBHOOK_MAX_FUTURE_SKEW_MINUTES),
+            Duration.seconds(1)
+          )
+        );
+
+        const staleError = yield* runWithOccurredAt(tooOld).pipe(Effect.flip);
+        assert.strictEqual(staleError._tag, "InvalidBillingWebhookPayload");
+
+        const futureError = yield* runWithOccurredAt(tooFarInFuture).pipe(
+          Effect.flip
+        );
+
+        assert.strictEqual(futureError._tag, "InvalidBillingWebhookPayload");
+        assert.strictEqual(applyCalls, 0);
+
+        const boundaryOld = DateTime.subtractDuration(
+          NOW,
+          Duration.subtract(
+            Duration.days(BILLING_WEBHOOK_MAX_AGE_DAYS),
+            Duration.seconds(1)
+          )
+        );
+
+        const boundaryFuture = DateTime.addDuration(
+          NOW,
+          Duration.subtract(
+            Duration.minutes(BILLING_WEBHOOK_MAX_FUTURE_SKEW_MINUTES),
+            Duration.seconds(1)
+          )
+        );
+
+        const oldOk = yield* runWithOccurredAt(boundaryOld);
+        const futureOk = yield* runWithOccurredAt(boundaryFuture);
+
+        assert.strictEqual(oldOk, "processed");
+        assert.strictEqual(futureOk, "processed");
+        assert.strictEqual(applyCalls, 2);
       })
   );
 });

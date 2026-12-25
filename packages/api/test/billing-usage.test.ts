@@ -147,7 +147,12 @@ const postCreemWebhook = (payload: {
   };
 }) =>
   Effect.gen(function* sendWebhook() {
-    const rawBody = JSON.stringify(payload);
+    const envelope = {
+      created_at: DateTime.toEpochMillis(yield* DateTime.now),
+      ...payload,
+    };
+
+    const rawBody = JSON.stringify(envelope);
     const headers = new Headers({ "content-type": "application/json" });
     headers.set("creem-signature", signCreemBody(rawBody));
     const fetchWithClock = yield* AppFetchWithClock;

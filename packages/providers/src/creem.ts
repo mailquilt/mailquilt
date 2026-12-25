@@ -18,6 +18,7 @@ import {
 } from "@repo/domain";
 import type { BillingAccountId, BillingInterval, Plan } from "@repo/domain";
 import {
+  DateTime,
   Duration,
   Effect,
   Layer,
@@ -139,6 +140,7 @@ const CreemWebhookObjectSchema = Schema.Struct({
 });
 
 const CreemWebhookEnvelopeSchema = Schema.Struct({
+  created_at: Schema.Number,
   eventType: Schema.String,
   id: Schema.String,
   object: Schema.optionalKey(CreemWebhookObjectSchema),
@@ -302,6 +304,7 @@ const CANCELED_EVENT_TYPES = new Set([
 const classifyWebhookEvent = (
   eventId: string,
   eventType: string,
+  occurredAt: DateTime.Utc,
   fields: ExtractedWebhookFields
 ) => {
   const activationTag = ACTIVATION_EVENT_TAGS.get(eventType);
@@ -325,6 +328,7 @@ const classifyWebhookEvent = (
       eventId,
       extraOrganizations: activationTag === "checkout_completed" ? 0 : null,
       extraVolumeBlocks: activationTag === "checkout_completed" ? 0 : null,
+      occurredAt,
       plan: fields.plan,
       provider: "creem",
       providerCustomerId: fields.providerCustomerId,
@@ -337,6 +341,7 @@ const classifyWebhookEvent = (
       _tag: "subscription_past_due",
       billingAccountId: fields.billingAccountId,
       eventId,
+      occurredAt,
       provider: "creem",
       providerCustomerId: fields.providerCustomerId,
       providerSubscriptionId: fields.providerSubscriptionId,
@@ -348,6 +353,7 @@ const classifyWebhookEvent = (
       _tag: "subscription_canceled",
       billingAccountId: fields.billingAccountId,
       eventId,
+      occurredAt,
       provider: "creem",
       providerCustomerId: fields.providerCustomerId,
       providerSubscriptionId: fields.providerSubscriptionId,
@@ -358,6 +364,7 @@ const classifyWebhookEvent = (
     _tag: "ignored",
     eventId,
     eventType,
+    occurredAt,
     provider: "creem",
   } satisfies BillingWebhookEvent);
 };
@@ -497,13 +504,40 @@ export const creemBillingProviderLayer = (config: CreemBillingConfig) =>
           );
         }
 
+        const createdAtMs = envelope.created_at;
+
+        if (!Number.isSafeInteger(createdAtMs) || createdAtMs <= 0) {
+          return Effect.fail(
+            new InvalidBillingWebhookPayload({
+              detail:
+                "Creem webhook event is missing a valid created_at timestamp.",
+            })
+          );
+        }
+
+        const occurredAt = DateTime.make(createdAtMs);
+
+        if (Option.isNone(occurredAt)) {
+          return Effect.fail(
+            new InvalidBillingWebhookPayload({
+              detail:
+                "Creem webhook event is missing a valid created_at timestamp.",
+            })
+          );
+        }
+
         const fields = extractWebhookFields(
           envelope,
           eventType,
           planByProductId
         );
 
-        return classifyWebhookEvent(eventId, eventType, fields);
+        return classifyWebhookEvent(
+          eventId,
+          eventType,
+          DateTime.toUtc(occurredAt.value),
+          fields
+        );
       };
 
       const addOnItemsFor = (
