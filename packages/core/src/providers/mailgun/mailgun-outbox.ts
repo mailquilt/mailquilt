@@ -226,6 +226,7 @@ const verifyWebhookWithWebCrypto = (
         eventData.message?.headers?.["message-id"]
       ),
       timestamp: DateTime.makeUnsafe(timestampSeconds * MS_PER_SECOND),
+      token: signature.token,
     } satisfies VerifiedMailgunWebhook;
   });
 

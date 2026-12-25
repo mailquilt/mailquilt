@@ -3,15 +3,10 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { assert, describe, it } from "@effect/vitest";
-import {
-  CloudflareDns,
-  deploymentModeLayer,
-  SesNotifications,
-} from "@repo/core";
-import { ConfigProvider, Effect, Layer, Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { deploymentModeLayer, SesNotifications } from "@repo/core";
+import { ConfigProvider, Effect, Layer } from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
 
-import { CloudflareDnsLive } from "../src/cloudflare-dns.ts";
 import { SesNotificationsLive } from "../src/sns.ts";
 
 interface RecordedFetchCall {
@@ -22,7 +17,7 @@ interface RecordedFetchCall {
 const SUBSCRIBE_URL =
   "https://sns.eu-west-1.amazonaws.com/?Action=ConfirmSubscription&TopicArn=arn:aws:sns:eu-west-1:123456789012:ses-feedback&Token=2336412f37";
 
-const CLOUDFLARE_TOKEN = Redacted.make("cf_test_token");
+const SIBLING_URL = "https://sibling.example/check";
 
 const localRedirectServer = () =>
   Effect.acquireRelease(
@@ -48,19 +43,15 @@ const localRedirectServer = () =>
           return;
         }
 
-        if (path === "/cloudflare") {
-          res.writeHead(302, { location: "/cloudflare-zones" });
+        if (path === "/sibling") {
+          res.writeHead(302, { location: "/sibling-redirected" });
           res.end();
 
           return;
         }
 
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({
-            result: [{ id: "zone_acme", name: "acme.example" }],
-          })
-        );
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.end("ok");
       }).listen(0, "127.0.0.1");
 
       await once(server, "listening");
@@ -92,7 +83,7 @@ const makeRecordingFetch = (baseUrl: string) => {
 
       const route = url.startsWith("https://sns.eu-west-1.amazonaws.com/")
         ? "/sns"
-        : "/cloudflare";
+        : "/sibling";
 
       return globalThis.fetch(`${baseUrl}${route}`, init);
     },
@@ -105,11 +96,13 @@ const makeRecordingFetch = (baseUrl: string) => {
 describe("SesNotificationsLive fetch isolation", () => {
   it.effect.each([
     {
-      makeLayer: () => Layer.mergeAll(CloudflareDnsLive, SesNotificationsLive),
+      makeLayer: () =>
+        Layer.mergeAll(FetchHttpClient.layer, SesNotificationsLive),
       name: "when merged after sibling HTTP clients",
     },
     {
-      makeLayer: () => Layer.mergeAll(SesNotificationsLive, CloudflareDnsLive),
+      makeLayer: () =>
+        Layer.mergeAll(SesNotificationsLive, FetchHttpClient.layer),
       name: "when merged before sibling HTTP clients",
     },
   ])("sets redirect: manual only on SNS fetches $name", ({ makeLayer }) =>
@@ -120,18 +113,15 @@ describe("SesNotificationsLive fetch isolation", () => {
 
         const result = yield* Effect.gen(function* callBothClients() {
           const sns = yield* SesNotifications;
-          const cloudflareDns = yield* CloudflareDns;
+          const http = yield* HttpClient.HttpClient;
 
           const snsError = yield* sns
             .confirmSubscription(SUBSCRIBE_URL)
             .pipe(Effect.flip);
 
-          const zone = yield* cloudflareDns.findZone(
-            CLOUDFLARE_TOKEN,
-            "acme.example"
-          );
+          const siblingResponse = yield* http.get(SIBLING_URL);
 
-          return { snsError, zone };
+          return { siblingStatus: siblingResponse.status, snsError };
         }).pipe(
           Effect.provide(
             makeLayer().pipe(Layer.provide(deploymentModeLayer(false)))
@@ -143,25 +133,19 @@ describe("SesNotificationsLive fetch isolation", () => {
         );
 
         assert.strictEqual(result.snsError._tag, "SnsUnreachable");
-        assert.deepStrictEqual(result.zone, {
-          id: "zone_acme",
-          name: "acme.example",
-        });
+        assert.strictEqual(result.siblingStatus, 200);
 
         assert.strictEqual(calls.length, 2);
 
         const snsCall = calls.find((call) => call.url === SUBSCRIBE_URL);
-
-        const cloudflareCall = calls.find((call) =>
-          call.url.startsWith("https://api.cloudflare.com/")
-        );
+        const siblingCall = calls.find((call) => call.url === SIBLING_URL);
 
         assert.isDefined(snsCall);
-        assert.isDefined(cloudflareCall);
+        assert.isDefined(siblingCall);
         assert.strictEqual(snsCall.redirect, "manual");
-        assert.isUndefined(cloudflareCall.redirect);
+        assert.isUndefined(siblingCall.redirect);
         assert.notInclude(paths, "/sns-redirected");
-        assert.include(paths, "/cloudflare-zones");
+        assert.include(paths, "/sibling-redirected");
       })
     )
   );

@@ -54,6 +54,7 @@ import {
   QueueConfigFromEnv,
   QueueWorkersLive,
   RedisCacheInvalidationLive,
+  RedisCacheInvalidationPublisherLive,
   SendGridProviderLive,
   SesNotificationsLive,
   SesProviderLive,
@@ -106,20 +107,28 @@ const HttpServerLive = Layer.unwrap(
   })
 );
 
+const OutboundFetchHttpClientLive = Layer.fresh(FetchHttpClient.layer).pipe(
+  Layer.provide(
+    Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })
+  )
+);
+
 const ObservabilityLive = Layer.mergeAll(
   ObservabilityFromEnv.pipe(Layer.provide(FetchHttpClient.layer)),
   RuntimeMetricsSamplerLive
 );
 
 const UpdateCheckerLive = UpdateCheckerFromEnv.pipe(
-  Layer.provide(FetchHttpClient.layer)
+  Layer.provide(OutboundFetchHttpClientLive)
 );
 
 const PasswordBreachCheckerLive = HibpPasswordBreachCheckerLive.pipe(
-  Layer.provide(FetchHttpClient.layer)
+  Layer.provide(OutboundFetchHttpClientLive)
 );
 
-const CaptchaLive = CaptchaFromEnv.pipe(Layer.provide(FetchHttpClient.layer));
+const CaptchaLive = CaptchaFromEnv.pipe(
+  Layer.provide(OutboundFetchHttpClientLive)
+);
 
 const BillingProviderLive = BillingProviderFromEnv.pipe(
   Layer.provide(FetchHttpClient.layer)
@@ -210,7 +219,7 @@ const ConfigLive = TelemetryRuntimeInfoLive.pipe(
 );
 
 const TelemetryLive = TelemetryFromEnv.pipe(
-  Layer.provide(FetchHttpClient.layer)
+  Layer.provide(OutboundFetchHttpClientLive)
 );
 
 const SynchronizedCachesLive = RedisCacheInvalidationLive.pipe(
@@ -269,6 +278,7 @@ const ApiRuntimePortsLive = Layer.mergeAll(
 const WorkerRuntimePortsLive = Layer.mergeAll(
   BillingCampaignDispatchLaneLive,
   makeRateLimiterPrunerLive(),
+  RedisCacheInvalidationPublisherLive,
   TelemetryLive
 ).pipe(
   Layer.provideMerge(

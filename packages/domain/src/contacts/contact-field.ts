@@ -23,7 +23,8 @@ export const MAX_CONTACT_FIELD_TEXT_LENGTH = 500;
 
 export const MAX_CONTACT_SEARCH_LENGTH = 254;
 
-const CONTACT_FIELD_KEY_PATTERN = /^[a-z][a-z0-9_]*$/u;
+// WARNING: Either ASCII case passes the pattern so a typed client can send a key as typed; decoding trims and lowercases it.
+const CONTACT_FIELD_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]*$/u;
 
 const RESERVED_CONTACT_FIELD_KEYS = new Set([
   "email",

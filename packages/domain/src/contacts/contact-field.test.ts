@@ -16,11 +16,13 @@ import type {
 } from "./contact-field.ts";
 
 const decodeKey = Schema.decodeUnknownSync(ContactFieldKey);
+const encodeKey = Schema.encodeUnknownSync(ContactFieldKey);
 
 describe("custom field keys", () => {
-  it("trims and lowercases valid field keys", () => {
+  it("trims and lowercases valid field keys while keeping typed client encoding case-tolerant", () => {
     expect(decodeKey("  Plan_Tier_2  ")).toBe("plan_tier_2");
-    expect(Schema.is(ContactFieldKey)("Plan_Tier_2")).toBeFalsy();
+    expect(decodeKey("Company")).toBe("company");
+    expect(encodeKey("Company")).toBe("Company");
     expect(Schema.is(ContactFieldKey)("plan_tier_2")).toBeTruthy();
   });
 

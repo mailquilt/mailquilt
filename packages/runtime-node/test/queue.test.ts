@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 import { PgClient } from "@effect/sql-pg";
 import { assert, describe, it as vitestIt, layer } from "@effect/vitest";
 import {
@@ -15,6 +17,7 @@ import {
   DeliveryFeedback,
   deploymentModeLayer,
   EventRetention,
+  ImageCache,
   ImapClient,
   IncomingWebhooks,
   Integrations,
@@ -45,11 +48,13 @@ import {
   SendTransactionalMessage,
   SesProvider,
   SignedTokens,
+  SignupPageCache,
   SmtpBounceMailboxes,
   SmtpProvider,
   StartScheduledCampaign,
   Storage,
   SystemMailer,
+  TrackingDomainCache,
   TransactionalMessages,
 } from "@repo/core";
 import {
@@ -59,6 +64,7 @@ import {
 } from "@repo/db/testing";
 import {
   AutomationRunIdSchema,
+  BillingAccountIdSchema,
   CampaignIdSchema,
   ContactIdSchema,
   ContactImportIdSchema,
@@ -76,12 +82,14 @@ import {
   Effect,
   Exit,
   Fiber,
+  Function as Fn,
   Layer,
   Logger,
   Option,
   Redacted,
   Ref,
   Schema,
+  Scope,
 } from "effect";
 import { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
@@ -127,6 +135,7 @@ import {
   LEGACY_MESSAGES_QUEUE_CONCURRENCY,
   logBossError,
   logBossWarning,
+  MAINTENANCE_EXPIRES_IN_SECONDS,
   MAINTENANCE_QUEUE_CONCURRENCY,
   MAINTENANCE_QUEUE_OPTIONS,
   maintainPgBossIndexes,
@@ -2070,15 +2079,15 @@ describe("QueueWorkersLive and maintenance", () => {
           `schedule:${SMTP_BOUNCE_SCHEDULER_QUEUE}`,
           `schedule:${PRUNE_SNS_MESSAGES_QUEUE}`,
           `schedule:${MAINTENANCE_QUEUE}`,
-          `offWork:${MAINTENANCE_QUEUE}:worker-${MAINTENANCE_QUEUE}:false`,
-          `offWork:${PRUNE_SNS_MESSAGES_QUEUE}:worker-${PRUNE_SNS_MESSAGES_QUEUE}:false`,
-          `offWork:${SMTP_BOUNCE_SCHEDULER_QUEUE}:worker-${SMTP_BOUNCE_SCHEDULER_QUEUE}:false`,
-          `offWork:${LEGACY_MESSAGES_QUEUE}:worker-${LEGACY_MESSAGES_QUEUE}:false`,
-          `offWork:${POLL_SMTP_BOUNCES_QUEUE}:worker-${POLL_SMTP_BOUNCES_QUEUE}:false`,
-          `offWork:${CAMPAIGN_QUEUE}:worker-${CAMPAIGN_QUEUE}:false`,
-          `offWork:${CAMPAIGN_SCALE_QUEUE}:worker-${CAMPAIGN_SCALE_QUEUE}:false`,
-          `offWork:${AUTOMATION_QUEUE}:worker-${AUTOMATION_QUEUE}:false`,
-          `offWork:${TRANSACTIONAL_QUEUE}:worker-${TRANSACTIONAL_QUEUE}:false`,
+          `offWork:${MAINTENANCE_QUEUE}:worker-${MAINTENANCE_QUEUE}:true`,
+          `offWork:${PRUNE_SNS_MESSAGES_QUEUE}:worker-${PRUNE_SNS_MESSAGES_QUEUE}:true`,
+          `offWork:${SMTP_BOUNCE_SCHEDULER_QUEUE}:worker-${SMTP_BOUNCE_SCHEDULER_QUEUE}:true`,
+          `offWork:${LEGACY_MESSAGES_QUEUE}:worker-${LEGACY_MESSAGES_QUEUE}:true`,
+          `offWork:${POLL_SMTP_BOUNCES_QUEUE}:worker-${POLL_SMTP_BOUNCES_QUEUE}:true`,
+          `offWork:${CAMPAIGN_QUEUE}:worker-${CAMPAIGN_QUEUE}:true`,
+          `offWork:${CAMPAIGN_SCALE_QUEUE}:worker-${CAMPAIGN_SCALE_QUEUE}:true`,
+          `offWork:${AUTOMATION_QUEUE}:worker-${AUTOMATION_QUEUE}:true`,
+          `offWork:${TRANSACTIONAL_QUEUE}:worker-${TRANSACTIONAL_QUEUE}:true`,
         ]);
         assert.deepStrictEqual(workOptions, {
           [AUTOMATION_QUEUE]: {
@@ -3174,6 +3183,219 @@ describe("QueueWorkersLive and maintenance", () => {
           QUEUE_INSERT_CHUNK_SIZE,
           25,
         ]);
+      })
+  );
+
+  vitestIt.effect(
+    "MAINTENANCE_QUEUE_OPTIONS defines an explicit expireInSeconds deadline",
+    () =>
+      Effect.sync(() => {
+        assert.strictEqual(
+          MAINTENANCE_QUEUE_OPTIONS.expireInSeconds,
+          MAINTENANCE_EXPIRES_IN_SECONDS
+        );
+        assert.isAbove(MAINTENANCE_QUEUE_OPTIONS.expireInSeconds, 900);
+      })
+  );
+
+  vitestIt.effect(
+    "makeQueueWorkersLive awaits offWork({ wait: true }) before downstream finalizers close and bounds stalled workers by stopTimeoutMs",
+    () =>
+      Effect.gen(function* verifiesShutdownOrdering() {
+        const events: string[] = [];
+        const releaseWorker = yield* Deferred.make<undefined>();
+        const workerPending = Effect.runPromise(Deferred.await(releaseWorker));
+
+        const fakeBoss = Layer.mock(Boss, {
+          insert: () => Promise.resolve(null),
+          offWork: async (name, options) => {
+            events.push(`offWork-start:${name}:${String(options?.wait)}`);
+
+            if (name === CAMPAIGN_QUEUE) {
+              await workerPending;
+              events.push(`offWork-done:${name}`);
+            }
+          },
+          schedule: () => Promise.resolve(),
+          // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
+          work: ((name: string) =>
+            Promise.resolve(`worker-${name}`)) as PgBoss["work"],
+        });
+
+        const flusherLayer = Layer.effectDiscard(
+          Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              events.push("flusher-closed");
+            })
+          )
+        );
+
+        const scope = yield* Scope.make();
+
+        yield* Layer.buildWithScope(
+          QueueWorkersLive.pipe(
+            Layer.provide(Layer.mergeAll(fakeBoss, flusherLayer, workerPorts()))
+          ),
+          scope
+        );
+
+        const closeFiber = yield* Scope.close(scope, Exit.void).pipe(
+          Effect.forkChild
+        );
+
+        yield* Effect.promise(() => delay(15));
+        assert.notInclude(events, "flusher-closed");
+        yield* Deferred.succeed(releaseWorker, undefined);
+        yield* Fiber.join(closeFiber);
+
+        assert.isBelow(
+          events.indexOf(`offWork-done:${CAMPAIGN_QUEUE}`),
+          events.indexOf("flusher-closed")
+        );
+
+        const boundedScope = yield* Scope.make();
+        let boundedClosed = false;
+        const hangForever = yield* Deferred.make<undefined>();
+
+        const hangingBoss = Layer.mock(Boss, {
+          insert: () => Promise.resolve(null),
+          offWork: () => Effect.runPromise(Deferred.await(hangForever)),
+          schedule: () => Promise.resolve(),
+          // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
+          work: ((name: string) =>
+            Promise.resolve(`worker-${name}`)) as PgBoss["work"],
+        });
+
+        yield* Layer.buildWithScope(
+          makeQueueWorkersLive({ stopTimeoutMs: 25 }).pipe(
+            Layer.provide(Layer.mergeAll(hangingBoss, workerPorts()))
+          ),
+          boundedScope
+        );
+
+        yield* Scope.close(boundedScope, Exit.void).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              boundedClosed = true;
+            })
+          )
+        );
+
+        assert.isTrue(boundedClosed);
+      })
+  );
+
+  vitestIt.effect(
+    "makeQueueWorkersLive forwards ImageCache, SignupPageCache, and TrackingDomainCache into maintenance jobs",
+    () =>
+      Effect.gen(function* verifiesCacheForwarding() {
+        const evicted: string[] = [];
+        const handlers = new Map<string, WorkHandler<unknown>>();
+
+        const fakeBoss = Layer.mock(Boss, {
+          insert: () => Promise.resolve(null),
+          offWork: () => Promise.resolve(),
+          schedule: () => Promise.resolve(),
+          // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
+          work: ((
+            name: string,
+            _opts: WorkOptions,
+            handler: WorkHandler<unknown>
+          ) => {
+            handlers.set(name, handler);
+
+            return Promise.resolve(`worker-${name}`);
+          }) as PgBoss["work"],
+        });
+
+        const cacheLayers = Layer.mergeAll(
+          Layer.mock(ImageCache, {
+            evict: Fn.constVoid,
+            evictOrganization: (orgId) => {
+              evicted.push(`image:${orgId}`);
+            },
+            maxBytes: 0,
+            maxItemBytes: 0,
+            ttlMs: 0,
+          }),
+          Layer.mock(SignupPageCache, {
+            clear: Fn.constVoid,
+            invalidateOrganization: (orgId) => {
+              evicted.push(`signup:${orgId}`);
+            },
+            invalidateSlug: Fn.constVoid,
+          }),
+          Layer.mock(TrackingDomainCache, {
+            clear: Fn.constVoid,
+            invalidateHost: Fn.constVoid,
+            invalidateOrganization: (orgId) => {
+              evicted.push(`tracking:${orgId}`);
+            },
+          })
+        );
+
+        const purgedOrgId = OrganizationIdSchema.make(
+          "org_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const billingAccountId = BillingAccountIdSchema.make(
+          "bac_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const customPorts = Layer.mergeAll(
+          workerPorts({
+            onboardingEmails: Layer.mock(OnboardingEmails, {
+              claimDueStalledFirstSendEmails: () => Effect.succeed([]),
+              claimDueStalledNoOrgEmails: () => Effect.succeed([]),
+              claimDueStalledSetupEmails: () => Effect.succeed([]),
+              claimDueTrialEndingEmails: () => Effect.succeed([]),
+              claimDueWelcomeEmails: () => Effect.succeed([]),
+            }),
+          }),
+          deploymentModeLayer(true),
+          Layer.mock(BillingAccounts, {
+            claimDueReadOnlyReminders: () => Effect.succeed([]),
+            expireTrialsAndGracePeriods: () =>
+              Effect.succeed({ expiredGraceCount: 0, expiredTrials: [] }),
+            purgeExpiredOrganizations: () =>
+              Effect.succeed([
+                {
+                  billingAccountId,
+                  imageKeys: [],
+                  organizationId: purgedOrgId,
+                },
+              ]),
+          })
+        );
+
+        yield* Effect.scoped(
+          Effect.gen(function* runMaintenanceWithCaches() {
+            yield* Layer.build(QueueWorkersLive).pipe(
+              Effect.provide(Layer.mergeAll(fakeBoss, cacheLayers, customPorts))
+            );
+
+            const maintenance = handlers.get(MAINTENANCE_QUEUE);
+            assert.isDefined(maintenance);
+
+            if (maintenance !== undefined) {
+              const job: Job<unknown> = {
+                data: null,
+                expireInSeconds: 3600,
+                heartbeatSeconds: 30,
+                id: "maint-cache-1",
+                name: MAINTENANCE_QUEUE,
+                retryCount: 0,
+                signal: new AbortController().signal,
+              };
+
+              yield* Effect.promise(() => maintenance([job]));
+            }
+          })
+        );
+
+        assert.include(evicted, `image:${purgedOrgId}`);
+        assert.include(evicted, `signup:${purgedOrgId}`);
+        assert.include(evicted, `tracking:${purgedOrgId}`);
       })
   );
 });

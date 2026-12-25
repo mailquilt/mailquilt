@@ -964,7 +964,14 @@ export const billingReadOnlyReminderEmailContent = (input: {
   };
 };
 
-const usageUpgradeRecommendation = (plan: Plan) => {
+const usageUpgradeRecommendation = (
+  plan: Plan,
+  scope: "account" | "organization"
+) => {
+  if (plan === "agency" && scope === "organization") {
+    return "This organization has a fixed 1M emails/month cap on the Agency plan. Extra +10M capacity blocks only raise the combined Agency pool and do not lift this per-organization limit; move this organization to a dedicated Scale plan (10M emails/month) or contact support if it needs higher monthly volume.";
+  }
+
   if (plan === "pro") {
     return "Upgrade to Scale (10M emails/month) from Billing settings whenever you're ready.";
   }
@@ -994,7 +1001,7 @@ export const billingUsageAlertEmailContent = (input: {
   const sentLabel = input.sentCount.toLocaleString("en-US");
   const allowanceLabel = input.allowance.toLocaleString("en-US");
   const bufferLabel = input.softBufferLimit.toLocaleString("en-US");
-  const recommendation = usageUpgradeRecommendation(input.plan);
+  const recommendation = usageUpgradeRecommendation(input.plan, input.scope);
 
   const scopeLabel =
     input.scope === "organization" &&
@@ -1061,7 +1068,10 @@ export const billingUsageAlertEmailContent = (input: {
       appOrigin: input.appOrigin,
       bodyHtml,
       heading,
-      note: "Mailquilt never silently auto-charges overages. Plan upgrades and +10M capacity blocks only apply when confirmed by an owner in Billing settings.",
+      note:
+        input.plan === "agency" && input.scope === "organization"
+          ? "Mailquilt never silently auto-charges overages. Any plan change only applies when confirmed by the billing account owner in Billing settings."
+          : "Mailquilt never silently auto-charges overages. Plan upgrades and +10M capacity blocks only apply when confirmed by an owner in Billing settings.",
       preheader: `${sentLabel} of ${allowanceLabel} emails sent in this billing period.`,
       section: {
         kind: "none",

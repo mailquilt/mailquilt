@@ -1448,7 +1448,11 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
 
           assert.strictEqual(backPage.contacts.length, PAGE_SIZE);
           assert.isTrue(
-            backPage.contacts.every((contact) => contact.id > cursorNearCap)
+            backPage.contacts.every(
+              (contact) =>
+                contact.id >= cursorNearCap &&
+                contact.id > (deepPage.previous ?? "")
+            )
           );
         })
     );

@@ -882,7 +882,10 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 contactId: CONTACT_1,
                 organizationId: ORG_ID,
               },
-              { userAgent: "Mozilla/5.0 Chrome/124" }
+              {
+                receivedAt: DateTime.makeUnsafe("2026-12-19T10:05:00Z"),
+                userAgent: "Mozilla/5.0 Chrome/124",
+              }
             );
 
             yield* recordVerifiedClick({

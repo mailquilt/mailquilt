@@ -586,14 +586,20 @@ const processPolledMessages = (input: {
     }
 
     if (batchItems.length > 0) {
-      const autoPausedCampaigns =
-        yield* deliveryFeedback.recordBatch(batchItems);
+      const result =
+        Object.hasOwn(deliveryFeedback, "recordBatchWithCount") &&
+        deliveryFeedback.recordBatchWithCount !== undefined
+          ? yield* deliveryFeedback.recordBatchWithCount(batchItems)
+          : {
+              autoPaused: yield* deliveryFeedback.recordBatch(batchItems),
+              recordedCount: batchItems.length,
+            };
 
-      for (const paused of autoPausedCampaigns) {
+      for (const paused of result.autoPaused) {
         yield* notifyOwnersCampaignAutoPaused(paused);
       }
 
-      recorded = batchItems.length;
+      recorded = result.recordedCount;
     }
 
     return { processed, recorded, skipped };

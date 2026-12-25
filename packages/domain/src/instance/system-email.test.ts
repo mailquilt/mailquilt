@@ -1,6 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  billingPaymentFailedEmailContent,
+  billingReadOnlyReminderEmailContent,
+  billingUsageAlertEmailContent,
   campaignAutoPausedEmailContent,
   campaignAutoPausedEmailSubject,
   EMAIL_LOGO_PATH,
@@ -236,5 +239,88 @@ describe("system email rendering", () => {
       rendered.text,
       "https://app.mailquilt.example/campaigns/cmp_01h455vb4pex5vsknk084sn02q"
     );
+  });
+
+  it("explains the fixed 1M per-org Agency cap instead of recommending +10M combined blocks on organization-scoped alerts", () => {
+    const agencyOrg = billingUsageAlertEmailContent({
+      allowance: 1_000_000,
+      appOrigin: "https://app.mailquilt.example",
+      billingUrl: "https://app.mailquilt.example/billing",
+      organizationName: "Client One",
+      plan: "agency",
+      scope: "organization",
+      sentCount: 850_000,
+      softBufferLimit: 1_100_000,
+      threshold: 80,
+    });
+
+    assert.include(agencyOrg.text, "fixed 1M emails/month cap");
+    assert.include(agencyOrg.text, "do not lift this per-organization limit");
+    assert.include(agencyOrg.text, "dedicated Scale plan");
+    assert.notInclude(agencyOrg.text, "+$150/mo");
+    assert.notInclude(agencyOrg.html, "+$150/mo");
+
+    const agencyAccount = billingUsageAlertEmailContent({
+      allowance: 10_000_000,
+      appOrigin: "https://app.mailquilt.example",
+      billingUrl: "https://app.mailquilt.example/billing",
+      plan: "agency",
+      scope: "account",
+      sentCount: 8_500_000,
+      softBufferLimit: 11_000_000,
+      threshold: 80,
+    });
+
+    assert.include(agencyAccount.text, "+$150/mo (+10M emails/month)");
+
+    const pro = billingUsageAlertEmailContent({
+      allowance: 1_000_000,
+      appOrigin: "https://app.mailquilt.example",
+      billingUrl: "https://app.mailquilt.example/billing",
+      plan: "pro",
+      scope: "account",
+      sentCount: 850_000,
+      softBufferLimit: 1_100_000,
+      threshold: 80,
+    });
+
+    assert.include(pro.text, "Upgrade to Scale (10M emails/month)");
+
+    const scale = billingUsageAlertEmailContent({
+      allowance: 10_000_000,
+      appOrigin: "https://app.mailquilt.example",
+      billingUrl: "https://app.mailquilt.example/billing",
+      plan: "scale",
+      scope: "account",
+      sentCount: 8_500_000,
+      softBufferLimit: 11_000_000,
+      threshold: 80,
+    });
+
+    assert.include(scale.text, "+$150/mo (+10M emails/month)");
+  });
+
+  it("renders /billing links in payment-failed and read-only reminder emails", () => {
+    const failed = billingPaymentFailedEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      billingUrl: "https://app.mailquilt.example/billing",
+      graceEndsIso: "2026-12-30T00:00:00.000Z",
+    });
+
+    assert.include(failed.html, 'href="https://app.mailquilt.example/billing"');
+    assert.include(failed.text, "https://app.mailquilt.example/billing");
+
+    const reminder = billingReadOnlyReminderEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      billingUrl: "https://app.mailquilt.example/billing",
+      day: 23,
+      deleteAfterIso: "2027-01-15T00:00:00.000Z",
+    });
+
+    assert.include(
+      reminder.html,
+      'href="https://app.mailquilt.example/billing"'
+    );
+    assert.include(reminder.text, "https://app.mailquilt.example/billing");
   });
 });

@@ -1343,7 +1343,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
           const csv = [
             "email,status",
-            "batch-bounce@example.com,hard_bounce",
+            "batch-bounce@example.com,hard-bounce",
             "soft@example.com,subscribed",
             "flagged@example.com,unsubscribed",
             "batch-bounce@example.com,subscribed",
@@ -1354,7 +1354,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
             const created = yield* contactImports.createFromStream(
               "precedence.csv",
-              Stream.make(new TextEncoder().encode(`${csv}\n`))
+              Stream.make(new TextEncoder().encode(`${csv}\n`)),
+              "kit"
             );
 
             yield* contactImports.start(
