@@ -9,6 +9,8 @@ import { unsubscribePath } from "./campaign-emails.ts";
 import { APP_URL, AppFetch, QueueWorker, TestApp } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 
+const PREFERENCES_PATH = /href="(?<path>\/preferences\?token=[^"]+)"/u;
+
 const SMTP_PAYLOAD = {
   credentials: {
     password: Redacted.make("secret"),
@@ -1032,6 +1034,163 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           assert.isNotNull(pendingAfter.optedOutAt);
+        })
+    );
+
+    test.effect(
+      "allows re-unsubscribing from a Segment-only Campaign after lifting Opt-out via /preferences",
+      () =>
+        Effect.gen(function* segmentOnlyReunsubscribeAfterPreferences() {
+          const owner = yield* ownOrganization;
+          const { client, params } = owner;
+          const worker = yield* QueueWorker;
+          const outbox = yield* SmtpOutbox;
+          const fetch = yield* AppFetch;
+
+          yield* client.organizations.updatePostalAddress({
+            params,
+            payload: { postalAddress: "14 Mill Lane\nBristol" },
+          });
+
+          const connection = yield* client.providerConnections.create({
+            params,
+            payload: SMTP_PAYLOAD,
+          });
+
+          yield* addReadySendingDomain(owner);
+
+          const newsletter = yield* client.lists.create({
+            params,
+            payload: { name: "Newsletter" },
+          });
+
+          const vipTag = yield* client.tags.create({
+            params,
+            payload: { name: "vip-reunsubscribe" },
+          });
+
+          const contact = yield* client.contacts.create({
+            params,
+            payload: { email: uniqueEmail(), listIds: [newsletter.id] },
+          });
+
+          yield* client.contacts.addTag({
+            params: { ...params, contactId: contact.id, tagId: vipTag.id },
+          });
+
+          const vipSegment = yield* client.segments.create({
+            params,
+            payload: {
+              definition: {
+                match: "all",
+                rules: [{ kind: "tag", operator: "has", tagId: vipTag.id }],
+              },
+              name: "VIP Re-unsubscribe",
+            },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              excludedSegmentIds: [],
+              from: { email: "news@acme.example", name: "Acme" },
+              html: "<p>Segment-only drop</p>",
+              providerConnectionId: connection.id,
+              segmentIds: [vipSegment.id],
+              subject: "Segment-only re-unsubscribe",
+            },
+          });
+
+          const sentBefore = (yield* outbox.sent).length;
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+          yield* worker.deliverAll;
+
+          const delivered = (yield* outbox.sent)
+            .slice(sentBefore)
+            .map((entry) => entry.email);
+
+          const email = delivered.find((entry) => entry.to === contact.email);
+
+          assert.isDefined(email);
+
+          const unsubscribeUrl = `${APP_URL}${unsubscribePath(email ?? assert.fail())}`;
+
+          const firstUnsub = yield* Effect.promise(() =>
+            fetch(unsubscribeUrl, {
+              body: "List-Unsubscribe=One-Click",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+            })
+          );
+
+          assert.strictEqual(firstUnsub.status, 200);
+
+          const optedOut = yield* client.contacts.get({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.isNotNull(optedOut.optedOutAt);
+
+          const stoppedPage = yield* Effect.promise(() =>
+            fetch(unsubscribeUrl)
+          );
+
+          assert.strictEqual(stoppedPage.status, 200);
+          const stoppedHtml = yield* Effect.promise(() => stoppedPage.text());
+
+          const preferencesHref =
+            stoppedHtml.match(PREFERENCES_PATH)?.groups?.path;
+
+          assert.isDefined(preferencesHref);
+
+          const subscribePath = (preferencesHref ?? assert.fail()).replace(
+            "/preferences?",
+            "/preferences/subscribe?"
+          );
+
+          const resubscribe = yield* Effect.promise(() =>
+            fetch(`${APP_URL}${subscribePath}`, {
+              body: `list=${encodeURIComponent(newsletter.id)}`,
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+              redirect: "manual",
+            })
+          );
+
+          assert.strictEqual(resubscribe.status, 303);
+
+          const lifted = yield* client.contacts.get({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.isNull(lifted.optedOutAt);
+
+          const secondGet = yield* Effect.promise(() => fetch(unsubscribeUrl));
+
+          assert.strictEqual(secondGet.status, 200);
+          const secondHtml = yield* Effect.promise(() => secondGet.text());
+
+          assert.include(secondHtml, "will stop sending marketing email to");
+
+          const secondUnsub = yield* Effect.promise(() =>
+            fetch(unsubscribeUrl, {
+              body: "List-Unsubscribe=One-Click",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+            })
+          );
+
+          assert.strictEqual(secondUnsub.status, 200);
+
+          const optedOutAgain = yield* client.contacts.get({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.isNotNull(optedOutAgain.optedOutAt);
         })
     );
 
