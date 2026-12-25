@@ -512,6 +512,123 @@ describe("billing usage flusher & alerts unit guards", () => {
   );
 
   it.effect(
+    "clears chunk inFlightUsage only once on flush failure so overlapping direct-write delta remains intact",
+    () =>
+      Effect.gen(function* testFlushFailureSingleInFlightClear() {
+        const account = makeAccountRow();
+        const flushEntered = yield* Deferred.make<undefined>();
+        const releaseFlush = yield* Deferred.make<undefined>();
+        const directEntered = yield* Deferred.make<undefined>();
+        const releaseDirect = yield* Deferred.make<undefined>();
+        const captured = captureLogs();
+
+        const db = yield* makeFakeDb((query) => {
+          if (query.includes("jsonb_to_recordset")) {
+            return Effect.gen(function* gatedFailingFlush() {
+              yield* Deferred.succeed(flushEntered, undefined);
+              yield* Deferred.await(releaseFlush);
+
+              return yield* Effect.die(new Error("transient flush failure"));
+            });
+          }
+
+          if (query.includes("with upserted as")) {
+            return Effect.gen(function* gatedDirectUpsert() {
+              yield* Deferred.succeed(directEntered, undefined);
+              yield* Deferred.await(releaseDirect);
+
+              return [
+                {
+                  alert80SentAt: null,
+                  alert100SentAt: null,
+                  otherSentCount: 0,
+                  sentCount: 700,
+                },
+              ];
+            });
+          }
+
+          return Effect.succeed([makeAccountSelectArrayRow(account)]);
+        });
+
+        const scope = yield* Scope.make();
+
+        const flusher = yield* makeBillingUsageFlusher({
+          coalesceUsage: true,
+          db,
+          flushInterval: Duration.minutes(10),
+          guardCacheTtlMs: 60_000,
+          shared: makeUnusedShared(),
+          usageAlerts: makeUnusedAlerts(),
+        }).pipe(Scope.provide(scope));
+
+        seedUnder75Guard(flusher, account, 500);
+        yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 100, NOW);
+
+        const flushFiber = yield* Effect.forkChild(
+          flusher.flushPendingUsage.pipe(Effect.provide(captured.layer))
+        );
+
+        yield* Deferred.await(flushEntered);
+
+        yield* flusher.recordAcceptedSendsForOrg(ORG_ID, 120, NOW);
+
+        const directFiber = yield* Effect.forkChild(
+          flusher.recordAcceptedSendsForOrg(ORG_ID, 80, NOW)
+        );
+
+        yield* Deferred.await(directEntered);
+
+        yield* Deferred.succeed(releaseFlush, undefined);
+        yield* Fiber.join(flushFiber);
+
+        assert.isTrue(
+          captured.logs.some((line) =>
+            line.includes("Failed to flush coalesced billing_usage_periods")
+          )
+        );
+
+        const cachedAfterFlushFail = flusher.getCachedGuard(ORG_ID, Date.now());
+        assert.isDefined(cachedAfterFlushFail);
+
+        if (cachedAfterFlushFail !== undefined) {
+          assert.isFalse(
+            flusher.isCachedEntryUnder75(
+              cachedAfterFlushFail,
+              ORG_ID,
+              DateTime.toDateUtc(NOW),
+              40
+            )
+          );
+        }
+
+        yield* Deferred.succeed(releaseDirect, undefined);
+        yield* Fiber.join(directFiber);
+
+        const cachedAfterDirectDone = flusher.getCachedGuard(
+          ORG_ID,
+          Date.now()
+        );
+
+        assert.isDefined(cachedAfterDirectDone);
+        assert.strictEqual(cachedAfterDirectDone?.combinedSentCount, 700);
+
+        if (cachedAfterDirectDone !== undefined) {
+          assert.isFalse(
+            flusher.isCachedEntryUnder75(
+              cachedAfterDirectDone,
+              ORG_ID,
+              DateTime.toDateUtc(NOW),
+              0
+            )
+          );
+        }
+
+        yield* Scope.close(scope, Exit.void);
+      })
+  );
+
+  it.effect(
     "logs a structured warning when requeue drops buffered billing usage entries",
     () =>
       Effect.gen(function* testDroppedRequeueWarning() {

@@ -636,7 +636,15 @@ export const makeBillingUsageFlusher = (deps: {
             ])
           );
 
+          let cleared = false;
+
           const clearChunkInFlight = () => {
+            if (cleared) {
+              return;
+            }
+
+            cleared = true;
+
             for (const [key, entry] of entryByKey) {
               removeInFlightUsage(key, entry.delta);
             }
