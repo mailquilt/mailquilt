@@ -179,14 +179,16 @@ const InviteSignUpSection = ({
         return;
       }
 
+      const decoded = Schema.decodeSync(InviteNewAccount)(value);
+
       onSubmitNewAccount({
-        name: value.name,
+        name: decoded.name,
         onErrorReset: () => {
           if (turnstileSiteKey) {
             resetTurnstile();
           }
         },
-        password: value.password,
+        password: decoded.password,
         turnstileToken,
       });
     },

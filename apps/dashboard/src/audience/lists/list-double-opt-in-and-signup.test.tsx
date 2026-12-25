@@ -263,7 +263,7 @@ describe("List double opt-in and signup form pages", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     const connectionTrigger = await screen.findByRole("button", {
-      name: "Send confirmation through",
+      name: /^Send confirmation through /u,
     });
 
     expect(connectionTrigger.textContent).toContain(
@@ -429,7 +429,7 @@ describe("List double opt-in and signup form pages", () => {
     fireEvent.click(retryButton);
 
     const connectionTrigger = await screen.findByRole("button", {
-      name: "Send confirmation through",
+      name: /^Send confirmation through /u,
     });
 
     await waitFor(() => {
@@ -585,7 +585,7 @@ describe("List double opt-in and signup form pages", () => {
     );
 
     const connectionTrigger = await screen.findByRole("button", {
-      name: "Send confirmation through",
+      name: /^Send confirmation through /u,
     });
 
     expect(connectionTrigger.textContent).toContain(
@@ -817,7 +817,7 @@ describe("List double opt-in and signup form pages", () => {
     );
 
     const connectionTrigger = await screen.findByRole("button", {
-      name: "Send confirmation through",
+      name: /^Send confirmation through /u,
     });
 
     const fallbackPreview = screen.getByRole("region", {

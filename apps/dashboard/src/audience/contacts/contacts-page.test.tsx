@@ -498,7 +498,7 @@ describe("contacts page", () => {
     const bar = screen.getByRole("region", { name: "Selected contacts" });
 
     expect(bar.textContent).toContain("1 selected on this page");
-    expect(screen.getByRole("button", { name: "List" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^List /u })).toBeTruthy();
 
     fireEvent.click(
       within(bar).getByRole("button", { name: "Clear selection" })
@@ -595,7 +595,7 @@ describe("contacts page", () => {
       />
     );
 
-    const filter = await screen.findByRole("button", { name: "List" });
+    const filter = await screen.findByRole("button", { name: /^List /u });
 
     goBack();
     await delay(50);
@@ -1576,7 +1576,7 @@ describe("contacts page", () => {
 
     const onSearch = renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "List" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^List /u }));
 
     const filterListbox = await screen.findByRole("listbox", { name: "List" });
     const mountedFilterOptions = within(filterListbox).getAllByRole("option");

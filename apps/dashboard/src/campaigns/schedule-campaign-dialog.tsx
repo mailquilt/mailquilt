@@ -15,6 +15,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
+import { invalidateAllBillingQueries } from "../billing/billing-api.ts";
 import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { CalendarIcon, InfoIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -669,9 +670,7 @@ export const ScheduleCampaignDialog = ({
           }
 
           if (error instanceof PlanVolumeLimitReached) {
-            void queryClient.invalidateQueries({
-              queryKey: ["organizations", organization.id, "billing"],
-            });
+            void invalidateAllBillingQueries(queryClient);
 
             return;
           }

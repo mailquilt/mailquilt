@@ -48,7 +48,7 @@ export const NewAccountForm = ({
     defaultValues: { email: "", name: "", password: "" },
     onSubmit: ({ value }) => {
       if (!busy) {
-        onSubmit(value);
+        onSubmit(Schema.decodeSync(NewAccount)(value));
       }
     },
     validators: { onSubmit: Schema.toStandardSchemaV1(NewAccount) },

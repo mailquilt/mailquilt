@@ -607,8 +607,18 @@ export const AudienceCard = ({
               searchPlaceholder="Search lists and segments…"
               trigger={
                 <Button
+                  aria-describedby={
+                    excludeError.message === undefined
+                      ? undefined
+                      : excludeErrorId
+                  }
+                  aria-invalid={excludeError.message !== undefined || undefined}
+                  data-invalid={
+                    excludeError.message === undefined ? undefined : ""
+                  }
                   disabled={excludeOptions.length === 0}
                   icon={PlusIcon}
+                  name={excludedListsField.name}
                   size="sm"
                   type="button"
                   variant="ghost"

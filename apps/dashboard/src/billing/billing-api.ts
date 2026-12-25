@@ -12,11 +12,19 @@ import { callApi, updateQueryData } from "../api.ts";
 const billingQueryKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "billing"] as const;
 
-const isSiblingBillingQuery = (organizationId: OrganizationId, query: Query) =>
+const isBillingQuery = (query: Query) =>
   query.queryKey.length === 3 &&
   query.queryKey[0] === "organizations" &&
-  query.queryKey[1] !== organizationId &&
   query.queryKey[2] === "billing";
+
+const isSiblingBillingQuery = (organizationId: OrganizationId, query: Query) =>
+  isBillingQuery(query) && query.queryKey[1] !== organizationId;
+
+/** Invalidates cached billing state for every Organization in this tab. */
+export const invalidateAllBillingQueries = (queryClient: QueryClient) =>
+  queryClient.invalidateQueries({
+    predicate: isBillingQuery,
+  });
 
 /** Invalidates cached billing state for sibling Organizations sharing an Agency Billing Account. */
 export const invalidateSiblingBillingQueries = (

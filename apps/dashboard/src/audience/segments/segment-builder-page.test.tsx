@@ -358,7 +358,7 @@ describe("Segment builder pages", () => {
       target: { value: "Recent wholesale buyers" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Attribute /u }));
     fireEvent.change(
       screen.getByRole("combobox", { name: "Search attribute" }),
       {
@@ -374,7 +374,7 @@ describe("Segment builder pages", () => {
 
     fireEvent.change(eventNameInput, { target: { value: "order_placed" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Time window" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Time window /u }));
     fireEvent.click(await screen.findByRole("option", { name: "Within last" }));
 
     fireEvent.change(screen.getByLabelText("Days"), {
@@ -411,7 +411,7 @@ describe("Segment builder pages", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Remove property" }));
-    fireEvent.click(screen.getByRole("button", { name: "Time window" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Time window /u }));
     fireEvent.click(await screen.findByRole("option", { name: "Any time" }));
 
     expect({
@@ -425,7 +425,7 @@ describe("Segment builder pages", () => {
       propertyNameInput: null,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Operator" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Operator /u }));
     fireEvent.click(
       await screen.findByRole("option", { name: "has not occurred" })
     );
@@ -482,7 +482,7 @@ describe("Segment builder pages", () => {
       target: { value: "Invalid event check" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Attribute /u }));
     fireEvent.change(
       screen.getByRole("combobox", { name: "Search attribute" }),
       {
@@ -496,7 +496,7 @@ describe("Segment builder pages", () => {
     const eventNameInput = screen.getByLabelText("Event name");
     fireEvent.change(eventNameInput, { target: { value: "Order Placed!" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Time window" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Time window /u }));
     fireEvent.click(await screen.findByRole("option", { name: "Within last" }));
     const daysInput = screen.getByLabelText("Days");
     fireEvent.change(daysInput, { target: { value: "4000" } });
@@ -613,7 +613,7 @@ describe("Segment builder pages", () => {
     });
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Property value type" })
+      screen.getByRole("button", { name: /^Property value type /u })
     );
     fireEvent.click(await screen.findByRole("option", { name: "Boolean" }));
     fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
@@ -651,7 +651,7 @@ describe("Segment builder pages", () => {
 
     await screen.findByRole("link", { name: "ada@lovelace.example" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Attribute /u }));
     fireEvent.change(
       screen.getByRole("combobox", { name: "Search attribute" }),
       {
@@ -772,7 +772,7 @@ describe("Segment builder pages", () => {
 
     await screen.findByRole("link", { name: "ada@lovelace.example" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Attribute /u }));
     fireEvent.change(
       screen.getByRole("combobox", { name: "Search attribute" }),
       { target: { value: "Event" } }
@@ -814,7 +814,7 @@ describe("Segment builder pages", () => {
 
     await screen.findByRole("link", { name: "ada@lovelace.example" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Attribute /u }));
     fireEvent.change(
       screen.getByRole("combobox", { name: "Search attribute" }),
       { target: { value: "Event" } }
@@ -851,7 +851,7 @@ describe("Segment builder pages", () => {
       target: { value: "Event check" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Attribute /u }));
     fireEvent.change(
       screen.getByRole("combobox", { name: "Search attribute" }),
       { target: { value: "Event" } }
@@ -879,7 +879,7 @@ describe("Segment builder pages", () => {
       target: { value: "Invalid days check" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Attribute /u }));
     fireEvent.change(
       screen.getByRole("combobox", { name: "Search attribute" }),
       { target: { value: "Last opened" } }
@@ -913,14 +913,14 @@ describe("Segment builder pages", () => {
       target: { value: "Empty tag check" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Attribute /u }));
     fireEvent.change(
       screen.getByRole("combobox", { name: "Search attribute" }),
       { target: { value: "Tag" } }
     );
     fireEvent.click(await screen.findByRole("option", { name: "Tag" }));
 
-    const tagPicker = screen.getByRole("button", { name: "Tag" });
+    const tagPicker = screen.getByRole("button", { name: /^Tag /u });
 
     fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
 
@@ -941,7 +941,7 @@ describe("Segment builder pages", () => {
       target: { value: "DOM order check" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Attribute /u }));
     fireEvent.change(
       screen.getByRole("combobox", { name: "Search attribute" }),
       { target: { value: "Last opened" } }
@@ -961,7 +961,7 @@ describe("Segment builder pages", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
 
     const attributeButtons = screen.getAllByRole("button", {
-      name: "Attribute",
+      name: /^Attribute /u,
     });
 
     fireEvent.click(attributeButtons[1] ?? document.body);

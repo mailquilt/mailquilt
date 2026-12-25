@@ -109,14 +109,31 @@ describe("api error mapping", () => {
     ).toContain("tracking domain");
 
     expect(
-      matchApiError(new InsufficientRole({ required: "admin" }), {
-        fallback: FALLBACK,
-      })
-    ).toContain("owner or admin");
-
-    expect(
       matchApiError(new SignInRequired({}), { fallback: FALLBACK })
     ).toContain("signed out");
+  });
+
+  it.each([
+    {
+      error: new InsufficientRole({ required: "admin" }),
+      expected: "Only an organization owner or admin can perform this action.",
+    },
+    {
+      error: new InsufficientRole({ required: "owner" }),
+      expected: "Only an organization owner can perform this action.",
+    },
+    {
+      error: new InsufficientRole({ required: "member" }),
+      expected: "Only an organization member can perform this action.",
+    },
+    {
+      error: Object.assign(new Error("forbidden"), {
+        _tag: "InsufficientRole",
+      }),
+      expected: "Only an organization owner or admin can perform this action.",
+    },
+  ])("formats InsufficientRole as $expected", ({ error, expected }) => {
+    expect(matchApiError(error, { fallback: FALLBACK })).toBe(expected);
   });
 
   it("maps BillingAccountReadOnly to actionable Billing copy without falling back", () => {

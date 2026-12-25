@@ -294,10 +294,10 @@ const buildVipSegment = async (page: Page) => {
   await page.goto("/segments/new");
   await page.getByLabel("Name", { exact: true }).fill(VIP_SEGMENT);
 
-  await page.getByRole("button", { name: "Attribute" }).click();
+  await page.getByRole("button", { name: /^Attribute /u }).click();
   await page.getByRole("option", { exact: true, name: "Tag" }).click();
 
-  await page.getByRole("button", { name: "Tag" }).click();
+  await page.getByRole("button", { name: /^Tag /u }).click();
   await page.getByRole("option", { name: /^vip\b/u }).click();
 
   await expect(page.getByText(CONTACTS.ada)).toBeVisible();
@@ -395,7 +395,7 @@ const createWelcomeAutomation = async (page: Page) => {
   const dialog = page.getByRole("dialog", { name: "New automation" });
 
   await dialog.getByLabel("Automation name").fill(WELCOME_AUTOMATION_NAME);
-  await dialog.getByRole("button", { name: "List" }).click();
+  await dialog.getByRole("button", { name: /^List /u }).click();
   await page
     .getByRole("option", { exact: true, name: ONBOARDING_LIST })
     .click();
