@@ -153,6 +153,7 @@ const RunStepHistoryList = ({
   isFetching,
   lookup,
   onRetry,
+  restoreFocusTo,
   state,
 }: {
   readonly allSteps: readonly AutomationStep[];
@@ -160,6 +161,7 @@ const RunStepHistoryList = ({
   readonly isFetching: boolean;
   readonly lookup: AutomationLookup;
   readonly onRetry: () => void;
+  readonly restoreFocusTo: React.RefObject<HTMLElement | null>;
   readonly state: "error" | "loading" | "ready";
 }) => {
   if (state === "loading") {
@@ -175,6 +177,7 @@ const RunStepHistoryList = ({
     return (
       <LoadFailed
         onRetry={onRetry}
+        restoreFocusTo={restoreFocusTo}
         retrying={isFetching}
         title="Step history didn’t load"
       />
@@ -413,6 +416,59 @@ const RunHistoryInspector = ({
     historyState = "error";
   }
 
+  const inspectorBody = (
+    <>
+      {isMobileSheet ? (
+        <span
+          aria-hidden="true"
+          className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
+        />
+      ) : null}
+
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-xl:px-4">
+        <RunInspectorHeader run={run} runId={runId} />
+
+        <Button
+          aria-label="Close step history"
+          onClick={handleClose}
+          ref={closeRef}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <XIcon aria-hidden="true" className="size-4" />
+        </Button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-6 max-xl:px-4">
+        <RunStepHistoryList
+          allSteps={allSteps}
+          history={stepsQuery.data ?? []}
+          isFetching={stepsQuery.isFetching}
+          lookup={lookup}
+          onRetry={() => {
+            void stepsQuery.refetch();
+          }}
+          restoreFocusTo={closeRef}
+          state={historyState}
+        />
+      </div>
+
+      {isMobileSheet ? (
+        <div className="shrink-0 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom">
+          <Button
+            className="h-11 w-full justify-center text-base"
+            onClick={handleClose}
+            type="button"
+            variant="secondary"
+          >
+            Close
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+
   return (
     <>
       {isMobileSheet ? (
@@ -422,61 +478,27 @@ const RunHistoryInspector = ({
           onClick={handleClose}
         />
       ) : null}
-      <aside
-        aria-label="Run step history"
-        aria-modal={isMobileSheet || undefined}
-        className="mq-auto-inspector"
-        ref={asideRef}
-        role={isMobileSheet ? "dialog" : undefined}
-      >
-        {isMobileSheet ? (
-          <span
-            aria-hidden="true"
-            className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
-          />
-        ) : null}
-
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-xl:px-4">
-          <RunInspectorHeader run={run} runId={runId} />
-
-          <Button
-            aria-label="Close step history"
-            onClick={handleClose}
-            ref={closeRef}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            <XIcon aria-hidden="true" className="size-4" />
-          </Button>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-6 max-xl:px-4">
-          <RunStepHistoryList
-            allSteps={allSteps}
-            history={stepsQuery.data ?? []}
-            isFetching={stepsQuery.isFetching}
-            lookup={lookup}
-            onRetry={() => {
-              void stepsQuery.refetch();
-            }}
-            state={historyState}
-          />
-        </div>
-
-        {isMobileSheet ? (
-          <div className="shrink-0 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom">
-            <Button
-              className="h-11 w-full justify-center text-base"
-              onClick={handleClose}
-              type="button"
-              variant="secondary"
-            >
-              Close
-            </Button>
-          </div>
-        ) : null}
-      </aside>
+      {isMobileSheet ? (
+        <dialog
+          aria-label="Run step history"
+          aria-modal="true"
+          className="mq-auto-inspector m-0 w-full max-w-none border-0 p-0"
+          open
+          ref={(node) => {
+            asideRef.current = node;
+          }}
+        >
+          {inspectorBody}
+        </dialog>
+      ) : (
+        <aside
+          aria-label="Run step history"
+          className="mq-auto-inspector"
+          ref={asideRef}
+        >
+          {inspectorBody}
+        </aside>
+      )}
     </>
   );
 };
@@ -1046,7 +1068,7 @@ export const AutomationRunsView = ({
   const page = runsQuery.data;
   const activeRun = findActiveRun(page.runs, search.runId);
 
-  if (isEmptyRunsPage(page.total, search)) {
+  if (!runsQuery.isPlaceholderData && isEmptyRunsPage(page.total, search)) {
     return (
       <RunsEmptyView
         isDraft={automation.status === "draft"}

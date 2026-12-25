@@ -1190,7 +1190,10 @@ const AutomationLifecycleDialogs = ({
       finalFocus={moreMenuRef}
       formId={archiveFormId}
       key={archiveDialog.key}
-      onExited={archiveDialog.handleExited}
+      onExited={() => {
+        archive.reset();
+        archiveDialog.handleExited();
+      }}
       onOpenChange={archiveDialog.handleOpenChange}
       open={archiveDialog.open}
       title="Archive automation"
@@ -1226,7 +1229,10 @@ const AutomationLifecycleDialogs = ({
       finalFocus={moreMenuRef}
       formId={deleteFormId}
       key={deleteDialog.key}
-      onExited={deleteDialog.handleExited}
+      onExited={() => {
+        remove.reset();
+        deleteDialog.handleExited();
+      }}
       onOpenChange={deleteDialog.handleOpenChange}
       open={deleteDialog.open}
       title="Delete draft automation"
@@ -1419,6 +1425,61 @@ const AutomationViewTabs = ({
       </button>
     </div>
   );
+};
+
+const resolveEffectiveSelectedTarget = (
+  selectedTarget: InspectorTarget | null,
+  steps: readonly AutomationStep[]
+) =>
+  selectedTarget?.kind === "step" &&
+  !steps.some((step) => step.id === selectedTarget.stepId)
+    ? null
+    : selectedTarget;
+
+const focusStepNodeAsync = (
+  stepId: StepId,
+  nodeTriggerRef: React.RefObject<HTMLElement | null>
+) => {
+  requestAnimationFrame(() => {
+    const stepBtn = document.querySelector<HTMLElement>(
+      `[data-step-id="${CSS.escape(stepId)}"]`
+    );
+
+    if (stepBtn !== null) {
+      nodeTriggerRef.current = stepBtn;
+    }
+  });
+};
+
+const isSameDraftStepTarget = ({
+  activeTab,
+  effectiveSelectedTarget,
+  effectiveVersionView,
+  stepId,
+}: {
+  readonly activeTab: "flow" | "runs";
+  readonly effectiveSelectedTarget: InspectorTarget | null;
+  readonly effectiveVersionView: "draft" | "live";
+  readonly stepId: StepId;
+}) =>
+  activeTab === "flow" &&
+  effectiveVersionView === "draft" &&
+  effectiveSelectedTarget?.kind === "step" &&
+  effectiveSelectedTarget.stepId === stepId;
+
+const resolveResetSelectedTarget = (
+  selectedTarget: InspectorTarget | null,
+  steps: readonly AutomationStep[]
+) => {
+  const effectiveSelectedTarget = resolveEffectiveSelectedTarget(
+    selectedTarget,
+    steps
+  );
+
+  return {
+    effectiveSelectedTarget,
+    shouldReset: selectedTarget !== null && effectiveSelectedTarget === null,
+  };
 };
 
 const AutomationDetailWorkspace = ({
@@ -1632,6 +1693,16 @@ const AutomationDetailWorkspace = ({
     validationIssues,
     versionView,
   });
+
+  const { effectiveSelectedTarget, shouldReset } = resolveResetSelectedTarget(
+    selectedTarget,
+    displayedDefinition.steps
+  );
+
+  if (shouldReset) {
+    setSelectedTarget(null);
+    setInspectorError(null);
+  }
 
   const clearErrors = () => {
     setValidationIssues([]);
@@ -2225,7 +2296,7 @@ const AutomationDetailWorkspace = ({
   };
 
   const runOrPromptInspectorLeave = (action: () => void) => {
-    if (selectedTarget !== null && inspectorError !== null) {
+    if (effectiveSelectedTarget !== null && inspectorError !== null) {
       pendingInspectorNavRef.current = action;
       setInvalidCloseRequestCount((count) => count + 1);
 
@@ -2276,6 +2347,8 @@ const AutomationDetailWorkspace = ({
             onSelectFlow={() => onSearchChange({ ...search, tab: undefined })}
             onSelectRuns={(onDone) =>
               runOrPromptInspectorLeave(() => {
+                setSelectedTarget(null);
+                setInspectorError(null);
                 onSearchChange({ ...search, tab: "runs" });
                 onDone?.();
               })
@@ -2325,7 +2398,18 @@ const AutomationDetailWorkspace = ({
           setDiscardError(null);
           discardDraftDialog.setOpen(true);
         }}
-        onSelectStep={(stepId) =>
+        onSelectStep={(stepId) => {
+          if (
+            isSameDraftStepTarget({
+              activeTab,
+              effectiveSelectedTarget,
+              effectiveVersionView,
+              stepId,
+            })
+          ) {
+            return;
+          }
+
           runOrPromptInspectorLeave(() => {
             if (activeTab !== "flow") {
               onSearchChange({ ...search, tab: undefined });
@@ -2333,8 +2417,9 @@ const AutomationDetailWorkspace = ({
 
             setVersionView("draft");
             setSelectedTarget({ kind: "step", stepId });
-          })
-        }
+            focusStepNodeAsync(stepId, nodeTriggerRef);
+          });
+        }}
         onVersionViewChange={handleVersionViewChange}
         publishedVersionNumber={publishedVersion?.versionNumber}
         serverError={serverError}
@@ -2347,7 +2432,7 @@ const AutomationDetailWorkspace = ({
       {activeTab === "flow" ? (
         <div
           className="mq-auto-workspace"
-          data-inspector={selectedTarget === null ? "closed" : "open"}
+          data-inspector={effectiveSelectedTarget === null ? "closed" : "open"}
         >
           <FlowchartCanvas
             countsVersionNumber={countsVersionNumber}
@@ -2356,6 +2441,13 @@ const AutomationDetailWorkspace = ({
             lookup={lookup}
             onInsertStep={handleInsertStep}
             onSelectTarget={(target, triggerEl) => {
+              if (
+                inspectorTargetKey(effectiveSelectedTarget) ===
+                inspectorTargetKey(target)
+              ) {
+                return;
+              }
+
               runOrPromptInspectorLeave(() => {
                 nodeTriggerRef.current = triggerEl;
                 setSelectedTarget(target);
@@ -2364,12 +2456,12 @@ const AutomationDetailWorkspace = ({
             publishedEntryStepId={publishedVersion?.entryStepId ?? null}
             publishedVersionNumber={publishedVersion?.versionNumber}
             readOnly={effectiveReadOnly}
-            selectedTarget={selectedTarget}
+            selectedTarget={effectiveSelectedTarget}
             status={automation.status}
             stepCounts={stepCountsQuery.data ?? []}
           />
 
-          {selectedTarget === null ? null : (
+          {effectiveSelectedTarget === null ? null : (
             <StepInspector
               automationId={automation.id}
               automationProviderConnectionId={
@@ -2418,7 +2510,7 @@ const AutomationDetailWorkspace = ({
               readOnly={effectiveReadOnly}
               returnFocusRef={nodeTriggerRef}
               suppressEscape={anyModalOpen}
-              target={selectedTarget}
+              target={effectiveSelectedTarget}
             />
           )}
         </div>

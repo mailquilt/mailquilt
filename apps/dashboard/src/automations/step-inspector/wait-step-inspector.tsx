@@ -303,7 +303,7 @@ export const WaitStepInspectorBody = ({
             />
             <LabeledSelect
               aria-label="Duration unit"
-              className="w-full"
+              className={INPUT_CLASS}
               disabled={readOnly}
               items={WAIT_UNIT_ITEMS}
               onValueChange={(value) => {

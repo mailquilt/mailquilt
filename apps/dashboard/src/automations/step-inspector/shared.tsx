@@ -1,6 +1,12 @@
-import { isValidIsoDate, TagIdSchema } from "@repo/domain";
+import {
+  AutomationTriggerSchema,
+  EventProperties,
+  isValidIsoDate,
+  MAX_CONTACT_FIELD_TEXT_LENGTH,
+  TagIdSchema,
+} from "@repo/domain";
 import type { ContactField, ProviderConnectionId } from "@repo/domain";
-import { DateTime } from "effect";
+import { DateTime, Option, Schema } from "effect";
 import { useId } from "react";
 
 import { dayIn, viewerZone } from "../../campaigns/schedule-time.ts";
@@ -20,18 +26,38 @@ export const BOOLEAN_VALUE_ITEMS = { false: "No", true: "Yes" } as const;
 
 const MAX_EVENT_SUGGESTIONS = 8;
 
-export const isValidHttpUrl = (value: string) => {
-  try {
-    const parsed = new URL(value);
+const MAX_TRIGGER_URL_LENGTH = 4096;
 
-    return (
-      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-      parsed.hostname !== ""
-    );
-  } catch {
-    return false;
+const decodeAutomationTrigger = Schema.decodeUnknownOption(
+  AutomationTriggerSchema
+);
+
+const decodeEventProperties = Schema.decodeUnknownOption(EventProperties);
+
+export const isValidHttpUrl = (value: string) =>
+  Option.isSome(
+    decodeAutomationTrigger({
+      kind: "link_clicked",
+      reEntry: "once",
+      url: value,
+    })
+  );
+
+export const triggerUrlErrorMessage = (value: string) => {
+  if (value.includes("\0")) {
+    return "URLs cannot contain NUL characters.";
   }
+
+  if (value.trim().length > MAX_TRIGGER_URL_LENGTH) {
+    return `Use at most ${MAX_TRIGGER_URL_LENGTH} characters.`;
+  }
+
+  return "Enter a valid http:// or https:// URL.";
 };
+
+export const isValidEventPropertyValue = (
+  value: boolean | number | string | null
+) => Option.isSome(decodeEventProperties({ p: value }));
 
 export const toSelectRecord = (
   entries: readonly (readonly [string, string])[]
@@ -42,6 +68,33 @@ export const parseTypedFieldValue = (
   raw: string
 ) => {
   if (field === undefined || field.type === "text") {
+    const valid = Option.isSome(
+      decodeAutomationTrigger({
+        fieldKey: "a",
+        kind: "field_changed",
+        reEntry: "once",
+        value: raw,
+      })
+    );
+
+    if (!valid) {
+      if (raw.includes("\0")) {
+        return {
+          error: "Value cannot contain NUL characters.",
+          ok: false as const,
+        };
+      }
+
+      if (raw.length > MAX_CONTACT_FIELD_TEXT_LENGTH) {
+        return {
+          error: `Use at most ${MAX_CONTACT_FIELD_TEXT_LENGTH} characters.`,
+          ok: false as const,
+        };
+      }
+
+      return { error: "Enter a valid text value.", ok: false as const };
+    }
+
     return { ok: true as const, value: raw };
   }
 

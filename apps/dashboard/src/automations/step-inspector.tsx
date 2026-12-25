@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { XIcon } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
+import { isReachableFocusTarget } from "../layout/dialog-helpers.ts";
 import { trapMobileInspectorTab } from "../layout/focus-trap.ts";
 import { MAX_BELOW_XL_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 import {
@@ -392,13 +393,19 @@ const InspectorFooter = ({
 const useInspectorKeydown = ({
   anyModalOpen,
   asideRef,
+  enabled,
   requestClose,
 }: {
   readonly anyModalOpen: boolean;
   readonly asideRef: React.RefObject<HTMLElement | null>;
+  readonly enabled: boolean;
   readonly requestClose: () => void;
 }) => {
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         anyModalOpen ||
@@ -420,7 +427,33 @@ const useInspectorKeydown = ({
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [anyModalOpen, asideRef, requestClose]);
+  }, [anyModalOpen, asideRef, enabled, requestClose]);
+};
+
+const focusInspectorReturnTarget = (
+  returnTarget: HTMLElement | null,
+  target: InspectorTarget
+) => {
+  if (isReachableFocusTarget(returnTarget)) {
+    returnTarget.focus();
+
+    return;
+  }
+
+  const selector =
+    target.kind === "trigger"
+      ? "[data-trigger-node]"
+      : `[data-step-id="${CSS.escape(target.stepId)}"]`;
+
+  const liveNode = document.querySelector<HTMLElement>(selector);
+
+  if (isReachableFocusTarget(liveNode)) {
+    liveNode.focus();
+
+    return;
+  }
+
+  document.querySelector<HTMLElement>("#main")?.focus({ preventScroll: true });
 };
 
 const useInvalidEditCloseGuard = ({
@@ -430,6 +463,7 @@ const useInvalidEditCloseGuard = ({
   onClose,
   onValidationErrorChange,
   returnFocusRef,
+  target,
   targetKey,
 }: {
   readonly invalidCloseRequestCount: number;
@@ -440,6 +474,7 @@ const useInvalidEditCloseGuard = ({
     | ((message: string | null) => void)
     | undefined;
   readonly returnFocusRef: React.RefObject<HTMLElement | null>;
+  readonly target: InspectorTarget;
   readonly targetKey: string;
 }) => {
   const [activeValidationError, setActiveValidationError] = useState<
@@ -502,10 +537,10 @@ const useInvalidEditCloseGuard = ({
       const handledPendingNav = onClose();
 
       if (!handledPendingNav) {
-        returnFocusRef.current?.focus();
+        focusInspectorReturnTarget(returnFocusRef.current, target);
       }
     },
-    [onClose, returnFocusRef]
+    [onClose, returnFocusRef, target]
   );
 
   const requestClose = useMemo(
@@ -675,6 +710,8 @@ export const StepInspector = ({
       ? definition.steps.find((item) => item.id === target.stepId)
       : undefined;
 
+  const stepMissing = target.kind === "step" && selectedStep === undefined;
+
   const eventNamesQuery = useEventNames(
     organization.id,
     shouldLoadEventNames(target, definition, selectedStep)
@@ -697,19 +734,27 @@ export const StepInspector = ({
     onClose,
     onValidationErrorChange,
     returnFocusRef,
+    target,
     targetKey,
   });
 
   useEffect(() => {
     onValidationErrorChange?.(null);
 
-    if (targetKey !== "") {
+    if (!stepMissing && targetKey !== "") {
       closeBtnRef.current?.focus();
     }
-  }, [onValidationErrorChange, targetKey]);
+  }, [onValidationErrorChange, stepMissing, targetKey]);
+
+  useEffect(
+    () => () => {
+      onValidationErrorChange?.(null);
+    },
+    [onValidationErrorChange]
+  );
 
   useEffect(() => {
-    if (!isMobileSheet) {
+    if (!isMobileSheet || stepMissing) {
       return;
     }
 
@@ -719,7 +764,7 @@ export const StepInspector = ({
     return () => {
       document.body.style.overflow = previousOverflow;
     };
-  }, [isMobileSheet]);
+  }, [isMobileSheet, stepMissing]);
 
   const anyModalOpen =
     suppressEscape ||
@@ -728,11 +773,16 @@ export const StepInspector = ({
     testDialog.open ||
     editorOpen;
 
-  useInspectorKeydown({ anyModalOpen, asideRef, requestClose });
+  useInspectorKeydown({
+    anyModalOpen,
+    asideRef,
+    enabled: !stepMissing,
+    requestClose,
+  });
 
   const handleClose = requestClose;
 
-  if (target.kind === "step" && selectedStep === undefined) {
+  if (stepMissing) {
     return null;
   }
 
@@ -753,93 +803,110 @@ export const StepInspector = ({
   const sendRevision =
     selectedStep === undefined ? 0 : (sendRevisionByStep[selectedStep.id] ?? 0);
 
+  const inspectorContent = (
+    <>
+      <MobileSheetHandle isMobileSheet={isMobileSheet} />
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-xl:px-4">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-kumo-subtle">{kicker}</p>
+          <h2
+            className="mt-0.5 truncate font-display text-display-xs font-semibold text-kumo-strong"
+            title={heading}
+          >
+            {heading}
+          </h2>
+        </div>
+        <Button
+          aria-label="Close inspector"
+          onClick={handleClose}
+          ref={closeBtnRef}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <XIcon aria-hidden="true" className="size-4" />
+        </Button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-6 max-xl:px-4">
+        <InspectorContent
+          automationId={automationId}
+          automationProviderConnectionId={automationProviderConnectionId}
+          copiedTemplateName={copiedTemplateName}
+          definition={definition}
+          eventNames={eventNamesQuery.data ?? []}
+          lookup={lookup}
+          onOpenEditor={(triggerBtn) => {
+            subDialogTriggerRef.current = triggerBtn;
+            setEditorOpen(true);
+          }}
+          onOpenPreview={(triggerBtn) => {
+            subDialogTriggerRef.current = triggerBtn;
+            previewDialog.setOpen(true);
+          }}
+          onOpenTemplatePicker={(triggerBtn) => {
+            subDialogTriggerRef.current = triggerBtn;
+            templateDialog.setOpen(true);
+          }}
+          onOpenTestSend={(triggerBtn) => {
+            subDialogTriggerRef.current = triggerBtn;
+            testDialog.setOpen(true);
+          }}
+          onUpdateProviderConnection={onUpdateProviderConnection}
+          onUpdateStep={onUpdateStep}
+          onUpdateTrigger={onUpdateTrigger}
+          onValidationErrorChange={reportValidationError}
+          organizationId={organization.id}
+          readOnly={readOnly}
+          selectedStep={selectedStep}
+          sendRevision={sendRevision}
+          target={target}
+        />
+      </div>
+
+      <InvalidEditBanner
+        error={activeValidationError}
+        keepEditingBtnRef={keepEditingBtnRef}
+        onDiscard={forceClose}
+        onKeepEditing={dismissConfirm}
+        visible={confirmDiscardInvalid}
+      />
+
+      <InspectorFooter
+        canDeleteStep={canDeleteStep}
+        definition={definition}
+        onClose={handleClose}
+        onDeleteStep={onDeleteStep}
+        onMoveStep={onMoveStep}
+        selectedStep={selectedStep}
+      />
+    </>
+  );
+
   return (
     <>
       <MobileSheetScrim isMobileSheet={isMobileSheet} onClose={handleClose} />
-      <aside
-        aria-label={ariaLabel}
-        className="mq-auto-inspector"
-        ref={asideRef}
-        {...(isMobileSheet
-          ? ({ "aria-modal": true, role: "dialog" } as const)
-          : {})}
-      >
-        <MobileSheetHandle isMobileSheet={isMobileSheet} />
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-xl:px-4">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-kumo-subtle">{kicker}</p>
-            <h2
-              className="mt-0.5 truncate font-display text-display-xs font-semibold text-kumo-strong"
-              title={heading}
-            >
-              {heading}
-            </h2>
-          </div>
-          <Button
-            aria-label="Close inspector"
-            onClick={handleClose}
-            ref={closeBtnRef}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            <XIcon aria-hidden="true" className="size-4" />
-          </Button>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-6 max-xl:px-4">
-          <InspectorContent
-            automationId={automationId}
-            automationProviderConnectionId={automationProviderConnectionId}
-            copiedTemplateName={copiedTemplateName}
-            definition={definition}
-            eventNames={eventNamesQuery.data ?? []}
-            lookup={lookup}
-            onOpenEditor={(triggerBtn) => {
-              subDialogTriggerRef.current = triggerBtn;
-              setEditorOpen(true);
-            }}
-            onOpenPreview={(triggerBtn) => {
-              subDialogTriggerRef.current = triggerBtn;
-              previewDialog.setOpen(true);
-            }}
-            onOpenTemplatePicker={(triggerBtn) => {
-              subDialogTriggerRef.current = triggerBtn;
-              templateDialog.setOpen(true);
-            }}
-            onOpenTestSend={(triggerBtn) => {
-              subDialogTriggerRef.current = triggerBtn;
-              testDialog.setOpen(true);
-            }}
-            onUpdateProviderConnection={onUpdateProviderConnection}
-            onUpdateStep={onUpdateStep}
-            onUpdateTrigger={onUpdateTrigger}
-            onValidationErrorChange={reportValidationError}
-            organizationId={organization.id}
-            readOnly={readOnly}
-            selectedStep={selectedStep}
-            sendRevision={sendRevision}
-            target={target}
-          />
-        </div>
-
-        <InvalidEditBanner
-          error={activeValidationError}
-          keepEditingBtnRef={keepEditingBtnRef}
-          onDiscard={forceClose}
-          onKeepEditing={dismissConfirm}
-          visible={confirmDiscardInvalid}
-        />
-
-        <InspectorFooter
-          canDeleteStep={canDeleteStep}
-          definition={definition}
-          onClose={handleClose}
-          onDeleteStep={onDeleteStep}
-          onMoveStep={onMoveStep}
-          selectedStep={selectedStep}
-        />
-      </aside>
+      {isMobileSheet ? (
+        <dialog
+          aria-label={ariaLabel}
+          aria-modal="true"
+          className="mq-auto-inspector m-0 w-full max-w-none border-0 p-0"
+          open
+          ref={(node) => {
+            asideRef.current = node;
+          }}
+        >
+          {inspectorContent}
+        </dialog>
+      ) : (
+        <aside
+          aria-label={ariaLabel}
+          className="mq-auto-inspector"
+          ref={asideRef}
+        >
+          {inspectorContent}
+        </aside>
+      )}
 
       {selectedStep?.kind === "send" ? (
         <SendStepModalSuite

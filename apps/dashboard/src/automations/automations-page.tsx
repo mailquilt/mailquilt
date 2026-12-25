@@ -64,7 +64,10 @@ import {
   usePauseAutomation,
   useResumeAutomation,
 } from "./automations-api.ts";
-import { isValidHttpUrl } from "./step-inspector/shared.tsx";
+import {
+  isValidHttpUrl,
+  triggerUrlErrorMessage,
+} from "./step-inspector/shared.tsx";
 
 const DESCRIPTION =
   "Multi-step flows that respond to triggers and send email through your own provider.";
@@ -235,7 +238,7 @@ const buildStarterTrigger = ({
 
     if (trimmedUrl !== "" && !isValidHttpUrl(trimmedUrl)) {
       return {
-        error: "Enter a valid http:// or https:// URL, or leave it blank.",
+        error: triggerUrlErrorMessage(trimmedUrl),
         ok: false as const,
       };
     }
@@ -592,6 +595,32 @@ const NewAutomationNameField = ({
   </div>
 );
 
+const resolveTriggerSelection = ({
+  fieldKey,
+  fields,
+  listId,
+  lists,
+  tagId,
+  tags,
+}: {
+  readonly fieldKey: string;
+  readonly fields: readonly ContactField[];
+  readonly listId: string;
+  readonly lists: readonly List[];
+  readonly tagId: string;
+  readonly tags: readonly Tag[];
+}) => ({
+  fieldKey: fields.some((item) => item.key === fieldKey)
+    ? fieldKey
+    : (fields.at(0)?.key ?? ""),
+  listId: lists.some((item) => item.id === listId)
+    ? listId
+    : (lists.at(0)?.id ?? ""),
+  tagId: tags.some((item) => item.id === tagId)
+    ? tagId
+    : (tags.at(0)?.id ?? ""),
+});
+
 const NewAutomationDialog = ({
   connections,
   fields,
@@ -663,6 +692,19 @@ const NewAutomationDialog = ({
     }
   }
 
+  const {
+    fieldKey: resolvedFieldKey,
+    listId: resolvedListId,
+    tagId: resolvedTagId,
+  } = resolveTriggerSelection({
+    fieldKey,
+    fields,
+    listId,
+    lists,
+    tagId,
+    tags,
+  });
+
   const defaultConnection =
     connections.find((item) => item.defaultForCampaigns) ?? connections.at(0);
 
@@ -692,10 +734,10 @@ const NewAutomationDialog = ({
     const triggerResult = buildStarterTrigger({
       eventName,
       excludeMachineOpens,
-      fieldKey,
+      fieldKey: resolvedFieldKey,
       linkUrl,
-      listId,
-      tagId,
+      listId: resolvedListId,
+      tagId: resolvedTagId,
       triggerKind,
     });
 
@@ -781,11 +823,11 @@ const NewAutomationDialog = ({
         <StarterTriggerTargetField
           eventName={eventName}
           excludeMachineOpens={excludeMachineOpens}
-          fieldKey={fieldKey}
+          fieldKey={resolvedFieldKey}
           fields={fields}
           fieldsFailed={fieldsFailed}
           linkUrl={linkUrl}
-          listId={listId}
+          listId={resolvedListId}
           lists={lists}
           listsFailed={listsFailed}
           onEventNameChange={(value) => {
@@ -809,7 +851,7 @@ const NewAutomationDialog = ({
             setTagId(value);
             setTargetError(undefined);
           }}
-          tagId={tagId}
+          tagId={resolvedTagId}
           tags={tags}
           tagsFailed={tagsFailed}
           targetError={targetError}

@@ -28,6 +28,7 @@ import {
   RadioOptionCard,
   resolveAutomationDefaultConnection,
   toSelectRecord,
+  triggerUrlErrorMessage,
 } from "./shared.tsx";
 
 const PLACEHOLDER_LIST_ID = ListIdSchema.make("lst_00000000000000000000000000");
@@ -375,7 +376,7 @@ const LinkClickedTriggerControl = ({
           }
 
           if (!isValidHttpUrl(trimmed)) {
-            onUrlError("Enter a valid http:// or https:// URL.");
+            onUrlError(triggerUrlErrorMessage(trimmed));
 
             return;
           }

@@ -25,6 +25,7 @@ import {
   BOOLEAN_VALUE_ITEMS,
   INPUT_CLASS,
   InspectorSearchableField,
+  isValidEventPropertyValue,
   isValidHttpUrl,
   MppWarningBanner,
   OpenDetectionRadioGroup,
@@ -33,6 +34,7 @@ import {
   QuickPickSuggestions,
   starterFieldValue,
   toSelectRecord,
+  triggerUrlErrorMessage,
 } from "./shared.tsx";
 
 const BRANCH_CONDITION_LABELS: Record<BranchConditionKind, string> = {
@@ -386,9 +388,11 @@ const BranchEventPropertyConditionControl = ({
   const propKeyErrorId = useId();
   const propValId = useId();
   const propValLabelId = useId();
+  const propValErrorId = useId();
 
   const [propKeyText, setPropKeyText] = useState(String(condition.propertyKey));
   const [propKeyError, setPropKeyError] = useState<string | undefined>();
+  const [propValError, setPropValError] = useState<string | undefined>();
 
   const [propValText, setPropValText] = useState(
     condition.value === null ? "" : String(condition.value)
@@ -425,7 +429,7 @@ const BranchEventPropertyConditionControl = ({
 
             if (Option.isSome(parsed)) {
               setPropKeyError(undefined);
-              onErrorChange(undefined);
+              onErrorChange(propValError);
               onChange({
                 ...step,
                 condition: { ...condition, propertyKey: parsed.value },
@@ -451,7 +455,7 @@ const BranchEventPropertyConditionControl = ({
             if (Option.isSome(parsed)) {
               setPropKeyText(key);
               setPropKeyError(undefined);
-              onErrorChange(undefined);
+              onErrorChange(propValError);
               onChange({
                 ...step,
                 condition: { ...condition, propertyKey: parsed.value },
@@ -478,14 +482,20 @@ const BranchEventPropertyConditionControl = ({
         label="Operator"
         onValueChange={(value) => {
           if (Predicate.isString(value) && isBranchOperator(value)) {
+            setPropValError(undefined);
+            onErrorChange(propKeyError);
+
+            const nextVal = operatorNeedsValue(value)
+              ? (condition.value ?? "")
+              : null;
+
+            setPropValText(nextVal === null ? "" : String(nextVal));
             onChange({
               ...step,
               condition: {
                 ...condition,
                 operator: value,
-                value: operatorNeedsValue(value)
-                  ? (condition.value ?? "")
-                  : null,
+                value: nextVal,
               },
             });
           }
@@ -509,23 +519,49 @@ const BranchEventPropertyConditionControl = ({
             Value
           </label>
           <Input
+            aria-describedby={
+              propValError === undefined ? undefined : propValErrorId
+            }
+            aria-invalid={propValError !== undefined || undefined}
             aria-labelledby={propValLabelId}
-            className={INPUT_CLASS}
+            className={`${INPUT_CLASS} ${propValError === undefined ? "" : "!ring-kumo-danger"}`}
             disabled={readOnly}
             id={propValId}
             onChange={(event) => {
               const raw = event.target.value;
               setPropValText(raw);
+              const parsedValue = parseEventPropertyScalar(raw);
+
+              if (!isValidEventPropertyValue(parsedValue)) {
+                const message = "Value cannot contain NUL characters.";
+
+                setPropValError(message);
+                onErrorChange(message);
+
+                return;
+              }
+
+              setPropValError(undefined);
+              onErrorChange(propKeyError);
               onChange({
                 ...step,
                 condition: {
                   ...condition,
-                  value: parseEventPropertyScalar(raw),
+                  value: parsedValue,
                 },
               });
             }}
             value={propValText}
           />
+          {propValError === undefined ? null : (
+            <p
+              className="text-xs text-kumo-danger"
+              id={propValErrorId}
+              role="alert"
+            >
+              {propValError}
+            </p>
+          )}
         </div>
       ) : null}
     </>
@@ -744,7 +780,7 @@ const BranchConditionFields = ({
                     condition: { ...condition, url: trimmed },
                   });
                 } else {
-                  setActiveError("Enter a valid http:// or https:// URL.");
+                  setActiveError(triggerUrlErrorMessage(trimmed));
                 }
               }}
               placeholder="Any tracked link"

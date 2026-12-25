@@ -1214,4 +1214,121 @@ describe("automation destructive step confirmations and Undo", () => {
       screen.queryByRole("button", { name: /^Wait.*Wait 2 days/u })
     ).toBeNull();
   });
+
+  it("clears stale delete mutation errors when reopening the Delete draft dialog", async () => {
+    server.use(
+      ...commonHandlers(),
+      http.delete(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json({ message: "Delete boom" }, { status: 500 })
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "Welcome flow" });
+
+    await pickMenuItem("More automation actions", /Delete draft/u);
+
+    const deleteDialog = await screen.findByRole("alertdialog", {
+      name: "Delete draft automation",
+    });
+
+    fireEvent.click(
+      within(deleteDialog).getByRole("button", { name: "Delete draft" })
+    );
+    await within(deleteDialog).findByRole("alert");
+
+    fireEvent.click(
+      within(deleteDialog).getByRole("button", { name: "Keep automation" })
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", { name: "Delete draft automation" })
+      ).toBeNull();
+    });
+
+    await pickMenuItem("More automation actions", /Delete draft/u);
+
+    const reopenedDelete = await screen.findByRole("alertdialog", {
+      name: "Delete draft automation",
+    });
+
+    expect(within(reopenedDelete).queryByRole("alert")).toBeNull();
+  });
+
+  it("clears stale archive mutation errors when reopening the Archive dialog", async () => {
+    const activeAutomation = {
+      ...BRANCHING_AUTOMATION,
+      publishedVersion: {
+        automationId: AUT_ID,
+        createdAt: "2026-11-10T10:00:00.000Z",
+        entryStepId: BRANCHING_AUTOMATION.draftDefinition.entryStepId,
+        id: "auv_01h455vb4pex5vsknk084sn02q",
+        steps: BRANCHING_AUTOMATION.draftDefinition.steps,
+        trigger: BRANCHING_AUTOMATION.draftDefinition.trigger,
+        versionNumber: 1,
+      },
+      publishedVersionId: "auv_01h455vb4pex5vsknk084sn02q",
+      status: "active" as const,
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(activeAutomation)
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/archive`,
+        () => HttpResponse.json({ message: "Archive boom" }, { status: 500 })
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "Welcome flow" });
+
+    await pickMenuItem("More automation actions", /Archive/u);
+
+    const archiveDialog = await screen.findByRole("alertdialog", {
+      name: "Archive automation",
+    });
+
+    fireEvent.click(
+      within(archiveDialog).getByRole("button", { name: "Archive automation" })
+    );
+    await within(archiveDialog).findByRole("alert");
+
+    fireEvent.click(
+      within(archiveDialog).getByRole("button", { name: "Keep automation" })
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", { name: "Archive automation" })
+      ).toBeNull();
+    });
+
+    await pickMenuItem("More automation actions", /Archive/u);
+
+    const reopenedArchive = await screen.findByRole("alertdialog", {
+      name: "Archive automation",
+    });
+
+    expect(within(reopenedArchive).queryByRole("alert")).toBeNull();
+  });
 });
