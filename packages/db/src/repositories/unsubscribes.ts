@@ -240,6 +240,7 @@ export const UnsubscribesLive = Layer.effect(
                     and not cl.excluded
                   where s.organization_id = cmp.organization_id
                     and s.contact_id = c.id
+                    and s.status <> 'unsubscribed'
                 )
                 and exists(
                   select 1 from campaign_segments cs
@@ -381,6 +382,7 @@ export const UnsubscribesLive = Layer.effect(
                       and not cl.excluded
                     where s.organization_id = cmp.organization_id
                       and s.contact_id = ${contactId}
+                      and s.status <> 'unsubscribed'
                   )
                   and exists(
                     select 1 from campaign_segments cs

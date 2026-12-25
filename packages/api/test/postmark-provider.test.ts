@@ -759,7 +759,7 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
             webhookUrl,
             JSON.stringify({
               ChangedAt: "2026-12-20T09:01:00Z",
-              MessageID: unsubMsgId,
+              MessageID: `<${unsubMsgId}>`,
               Origin: "Recipient",
               Recipient: "unsub-pm@example.com",
               RecordType: "SubscriptionChange",
@@ -854,14 +854,42 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
           );
 
           assert.isUndefined(byEmail.get("john@example.com"));
-          assert.strictEqual(
-            byEmail.get("unsub-pm@example.com"),
-            "unsubscribed"
+          assert.isUndefined(byEmail.get("unsub-pm@example.com"));
+          assert.isUndefined(byEmail.get("manual-pm@example.com"));
+
+          const unsubEmail = sentEmails[unsubSendIdx]?.email;
+          assert.isDefined(unsubEmail);
+
+          const preferencesMatch =
+            /href="(?<url>[^"]+\/preferences\?token=[^"]+)"/u.exec(
+              unsubEmail?.html ?? ""
+            );
+
+          assert.isNotNull(preferencesMatch?.groups?.url);
+
+          const preferencesUrl = new URL(preferencesMatch?.groups?.url ?? "");
+
+          const subscribeUrl = `${APP_URL}/preferences/subscribe${preferencesUrl.search}`;
+          const appFetch = yield* AppFetch;
+
+          const resubscribeResponse = yield* Effect.promise(() =>
+            appFetch(subscribeUrl, {
+              body: `list=${encodeURIComponent(list.id)}`,
+              headers: {
+                "content-type": "application/x-www-form-urlencoded",
+              },
+              method: "POST",
+              redirect: "manual",
+            })
           );
-          assert.strictEqual(
-            byEmail.get("manual-pm@example.com"),
-            "unsubscribed"
-          );
+
+          assert.strictEqual(resubscribeResponse.status, 303);
+
+          const resubscribedContact = yield* client.contacts.get({
+            params: { ...params, contactId: campaignContact.id },
+          });
+
+          assert.isNull(resubscribedContact.optedOutAt);
         })
     );
   }

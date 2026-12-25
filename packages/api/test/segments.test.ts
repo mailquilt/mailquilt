@@ -673,6 +673,182 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
+      "opts out a Contact on a List+Segment Campaign via web form and RFC 8058 One-Click when they are already unsubscribed from the targeted List",
+      () =>
+        Effect.gen(function* listAndSegmentUnsubscribeOptsOut() {
+          const owner = yield* ownOrganization;
+          const { client, params } = owner;
+          const worker = yield* QueueWorker;
+          const outbox = yield* SmtpOutbox;
+          const fetch = yield* AppFetch;
+
+          yield* client.organizations.updatePostalAddress({
+            params,
+            payload: { postalAddress: "14 Mill Lane\nBristol" },
+          });
+
+          const connection = yield* client.providerConnections.create({
+            params,
+            payload: SMTP_PAYLOAD,
+          });
+
+          yield* addReadySendingDomain(owner);
+
+          const targetedList = yield* client.lists.create({
+            params,
+            payload: { name: "Targeted List" },
+          });
+
+          const otherList = yield* client.lists.create({
+            params,
+            payload: { name: "Other Active List" },
+          });
+
+          const vipTag = yield* client.tags.create({
+            params,
+            payload: { name: "vip-list-seg" },
+          });
+
+          const webContact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              listIds: [targetedList.id, otherList.id],
+            },
+          });
+
+          const oneClickContact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              listIds: [targetedList.id, otherList.id],
+            },
+          });
+
+          yield* client.contacts.addTag({
+            params: { ...params, contactId: webContact.id, tagId: vipTag.id },
+          });
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: oneClickContact.id,
+              tagId: vipTag.id,
+            },
+          });
+
+          yield* client.contacts.unsubscribe({
+            params: {
+              ...params,
+              contactId: webContact.id,
+              listId: targetedList.id,
+            },
+          });
+          yield* client.contacts.unsubscribe({
+            params: {
+              ...params,
+              contactId: oneClickContact.id,
+              listId: targetedList.id,
+            },
+          });
+
+          const vipSegment = yield* client.segments.create({
+            params,
+            payload: {
+              definition: {
+                match: "all",
+                rules: [{ kind: "tag", operator: "has", tagId: vipTag.id }],
+              },
+              name: "VIP List+Segment",
+            },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              excludedSegmentIds: [],
+              from: { email: "news@acme.example", name: "Acme" },
+              html: "<p>List and Segment drop</p>",
+              listIds: [targetedList.id],
+              providerConnectionId: connection.id,
+              segmentIds: [vipSegment.id],
+              subject: "List+Segment drop",
+            },
+          });
+
+          const sentBefore = (yield* outbox.sent).length;
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+          yield* worker.deliverAll;
+
+          const delivered = (yield* outbox.sent)
+            .slice(sentBefore)
+            .map((entry) => entry.email);
+
+          const webEmail = delivered.find(
+            (email) => email.to === webContact.email
+          );
+
+          const oneClickEmail = delivered.find(
+            (email) => email.to === oneClickContact.email
+          );
+
+          assert.isDefined(webEmail);
+          assert.isDefined(oneClickEmail);
+
+          const webUnsubUrl = `${APP_URL}${unsubscribePath(webEmail ?? assert.fail())}`;
+
+          const oneClickUnsubUrl = `${APP_URL}${unsubscribePath(oneClickEmail ?? assert.fail())}`;
+
+          const webGet = yield* Effect.promise(() => fetch(webUnsubUrl));
+          assert.strictEqual(webGet.status, 200);
+          const webHtml = yield* Effect.promise(() => webGet.text());
+          assert.include(webHtml, "will stop sending marketing email to");
+
+          const webPost = yield* Effect.promise(() =>
+            fetch(webUnsubUrl, {
+              body: "from=page",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+              redirect: "manual",
+            })
+          );
+
+          assert.strictEqual(webPost.status, 303);
+
+          const oneClickPost = yield* Effect.promise(() =>
+            fetch(oneClickUnsubUrl, {
+              body: "List-Unsubscribe=One-Click",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+            })
+          );
+
+          assert.strictEqual(oneClickPost.status, 200);
+
+          const webAfter = yield* client.contacts.get({
+            params: { ...params, contactId: webContact.id },
+          });
+
+          const oneClickAfter = yield* client.contacts.get({
+            params: { ...params, contactId: oneClickContact.id },
+          });
+
+          assert.isNotNull(webAfter.optedOutAt);
+          assert.isNotNull(oneClickAfter.optedOutAt);
+
+          const followUpCount = yield* client.campaigns.countRecipients({
+            params,
+            query: { segmentIds: [vipSegment.id] },
+          });
+
+          assert.strictEqual(followUpCount.recipients, 0);
+        })
+    );
+
+    test.effect(
       "refuses deleting a List referenced by a Segment (409 ListInUse) and a Segment referenced by an active Campaign (409 SegmentInUse), while cascading draft/past links and Organization deletion",
       () =>
         Effect.gen(function* listAndSegmentInUseGuards() {
