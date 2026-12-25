@@ -7,7 +7,7 @@ import type {
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { Option, Predicate, Schema } from "effect";
+import { DateTime, Option, Predicate, Schema } from "effect";
 import type { Redacted } from "effect";
 import {
   createContext,
@@ -914,6 +914,24 @@ export const useUpdateTrackingDomain = (organizationId: OrganizationId) => {
   });
 };
 
+const isNewerTrackingDomainCheck = (
+  current: Organization["trackingDomainLastCheck"],
+  incoming: Organization["trackingDomainLastCheck"]
+) => {
+  if (current === null) {
+    return false;
+  }
+
+  if (incoming === null) {
+    return true;
+  }
+
+  return (
+    DateTime.toEpochMillis(current.checkedAt) >
+    DateTime.toEpochMillis(incoming.checkedAt)
+  );
+};
+
 /**
  * Runs live CNAME verification for the Organization's configured Tracking
  * Domain and writes the updated Organization into the cached list.
@@ -952,7 +970,20 @@ export const useVerifyTrackingDomain = (organizationId: OrganizationId) => {
               return organization;
             }
 
-            return verified;
+            if (
+              isNewerTrackingDomainCheck(
+                organization.trackingDomainLastCheck,
+                verified.trackingDomainLastCheck
+              )
+            ) {
+              return organization;
+            }
+
+            return {
+              ...organization,
+              trackingDomainLastCheck: verified.trackingDomainLastCheck,
+              trackingDomainVerifiedAt: verified.trackingDomainVerifiedAt,
+            };
           })
       );
     },
@@ -980,6 +1011,11 @@ export const usePublishTrackingDomainCloudflareDns = (
           payload,
         })
       ),
+    onMutate: (payload) => {
+      if (payload.mode === "apply") {
+        bumpTrackingDomainGeneration(organizationId);
+      }
+    },
     onSuccess: async (result) => {
       if (result.mode === "apply") {
         await keep(result.organization);

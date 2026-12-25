@@ -890,7 +890,6 @@ export const InstanceBillingAccountsSection = () => {
                     setPage(0);
                     searchInputRef.current?.focus();
                   }}
-                  size="sm"
                   type="button"
                   variant="secondary"
                 >

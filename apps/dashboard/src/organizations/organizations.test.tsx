@@ -7,7 +7,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { Schema } from "effect";
+import { Redacted, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,7 +21,9 @@ import {
   useCreateOrganization,
   useDeleteOrganization,
   useOrganizations,
+  usePublishTrackingDomainCloudflareDns,
   useUpdateOrganizationName,
+  useUpdatePostalAddress,
   useUpdateTrackingDomain,
   useVerifyTrackingDomain,
 } from "./organizations.tsx";
@@ -201,15 +203,42 @@ const TrackingRaceHarness = () => {
   const { active } = useOrganizations();
   const verify = useVerifyTrackingDomain(ACME_ID);
   const update = useUpdateTrackingDomain(ACME_ID);
+  const publish = usePublishTrackingDomainCloudflareDns(ACME_ID);
+  const rename = useUpdateOrganizationName(ACME_ID);
+  const updatePostalAddress = useUpdatePostalAddress(ACME_ID);
 
   return (
     <div>
+      <p>Name: {active?.name ?? "none"}</p>
+      <p>Address: {active?.postalAddress ?? "none"}</p>
       <p>Domain: {active?.trackingDomain ?? "none"}</p>
+      <p>Status: {active?.trackingDomainLastCheck?.status ?? "unchecked"}</p>
+      <p>Verify: {verify.status}</p>
       <button onClick={() => verify.mutate()} type="button">
         Verify
       </button>
       <button onClick={() => update.mutate("new.acme.example")} type="button">
         Update domain
+      </button>
+      <button
+        onClick={() =>
+          publish.mutate({
+            apiToken: Redacted.make("test-token-aaaa"),
+            mode: "apply",
+          })
+        }
+        type="button"
+      >
+        Apply Cloudflare DNS
+      </button>
+      <button onClick={() => rename.mutate("Acme Renamed")} type="button">
+        Rename
+      </button>
+      <button
+        onClick={() => updatePostalAddress.mutate("99 New Street")}
+        type="button"
+      >
+        Update address
       </button>
     </div>
   );
@@ -684,5 +713,288 @@ describe("organizations", () => {
     await Promise.resolve();
 
     expect(screen.getByText("Domain: new.acme.example")).toBeDefined();
+  });
+
+  it("drops a stale verifyTrackingDomain response after publishTrackingDomainCloudflareDns applies", async () => {
+    let verifyStarted = false;
+    const verifyPending = Promise.withResolvers<Response>();
+
+    const initialOrg = {
+      ...ACME,
+      trackingDomain: "track.acme.example",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    };
+
+    const unverifiedOrg = {
+      ...initialOrg,
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-25T10:05:00.000Z",
+        cnameTarget: "links.mailquilt.example",
+        dnsHost: "cloudflare",
+        dnsZoneApex: "acme.example",
+        foundTargets: [],
+        problem: "missing",
+        status: "unverified",
+      },
+      trackingDomainVerifiedAt: null,
+    };
+
+    const verifiedOrg = {
+      ...initialOrg,
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-25T10:05:00.000Z",
+        cnameTarget: "links.mailquilt.example",
+        dnsHost: "cloudflare",
+        dnsZoneApex: "acme.example",
+        foundTargets: ["links.mailquilt.example"],
+        problem: null,
+        status: "verified",
+      },
+      trackingDomainVerifiedAt: "2026-12-25T10:05:00.000Z",
+    };
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "s2", token: "t2" },
+          user: {
+            email: "ada@example.com",
+            id: "ada-user",
+            instanceAdmin: false,
+            name: "Ada",
+          },
+        })
+      ),
+      http.get("*/api/organizations", () => HttpResponse.json([initialOrg])),
+      http.post(`*/api/organizations/${ACME.id}/tracking-domain/verify`, () => {
+        verifyStarted = true;
+
+        return verifyPending.promise;
+      }),
+      http.post(
+        `*/api/organizations/${ACME.id}/tracking-domain/cloudflare-dns`,
+        () =>
+          HttpResponse.json({
+            actions: [],
+            appliedCount: 1,
+            mode: "apply",
+            organization: verifiedOrg,
+            skippedCount: 0,
+            zoneName: "acme.example",
+          })
+      ),
+      ...DEFAULT_HANDLERS
+    );
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routeTree: createRootRoute({
+        component: () => (
+          <SignedInApp>
+            <TrackingRaceHarness />
+          </SignedInApp>
+        ),
+      }),
+    });
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await screen.findByText("Status: unchecked");
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    await vi.waitUntil(() => verifyStarted);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Apply Cloudflare DNS" })
+    );
+    await screen.findByText("Status: verified");
+
+    verifyPending.resolve(HttpResponse.json(unverifiedOrg));
+    await screen.findByText("Verify: success");
+
+    expect(screen.getByText("Status: verified")).toBeDefined();
+  });
+
+  it("preserves concurrent name and postalAddress updates when verifyTrackingDomain completes", async () => {
+    let verifyStarted = false;
+    const verifyPending = Promise.withResolvers<Response>();
+
+    const initialOrg = {
+      ...ACME,
+      name: "Acme",
+      postalAddress: "1 Old Street",
+      trackingDomain: "track.acme.example",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    };
+
+    const renamedOrg = {
+      ...initialOrg,
+      name: "Acme Renamed",
+    };
+
+    const updatedAddressOrg = {
+      ...renamedOrg,
+      postalAddress: "99 New Street",
+    };
+
+    const verifiedStaleOrg = {
+      ...initialOrg,
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-25T10:05:00.000Z",
+        cnameTarget: "links.mailquilt.example",
+        dnsHost: "cloudflare",
+        dnsZoneApex: "acme.example",
+        foundTargets: ["links.mailquilt.example"],
+        problem: null,
+        status: "verified",
+      },
+      trackingDomainVerifiedAt: "2026-12-25T10:05:00.000Z",
+    };
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "s2", token: "t2" },
+          user: {
+            email: "ada@example.com",
+            id: "ada-user",
+            instanceAdmin: false,
+            name: "Ada",
+          },
+        })
+      ),
+      http.get("*/api/organizations", () => HttpResponse.json([initialOrg])),
+      http.post(`*/api/organizations/${ACME.id}/tracking-domain/verify`, () => {
+        verifyStarted = true;
+
+        return verifyPending.promise;
+      }),
+      http.put(`*/api/organizations/${ACME.id}/name`, () =>
+        HttpResponse.json(renamedOrg)
+      ),
+      http.put(`*/api/organizations/${ACME.id}/postal-address`, () =>
+        HttpResponse.json(updatedAddressOrg)
+      ),
+      ...DEFAULT_HANDLERS
+    );
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routeTree: createRootRoute({
+        component: () => (
+          <SignedInApp>
+            <TrackingRaceHarness />
+          </SignedInApp>
+        ),
+      }),
+    });
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await screen.findByText("Name: Acme");
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    await vi.waitUntil(() => verifyStarted);
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    await screen.findByText("Name: Acme Renamed");
+    fireEvent.click(screen.getByRole("button", { name: "Update address" }));
+    await screen.findByText("Address: 99 New Street");
+
+    verifyPending.resolve(HttpResponse.json(verifiedStaleOrg));
+    await screen.findByText("Status: verified");
+
+    expect(screen.getByText("Name: Acme Renamed")).toBeDefined();
+    expect(screen.getByText("Address: 99 New Street")).toBeDefined();
+  });
+
+  it("ignores verifyTrackingDomain responses older than the cached trackingDomainLastCheck", async () => {
+    const verifyPending = Promise.withResolvers<Response>();
+
+    const newerVerifiedOrg = {
+      ...ACME,
+      trackingDomain: "track.acme.example",
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-25T10:10:00.000Z",
+        cnameTarget: "links.mailquilt.example",
+        dnsHost: "cloudflare",
+        dnsZoneApex: "acme.example",
+        foundTargets: ["links.mailquilt.example"],
+        problem: null,
+        status: "verified",
+      },
+      trackingDomainVerifiedAt: "2026-12-25T10:10:00.000Z",
+    };
+
+    const olderUnverifiedOrg = {
+      ...ACME,
+      trackingDomain: "track.acme.example",
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-25T10:00:00.000Z",
+        cnameTarget: "links.mailquilt.example",
+        dnsHost: "cloudflare",
+        dnsZoneApex: "acme.example",
+        foundTargets: [],
+        problem: "missing",
+        status: "unverified",
+      },
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "s2", token: "t2" },
+          user: {
+            email: "ada@example.com",
+            id: "ada-user",
+            instanceAdmin: false,
+            name: "Ada",
+          },
+        })
+      ),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([newerVerifiedOrg])
+      ),
+      http.post(
+        `*/api/organizations/${ACME.id}/tracking-domain/verify`,
+        () => verifyPending.promise
+      ),
+      ...DEFAULT_HANDLERS
+    );
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routeTree: createRootRoute({
+        component: () => (
+          <SignedInApp>
+            <TrackingRaceHarness />
+          </SignedInApp>
+        ),
+      }),
+    });
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await screen.findByText("Status: verified");
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+
+    verifyPending.resolve(HttpResponse.json(olderUnverifiedOrg));
+    await screen.findByText("Verify: success");
+
+    expect(screen.getByText("Status: verified")).toBeDefined();
   });
 });
