@@ -12,6 +12,7 @@ import {
 } from "@repo/domain";
 import type {
   ContactId,
+  EventId,
   EventPropertiesRecord,
   IncomingWebhookAuthMode,
   IncomingWebhookDelivery,
@@ -26,6 +27,7 @@ import type {
   ListNotFound,
   OrganizationId,
   OrganizationNotFound,
+  TagId,
   TagNotFound,
 } from "@repo/domain";
 import {
@@ -41,6 +43,7 @@ import {
 import type { Redacted } from "effect";
 
 import type { CurrentUser } from "../account/current-user.ts";
+import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
 import { isOrganizationIdBillingReadOnly } from "../billing/billing.ts";
 import { PublicUrl } from "../instance/instance-config.ts";
 import { SendConfirmationEmail } from "../lists/list-jobs.ts";
@@ -97,6 +100,18 @@ export interface IncomingWebhookPendingConfirmation {
   readonly contactId: ContactId;
   readonly listId: ListId;
   readonly organizationId: OrganizationId;
+}
+
+/** Newly persisted changes produced by `applyMapping` that trigger Automations. */
+export interface AppliedIncomingWebhookOutcome {
+  readonly addedTagIds: readonly TagId[];
+  readonly contactId: ContactId;
+  readonly event: {
+    readonly id: EventId;
+    readonly name: string;
+    readonly properties: EventPropertiesRecord;
+  } | null;
+  readonly joinedListId: ListId | null;
 }
 
 /** Port: Organization-scoped Incoming Webhooks and their rolling 5-sample capture buffer. */
@@ -216,7 +231,11 @@ export class IncomingWebhooks extends Context.Service<
       ) => Effect.Effect<void>;
       readonly tagIds: readonly string[];
       readonly webhookId: IncomingWebhookId;
-    }) => Effect.Effect<void, never, CurrentOrganization>;
+    }) => Effect.Effect<
+      AppliedIncomingWebhookOutcome | null,
+      never,
+      CurrentOrganization
+    >;
     readonly pruneExpiredSamples: (now: DateTime.Utc) => Effect.Effect<number>;
     readonly pruneOverflowDeliveries: Effect.Effect<number>;
   }
@@ -693,7 +712,7 @@ export const receiveIncomingWebhook = (
 
     const mapped = extractMappedPayload(parsed, webhook.mapping);
 
-    yield* webhooks
+    const applied = yield* webhooks
       .applyMapping({
         customFields: mapped.customFields,
         delivery: {
@@ -711,6 +730,36 @@ export const receiveIncomingWebhook = (
         webhookId: webhook.id,
       })
       .pipe(inOrganizationOf(target));
+
+    if (applied !== null) {
+      yield* Effect.gen(function* emitWebhookTriggers() {
+        if (applied.joinedListId !== null) {
+          yield* emitAutomationTrigger({
+            contactId: applied.contactId,
+            kind: "list_joined",
+            listId: applied.joinedListId,
+          });
+        }
+
+        for (const tagId of applied.addedTagIds) {
+          yield* emitAutomationTrigger({
+            contactId: applied.contactId,
+            kind: "tag_added",
+            tagId,
+          });
+        }
+
+        if (applied.event !== null) {
+          yield* emitAutomationTrigger({
+            contactId: applied.contactId,
+            eventId: applied.event.id,
+            eventName: applied.event.name,
+            eventProperties: applied.event.properties,
+            kind: "event_recorded",
+          });
+        }
+      }).pipe(inOrganizationOf(target));
+    }
 
     return { status: "processed" as const };
   });

@@ -213,6 +213,7 @@ describe("schema and migrations sync", () => {
       "automation_deliveries_provider_message_id_idx",
       "automation_deliveries_soft_bounces_idx",
       "automation_run_steps_organization_id_run_id_idx",
+      "automation_run_steps_organization_id_step_id_run_id_idx",
       "automation_runs_org_active_idx",
       "automation_runs_org_automation_contact_status_idx",
       "automation_runs_org_automation_id_idx",

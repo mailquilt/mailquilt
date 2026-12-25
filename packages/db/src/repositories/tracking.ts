@@ -59,6 +59,7 @@ interface InsertedBatchLinkClickRow {
 interface TrackingAutomationDeliveryRow {
   readonly provider_message_id: string | null;
   readonly opened_at: Date | null;
+  readonly human_opened_at: Date | null;
   readonly clicked_at: Date | null;
   readonly sent_at: Date;
 }
@@ -66,6 +67,7 @@ interface TrackingAutomationDeliveryRow {
 interface BatchAutomationDeliveryRow {
   readonly clicked_at: Date | null;
   readonly contact_id: string;
+  readonly human_opened_at: Date | null;
   readonly opened_at: Date | null;
   readonly provider_message_id: string | null;
   readonly run_id: string;
@@ -76,18 +78,23 @@ interface BatchAutomationDeliveryRow {
 interface LockedAutomationDeliveryRow {
   readonly clicked_at: Date | null;
   readonly contact_id: string;
+  readonly human_opened_at: Date | null;
   readonly opened_at: Date | null;
   readonly run_id: string;
   readonly step_id: string;
 }
 
 interface AutomationDeliveryFlagUpdate {
+  readonly click_url_hashes: Set<string>;
   readonly contact_id: ContactId;
   readonly run_id: AutomationRunId;
   readonly step_id: StepId;
   want_click: boolean;
+  want_human_open: boolean;
   want_open: boolean;
 }
+
+const MAX_STORED_CLICKED_URL_HASHES = 100;
 
 interface InsertedLinkClickRow {
   readonly inserted: number;
@@ -352,26 +359,36 @@ const markAutomationDeliveryFlag = (
   runId: AutomationRunId,
   stepId: StepId,
   contactId: ContactId,
-  flag: "open" | "click"
+  flag:
+    | { readonly kind: "open"; readonly human: boolean }
+    | { readonly kind: "click"; readonly urlHash: string }
 ) => {
   const existing = updates.get(key);
 
   if (existing !== undefined) {
-    if (flag === "open") {
+    if (flag.kind === "open") {
       existing.want_open = true;
+
+      if (flag.human) {
+        existing.want_human_open = true;
+      }
     } else {
       existing.want_click = true;
+      existing.click_url_hashes.add(flag.urlHash);
     }
 
     return;
   }
 
   updates.set(key, {
+    click_url_hashes:
+      flag.kind === "click" ? new Set([flag.urlHash]) : new Set(),
     contact_id: contactId,
     run_id: runId,
     step_id: stepId,
-    want_click: flag === "click",
-    want_open: flag === "open",
+    want_click: flag.kind === "click",
+    want_human_open: flag.kind === "open" && flag.human,
+    want_open: flag.kind === "open",
   });
 };
 
@@ -401,6 +418,7 @@ const updateAutomationDeliveryFlags = (
           ad.step_id,
           ad.contact_id,
           ad.opened_at,
+          ad.human_opened_at,
           ad.clicked_at
         from automation_deliveries ad
         join jsonb_to_recordset(${JSON.stringify(sortedTargets)}::jsonb) as t(
@@ -417,9 +435,11 @@ const updateAutomationDeliveryFlags = (
       `);
 
     const toUpdate: {
+      readonly click_url_hashes: readonly string[];
       readonly contact_id: string;
       readonly run_id: string;
       readonly set_click: boolean;
+      readonly set_human_open: boolean;
       readonly set_open: boolean;
       readonly step_id: string;
     }[] = [];
@@ -434,16 +454,23 @@ const updateAutomationDeliveryFlags = (
       }
 
       const setOpen = target.want_open && row.opened_at === null;
-      const setClick = target.want_click && row.clicked_at === null;
 
-      if (!setOpen && !setClick) {
+      const setHumanOpen =
+        target.want_human_open && row.human_opened_at === null;
+
+      const setClick = target.want_click && row.clicked_at === null;
+      const hasUrlHashes = target.click_url_hashes.size > 0;
+
+      if (!setOpen && !setHumanOpen && !setClick && !hasUrlHashes) {
         continue;
       }
 
       toUpdate.push({
+        click_url_hashes: [...target.click_url_hashes],
         contact_id: row.contact_id,
         run_id: row.run_id,
         set_click: setClick,
+        set_human_open: setHumanOpen,
         set_open: setOpen,
         step_id: row.step_id,
       });
@@ -470,13 +497,31 @@ const updateAutomationDeliveryFlags = (
       update automation_deliveries ad
       set
         opened_at = case when t.set_open then coalesce(ad.opened_at, now()) else ad.opened_at end,
-        clicked_at = case when t.set_click then coalesce(ad.clicked_at, now()) else ad.clicked_at end
+        human_opened_at = case when t.set_human_open then coalesce(ad.human_opened_at, now()) else ad.human_opened_at end,
+        clicked_at = case when t.set_click then coalesce(ad.clicked_at, now()) else ad.clicked_at end,
+        clicked_url_hashes = case
+          when array_length(t.click_url_hashes, 1) > 0
+            and coalesce(cardinality(ad.clicked_url_hashes), 0) < ${MAX_STORED_CLICKED_URL_HASHES}
+          then array(
+            select h
+            from (
+              select h, min(ord) as first_ord
+              from unnest(ad.clicked_url_hashes || t.click_url_hashes) with ordinality as u(h, ord)
+              group by h
+              order by first_ord asc
+              limit ${MAX_STORED_CLICKED_URL_HASHES}
+            ) deduped
+          )
+          else ad.clicked_url_hashes
+        end
       from jsonb_to_recordset(${JSON.stringify(toUpdate)}::jsonb) as t(
         run_id text,
         step_id text,
         contact_id text,
         set_open boolean,
-        set_click boolean
+        set_human_open boolean,
+        set_click boolean,
+        click_url_hashes text[]
       )
       where ad.organization_id = ${organization}
         and ad.run_id = t.run_id
@@ -868,6 +913,7 @@ const persistAutomationBatch = (
           ad.provider_message_id,
           ad.sent_at,
           ad.opened_at,
+          ad.human_opened_at,
           ad.clicked_at
         from automation_deliveries ad
         join jsonb_to_recordset(${JSON.stringify(sortedKeys)}::jsonb) as t(
@@ -934,14 +980,17 @@ const persistAutomationBatch = (
           url: null,
         });
 
-        if (delivery.opened_at === null) {
+        if (
+          delivery.opened_at === null ||
+          (!likelyMachineOpen && delivery.human_opened_at === null)
+        ) {
           markAutomationDeliveryFlag(
             deliveryUpdates,
             deliveryKey,
             event.target.automationRunId,
             event.target.automationStepId,
             event.target.contactId,
-            "open"
+            { human: !likelyMachineOpen, kind: "open" }
           );
         }
 
@@ -965,16 +1014,14 @@ const persistAutomationBatch = (
         url: event.target.url,
       });
 
-      if (delivery.clicked_at === null) {
-        markAutomationDeliveryFlag(
-          deliveryUpdates,
-          deliveryKey,
-          event.target.automationRunId,
-          event.target.automationStepId,
-          event.target.contactId,
-          "click"
-        );
-      }
+      markAutomationDeliveryFlag(
+        deliveryUpdates,
+        deliveryKey,
+        event.target.automationRunId,
+        event.target.automationStepId,
+        event.target.contactId,
+        { kind: "click", urlHash: hashTrackedUrl(event.target.url) }
+      );
 
       engagement.touchedClick = true;
       recorded.push({
@@ -1332,7 +1379,7 @@ export const TrackingEventsLive = Layer.effect(
 
             const { rows } =
               yield* db.execute<TrackingAutomationDeliveryRow>(sql`
-                select provider_message_id, opened_at, clicked_at, sent_at
+                select provider_message_id, opened_at, human_opened_at, clicked_at, sent_at
                 from automation_deliveries
                 where organization_id = ${organization}
                   and run_id = ${runId}
@@ -1379,10 +1426,17 @@ export const TrackingEventsLive = Layer.effect(
 
             const firstOpen = delivery.opened_at === null;
 
-            if (firstOpen) {
+            const firstHumanOpen =
+              !likelyMachineOpen && delivery.human_opened_at === null;
+
+            if (firstOpen || firstHumanOpen) {
               yield* db.execute(sql`
                 update automation_deliveries
-                set opened_at = now()
+                set opened_at = coalesce(opened_at, now()),
+                  human_opened_at = case
+                    when ${firstHumanOpen} then coalesce(human_opened_at, now())
+                    else human_opened_at
+                  end
                 where organization_id = ${organization}
                   and run_id = ${runId}
                   and step_id = ${stepId}
@@ -1426,7 +1480,7 @@ export const TrackingEventsLive = Layer.effect(
           Effect.gen(function* recordAutomationClickTx() {
             const { rows } =
               yield* db.execute<TrackingAutomationDeliveryRow>(sql`
-                select provider_message_id, opened_at, clicked_at, sent_at
+                select provider_message_id, opened_at, human_opened_at, clicked_at, sent_at
                 from automation_deliveries
                 where organization_id = ${organization}
                   and run_id = ${runId}
@@ -1463,16 +1517,21 @@ export const TrackingEventsLive = Layer.effect(
             `);
 
             const firstClick = delivery.clicked_at === null;
+            const urlHash = hashTrackedUrl(url);
 
-            if (firstClick) {
-              yield* db.execute(sql`
-                update automation_deliveries
-                set clicked_at = now()
-                where organization_id = ${organization}
-                  and run_id = ${runId}
-                  and step_id = ${stepId}
-              `);
-            }
+            yield* db.execute(sql`
+              update automation_deliveries
+              set clicked_at = coalesce(clicked_at, now()),
+                clicked_url_hashes = case
+                  when not (${urlHash} = any(clicked_url_hashes))
+                    and coalesce(cardinality(clicked_url_hashes), 0) < ${MAX_STORED_CLICKED_URL_HASHES}
+                  then array_append(clicked_url_hashes, ${urlHash})
+                  else clicked_url_hashes
+                end
+              where organization_id = ${organization}
+                and run_id = ${runId}
+                and step_id = ${stepId}
+            `);
 
             const delta = firstClick ? 1 : 0;
 

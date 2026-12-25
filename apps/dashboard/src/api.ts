@@ -153,6 +153,7 @@ const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "SuppressionNotRemovable",
   "SystemMailerFromEnvironment",
   "TagAlreadyExists",
+  "TagInUse",
   "TagLimitReached",
   "TagNotFound",
   "TelemetryDisabledByEnvironment",

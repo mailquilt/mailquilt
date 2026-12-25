@@ -957,6 +957,71 @@ layer(
         assert.isDefined(noOrgClient);
       })
   );
+
+  it.effect(
+    "sends trial-ending emails only to the billing account owner and never client organization owners",
+    () =>
+      Effect.gen(function* testAgencyBillingIsolation() {
+        const outbox = yield* SystemMailerOutbox;
+        const sql = yield* SqlClient.SqlClient;
+        const now = yield* DateTime.now;
+        const agencyOwnerEmail = uniqueEmail();
+        const clientOwnerEmail = uniqueEmail();
+
+        const agencyCookie = yield* verifyUserAndGetCookie(
+          agencyOwnerEmail,
+          true
+        );
+
+        const clientCookie = yield* verifyUserAndGetCookie(
+          clientOwnerEmail,
+          true
+        );
+
+        const agencyClient = yield* clientWithCookie(agencyCookie);
+        const clientUser = yield* clientWithCookie(clientCookie);
+
+        const agencyOrg = yield* agencyClient.organizations.create({
+          payload: { name: "Agency Main Org" },
+        });
+
+        const clientOrg = yield* clientUser.organizations.create({
+          payload: { name: "Agency Client Org" },
+        });
+
+        const endsSoon = DateTime.toDateUtc(
+          DateTime.addDuration(now, Duration.hours(36))
+        );
+
+        yield* sql`
+          UPDATE billing_accounts
+          SET trial_ends_at = ${endsSoon},
+              status = 'trialing'
+          WHERE id = (SELECT billing_account_id FROM organizations WHERE id = ${agencyOrg.id})
+        `;
+
+        yield* sql`
+          UPDATE organizations
+          SET billing_account_id = (SELECT billing_account_id FROM organizations WHERE id = ${agencyOrg.id})
+          WHERE id = ${clientOrg.id}
+        `;
+
+        const before = (yield* outbox.sent).length;
+
+        yield* maintainOnboardingLifecycleEmails;
+
+        const sent = (yield* outbox.sent).slice(before);
+
+        assert.strictEqual(
+          sent.filter((mail) => mail.to === agencyOwnerEmail).length,
+          1
+        );
+        assert.strictEqual(
+          sent.filter((mail) => mail.to === clientOwnerEmail).length,
+          0
+        );
+      })
+  );
 });
 
 layer(

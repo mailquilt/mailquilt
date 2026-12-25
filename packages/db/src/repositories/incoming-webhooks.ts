@@ -5,6 +5,7 @@ import {
   IncomingWebhooks,
 } from "@repo/core";
 import type {
+  AppliedIncomingWebhookOutcome,
   IncomingWebhookWithSecret,
   StoredIncomingWebhook,
 } from "@repo/core";
@@ -32,6 +33,7 @@ import {
   newIncomingWebhookSampleId,
   newSubscriptionId,
   newTagId,
+  TagIdSchema,
   TagName,
   TagNotFound,
   validateContactFieldValue,
@@ -40,10 +42,12 @@ import type {
   ContactFieldType,
   IncomingWebhookMapping,
   JsonValue,
+  ListId,
   OrganizationId,
+  TagId,
   TypedContactFieldValue,
 } from "@repo/domain";
-import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Redacted } from "effect";
 import {
   Clock,
@@ -390,6 +394,7 @@ export const IncomingWebhooksLive = Layer.effect(
       tagIds: readonly string[]
     ) =>
       Effect.gen(function* checkReferences() {
+        // WARNING: lock referenced Lists and Tags FOR KEY SHARE in sorted order so concurrent `ListsLive.remove` / `TagsLive.remove` (which lock FOR UPDATE first then read incoming_webhooks FOR SHARE) serialize without deadlocks.
         if (listId !== null) {
           const [foundList] = yield* db
             .select({ id: lists.id })
@@ -397,6 +402,7 @@ export const IncomingWebhooksLive = Layer.effect(
             .where(
               and(eq(lists.organizationId, organization), eq(lists.id, listId))
             )
+            .for("key share")
             .pipe(Effect.orDie);
 
           if (foundList === undefined) {
@@ -405,18 +411,22 @@ export const IncomingWebhooksLive = Layer.effect(
         }
 
         if (tagIds.length > 0) {
+          const uniqueSortedTagIds = [...new Set(tagIds)].toSorted();
+
           const foundTags = yield* db
             .select({ id: tags.id })
             .from(tags)
             .where(
               and(
                 eq(tags.organizationId, organization),
-                inArray(tags.id, [...tagIds])
+                inArray(tags.id, uniqueSortedTagIds)
               )
             )
+            .orderBy(asc(tags.id))
+            .for("key share")
             .pipe(Effect.orDie);
 
-          if (foundTags.length !== tagIds.length) {
+          if (foundTags.length !== uniqueSortedTagIds.length) {
             return yield* new TagNotFound();
           }
         }
@@ -549,7 +559,7 @@ export const IncomingWebhooksLive = Layer.effect(
     }) =>
       Effect.gen(function* subscribeMappedContact() {
         if (input.listId === null || input.optedOutAt !== null) {
-          return;
+          return null;
         }
 
         const [targetList] = yield* db
@@ -568,7 +578,7 @@ export const IncomingWebhooksLive = Layer.effect(
           .pipe(Effect.orDie);
 
         if (targetList === undefined) {
-          return;
+          return null;
         }
 
         const [suppressed] = yield* db
@@ -583,7 +593,7 @@ export const IncomingWebhooksLive = Layer.effect(
           .pipe(Effect.orDie);
 
         if (suppressed !== undefined) {
-          return;
+          return null;
         }
 
         const subscriptionId = yield* withRandom(newSubscriptionId);
@@ -606,7 +616,7 @@ export const IncomingWebhooksLive = Layer.effect(
           .pipe(Effect.orDie);
 
         if (insertedSub === undefined) {
-          return;
+          return null;
         }
 
         yield* db
@@ -628,7 +638,35 @@ export const IncomingWebhooksLive = Layer.effect(
             listId: input.listId,
             organizationId: input.organization,
           });
+
+          return null;
         }
+
+        return input.listId satisfies ListId;
+      });
+
+    const lockOrganizationForDynamicTag = (
+      organization: OrganizationId,
+      dynamicTagName: string | null
+    ) =>
+      Effect.gen(function* maybeLockOrgForTag() {
+        if (dynamicTagName === null) {
+          return;
+        }
+
+        const validTagName = decodeTagName(dynamicTagName);
+
+        if (Option.isNone(validTagName)) {
+          return;
+        }
+
+        // WARNING: lock the Organization row unconditionally before inserting Contacts or Tags so concurrent dynamic-tag webhooks serialize with `TagsLive.create` and imports without a TOCTOU pre-check race, bypassing MAX_TAGS_PER_ORGANIZATION, or upgrading a KEY SHARE lock into NO KEY UPDATE.
+        yield* db
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.id, organization))
+          .for("no key update")
+          .pipe(Effect.orDie);
       });
 
     const resolveDynamicTagId = (
@@ -736,7 +774,7 @@ export const IncomingWebhooksLive = Layer.effect(
         }
 
         if (tagsToAttach.size === 0) {
-          return;
+          return [] satisfies readonly TagId[];
         }
 
         const existingContactTags = yield* db
@@ -768,13 +806,18 @@ export const IncomingWebhooksLive = Layer.effect(
             tagId,
           }));
 
-        if (newTagRows.length > 0) {
-          yield* db
-            .insert(contactTags)
-            .values(newTagRows)
-            .onConflictDoNothing()
-            .pipe(Effect.orDie);
+        if (newTagRows.length === 0) {
+          return [] satisfies readonly TagId[];
         }
+
+        const inserted = yield* db
+          .insert(contactTags)
+          .values(newTagRows)
+          .onConflictDoNothing()
+          .returning({ tagId: contactTags.tagId })
+          .pipe(Effect.orDie);
+
+        return inserted.map((row) => TagIdSchema.make(row.tagId));
       });
 
     return {
@@ -787,20 +830,13 @@ export const IncomingWebhooksLive = Layer.effect(
               ? undefined
               : yield* withRandom(newIncomingWebhookDeliveryId);
 
-          yield* db
+          return yield* db
             .transaction(() =>
               Effect.gen(function* applyInsideTransaction() {
-                yield* db
-                  .update(incomingWebhooks)
-                  .set({ lastReceivedAt: sql`now()` })
-                  .where(
-                    and(
-                      eq(incomingWebhooks.organizationId, organization),
-                      eq(incomingWebhooks.id, input.webhookId),
-                      lastReceivedNeedsUpdate()
-                    )
-                  )
-                  .pipe(Effect.orDie);
+                yield* lockOrganizationForDynamicTag(
+                  organization,
+                  input.dynamicTagName
+                );
 
                 const candidateContactId = yield* withRandom(newContactId);
 
@@ -829,6 +865,8 @@ export const IncomingWebhooksLive = Layer.effect(
                   .for("no key update")
                   .pipe(Effect.orDie);
 
+                let outcome: AppliedIncomingWebhookOutcome | null = null;
+
                 if (contact !== undefined) {
                   yield* upsertContactFields(
                     organization,
@@ -836,7 +874,7 @@ export const IncomingWebhooksLive = Layer.effect(
                     input.customFields
                   );
 
-                  yield* subscribeContactToMappedList({
+                  const joinedListId = yield* subscribeContactToMappedList({
                     contactId: contact.id,
                     email: input.email,
                     listId: input.listId,
@@ -845,12 +883,15 @@ export const IncomingWebhooksLive = Layer.effect(
                     organization,
                   });
 
-                  yield* attachMappedTags(
+                  const addedTagIds = yield* attachMappedTags(
                     organization,
                     contact.id,
                     input.tagIds,
                     input.dynamicTagName
                   );
+
+                  let recordedEvent: AppliedIncomingWebhookOutcome["event"] =
+                    null;
 
                   if (input.event !== null) {
                     const eventId = yield* withRandom(newEventId);
@@ -866,7 +907,20 @@ export const IncomingWebhooksLive = Layer.effect(
                         source: "incoming-webhook",
                       })
                       .pipe(Effect.orDie);
+
+                    recordedEvent = {
+                      id: eventId,
+                      name: input.event.name,
+                      properties: input.event.properties,
+                    };
                   }
+
+                  outcome = {
+                    addedTagIds,
+                    contactId: ContactIdSchema.make(contact.id),
+                    event: recordedEvent,
+                    joinedListId,
+                  };
                 }
 
                 if (input.delivery !== undefined && deliveryId !== undefined) {
@@ -882,6 +936,21 @@ export const IncomingWebhooksLive = Layer.effect(
                     })
                     .pipe(Effect.orDie);
                 }
+
+                // WARNING: update incoming_webhooks.last_received_at after lists/tags FK checks so locks are always acquired in lists/tags -> incoming_webhooks order (matching ListsLive.remove / TagsLive.remove).
+                yield* db
+                  .update(incomingWebhooks)
+                  .set({ lastReceivedAt: sql`now()` })
+                  .where(
+                    and(
+                      eq(incomingWebhooks.organizationId, organization),
+                      eq(incomingWebhooks.id, input.webhookId),
+                      lastReceivedNeedsUpdate()
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                return outcome;
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
@@ -1453,6 +1522,15 @@ export const IncomingWebhooksLive = Layer.effect(
                   "no key update"
                 );
 
+                // WARNING: lock referenced Lists and Tags BEFORE locking incoming_webhooks FOR NO KEY UPDATE so concurrent ListsLive.remove / TagsLive.remove (lists/tags -> incoming_webhooks) never AB-BA deadlock.
+                if (changes.mapping !== undefined) {
+                  yield* verifyMappingReferences(
+                    organization,
+                    changes.mapping.listId,
+                    changes.mapping.tagIds
+                  );
+                }
+
                 const [existing] = yield* db
                   .select(webhookPublicColumns)
                   .from(incomingWebhooks)
@@ -1500,14 +1578,6 @@ export const IncomingWebhooksLive = Layer.effect(
                   changes.authHeader,
                   existing.authHeader
                 );
-
-                if (changes.mapping !== undefined) {
-                  yield* verifyMappingReferences(
-                    organization,
-                    nextMapping.listId,
-                    nextMapping.tagIds
-                  );
-                }
 
                 const [updated] = yield* db
                   .update(incomingWebhooks)

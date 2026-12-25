@@ -109,7 +109,8 @@ const loadDeepSegmentCursorWindow = (
   organizationId: OrganizationId,
   predicate: SQL,
   filter: SegmentContactsFilter,
-  fallbackIds: readonly string[]
+  fallbackIds: readonly string[],
+  knownStart?: number
 ) =>
   Effect.gen(function* readDeepCursor() {
     const pageProbe = PAGE_SIZE + 1;
@@ -155,7 +156,7 @@ const loadDeepSegmentCursorWindow = (
         hasNext: nextCheck[0]?.has_next ?? false,
         hasPrevious,
         pageIds,
-        start: PAGE_TOTAL_CAP,
+        start: hasPrevious ? PAGE_TOTAL_CAP : 0,
       } satisfies ResolvedSegmentWindow;
     }
 
@@ -185,7 +186,7 @@ const loadDeepSegmentCursorWindow = (
       hasNext,
       hasPrevious: true,
       pageIds,
-      start: PAGE_TOTAL_CAP,
+      start: knownStart ?? PAGE_TOTAL_CAP,
     } satisfies ResolvedSegmentWindow;
   });
 
@@ -248,12 +249,18 @@ const resolveSegmentWindow = (
   const canServeFromBounded = !totalCapped || window_ids.length > PAGE_SIZE;
 
   if (!canServeFromBounded) {
+    const knownStart =
+      window_positions.length > 0
+        ? Math.min(window_positions[0] ?? PAGE_TOTAL_CAP, PAGE_TOTAL_CAP)
+        : undefined;
+
     return loadDeepSegmentCursorWindow(
       db,
       organizationId,
       predicate,
       filter,
-      fallback_ids
+      fallback_ids,
+      knownStart
     );
   }
 

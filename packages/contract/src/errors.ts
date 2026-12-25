@@ -89,6 +89,7 @@ import {
   SuppressionNotRemovable,
   SystemMailerFromEnvironment,
   TagAlreadyExists,
+  TagInUse,
   TagLimitReached,
   TagNotFound,
   TelemetryDisabledByEnvironment,
@@ -384,6 +385,9 @@ export const TagNotFoundError = TagNotFound.pipe(HttpApiSchema.status(404));
 export const TagAlreadyExistsError = TagAlreadyExists.pipe(
   HttpApiSchema.status(409)
 );
+
+/** The Tag is still referenced by one or more Incoming Webhook mappings and cannot be deleted yet. */
+export const TagInUseError = TagInUse.pipe(HttpApiSchema.status(409));
 
 /** The Organization already has the maximum number of Tags (500). */
 export const TagLimitReachedError = TagLimitReached.pipe(

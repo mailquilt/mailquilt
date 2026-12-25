@@ -40,7 +40,10 @@ import {
   recordHostedAcceptedSend,
   requireSoftBufferVolumeAvailable,
 } from "../billing/billing.ts";
-import { BatchDeferred } from "../campaigns/campaign-errors.ts";
+import {
+  BatchDeferred,
+  BatchStillSending,
+} from "../campaigns/campaign-errors.ts";
 import {
   compileAutomationStepTemplate,
   renderCompiledAutomationEmail,
@@ -314,7 +317,7 @@ export const publishAutomation = (id: AutomationId) =>
       });
 
       if (published._tag === "published") {
-        if (existing.status !== "active") {
+        if (existing.status === "draft") {
           const organizationId = yield* currentOrganizationId;
           const user = yield* Effect.serviceOption(CurrentUser);
 
@@ -982,6 +985,10 @@ const executeSendStep = (
       return step.nextStepId !== null;
     }
 
+    if (claim._tag === "in_flight") {
+      return yield* new BatchStillSending();
+    }
+
     if (claim._tag !== "claimed") {
       return false;
     }
@@ -1376,9 +1383,11 @@ export const advanceAutomationRun = (
         return;
       }
 
+      // WARNING: on retries (`attempt > 1`), a prior attempt may have advanced a running Run into a Send Step before failing with BatchDeferred or BatchStillSending, so only enforce expectedStepId for waiting Runs or fresh first attempts.
       if (
         iteration === 0 &&
         message.expectedStepId !== null &&
+        (run.status === "waiting" || attempt <= 1) &&
         run.currentStepId !== message.expectedStepId
       ) {
         return;

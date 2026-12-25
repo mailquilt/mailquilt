@@ -9,6 +9,7 @@ import {
   RateLimitedError,
   SignInRequiredError,
   TagAlreadyExistsError,
+  TagInUseError,
   TagLimitReachedError,
   TagNotFoundError,
 } from "./errors.ts";
@@ -99,6 +100,7 @@ export class TagsApi extends HttpApiGroup.make("tags")
           BillingAccountReadOnlyError,
           RateLimitedError,
           TagNotFoundError,
+          TagInUseError,
         ],
         params: tagParams,
         success: HttpApiSchema.NoContent,
