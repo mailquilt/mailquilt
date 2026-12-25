@@ -258,6 +258,77 @@ describe(SendTestCampaignDialog, () => {
     expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
   });
 
+  it("waits for the search debounce before resetting the page cursor", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const requestedUrls: string[] = [];
+
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/contacts`, ({ request }) => {
+        const url = new URL(request.url);
+        requestedUrls.push(
+          `${url.searchParams.get("search") ?? ""}:${url.searchParams.get("after") ?? ""}`
+        );
+
+        return HttpResponse.json({
+          contacts: [],
+          next: "cnt_01h455vb4pex5vsknk084sn02q",
+          previous:
+            url.searchParams.get("after") === null
+              ? null
+              : "cnt_01h455vb4pex5vsknk084sn02p",
+          start: 0,
+          total: 60,
+        });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Toasty>
+          <AccountContext value={ACCOUNT}>
+            <SendTestCampaignDialog
+              campaign={CAMPAIGN}
+              connectionName="Postmark"
+              finalFocus={{ current: null }}
+              onOpenChange={() => {}}
+              open
+              organization={ORG}
+            />
+          </AccountContext>
+        </Toasty>
+      </QueryClientProvider>
+    );
+
+    fireEvent.click(
+      await screen.findByRole("combobox", { name: /Fill merge tags as/u })
+    );
+
+    const filterInput = await screen.findByLabelText<HTMLInputElement>(
+      "Filter test contacts by email"
+    );
+
+    fireEvent.change(filterInput, { target: { value: "ali" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    await expect
+      .poll(() => requestedUrls.at(-1))
+      .toBe("ali:cnt_01h455vb4pex5vsknk084sn02q");
+
+    const countBeforeTyping = requestedUrls.length;
+    fireEvent.change(filterInput, { target: { value: "bob" } });
+    expect(requestedUrls).toHaveLength(countBeforeTyping);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+
+    await expect.poll(() => requestedUrls.at(-1)).toBe("bob:");
+    expect(requestedUrls.slice(countBeforeTyping)).toStrictEqual(["bob:"]);
+  });
+
   it("validates recipient email and clears the error once edited", async () => {
     let sentRequests = 0;
 

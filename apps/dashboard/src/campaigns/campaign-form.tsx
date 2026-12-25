@@ -338,6 +338,14 @@ const defaultsFor = (
     const knownSegments = (ids: readonly string[]) =>
       ids.filter((id) => segments.some((segment) => segment.id === id));
 
+    const chosenConnection = connections.find(
+      (connection) => connection.id === campaign.providerConnectionId
+    );
+
+    const feedbackCapable =
+      chosenConnection !== undefined &&
+      isFeedbackCapableConnection(chosenConnection);
+
     const values: typeof CampaignFormValues.Encoded = {
       excludedListIds: knownLists(campaign.excludedListIds),
       excludedSegmentIds: knownSegments(campaign.excludedSegmentIds),
@@ -345,13 +353,9 @@ const defaultsFor = (
       fromName: campaign.from.name ?? "",
       html: campaign.html,
       listIds: knownLists(campaign.listIds),
-      providerConnectionId: connections.some(
-        (connection) => connection.id === campaign.providerConnectionId
-      )
-        ? campaign.providerConnectionId
-        : null,
+      providerConnectionId: chosenConnection?.id ?? null,
       replyTo: campaign.replyTo ?? "",
-      sampleFirst: campaign.sampleFirst,
+      sampleFirst: feedbackCapable ? campaign.sampleFirst : false,
       segmentIds: knownSegments(campaign.segmentIds),
       subject: campaign.subject,
       trackClicks: campaign.trackClicks,
@@ -804,7 +808,7 @@ const CampaignFormActions = ({
   readonly busy: boolean;
   readonly busyLabel: string;
   readonly cancelHref: string;
-  readonly onSaveAndTest?: () => void;
+  readonly onSaveAndTest?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   readonly onSubmitClick: () => void;
   readonly saveAndTestButtonRef?: React.RefObject<HTMLButtonElement | null>;
   readonly savingAction: "save" | "test";
@@ -819,7 +823,7 @@ const CampaignFormActions = ({
         aria-busy={busy && savingAction === "test"}
         onClick={onSaveAndTest}
         ref={saveAndTestButtonRef}
-        type="button"
+        type="submit"
         variant="secondary"
       >
         {busy && savingAction === "test" ? "Saving…" : "Save & send test"}
@@ -1513,13 +1517,14 @@ export const CampaignForm = ({
             onSaveAndTest={
               onSaveAndTest === undefined
                 ? undefined
-                : () => {
+                : (event) => {
                     if (busy) {
+                      event.preventDefault();
+
                       return;
                     }
 
                     submitIntentRef.current = "test";
-                    void form.handleSubmit();
                   }
             }
             onSubmitClick={() => {

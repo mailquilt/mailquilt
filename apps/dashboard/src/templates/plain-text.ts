@@ -1,5 +1,22 @@
 const SKIPPED_TEXT_TAGS = new Set(["noscript", "script", "style", "title"]);
 
+const VOID_TAGS = new Set([
+  "area",
+  "base",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "param",
+  "source",
+  "track",
+  "wbr",
+]);
+
 const BLOCK_TEXT_TAGS = new Set([
   "br",
   "div",
@@ -28,6 +45,12 @@ const NAMED_ENTITIES = new Map<string, string>([
 
 const ENTITY_PATTERN =
   /&(?:#(?<dec>\d+)|#x(?<hex>[0-9a-fA-F]+)|(?<named>[a-zA-Z]+));/gu;
+
+const STYLE_ATTR_PATTERN =
+  /\bstyle\s*=\s*(?:"(?<dq>[^"]*)"|'(?<sq>[^']*)'|(?<uq>[^\s"'=<>`]+))/iu;
+
+const DISPLAY_NONE_PATTERN =
+  /(?:^|;)\s*display\s*:\s*none(?:\s*!important)?\s*(?:;|$)/iu;
 
 const decodeNumericEntity = (raw: string, radix: number, fallback: string) => {
   const code = Number.parseInt(raw, radix);
@@ -59,8 +82,54 @@ const decodeHtmlEntities = (value: string) =>
     }
   );
 
+const findTagEnd = (html: string, start: number) => {
+  let quote: '"' | "'" | null = null;
+
+  for (let index = start + 1; index < html.length; index += 1) {
+    const ch = html[index];
+
+    if (quote !== null) {
+      if (ch === quote) {
+        quote = null;
+      }
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === ">") {
+      return index;
+    }
+  }
+
+  return -1;
+};
+
+const hasDisplayNone = (attributes: string) => {
+  const match = STYLE_ATTR_PATTERN.exec(attributes);
+
+  if (match === null) {
+    return false;
+  }
+
+  const rawStyle =
+    match.groups?.["dq"] ?? match.groups?.["sq"] ?? match.groups?.["uq"] ?? "";
+
+  return DISPLAY_NONE_PATTERN.test(decodeHtmlEntities(rawStyle));
+};
+
 const readTagInfo = (html: string, start: number) => {
-  const close = html.indexOf(">", start + 1);
+  if (html.startsWith("<!--", start)) {
+    const commentEnd = html.indexOf("-->", start + 4);
+
+    return {
+      close: commentEnd === -1 ? html.length - 1 : commentEnd + 2,
+      hidden: false,
+      isClosing: false,
+      isComment: true,
+      isSelfClosing: true,
+      name: "",
+    };
+  }
+
+  const close = findTagEnd(html, start);
 
   if (close === -1) {
     return null;
@@ -71,8 +140,93 @@ const readTagInfo = (html: string, start: number) => {
   const body = isClosing ? raw.slice(1).trimStart() : raw;
   const nameEnd = body.search(/[\s/>]/u);
   const name = (nameEnd === -1 ? body : body.slice(0, nameEnd)).toLowerCase();
+  const rest = nameEnd === -1 ? "" : body.slice(nameEnd);
 
-  return { close, isClosing, name };
+  const isSelfClosing =
+    !isClosing && (raw.endsWith("/") || VOID_TAGS.has(name));
+
+  const hidden = !isClosing && hasDisplayNone(rest);
+
+  return { close, hidden, isClosing, isComment: false, isSelfClosing, name };
+};
+
+interface PlainTextState {
+  hiddenDepth: number;
+  hiddenTag: string | null;
+  readonly parts: string[];
+  skippedTag: string | null;
+}
+
+const advanceHiddenTag = (
+  state: PlainTextState,
+  tag: {
+    readonly isClosing: boolean;
+    readonly isSelfClosing: boolean;
+    readonly name: string;
+  }
+) => {
+  if (tag.name !== state.hiddenTag) {
+    return;
+  }
+
+  if (tag.isClosing) {
+    state.hiddenDepth -= 1;
+
+    if (state.hiddenDepth <= 0) {
+      state.hiddenTag = null;
+      state.hiddenDepth = 0;
+    }
+
+    return;
+  }
+
+  if (!tag.isSelfClosing) {
+    state.hiddenDepth += 1;
+  }
+};
+
+const applyPlainTextTag = (
+  state: PlainTextState,
+  tag: NonNullable<ReturnType<typeof readTagInfo>>
+) => {
+  if (tag.isComment) {
+    return;
+  }
+
+  if (state.skippedTag !== null) {
+    if (tag.isClosing && tag.name === state.skippedTag) {
+      state.skippedTag = null;
+    }
+
+    return;
+  }
+
+  if (state.hiddenTag !== null) {
+    advanceHiddenTag(state, tag);
+
+    return;
+  }
+
+  if (!tag.isClosing && SKIPPED_TEXT_TAGS.has(tag.name)) {
+    if (!tag.isSelfClosing) {
+      state.skippedTag = tag.name;
+    }
+
+    return;
+  }
+
+  if (tag.hidden) {
+    if (!tag.isSelfClosing) {
+      state.hiddenTag = tag.name;
+      state.hiddenDepth = 1;
+    }
+
+    return;
+  }
+
+  if (BLOCK_TEXT_TAGS.has(tag.name)) {
+    state.parts.push("\n");
+  }
 };
 
 /** Estimates the plain-text body generated from rendered email HTML. */
@@ -81,23 +235,29 @@ export const estimatePlainText = (html: string) => {
     return "";
   }
 
-  const parts: string[] = [];
-  let skippedTag: string | null = null;
+  const state: PlainTextState = {
+    hiddenDepth: 0,
+    hiddenTag: null,
+    parts: [],
+    skippedTag: null,
+  };
+
   let index = 0;
 
   while (index < html.length) {
     const tagStart = html.indexOf("<", index);
+    const suppressing = state.skippedTag !== null || state.hiddenTag !== null;
 
     if (tagStart === -1) {
-      if (skippedTag === null) {
-        parts.push(html.slice(index));
+      if (!suppressing) {
+        state.parts.push(html.slice(index));
       }
 
       break;
     }
 
-    if (skippedTag === null && tagStart > index) {
-      parts.push(html.slice(index, tagStart));
+    if (!suppressing && tagStart > index) {
+      state.parts.push(html.slice(index, tagStart));
     }
 
     const tag = readTagInfo(html, tagStart);
@@ -106,20 +266,11 @@ export const estimatePlainText = (html: string) => {
       break;
     }
 
-    if (skippedTag !== null) {
-      if (tag.isClosing && tag.name === skippedTag) {
-        skippedTag = null;
-      }
-    } else if (!tag.isClosing && SKIPPED_TEXT_TAGS.has(tag.name)) {
-      skippedTag = tag.name;
-    } else if (BLOCK_TEXT_TAGS.has(tag.name)) {
-      parts.push("\n");
-    }
-
+    applyPlainTextTag(state, tag);
     index = tag.close + 1;
   }
 
-  return decodeHtmlEntities(parts.join(""))
+  return decodeHtmlEntities(state.parts.join(""))
     .replaceAll(/[ \t\f\r]+/gu, " ")
     .replaceAll(/\n[ \t]+/gu, "\n")
     .replaceAll(/[ \t]+\n/gu, "\n")

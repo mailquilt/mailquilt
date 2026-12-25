@@ -1354,4 +1354,66 @@ describe(HomeOverview, () => {
     ).resolves.toBeDefined();
     expect(screen.queryByText("Recent campaigns")).toBeNull();
   });
+
+  it("shows an overview error with retry when the transactional query fails for a zero-campaign org", async () => {
+    const txOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      onboardingGoal: "transactional_api",
+    });
+
+    let txCalls = 0;
+
+    mockOverviewApis([ACME_DOMAIN]);
+    server.use(
+      http.get("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json({
+          campaigns: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/campaigns/overview", () =>
+        HttpResponse.json({
+          delivered: { campaigns: 0, sent: 0, total: 0 },
+          drafts: 0,
+          hasActiveCampaign: false,
+          nextScheduled: null,
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/transactional", () => {
+        txCalls += 1;
+
+        if (txCalls === 1) {
+          return HttpResponse.error();
+        }
+
+        return HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        });
+      }),
+      http.get("*/api/organizations/:organizationId/api-keys", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<HomeOverview organization={txOrg} />);
+
+    await expect(
+      screen.findByText("Your overview didn’t load")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await expect.poll(() => txCalls).toBeGreaterThanOrEqual(2);
+    await expect(
+      screen.findByText("Recent transactional")
+    ).resolves.toBeDefined();
+  });
 });

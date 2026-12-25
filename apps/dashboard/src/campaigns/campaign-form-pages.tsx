@@ -1,6 +1,7 @@
 import { Banner, LinkButton } from "@cloudflare/kumo";
 import {
   CampaignNotDraft,
+  CampaignNotFound,
   ListNotFound,
   ProviderConnectionNotFound,
   SegmentNotFound,
@@ -608,7 +609,10 @@ export const EditCampaignPage = ({
                     onError: (failure) => {
                       choices.refetchDeleted(failure);
 
-                      if (failure instanceof CampaignNotDraft) {
+                      if (
+                        failure instanceof CampaignNotDraft ||
+                        failure instanceof CampaignNotFound
+                      ) {
                         staleDraft.current = true;
                       }
                     },
@@ -632,7 +636,10 @@ export const EditCampaignPage = ({
               onError: (failure) => {
                 choices.refetchDeleted(failure);
 
-                if (failure instanceof CampaignNotDraft) {
+                if (
+                  failure instanceof CampaignNotDraft ||
+                  failure instanceof CampaignNotFound
+                ) {
                   staleDraft.current = true;
                 }
               },

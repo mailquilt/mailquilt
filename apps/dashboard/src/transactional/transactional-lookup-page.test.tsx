@@ -888,6 +888,110 @@ describe("Transactional page", () => {
     );
     await expect(screen.findByText("Message not found")).resolves.toBeDefined();
   });
+
+  it("includes the visible message subject in row button accessible names", async () => {
+    mockSupportEndpoints();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json({
+          messages: [
+            makeMessage({
+              status: "failed",
+              subject: "Receipt #9012",
+              to: "ada@example.com",
+            }),
+          ],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      )
+    );
+
+    renderWithOrganizations(<StatefulTransactionalPage />);
+
+    const rowButton = await screen.findByRole("button", {
+      name: /Inspect message to ada@example\.com, Failed, Receipt #9012/u,
+    });
+
+    expect(rowButton).toBeDefined();
+  });
+
+  it("resolves template names across multiple pages instead of dropping names past page 1", async () => {
+    const PAGE_2_TEMPLATE_ID = TemplateIdSchema.make(
+      "tpl_01h455vb4pex5vsknk084sn02r"
+    );
+
+    mockSupportEndpoints();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/templates`, ({ request }) => {
+        const after = new URL(request.url).searchParams.get("after");
+
+        if (after === null) {
+          return HttpResponse.json({
+            next: TEMPLATE_ID,
+            previous: null,
+            start: 0,
+            templates: [makeTemplate()],
+            total: 2,
+          });
+        }
+
+        return HttpResponse.json({
+          next: null,
+          previous: PAGE_2_TEMPLATE_ID,
+          start: 1,
+          templates: [
+            {
+              ...makeTemplate(),
+              id: PAGE_2_TEMPLATE_ID,
+              name: "Page Two Receipt",
+            },
+          ],
+          total: 2,
+        });
+      }),
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json({
+          messages: [
+            makeMessage({
+              subject: "Second page template email",
+              templateId: PAGE_2_TEMPLATE_ID,
+            }),
+          ],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      )
+    );
+
+    renderWithOrganizations(<StatefulTransactionalPage />);
+
+    await expect(screen.findByText("Page Two Receipt")).resolves.toBeDefined();
+  });
+
+  it("surfaces sending-domain query failures in the quickstart test-send prerequisite check", async () => {
+    mockSupportEndpoints();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/sending-domains`, () =>
+        HttpResponse.error()
+      ),
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json(emptyPage())
+      )
+    );
+
+    renderWithOrganizations(<StatefulTransactionalPage />);
+
+    await expect(
+      screen.findByText(
+        "Couldn’t load your provider or sending domain settings."
+      )
+    ).resolves.toBeDefined();
+  });
 });
 
 describe(readTransactionalSearch, () => {

@@ -54,6 +54,7 @@ export const useContactPicker = (
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(search);
+      setCursor(undefined);
     }, SEARCH_DEBOUNCE_MS);
 
     return () => clearTimeout(timer);
@@ -118,7 +119,6 @@ export const useContactPicker = (
 
   const updateSearch = (next: string) => {
     setSearch(next.slice(0, MAX_CONTACT_SEARCH_LENGTH));
-    setCursor(undefined);
   };
 
   const nextCursor = page?.next ?? null;

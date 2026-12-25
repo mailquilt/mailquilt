@@ -50,6 +50,12 @@ const emptyPage = () => ({
   total: 0,
 });
 
+const cancelAnchorClick = (event: MouseEvent) => {
+  if (event.target instanceof HTMLAnchorElement) {
+    event.preventDefault();
+  }
+};
+
 const renderIssues = (report: CampaignReport) =>
   renderWithOrganizations(
     <CampaignDeliveryIssues
@@ -386,6 +392,59 @@ describe("Campaign delivery issues", () => {
       expect(csv).toContain('"Mailbox, rejected"');
     } finally {
       document.removeEventListener("click", preventAnchorNav, true);
+    }
+  });
+
+  it("caps delivery issue CSV export pagination at 100 pages and notifies the user", async () => {
+    let exportCalls = 0;
+    let exportStarted = false;
+
+    document.addEventListener("click", cancelAnchorClick, true);
+
+    try {
+      server.use(
+        http.get(ISSUES, () => {
+          if (exportStarted) {
+            exportCalls += 1;
+          }
+
+          const nextId = `cnt_${String(exportCalls).padStart(26, "0")}`;
+
+          return HttpResponse.json({
+            issues: [
+              {
+                contactId: CONTACT_A,
+                email: "bounce@example.com",
+                reason: "550",
+                recordedAt: "2026-11-24T10:45:00.000Z",
+                suppressed: true,
+                type: "hard-bounce",
+              },
+            ],
+            next: nextId,
+            previous: null,
+            start: 0,
+            total: 5000,
+          });
+        })
+      );
+
+      renderIssues(makeReport({ bounced: 5000, hardBounced: 5000 }));
+
+      await screen.findByRole("link", { name: "bounce@example.com" });
+      exportStarted = true;
+      exportCalls = 0;
+      const region = screen.getByRole("region", { name: "Delivery issues" });
+      fireEvent.click(
+        within(region).getByRole("button", { name: "Export CSV" })
+      );
+
+      await expect(
+        screen.findByText(/Exported first 100 issues/u)
+      ).resolves.toBeDefined();
+      expect(exportCalls).toBe(100);
+    } finally {
+      document.removeEventListener("click", cancelAnchorClick, true);
     }
   });
 });

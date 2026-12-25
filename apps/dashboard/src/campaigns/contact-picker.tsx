@@ -46,6 +46,10 @@ export const ContactPickerSelect = ({
     "next" | "previous" | null
   >(null);
 
+  if (!picker.isFetching && pagingDirection !== null) {
+    setPagingDirection(null);
+  }
+
   const atFirst = !picker.hasPrevious;
   const atLast = !picker.hasNext;
 

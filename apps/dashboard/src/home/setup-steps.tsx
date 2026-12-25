@@ -114,6 +114,26 @@ const TRACK_TAIL_STEPS: Record<SetupTrack, readonly [SetupStep, SetupStep]> = {
 const setupStepsFor = (track: SetupTrack) =>
   [...SHARED_STEPS, ...TRACK_TAIL_STEPS[track]] satisfies readonly SetupStep[];
 
+/** Copies a URL via the Clipboard API, returning `false` when unavailable (e.g. plain HTTP). */
+export const writeClipboardText = async (
+  clipboard: Pick<Clipboard, "writeText"> | undefined,
+  text: string
+) => {
+  const writeText = clipboard?.writeText;
+
+  if (writeText === undefined) {
+    return false;
+  }
+
+  try {
+    await writeText.call(clipboard, text);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const DesktopHandoffLink = ({ label }: { readonly label: string }) => {
   const toasts = useConfirmationToast();
   const [copied, setCopied] = useState(false);
@@ -129,22 +149,28 @@ const DesktopHandoffLink = ({ label }: { readonly label: string }) => {
   );
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard?.writeText(window.location.href);
-      setCopied(true);
-      toasts.add({ title: "Setup link copied" });
+    const ok = await writeClipboardText(
+      navigator.clipboard,
+      window.location.href
+    );
 
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-
-      timerRef.current = window.setTimeout(() => {
-        setCopied(false);
-        timerRef.current = null;
-      }, 2000);
-    } catch {
+    if (!ok) {
       toasts.add({ title: "Couldn’t copy link. Copy the page URL instead." });
+
+      return;
     }
+
+    setCopied(true);
+    toasts.add({ title: "Setup link copied" });
+
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+    }
+
+    timerRef.current = window.setTimeout(() => {
+      setCopied(false);
+      timerRef.current = null;
+    }, 2000);
   };
 
   return (
@@ -208,15 +234,18 @@ const DashedPostalMark = () => (
 );
 
 const NameOrganization = ({
+  justCreated,
   onGoalChange,
+  onOrganizationCreated,
   selectedGoal,
 }: {
+  readonly justCreated: boolean;
   readonly onGoalChange: (goal: OnboardingGoal | null) => void;
+  readonly onOrganizationCreated: () => void;
   readonly selectedGoal: OnboardingGoal | null;
 }) => {
   const { active } = useOrganizations();
   const create = useCreateOrganization();
-  const [justCreated, setJustCreated] = useState(false);
 
   if (active) {
     return (
@@ -241,7 +270,7 @@ const NameOrganization = ({
       <CreateOrganizationForm
         create={create}
         layout="step"
-        onCreated={() => setJustCreated(true)}
+        onCreated={onOrganizationCreated}
         onGoalChange={onGoalChange}
         selectedGoal={selectedGoal}
       />
@@ -693,7 +722,9 @@ const StepDoneDetail = ({
   contactCountCapped,
   hasSignupForm,
   index,
+  justCreated,
   onGoalChange,
+  onOrganizationCreated,
   readyDomain,
   selectedGoal,
   state,
@@ -706,7 +737,9 @@ const StepDoneDetail = ({
   contactCountCapped?: boolean;
   hasSignupForm: boolean;
   index: number;
+  justCreated: boolean;
   onGoalChange: (goal: OnboardingGoal | null) => void;
+  onOrganizationCreated: () => void;
   readyDomain?: string;
   selectedGoal: OnboardingGoal | null;
   state: StepState;
@@ -715,7 +748,9 @@ const StepDoneDetail = ({
   if (index === 0) {
     return (
       <NameOrganization
+        justCreated={justCreated}
         onGoalChange={onGoalChange}
+        onOrganizationCreated={onOrganizationCreated}
         selectedGoal={selectedGoal}
       />
     );
@@ -882,11 +917,13 @@ const StepRow = ({
   hasOrganization,
   hasSignupForm,
   index,
+  justCreated,
   last,
   missingPostalAddress,
   onAddPostalAddress,
   onAddTestContact,
   onGoalChange,
+  onOrganizationCreated,
   postalTriggerRef,
   readyDomain,
   selectedGoal,
@@ -906,10 +943,12 @@ const StepRow = ({
   domainSecondary: boolean;
   hasOrganization: boolean;
   hasSignupForm: boolean;
+  justCreated: boolean;
   missingPostalAddress: boolean;
   onAddPostalAddress: () => void;
   onAddTestContact: () => void;
   onGoalChange: (goal: OnboardingGoal | null) => void;
+  onOrganizationCreated: () => void;
   postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
   readyDomain?: string;
   selectedGoal: OnboardingGoal | null;
@@ -975,7 +1014,9 @@ const StepRow = ({
           contactCountCapped={contactCountCapped}
           hasSignupForm={hasSignupForm}
           index={index}
+          justCreated={justCreated}
           onGoalChange={onGoalChange}
+          onOrganizationCreated={onOrganizationCreated}
           readyDomain={readyDomain}
           selectedGoal={selectedGoal}
           state={state}
@@ -1279,6 +1320,59 @@ const resolveTransactionalProgress = ({
   } satisfies SetupProgress;
 };
 
+const collectEarlyTxFailures = ({
+  apiKeys,
+  canManage,
+  isMature,
+  transactional,
+  transactionalReady,
+}: {
+  readonly apiKeys: Parameters<typeof failedWithoutRealData>[0] & {
+    readonly refetch: () => Promise<object>;
+    readonly isFetching: boolean;
+  };
+  readonly canManage: boolean;
+  readonly isMature: boolean;
+  readonly transactional: Parameters<typeof failedWithoutRealData>[0] & {
+    readonly refetch: () => Promise<object>;
+    readonly isFetching: boolean;
+  };
+  readonly transactionalReady: boolean;
+}) => {
+  if (isMature) {
+    return [];
+  }
+
+  const failed: (typeof transactional)[] = [];
+
+  if (!transactionalReady) {
+    failed.push(transactional);
+  }
+
+  if (canManage && failedWithoutRealData(apiKeys)) {
+    failed.push(apiKeys);
+  }
+
+  return failed;
+};
+
+const isTransactionalQueryMature = (
+  transactional:
+    | {
+        readonly data: { readonly total: number } | undefined;
+        readonly errorUpdatedAt: number;
+        readonly isError: boolean;
+        readonly isFetching: boolean;
+        readonly isPending: boolean;
+        readonly isPlaceholderData: boolean;
+      }
+    | undefined
+) =>
+  transactional !== undefined &&
+  !failedWithoutRealData(transactional) &&
+  transactional.data !== undefined &&
+  transactional.data.total > 0;
+
 const resolveTransactionalSetupState = ({
   apiKeys,
   canManage,
@@ -1357,6 +1451,14 @@ const resolveTransactionalSetupState = ({
 
   const [first] = connections.data;
 
+  const earlyFailedQueries = collectEarlyTxFailures({
+    apiKeys,
+    canManage,
+    isMature,
+    transactional,
+    transactionalReady,
+  });
+
   const activeKeyCount =
     canManage && apiKeys.data !== undefined
       ? apiKeys.data.filter((key) => key.revokedAt === null).length
@@ -1368,11 +1470,11 @@ const resolveTransactionalSetupState = ({
       : { apiKeyCount: activeKeyCount, step4Done: activeKeyCount > 0 };
 
   if (first === undefined) {
-    if (!isMature && !transactionalReady) {
+    if (earlyFailedQueries.length > 0) {
       return {
         ...earlyStep4,
         doneCount: 1,
-        failed: retryFailedQueries([transactional]),
+        failed: retryFailedQueries(earlyFailedQueries),
         isMature: false,
       } satisfies SetupProgress;
     }
@@ -1383,12 +1485,12 @@ const resolveTransactionalSetupState = ({
   const ready = findReadyDomain(domains.data);
 
   if (ready === undefined) {
-    if (!isMature && !transactionalReady) {
+    if (earlyFailedQueries.length > 0) {
       return {
         ...earlyStep4,
         connectedProvider: first.name,
         doneCount: 2,
-        failed: retryFailedQueries([transactional]),
+        failed: retryFailedQueries(earlyFailedQueries),
         isMature: false,
         unreadyDomain: domains.data.at(0),
       } satisfies SetupProgress;
@@ -1412,12 +1514,37 @@ const resolveTransactionalSetupState = ({
   });
 };
 
+const listsHaveSignupForm = (
+  data: readonly { readonly signupFormUrl: string | null }[] | undefined
+) => data?.some((list) => list.signupFormUrl !== null) ?? false;
+
+const isCampaignSetupWaiting = ({
+  audienceQueries,
+  lists,
+  setupQueries,
+  skipEmptyChildWait = false,
+  transactional,
+}: {
+  readonly audienceQueries: readonly Parameters<typeof waitingForData>[0][];
+  readonly lists: Parameters<typeof waitingForData>[0];
+  readonly setupQueries: readonly Parameters<typeof loadingFirstTime>[0][];
+  readonly skipEmptyChildWait?: boolean;
+  readonly transactional: Parameters<typeof waitingForData>[0] | undefined;
+}) =>
+  setupQueries.some(loadingFirstTime) ||
+  audienceQueries.some(waitingForData) ||
+  (!skipEmptyChildWait &&
+    (waitingForData(lists) ||
+      (transactional !== undefined && waitingForData(transactional))));
+
 const resolveCampaignSetupState = ({
   campaignOverview,
   connections,
   contacts,
   domains,
-  hasSignupForm,
+  lists,
+  skipEmptyChildWait = false,
+  transactional,
 }: {
   readonly campaignOverview: {
     readonly data:
@@ -1463,7 +1590,27 @@ const resolveCampaignSetupState = ({
     readonly isPlaceholderData: boolean;
     readonly refetch: () => Promise<object>;
   };
-  readonly hasSignupForm: boolean;
+  readonly lists: {
+    readonly data:
+      | readonly { readonly signupFormUrl: string | null }[]
+      | undefined;
+    readonly errorUpdatedAt: number;
+    readonly isError: boolean;
+    readonly isFetching: boolean;
+    readonly isPending: boolean;
+    readonly isPlaceholderData: boolean;
+    readonly refetch: () => Promise<object>;
+  };
+  readonly skipEmptyChildWait?: boolean;
+  readonly transactional?: {
+    readonly data: { readonly total: number } | undefined;
+    readonly errorUpdatedAt: number;
+    readonly isError: boolean;
+    readonly isFetching: boolean;
+    readonly isPending: boolean;
+    readonly isPlaceholderData: boolean;
+    readonly refetch: () => Promise<object>;
+  };
 }) => {
   const setupQueries = [connections, domains] as const;
   const audienceQueries = [contacts, campaignOverview] as const;
@@ -1477,11 +1624,25 @@ const resolveCampaignSetupState = ({
   } = audienceStatusOf(contacts, campaignOverview);
 
   if (
-    setupQueries.some(loadingFirstTime) ||
-    audienceQueries.some(waitingForData)
+    isCampaignSetupWaiting({
+      audienceQueries,
+      lists,
+      setupQueries,
+      skipEmptyChildWait,
+      transactional,
+    })
   ) {
     return;
   }
+
+  if (isTransactionalQueryMature(transactional)) {
+    return {
+      doneCount: 5,
+      isMature: true,
+    } satisfies SetupProgress;
+  }
+
+  const hasSignupForm = listsHaveSignupForm(lists.data);
 
   if (
     setupQueries.some(failedWithoutRealData) ||
@@ -1562,7 +1723,10 @@ const resolveCampaignSetupState = ({
  * instead of drawing a step as next and then as done. If the setup queries
  * can't be loaded, Home says its setup didn't load.
  */
-export const useSetupProgress = () => {
+export const useSetupProgress = (options?: {
+  readonly justCreated?: boolean;
+}) => {
+  const skipEmptyChildWait = options?.justCreated === true;
   const { active } = useOrganizations();
   const organizationId = active?.id ?? NO_ORGANIZATION;
   const canManage = active !== null && hasRole(active.role, "admin");
@@ -1600,11 +1764,18 @@ export const useSetupProgress = () => {
     { retryWhenFailed: false }
   );
 
+  const checkDefaultGoalTransactional =
+    active !== null &&
+    active.onboardingGoal === null &&
+    campaignOverview.data?.total === 0;
+
   const transactional = useTransactionalPage(
     organizationId,
     EMPTY_TRANSACTIONAL_SEARCH,
     {
-      enabled: active !== null && isTransactionalGoal,
+      enabled:
+        active !== null &&
+        (isTransactionalGoal || checkDefaultGoalTransactional),
       retryWhenFailed: false,
     }
   );
@@ -1623,15 +1794,14 @@ export const useSetupProgress = () => {
     });
   }
 
-  const hasSignupForm =
-    lists.data?.some((list) => list.signupFormUrl !== null) ?? false;
-
   return resolveCampaignSetupState({
     campaignOverview,
     connections,
     contacts,
     domains,
-    hasSignupForm,
+    lists,
+    skipEmptyChildWait,
+    transactional: checkDefaultGoalTransactional ? transactional : undefined,
   });
 };
 
@@ -1747,21 +1917,48 @@ const TrackSwitchFooter = ({
   );
 };
 
+const useSetupStepState = (options: {
+  readonly justCreated?: boolean;
+  readonly onOrganizationCreated?: () => void;
+  readonly onSelectedGoalChange?: (goal: OnboardingGoal | null) => void;
+  readonly selectedGoal?: OnboardingGoal | null;
+}) => {
+  const [internalSelectedGoal, setInternalSelectedGoal] =
+    useState<OnboardingGoal | null>(null);
+
+  const [internalJustCreated, setInternalJustCreated] = useState(false);
+
+  return {
+    justCreated: options.justCreated ?? internalJustCreated,
+    onOrganizationCreated:
+      options.onOrganizationCreated ?? (() => setInternalJustCreated(true)),
+    selectedGoal: options.selectedGoal ?? internalSelectedGoal,
+    setSelectedGoal: options.onSelectedGoalChange ?? setInternalSelectedGoal,
+  };
+};
+
 /** The five steps from a new account to the first send, adapted to a 2-track setup flow. */
 export const SetupSteps = ({
+  justCreated: controlledJustCreated,
+  onOrganizationCreated: controlledOnOrganizationCreated,
   onSelectedGoalChange,
   selectedGoal: controlledSelectedGoal,
 }: {
+  readonly justCreated?: boolean;
+  readonly onOrganizationCreated?: () => void;
   readonly onSelectedGoalChange?: (goal: OnboardingGoal | null) => void;
   readonly selectedGoal?: OnboardingGoal | null;
 } = {}) => {
   const { active } = useOrganizations();
 
-  const [internalSelectedGoal, setInternalSelectedGoal] =
-    useState<OnboardingGoal | null>(null);
+  const { justCreated, onOrganizationCreated, selectedGoal, setSelectedGoal } =
+    useSetupStepState({
+      justCreated: controlledJustCreated,
+      onOrganizationCreated: controlledOnOrganizationCreated,
+      onSelectedGoalChange,
+      selectedGoal: controlledSelectedGoal,
+    });
 
-  const selectedGoal = controlledSelectedGoal ?? internalSelectedGoal;
-  const setSelectedGoal = onSelectedGoalChange ?? setInternalSelectedGoal;
   const postalDialog = useDialog();
   const testContactDialog = useDialog();
   const postalTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -1774,7 +1971,7 @@ export const SetupSteps = ({
   const track = trackOf(activeGoal);
   const steps = setupStepsFor(track);
 
-  const rawProgress = useSetupProgress();
+  const rawProgress = useSetupProgress({ justCreated });
 
   const progress: SetupProgress = rawProgress ?? {
     doneCount: 1,
@@ -1851,12 +2048,14 @@ export const SetupSteps = ({
               hasOrganization={hasOrganization}
               hasSignupForm={hasSignupForm}
               index={index}
+              justCreated={justCreated}
               key={step.id}
               last={index === steps.length - 1}
               missingPostalAddress={missingPostalAddress}
               onAddPostalAddress={() => postalDialog.setOpen(true)}
               onAddTestContact={() => testContactDialog.setOpen(true)}
               onGoalChange={setSelectedGoal}
+              onOrganizationCreated={onOrganizationCreated}
               postalTriggerRef={postalTriggerRef}
               readyDomain={readyDomain}
               selectedGoal={selectedGoal}

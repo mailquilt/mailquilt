@@ -19,6 +19,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { Array as Arr, DateTime, Effect, Order } from "effect";
 
 import { isApiErrorTag } from "../api-errors.ts";
@@ -43,6 +44,22 @@ export const campaignKey = (
   organizationId: OrganizationId,
   campaignId: CampaignId
 ) => [...campaignsKey(organizationId), "one", campaignId] as const;
+
+/** Invalidates a Campaign's report ledger and delivery-issues drill-down queries. */
+export const invalidateCampaignReportAndIssues = (
+  queryClient: QueryClient,
+  organizationId: OrganizationId,
+  campaignId: CampaignId
+) => {
+  const key = campaignKey(organizationId, campaignId);
+
+  void queryClient.invalidateQueries({
+    queryKey: [...key, "report"],
+  });
+  void queryClient.invalidateQueries({
+    queryKey: [...key, "issues"],
+  });
+};
 
 /**
  * One page of the Organization's Campaigns, newest first. While another page
@@ -449,13 +466,24 @@ const useMoveSending = (
   move: "pause" | "resume" | "cancel"
 ) => {
   const keep = useKeepCampaign(organizationId);
+  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: () =>
       callApi((client) =>
         client.campaigns[move]({ params: { campaignId, organizationId } })
       ),
-    onSuccess: keep,
+    onSuccess: async (campaign) => {
+      await keep(campaign);
+
+      if (move === "pause" || move === "cancel") {
+        invalidateCampaignReportAndIssues(
+          queryClient,
+          organizationId,
+          campaignId
+        );
+      }
+    },
   });
 };
 

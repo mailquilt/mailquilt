@@ -32,7 +32,7 @@ import { CursorPager } from "../layout/cursor-pager.tsx";
 import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
-import { useProblemToast } from "../layout/toast.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { formatMoment } from "./campaign-dates.ts";
 import { useCampaignDeliveryIssues } from "./campaigns-api.ts";
 
@@ -113,6 +113,7 @@ const defaultIssueType = (report: CampaignReport) => {
 };
 
 const CSV_HEADERS = ["Email", "Type", "Reason", "Suppressed", "Recorded"];
+const MAX_EXPORT_PAGES = 100;
 
 const collectAllIssues = async (
   organizationId: OrganizationId,
@@ -121,10 +122,11 @@ const collectAllIssues = async (
   signal: AbortSignal,
   after?: ContactId,
   seenCursors = new Set<ContactId>(),
-  collected: CampaignDeliveryIssue[] = []
+  collected: CampaignDeliveryIssue[] = [],
+  pagesFetched = 0
 ) => {
   if (signal.aborted) {
-    return collected;
+    return { issues: collected, truncated: false };
   }
 
   const query = after === undefined ? { type } : { after, type };
@@ -139,6 +141,7 @@ const collectAllIssues = async (
   );
 
   collected.push(...page.issues);
+  const nextPagesFetched = pagesFetched + 1;
 
   if (
     signal.aborted ||
@@ -146,22 +149,25 @@ const collectAllIssues = async (
     page.issues.length === 0 ||
     seenCursors.has(page.next)
   ) {
-    return collected;
+    return { issues: collected, truncated: false };
+  }
+
+  if (nextPagesFetched >= MAX_EXPORT_PAGES) {
+    return { issues: collected, truncated: true };
   }
 
   seenCursors.add(page.next);
 
-  await collectAllIssues(
+  return collectAllIssues(
     organizationId,
     campaignId,
     type,
     signal,
     page.next,
     seenCursors,
-    collected
+    collected,
+    nextPagesFetched
   );
-
-  return collected;
 };
 
 const EXPORT_FALLBACK_MESSAGE =
@@ -324,6 +330,8 @@ export const CampaignDeliveryIssues = ({
   const [exporting, setExporting] = useState(false);
   const exportControllerRef = useRef<AbortController | null>(null);
 
+  const toasts = useConfirmationToast();
+
   const exportToast = useProblemToast(
     "campaign-issues-export",
     `${campaignId}:${activeType}`
@@ -403,7 +411,7 @@ export const CampaignDeliveryIssues = ({
     setExporting(true);
 
     try {
-      const issues = await collectAllIssues(
+      const { issues, truncated } = await collectAllIssues(
         organizationId,
         campaignId,
         activeType,
@@ -425,6 +433,13 @@ export const CampaignDeliveryIssues = ({
           issue.recordedAt === null ? "" : DateTime.formatIso(issue.recordedAt),
         ])
       );
+
+      if (truncated) {
+        toasts.add({
+          description: `Export capped at ${MAX_EXPORT_PAGES} pages to protect browser memory.`,
+          title: `Exported first ${formatCount(issues.length)} issues`,
+        });
+      }
 
       if (exportControllerRef.current === controller) {
         exportControllerRef.current = null;
