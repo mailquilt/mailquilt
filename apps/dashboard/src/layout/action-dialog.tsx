@@ -42,12 +42,116 @@ const resolveFinalFocus = (target: HTMLElement | null) =>
     ? target
     : document.querySelector<HTMLElement>("#main");
 
-const resolveActionVariant = (
-  actionVariant: "primary" | "destructive" | undefined,
-  destructive: boolean
-) => actionVariant ?? (destructive ? "destructive" : "primary");
+const desktopActionVariant = (destructive: boolean) =>
+  destructive ? "destructive" : "primary";
 
 const SHEET_MOTION = "mq-sheet-motion";
+
+const DesktopActionDialog = ({
+  actionLabel,
+  busy,
+  children,
+  description,
+  destructive,
+  dismissLabel,
+  finalFocus,
+  finishClosing,
+  formId,
+  initialFocus,
+  insideDialog,
+  keepRootMounted,
+  onOpenChange,
+  open,
+  title,
+}: {
+  readonly actionLabel: string | undefined;
+  readonly busy: boolean;
+  readonly children: React.ReactNode;
+  readonly description: React.ReactNode;
+  readonly destructive: boolean;
+  readonly dismissLabel: string;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly finishClosing: () => void;
+  readonly formId: string | undefined;
+  readonly initialFocus: React.RefObject<HTMLElement | null> | undefined;
+  readonly insideDialog: React.RefObject<HTMLDivElement | null>;
+  readonly keepRootMounted: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly title: string;
+}) => {
+  // WARNING: LayerDialog focuses its own frame as it opens and takes no initialFocus or finalFocus, so focus moves once the open or close has finished.
+  const settle = (isOpen: boolean) => {
+    if (isOpen) {
+      initialFocus?.current?.focus();
+
+      return;
+    }
+
+    const target = finalFocus.current;
+
+    if (isReachableFocusTarget(target)) {
+      target.focus();
+    } else {
+      document
+        .querySelector<HTMLElement>("#main")
+        ?.focus({ preventScroll: true });
+    }
+
+    finishClosing();
+  };
+
+  const hasAction = actionLabel !== undefined;
+  const buttonVariant = desktopActionVariant(destructive);
+
+  const Root =
+    destructive && hasAction && !keepRootMounted
+      ? LayerDialog.Alert
+      : LayerDialog.Root;
+
+  return (
+    <Root
+      disablePointerDismissal={busy || destructive}
+      dismissDisabled={busy}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={settle}
+      open={open}
+    >
+      <LayerDialog.Content
+        closeLabel={hasAction ? undefined : dismissLabel}
+        verticalAlign="center"
+      >
+        <LayerDialog.Title>
+          <span className="block font-display text-display-sm font-semibold text-balance break-words text-kumo-strong">
+            {title}
+          </span>
+        </LayerDialog.Title>
+        <LayerDialog.Description>
+          <span className="block text-base text-pretty break-words">
+            {description}
+          </span>
+        </LayerDialog.Description>
+        <LayerDialog.Body>
+          <div className="mq-dialog-body" ref={insideDialog}>
+            {children}
+          </div>
+        </LayerDialog.Body>
+        {hasAction ? (
+          <LayerDialog.Actions dismissLabel={dismissLabel}>
+            <LayerDialog.Action
+              form={formId}
+              loading={busy}
+              type="submit"
+              variant={buttonVariant}
+            >
+              {actionLabel}
+            </LayerDialog.Action>
+          </LayerDialog.Actions>
+        ) : null}
+      </LayerDialog.Content>
+    </Root>
+  );
+};
 
 /**
  * A dialog's open state and the `key` to give it. The key moves on once a
@@ -96,14 +200,14 @@ interface ActionDialogProps {
   readonly actionLabel?: string;
   /** The button that closes it without acting. @default "Cancel" */
   readonly dismissLabel?: string;
-  /** The visual style of the action button; defaults to `"destructive"` when `destructive` is true. */
-  readonly actionVariant?: "primary" | "destructive";
   /** The `id` of the form in `children` that the action submits. */
   readonly formId?: string;
   /** While the action runs: the button shows progress and nothing closes the dialog. */
   readonly busy: boolean;
   /** The action can't be undone, such as a delete: its button is drawn in the danger colour, and a click outside doesn't close it. */
   readonly destructive?: boolean;
+  /** Keeps the desktop branch on `LayerDialog.Root` when `destructive` changes in-place (for example, confirm -> `409 InUse` blocker), while preserving pointer-dismissal blocking and destructive button styling. */
+  readonly keepRootMounted?: boolean;
   /** On desktop, focused once the dialog has opened, such as its only field. */
   readonly initialFocus?: React.RefObject<HTMLElement | null>;
   /** Focused when it closes, such as the control that opened it, also when it opened by itself. */
@@ -129,7 +233,6 @@ interface ActionDialogProps {
  */
 export const ActionDialog = ({
   actionLabel,
-  actionVariant,
   busy,
   children,
   description,
@@ -138,6 +241,7 @@ export const ActionDialog = ({
   finalFocus,
   formId,
   initialFocus,
+  keepRootMounted = false,
   onExited,
   onOpenChange,
   open,
@@ -199,73 +303,25 @@ export const ActionDialog = ({
   }, [busy, formId, open]);
 
   if (isDesktop) {
-    // WARNING: LayerDialog focuses its own frame as it opens and takes no initialFocus or finalFocus, so focus moves once the open or close has finished.
-    const settle = (isOpen: boolean) => {
-      if (isOpen) {
-        initialFocus?.current?.focus();
-
-        return;
-      }
-
-      const target = finalFocus.current;
-
-      if (isReachableFocusTarget(target)) {
-        target.focus();
-      } else {
-        document
-          .querySelector<HTMLElement>("#main")
-          ?.focus({ preventScroll: true });
-      }
-
-      finishClosing();
-    };
-
-    const hasAction = actionLabel !== undefined;
-    const buttonVariant = resolveActionVariant(actionVariant, destructive);
-
-    const Root =
-      destructive && hasAction ? LayerDialog.Alert : LayerDialog.Root;
-
     return (
-      <Root
-        dismissDisabled={busy}
+      <DesktopActionDialog
+        actionLabel={actionLabel}
+        busy={busy}
+        description={description}
+        destructive={destructive}
+        dismissLabel={dismissLabel}
+        finalFocus={finalFocus}
+        finishClosing={finishClosing}
+        formId={formId}
+        initialFocus={initialFocus}
+        insideDialog={insideDialog}
+        keepRootMounted={keepRootMounted}
         onOpenChange={onOpenChange}
-        onOpenChangeComplete={settle}
         open={open}
+        title={title}
       >
-        <LayerDialog.Content
-          closeLabel={hasAction ? undefined : dismissLabel}
-          verticalAlign="center"
-        >
-          <LayerDialog.Title>
-            <span className="block font-display text-display-sm font-semibold text-balance break-words text-kumo-strong">
-              {title}
-            </span>
-          </LayerDialog.Title>
-          <LayerDialog.Description>
-            <span className="block text-base text-pretty break-words">
-              {description}
-            </span>
-          </LayerDialog.Description>
-          <LayerDialog.Body>
-            <div className="mq-dialog-body" ref={insideDialog}>
-              {children}
-            </div>
-          </LayerDialog.Body>
-          {hasAction ? (
-            <LayerDialog.Actions dismissLabel={dismissLabel}>
-              <LayerDialog.Action
-                form={formId}
-                loading={busy}
-                type="submit"
-                variant={buttonVariant}
-              >
-                {actionLabel}
-              </LayerDialog.Action>
-            </LayerDialog.Actions>
-          ) : null}
-        </LayerDialog.Content>
-      </Root>
+        {children}
+      </DesktopActionDialog>
     );
   }
 
@@ -330,7 +386,7 @@ export const ActionDialog = ({
                   form={formId}
                   loading={busy}
                   type="submit"
-                  variant={resolveActionVariant(actionVariant, destructive)}
+                  variant={destructive ? "destructive" : "primary"}
                 >
                   {actionLabel}
                 </Button>

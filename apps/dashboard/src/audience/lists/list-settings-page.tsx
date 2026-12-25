@@ -10,9 +10,9 @@ import type {
   Organization,
   ProviderConnectionId,
 } from "@repo/domain";
-import { useForm, useStore } from "@tanstack/react-form";
+import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
-import { useEffect, useId, useMemo, useRef } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef } from "react";
 
 import { matchApiError } from "../../api-errors.ts";
 import { loadingFirstTime } from "../../api.ts";
@@ -265,6 +265,16 @@ interface DoubleOptInDraft {
   readonly subject: string;
 }
 
+const normalizeConnectionId = (
+  rawConnId: ProviderConnectionId | null,
+  connections: readonly { readonly id: ProviderConnectionId }[] | undefined
+) =>
+  rawConnId !== null &&
+  connections !== undefined &&
+  !connections.some((item) => item.id === rawConnId)
+    ? null
+    : rawConnId;
+
 const listSettingsEqual = (left: DoubleOptInDraft, right: DoubleOptInDraft) =>
   left.doubleOptIn === right.doubleOptIn &&
   left.subject === right.subject &&
@@ -289,34 +299,50 @@ const DoubleOptInSection = ({
   const doubleOptInLabelId = useId();
   const doubleOptInDescId = useId();
 
-  const sourceDraft = useMemo<DoubleOptInDraft>(() => {
-    const rawConnId = list.confirmationEmail.providerConnectionId;
-
-    const normalizedConnId =
-      rawConnId !== null &&
-      connectionsQuery.data !== undefined &&
-      !connectionsQuery.data.some((item) => item.id === rawConnId)
-        ? null
-        : rawConnId;
-
-    return {
+  const sourceDraft = useMemo<DoubleOptInDraft>(
+    () => ({
       body: list.confirmationEmail.body,
       buttonLabel: list.confirmationEmail.buttonLabel,
       doubleOptIn: list.doubleOptIn,
-      providerConnectionId: normalizedConnId,
+      providerConnectionId: normalizeConnectionId(
+        list.confirmationEmail.providerConnectionId,
+        connectionsQuery.data
+      ),
       subject: list.confirmationEmail.subject,
-    };
-  }, [
-    connectionsQuery.data,
-    list.confirmationEmail.body,
-    list.confirmationEmail.buttonLabel,
-    list.confirmationEmail.providerConnectionId,
-    list.confirmationEmail.subject,
-    list.doubleOptIn,
-  ]);
+    }),
+    [
+      connectionsQuery.data,
+      list.confirmationEmail.body,
+      list.confirmationEmail.buttonLabel,
+      list.confirmationEmail.providerConnectionId,
+      list.confirmationEmail.subject,
+      list.doubleOptIn,
+    ]
+  );
+
+  const isEqual = useCallback(
+    (left: DoubleOptInDraft, right: DoubleOptInDraft) =>
+      listSettingsEqual(
+        {
+          ...left,
+          providerConnectionId: normalizeConnectionId(
+            left.providerConnectionId,
+            connectionsQuery.data
+          ),
+        },
+        {
+          ...right,
+          providerConnectionId: normalizeConnectionId(
+            right.providerConnectionId,
+            connectionsQuery.data
+          ),
+        }
+      ),
+    [connectionsQuery.data]
+  );
 
   const synced = useSyncedDraft(sourceDraft, {
-    isEqual: listSettingsEqual,
+    isEqual,
     resetKey: list.id,
   });
 
@@ -328,12 +354,10 @@ const DoubleOptInSection = ({
     }
   };
 
-  const effectiveProviderConnectionId =
-    providerConnectionId !== null &&
-    connectionsQuery.data !== undefined &&
-    !connectionsQuery.data.some((item) => item.id === providerConnectionId)
-      ? null
-      : providerConnectionId;
+  const effectiveProviderConnectionId = normalizeConnectionId(
+    providerConnectionId,
+    connectionsQuery.data
+  );
 
   const defaultConnection =
     connectionsQuery.data?.find(
@@ -375,16 +399,26 @@ const DoubleOptInSection = ({
           name: list.name,
         },
         {
-          onSuccess: () => {
-            synced.markSaved({
-              body: value.body,
-              buttonLabel: value.buttonLabel,
-              doubleOptIn,
-              providerConnectionId: effectiveProviderConnectionId,
-              subject: value.subject,
+          onSuccess: (updated) => {
+            const savedDraft: DoubleOptInDraft = {
+              body: updated.confirmationEmail.body,
+              buttonLabel: updated.confirmationEmail.buttonLabel,
+              doubleOptIn: updated.doubleOptIn,
+              providerConnectionId: normalizeConnectionId(
+                updated.confirmationEmail.providerConnectionId,
+                connectionsQuery.data
+              ),
+              subject: updated.confirmationEmail.subject,
+            };
+
+            synced.markSaved(savedDraft);
+            form.reset({
+              body: savedDraft.body,
+              buttonLabel: savedDraft.buttonLabel,
+              subject: savedDraft.subject,
             });
             toasts.add({
-              title: doubleOptIn
+              title: updated.doubleOptIn
                 ? `Saved double opt-in for ${list.name}`
                 : `Saved settings for ${list.name}`,
             });
@@ -415,20 +449,7 @@ const DoubleOptInSection = ({
     }
   }, [form, synced.draft, synced.isDirty]);
 
-  const formValues = useStore(form.store, (state) => state.values);
-
-  const isDirty = !listSettingsEqual(
-    {
-      body: formValues.body,
-      buttonLabel: formValues.buttonLabel,
-      doubleOptIn,
-      providerConnectionId: effectiveProviderConnectionId,
-      subject: formValues.subject,
-    },
-    sourceDraft
-  );
-
-  const guard = useUnsavedChangesGuard(isDirty);
+  const guard = useUnsavedChangesGuard(synced.isDirty);
 
   return (
     <SettingsSection

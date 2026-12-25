@@ -78,6 +78,7 @@ const OptionalSesGuidedSetup = ({
   onSessionReset,
   onStartSession,
   organizationId,
+  resetKey,
   sendingDomain,
   sessionFailure,
   setupSession,
@@ -94,6 +95,7 @@ const OptionalSesGuidedSetup = ({
       onSessionReset={onSessionReset}
       onStartSession={onStartSession}
       organizationId={organizationId}
+      resetKey={resetKey}
       sendingDomain={sendingDomain}
       sessionFailure={sessionFailure}
       setupSession={setupSession}
@@ -486,8 +488,13 @@ export const SesSections = ({
         title={sesCredentialCopy.title}
       >
         <div className="flex flex-col gap-5" ref={sesSetupAreaRef}>
-          <form.Subscribe selector={(state) => state.values.fromEmail}>
-            {(fromEmailValue) => {
+          <form.Subscribe
+            selector={(state) => ({
+              fromEmail: state.values.fromEmail,
+              region: state.values.region,
+            })}
+          >
+            {({ fromEmail: fromEmailValue, region: regionValue }) => {
               const atIndex = fromEmailValue.lastIndexOf("@");
 
               const derivedDomain =
@@ -552,6 +559,7 @@ export const SesSections = ({
                   onSessionReset={handleSesSessionReset}
                   onStartSession={handleStartSesSession}
                   organizationId={chooseProvider ? assistantOrgId : undefined}
+                  resetKey={regionValue}
                   sendingDomain={derivedDomain}
                   sessionFailure={sessionFailure}
                   setupSession={setupSession}

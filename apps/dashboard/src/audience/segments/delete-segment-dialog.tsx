@@ -138,16 +138,17 @@ export const DeleteSegmentDialog = ({
   return (
     <ActionDialog
       actionLabel={isBlocked ? undefined : "Delete segment"}
-      actionVariant="destructive"
       busy={remove.isPending}
       description={
         isBlocked
           ? blockedDescription
           : "Contacts and lists stay untouched. Draft campaigns that use this segment will no longer reference it. This can’t be undone."
       }
+      destructive={!isBlocked}
       dismissLabel={isBlocked ? "Close" : "Cancel"}
       finalFocus={finalFocus}
       formId={isBlocked ? undefined : formId}
+      keepRootMounted
       onExited={() => {
         setBlockingCampaigns(undefined);
         onExited?.();

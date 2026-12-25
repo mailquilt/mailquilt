@@ -2800,4 +2800,54 @@ describe("Contact import page", () => {
     expect(startButton.hasAttribute("disabled")).toBeTruthy();
     expect(screen.getByText(/batches of 2,000 rows/u)).toBeDefined();
   });
+
+  it("shows separate unsubscribed and opted-out counts instead of a merged Math.max total when optOutUnsubscribed is enabled", async () => {
+    const overlappingJob = {
+      ...COMPLETED_CSV_JOB,
+      optedOutCount: 3,
+      optOutUnsubscribed: true,
+      skippedCount: 0,
+      unsubscribedCount: 5,
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json([overlappingJob])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json(overlappingJob)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            rows: [],
+            start: 0,
+            total: 0,
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactImportPage
+        importId={ContactImportIdSchema.make(IMPORT_ID)}
+        organization={organization}
+      />
+    );
+
+    await expect(
+      screen.findByText("5 unsubscribed, 3 opted out")
+    ).resolves.toBeDefined();
+    expect(screen.getByText("Counts may overlap")).toBeDefined();
+  });
 });

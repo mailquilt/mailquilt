@@ -1432,4 +1432,41 @@ describe("Contact detail page", () => {
     await screen.findByText("Couldn’t load the latest events");
     expect(screen.getByText("order_placed")).toBeDefined();
   });
+
+  it("shows an error banner above the empty state when refreshing an empty events list fails", async () => {
+    let failEvents = false;
+
+    setupHandlers({ contact: ACTIVE_CONTACT });
+    server.use(
+      http.get(
+        "*/api/organizations/:organizationId/contacts/:contactId/events",
+        () => {
+          if (failEvents) {
+            return HttpResponse.json(
+              { _tag: "OrganizationNotFound" },
+              { status: 500 }
+            );
+          }
+
+          return HttpResponse.json({
+            events: [],
+            next: null,
+            previous: null,
+            start: 0,
+            total: 0,
+          });
+        }
+      )
+    );
+
+    renderPage();
+    fireEvent.click(await screen.findByRole("tab", { name: /Events/u }));
+    await screen.findByText("No events recorded yet");
+
+    failEvents = true;
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
+    await screen.findByText("Couldn’t load the latest events");
+    expect(screen.getByText("No events recorded yet")).toBeDefined();
+  });
 });

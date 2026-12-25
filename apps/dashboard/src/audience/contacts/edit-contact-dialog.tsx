@@ -1,5 +1,5 @@
 import { Banner } from "@cloudflare/kumo";
-import { MAX_TAGS_PER_CONTACT } from "@repo/domain";
+import { MAX_TAGS_PER_CONTACT, MAX_TAGS_PER_ORGANIZATION } from "@repo/domain";
 import type {
   Contact,
   ContactField,
@@ -70,20 +70,56 @@ const editContactFailureMessage = (error: Error) =>
         return "One of the custom field values isn’t valid. Check your entries and try again.";
       },
       OrganizationNotFound: "This organization is no longer available.",
+      TagAlreadyExists:
+        "That tag already exists. Pick it from the list instead.",
+      TagLimitReached: `Tag limit reached (${MAX_TAGS_PER_ORGANIZATION} of ${MAX_TAGS_PER_ORGANIZATION}). Delete an unused tag before creating another.`,
       TagNotFound:
         "One of the selected tags no longer exists. Reload the page, then try again.",
     },
   });
 
+const effectiveContactFields = (
+  baseFields: Contact["fields"] | undefined,
+  savedFields: Readonly<Record<string, ContactFieldValue | null>>
+) => {
+  if (baseFields === undefined) {
+    return {};
+  }
+
+  const entries: [string, ContactFieldValue][] = [];
+
+  for (const [key, value] of Object.entries(baseFields)) {
+    if (Object.hasOwn(savedFields, key)) {
+      const override = savedFields[key];
+
+      if (override !== null && override !== undefined) {
+        entries.push([key, override]);
+      }
+
+      continue;
+    }
+
+    entries.push([key, value]);
+  }
+
+  for (const [key, value] of Object.entries(savedFields)) {
+    if (value !== null && !Object.hasOwn(baseFields, key)) {
+      entries.push([key, value]);
+    }
+  }
+
+  return Object.fromEntries(entries);
+};
+
 const buildDirtyFieldPatch = (
-  contact: Contact,
+  currentFields: Readonly<Record<string, ContactFieldValue>>,
   patch: Readonly<Record<string, ContactFieldValue | null>>
 ) => {
   const dirtyPatch: Record<string, ContactFieldValue | null> = {};
 
   for (const [key, nextValue] of Object.entries(patch)) {
-    const hadInitial = Object.hasOwn(contact.fields, key);
-    const initialValue = hadInitial ? contact.fields[key] : undefined;
+    const hadInitial = Object.hasOwn(currentFields, key);
+    const initialValue = hadInitial ? currentFields[key] : undefined;
 
     if (nextValue === null) {
       if (hadInitial) {
@@ -197,7 +233,9 @@ const applyEditContactMutations = async ({
   readonly detachTags: ReturnType<typeof useDetachTagsBulk>;
   readonly dirtyPatch: Readonly<Record<string, ContactFieldValue | null>>;
   readonly onCreatedTags: (created: readonly Tag[]) => void;
-  readonly onFieldsSaved: () => void;
+  readonly onFieldsSaved: (
+    savedPatch: Readonly<Record<string, ContactFieldValue | null>>
+  ) => void;
   readonly stagedNewTagNames: readonly string[];
   readonly tagsToAttach: readonly TagId[];
   readonly tagsToDetach: readonly TagId[];
@@ -206,7 +244,7 @@ const applyEditContactMutations = async ({
   if (Object.keys(dirtyPatch).length > 0) {
     await update.mutateAsync({ contactId: contact.id, fields: dirtyPatch });
     completed.push("custom fields");
-    onFieldsSaved();
+    onFieldsSaved(dirtyPatch);
   }
 
   const [firstDetach, ...restDetach] = tagsToDetach;
@@ -219,13 +257,30 @@ const applyEditContactMutations = async ({
     completed.push("removed tags");
   }
 
-  const createdTags = await Promise.all(
+  const settledTags = await Promise.allSettled(
     stagedNewTagNames.map((name) => createTag.mutateAsync(name))
   );
+
+  const createdTags: Tag[] = [];
+  let firstTagError: unknown;
+  let hasTagError = false;
+
+  for (const result of settledTags) {
+    if (result.status === "fulfilled") {
+      createdTags.push(result.value);
+    } else if (!hasTagError) {
+      hasTagError = true;
+      firstTagError = result.reason;
+    }
+  }
 
   if (createdTags.length > 0) {
     completed.push("new tags");
     onCreatedTags(createdTags);
+  }
+
+  if (hasTagError) {
+    throw firstTagError;
   }
 
   const [firstAttach, ...restAttach] = [
@@ -262,14 +317,30 @@ const useResetUpdateOnOpen = (
   }, [contactId, open, resetUpdate, updatePending]);
 };
 
+const hasPendingTagChanges = (
+  tagsToAttach: readonly TagId[],
+  tagsToDetach: readonly TagId[],
+  stagedNewTagNames: readonly string[]
+) =>
+  tagsToAttach.length > 0 ||
+  tagsToDetach.length > 0 ||
+  stagedNewTagNames.length > 0;
+
+const editContactFormClassName = (
+  hasCustomFields: boolean,
+  problem: string | undefined
+) =>
+  hasCustomFields || problem !== undefined ? "flex flex-col gap-5" : "hidden";
+
 const buildFormDrafts = (
   contact: Contact | undefined,
+  currentFields: Contact["fields"],
   customFields: readonly ContactField[],
   edits: Readonly<Record<string, string>>
 ) =>
   contact === undefined
     ? {}
-    : { ...draftsFromFields(customFields, contact.fields), ...edits };
+    : { ...draftsFromFields(customFields, currentFields), ...edits };
 
 const appendUniqueTag = (
   base: readonly Contact["tags"][number][],
@@ -382,6 +453,10 @@ export const EditContactDialog = ({
 
   const [edits, setEdits] = useState<Record<string, string>>({});
 
+  const [savedFields, setSavedFields] = useState<
+    Readonly<Record<string, ContactFieldValue | null>>
+  >({});
+
   const [stagedTags, setStagedTags] = useState<
     readonly Contact["tags"][number][] | null
   >(null);
@@ -399,6 +474,7 @@ export const EditContactDialog = ({
     setTrackedContactId(contactId);
     setWasOpen(open);
     setEdits({});
+    setSavedFields({});
     setStagedTags(null);
     setStagedNewTagNames([]);
     setErrors({});
@@ -410,8 +486,10 @@ export const EditContactDialog = ({
 
   useResetUpdateOnOpen(open, contactId, updatePending, resetUpdate);
 
+  const currentFields = effectiveContactFields(contact?.fields, savedFields);
+
   const displayedTags = stagedTags ?? contact?.tags ?? [];
-  const drafts = buildFormDrafts(contact, customFields, edits);
+  const drafts = buildFormDrafts(contact, currentFields, customFields, edits);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -437,7 +515,7 @@ export const EditContactDialog = ({
       return;
     }
 
-    const dirtyPatch = buildDirtyFieldPatch(contact, parsed.patch);
+    const dirtyPatch = buildDirtyFieldPatch(currentFields, parsed.patch);
 
     const { tagsToAttach, tagsToDetach } = diffStagedTags(
       contact.tags,
@@ -449,10 +527,11 @@ export const EditContactDialog = ({
 
     const hasFieldChanges = Object.keys(dirtyPatch).length > 0;
 
-    const hasTagChanges =
-      tagsToAttach.length > 0 ||
-      tagsToDetach.length > 0 ||
-      stagedNewTagNames.length > 0;
+    const hasTagChanges = hasPendingTagChanges(
+      tagsToAttach,
+      tagsToDetach,
+      stagedNewTagNames
+    );
 
     if (!hasFieldChanges && !hasTagChanges) {
       onOpenChange(false);
@@ -479,7 +558,10 @@ export const EditContactDialog = ({
             mergeCreatedTags(current ?? contact.tags, createdTags)
           );
         },
-        onFieldsSaved: () => setEdits({}),
+        onFieldsSaved: (savedPatch) => {
+          setSavedFields((current) => ({ ...current, ...savedPatch }));
+          setEdits({});
+        },
         stagedNewTagNames,
         tagsToAttach,
         tagsToDetach,
@@ -537,11 +619,7 @@ export const EditContactDialog = ({
           tags={tags}
         />
         <form
-          className={
-            hasCustomFields || problem !== undefined
-              ? "flex flex-col gap-5"
-              : "hidden"
-          }
+          className={editContactFormClassName(hasCustomFields, problem)}
           id={formId}
           noValidate
           onSubmit={(event) => {

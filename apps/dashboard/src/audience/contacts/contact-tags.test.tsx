@@ -1,4 +1,4 @@
-import { Contact, Organization, Tag } from "@repo/domain";
+import { Contact, ContactField, Organization, Tag } from "@repo/domain";
 import {
   cleanup,
   fireEvent,
@@ -593,5 +593,186 @@ describe("ContactTagsCard and Contacts page tag workflows", () => {
     );
 
     expect(document.activeElement).toBe(searchInput);
+  });
+
+  it("recovers from partial multi-tag creation failure, maps tag errors, and keeps saved custom fields visible", async () => {
+    const planField = Schema.decodeUnknownSync(ContactField)({
+      createdAt: CREATED_AT,
+      id: "fld_01h455vb4pex5vsknk084sn02q",
+      key: "plan",
+      name: "Plan",
+      type: "text",
+    });
+
+    const createdNames: string[] = [];
+    const attachedTagIds: string[] = [];
+    let failSecondTag: "limit" | "exists" | null = "limit";
+    let fieldUpdates = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.put(
+        "*/api/organizations/:organizationId/contacts/:contactId",
+        async ({ request }) => {
+          fieldUpdates += 1;
+
+          const body = Schema.decodeUnknownSync(
+            Schema.Struct({
+              fields: Schema.Record(Schema.String, Schema.Unknown),
+            })
+          )(await request.json());
+
+          return HttpResponse.json({
+            ...ADA_RAW,
+            createdAt: "2026-11-12T09:00:00.000Z",
+            fields: body.fields,
+          });
+        }
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/tags",
+        async ({ request }) => {
+          const body = Schema.decodeUnknownSync(NameBody)(await request.json());
+          createdNames.push(body.name);
+
+          if (body.name === "Second tag" && failSecondTag === "limit") {
+            return HttpResponse.json(
+              { _tag: "TagLimitReached" },
+              { status: 409 }
+            );
+          }
+
+          if (body.name === "Second tag" && failSecondTag === "exists") {
+            return HttpResponse.json(
+              { _tag: "TagAlreadyExists" },
+              { status: 409 }
+            );
+          }
+
+          return HttpResponse.json(
+            {
+              contactCount: 0,
+              createdAt: "2026-11-12T09:00:00.000Z",
+              id:
+                body.name === "First tag"
+                  ? "tag_01h455vb4pex5vsknk084sn091"
+                  : "tag_01h455vb4pex5vsknk084sn092",
+              name: body.name,
+            },
+            { status: 201 }
+          );
+        }
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contacts/tags/attach",
+        async ({ request }) => {
+          const body = Schema.decodeUnknownSync(BulkTagBody)(
+            await request.json()
+          );
+
+          attachedTagIds.push(...body.tagIds);
+
+          return HttpResponse.json({
+            alreadyAttached: 0,
+            attached: body.tagIds.length,
+          });
+        }
+      )
+    );
+
+    const onOpenChange = vi.fn<(open: boolean) => void>();
+
+    renderWithOrganizations(
+      <EditContactDialog
+        contact={ADA}
+        customFields={[planField]}
+        finalFocus={{ current: null }}
+        onOpenChange={onOpenChange}
+        open
+        organization={organization}
+        tags={[VIP]}
+      />
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Edit contact" });
+    const planInput = within(dialog).getByLabelText<HTMLInputElement>("Plan");
+
+    fireEvent.change(planInput, { target: { value: "enterprise" } });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add tag" }));
+    fireEvent.change(
+      await screen.findByPlaceholderText("Search or create tag"),
+      {
+        target: { value: "First tag" },
+      }
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: /\+ Create “First tag”/u })
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add tag" }));
+    fireEvent.change(
+      await screen.findByPlaceholderText("Search or create tag"),
+      {
+        target: { value: "Second tag" },
+      }
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: /\+ Create “Second tag”/u })
+    );
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    );
+
+    await screen.findByText(/Tag limit reached/u);
+    expect({
+      createdNames,
+      fieldUpdates,
+      partialCopy:
+        screen.queryByText(/Saved custom fields and new tags/u) !== null,
+      planValue: planInput.value,
+    }).toStrictEqual({
+      createdNames: ["First tag", "Second tag"],
+      fieldUpdates: 1,
+      partialCopy: true,
+      planValue: "enterprise",
+    });
+
+    failSecondTag = "exists";
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    );
+
+    await screen.findByText(
+      /That tag already exists\. Pick it from the list instead\./u
+    );
+    expect({
+      createdNames,
+      fieldUpdates,
+      planValue: planInput.value,
+    }).toStrictEqual({
+      createdNames: ["First tag", "Second tag", "Second tag"],
+      fieldUpdates: 1,
+      planValue: "enterprise",
+    });
+
+    failSecondTag = null;
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    );
+
+    await waitFor(() => {
+      expect({
+        attachedTagIds,
+        closedCalls: onOpenChange.mock.calls,
+      }).toStrictEqual({
+        attachedTagIds: [
+          "tag_01h455vb4pex5vsknk084sn091",
+          "tag_01h455vb4pex5vsknk084sn092",
+        ],
+        closedCalls: [[false]],
+      });
+    });
   });
 });

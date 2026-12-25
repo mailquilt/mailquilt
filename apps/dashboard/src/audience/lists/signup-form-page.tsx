@@ -7,7 +7,7 @@ import {
   SignupFormSuccessMessage,
 } from "@repo/domain";
 import type { List, ListId, Organization, SignupForm } from "@repo/domain";
-import { useForm, useStore } from "@tanstack/react-form";
+import { useForm } from "@tanstack/react-form";
 import { Schema, SchemaTransformation } from "effect";
 import { useEffect, useId, useMemo, useRef } from "react";
 
@@ -120,7 +120,7 @@ const submitSignupFormValues = (
   enabled: boolean,
   onSlugRequired: () => void,
   onSlugTaken: () => void,
-  onSaved: () => void,
+  onSaved: (saved: SignupFormDraft) => void,
   update: ReturnType<typeof useUpdateSignupForm>,
   toasts: ReturnType<typeof useConfirmationToast>
 ) => {
@@ -154,8 +154,15 @@ const submitSignupFormValues = (
           onSlugTaken();
         }
       },
-      onSuccess: () => {
-        onSaved();
+      onSuccess: (updated) => {
+        onSaved({
+          buttonLabel: updated.buttonLabel,
+          description: updated.description ?? "",
+          enabled: updated.enabled,
+          heading: updated.heading ?? "",
+          slug: updated.slug ?? "",
+          successMessage: updated.successMessage ?? "",
+        });
         toasts.add({ title: "Saved signup form" });
       },
     }
@@ -357,11 +364,16 @@ const SignupFormEditor = ({
           setSlugError("Enter a page address before enabling the signup form."),
         () =>
           setSlugError("That page address is already in use. Choose another."),
-        () =>
-          synced.markSaved({
-            ...value,
-            enabled,
-          }),
+        (savedDraft) => {
+          synced.markSaved(savedDraft);
+          form.reset({
+            buttonLabel: savedDraft.buttonLabel,
+            description: savedDraft.description,
+            heading: savedDraft.heading,
+            slug: savedDraft.slug,
+            successMessage: savedDraft.successMessage,
+          });
+        },
         update,
         toasts
       );
@@ -393,11 +405,7 @@ const SignupFormEditor = ({
     }
   }, [form, synced.draft, synced.isDirty]);
 
-  const formValues = useStore(form.store, (state) => state.values);
-
-  const isDirty = !signupFormsEqual({ ...formValues, enabled }, sourceDraft);
-
-  const guard = useUnsavedChangesGuard(isDirty);
+  const guard = useUnsavedChangesGuard(synced.isDirty);
 
   const failedOtherwise =
     update.isError &&

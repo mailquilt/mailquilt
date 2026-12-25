@@ -332,6 +332,47 @@ const sendFailure = (
   return { ...sesByReason[reason], detail } satisfies Failure;
 };
 
+const SEND_FAILURE_COPY = new Map<
+  string,
+  { readonly fix: string; readonly title: string }
+>([
+  [
+    "BillingAccountReadOnly",
+    {
+      fix: "Go to Billing to pick or reactivate a plan, then try sending test emails again.",
+      title: "This organization is read-only",
+    },
+  ],
+  [
+    "InsufficientRole",
+    {
+      fix: "Ask an organization admin or owner to send test emails through this provider.",
+      title: "Only an organization owner or admin can send test emails",
+    },
+  ],
+  [
+    "OrganizationSuspended",
+    {
+      fix: "Contact your instance administrator to lift the suspension before sending test emails.",
+      title: "Sending for this organization is suspended",
+    },
+  ],
+  [
+    "ProviderConnectionNotFound",
+    {
+      fix: "Someone deleted it. Reload the page to see your connections.",
+      title: "This connection no longer exists",
+    },
+  ],
+  [
+    "SignInRequired",
+    {
+      fix: "Sign in again, then try again.",
+      title: "You’ve been signed out",
+    },
+  ],
+]);
+
 const failureOf = (connection: ProviderConnection, error: Error) => {
   if (error instanceof SendFailed) {
     return sendFailure(connection, error.reason, error.detail);
@@ -356,38 +397,38 @@ const failureOf = (connection: ProviderConnection, error: Error) => {
     } satisfies Failure;
   }
 
-  const title = matchApiError(error, {
-    fallback: "Mailquilt couldn’t reach the server",
+  const matched = matchApiError(error, {
+    fallback: "",
     overrides: {
-      BillingAccountReadOnly:
-        "This organization is read-only. Go to Billing to pick or reactivate a plan.",
-      InsufficientRole:
-        "Only an organization owner or admin can send test emails",
-      OrganizationSuspended: "Sending for this organization is suspended",
-      ProviderConnectionNotFound: "This connection no longer exists",
-      SignInRequired: "You’ve been signed out",
+      BillingAccountReadOnly: "BillingAccountReadOnly",
+      InsufficientRole: "InsufficientRole",
+      OrganizationSuspended: "OrganizationSuspended",
+      ProviderConnectionNotFound: "ProviderConnectionNotFound",
+      SignInRequired: "SignInRequired",
     },
   });
 
-  const fixByTag = matchApiError(error, {
-    fallback: "Check your connection, then try again.",
-    overrides: {
-      BillingAccountReadOnly:
-        "Ask an organization owner to update billing before sending test emails.",
-      InsufficientRole:
-        "Ask an organization admin or owner to send test emails through this provider.",
-      OrganizationSuspended:
-        "Contact your instance administrator to lift the suspension before sending test emails.",
-      ProviderConnectionNotFound:
-        "Someone deleted it. Reload the page to see your connections.",
-      SignInRequired: "Sign in again, then try again.",
-    },
-  });
+  if (matched === "") {
+    return {
+      canEdit: false,
+      fix: "Check your connection, then try again.",
+      title: "Mailquilt couldn’t reach the server",
+    } satisfies Failure;
+  }
+
+  const copy = SEND_FAILURE_COPY.get(matched);
+
+  if (copy !== undefined) {
+    return {
+      canEdit: false,
+      fix: copy.fix,
+      title: copy.title,
+    } satisfies Failure;
+  }
 
   return {
     canEdit: false,
-    fix: fixByTag,
-    title,
+    title: matched,
   } satisfies Failure;
 };
 

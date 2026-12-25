@@ -2054,4 +2054,72 @@ describe("provider and domain onboarding assistants", () => {
       mailgun: { domain: "mg.acme.example", region: "us" },
     });
   });
+
+  it("drops stale startSession responses and clears errors when the SES Region changes mid-request", async () => {
+    const deferredSession = await Effect.runPromise(Deferred.make<Response>());
+    let postCount = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.post(SES_SESSIONS, () => {
+        postCount += 1;
+
+        if (postCount === 1) {
+          return Effect.runPromise(Deferred.await(deferredSession));
+        }
+
+        return HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 10 },
+          { status: 429 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Amazon SES$/u);
+    await chooseRegion(/Ireland/u);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    );
+
+    await waitFor(() => {
+      expect(postCount).toBe(1);
+    });
+
+    await chooseRegion(/Virginia|us-east-1/u);
+
+    await Effect.runPromise(
+      Deferred.succeed(
+        deferredSession,
+        HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "access-key",
+            id: "pss_01h455vb4pex5vsknk084sn02z",
+          }),
+          { status: 201 }
+        )
+      )
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("link", {
+          name: /Launch CloudFormation in eu-west-1/iu,
+        })
+      ).toBeNull();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    );
+
+    await screen.findByText(/Couldn’t start AWS setup/u);
+
+    await chooseRegion(/Frankfurt|eu-central-1/u);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Couldn’t start AWS setup/u)).toBeNull();
+    });
+  });
 });

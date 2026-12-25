@@ -1712,12 +1712,14 @@ describe("providers page", () => {
     expect(screen.queryByText("Sandbox, 200/day")).toBeNull();
   });
 
-  it("maps BillingAccountReadOnly in TestEmailDialog via matchApiError", async () => {
+  it("maps BillingAccountReadOnly and OrganizationSuspended cleanly in TestEmailDialog", async () => {
+    let responseTag = "BillingAccountReadOnly";
+
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.post(`${CONNECTIONS}/:providerConnectionId/test-emails`, () =>
-        HttpResponse.json({ _tag: "BillingAccountReadOnly" }, { status: 403 })
+        HttpResponse.json({ _tag: responseTag }, { status: 403 })
       )
     );
     renderPage();
@@ -1733,7 +1735,28 @@ describe("providers page", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
 
     await expect(
-      within(dialog).findByText(/This organization is read-only/u)
+      within(dialog).findByRole("heading", {
+        name: "This organization is read-only",
+      })
     ).resolves.toBeDefined();
+    expect(
+      within(dialog).getByText(
+        "Go to Billing to pick or reactivate a plan, then try sending test emails again."
+      )
+    ).toBeDefined();
+
+    responseTag = "OrganizationSuspended";
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send again" }));
+
+    await expect(
+      within(dialog).findByRole("heading", {
+        name: "Sending for this organization is suspended",
+      })
+    ).resolves.toBeDefined();
+    expect(
+      within(dialog).getByText(
+        "Contact your instance administrator to lift the suspension before sending test emails."
+      )
+    ).toBeDefined();
   });
 });

@@ -566,4 +566,58 @@ describe("lists page", () => {
       )
     ).resolves.toBeDefined();
   });
+
+  it("preserves mobile alertdialog and swipe-ignore guardrails on DeleteListDialog before switching to dialog on 409 ListInUse", async () => {
+    window.happyDOM?.setViewport({ height: 844, width: 390 });
+
+    try {
+      server.use(
+        http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+        http.get("*/api/organizations/:organizationId/lists", () =>
+          HttpResponse.json([NEWS])
+        ),
+        http.delete("*/api/organizations/:organizationId/lists/:listId", () =>
+          HttpResponse.json(
+            {
+              _tag: "ListInUse",
+              automations: [],
+              campaigns: [],
+              segments: [
+                {
+                  id: "seg_01h455vb4pex5vsknk084sn02q",
+                  name: "Active wholesale readers",
+                },
+              ],
+            },
+            { status: 409 }
+          )
+        )
+      );
+
+      renderWithOrganizations(<ListsPage organization={organization} />);
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "More for Weekly news" })
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+      const confirmDialog = await screen.findByRole("alertdialog", {
+        name: "Delete Weekly news?",
+      });
+
+      const swipeViewport = confirmDialog.closest<HTMLElement>(
+        "[data-base-ui-swipe-ignore]"
+      );
+
+      expect(swipeViewport?.dataset.baseUiSwipeIgnore).toBeDefined();
+
+      fireEvent.submit(confirmDialog.querySelector("form") ?? document.body);
+
+      await expect(
+        screen.findByRole("dialog", { name: "Can’t delete Weekly news yet" })
+      ).resolves.toBe(confirmDialog);
+    } finally {
+      window.happyDOM?.setViewport({ height: 768, width: 1024 });
+    }
+  });
 });

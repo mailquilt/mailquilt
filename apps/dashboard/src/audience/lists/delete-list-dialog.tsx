@@ -212,16 +212,17 @@ export const DeleteListDialog = ({
   return (
     <ActionDialog
       actionLabel={isBlocked ? undefined : "Delete list"}
-      actionVariant="destructive"
       busy={remove.isPending}
       description={
         isBlocked
           ? blockedDescription(blockers)
           : "Contacts themselves stay in your organization. Subscriptions to this list and its signup form are permanently removed. This can’t be undone."
       }
+      destructive={!isBlocked}
       dismissLabel={isBlocked ? "Close" : "Cancel"}
       finalFocus={finalFocus}
       formId={isBlocked ? undefined : formId}
+      keepRootMounted
       onExited={() => {
         setBlockers(undefined);
         onExited?.();

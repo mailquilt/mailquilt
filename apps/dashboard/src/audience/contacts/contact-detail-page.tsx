@@ -142,6 +142,31 @@ const ContactEventsPanel = ({
 
   const isRefetchError = eventsQuery.isError && page !== undefined;
 
+  const refetchErrorBanner = isRefetchError ? (
+    <div className="border-b border-kumo-hairline p-3 sm:px-5">
+      <Banner
+        action={
+          <BusyButton
+            busy={eventsQuery.isFetching}
+            busyLabel="Retrying…"
+            onClick={() => {
+              void eventsQuery.refetch();
+            }}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Try again
+          </BusyButton>
+        }
+        className="[&>div]:flex-wrap"
+        role="alert"
+        title="Couldn’t load the latest events"
+        variant="error"
+      />
+    </div>
+  ) : null;
+
   let body: React.ReactNode;
 
   if (eventsQuery.isPending) {
@@ -163,38 +188,18 @@ const ContactEventsPanel = ({
     );
   } else if (page === undefined || page.events.length === 0) {
     body = (
-      <EmptyState
-        description="Custom events sent through POST /events or mapped from Incoming Webhooks appear here so you can verify exact event names and properties."
-        title="No events recorded yet"
-      />
+      <>
+        {refetchErrorBanner}
+        <EmptyState
+          description="Custom events sent through POST /events or mapped from Incoming Webhooks appear here so you can verify exact event names and properties."
+          title="No events recorded yet"
+        />
+      </>
     );
   } else {
     body = (
       <>
-        {isRefetchError ? (
-          <div className="border-b border-kumo-hairline p-3 sm:px-5">
-            <Banner
-              action={
-                <BusyButton
-                  busy={eventsQuery.isFetching}
-                  busyLabel="Retrying…"
-                  onClick={() => {
-                    void eventsQuery.refetch();
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  Try again
-                </BusyButton>
-              }
-              className="[&>div]:flex-wrap"
-              role="alert"
-              title="Couldn’t load the latest events"
-              variant="error"
-            />
-          </div>
-        ) : null}
+        {refetchErrorBanner}
         <ul
           aria-label="Recorded contact events"
           className={`divide-y divide-kumo-hairline ${eventsQuery.isPlaceholderData && eventsQuery.isFetching ? "opacity-60" : ""}`}

@@ -683,6 +683,7 @@ export const SesGuidedSetupCard = ({
   onSessionReset,
   onStartSession,
   organizationId,
+  resetKey,
   sendingDomain,
   sessionFailure,
   setupSession,
@@ -702,11 +703,13 @@ export const SesGuidedSetupCard = ({
   onSessionReset?: () => void;
   onStartSession?: () => void;
   organizationId: OrganizationId;
+  resetKey?: string | undefined;
   sendingDomain?: string | undefined;
   sessionFailure?: SesSetupSessionFailure | undefined;
   setupSession?: SesSetupSession | undefined;
 }) => {
   const startSession = useCreateSesSetupSession(organizationId);
+  const { reset: resetStart } = startSession;
   const cardRef = useRef<HTMLDivElement>(null);
   const startButtonRef = useRef<HTMLButtonElement>(null);
   const launchLinkRef = useRef<HTMLAnchorElement>(null);
@@ -715,7 +718,9 @@ export const SesGuidedSetupCard = ({
   const handledFocusStartRequest = useRef(focusStartRequest);
   const mountedRef = useRef(true);
   const startRequestSequence = useRef(0);
+  const lastResetKey = useRef(resetKey);
   const [localError, setLocalError] = useState<string>();
+  const [startedResetKey, setStartedResetKey] = useState<string>();
   const domainFieldId = `ses-guided-domain-${organizationId}`;
 
   useEffect(() => {
@@ -726,6 +731,16 @@ export const SesGuidedSetupCard = ({
       startRequestSequence.current += 1;
     };
   }, []);
+
+  useEffect(() => {
+    if (lastResetKey.current !== resetKey) {
+      lastResetKey.current = resetKey;
+      startRequestSequence.current += 1;
+      setLocalError(undefined);
+      setStartedResetKey(undefined);
+      resetStart();
+    }
+  }, [resetKey, resetStart]);
 
   const polled = useSesSetupSession(organizationId, setupSession?.id, {
     poll: setupSession !== undefined,
@@ -783,10 +798,8 @@ export const SesGuidedSetupCard = ({
   const handleReset = () => {
     startRequestSequence.current += 1;
     setLocalError(undefined);
-
-    if (!startSession.isPending) {
-      startSession.reset();
-    }
+    setStartedResetKey(undefined);
+    resetStart();
 
     shouldFocusStart.current = true;
     onSessionReset?.();
@@ -814,6 +827,7 @@ export const SesGuidedSetupCard = ({
     }
 
     setLocalError(undefined);
+    setStartedResetKey(resetKey);
     onStartSession?.();
 
     const startedSequence = startRequestSequence.current + 1;
@@ -887,7 +901,7 @@ export const SesGuidedSetupCard = ({
         }}
         sessionFailure={sessionFailure}
         setupSession={setupSession}
-        startError={startSession.error}
+        startError={startedResetKey === resetKey ? startSession.error : null}
         transientPollError={transientPollError}
       />
     </div>
