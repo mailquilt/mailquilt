@@ -68,7 +68,9 @@ export const SignedOutOnly = ({
   useEffect(() => {
     if (wasFailedRef.current && settledSignedOut && !session) {
       document
-        .querySelector<HTMLElement>("main input, main button, main h1, main")
+        .querySelector<HTMLElement>(
+          "main input, main button, main h1[tabindex], main"
+        )
         ?.focus({ preventScroll: true });
     }
 

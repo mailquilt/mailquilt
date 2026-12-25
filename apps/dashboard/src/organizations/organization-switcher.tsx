@@ -9,7 +9,10 @@ import { useOrganizationBilling } from "../billing/billing-api.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { CaretUpDownIcon, GearSixIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
-import { requestLeaveWithUnsavedChanges } from "../layout/leave-guard-registry.ts";
+import {
+  allowNextLeaveNavigation,
+  requestLeaveWithUnsavedChanges,
+} from "../layout/leave-guard-registry.ts";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import {
   useAcceptPendingInvitation,
@@ -326,7 +329,8 @@ const ActiveOrganizationSwitcher = ({
 
   const selectOrganization = (
     organizationId: string,
-    onSwitched?: () => void
+    onSwitched?: () => void,
+    onCancel?: () => void
   ) => {
     if (organizationId === active.id) {
       onSwitched?.();
@@ -337,16 +341,19 @@ const ActiveOrganizationSwitcher = ({
 
     const redirectTarget = parentRouteForOrganizationSwitch(pathname);
 
-    requestLeaveWithUnsavedChanges(() => {
-      switchTo(organizationId);
+    requestLeaveWithUnsavedChanges(
+      () => {
+        switchTo(organizationId);
 
-      if (redirectTarget !== null) {
-        void navigate(redirectTarget);
-      }
+        if (redirectTarget !== null) {
+          void navigate(redirectTarget);
+        }
 
-      onSwitched?.();
-      focusMainAfterDrawerClose();
-    });
+        onSwitched?.();
+        focusMainAfterDrawerClose();
+      },
+      { onCancel }
+    );
   };
 
   const handleMenuOpenChange = (nextOpen: boolean) => {
@@ -563,21 +570,21 @@ const ActiveOrganizationSwitcher = ({
                             },
                             onSuccess: (joined) => {
                               problemToasts.clear();
-                              let switched = false;
 
-                              selectOrganization(joined.id, () => {
-                                switched = true;
-                                toasts.add({
-                                  description: "You’re working in it now.",
-                                  title: `Joined ${joined.name}`,
-                                });
-                              });
-
-                              if (!switched) {
-                                toasts.add({
-                                  title: `Joined ${joined.name}`,
-                                });
-                              }
+                              selectOrganization(
+                                joined.id,
+                                () => {
+                                  toasts.add({
+                                    description: "You’re working in it now.",
+                                    title: `Joined ${joined.name}`,
+                                  });
+                                },
+                                () => {
+                                  toasts.add({
+                                    title: `Joined ${joined.name}`,
+                                  });
+                                }
+                              );
                             },
                           });
                         }}
@@ -611,10 +618,13 @@ const ActiveOrganizationSwitcher = ({
               <DropdownMenu.Item
                 className={MENU_ROW}
                 onClick={() => {
-                  requestLeaveWithUnsavedChanges(() => {
-                    setDialogMounted(true);
-                    setDialogOpen(true);
-                  });
+                  requestLeaveWithUnsavedChanges(
+                    () => {
+                      setDialogMounted(true);
+                      setDialogOpen(true);
+                    },
+                    { allowNavigation: false }
+                  );
                 }}
               >
                 <NewPatchSlot className="size-6" />
@@ -651,6 +661,7 @@ const ActiveOrganizationSwitcher = ({
               setDialogOpen(false);
 
               if (redirectTarget !== null) {
+                allowNextLeaveNavigation();
                 void navigate(redirectTarget);
               }
 

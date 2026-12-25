@@ -394,6 +394,11 @@ const TrialingBillingView = ({
     initialEligiblePlan(account)
   );
 
+  const effectiveSelectedPlan = initialEligiblePlan({
+    organizationCount: account.organizationCount,
+    plan: selectedPlan,
+  });
+
   const [selectedInterval, setSelectedInterval] = useState<BillingInterval>(
     account.billingInterval
   );
@@ -450,7 +455,7 @@ const TrialingBillingView = ({
     checkout.mutate(
       {
         billingInterval: selectedInterval,
-        plan: selectedPlan,
+        plan: effectiveSelectedPlan,
       },
       {
         onSuccess: ({ checkoutUrl }) => {
@@ -575,7 +580,7 @@ const TrialingBillingView = ({
                   checkout.reset();
                 }}
                 organizationCount={account.organizationCount}
-                plan={selectedPlan}
+                plan={effectiveSelectedPlan}
               />
               {checkoutError === null ? null : (
                 <Banner
@@ -863,13 +868,21 @@ const ReadOnlyReactivateSection = ({
     initialEligiblePlan(account)
   );
 
+  const effectiveSelectedPlan = initialEligiblePlan({
+    organizationCount: account.organizationCount,
+    plan: selectedPlan,
+  });
+
   const [selectedInterval, setSelectedInterval] = useState<BillingInterval>(
     account.billingInterval
   );
 
   const [urlError, setUrlError] = useState<string | null>(null);
 
-  const checkoutPrice = formatPlanPrice(selectedPlan, selectedInterval);
+  const checkoutPrice = formatPlanPrice(
+    effectiveSelectedPlan,
+    selectedInterval
+  );
 
   const hadAddOns =
     account.extraOrganizations > 0 || account.extraVolumeBlocks > 0;
@@ -885,7 +898,7 @@ const ReadOnlyReactivateSection = ({
         billingInterval: selectedInterval,
         extraOrganizations: 0,
         extraVolumeBlocks: 0,
-        plan: selectedPlan,
+        plan: effectiveSelectedPlan,
       },
       {
         onSuccess: ({ checkoutUrl }) => {
@@ -972,7 +985,7 @@ const ReadOnlyReactivateSection = ({
             checkout.reset();
           }}
           organizationCount={account.organizationCount}
-          plan={selectedPlan}
+          plan={effectiveSelectedPlan}
         />
         <div className="flex flex-col gap-1 border-t border-kumo-hairline pt-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
@@ -1498,15 +1511,17 @@ const ActivePlanDetailsSection = ({
 const resolveTopBannerError = ({
   isPastDue,
   portalError,
+  portalErrorSource,
   requestVerificationError,
   verificationSource,
 }: {
   readonly isPastDue: boolean;
   readonly portalError: string | null;
+  readonly portalErrorSource: "banner" | "payment" | null;
   readonly requestVerificationError: string | null;
   readonly verificationSource: "addons" | "banner" | null;
 }) => {
-  if (isPastDue && portalError !== null) {
+  if (isPastDue && portalErrorSource === "banner" && portalError !== null) {
     return portalError;
   }
 
@@ -1602,15 +1617,17 @@ const ActiveOrPastDueBillingView = ({
   organization,
   portalBusy,
   portalError,
+  portalErrorSource,
   usage,
 }: {
   readonly account: BillingAccount;
   readonly billingConfigured: boolean;
   readonly isOwner: boolean;
-  readonly onOpenPortal: () => void;
+  readonly onOpenPortal: (source: "banner" | "payment") => void;
   readonly organization: Organization;
   readonly portalBusy: boolean;
   readonly portalError: string | null;
+  readonly portalErrorSource: "banner" | "payment" | null;
   readonly usage: OrganizationBillingUsage | null;
 }) => {
   const changePlanDialog = useDialog();
@@ -1734,6 +1751,7 @@ const ActiveOrPastDueBillingView = ({
   const topBannerError = resolveTopBannerError({
     isPastDue,
     portalError,
+    portalErrorSource,
     requestVerificationError,
     verificationSource,
   });
@@ -1754,7 +1772,7 @@ const ActiveOrPastDueBillingView = ({
             isOwner={isOwner}
             isPastDue={isPastDue}
             onAction={handleUsageBannerAction}
-            onOpenPortal={onOpenPortal}
+            onOpenPortal={() => onOpenPortal("banner")}
             organizationName={organization.name}
             portalBusy={portalBusy}
             requestVerificationBusy={requestVerification.isPending}
@@ -1838,9 +1856,9 @@ const ActiveOrPastDueBillingView = ({
           <PaymentAndInvoicesSection
             billingConfigured={billingConfigured}
             hasProviderCustomer={account.hasProviderCustomer}
-            onOpenPortal={onOpenPortal}
+            onOpenPortal={() => onOpenPortal("payment")}
             portalBusy={portalBusy}
-            portalError={portalError}
+            portalError={portalErrorSource === "payment" ? portalError : null}
           />
         ) : null}
       </div>
@@ -2098,6 +2116,10 @@ export const OrganizationBillingTab = ({
   const portal = useCreateBillingPortal(organization.id);
   const [portalUrlError, setPortalUrlError] = useState<string | null>(null);
 
+  const [portalErrorSource, setPortalErrorSource] = useState<
+    "banner" | "payment" | null
+  >(null);
+
   const isOwner =
     organization.role === "owner" &&
     (billingQuery.data?.billingAccount?.isBillingAccountOwner ?? false);
@@ -2152,11 +2174,12 @@ export const OrganizationBillingTab = ({
     );
   }
 
-  const handleOpenPortal = () => {
+  const handleOpenPortal = (source: "banner" | "payment" = "payment") => {
     if (portal.isPending || !billingConfigured) {
       return;
     }
 
+    setPortalErrorSource(source);
     setPortalUrlError(null);
     portal.mutate(undefined, {
       onSuccess: ({ portalUrl }) => {
@@ -2164,7 +2187,11 @@ export const OrganizationBillingTab = ({
           setPortalUrlError(
             "Mailquilt received an invalid billing portal link from the billing provider."
           );
+
+          return;
         }
+
+        setPortalErrorSource(null);
       },
     });
   };
@@ -2225,6 +2252,7 @@ export const OrganizationBillingTab = ({
         organization={organization}
         portalBusy={portal.isPending}
         portalError={portalError}
+        portalErrorSource={portalErrorSource}
         usage={usage}
       />
     );

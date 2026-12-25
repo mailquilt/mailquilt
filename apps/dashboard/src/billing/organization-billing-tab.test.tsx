@@ -2892,4 +2892,50 @@ describe("trial extension CTA", () => {
 
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("renders only one portal error alert at the clicked control when past due", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            graceEndsAt: "2026-12-24T00:00:00.000Z",
+            status: "past_due",
+          })
+        )
+      ),
+      http.post(`${BILLING_URL}/portal`, () =>
+        HttpResponse.json(
+          { _tag: "BillingProviderUnavailable", detail: "Creem unavailable" },
+          { status: 502 }
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Update payment method" })
+    );
+
+    const bannerAlerts = await screen.findAllByRole("alert");
+
+    expect(bannerAlerts).toHaveLength(1);
+
+    const paymentSection = screen.getByRole("region", {
+      name: "Payment & invoices",
+    });
+
+    expect(within(paymentSection).queryByRole("alert")).toBeNull();
+
+    fireEvent.click(
+      within(paymentSection).getByRole("button", {
+        name: "Open billing portal",
+      })
+    );
+
+    await expect(
+      within(paymentSection).findByRole("alert")
+    ).resolves.toBeDefined();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
 });
