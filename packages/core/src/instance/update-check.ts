@@ -14,6 +14,7 @@ import {
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
+import { readBoundedResponseText } from "../shared/bounded-response.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import { parseOptionalBooleanFlag } from "./env-flags.ts";
 import type { InstanceAdmin } from "./instance-admin.ts";
@@ -42,7 +43,9 @@ const GitHubLatestRelease = Schema.Struct({
   tag_name: Schema.String,
 });
 
-const decodeGitHubRelease = Schema.decodeUnknownEffect(GitHubLatestRelease);
+const decodeGitHubRelease = Schema.decodeEffect(
+  Schema.fromJsonString(GitHubLatestRelease)
+);
 
 /**
  * Parses a release version tag such as `"0.1.0"` or `"v0.1.0"`. Non-release
@@ -173,8 +176,8 @@ export const makeUpdateCheckerLayer = (options: {
           );
         }
 
-        const json = yield* response.json;
-        const release = yield* decodeGitHubRelease(json);
+        const text = yield* readBoundedResponseText(response, "Update check");
+        const release = yield* decodeGitHubRelease(text);
 
         const latestVersion = Option.getOrNull(
           parseReleaseVersion(release.tag_name)

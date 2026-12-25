@@ -11,6 +11,8 @@ import {
 } from "effect/http";
 import type { HttpClientRequest } from "effect/http";
 
+import { encodeUtf8 } from "./utf8.ts";
+
 export interface FakeHttpResponseOptions {
   readonly headers?: Readonly<Record<string, string>>;
   readonly onStreamDrained?: () => void;
@@ -50,11 +52,14 @@ export const fakeHttpResponse = (
 
   const onStreamDrained = options?.onStreamDrained;
 
+  const bodyStream =
+    body.length === 0 ? Stream.empty : Stream.succeed(encodeUtf8(body));
+
   const stream =
     onStreamDrained === undefined
-      ? Stream.empty
+      ? bodyStream
       : Stream.ensuring(
-          Stream.empty,
+          bodyStream,
           Effect.sync(() => {
             onStreamDrained();
           })

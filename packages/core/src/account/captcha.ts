@@ -13,6 +13,7 @@ import {
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { DeploymentMode } from "../instance/instance-config.ts";
+import { readBoundedResponseText } from "../shared/bounded-response.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 
 /** Name of the hidden honeypot input rendered when Turnstile isn't configured. */
@@ -35,8 +36,8 @@ const TurnstileVerifyResponse = Schema.Struct({
   success: Schema.Boolean,
 });
 
-const decodeTurnstileResponse = Schema.decodeUnknownEffect(
-  TurnstileVerifyResponse
+const decodeTurnstileResponse = Schema.decodeEffect(
+  Schema.fromJsonString(TurnstileVerifyResponse)
 );
 
 /** Bot-protection fields submitted alongside a public signup form. */
@@ -132,7 +133,11 @@ export const turnstileCaptchaLayer = (config: TurnstileConfig) =>
               );
             }
 
-            const body = yield* response.json;
+            const body = yield* readBoundedResponseText(
+              response,
+              "Turnstile siteverify"
+            );
+
             const parsed = yield* decodeTurnstileResponse(body);
 
             return parsed.success;

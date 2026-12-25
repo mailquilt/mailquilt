@@ -70,6 +70,11 @@ export const singleFlight = <A, E>(
  * positive TTL cache and single-flight deduplication keyed by `(host, port)`.
  * Refusals are never cached, and timestamps come from `Clock.currentTimeMillis`
  * so `TestClock` tests remain deterministic.
+ *
+ * Only for Mailquilt-pinned vendor API hosts (e.g. Mailgun, Postmark, SendGrid,
+ * Cloudflare DNS, SES/STS). Customer-chosen hosts (SMTP/IMAP) must call
+ * `OutboundGuard.check` uncached and pin the socket to the checked IP per
+ * ADR 0010.
  */
 export const makeCachedHostCheck = (vendorLabel: string) =>
   Effect.gen(function* buildCachedHostCheck() {

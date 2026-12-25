@@ -47,6 +47,7 @@ import {
   createDeliveryEventPartitions,
   dispatchDueSmtpBouncePolls,
   handleQueueMessage,
+  ImageCache,
   maintainBillingLifecycle,
   maintainContactEventPartitions,
   maintainDeliveryEventPartitions,
@@ -73,9 +74,11 @@ import {
   Scheduler,
   SEND_BATCH_SIZE,
   sendTelemetryHeartbeat,
+  SignupPageCache,
   Telemetry,
   TelemetryRuntimeInfo,
   TelemetrySnapshot,
+  TrackingDomainCache,
 } from "@repo/core";
 import { MIN_EMAILS_PER_MINUTE } from "@repo/domain";
 import type { OrganizationId } from "@repo/domain";
@@ -88,6 +91,7 @@ import {
   DateTime,
   Effect,
   Exit,
+  Function as Fn,
   Layer,
   Option,
   pipe,
@@ -247,8 +251,11 @@ export const CAMPAIGN_QUEUE_OPTIONS = {
   retryLimit: QUEUE_RETRIES,
 };
 
+export const MAINTENANCE_EXPIRES_IN_SECONDS = 3600;
+
 export const MAINTENANCE_QUEUE_OPTIONS = {
   deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
+  expireInSeconds: MAINTENANCE_EXPIRES_IN_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
   retryDelay: QUEUE_RETRY_DELAY_SECONDS,
@@ -474,6 +481,8 @@ export const PG_BOSS_MIGRATION_SESSION_STATEMENTS = [
 ] as const;
 
 const PG_BOSS_REINDEX_LOCK_TIMEOUT = "5s";
+
+const PG_BOSS_REINDEX_STATEMENT_TIMEOUT = "10min";
 
 const PG_BOSS_REINDEX_MAX_INDEX_BYTES = 2 * 1024 * 1024 * 1024;
 
@@ -1602,6 +1611,34 @@ const runMaintenanceTask = <A, E, R>(
     })
   );
 
+const closeSqlOnAbort = (client: SQL) => () => {
+  client.close({ timeout: 0 }).catch(Fn.constVoid);
+};
+
+const runReindexStatement = (
+  client: SQL,
+  execute: () => Promise<void>,
+  signal: AbortSignal
+) => {
+  const onAbort = closeSqlOnAbort(client);
+
+  if (signal.aborted) {
+    onAbort();
+
+    return Promise.reject(
+      signal.reason instanceof Error
+        ? signal.reason
+        : new Error("REINDEX aborted")
+    );
+  }
+
+  signal.addEventListener("abort", onAbort, { once: true });
+
+  return execute().finally(() => {
+    signal.removeEventListener("abort", onAbort);
+  });
+};
+
 /**
  * Queries `pg-boss` for bloated job indexes (and stale `*_ccnew` stubs) and
  * executes its `REINDEX INDEX CONCURRENTLY` maintenance statements out-of-band
@@ -1654,14 +1691,25 @@ export const reindexPgBossIndexes = (options: {
           }),
           (reserved) =>
             Effect.gen(function* executeReindexCommands() {
-              // WARNING: clear statement_timeout on this short-lived non-transactional connection so REINDEX INDEX CONCURRENTLY is never aborted at 30s, while lock_timeout fails fast if a lock is busy.
-              for (const statement of PG_BOSS_MIGRATION_SESSION_STATEMENTS) {
-                yield* Effect.tryPromise({
-                  catch: (cause) =>
-                    cause instanceof Error ? cause : new Error(String(cause)),
-                  try: () => reserved.unsafe(statement),
-                });
-              }
+              // WARNING: bound statement_timeout below MAINTENANCE_EXPIRES_IN_SECONDS so a stalled REINDEX INDEX CONCURRENTLY never outlives pg-boss's job deadline, while lock_timeout fails fast if a lock is busy.
+              yield* Effect.tryPromise({
+                catch: (cause) =>
+                  cause instanceof Error ? cause : new Error(String(cause)),
+                try: () =>
+                  reserved.unsafe(
+                    "SELECT set_config('statement_timeout', $1, false)",
+                    [PG_BOSS_REINDEX_STATEMENT_TIMEOUT]
+                  ),
+              });
+
+              yield* Effect.tryPromise({
+                catch: (cause) =>
+                  cause instanceof Error ? cause : new Error(String(cause)),
+                try: () =>
+                  reserved.unsafe(
+                    "SET idle_in_transaction_session_timeout = 0"
+                  ),
+              });
 
               yield* Effect.tryPromise({
                 catch: (cause) =>
@@ -1681,7 +1729,12 @@ export const reindexPgBossIndexes = (options: {
                   Effect.tryPromise({
                     catch: (cause) =>
                       cause instanceof Error ? cause : new Error(String(cause)),
-                    try: () => reserved.unsafe(command),
+                    try: (signal) =>
+                      runReindexStatement(
+                        client,
+                        () => reserved.unsafe(command).then(Fn.constVoid),
+                        signal
+                      ),
                   })
                 );
 
@@ -1988,11 +2041,13 @@ const workOptionsFor = (options: {
  */
 export const makeQueueWorkersLive = (options?: {
   readonly pollingIntervalSeconds?: number;
+  readonly stopTimeoutMs?: number;
 }) =>
   Layer.effectDiscard(
     Effect.gen(function* queueWorkers() {
       const boss = yield* Boss;
       const { concurrency } = yield* readQueueConfig;
+      const stopTimeoutMs = options?.stopTimeoutMs ?? BOSS_STOP_TIMEOUT_MS;
       let ports = Context.add(yield* Effect.context<WorkerPorts>(), Boss, boss);
 
       const telemetry = yield* Effect.serviceOption(Telemetry);
@@ -2036,10 +2091,67 @@ export const makeQueueWorkersLive = (options?: {
         ports = Context.add(ports, RateLimiter, rateLimiter.value);
       }
 
+      const imageCache = yield* Effect.serviceOption(ImageCache);
+
+      if (Option.isSome(imageCache)) {
+        ports = Context.add(ports, ImageCache, imageCache.value);
+      }
+
+      const signupPageCache = yield* Effect.serviceOption(SignupPageCache);
+
+      if (Option.isSome(signupPageCache)) {
+        ports = Context.add(ports, SignupPageCache, signupPageCache.value);
+      }
+
+      const trackingDomainCache =
+        yield* Effect.serviceOption(TrackingDomainCache);
+
+      if (Option.isSome(trackingDomainCache)) {
+        ports = Context.add(
+          ports,
+          TrackingDomainCache,
+          trackingDomainCache.value
+        );
+      }
+
       const run = Effect.runPromiseWith(ports);
 
       yield* createDeliveryEventPartitions;
       yield* createContactEventPartitions;
+
+      const registeredWorkers: {
+        readonly id: string;
+        readonly queueName: string;
+      }[] = [];
+
+      // WARNING: wait for all in-flight worker jobs in parallel (bounded by stopTimeoutMs) so SIGTERM finishes draining before batched flushers, AsyncSystemMailer, and Postgres pools close.
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(async () => {
+          if (registeredWorkers.length === 0) {
+            return;
+          }
+
+          const abortTimeout = new AbortController();
+
+          const drainAll = Promise.allSettled(
+            [...registeredWorkers]
+              .toReversed()
+              .map(({ id, queueName }) =>
+                boss.offWork(queueName, { id, wait: true })
+              )
+          );
+
+          const timeout = sleepMs(stopTimeoutMs, null, {
+            signal: abortTimeout.signal,
+          }).catch(Fn.constVoid);
+
+          try {
+            await Promise.race([drainAll, timeout]);
+          } finally {
+            abortTimeout.abort();
+          }
+        }).pipe(Effect.ignore)
+      );
 
       const registerMessageWorker = (
         queueName: string,
@@ -2049,29 +2161,30 @@ export const makeQueueWorkersLive = (options?: {
           readonly localGroupConcurrency?: number;
         }
       ) =>
-        Effect.acquireRelease(
-          Effect.promise(() =>
-            boss.work(
-              queueName,
-              workOptionsFor({
-                ...workerOptions,
-                pollingIntervalSeconds: options?.pollingIntervalSeconds,
-              }),
-              async (jobs) => {
-                await Promise.all(
-                  jobs.map((job) =>
-                    run(consumeQueueJobs([job], queueName), {
-                      signal: job.signal,
-                    })
-                  )
-                );
-              }
-            )
+        Effect.promise(() =>
+          boss.work(
+            queueName,
+            workOptionsFor({
+              ...workerOptions,
+              pollingIntervalSeconds: options?.pollingIntervalSeconds,
+            }),
+            async (jobs) => {
+              await Promise.all(
+                jobs.map((job) =>
+                  run(consumeQueueJobs([job], queueName), {
+                    signal: job.signal,
+                  })
+                )
+              );
+            }
+          )
+        ).pipe(
+          Effect.tap((id) =>
+            Effect.sync(() => {
+              registeredWorkers.push({ id, queueName });
+            })
           ),
-          (id) =>
-            Effect.promise(() =>
-              boss.offWork(queueName, { id, wait: false })
-            ).pipe(Effect.ignore)
+          Effect.asVoid
         );
 
       // WARNING: keep batchSize at default 1 on localGroupConcurrency queues with NOTIFY; pg-boss restores excess jobs without sending NOTIFY and skips burst mode whenever fetchedCount < batchSize, stranding restored jobs for notifyPollingIntervalSeconds (30s).
@@ -2115,121 +2228,118 @@ export const makeQueueWorkersLive = (options?: {
         localConcurrency: LEGACY_MESSAGES_QUEUE_CONCURRENCY,
       });
 
-      yield* Effect.acquireRelease(
-        Effect.promise(() =>
-          boss.work(
-            SMTP_BOUNCE_SCHEDULER_QUEUE,
-            workOptionsFor({
-              burstWhenBatchFull: true,
-              localConcurrency: SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
-              pollingIntervalSeconds: options?.pollingIntervalSeconds,
-            }),
-            async (jobs) => {
-              await Promise.all(
-                jobs.map((job) =>
-                  run(
-                    withQueueJobMetrics(
-                      SMTP_BOUNCE_SCHEDULER_QUEUE,
-                      dispatchDueSmtpBouncePolls.pipe(
-                        Effect.tapCause((cause) =>
-                          Effect.logError(
-                            "Failed to dispatch due SMTP bounce mailbox polls"
-                          ).pipe(
-                            Effect.annotateLogs({
-                              jobId: job.id,
-                              queue: SMTP_BOUNCE_SCHEDULER_QUEUE,
-                              reason: failureReason(cause),
-                            })
-                          )
-                        ),
-                        Effect.asVoid
-                      )
-                    ),
-                    { signal: job.signal }
-                  )
+      const bounceSchedulerId = yield* Effect.promise(() =>
+        boss.work(
+          SMTP_BOUNCE_SCHEDULER_QUEUE,
+          workOptionsFor({
+            burstWhenBatchFull: true,
+            localConcurrency: SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
+            pollingIntervalSeconds: options?.pollingIntervalSeconds,
+          }),
+          async (jobs) => {
+            await Promise.all(
+              jobs.map((job) =>
+                run(
+                  withQueueJobMetrics(
+                    SMTP_BOUNCE_SCHEDULER_QUEUE,
+                    dispatchDueSmtpBouncePolls.pipe(
+                      Effect.tapCause((cause) =>
+                        Effect.logError(
+                          "Failed to dispatch due SMTP bounce mailbox polls"
+                        ).pipe(
+                          Effect.annotateLogs({
+                            jobId: job.id,
+                            queue: SMTP_BOUNCE_SCHEDULER_QUEUE,
+                            reason: failureReason(cause),
+                          })
+                        )
+                      ),
+                      Effect.asVoid
+                    )
+                  ),
+                  { signal: job.signal }
                 )
-              );
-            }
-          )
-        ),
-        (id) =>
-          Effect.promise(() =>
-            boss.offWork(SMTP_BOUNCE_SCHEDULER_QUEUE, { id, wait: false })
-          ).pipe(Effect.ignore)
+              )
+            );
+          }
+        )
       );
 
-      yield* Effect.acquireRelease(
-        Effect.promise(() =>
-          boss.work(
-            PRUNE_SNS_MESSAGES_QUEUE,
-            workOptionsFor({
-              burstWhenBatchFull: true,
-              localConcurrency: PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
-              pollingIntervalSeconds: options?.pollingIntervalSeconds,
-            }),
-            async (jobs) => {
-              await Promise.all(
-                jobs.map((job) =>
-                  run(
-                    withQueueJobMetrics(
-                      PRUNE_SNS_MESSAGES_QUEUE,
-                      pruneExpiredSnsMessages.pipe(
-                        Effect.tapCause((cause) =>
-                          Effect.logError(
-                            "Failed to prune expired SNS replay messages"
-                          ).pipe(
-                            Effect.annotateLogs({
-                              jobId: job.id,
-                              queue: PRUNE_SNS_MESSAGES_QUEUE,
-                              reason: failureReason(cause),
-                            })
-                          )
-                        ),
-                        Effect.asVoid
-                      )
-                    ),
-                    { signal: job.signal }
-                  )
+      registeredWorkers.push({
+        id: bounceSchedulerId,
+        queueName: SMTP_BOUNCE_SCHEDULER_QUEUE,
+      });
+
+      const pruneSnsId = yield* Effect.promise(() =>
+        boss.work(
+          PRUNE_SNS_MESSAGES_QUEUE,
+          workOptionsFor({
+            burstWhenBatchFull: true,
+            localConcurrency: PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
+            pollingIntervalSeconds: options?.pollingIntervalSeconds,
+          }),
+          async (jobs) => {
+            await Promise.all(
+              jobs.map((job) =>
+                run(
+                  withQueueJobMetrics(
+                    PRUNE_SNS_MESSAGES_QUEUE,
+                    pruneExpiredSnsMessages.pipe(
+                      Effect.tapCause((cause) =>
+                        Effect.logError(
+                          "Failed to prune expired SNS replay messages"
+                        ).pipe(
+                          Effect.annotateLogs({
+                            jobId: job.id,
+                            queue: PRUNE_SNS_MESSAGES_QUEUE,
+                            reason: failureReason(cause),
+                          })
+                        )
+                      ),
+                      Effect.asVoid
+                    )
+                  ),
+                  { signal: job.signal }
                 )
-              );
-            }
-          )
-        ),
-        (id) =>
-          Effect.promise(() =>
-            boss.offWork(PRUNE_SNS_MESSAGES_QUEUE, { id, wait: false })
-          ).pipe(Effect.ignore)
+              )
+            );
+          }
+        )
       );
 
-      yield* Effect.acquireRelease(
-        Effect.promise(() =>
-          boss.work(
-            MAINTENANCE_QUEUE,
-            workOptionsFor({
-              burstWhenBatchFull: true,
-              localConcurrency: MAINTENANCE_QUEUE_CONCURRENCY,
-              pollingIntervalSeconds: options?.pollingIntervalSeconds,
-            }),
-            async (jobs) => {
-              await Promise.all(
-                jobs.map((job) =>
-                  run(
-                    withQueueJobMetrics(
-                      MAINTENANCE_QUEUE,
-                      runMaintenanceJob(job.id)
-                    ),
-                    { signal: job.signal }
-                  )
+      registeredWorkers.push({
+        id: pruneSnsId,
+        queueName: PRUNE_SNS_MESSAGES_QUEUE,
+      });
+
+      const maintenanceId = yield* Effect.promise(() =>
+        boss.work(
+          MAINTENANCE_QUEUE,
+          workOptionsFor({
+            burstWhenBatchFull: true,
+            localConcurrency: MAINTENANCE_QUEUE_CONCURRENCY,
+            pollingIntervalSeconds: options?.pollingIntervalSeconds,
+          }),
+          async (jobs) => {
+            await Promise.all(
+              jobs.map((job) =>
+                run(
+                  withQueueJobMetrics(
+                    MAINTENANCE_QUEUE,
+                    runMaintenanceJob(job.id)
+                  ),
+                  { signal: job.signal }
                 )
-              );
-            }
-          )
-        ),
-        (id) =>
-          Effect.promise(() =>
-            boss.offWork(MAINTENANCE_QUEUE, { id, wait: false })
-          ).pipe(Effect.ignore)
+              )
+            );
+          }
+        )
       );
+
+      registeredWorkers.push({
+        id: maintenanceId,
+        queueName: MAINTENANCE_QUEUE,
+      });
 
       yield* Effect.promise(() =>
         boss.schedule(SMTP_BOUNCE_SCHEDULER_QUEUE, EVERY_TWO_MINUTES, null, {
