@@ -615,6 +615,10 @@ layer(
 
         assert.strictEqual(checkoutExtraOrgsRes.status, 400);
 
+        yield* checkoutTestClient.organizations.delete({
+          params: { organizationId: checkoutTestOrg.id },
+        });
+
         const telemetryOutbox = yield* TelemetryOutbox;
         yield* telemetryOutbox.clear;
 

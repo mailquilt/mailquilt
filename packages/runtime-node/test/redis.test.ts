@@ -16,11 +16,7 @@ import {
   trackingDomainCacheLayer,
 } from "@repo/core";
 import type { CurrentOrganization } from "@repo/core";
-import {
-  emptyDatabase,
-  migratedDatabase,
-  PostgresLive,
-} from "@repo/db/testing";
+import { emptyDatabase, PostgresLive } from "@repo/db/testing";
 import {
   ImageIdSchema,
   newImageId,
@@ -1557,8 +1553,10 @@ layer(IntegrationDepsLive, { timeout: "2 minutes" })(
       "wires OptionalRedisClient into BillingAccountsBatchedOverrideLive inside makePostgresPortsLive({ batchedBillingAccounts: true })",
       () =>
         Effect.gen(function* testPostgresPortsLiveBillingGuardWiring() {
-          const pgUrl = yield* migratedDatabase;
+          const pgUrl = yield* emptyDatabase;
           const redisUrl = yield* ValkeyUrl;
+
+          yield* migrateOnBoot.pipe(Effect.provide(envFor(pgUrl)));
 
           const readNumSub = () =>
             Effect.promise(async () => {
