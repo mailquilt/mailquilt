@@ -5,6 +5,7 @@ import {
   AutomationIdSchema,
   Organization,
 } from "@repo/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -15,8 +16,10 @@ import {
 } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { requestLeaveWithUnsavedChanges } from "../layout/leave-guard-registry.ts";
 import {
   ACME,
   BOLT,
@@ -24,6 +27,7 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { AutomationDetailPage } from "./automation-detail-page.tsx";
+import type { AutomationDetailSearch } from "./automation-search.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const AUT_ID = AutomationIdSchema.make("aut_01h455vb4pex5vsknk084sn02q");
@@ -98,19 +102,22 @@ const DOMAIN_READY = {
 };
 
 const CONNECTION_SES = {
-  account: {
-    authMode: "access-keys",
-    configurationSet: null,
-    region: "us-east-1",
-    roleArn: null,
-  },
   createdAt: "2026-11-01T09:00:00.000Z",
   defaultForCampaigns: true,
+  defaultForTransactional: false,
   emailsPerMinute: 600,
   from: { email: "hello@fernhillcoffee.com", name: "Fernhill Coffee" },
   id: "pcn_01h455vb4pex5vsknk084sn02q",
   name: "Amazon SES",
   provider: "ses",
+  ses: {
+    authMode: "access-key",
+    configurationSetName: null,
+    productionAccessEnabled: null,
+    region: "us-east-1",
+    roleArn: null,
+    snsConfirmedAt: null,
+  },
 };
 
 const TEMPLATE_WELCOME = {
@@ -1613,6 +1620,10 @@ describe("automation flowchart builder", () => {
     const dialog = screen.getByRole("dialog", { name: "Edit email content" });
     const htmlTab = within(dialog).getByRole("tab", { name: "HTML" });
 
+    const visualTab = within(dialog).getByRole("tab", {
+      name: "Visual editor",
+    });
+
     const closeButton = within(dialog).getByRole("button", {
       name: "Close email editor",
     });
@@ -1641,9 +1652,20 @@ describe("automation flowchart builder", () => {
       active: document.activeElement,
       prevented: tabFromOutside.defaultPrevented,
     }).toStrictEqual({
-      active: htmlTab,
+      active: visualTab,
       prevented: true,
     });
+
+    const shiftTabFromVisual = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Tab",
+      shiftKey: true,
+    });
+
+    visualTab.focus();
+    window.dispatchEvent(shiftTabFromVisual);
+    expect(document.activeElement).not.toBe(htmlTab);
 
     const canceledEscape = new KeyboardEvent("keydown", {
       bubbles: true,
@@ -2714,5 +2736,774 @@ describe("automation flowchart builder", () => {
       .poll(() => screen.queryByRole("menu", { name: "Add step" }))
       .toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("keeps Tab and Escape inside UnsavedChangesDialog when StepInspector is open on mobile", async () => {
+    window.happyDOM?.setViewport({ height: 844, width: 390 });
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+
+    const inspector = await screen.findByRole("dialog", {
+      name: "Send email step inspector",
+    });
+
+    const subjectInput = within(inspector).getByLabelText("Subject");
+    fireEvent.change(subjectInput, { target: { value: "Edited subject" } });
+
+    act(() => {
+      requestLeaveWithUnsavedChanges(() => {});
+    });
+
+    const leaveDialog = await screen.findByRole("alertdialog", {
+      name: "Leave without saving?",
+    });
+
+    const stayButton = within(leaveDialog).getByRole("button", {
+      name: "Stay",
+    });
+
+    stayButton.focus();
+
+    const tabEvent = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Tab",
+    });
+
+    window.dispatchEvent(tabEvent);
+    expect(tabEvent.defaultPrevented).toBeFalsy();
+    expect(leaveDialog.contains(document.activeElement)).toBeTruthy();
+
+    const escapeEvent = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Escape",
+    });
+
+    window.dispatchEvent(escapeEvent);
+    expect(escapeEvent.defaultPrevented).toBeFalsy();
+    expect(
+      document.querySelector('[aria-label="Send email step inspector"]')
+    ).not.toBeNull();
+  });
+
+  it("does not steal Tab from an open portaled popup inside the mobile StepInspector", async () => {
+    window.happyDOM?.setViewport({ height: 844, width: 390 });
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+
+    await screen.findByRole("dialog", {
+      name: "Send email step inspector",
+    });
+
+    const portal = document.createElement("div");
+    portal.dataset.popupOpen = "";
+    const optionBtn = document.createElement("button");
+    optionBtn.type = "button";
+    optionBtn.textContent = "Popup item";
+    portal.append(optionBtn);
+    document.body.append(portal);
+
+    try {
+      optionBtn.focus();
+
+      const tabEvent = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "Tab",
+      });
+
+      window.dispatchEvent(tabEvent);
+      expect(tabEvent.defaultPrevented).toBeFalsy();
+      expect(document.activeElement).toBe(optionBtn);
+    } finally {
+      portal.remove();
+    }
+  });
+
+  it("clears pending Runs navigation on Keep editing and avoids stealing focus when discarding invalid edits to switch tabs", async () => {
+    const StatefulDetail = () => {
+      const [search, setSearch] = useState<AutomationDetailSearch>({});
+
+      return (
+        <AutomationDetailPage
+          automationId={AUT_ID}
+          onSearchChange={setSearch}
+          organization={organization}
+          search={search}
+        />
+      );
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(<StatefulDetail />);
+
+    const sendCard = await screen.findByRole("button", {
+      name: /^Send email.*Welcome to Fernhill Coffee/u,
+    });
+
+    fireEvent.click(sendCard);
+    const subjectInput = await screen.findByLabelText("Subject");
+    fireEvent.change(subjectInput, { target: { value: "" } });
+
+    const runsTab = screen.getByRole("tab", { name: /^Runs/u });
+    fireEvent.click(runsTab);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Keep editing" })
+    );
+    fireEvent.change(subjectInput, { target: { value: "Fixed subject" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("complementary", {
+          name: "Send email step inspector",
+        })
+      ).toBeNull();
+    });
+    expect(runsTab.getAttribute("aria-selected")).toBe("false");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Send email.*Fixed subject/u })
+    );
+    fireEvent.change(await screen.findByLabelText("Subject"), {
+      target: { value: "" },
+    });
+    fireEvent.click(runsTab);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Discard invalid edit" })
+    );
+
+    await waitFor(() => {
+      expect(runsTab.getAttribute("aria-selected")).toBe("true");
+    });
+    expect(document.activeElement).not.toBe(sendCard);
+  });
+
+  it("reconciles clean drafts on background refetch, preserves dirty edits, and resets on archive transition", async () => {
+    let currentAutomation = { ...ACTIVE_AUTOMATION };
+
+    const RefetchHarness = () => {
+      const queryClient = useQueryClient();
+
+      return (
+        <>
+          <button
+            onClick={() => {
+              void queryClient.invalidateQueries({
+                queryKey: [
+                  "organizations",
+                  organization.id,
+                  "automations",
+                  "one",
+                  AUT_ID,
+                ],
+              });
+            }}
+            type="button"
+          >
+            Trigger refetch
+          </button>
+          <AutomationDetailPage
+            automationId={AUT_ID}
+            onSearchChange={() => {}}
+            organization={organization}
+            search={{}}
+          />
+        </>
+      );
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(currentAutomation)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(<RefetchHarness />);
+
+    await screen.findByRole("heading", { name: "New contact welcome" });
+
+    currentAutomation = {
+      ...ACTIVE_AUTOMATION,
+      name: "New contact welcome Renamed",
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Trigger refetch" }));
+
+    await screen.findByRole("heading", { name: "New contact welcome Renamed" });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+    fireEvent.change(await screen.findByLabelText("Subject"), {
+      target: { value: "Dirty subject" },
+    });
+
+    currentAutomation = {
+      ...ACTIVE_AUTOMATION,
+      name: "Another Server Name",
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Trigger refetch" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Subject")).toHaveProperty(
+        "value",
+        "Dirty subject"
+      );
+    });
+
+    currentAutomation = {
+      ...ACTIVE_AUTOMATION,
+      name: "Archived Welcome",
+      status: "archived",
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Trigger refetch" }));
+
+    await screen.findByRole("heading", { name: "Archived Welcome" });
+    expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
+  });
+
+  it("switches back to Flow when clicking a step validation issue from the Runs tab", async () => {
+    const invalidAutomation = {
+      ...ACTIVE_AUTOMATION,
+      draftDefinition: {
+        ...ACTIVE_AUTOMATION.draftDefinition,
+        steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
+          step.id === "send_1"
+            ? { ...step, fromEmail: "hello@unverified.example" }
+            : step
+        ),
+      },
+    };
+
+    const StatefulDetail = () => {
+      const [search, setSearch] = useState<AutomationDetailSearch>({});
+
+      return (
+        <AutomationDetailPage
+          automationId={AUT_ID}
+          onSearchChange={setSearch}
+          organization={organization}
+          search={search}
+        />
+      );
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(invalidAutomation)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(<StatefulDetail />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Publish v3" }));
+
+    const alert = await screen.findByRole("alert");
+
+    const issueButton = within(alert).getByRole("button", {
+      name: /unverified\.example/u,
+    });
+
+    const runsTab = screen.getByRole("tab", { name: /^Runs/u });
+    fireEvent.click(runsTab);
+    expect(runsTab.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.click(issueButton);
+
+    await screen.findByRole("complementary", {
+      name: "Send email step inspector",
+    });
+    expect(runsTab.getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("invalidates pending step-deletion Undo toast when changing the automation provider connection", async () => {
+    const secondConnection = {
+      ...CONNECTION_SES,
+      defaultForCampaigns: false,
+      id: "pcn_01h455vb4pex5vsknk084sn02r",
+      name: "Secondary SES",
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([CONNECTION_SES, secondConnection])
+      ),
+      ...commonHandlers().filter(
+        (handler) => !String(handler.info.path).includes("provider-connections")
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Wait.*Wait 3 days/u })
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Delete step" }));
+    await screen.findByRole("button", { name: "Undo" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Joins list:/u }));
+
+    const triggerInspector = await screen.findByRole("complementary", {
+      name: "Trigger inspector",
+    });
+
+    const providerSelect = within(triggerInspector).getByRole("combobox", {
+      name: "Default provider connection",
+    });
+
+    await chooseSelectOption(providerSelect, "Secondary SES");
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    });
+  });
+
+  it("surfaces supporting query failures with retry on AutomationDetailPage instead of substituting empty arrays", async () => {
+    let failTags = true;
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        failTags
+          ? HttpResponse.json({ message: "Database down" }, { status: 500 })
+          : HttpResponse.json([TAG_ENGAGED])
+      ),
+      ...commonHandlers().filter(
+        (handler) => !String(handler.info.path).endsWith("/tags")
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await screen.findByText("This automation didn’t load");
+    expect(
+      screen.getByText(
+        "Mailquilt couldn’t load tags needed to open this automation. Check your connection, then try again.",
+        { selector: "p:not(.sr-only)" }
+      )
+    ).toBeTruthy();
+
+    failTags = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await screen.findByRole("heading", { name: "New contact welcome" });
+  });
+
+  it("sends the unsaved draftProviderConnectionId from SendStepTestDialog when step inherits default", async () => {
+    const secondConnection = {
+      ...CONNECTION_SES,
+      defaultForCampaigns: false,
+      id: "pcn_01h455vb4pex5vsknk084sn02r",
+      name: "Secondary SES",
+    };
+
+    let sentConnectionId: string | null | undefined;
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/test-send`,
+        async ({ request }) => {
+          // SAFETY: Test MSW handler inspects the JSON payload sent by SendStepTestDialog.
+          const body = (await request.json()) as {
+            readonly providerConnectionId: string | null;
+          };
+
+          sentConnectionId = body.providerConnectionId;
+
+          return HttpResponse.json({ messageId: "msg_test_1" });
+        }
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([CONNECTION_SES, secondConnection])
+      ),
+      ...commonHandlers().filter(
+        (handler) => !String(handler.info.path).includes("provider-connections")
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Joins list:/u })
+    );
+
+    const triggerInspector = await screen.findByRole("complementary", {
+      name: "Trigger inspector",
+    });
+
+    await chooseSelectOption(
+      within(triggerInspector).getByRole("combobox", {
+        name: "Default provider connection",
+      }),
+      "Secondary SES"
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
+
+    const testDialog = await screen.findByRole("dialog", {
+      name: "Send a test email",
+    });
+
+    fireEvent.click(
+      within(testDialog).getByRole("button", { name: "Send test" })
+    );
+
+    await waitFor(() => {
+      expect(sentConnectionId).toBe(secondConnection.id);
+    });
+  });
+
+  it("renders custom step.text in SendStepPreviewDialog plain-text mode", async () => {
+    const withCustomText = {
+      ...ACTIVE_AUTOMATION,
+      draftDefinition: {
+        ...ACTIVE_AUTOMATION.draftDefinition,
+        steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
+          step.id === "send_1"
+            ? { ...step, text: "Custom plain-text body line" }
+            : step
+        ),
+      },
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(withCustomText)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Preview" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Email preview" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Plain text" }));
+
+    await expect(
+      within(dialog).findByText(/Custom plain-text body line/u)
+    ).resolves.toBeTruthy();
+  });
+
+  it("rejects NUL characters and overlong plain text in HTML-only Edit email save mode", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Edit email" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Edit email content",
+    });
+
+    const plainTextArea =
+      await within(dialog).findByLabelText<HTMLTextAreaElement>("Plain text");
+
+    fireEvent.change(plainTextArea, { target: { value: "Bad\0text" } });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Apply content" })
+    );
+
+    await expect(
+      within(dialog).findByText("Plain text cannot contain NUL characters.")
+    ).resolves.toBeTruthy();
+    expect(plainTextArea.getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.change(plainTextArea, {
+      target: { value: "a".repeat(62_000) },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Apply content" })
+    );
+
+    await expect(
+      within(dialog).findByText("Plain text must stay under 60 KB.")
+    ).resolves.toBeTruthy();
+  });
+
+  it("shows LoadFailed in template picker when loading page 2 fails with placeholder data", async () => {
+    const page1Template = {
+      ...TEMPLATE_WELCOME,
+      id: "tpl_01h455vb4pex5vsknk084sn02q",
+      name: "Page 1 Template",
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/templates",
+        ({ request }) => {
+          const url = new URL(request.url);
+
+          if (url.searchParams.has("after")) {
+            return HttpResponse.json({ message: "Timeout" }, { status: 500 });
+          }
+
+          return HttpResponse.json({
+            next: page1Template.id,
+            previous: null,
+            start: 0,
+            templates: [page1Template],
+            total: 2,
+          });
+        }
+      ),
+      ...commonHandlers().filter(
+        (handler) => !String(handler.info.path).endsWith("/templates")
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Copy template" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Copy from template",
+    });
+
+    await within(dialog).findByText("Page 1 Template");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Next page" }));
+
+    await within(dialog).findByText("Templates didn’t load");
+    expect(
+      within(dialog).queryByPlaceholderText("Filter this page")
+    ).toBeNull();
+  });
+
+  it("preserves numeric-looking string literals and aligns EventPropertyKey validation copy in BranchStepInspector", async () => {
+    const eventAutomation = {
+      ...ACTIVE_AUTOMATION,
+      draftDefinition: {
+        entryStepId: "branch_1",
+        steps: [
+          {
+            condition: {
+              kind: "event_property",
+              operator: "eq",
+              propertyKey: "code",
+              value: "",
+            },
+            id: "branch_1",
+            kind: "branch",
+            noStepId: null,
+            yesStepId: null,
+          },
+        ],
+        trigger: {
+          eventName: "order_placed",
+          kind: "event_recorded",
+          reEntry: "once",
+        },
+      },
+    };
+
+    let savedBody: {
+      readonly definition: {
+        readonly steps: readonly {
+          readonly condition: { readonly value: unknown };
+        }[];
+      };
+    } | null = null;
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(eventAutomation)
+      ),
+      http.put(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        async ({ request }) => {
+          // SAFETY: Test MSW handler parses the saved draft payload from AutomationDetailPage.
+          savedBody = (await request.json()) as typeof savedBody;
+
+          return HttpResponse.json({
+            ...eventAutomation,
+            draftDefinition:
+              savedBody?.definition ?? eventAutomation.draftDefinition,
+          });
+        }
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Event code equals/u })
+    );
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Branch step inspector",
+    });
+
+    const valueInput = within(inspector).getByLabelText("Value");
+    fireEvent.change(valueInput, { target: { value: "007" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() => {
+      expect(savedBody?.definition.steps[0]?.condition.value).toBe("007");
+    });
+
+    const keyInput = within(inspector).getByLabelText("Property name");
+    fireEvent.change(keyInput, { target: { value: "__proto__" } });
+    await expect(
+      within(inspector).findByText("That event property key is reserved.")
+    ).resolves.toBeTruthy();
+
+    fireEvent.change(keyInput, { target: { value: "a".repeat(129) } });
+    await expect(
+      within(inspector).findByText(
+        "Event property keys must be at most 128 characters."
+      )
+    ).resolves.toBeTruthy();
   });
 });

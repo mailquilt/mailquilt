@@ -10,7 +10,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { createRef, useState } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
@@ -810,7 +810,7 @@ const EventTriggerInspectorHarness = () => {
       automationId={AUT_ID}
       definition={definition}
       lookup={EMPTY_LOOKUP}
-      onClose={() => {}}
+      onClose={() => false}
       onDeleteStep={() => {}}
       onMoveStep={() => {}}
       onUpdateStep={(step) =>
@@ -839,7 +839,7 @@ const EventBranchInspectorHarness = () => {
       automationId={AUT_ID}
       definition={definition}
       lookup={EMPTY_LOOKUP}
-      onClose={() => {}}
+      onClose={() => false}
       onDeleteStep={() => {}}
       onMoveStep={() => {}}
       onUpdateStep={(step) =>
@@ -921,5 +921,54 @@ describe("step inspector event suggestions", () => {
 
     const input = screen.getByLabelText("Property name");
     expect(input).toHaveProperty("value", "total_cents");
+  });
+
+  it("rejects overlong and NUL email searches inline in the Runs tab without calling onSearchChange", async () => {
+    const onSearchChange = vi.fn<(next: AutomationDetailSearch) => void>();
+
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [RUN_WAITING],
+            start: 0,
+            total: 1,
+            versions: [],
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={onSearchChange}
+        organization={organization}
+        search={{ tab: "runs" }}
+      />
+    );
+
+    const searchInput = await screen.findByLabelText("Search by contact email");
+    const submitBtn = screen.getByRole("button", { name: "Search" });
+
+    fireEvent.change(searchInput, { target: { value: "a".repeat(255) } });
+    fireEvent.click(submitBtn);
+
+    await expect(
+      screen.findByText("Use at most 254 characters.")
+    ).resolves.toBeTruthy();
+    expect(searchInput.getAttribute("aria-invalid")).toBe("true");
+    expect(onSearchChange).not.toHaveBeenCalled();
+
+    fireEvent.change(searchInput, { target: { value: "ada\0@example.com" } });
+    fireEvent.click(submitBtn);
+
+    await expect(
+      screen.findByText("Search text cannot contain NUL characters.")
+    ).resolves.toBeTruthy();
+    expect(onSearchChange).not.toHaveBeenCalled();
   });
 });

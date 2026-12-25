@@ -59,19 +59,22 @@ const FIELD_PLAN = {
 };
 
 const CONNECTION_SES = {
-  account: {
-    authMode: "access-keys",
-    configurationSet: null,
-    region: "us-east-1",
-    roleArn: null,
-  },
   createdAt: "2026-11-01T09:00:00.000Z",
   defaultForCampaigns: true,
+  defaultForTransactional: false,
   emailsPerMinute: 600,
   from: { email: "hello@fernhillcoffee.com", name: "Fernhill Coffee" },
   id: "pcn_01h455vb4pex5vsknk084sn02q",
   name: "Amazon SES",
   provider: "ses",
+  ses: {
+    authMode: "access-key",
+    configurationSetName: null,
+    productionAccessEnabled: null,
+    region: "us-east-1",
+    roleArn: null,
+    snsConfirmedAt: null,
+  },
 };
 
 const DOMAIN_READY = {

@@ -13,6 +13,7 @@ import type {
   AutomationStep,
   AutomationTrigger,
   Organization,
+  ProviderConnectionId,
   StepId,
 } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -34,6 +35,7 @@ import {
 } from "../audience/audience-api.ts";
 import { formatCappedCount } from "../audience/format.ts";
 import { useSendingDomains } from "../domains/domains-api.ts";
+import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import {
   ArchiveIcon,
   CopyIcon,
@@ -59,6 +61,7 @@ import {
 } from "../layout/unsaved-changes-guard.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import {
+  areAutomationDefinitionsEqual,
   createDefaultStep,
   DEFAULT_SEND_SUBJECT,
   getExitInsertionImpact,
@@ -1242,6 +1245,32 @@ const AutomationLifecycleDialogs = ({
 
 const isAnyDialogOpen = (...states: readonly boolean[]) => states.some(Boolean);
 
+interface AutomationDraftState {
+  readonly definition: AutomationDefinition;
+  readonly name: string;
+  readonly providerConnectionId: ProviderConnectionId | null;
+}
+
+const areAutomationDraftsEqual = (
+  left: AutomationDraftState,
+  right: AutomationDraftState
+) =>
+  left.name === right.name &&
+  left.providerConnectionId === right.providerConnectionId &&
+  areAutomationDefinitionsEqual(left.definition, right.definition);
+
+const formatFailedList = (labels: readonly string[]) => {
+  if (labels.length === 1) {
+    return labels[0] ?? "";
+  }
+
+  if (labels.length === 2) {
+    return `${labels[0]} and ${labels[1]}`;
+  }
+
+  return `${labels.slice(0, -1).join(", ")}, and ${labels.at(-1)}`;
+};
+
 const resolveVersionViewState = ({
   activeTab,
   draftDefinition,
@@ -1407,17 +1436,27 @@ const AutomationDetailWorkspace = ({
   const activeTab = search.tab === "runs" ? "runs" : "flow";
   const readOnly = automation.status === "archived";
 
-  const [draftName, setDraftName] = useState(automation.name);
-
-  const [draftProviderConnectionId, setDraftProviderConnectionId] = useState(
-    automation.providerConnectionId
+  const serverDraft = useMemo<AutomationDraftState>(
+    () => ({
+      definition: automation.draftDefinition,
+      name: automation.name,
+      providerConnectionId: automation.providerConnectionId,
+    }),
+    [
+      automation.draftDefinition,
+      automation.name,
+      automation.providerConnectionId,
+    ]
   );
 
-  const [draftDefinition, setDraftDefinition] = useState<AutomationDefinition>(
-    automation.draftDefinition
-  );
+  const { draft, isDirty, markSaved, setDraft } = useSyncedDraft(serverDraft, {
+    isEqual: areAutomationDraftsEqual,
+    resetKey: readOnly ? `${automation.id}:archived` : automation.id,
+  });
 
-  const [isDirty, setIsDirty] = useState(false);
+  const draftName = draft.name;
+  const draftProviderConnectionId = draft.providerConnectionId;
+  const draftDefinition = draft.definition;
   const guard = useUnsavedChangesGuard(!readOnly && isDirty);
 
   const [selectedTarget, setSelectedTarget] = useState<InspectorTarget | null>(
@@ -1498,6 +1537,10 @@ const AutomationDetailWorkspace = ({
   useLayoutEffect(() => {
     selectedTargetRef.current = selectedTarget;
   }, [selectedTarget]);
+
+  useLayoutEffect(() => {
+    draftDefinitionRef.current = draftDefinition;
+  }, [draftDefinition]);
 
   useLayoutEffect(() => {
     if (pendingFocusEffect === null) {
@@ -1593,8 +1636,7 @@ const AutomationDetailWorkspace = ({
     draftDefinitionRef.current = nextDefinition;
     draftGenerationRef.current += 1;
     invalidatePendingUndo();
-    setDraftDefinition(nextDefinition);
-    setIsDirty(true);
+    setDraft((current) => ({ ...current, definition: nextDefinition }));
     setVersionView("draft");
     clearErrors();
 
@@ -1609,10 +1651,11 @@ const AutomationDetailWorkspace = ({
     draftDefinitionRef.current = nextDefinition;
     draftGenerationRef.current += 1;
     invalidatePendingUndo();
-    setDraftName(nextName);
-    setDraftProviderConnectionId(nextProviderConnectionId);
-    setDraftDefinition(nextDefinition);
-    setIsDirty(false);
+    markSaved({
+      definition: nextDefinition,
+      name: nextName,
+      providerConnectionId: nextProviderConnectionId,
+    });
     setVersionView("draft");
   };
 
@@ -1620,13 +1663,11 @@ const AutomationDetailWorkspace = ({
     expectedDefinition,
     generation,
     previousDefinition,
-    previousIsDirty,
     previousTarget,
   }: {
     readonly expectedDefinition: AutomationDefinition;
     readonly generation: number;
     readonly previousDefinition: AutomationDefinition;
-    readonly previousIsDirty: boolean;
     readonly previousTarget: InspectorTarget | null;
   }) => {
     const pending = pendingUndoRef.current;
@@ -1650,8 +1691,7 @@ const AutomationDetailWorkspace = ({
     draftDefinitionRef.current = previousDefinition;
     draftGenerationRef.current += 1;
     setVersionView("draft");
-    setDraftDefinition(previousDefinition);
-    setIsDirty(previousIsDirty);
+    setDraft((current) => ({ ...current, definition: previousDefinition }));
     clearErrors();
     setInspectorError(null);
     setSelectedTarget(previousTarget);
@@ -1691,7 +1731,6 @@ const AutomationDetailWorkspace = ({
   ) => {
     const previousDefinition = draftDefinition;
     const previousTarget = selectedTarget;
-    const previousIsDirty = isDirty;
 
     const newStep = createDefaultStep(kind, draftDefinition, slot, lookup);
     const nextDefinition = insertStepAtSlot(draftDefinition, slot, newStep);
@@ -1717,7 +1756,6 @@ const AutomationDetailWorkspace = ({
               expectedDefinition: nextDefinition,
               generation: nextGeneration,
               previousDefinition,
-              previousIsDirty,
               previousTarget,
             }),
         },
@@ -1801,7 +1839,6 @@ const AutomationDetailWorkspace = ({
   const performDeleteStep = (impact: StepDeletionImpact) => {
     const previousDefinition = draftDefinition;
     const previousTarget = selectedTarget;
-    const previousIsDirty = isDirty;
 
     const nextGeneration = applyDraftChange(impact.nextDefinition);
     setInspectorError(null);
@@ -1814,7 +1851,6 @@ const AutomationDetailWorkspace = ({
           expectedDefinition: impact.nextDefinition,
           generation: nextGeneration,
           previousDefinition,
-          previousIsDirty,
           previousTarget,
         }),
     };
@@ -1986,7 +2022,7 @@ const AutomationDetailWorkspace = ({
 
       draftGenerationRef.current += 1;
       invalidatePendingUndo();
-      setDraftName(updated.name);
+      setDraft((current) => ({ ...current, name: updated.name }));
       setRenaming(false);
       renameDialog.setOpen(false);
       toasts.add({ title: `Renamed to ${updated.name}` });
@@ -2184,6 +2220,7 @@ const AutomationDetailWorkspace = ({
   };
 
   const anyModalOpen = isAnyDialogOpen(
+    guard.isBlocked,
     renameDialog.open,
     archiveDialog.open,
     deleteDialog.open,
@@ -2273,6 +2310,10 @@ const AutomationDetailWorkspace = ({
         }}
         onSelectStep={(stepId) =>
           runOrPromptInspectorLeave(() => {
+            if (activeTab !== "flow") {
+              onSearchChange({ ...search, tab: undefined });
+            }
+
             setVersionView("draft");
             setSelectedTarget({ kind: "step", stepId });
           })
@@ -2322,6 +2363,9 @@ const AutomationDetailWorkspace = ({
               definition={displayedDefinition}
               invalidCloseRequestCount={invalidCloseRequestCount}
               lookup={lookup}
+              onCancelPendingNav={() => {
+                pendingInspectorNavRef.current = null;
+              }}
               onClose={() => {
                 setInspectorError(null);
                 const pendingAction = pendingInspectorNavRef.current;
@@ -2330,10 +2374,12 @@ const AutomationDetailWorkspace = ({
                 if (pendingAction !== null) {
                   pendingAction();
 
-                  return;
+                  return true;
                 }
 
                 setSelectedTarget(null);
+
+                return false;
               }}
               onDeleteStep={handleDeleteStep}
               onMoveStep={handleMoveStep}
@@ -2342,8 +2388,12 @@ const AutomationDetailWorkspace = ({
                   return;
                 }
 
-                setDraftProviderConnectionId(nextConnectionId);
-                setIsDirty(true);
+                draftGenerationRef.current += 1;
+                invalidatePendingUndo();
+                setDraft((current) => ({
+                  ...current,
+                  providerConnectionId: nextConnectionId,
+                }));
                 clearErrors();
               }}
               onUpdateStep={handleUpdateStep}
@@ -2561,6 +2611,41 @@ export const AutomationDetailPage = ({
             }
             description="This automation may have been deleted or belongs to a different organization."
             title="Automation not found"
+          />
+        </TableRegion>
+      </PageFrame>
+    );
+  }
+
+  const supportingQueries = [
+    { label: "lists", query: lists },
+    { label: "tags", query: tags },
+    { label: "contact fields", query: fields },
+    { label: "provider connections", query: connections },
+    { label: "sending domains", query: domains },
+  ] as const;
+
+  const failedSupporting = supportingQueries.filter(({ query }) =>
+    failedWithoutRealData(query)
+  );
+
+  if (failedSupporting.length > 0) {
+    const failedNames = formatFailedList(
+      failedSupporting.map(({ label }) => label)
+    );
+
+    return (
+      <PageFrame>
+        <TableRegion bordered label="Automation">
+          <LoadFailed
+            description={`Mailquilt couldn’t load ${failedNames} needed to open this automation. Check your connection, then try again.`}
+            onRetry={() => {
+              for (const { query } of failedSupporting) {
+                void query.refetch();
+              }
+            }}
+            retrying={failedSupporting.some(({ query }) => query.isFetching)}
+            title="This automation didn’t load"
           />
         </TableRegion>
       </PageFrame>
