@@ -8806,7 +8806,7 @@
           }
         },
         "summary": "Delete a Segment",
-        "description": "Deletes a Segment, cascading draft/sent/cancelled Campaign links. Refuses with `409 SegmentInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign.\n\nRequires a signed-in session or an Organization API key with the `segments:write` scope."
+        "description": "Deletes a Segment, cascading draft/sent/cancelled Campaign links. Refuses with `409 SegmentInUse` when referenced by any `scheduled`, `preparing`, `sending`, or `paused` Campaign.\n\nRequires a signed-in session or an Organization API key with the `segments:write` scope."
       }
     },
     "/api/organizations/{organizationId}/segments/{segmentId}/contacts": {
@@ -14693,7 +14693,7 @@
           }
         },
         "summary": "List Incoming Webhooks",
-        "description": "Returns all Incoming Webhooks configured for the Organization (newest first). Signing secrets are never returned.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Returns all Incoming Webhooks configured for the Organization (newest first). Signing secrets are never returned. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       },
       "post": {
         "tags": ["incomingWebhooks"],
@@ -14922,7 +14922,7 @@
           "required": true
         },
         "summary": "Create an Incoming Webhook",
-        "description": "Creates a new Incoming Webhook, seals its write-only signing secret under ADR 0009, and records an incoming_webhook_created security event.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Creates a new Incoming Webhook, seals its write-only signing secret under ADR 0009, and records an incoming_webhook_created security event. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/incoming-webhooks/{webhookId}": {
@@ -15010,7 +15010,7 @@
           }
         },
         "summary": "Get an Incoming Webhook",
-        "description": "Returns one Incoming Webhook's configuration, signed ingestion URL, and JSON-path mapping (never its signing secret).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Returns one Incoming Webhook's configuration, signed ingestion URL, and JSON-path mapping (never its signing secret). Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       },
       "put": {
         "tags": ["incomingWebhooks"],
@@ -15247,7 +15247,7 @@
           "required": true
         },
         "summary": "Update an Incoming Webhook",
-        "description": "Updates an Incoming Webhook's name, verification mode, header, enabled state, capture toggle, or JSON-path mapping.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Updates an Incoming Webhook's name, verification mode, header, enabled state, capture toggle, or JSON-path mapping. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       },
       "delete": {
         "tags": ["incomingWebhooks"],
@@ -15326,7 +15326,7 @@
           }
         },
         "summary": "Delete an Incoming Webhook",
-        "description": "Deletes an Incoming Webhook and its captured sample payloads, recording an incoming_webhook_deleted security event.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Deletes an Incoming Webhook and its captured sample payloads, recording an incoming_webhook_deleted security event. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/incoming-webhooks/{webhookId}/rotate-secret": {
@@ -15438,7 +15438,7 @@
           "required": true
         },
         "summary": "Rotate an Incoming Webhook signing secret",
-        "description": "Replaces an Incoming Webhook's sealed write-only signing secret and records an incoming_webhook_secret_rotated security event.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Replaces an Incoming Webhook's sealed write-only signing secret and records an incoming_webhook_secret_rotated security event. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/incoming-webhooks/{webhookId}/samples": {
@@ -15529,7 +15529,7 @@
           }
         },
         "summary": "List Incoming Webhook captured samples",
-        "description": "Returns up to the 5 most recent non-expired captured sample payloads (24-hour TTL, auth headers scrubbed) for visual JSON-path mapping.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Returns up to the 5 most recent non-expired captured sample payloads (24-hour TTL, auth headers scrubbed) for visual JSON-path mapping. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/incoming-webhooks/{webhookId}/deliveries": {
@@ -15620,7 +15620,7 @@
           }
         },
         "summary": "List Incoming Webhook recent deliveries",
-        "description": "Returns up to the 20 most recent delivery diagnostic entries (`processed`, `captured`, `skipped`, `auth_failed`, or `invalid_json`) without secrets, signatures, or raw payload bodies.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Returns up to the 20 most recent delivery diagnostic entries (`processed`, `captured`, `skipped`, `auth_failed`, or `invalid_json`) without secrets, signatures, or raw payload bodies. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/security-events": {
@@ -16943,7 +16943,7 @@
           "required": true
         },
         "summary": "Create a Campaign",
-        "description": "Creates a new draft Campaign targeting up to 20 included Lists and 20 excluded Lists (HTML capped at 60 KiB UTF-8 JSON), with optional open/click tracking and Amazon SES Sample-first sending.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Creates a new draft Campaign targeting up to 20 included Lists, 20 excluded Lists, 10 included Segments, and 10 excluded Segments (at least one included List or Segment required; HTML capped at 60 KiB UTF-8 JSON), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid with webhooks configured, or SMTP with an IMAP bounce mailbox or feedback webhook signing secret).\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/overview": {
@@ -17170,7 +17170,7 @@
           }
         },
         "summary": "Count Campaign recipients",
-        "description": "Counts deduplicated eligible recipients for a set of included and excluded Lists using the exact query used when sending.\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
+        "description": "Counts deduplicated eligible recipients for a set of included and excluded Lists and Segments using the exact query used when sending.\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/{campaignId}": {
@@ -17485,7 +17485,7 @@
           "required": true
         },
         "summary": "Update a Campaign",
-        "description": "Updates a draft Campaign. Campaigns that are scheduled, sending, paused, sent, or cancelled cannot be edited.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Updates a draft Campaign. Campaigns that are scheduled, preparing, sending, paused, sent, or cancelled cannot be edited.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
       },
       "delete": {
         "tags": ["campaigns"],
@@ -17585,7 +17585,7 @@
           }
         },
         "summary": "Delete a draft Campaign",
-        "description": "Deletes a draft Campaign permanently, cascading its audience links. Campaigns that are scheduled, sending, paused, sent, or cancelled cannot be deleted (`CampaignNotDraft`).\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Deletes a draft Campaign permanently, cascading its audience links. Campaigns that are scheduled, preparing, sending, paused, sent, or cancelled cannot be deleted (`CampaignNotDraft`).\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/{campaignId}/report": {
@@ -17895,7 +17895,7 @@
           }
         },
         "summary": "Duplicate a Campaign",
-        "description": "Duplicates any Campaign (draft, scheduled, sending, paused, sent, or cancelled) into a fresh independent draft copy with ` (copy)` appended to its subject, resetting schedule and delivery fields and clearing a deleted Provider Connection.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Duplicates any Campaign (draft, scheduled, preparing, sending, paused, sent, or cancelled) into a fresh independent draft copy with ` (copy)` appended to its subject, resetting schedule and delivery fields and clearing a deleted Provider Connection.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/{campaignId}/send": {
@@ -18681,7 +18681,7 @@
           }
         },
         "summary": "Cancel a Campaign",
-        "description": "Permanently cancels a sending or paused Campaign; unsent recipients are left unsent.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Permanently cancels a preparing, sending, or paused Campaign; preparation halts and unsent recipients are left unsent.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/{campaignId}/preview": {
