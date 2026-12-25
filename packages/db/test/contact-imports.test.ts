@@ -29,10 +29,8 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { DatabaseLive } from "../src/database.ts";
-import {
-  ContactImportsLive,
-  streamCsvUpload,
-} from "../src/repositories/contact-imports.ts";
+import { ContactImportsLive } from "../src/repositories/contact-imports.ts";
+import { streamPlatformUpload } from "../src/repositories/contact-imports/upload-stream.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { migratedDatabase, PostgresLive } from "./postgres.ts";
@@ -167,17 +165,25 @@ const collectCsvUploadStream = (
       readonly values: readonly string[];
     }[] = [];
 
-    const { headers, sampleRows } = yield* streamCsvUpload(stream, {
+    const { headers, sampleRows } = yield* streamPlatformUpload(stream, {
+      filename: "contacts.csv",
       onBatch: (batch) =>
         Effect.sync(() => {
-          stagedRows.push(...batch);
+          for (const row of batch) {
+            stagedRows.push({
+              rowNumber: row.rowNumber,
+              values: row.values,
+            });
+          }
         }),
+      onHeaders: () => Effect.void,
+      sourcePlatform: "csv",
     });
 
     return { headers, sampleRows, stagedRows };
   });
 
-describe(streamCsvUpload, () => {
+describe("streamPlatformUpload CSV UTF-8 and backpressure", () => {
   it.effect(
     "rejects non-UTF-8 CSV bytes with InvalidCsvFile instead of replacing invalid bytes",
     () =>
@@ -273,8 +279,9 @@ describe(streamCsvUpload, () => {
           )
         );
 
-        const result = yield* streamCsvUpload(gatedStream, {
+        const result = yield* streamPlatformUpload(gatedStream, {
           batchSize: 2,
+          filename: "contacts.csv",
           onBatch: (rows) =>
             Effect.gen(function* handleBatch() {
               events.push(`batch:${rows.map((r) => r.rowNumber).join(",")}`);
@@ -288,6 +295,7 @@ describe(streamCsvUpload, () => {
             Effect.sync(() => {
               events.push(`headers:${headers.join(",")}`);
             }),
+          sourcePlatform: "csv",
         });
 
         assert.deepStrictEqual(result.headers, ["email", "name"]);

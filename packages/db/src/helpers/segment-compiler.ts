@@ -11,6 +11,7 @@ import {
   collectSegmentReferences,
   ContactFieldTypeSchema,
   InvalidSegmentDefinition,
+  isValidIsoDate,
   TagNotFound,
   validateSegmentFieldPredicate,
 } from "@repo/domain";
@@ -130,7 +131,11 @@ const compileFieldComparisonValue = (
   }
 
   if (fieldType === "date") {
-    if (!Predicate.isString(value) || operator === "contains") {
+    if (
+      !Predicate.isString(value) ||
+      operator === "contains" ||
+      !isValidIsoDate(value)
+    ) {
       return;
     }
 

@@ -25,7 +25,6 @@ import {
   ListNotFound,
   newContactId,
   newSubscriptionId,
-  newSuppressionId,
   parseContactFieldFilterValue,
   SubscriptionStatusSchema,
   TagNotFound,
@@ -50,6 +49,7 @@ import {
 } from "../helpers/newest-first-page.ts";
 import { isUniqueConstraintViolation } from "../helpers/pg-errors.ts";
 import { requireLists } from "../helpers/require-lists.ts";
+import { upsertSuppression } from "../helpers/suppression-rules.ts";
 import {
   campaigns,
   contactConsentEvents,
@@ -1438,7 +1438,6 @@ export const ContactsLive = Layer.effect(
       remove: (id) =>
         Effect.gen(function* removeContact() {
           const organization = yield* currentOrganizationId;
-          const suppressionId = yield* withRandom(newSuppressionId);
 
           yield* db
             .transaction(() =>
@@ -1485,15 +1484,10 @@ export const ContactsLive = Layer.effect(
 
                 if (preserveSuppression) {
                   // WARNING: upgrade a removable `manual` Suppression to non-removable `unsubscribed` so opt-out/unsubscribe consent cannot be undone after deletion, while leaving existing bounce/complaint Suppressions untouched.
-                  yield* db
-                    .execute(sql`
-                      insert into suppressions (id, organization_id, email, reason)
-                      values (${suppressionId}, ${organization}, ${locked.email}, 'unsubscribed')
-                      on conflict (organization_id, lower(email)) do update
-                        set reason = 'unsubscribed'
-                        where suppressions.reason = 'manual'
-                    `)
-                    .pipe(Effect.orDie);
+                  yield* upsertSuppression(db, random, organization, {
+                    email: locked.email,
+                    reason: "unsubscribed",
+                  }).pipe(Effect.orDie);
                 }
 
                 yield* db
@@ -1631,13 +1625,14 @@ export const ContactsLive = Layer.effect(
                 changes.email !== undefined &&
                 changes.email.toLowerCase() !== locked.email.toLowerCase();
 
-              const flagsProvided = changes.addressFlags !== undefined;
+              const shouldUpdateFlags =
+                emailAddressChanged && changes.addressFlags !== undefined;
 
               const fieldsChanged =
                 writes.toDeleteFieldIds.length > 0 ||
                 writes.toUpsert.length > 0;
 
-              if (emailChanged || flagsProvided) {
+              if (emailChanged || shouldUpdateFlags) {
                 const contactUpdates: ContactUpdateValues = {
                   updatedAt: sql`now()`,
                 };
@@ -1646,7 +1641,7 @@ export const ContactsLive = Layer.effect(
                   contactUpdates.email = changes.email;
                 }
 
-                if (flagsProvided && changes.addressFlags !== undefined) {
+                if (shouldUpdateFlags && changes.addressFlags !== undefined) {
                   contactUpdates.addressFlags = [...changes.addressFlags];
                 }
 
@@ -1687,7 +1682,7 @@ export const ContactsLive = Layer.effect(
                   yield* onFieldsChanged(changed);
                 }
 
-                if (!emailChanged && !flagsProvided) {
+                if (!emailChanged && !shouldUpdateFlags) {
                   yield* db
                     .update(contacts)
                     .set({ updatedAt: sql`now()` })

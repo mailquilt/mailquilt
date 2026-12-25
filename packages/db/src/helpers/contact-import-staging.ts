@@ -30,12 +30,12 @@ const INVALID_UTF8_DETAIL =
   "The file isn't valid UTF-8. Save it as UTF-8 CSV and try again.";
 
 const MAILCHIMP_FILE_ORDER: Record<ContactImportRowDisposition, number> = {
-  complaint: 4,
-  hard_bounce: 2,
-  non_subscribed: 3,
-  opted_out: 5,
-  subscribed: 0,
-  unsubscribed: 1,
+  complaint: 0,
+  hard_bounce: 1,
+  non_subscribed: 4,
+  opted_out: 2,
+  subscribed: 5,
+  unsubscribed: 3,
 };
 
 /** One staged row buffered during CSV or platform ZIP ingestion. */

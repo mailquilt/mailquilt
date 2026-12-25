@@ -363,23 +363,29 @@ export const updateContact = (id: ContactId, changes: ContactChanges) =>
     if (changes.email === undefined) {
       updated = yield* contacts.update(id, changes, recordChangedFields);
     } else {
-      const organizations = yield* Organizations;
-      const settings = yield* organizations.addressCheckSettings;
+      const existing = yield* contacts.get(id);
 
-      const addressFlags = yield* checkContactEmail(
-        changes.email,
-        settings,
-        "api"
-      );
+      if (existing.email.toLowerCase() === changes.email.toLowerCase()) {
+        updated = yield* contacts.update(id, changes, recordChangedFields);
+      } else {
+        const organizations = yield* Organizations;
+        const settings = yield* organizations.addressCheckSettings;
 
-      updated = yield* contacts.update(
-        id,
-        {
-          ...changes,
-          addressFlags,
-        },
-        recordChangedFields
-      );
+        const addressFlags = yield* checkContactEmail(
+          changes.email,
+          settings,
+          "api"
+        );
+
+        updated = yield* contacts.update(
+          id,
+          {
+            ...changes,
+            addressFlags,
+          },
+          recordChangedFields
+        );
+      }
     }
 
     for (const field of changedFields) {

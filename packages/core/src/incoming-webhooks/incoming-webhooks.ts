@@ -11,6 +11,7 @@ import {
   OrganizationIdSchema,
 } from "@repo/domain";
 import type {
+  ContactFieldValue,
   ContactId,
   EventId,
   EventPropertiesRecord,
@@ -105,6 +106,10 @@ export interface IncomingWebhookPendingConfirmation {
 /** Newly persisted changes produced by `applyMapping` that trigger Automations. */
 export interface AppliedIncomingWebhookOutcome {
   readonly addedTagIds: readonly TagId[];
+  readonly changedFields: readonly {
+    readonly key: string;
+    readonly value: ContactFieldValue;
+  }[];
   readonly contactId: ContactId;
   readonly event: {
     readonly id: EventId;
@@ -733,6 +738,15 @@ export const receiveIncomingWebhook = (
 
     if (applied !== null) {
       yield* Effect.gen(function* emitWebhookTriggers() {
+        for (const field of applied.changedFields) {
+          yield* emitAutomationTrigger({
+            contactId: applied.contactId,
+            fieldKey: field.key,
+            kind: "field_changed",
+            value: field.value,
+          });
+        }
+
         if (applied.joinedListId !== null) {
           yield* emitAutomationTrigger({
             contactId: applied.contactId,

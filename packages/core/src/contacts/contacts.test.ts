@@ -1,13 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { ContactCsvRow, ContactId } from "@repo/domain";
+import type { Contact, ContactCsvRow, ContactId } from "@repo/domain";
 import {
   ContactIdSchema,
+  DEFAULT_ADDRESS_CHECK_SETTINGS,
   ListIdSchema,
   ListNotFound,
   OrganizationIdSchema,
   UserIdSchema,
 } from "@repo/domain";
 import { DateTime, Effect, Layer, Option, Ref, Stream } from "effect";
+import { Dns } from "effect/net";
 import { TestClock } from "effect/testing";
 
 import { CurrentUser } from "../account/current-user.ts";
@@ -19,7 +21,8 @@ import { Organizations } from "../organizations/organizations.ts";
 import { SecurityEvents } from "../organizations/security-events.ts";
 import type { NewSecurityEvent } from "../organizations/security-events.ts";
 import { ContactFields } from "./contact-fields.ts";
-import { Contacts, exportContacts } from "./contacts.ts";
+import { Contacts, exportContacts, updateContact } from "./contacts.ts";
+import type { ContactChanges } from "./contacts.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const USER_ID = UserIdSchema.make("usr_01h455vb4pex5vsknk084sn02q");
@@ -174,6 +177,80 @@ describe("exportContacts streaming", () => {
         assert.strictEqual(error._tag, "ListNotFound");
         assert.deepStrictEqual(yield* Ref.get(recordedEvents), []);
         assert.deepStrictEqual(yield* Ref.get(sentEmails), []);
+      })
+  );
+});
+
+describe("updateContact email hygiene preservation", () => {
+  it.effect(
+    "skips addressFlag replacement when email is unchanged modulo case",
+    () =>
+      Effect.gen(function* preservesFlagsOnUnchangedEmail() {
+        const existingContact = {
+          addressFlags: ["vendor-catch-all"],
+          addressVerificationStatus: "catch-all",
+          addressVerifiedAt: NOW,
+          createdAt: NOW,
+          email: "ada@example.com",
+          engagement: {
+            bounced: 0,
+            clicked: 0,
+            complained: 0,
+            lastClickedAt: null,
+            lastOpenedAt: null,
+            lastSentAt: null,
+            opened: 0,
+            sent: 0,
+            unsubscribed: 0,
+          },
+          fields: {},
+          id: CONTACT_1,
+          optedOutAt: null,
+          subscriptions: [],
+          suppression: null,
+          tags: [],
+        } satisfies Contact;
+
+        let capturedChanges: ContactChanges | undefined;
+        let checkedAddressSettings = false;
+
+        const contactsLayer = Layer.mock(Contacts, {
+          get: () => Effect.succeed(existingContact),
+          update: (_id, changes) =>
+            Effect.sync(() => {
+              capturedChanges = changes;
+
+              return {
+                ...existingContact,
+                email: changes.email ?? existingContact.email,
+              };
+            }),
+        });
+
+        const organizationsLayer = Layer.mock(Organizations, {
+          addressCheckSettings: Effect.sync(() => {
+            checkedAddressSettings = true;
+
+            return DEFAULT_ADDRESS_CHECK_SETTINGS;
+          }),
+        });
+
+        yield* updateContact(CONTACT_1, {
+          email: "ADA@example.com",
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              contactsLayer,
+              organizationsLayer,
+              Layer.mock(Dns.Dns, {}),
+              Layer.succeed(CurrentOrganization, { id: ORG_ID })
+            )
+          )
+        );
+
+        assert.isFalse(checkedAddressSettings);
+        assert.isDefined(capturedChanges);
+        assert.isUndefined(capturedChanges?.addressFlags);
       })
   );
 });

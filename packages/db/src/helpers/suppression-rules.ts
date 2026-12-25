@@ -1,6 +1,6 @@
 import type { ProviderFeedbackKind } from "@repo/core";
 import { newSuppressionId } from "@repo/domain";
-import type { OrganizationId } from "@repo/domain";
+import type { OrganizationId, SuppressionReason } from "@repo/domain";
 import { sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { Effect } from "effect";
@@ -11,6 +11,121 @@ import { compareAscii } from "./compare-ascii.ts";
 const SOFT_BOUNCES_TO_SUPPRESS = 3;
 
 const SOFT_BOUNCE_DAYS = 7;
+
+const SUPPRESSION_REASON_RANK: Record<SuppressionReason, number> = {
+  complaint: 4,
+  "hard-bounce": 3,
+  manual: 0,
+  "soft-bounce": 2,
+  unsubscribed: 1,
+};
+
+/**
+ * Inserts or monotonically upgrades Suppressions for a batch of addresses,
+ * ordered by lowercase email to prevent lock-order deadlocks on the unique
+ * `(organization_id, lower(email))` index.
+ *
+ * - `unsubscribed` upgrades only removable `manual` Suppressions.
+ * - `hard-bounce`, `soft-bounce`, and `complaint` upgrade `manual` and
+ *   `unsubscribed` Suppressions.
+ *
+ * Returns the IDs of rows inserted or upgraded.
+ */
+export const upsertSuppressionsBatch = (
+  db: EffectPgDatabase,
+  random: SecureRandom.SecureRandom["Service"],
+  organization: OrganizationId,
+  entries: readonly {
+    readonly email: string;
+    readonly reason: SuppressionReason;
+  }[]
+) =>
+  Effect.gen(function* upsertSuppressions() {
+    if (entries.length === 0) {
+      const emptyIds: readonly string[] = [];
+
+      return emptyIds;
+    }
+
+    const byLower = new Map<
+      string,
+      { readonly email: string; readonly reason: SuppressionReason }
+    >();
+
+    for (const entry of entries) {
+      const lower = entry.email.toLowerCase();
+      const existing = byLower.get(lower);
+
+      if (
+        existing === undefined ||
+        SUPPRESSION_REASON_RANK[entry.reason] >
+          SUPPRESSION_REASON_RANK[existing.reason]
+      ) {
+        byLower.set(lower, entry);
+      }
+    }
+
+    const ordered = [...byLower.entries()].toSorted(([a], [b]) =>
+      compareAscii(a, b)
+    );
+
+    const rows: {
+      readonly email: string;
+      readonly id: string;
+      readonly reason: SuppressionReason;
+    }[] = [];
+
+    for (const [, entry] of ordered) {
+      const id = yield* newSuppressionId.pipe(
+        Effect.provideService(SecureRandom.SecureRandom, random)
+      );
+
+      rows.push({
+        email: entry.email,
+        id,
+        reason: entry.reason,
+      });
+    }
+
+    const { rows: upserted } = yield* db.execute<{ readonly id: string }>(sql`
+      insert into suppressions (id, organization_id, email, reason)
+      select
+        u.id,
+        ${organization},
+        u.email,
+        u.reason
+      from jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) as u(
+        id text,
+        email text,
+        reason text
+      )
+      order by lower(u.email) asc
+      on conflict (organization_id, lower(email)) do update
+        set reason = excluded.reason
+        where (
+          excluded.reason = 'unsubscribed'
+          and suppressions.reason = 'manual'
+        )
+        or (
+          excluded.reason in ('hard-bounce', 'soft-bounce', 'complaint')
+          and suppressions.reason in ('manual', 'unsubscribed')
+        )
+      returning id
+    `);
+
+    return upserted.map((row) => row.id);
+  });
+
+/** Inserts or monotonically upgrades one Suppression using `upsertSuppressionsBatch`. */
+export const upsertSuppression = (
+  db: EffectPgDatabase,
+  random: SecureRandom.SecureRandom["Service"],
+  organization: OrganizationId,
+  entry: {
+    readonly email: string;
+    readonly reason: SuppressionReason;
+  }
+) => upsertSuppressionsBatch(db, random, organization, [entry]);
 
 /**
  * Applies bounce and complaint Suppression rules for an address: hard bounces
@@ -50,11 +165,12 @@ export const suppressAddressesForFeedbackBatch = (
       return;
     }
 
-    const immediateByLower = new Map<
-      string,
-      { readonly email: string; readonly kind: "hard-bounce" | "complaint" }
-    >();
+    const immediateEntries: {
+      readonly email: string;
+      readonly reason: "hard-bounce" | "complaint";
+    }[] = [];
 
+    const immediateLower = new Set<string>();
     const softByLower = new Map<string, string>();
 
     for (const entry of entries) {
@@ -64,55 +180,23 @@ export const suppressAddressesForFeedbackBatch = (
         if (!softByLower.has(lower)) {
           softByLower.set(lower, entry.email);
         }
-      } else if (!immediateByLower.has(lower)) {
-        immediateByLower.set(lower, { email: entry.email, kind: entry.kind });
+      } else {
+        immediateLower.add(lower);
+        immediateEntries.push({ email: entry.email, reason: entry.kind });
       }
     }
 
-    const immediateList = [...immediateByLower.entries()].toSorted(([a], [b]) =>
-      compareAscii(a, b)
-    );
-
-    if (immediateList.length > 0) {
-      const immediateRows: {
-        readonly email: string;
-        readonly id: string;
-        readonly reason: "hard-bounce" | "complaint";
-      }[] = [];
-
-      for (const [, entry] of immediateList) {
-        const id = yield* newSuppressionId.pipe(
-          Effect.provideService(SecureRandom.SecureRandom, random)
-        );
-
-        immediateRows.push({
-          email: entry.email,
-          id,
-          reason: entry.kind,
-        });
-      }
-
-      yield* db.execute(sql`
-        insert into suppressions (id, organization_id, email, reason)
-        select
-          u.id,
-          ${organization},
-          u.email,
-          u.reason
-        from jsonb_to_recordset(${JSON.stringify(immediateRows)}::jsonb) as u(
-          id text,
-          email text,
-          reason text
-        )
-        order by lower(u.email) asc
-        on conflict (organization_id, lower(email)) do update
-          set reason = excluded.reason
-          where suppressions.reason in ('manual', 'unsubscribed')
-      `);
+    if (immediateEntries.length > 0) {
+      yield* upsertSuppressionsBatch(
+        db,
+        random,
+        organization,
+        immediateEntries
+      );
     }
 
     const softList = [...softByLower.entries()]
-      .filter(([lower]) => !immediateByLower.has(lower))
+      .filter(([lower]) => !immediateLower.has(lower))
       .toSorted(([a], [b]) => compareAscii(a, b));
 
     if (softList.length === 0) {

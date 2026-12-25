@@ -152,6 +152,25 @@ export class Confirmations extends Context.Service<
       CurrentOrganizationTag
     >;
     /**
+     * Atomically claims a pending double opt-in confirmation send for
+     * `(listId, contactId)` before invoking the Provider so concurrent workers
+     * and post-send retries never deliver duplicates (ADR 0014). Returns
+     * `true` if claimed, or `false` if already claimed (or Contact is gone).
+     */
+    readonly claimDelivery: (claim: {
+      readonly contactId: ContactId;
+      readonly email: string;
+      readonly listId: ListId;
+    }) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+    /**
+     * Releases a confirmation send claim after a deferred Provider refusal so
+     * the queue retry may attempt delivery again.
+     */
+    readonly releaseClaim: (claim: {
+      readonly contactId: ContactId;
+      readonly listId: ListId;
+    }) => Effect.Effect<void, never, CurrentOrganizationTag>;
+    /**
      * Records a sent confirmation email's Provider message ID so SES bounces
      * and complaints can match it back to the address and apply Suppression
      * rules. Duplicate message IDs are ignored.
@@ -388,6 +407,10 @@ export const sendConfirmationEmail = (
     }
 
     const recheckPending = Effect.gen(function* recheckPendingConfirmation() {
+      if (yield* isOrganizationBillingReadOnly) {
+        return Option.none();
+      }
+
       const rechecked = yield* confirmations.pendingFor(
         message.listId,
         message.contactId
@@ -492,11 +515,27 @@ export const sendConfirmationEmail = (
       }
     }
 
+    const claimKey = {
+      contactId: message.contactId,
+      listId: message.listId,
+    };
+
+    const claimed = yield* confirmations.claimDelivery({
+      ...claimKey,
+      email: current.email,
+    });
+
+    if (!claimed) {
+      return;
+    }
+
     const sent = yield* sendThrough(active, email).pipe(
       Effect.map(Option.some),
       Effect.catchTag("SendDeferred", (deferred) => {
         if (attempt <= QUEUE_RETRIES) {
-          return Effect.fail(new BatchDeferred());
+          return confirmations
+            .releaseClaim(claimKey)
+            .pipe(Effect.andThen(Effect.fail(new BatchDeferred())));
         }
 
         // WARNING: never log the recipient's email address or message content (docs/security.md).

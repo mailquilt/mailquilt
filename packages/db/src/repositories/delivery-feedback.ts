@@ -9,11 +9,7 @@ import type {
   DeliveryFeedbackBatchItem,
   ProviderFeedbackKind,
 } from "@repo/core";
-import {
-  CampaignIdSchema,
-  evaluateDeliveryHealth,
-  newSuppressionId,
-} from "@repo/domain";
+import { CampaignIdSchema, evaluateDeliveryHealth } from "@repo/domain";
 import type { OrganizationId } from "@repo/domain";
 import { sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
@@ -21,7 +17,10 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
 import { compareAscii } from "../helpers/compare-ascii.ts";
-import { suppressAddressesForFeedbackBatch } from "../helpers/suppression-rules.ts";
+import {
+  suppressAddressesForFeedbackBatch,
+  upsertSuppression,
+} from "../helpers/suppression-rules.ts";
 import { contactConsentEvents } from "../schema.ts";
 
 const SNS_EXPIRY_DELETE_BATCH_SIZE = 5000;
@@ -279,12 +278,38 @@ const matchByCandidates = (
   }
 };
 
+interface ConfirmationTargetCandidate {
+  readonly complained: boolean;
+  readonly hardBounced: boolean;
+  readonly providerMessageId: string;
+  readonly softBounced: boolean;
+}
+
+const isCandidateMarkedForKind = (
+  candidate: ConfirmationTargetCandidate,
+  kind: ProviderFeedbackKind
+) => {
+  if (kind === "hard-bounce") {
+    return candidate.hardBounced;
+  }
+
+  if (kind === "complaint") {
+    return candidate.complained;
+  }
+
+  return candidate.softBounced;
+};
+
 const resolveItemList = (
   freshItems: readonly DeliveryFeedbackBatchItem[],
   bySource: ReturnType<typeof indexLookupRows>,
-  confirmationTargets: ReadonlyMap<string, string>
+  confirmationTargets: ReadonlyMap<
+    string,
+    readonly ConfirmationTargetCandidate[]
+  >
 ) => {
   const resolved: ResolvedFeedbackItem[] = [];
+  const assignedConfirmationKeys = new Set<string>();
 
   for (const { feedback } of freshItems) {
     if ("target" in feedback) {
@@ -315,17 +340,31 @@ const resolveItemList = (
           source: "transactional",
         });
       } else {
-        const providerMessageId = confirmationTargets.get(
+        const candidates = confirmationTargets.get(
           pairKey(target.contactId, expectedRecipient.toLowerCase())
         );
 
-        if (providerMessageId !== undefined) {
-          resolved.push({
-            expectedRecipient,
-            kind,
-            providerMessageId,
-            source: "confirmation",
-          });
+        if (candidates !== undefined && candidates.length > 0) {
+          const chosen =
+            candidates.find(
+              (candidate) =>
+                !isCandidateMarkedForKind(candidate, kind) &&
+                !assignedConfirmationKeys.has(
+                  `${kind}\0${candidate.providerMessageId}`
+                )
+            ) ?? candidates[0];
+
+          if (chosen !== undefined) {
+            assignedConfirmationKeys.add(
+              `${kind}\0${chosen.providerMessageId}`
+            );
+            resolved.push({
+              expectedRecipient,
+              kind,
+              providerMessageId: chosen.providerMessageId,
+              source: "confirmation",
+            });
+          }
         }
       }
 
@@ -765,7 +804,7 @@ export const DeliveryFeedbackLive = Layer.effect(
       }[]
     ) =>
       Effect.gen(function* lookupConfirmations() {
-        const result = new Map<string, string>();
+        const result = new Map<string, ConfirmationTargetCandidate[]>();
 
         if (keys.length === 0) {
           return result;
@@ -779,14 +818,20 @@ export const DeliveryFeedbackLive = Layer.effect(
         );
 
         const { rows } = yield* db.execute<{
+          readonly complained: boolean;
           readonly contact_id: string;
           readonly email_lower: string;
+          readonly hard_bounced: boolean;
           readonly provider_message_id: string;
+          readonly soft_bounced: boolean;
         }>(sql`
-          select distinct on (d.contact_id, lower(d.email))
+          select
             d.contact_id,
             lower(d.email) as email_lower,
-            d.provider_message_id
+            d.provider_message_id,
+            d.hard_bounced_at is not null as hard_bounced,
+            d.soft_bounced_at is not null as soft_bounced,
+            d.complained_at is not null as complained
           from confirmation_deliveries as d
           inner join jsonb_to_recordset(${payload}::jsonb) as k(
             contact_id text,
@@ -796,6 +841,7 @@ export const DeliveryFeedbackLive = Layer.effect(
            and lower(d.email) = k.email_lower
           where d.organization_id = ${organization}
             and d.provider_message_id not like 'sync-bounce:%'
+            and d.provider_message_id not like 'claim:%'
           order by
             d.contact_id asc,
             lower(d.email) asc,
@@ -804,10 +850,22 @@ export const DeliveryFeedbackLive = Layer.effect(
         `);
 
         for (const row of rows) {
-          result.set(
-            pairKey(row.contact_id, row.email_lower),
-            row.provider_message_id
-          );
+          const key = pairKey(row.contact_id, row.email_lower);
+
+          const candidate: ConfirmationTargetCandidate = {
+            complained: row.complained,
+            hardBounced: row.hard_bounced,
+            providerMessageId: row.provider_message_id,
+            softBounced: row.soft_bounced,
+          };
+
+          const existing = result.get(key);
+
+          if (existing === undefined) {
+            result.set(key, [candidate]);
+          } else {
+            existing.push(candidate);
+          }
         }
 
         return result;
@@ -1607,15 +1665,10 @@ export const DeliveryFeedbackLive = Layer.effect(
           return;
         }
 
-        const id = yield* newSuppressionId.pipe(
-          Effect.provideService(SecureRandom.SecureRandom, random)
-        );
-
-        yield* db.execute(sql`
-          insert into suppressions (id, organization_id, email, reason)
-          values (${id}, ${organization}, ${normalizedEmail}, 'unsubscribed')
-          on conflict (organization_id, lower(email)) do nothing
-        `);
+        yield* upsertSuppression(db, random, organization, {
+          email: normalizedEmail,
+          reason: "unsubscribed",
+        });
       });
 
     const resolveExistingContactId = (

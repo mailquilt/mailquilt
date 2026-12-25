@@ -34,6 +34,9 @@ interface PendingConfirmationRow {
   readonly provider_connection_id: string | null;
 }
 
+const confirmationClaimKey = (listId: string, contactId: string) =>
+  `claim:${listId}:${contactId}`;
+
 /**
  * Double opt-in confirmation reads and transitions in Postgres. Every query
  * is scoped to the token or queue message's Organization. A failed query is a
@@ -272,6 +275,43 @@ export const ConfirmationsLive = Layer.effect(
           }));
         }).pipe(Effect.orDie),
 
+      claimDelivery: ({ contactId, email, listId }) =>
+        Effect.gen(function* claimConfirmationDelivery() {
+          const organization = yield* currentOrganizationId;
+          const claimId = confirmationClaimKey(listId, contactId);
+
+          const { rows } = yield* db.execute<{
+            readonly provider_message_id: string;
+          }>(sql`
+            insert into confirmation_deliveries (
+              organization_id,
+              provider_message_id,
+              contact_id,
+              email
+            )
+            select ${organization}, ${claimId}, c.id, ${email}
+            from contacts as c
+            where c.organization_id = ${organization}
+              and c.id = ${contactId}
+            on conflict (organization_id, provider_message_id) do nothing
+            returning provider_message_id
+          `);
+
+          return rows.length > 0;
+        }).pipe(Effect.orDie),
+
+      releaseClaim: ({ contactId, listId }) =>
+        Effect.gen(function* releaseConfirmationClaim() {
+          const organization = yield* currentOrganizationId;
+          const claimId = confirmationClaimKey(listId, contactId);
+
+          yield* db.execute(sql`
+            delete from confirmation_deliveries
+            where organization_id = ${organization}
+              and provider_message_id = ${claimId}
+          `);
+        }).pipe(Effect.orDie),
+
       recordDelivery: (delivery) =>
         Effect.gen(function* recordConfirmationDelivery() {
           const organization = yield* currentOrganizationId;
@@ -332,12 +372,12 @@ export const ConfirmationsLive = Layer.effect(
 
               const [row] = rows;
 
-              if (row !== undefined) {
+              if (row !== undefined || kind === "hard-bounce") {
                 yield* suppressAddressForFeedback(
                   db,
                   random,
                   organization,
-                  row.email,
+                  row?.email ?? email,
                   kind
                 );
               }
