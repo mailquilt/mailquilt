@@ -954,7 +954,11 @@ describe("providers page", () => {
         })
       ),
       http.get("*/api/account/step-up", () =>
-        HttpResponse.json({ hasPassword: true, socialProviders: [] })
+        HttpResponse.json({
+          hasPassword: true,
+          socialProviders: [],
+          twoFactorEnabled: false,
+        })
       ),
       http.post("*/api/account/step-up", () => {
         stepUpConfirmed = true;
