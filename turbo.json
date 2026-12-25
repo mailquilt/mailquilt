@@ -7,6 +7,15 @@
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": [".output/**", "dist/**"]
     },
+    "dashboard#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "$TURBO_ROOT$/packages/api/src/public-pages/public-pages.css"
+      ],
+      "outputs": [".output/**", "dist/**"]
+    },
     "docs#build": {
       "dependsOn": ["^build"],
       "env": ["PUBLIC_APP_URL", "PUBLIC_PAGES_URL", "PUBLIC_WAITLIST_URL"],
