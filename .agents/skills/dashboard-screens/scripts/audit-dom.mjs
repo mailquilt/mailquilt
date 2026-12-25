@@ -320,11 +320,62 @@ export const auditDomInPage = () => {
     }
   );
 
+  const outerRingSpread = (element) => {
+    const raw = getComputedStyle(element).boxShadow;
+
+    if (!raw || raw === "none") {
+      return 0;
+    }
+
+    let maxSpread = 0;
+    let depth = 0;
+    let start = 0;
+    const layers = [];
+
+    for (let i = 0; i <= raw.length; i += 1) {
+      const ch = raw[i];
+
+      if (ch === "(") {
+        depth += 1;
+      } else if (ch === ")") {
+        depth = Math.max(0, depth - 1);
+      } else if ((ch === "," || i === raw.length) && depth === 0) {
+        layers.push(raw.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+
+    for (const layer of layers) {
+      if (/\binset\b/u.test(layer)) {
+        continue;
+      }
+
+      const lengths = layer.match(/-?\d+(?:\.\d+)?px/gu);
+
+      if (lengths && lengths.length >= 4) {
+        const ox = Number.parseFloat(lengths[0]);
+        const oy = Number.parseFloat(lengths[1]);
+        const blur = Number.parseFloat(lengths[2]);
+        const spread = Number.parseFloat(lengths[3]);
+
+        if (ox === 0 && oy === 0 && blur === 0 && spread > maxSpread) {
+          maxSpread = spread;
+        }
+      }
+    }
+
+    return maxSpread;
+  };
+
+  const paintedHeight = (element, rect) =>
+    rect.height + outerRingSpread(element) * 2;
+
   const seenHeightPairs = new Set();
 
   for (let i = 0; i < controls.length; i += 1) {
     const a = controls[i];
     const ra = a.getBoundingClientRect();
+    const ha = paintedHeight(a, ra);
     const cyA = ra.top + ra.height / 2;
 
     for (let j = i + 1; j < controls.length; j += 1) {
@@ -350,15 +401,16 @@ export const auditDomInPage = () => {
       }
 
       const rb = b.getBoundingClientRect();
+      const hb = paintedHeight(b, rb);
       const cyB = rb.top + rb.height / 2;
       const horizontalGap = Math.max(rb.left - ra.right, ra.left - rb.right);
-      const heightDiff = Math.abs(ra.height - rb.height);
+      const heightDiff = Math.abs(ha - hb);
 
       if (
         Math.abs(cyA - cyB) <= 10 &&
         horizontalGap >= -1 &&
         horizontalGap <= 24 &&
-        heightDiff > 2
+        heightDiff >= 2
       ) {
         const labelA = (
           a.getAttribute("aria-label") ||
@@ -376,13 +428,13 @@ export const auditDomInPage = () => {
         )
           .trim()
           .slice(0, 28);
-        const pairKey = `${labelA}|${Math.round(ra.height)}|${labelB}|${Math.round(rb.height)}`;
+        const pairKey = `${labelA}|${Math.round(ha)}|${labelB}|${Math.round(hb)}`;
 
         if (!seenHeightPairs.has(pairKey) && heightMismatches.length < 15) {
           seenHeightPairs.add(pairKey);
           heightMismatches.push({
-            a: `${labelA} (${Math.round(ra.height)}px)`,
-            b: `${labelB} (${Math.round(rb.height)}px)`,
+            a: `${labelA} (${Math.round(ha)}px)`,
+            b: `${labelB} (${Math.round(hb)}px)`,
             diffPx: Math.round(heightDiff),
           });
         }
