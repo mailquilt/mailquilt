@@ -19,7 +19,6 @@ import {
   formatPastDueBannerCopy,
   formatReadOnlyBannerCopy,
   formatShortBillingDate,
-  isTrialAccountEligibleForExtension,
   isTrialEndedReadOnly,
 } from "./billing-plans.ts";
 import {
@@ -213,7 +212,6 @@ const TrialEndedReadOnlyBanner = ({
 }) => {
   const eligible = canExtendTrial(account, role);
 
-  const accountEligibleExceptRole = isTrialAccountEligibleForExtension(account);
   const isSharedAccount = account.organizationCount > 1;
 
   let title = isOwner
@@ -289,7 +287,7 @@ const TrialEndedReadOnlyBanner = ({
               Sending is paused{deletionPhrase}.{" "}
               {isOwner
                 ? "Choose a plan to keep your data and resume sending."
-                : `Ask the account owner to choose a plan${accountEligibleExceptRole ? " or extend the trial" : ""}.`}
+                : "Ask the billing account owner to choose a plan."}
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">

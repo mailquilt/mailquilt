@@ -870,13 +870,24 @@ describe("billing usage flusher & alerts unit guards", () => {
         yield* flusher.flushPendingUsage;
 
         const batchFlush = recordedQueries.find((entry) =>
-          entry.sql.includes("with batch(")
+          entry.sql.includes("with batch as (")
         );
 
         assert.isDefined(batchFlush);
         assert.include(batchFlush?.sql ?? "", "from upserted u2");
         assert.include(batchFlush?.sql ?? "", "not exists");
-        assert.isTrue(batchFlush?.params.includes(7));
+
+        const batchPayload: unknown = JSON.parse(String(batchFlush?.params[0]));
+        assert.isTrue(Array.isArray(batchPayload));
+        assert.deepStrictEqual(batchPayload, [
+          {
+            billing_account_id: ACCOUNT_ID,
+            delta: 7,
+            organization_id: ORG_ID,
+            period_end: PERIOD_END.toISOString(),
+            period_start: PERIOD_START.toISOString(),
+          },
+        ]);
 
         yield* Scope.close(scope, Exit.void);
       })

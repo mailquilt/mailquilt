@@ -1435,7 +1435,8 @@ const ActivePlanDetailsSection = ({
   const total = billingTotalBreakdown(account);
   const isSharedAccount = account.organizationCount > 1;
 
-  const showOrganizationsRow = account.plan === "agency" || isSharedAccount;
+  const showOrganizationsRow =
+    isOwner && (account.plan === "agency" || isSharedAccount);
 
   const planAbout =
     account.plan === "agency" || isSharedAccount
@@ -1914,7 +1915,7 @@ const ActiveOrPastDueBillingView = ({
           perOrganizationAllowance={perOrgAllowance}
         />
 
-        {showAddOns ? (
+        {isOwner && showAddOns ? (
           <AddOnsSection
             account={account}
             billingConfigured={billingConfigured}

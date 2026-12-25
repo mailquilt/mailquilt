@@ -151,6 +151,7 @@ const LATE = {
   id: "org_01h455vb4pex5vsknk084sn02s",
   name: "Late Gazette",
   onboardingGoal: null,
+  ownBillingAccount: true,
   postalAddress: null,
   role: "owner",
   suspendedAt: null,

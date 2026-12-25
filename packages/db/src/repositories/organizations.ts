@@ -139,7 +139,7 @@ const decodeOrganizationRow = (row: {
   readonly id: string;
   readonly name: string;
   readonly onboardingGoal: string | null;
-  readonly ownBillingAccount?: boolean | undefined;
+  readonly ownBillingAccount: boolean;
   readonly postalAddress: string | null;
   readonly role: string;
   readonly suspendedAt: Date | null;
@@ -154,10 +154,11 @@ const decodeOrganizationRow = (row: {
         ? null
         : yield* decodeTrackingDomainCheck(row.trackingDomainLastCheck);
 
-    const payload = {
+    return yield* decodeOrganization({
       id: row.id,
       name: row.name,
       onboardingGoal: row.onboardingGoal,
+      ownBillingAccount: row.ownBillingAccount,
       postalAddress: row.postalAddress,
       role: row.role,
       suspendedAt: toNullableUtc(row.suspendedAt),
@@ -165,16 +166,7 @@ const decodeOrganizationRow = (row: {
       trackingDomain: row.trackingDomain,
       trackingDomainLastCheck,
       trackingDomainVerifiedAt: toNullableUtc(row.trackingDomainVerifiedAt),
-    };
-
-    if (row.ownBillingAccount !== undefined) {
-      return yield* decodeOrganization({
-        ...payload,
-        ownBillingAccount: row.ownBillingAccount,
-      });
-    }
-
-    return yield* decodeOrganization(payload);
+    });
   });
 
 const ORGANIZATION_COLUMNS = {

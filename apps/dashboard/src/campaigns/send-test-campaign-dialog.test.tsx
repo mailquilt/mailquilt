@@ -24,6 +24,7 @@ const ORG = Schema.decodeSync(Organization)({
   id: OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q"),
   name: "Acme Newsletter",
   onboardingGoal: null,
+  ownBillingAccount: true,
   postalAddress: "100 Main St",
   role: "owner",
   suspendedAt: null,

@@ -195,6 +195,29 @@ const clientWithClockCookie = (cookie: string) =>
     );
   });
 
+const clientWithClockApiKey = (token: string) =>
+  Effect.gen(function* makeClockedApiKeyClient() {
+    const fetchWithClock = yield* AppFetchWithClock;
+    const clock = yield* Clock.Clock;
+
+    const clockedFetch: typeof globalThis.fetch = (input, init) =>
+      Effect.runPromise(
+        fetchWithClock(input, init).pipe(
+          Effect.provideService(Clock.Clock, clock)
+        )
+      );
+
+    return yield* HttpApiClient.make(MailquiltApi, {
+      baseUrl: APP_URL,
+      transformClient: HttpClient.mapRequest(
+        HttpClientRequest.setHeader("authorization", `Bearer ${token}`)
+      ),
+    }).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(FetchHttpClient.Fetch, clockedFetch)
+    );
+  });
+
 const clockedAdminClient = Effect.gen(function* makeClockedAdminClient() {
   return yield* clientWithClockCookie(yield* InstanceAdminCookie);
 });
@@ -1250,6 +1273,24 @@ layer(
             "member"
           );
 
+          const clientOnlyOwner = yield* inviteAndJoin(
+            agencyOwner,
+            org1Setup.org.id,
+            "owner"
+          );
+
+          const org1ApiKey = yield* agencyOwner.apiKeys.create({
+            params: org1Setup.params,
+            payload: {
+              name: "Agency Transactional Key",
+              scopes: ["transactional:send", "transactional:read"],
+            },
+          });
+
+          const org1ApiKeyClient = yield* clientWithClockApiKey(
+            org1ApiKey.token
+          );
+
           const agencyBilling = yield* agencyOwner.billing.get({
             params: org1Setup.params,
           });
@@ -1341,6 +1382,27 @@ layer(
             assert.strictEqual(org1CapErr.scope, "organization");
             assert.strictEqual(org1CapErr.allowance, 1_000_000);
             assert.strictEqual(org1CapErr.limit, 1_000_000);
+          }
+
+          const clientOwnerOrgCapErr = yield* clientOnlyOwner.client.campaigns
+            .send({
+              params: {
+                campaignId: org1Campaign.id,
+                organizationId: org1Setup.org.id,
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(
+            clientOwnerOrgCapErr._tag,
+            "PlanVolumeLimitReached"
+          );
+
+          if (clientOwnerOrgCapErr._tag === "PlanVolumeLimitReached") {
+            assert.strictEqual(clientOwnerOrgCapErr.scope, "organization");
+            assert.strictEqual(clientOwnerOrgCapErr.allowance, 1_000_000);
+            assert.strictEqual(clientOwnerOrgCapErr.limit, 1_000_000);
+            assert.strictEqual(clientOwnerOrgCapErr.sentCount, 1_000_000);
           }
 
           const org2Campaign = yield* agencyOwner.campaigns.create({
@@ -1444,6 +1506,28 @@ layer(
             assert.strictEqual(org1CombinedBlocked.limit, 10_000_000);
           }
 
+          const clientOwnerCombinedBlocked =
+            yield* clientOnlyOwner.client.campaigns
+              .send({
+                params: {
+                  campaignId: org1Campaign.id,
+                  organizationId: org1Setup.org.id,
+                },
+              })
+              .pipe(Effect.flip);
+
+          assert.strictEqual(
+            clientOwnerCombinedBlocked._tag,
+            "PlanVolumeLimitReached"
+          );
+
+          if (clientOwnerCombinedBlocked._tag === "PlanVolumeLimitReached") {
+            assert.strictEqual(clientOwnerCombinedBlocked.scope, "account");
+            assert.isNull(clientOwnerCombinedBlocked.allowance);
+            assert.isNull(clientOwnerCombinedBlocked.limit);
+            assert.isNull(clientOwnerCombinedBlocked.sentCount);
+          }
+
           const org1CombinedTrxOk = yield* agencyOwner.transactional.send({
             headers: {},
             params: org1Setup.params,
@@ -1485,6 +1569,30 @@ layer(
           if (org1CombinedTrxBlocked._tag === "PlanVolumeLimitReached") {
             assert.strictEqual(org1CombinedTrxBlocked.scope, "account");
             assert.strictEqual(org1CombinedTrxBlocked.limit, 11_000_000);
+          }
+
+          const apiKeyCombinedTrxBlocked = yield* org1ApiKeyClient.transactional
+            .send({
+              headers: {},
+              params: org1Setup.params,
+              payload: {
+                html: "<p>API key combined buffer blocked</p>",
+                subject: "API key combined buffer blocked",
+                to: ContactEmail.make(uniqueEmail()),
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(
+            apiKeyCombinedTrxBlocked._tag,
+            "PlanVolumeLimitReached"
+          );
+
+          if (apiKeyCombinedTrxBlocked._tag === "PlanVolumeLimitReached") {
+            assert.strictEqual(apiKeyCombinedTrxBlocked.scope, "account");
+            assert.isNull(apiKeyCombinedTrxBlocked.allowance);
+            assert.isNull(apiKeyCombinedTrxBlocked.limit);
+            assert.isNull(apiKeyCombinedTrxBlocked.sentCount);
           }
         }).pipe(Effect.provide(TestClock.layer()))
     );

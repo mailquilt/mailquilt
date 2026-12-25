@@ -857,9 +857,25 @@ describe(GlobalBillingBanner, () => {
     await expect(
       screen.findByText("Your organization’s 14-day free trial has ended")
     ).resolves.toBeDefined();
-    expect(screen.getByRole("link", { name: "Export contacts" })).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Choose a plan" })).toBeNull();
+    expect({
+      askOwnerShown:
+        screen.queryByText(
+          /Ask the billing account owner to choose a plan\./u
+        ) !== null,
+      choosePlanShown:
+        screen.queryByRole("link", { name: "Choose a plan" }) !== null,
+      exportContactsShown:
+        screen.queryByRole("link", { name: "Export contacts" }) !== null,
+      extendShown:
+        screen.queryByRole("button", { name: "Extend 7 days" }) !== null,
+      extendTextShown: screen.queryByText(/extend the trial/iu) !== null,
+    }).toStrictEqual({
+      askOwnerShown: true,
+      choosePlanShown: false,
+      exportContactsShown: true,
+      extendShown: false,
+      extendTextShown: false,
+    });
   });
 
   it("shows Extend 7 days on Day-13 expiring-soon banner for eligible 0-send owners and hides it after sending or extending", async () => {

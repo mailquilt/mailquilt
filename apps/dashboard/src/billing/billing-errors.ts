@@ -47,7 +47,7 @@ export const billingActionErrorMessage = (error: Error, fallback: string) =>
       HighVolumeVerificationRequired:
         "Adding capacity past 10M emails/month requires one-time high-volume account verification by the Mailquilt team.",
       InsufficientRole:
-        "Only an organization owner can manage the plan or billing.",
+        "Only the billing account owner can manage the plan or billing.",
       PlanVolumeLimitReached: (err) =>
         err instanceof PlanVolumeLimitReached
           ? planVolumeLimitMessage(err)

@@ -32585,6 +32585,7 @@
           "trackingDomainLastCheck",
           "suspendedAt",
           "suspendedReason",
+          "ownBillingAccount",
           "role"
         ],
         "additionalProperties": false

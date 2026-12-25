@@ -2938,4 +2938,37 @@ describe("trial extension CTA", () => {
     ).resolves.toBeDefined();
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
+
+  it("hides account-wide Add-ons, Organizations row, and redundant per-org allowance suffix for non-owners on a redacted Agency plan", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            isBillingAccountOwner: false,
+            monthlySendLimit: 1_000_000,
+            organizationCount: 1,
+            organizationLimit: 1,
+            ownerUserId: null,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: "agency",
+            status: "active",
+          })
+        )
+      )
+    );
+
+    renderSettingsBilling({ organization: MEMBER_ORG });
+
+    const planRegion = await screen.findByRole("region", { name: "Plan" });
+
+    expect(planRegion.textContent).toContain("Up to 1,000,000 emails/month");
+    expect(planRegion.textContent).not.toContain("per organization");
+    expect(within(planRegion).queryByText("Organizations")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Add-ons" })).toBeNull();
+    expect(
+      screen.getByText(
+        "Only the billing account owner can change the plan or open billing."
+      )
+    ).toBeDefined();
+  });
 });

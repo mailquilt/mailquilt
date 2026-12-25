@@ -22,7 +22,7 @@ On Mailquilt Cloud (`MAILQUILT_HOSTED=true`), billing attaches to a **Billing Ac
 - **Pro and Scale (1:1):** When you create your first Organization on Mailquilt Cloud, Mailquilt automatically creates a 14-day `trialing` Billing Account linked to it (supporting up to 2 Organizations during the trial so teams and agencies can evaluate multi-Organization isolation).
 - **Agency (N:1):** One Billing Account owns **5 included isolated Organizations** (plus optional extra Organizations) under one Creem invoice and one combined send pool.
 - **Strict tenant isolation preserved:** Even when multiple client Organizations share an Agency Billing Account, every Organization keeps complete data isolation—zero shared Contacts, Lists, Tags, Segments, Templates, Campaigns, Automations, or Provider Credentials.
-- **Scoped usage visibility:** Any Member of an Organization can view billing status (`GET /api/organizations/:organizationId/billing`). On Agency Plans, the Billing Account owner sees the per-Organization `organizationBreakdown` across all Organizations in the account, while a Member invited to only one client Organization sees only Organizations they belong to. Only Organization **owners** can open checkout, open the customer portal, change Plans, or request high-volume verification.
+- **Scoped usage visibility:** Any Member of an Organization can view billing status (`GET /api/organizations/:organizationId/billing`). On Agency Plans, the Billing Account owner sees the per-Organization `organizationBreakdown` across all Organizations in the account, while a Member invited to only one client Organization sees only Organizations they belong to. Only the **Billing Account owner** (who must also be an Organization owner) can open checkout, open the customer portal, change Plans, or request high-volume verification.
 
 ## Plans and allowances
 
@@ -87,9 +87,9 @@ On **Agency** Plans, per-Organization caps (1M / 1.1M soft buffer) and the combi
 Before purchasing extra 10M/month send-volume blocks (`extraVolumeBlocks > 0`) on Scale or Agency, a Billing Account must complete a one-time high-volume check:
 
 1. Attempting a Plan upgrade (`PUT /api/organizations/:organizationId/billing/plan`) with `extraVolumeBlocks > 0` before verification returns `409 HighVolumeVerificationRequired`.
-2. An Organization owner requests verification from **Billing** (`/billing`, or `POST /api/organizations/:organizationId/billing/high-volume-verification-request`), which idempotently stamps `highVolumeVerificationRequestedAt`.
-3. An instance admin reviews pending accounts (`GET /api/instance/billing-accounts`) and marks the account verified (`PUT /api/instance/billing-accounts/:billingAccountId/high-volume-verification`), setting `highVolumeVerifiedAt`.
-4. Once verified, the owner can add 10M/month blocks cleanly through `PUT /api/organizations/:organizationId/billing/plan`.
+2. The Billing Account owner (who must also be an Organization owner) requests verification from **Billing** (`/billing`, or `POST /api/organizations/:organizationId/billing/high-volume-verification-request`), which idempotently stamps `highVolumeVerificationRequestedAt`.
+3. An instance admin reviews pending accounts (`GET /api/instance/billing-accounts`) and marks the account verified (`PUT /api/instance/billing-accounts/:billingAccountId/high-volume-verification`), setting `highVolumeVerifiedAt`. Mailquilt emails the Billing Account owner when verification is approved, declined, or revoked.
+4. Once verified, the Billing Account owner can add 10M/month blocks cleanly through `PUT /api/organizations/:organizationId/billing/plan`.
 
 ## Creem Merchant of Record integration
 

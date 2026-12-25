@@ -6,6 +6,7 @@ import {
   ListNotFound,
   OrganizationLimitReached,
   OrganizationSuspended,
+  PlanVolumeLimitReached,
   RateLimited,
   RecentSignInRequired,
   SignInRequired,
@@ -27,6 +28,10 @@ import {
   isTerminalClientError,
   retryUnlessSignedOut,
 } from "./api.ts";
+import {
+  billingActionErrorMessage,
+  planVolumeLimitMessage,
+} from "./billing/billing-errors.ts";
 
 const extractTag = (
   annotations: Schema.Annotations.Annotations | undefined
@@ -144,6 +149,28 @@ describe("api error mapping", () => {
     expect(readOnly).not.toBe(FALLBACK);
     expect(readOnly).toContain("read-only");
     expect(readOnly).toContain("Go to Billing");
+  });
+
+  it("maps PlanVolumeLimitReached with redacted null counts without formatting nulls or leaking quota numbers", () => {
+    const message = planVolumeLimitMessage(
+      new PlanVolumeLimitReached({
+        allowance: null,
+        limit: null,
+        plan: "agency",
+        scope: "account",
+        sentCount: null,
+      })
+    );
+
+    expect(message).toBe(
+      "Your monthly send cap has been reached. New campaigns are paused with no overage charges; ask the billing account owner to upgrade the plan or add capacity in Billing to send immediately."
+    );
+    expect(
+      billingActionErrorMessage(
+        new InsufficientRole({ required: "owner" }),
+        FALLBACK
+      )
+    ).toBe("Only the billing account owner can manage the plan or billing.");
   });
 
   it.each([
