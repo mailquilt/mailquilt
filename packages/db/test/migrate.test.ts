@@ -2735,11 +2735,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
             }
           }
 
-          yield* Effect.gen(function* applyPrior() {
-            const db = yield* Database;
-
-            yield* migrate(db, { migrationsFolder: priorDir });
-          }).pipe(Effect.provide(DatabaseLive), Effect.provide(client));
+          yield* migrateFromOneReplica(url, priorDir);
 
           yield* Effect.gen(function* seedLegacyWaits() {
             const sql = yield* SqlClient.SqlClient;
@@ -2797,7 +2793,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
             yield* sql`insert into organizations (id, name) values ('org_wait', 'Acme')`;
             yield* sql`
               insert into automations (id, organization_id, name, status, draft_definition)
-              values ('aut_wait', 'org_wait', 'Legacy Wait', 'active', ${legacyDraft}::jsonb)
+              values ('aut_wait', 'org_wait', 'Legacy Wait', 'draft', ${legacyDraft}::jsonb)
             `;
             yield* sql`
               insert into automation_versions (id, organization_id, automation_id, version_number, trigger, entry_step_id, steps)
@@ -2810,6 +2806,11 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
                 'w_days',
                 ${legacySteps}::jsonb
               )
+            `;
+            yield* sql`
+              update automations
+              set status = 'active', published_version_id = 'auv_wait'
+              where id = 'aut_wait'
             `;
           }).pipe(Effect.provide(client));
 

@@ -3694,7 +3694,7 @@ layer(TestApp, { timeout: "3 minutes" })(
           assert.isTrue(
             refreshedContact.tags.some((tag) => tag.id === doneTag.id)
           );
-        })
+        }).pipe(Effect.provide(TestClock.layer()))
     );
 
     test.effect(
@@ -3800,7 +3800,7 @@ layer(TestApp, { timeout: "3 minutes" })(
               },
             ]);
           }
-        })
+        }).pipe(Effect.provide(TestClock.layer()))
     );
 
     test.effect(
@@ -3882,19 +3882,19 @@ layer(TestApp, { timeout: "3 minutes" })(
             },
           });
 
-          yield* client.automations.publish({
-            params: { ...params, automationId: watcher.id },
-          });
-          yield* client.automations.publish({
-            params: { ...params, automationId: updater.id },
-          });
-
           const contact = yield* client.contacts.create({
             params,
             payload: {
               email: uniqueEmail(),
               fields: { [planField.key]: "pro" },
             },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: watcher.id },
+          });
+          yield* client.automations.publish({
+            params: { ...params, automationId: updater.id },
           });
 
           yield* client.contacts.addTag({
@@ -3921,7 +3921,7 @@ layer(TestApp, { timeout: "3 minutes" })(
           });
 
           assert.strictEqual(watcherRuns.total, 0);
-        })
+        }).pipe(Effect.provide(TestClock.layer()))
     );
   }
 );
