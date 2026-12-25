@@ -1647,7 +1647,26 @@ const OverOrgLimitAlert = ({
   const excessOrgCount = account.organizationCount - account.organizationLimit;
 
   if (excessOrgCount <= 0) {
-    return null;
+    if (!account.organizationReadOnly || account.status === "read_only") {
+      return null;
+    }
+
+    return (
+      <Banner icon={<WarningIcon />} role="alert" variant="alert">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p className="text-sm leading-snug font-medium">
+              This organization is over the plan limit and read-only
+            </p>
+            <p className="text-sm leading-snug text-pretty">
+              Sending and writes stay paused for this organization until the
+              billing account owner adds extra organizations or removes excess
+              ones.
+            </p>
+          </div>
+        </div>
+      </Banner>
+    );
   }
 
   return (

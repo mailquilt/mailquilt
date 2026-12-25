@@ -48,6 +48,8 @@ export class BillingAccount extends Schema.Class<BillingAccount>(
   monthlySendLimit: PositiveInt,
   organizationCount: NonNegativeInt,
   organizationLimit: PositiveInt,
+  /** Whether this Organization is read-only (account is `read_only`, or this Organization exceeds the active/past_due plan limit). */
+  organizationReadOnly: Schema.Boolean,
   ownerUserId: Schema.NullOr(UserIdSchema),
   perOrganizationMonthlySendLimit: Schema.NullOr(PositiveInt),
   plan: PlanSchema,

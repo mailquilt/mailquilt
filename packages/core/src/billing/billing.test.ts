@@ -56,6 +56,7 @@ const makeAccountRecord = (isBillingAccountOwner: boolean) => ({
     monthlySendLimit: 10_000_000,
     organizationCount: isBillingAccountOwner ? 2 : 1,
     organizationLimit: 5,
+    organizationReadOnly: false,
     ownerUserId: isBillingAccountOwner ? OWNER_ID : null,
     perOrganizationMonthlySendLimit: 1_000_000,
     plan: "agency",

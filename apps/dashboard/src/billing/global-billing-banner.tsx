@@ -69,6 +69,9 @@ type GlobalBillingNotice =
       readonly limit: number;
     }
   | {
+      readonly kind: "organization_read_only";
+    }
+  | {
       readonly alert: UsageAlert;
       readonly kind: "usage_100";
     }
@@ -86,9 +89,10 @@ type GlobalBillingNotice =
  * Account across the severity stack:
  * 1. `read_only` (non-dismissible error)
  * 2. `past_due` (non-dismissible alert)
- * 3. `usage_100` (non-dismissible alert — 100% cap reached)
- * 4. `trial_ending` (non-dismissible alert — final 2 days of trial)
- * 5. `usage_80` (dismissible alert — 80% warning)
+ * 3. `over_org_limit` / `organization_read_only` (non-dismissible alert)
+ * 4. `usage_100` (non-dismissible alert — 100% cap reached)
+ * 5. `trial_ending` (non-dismissible alert — final 2 days of trial)
+ * 6. `usage_80` (dismissible alert — 80% warning)
  */
 export const resolveGlobalBillingNotice = (
   account: BillingAccount,
@@ -119,15 +123,20 @@ export const resolveGlobalBillingNotice = (
     } satisfies GlobalBillingNotice;
   }
 
-  if (
-    account.status === "active" &&
-    account.organizationCount > account.organizationLimit
-  ) {
-    return {
-      excessCount: account.organizationCount - account.organizationLimit,
-      kind: "over_org_limit",
-      limit: account.organizationLimit,
-    } satisfies GlobalBillingNotice;
+  if (account.status === "active") {
+    if (account.organizationCount > account.organizationLimit) {
+      return {
+        excessCount: account.organizationCount - account.organizationLimit,
+        kind: "over_org_limit",
+        limit: account.organizationLimit,
+      } satisfies GlobalBillingNotice;
+    }
+
+    if (account.organizationReadOnly) {
+      return {
+        kind: "organization_read_only",
+      } satisfies GlobalBillingNotice;
+    }
   }
 
   const usageAlert = resolveUsageAlert(account, usage);
@@ -420,6 +429,130 @@ const OverOrgLimitBanner = ({
   </div>
 );
 
+const OrganizationReadOnlyBanner = () => (
+  <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
+    <Banner icon={<WarningIcon />} role="alert" variant="alert">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p className="text-sm leading-snug font-medium">
+            This organization is read-only
+          </p>
+          <p className="text-sm leading-snug text-pretty">
+            This organization exceeds the billing account’s plan limit. Sending
+            and writes stay paused until the billing account owner updates the
+            plan or removes excess organizations.
+          </p>
+        </div>
+        <LinkButton
+          className="shrink-0 text-kumo-strong max-sm:h-10 max-sm:w-full max-sm:justify-center max-sm:text-base"
+          href="/contacts"
+          size="sm"
+          variant="secondary"
+        >
+          Export contacts
+        </LinkButton>
+      </div>
+    </Banner>
+  </div>
+);
+
+const OrganizationLimitBanner = ({
+  canAddExtraOrgs,
+  notice,
+}: {
+  readonly canAddExtraOrgs: boolean;
+  readonly notice:
+    | {
+        readonly excessCount: number;
+        readonly kind: "over_org_limit";
+        readonly limit: number;
+      }
+    | {
+        readonly kind: "organization_read_only";
+      };
+}) =>
+  notice.kind === "organization_read_only" ? (
+    <OrganizationReadOnlyBanner />
+  ) : (
+    <OverOrgLimitBanner
+      canAddExtraOrgs={canAddExtraOrgs}
+      excessCount={notice.excessCount}
+      limit={notice.limit}
+    />
+  );
+
+const AccountReadOnlyBanner = ({
+  account,
+  deleteShortDate,
+  extending,
+  isOwner,
+  onExtendTrial,
+  organizationName,
+  role,
+}: {
+  readonly account: BillingAccount;
+  readonly deleteShortDate: string | null;
+  readonly extending: boolean;
+  readonly isOwner: boolean;
+  readonly onExtendTrial: () => void;
+  readonly organizationName: string;
+  readonly role: Organization["role"];
+}) => {
+  if (isTrialEndedReadOnly(account)) {
+    return (
+      <TrialEndedReadOnlyBanner
+        account={account}
+        deleteShortDate={deleteShortDate}
+        extending={extending}
+        isOwner={isOwner}
+        onExtendTrial={onExtendTrial}
+        role={role}
+      />
+    );
+  }
+
+  const copy = formatReadOnlyBannerCopy({
+    deleteShortDate,
+    organizationCount: account.organizationCount,
+    organizationName,
+  });
+
+  return (
+    <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
+      <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p className="text-sm leading-snug font-medium">{copy.title}</p>
+            <p className="text-sm leading-snug text-pretty">
+              {copy.description}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
+            <LinkButton
+              className="text-kumo-strong max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
+              href="/contacts"
+              size="sm"
+              variant="secondary"
+            >
+              Export contacts
+            </LinkButton>
+            {isOwner ? (
+              <LinkButton
+                className="max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
+                href="/billing"
+                size="sm"
+                variant="primary"
+              >
+                Reactivate plan
+              </LinkButton>
+            ) : null}
+          </div>
+        </div>
+      </Banner>
+    </div>
+  );
+};
+
 const HostedOrganizationBillingBanner = ({
   organization,
 }: {
@@ -488,58 +621,16 @@ const HostedOrganizationBillingBanner = ({
   };
 
   if (notice.kind === "read_only") {
-    if (isTrialEndedReadOnly(account)) {
-      return (
-        <TrialEndedReadOnlyBanner
-          account={account}
-          deleteShortDate={notice.deleteShortDate}
-          extending={extendTrial.isPending}
-          isOwner={isOwner}
-          onExtendTrial={handleExtendTrial}
-          role={organization.role}
-        />
-      );
-    }
-
-    const copy = formatReadOnlyBannerCopy({
-      deleteShortDate: notice.deleteShortDate,
-      organizationCount: account.organizationCount,
-      organizationName: organization.name,
-    });
-
     return (
-      <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-        <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
-          <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="text-sm leading-snug font-medium">{copy.title}</p>
-              <p className="text-sm leading-snug text-pretty">
-                {copy.description}
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
-              <LinkButton
-                className="text-kumo-strong max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
-                href="/contacts"
-                size="sm"
-                variant="secondary"
-              >
-                Export contacts
-              </LinkButton>
-              {isOwner ? (
-                <LinkButton
-                  className="max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
-                  href="/billing"
-                  size="sm"
-                  variant="primary"
-                >
-                  Reactivate plan
-                </LinkButton>
-              ) : null}
-            </div>
-          </div>
-        </Banner>
-      </div>
+      <AccountReadOnlyBanner
+        account={account}
+        deleteShortDate={notice.deleteShortDate}
+        extending={extendTrial.isPending}
+        isOwner={isOwner}
+        onExtendTrial={handleExtendTrial}
+        organizationName={organization.name}
+        role={organization.role}
+      />
     );
   }
 
@@ -556,12 +647,14 @@ const HostedOrganizationBillingBanner = ({
     );
   }
 
-  if (notice.kind === "over_org_limit") {
+  if (
+    notice.kind === "over_org_limit" ||
+    notice.kind === "organization_read_only"
+  ) {
     return (
-      <OverOrgLimitBanner
+      <OrganizationLimitBanner
         canAddExtraOrgs={isOwner && account.plan === "agency"}
-        excessCount={notice.excessCount}
-        limit={notice.limit}
+        notice={notice}
       />
     );
   }

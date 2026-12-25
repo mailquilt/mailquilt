@@ -62,6 +62,7 @@ const encodedAccount = {
   monthlySendLimit: 1_000_000,
   organizationCount: 1,
   organizationLimit: 1,
+  organizationReadOnly: false,
   ownerUserId: "usr_01jq8m4k9v2x7m3n5p8q1r2s3t",
   perOrganizationMonthlySendLimit: null,
   plan: "pro",
@@ -95,6 +96,7 @@ const buildBillingAccount = (
     monthlySendLimit: 1_000_000,
     organizationCount: 1,
     organizationLimit: 1,
+    organizationReadOnly: false,
     ownerUserId: UserIdSchema.make("usr_01jq8m4k9v2x7m3n5p8q1r2s3t"),
     perOrganizationMonthlySendLimit: null,
     plan: "pro",
@@ -242,6 +244,7 @@ describe(GlobalBillingBanner, () => {
           billingAccount: {
             ...encodedAccount,
             deleteAfter: "2027-01-19T00:00:00.000Z",
+            organizationReadOnly: true,
             readOnlySince: "2026-12-20T00:00:00.000Z",
             status: "read_only",
           },
@@ -278,6 +281,7 @@ describe(GlobalBillingBanner, () => {
             monthlySendLimit: 10_000_000,
             organizationCount: 3,
             organizationLimit: 5,
+            organizationReadOnly: true,
             perOrganizationMonthlySendLimit: 1_000_000,
             plan: "agency",
             readOnlySince: "2026-12-20T00:00:00.000Z",
@@ -669,6 +673,7 @@ describe(GlobalBillingBanner, () => {
       resolveGlobalBillingNotice(
         buildBillingAccount({
           deleteAfter: DateTime.makeUnsafe("2027-01-19T00:00:00.000Z"),
+          organizationReadOnly: true,
           status: "read_only",
         }),
         buildUsage({ sentCount: 1_000_000 })
@@ -723,6 +728,7 @@ describe(GlobalBillingBanner, () => {
                 hasProviderCustomer: false,
                 hasProviderSubscription: false,
                 monthlySendLimit: 10_000,
+                organizationReadOnly: true,
                 readOnlySince: "2026-12-22T00:00:00.000Z",
                 status: "read_only",
                 trialEndsAt: "2026-12-22T00:00:00.000Z",
@@ -793,6 +799,7 @@ describe(GlobalBillingBanner, () => {
             hasProviderCustomer: false,
             hasProviderSubscription: false,
             monthlySendLimit: 10_000,
+            organizationReadOnly: true,
             readOnlySince: "2026-12-22T00:00:00.000Z",
             status: "read_only",
             trialEndsAt: "2026-12-22T00:00:00.000Z",
@@ -841,6 +848,7 @@ describe(GlobalBillingBanner, () => {
             hasProviderCustomer: false,
             hasProviderSubscription: false,
             monthlySendLimit: 10_000,
+            organizationReadOnly: true,
             readOnlySince: "2026-12-22T00:00:00.000Z",
             status: "read_only",
             trialEndsAt: "2026-12-22T00:00:00.000Z",
@@ -1024,5 +1032,83 @@ describe(GlobalBillingBanner, () => {
         .getByRole("link", { name: "Add extra organizations" })
         .getAttribute("href")
     ).toBe("/billing");
+  });
+
+  it("resolves organization_read_only only when an active redacted Agency org is marked read-only", () => {
+    expect(
+      resolveGlobalBillingNotice(
+        buildBillingAccount({
+          isBillingAccountOwner: false,
+          monthlySendLimit: 1_000_000,
+          organizationCount: 1,
+          organizationLimit: 1,
+          organizationReadOnly: true,
+          ownerUserId: null,
+          perOrganizationMonthlySendLimit: 1_000_000,
+          plan: "agency",
+          status: "active",
+        })
+      )
+    ).toStrictEqual({
+      kind: "organization_read_only",
+    });
+
+    expect(
+      resolveGlobalBillingNotice(
+        buildBillingAccount({
+          isBillingAccountOwner: false,
+          monthlySendLimit: 1_000_000,
+          organizationCount: 1,
+          organizationLimit: 1,
+          organizationReadOnly: false,
+          ownerUserId: null,
+          perOrganizationMonthlySendLimit: 1_000_000,
+          plan: "agency",
+          status: "active",
+        })
+      )
+    ).toBeNull();
+  });
+
+  it("shows a read-only banner without upgrade CTAs to non-owners in an excess Agency organization", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            isBillingAccountOwner: false,
+            monthlySendLimit: 1_000_000,
+            organizationCount: 1,
+            organizationLimit: 1,
+            organizationReadOnly: true,
+            ownerUserId: null,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: "agency",
+            status: "active",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText("This organization is read-only")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText(
+        "This organization exceeds the billing account’s plan limit. Sending and writes stay paused until the billing account owner updates the plan or removes excess organizations."
+      )
+    ).toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Export contacts" }).getAttribute("href")
+    ).toBe("/contacts");
+    expect(
+      screen.queryByRole("link", { name: /Add extra|Review billing|Choose/u })
+    ).toBeNull();
   });
 });

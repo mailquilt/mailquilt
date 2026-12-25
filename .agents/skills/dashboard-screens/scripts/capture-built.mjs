@@ -248,6 +248,7 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
               monthlySendLimit: 10_000,
               organizationCount: 1,
               organizationLimit: 2,
+              organizationReadOnly: false,
               ownerUserId: "usr_01h455vb4pex5vsknk084sn02q",
               perOrganizationMonthlySendLimit: null,
               plan: "pro",

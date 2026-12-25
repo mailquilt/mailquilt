@@ -33208,6 +33208,9 @@
             "minimum": 1,
             "maximum": 9007199254740991
           },
+          "organizationReadOnly": {
+            "type": "boolean"
+          },
           "ownerUserId": {
             "anyOf": [
               {
@@ -33298,6 +33301,7 @@
           "monthlySendLimit",
           "organizationCount",
           "organizationLimit",
+          "organizationReadOnly",
           "ownerUserId",
           "perOrganizationMonthlySendLimit",
           "plan",
