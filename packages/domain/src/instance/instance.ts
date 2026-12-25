@@ -115,6 +115,9 @@ export class InstanceSettings extends Schema.Class<InstanceSettings>(
   imageStorage: ImageStorageBackendSchema.pipe(
     Schema.withConstructorDefault(Effect.succeed("none" as const))
   ),
+  pendingLocalStorageSync: Schema.Boolean.pipe(
+    Schema.withConstructorDefault(Effect.succeed(false))
+  ),
   signUp: SignUpPolicySchema,
   systemMailer: Schema.NullOr(SystemMailerSettingsSchema),
   telemetry: TelemetrySettingsSchema,

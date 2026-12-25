@@ -1289,27 +1289,32 @@ const ReadinessDoneBlock = () => (
 const ReadinessRow = ({
   chip,
   description,
+  extra,
   icon,
   title,
 }: {
   readonly chip: React.ReactNode;
   readonly description: React.ReactNode;
+  readonly extra?: React.ReactNode;
   readonly icon: React.ReactNode;
   readonly title: React.ReactNode;
 }) => (
-  <li className="flex items-start justify-between gap-4 py-3.5 first:pt-0 last:border-b-0 last:pb-0">
-    <div className="flex min-w-0 items-start gap-3">
-      <span className="flex h-lh w-3.5 shrink-0 items-center justify-center">
-        {icon}
-      </span>
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-kumo-strong">{title}</p>
-        <p className="mt-0.5 text-sm leading-5 text-pretty text-kumo-subtle">
-          {description}
-        </p>
+  <li className="py-3.5 first:pt-0 last:border-b-0 last:pb-0">
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <span className="flex h-lh w-3.5 shrink-0 items-center justify-center">
+          {icon}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-kumo-strong">{title}</p>
+          <p className="mt-0.5 text-sm leading-5 text-pretty text-kumo-subtle">
+            {description}
+          </p>
+        </div>
       </div>
+      <div className="shrink-0 pt-0.5">{chip}</div>
     </div>
-    <div className="shrink-0 pt-0.5">{chip}</div>
+    {extra ? <div className="pl-6.5">{extra}</div> : null}
   </li>
 );
 
@@ -1350,7 +1355,28 @@ const readinessMailerDetail = (mailer: SystemMailerSettings | null) => {
   );
 };
 
-const readinessImageStorageDetail = (imageStorage: ImageStorageBackend) => {
+const SYNC_LOCAL_TO_S3_COMMAND =
+  "docker compose exec app bun apps/server/dist/main.mjs sync-local-to-s3";
+
+const readinessImageStorageDetail = (
+  imageStorage: ImageStorageBackend,
+  pendingLocalStorageSync: boolean
+) => {
+  if (imageStorage === "s3" && pendingLocalStorageSync) {
+    return (
+      <>
+        Enabled via S3-compatible object storage, but local files remain in{" "}
+        <code className="mq-inline-mono">/var/lib/mailquilt/storage</code>. Run
+        this command in your container so previously uploaded images keep
+        loading (use{" "}
+        <code className="mq-inline-mono">
+          ./mailquilt-server sync-local-to-s3
+        </code>{" "}
+        on AOT images):
+      </>
+    );
+  }
+
   if (imageStorage === "s3") {
     return "Enabled via S3-compatible object storage.";
   }
@@ -1377,15 +1403,47 @@ const readinessImageStorageDetail = (imageStorage: ImageStorageBackend) => {
   );
 };
 
+const readinessImageStorageChip = (
+  imageStorage: ImageStorageBackend,
+  pendingLocalStorageSync: boolean
+) => {
+  if (imageStorage === "s3" && pendingLocalStorageSync) {
+    return <SquareChip tone="warn">Sync needed</SquareChip>;
+  }
+
+  if (imageStorage === "none") {
+    return <SquareChip>Optional</SquareChip>;
+  }
+
+  return <SquareChip tone="strong">Enabled</SquareChip>;
+};
+
+const readinessImageStorageIcon = (
+  imageStorage: ImageStorageBackend,
+  pendingLocalStorageSync: boolean
+) => {
+  if (imageStorage === "s3" && pendingLocalStorageSync) {
+    return <QuiltStatusBlock tone="slot-warn" />;
+  }
+
+  if (imageStorage === "none") {
+    return <QuiltStatusBlock tone="slot" />;
+  }
+
+  return <ReadinessDoneBlock />;
+};
+
 const InstanceReadinessSection = ({
   imageStorage,
   mailer,
+  pendingLocalStorageSync,
 }: {
   readonly imageStorage: ImageStorageBackend;
   readonly mailer: SystemMailerSettings | null;
+  readonly pendingLocalStorageSync: boolean;
 }) => {
   const mailerDetail = readinessMailerDetail(mailer);
-  const imageUploadsEnabled = imageStorage !== "none";
+  const showSyncCommand = imageStorage === "s3" && pendingLocalStorageSync;
 
   return (
     <SettingsSection
@@ -1421,21 +1479,29 @@ const InstanceReadinessSection = ({
           title="Account emails"
         />
         <ReadinessRow
-          chip={
-            imageUploadsEnabled ? (
-              <SquareChip tone="strong">Enabled</SquareChip>
-            ) : (
-              <SquareChip>Optional</SquareChip>
-            )
+          chip={readinessImageStorageChip(
+            imageStorage,
+            pendingLocalStorageSync
+          )}
+          description={readinessImageStorageDetail(
+            imageStorage,
+            pendingLocalStorageSync
+          )}
+          extra={
+            showSyncCommand ? (
+              <div className="mt-2 w-0 min-w-full">
+                <ClipboardText
+                  className="w-full"
+                  labels={{ copyAction: "Copy sync command" }}
+                  text={SYNC_LOCAL_TO_S3_COMMAND}
+                />
+              </div>
+            ) : null
           }
-          description={readinessImageStorageDetail(imageStorage)}
-          icon={
-            imageUploadsEnabled ? (
-              <ReadinessDoneBlock />
-            ) : (
-              <QuiltStatusBlock tone="slot" />
-            )
-          }
+          icon={readinessImageStorageIcon(
+            imageStorage,
+            pendingLocalStorageSync
+          )}
           title="Template image uploads"
         />
         <ReadinessRow
@@ -1657,6 +1723,7 @@ const Settings = ({
           <InstanceReadinessSection
             imageStorage={settings.imageStorage}
             mailer={settings.systemMailer}
+            pendingLocalStorageSync={settings.pendingLocalStorageSync}
           />
         )}
         <TelemetrySection telemetry={settings.telemetry} />

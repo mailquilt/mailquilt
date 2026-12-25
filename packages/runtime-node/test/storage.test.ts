@@ -1050,6 +1050,57 @@ describe("local disk storage adapter", () => {
                 );
 
                 assert.isTrue(Exit.isFailure(missingSourceExit));
+
+                rmSync(path.join(orgImages, "img_fail"));
+
+                const checkPending = () =>
+                  Effect.gen(function* readPending() {
+                    const storage = yield* Storage;
+
+                    return yield* (
+                      storage.hasPendingLocalSync ?? Effect.succeed(false)
+                    );
+                  }).pipe(
+                    Effect.provide(
+                      makeStorageFromEnv({ defaultLocalDir: sourceDir }).pipe(
+                        Layer.provide(
+                          ConfigProvider.layer(
+                            ConfigProvider.fromEnv({
+                              env: {
+                                S3_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
+                                S3_BUCKET: "mailquilt-media",
+                                S3_ENDPOINT: endpoint,
+                                S3_SECRET_ACCESS_KEY:
+                                  "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                              },
+                            })
+                          )
+                        )
+                      )
+                    )
+                  );
+
+                assert.isTrue(yield* checkPending());
+
+                const cleanSync = yield* syncLocalToS3({
+                  s3: configFor(endpoint),
+                  sourceDir,
+                });
+
+                assert.strictEqual(cleanSync.failed, 0);
+                assert.isFalse(yield* checkPending());
+
+                yield* Effect.gen(function* writeNewLocal() {
+                  const local = yield* Storage;
+
+                  yield* local.put(
+                    "organizations/org_1/images/img_after",
+                    png,
+                    "image/png"
+                  );
+                }).pipe(Effect.provide(localStorageLayer(sourceDir)));
+
+                assert.isTrue(yield* checkPending());
               })
           );
         })

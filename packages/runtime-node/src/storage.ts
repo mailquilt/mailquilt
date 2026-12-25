@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import {
   lstat,
@@ -43,6 +43,7 @@ const DEFAULT_LOCAL_STORAGE_DIR = "/var/lib/mailquilt/storage";
 const LOCAL_STREAM_CHUNK_BYTES = 64 * 1024;
 const LOCAL_TEMP_PREFIX = ".tmp-";
 const LOCAL_PROBE_PREFIX = ".mailquilt-write-probe-";
+const LOCAL_SYNC_MARKER_FILE = ".mailquilt-synced-to-s3";
 
 const OPEN_READ_NOFOLLOW = fsConstants.O_RDONLY + (fsConstants.O_NOFOLLOW ?? 0);
 
@@ -203,7 +204,12 @@ const resolveContentType = (_file: ReturnType<S3Client["file"]>) =>
  * to avoid an extra `HEAD` round-trip per object read; callers serving user
  * uploads must use persisted metadata for HTTP `Content-Type`.
  */
-export const s3StorageLayer = (config: S3StorageConfig) =>
+export const s3StorageLayer = (
+  config: S3StorageConfig,
+  options?: {
+    readonly hasPendingLocalSync?: Effect.Effect<boolean> | undefined;
+  }
+) =>
   Layer.sync(Storage, () => {
     const client = new S3Client({
       accessKeyId: Redacted.value(config.accessKeyId),
@@ -216,6 +222,7 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
     return {
       backend: "s3" as const,
       configured: true,
+      hasPendingLocalSync: options?.hasPendingLocalSync,
       delete: (key) =>
         withRequestTimeout(
           "DELETE",
@@ -793,6 +800,9 @@ export const localStorageLayer = (rootDir: string) =>
                     await handle.close();
                     handle = null;
                     await rename(tmpPath, resolved);
+                    await unlink(
+                      path.join(rootRealPath, LOCAL_SYNC_MARKER_FILE)
+                    ).catch(Fn.constVoid);
                   } catch (error) {
                     if (handle !== null) {
                       await handle.close().catch(Fn.constVoid);
@@ -993,6 +1003,67 @@ const defaultHasLocalFiles = async (targetPath: string) => {
   }
 };
 
+const s3SyncFingerprint = (s3: S3StorageConfig) =>
+  createHash("sha256")
+    .update(`${trimTrailingSlashes(s3.endpoint)}\0${s3.bucket}`)
+    .digest("hex");
+
+const hasPendingLocalStorageSync = async (
+  targetPath: string,
+  s3: S3StorageConfig,
+  hasLocalFiles: (dir: string) => Promise<boolean>
+) => {
+  const localFilesPresent = await hasLocalFiles(targetPath);
+
+  if (!localFilesPresent) {
+    return false;
+  }
+
+  try {
+    const markerPath = path.join(targetPath, LOCAL_SYNC_MARKER_FILE);
+    const markerStat = await lstat(markerPath);
+
+    if (!markerStat.isFile() || markerStat.isSymbolicLink()) {
+      return true;
+    }
+
+    const rawMarker = await readFile(markerPath, "utf-8");
+
+    return rawMarker.trim() !== s3SyncFingerprint(s3);
+  } catch {
+    return true;
+  }
+};
+
+const markLocalStorageSyncedToS3 = async (
+  sourceRealPath: string,
+  s3: S3StorageConfig
+) => {
+  const markerPath = path.join(sourceRealPath, LOCAL_SYNC_MARKER_FILE);
+
+  const tmpPath = path.join(
+    sourceRealPath,
+    `${LOCAL_TEMP_PREFIX}${randomUUID()}`
+  );
+
+  let handle: Awaited<ReturnType<typeof open>> | null = null;
+
+  try {
+    handle = await open(tmpPath, OPEN_WRITE_EXCLUSIVE_NOFOLLOW, 0o644);
+    await handle.writeFile(`${s3SyncFingerprint(s3)}\n`, "utf-8");
+    await handle.close();
+    handle = null;
+    await rename(tmpPath, markerPath);
+  } catch {
+    // WARNING: best-effort marker write; read-only volumes still finish syncing cleanly.
+    if (handle !== null) {
+      await handle.close().catch(Fn.constVoid);
+    }
+
+    await unlink(tmpPath).catch(Fn.constVoid);
+  }
+};
+
 const listLocalStorageKeys = (rootRealPath: string) =>
   Effect.gen(function* collectLocalKeys() {
     const orgRoot = path.join(rootRealPath, "organizations");
@@ -1117,6 +1188,10 @@ export const syncLocalToS3 = (options: {
     const keys = yield* listLocalStorageKeys(sourceRealPath);
 
     if (keys.length === 0) {
+      yield* Effect.promise(() =>
+        markLocalStorageSyncedToS3(sourceRealPath, options.s3)
+      );
+
       return {
         failed: 0,
         skipped: 0,
@@ -1198,6 +1273,12 @@ export const syncLocalToS3 = (options: {
         ),
       { concurrency: SYNC_LOCAL_TO_S3_CONCURRENCY, discard: true }
     );
+
+    if (failed === 0) {
+      yield* Effect.promise(() =>
+        markLocalStorageSyncedToS3(sourceRealPath, options.s3)
+      );
+    }
 
     return {
       failed,
@@ -1390,6 +1471,17 @@ export const makeStorageFromEnv = (options: StorageEnvOptions = {}) =>
         ),
       });
 
+      const deployment = yield* Effect.serviceOption(DeploymentMode);
+      const runtime = yield* Effect.serviceOption(RuntimeMode);
+
+      const hosted = Option.isSome(deployment) && deployment.value.hosted;
+
+      const runtimeMode = Option.isSome(runtime)
+        ? runtime.value.mode
+        : ("all" as const);
+
+      const singleNodeSelfHosted = !hosted && runtimeMode === "all";
+
       const defaultLocalDir =
         options.defaultLocalDir ?? DEFAULT_LOCAL_STORAGE_DIR;
 
@@ -1402,31 +1494,32 @@ export const makeStorageFromEnv = (options: StorageEnvOptions = {}) =>
           );
         }
 
+        if (!singleNodeSelfHosted) {
+          return s3StorageLayer(parsedS3.value);
+        }
+
         const hasLocalFiles = options.hasLocalFiles ?? defaultHasLocalFiles;
 
-        const localFilesPresent = yield* Effect.promise(() =>
-          hasLocalFiles(defaultLocalDir)
+        const checkPendingSync = Effect.promise(() =>
+          hasPendingLocalStorageSync(
+            defaultLocalDir,
+            parsedS3.value,
+            hasLocalFiles
+          )
         );
 
-        if (localFilesPresent) {
+        const pendingSync = yield* checkPendingSync;
+
+        if (pendingSync) {
           yield* Effect.logWarning(
             `S3 storage is active, but ${defaultLocalDir} still contains local files. Run "sync-local-to-s3" inside the container to copy them to your S3 bucket so previously uploaded images stay available.`
           );
         }
 
-        return s3StorageLayer(parsedS3.value);
+        return s3StorageLayer(parsedS3.value, {
+          hasPendingLocalSync: checkPendingSync,
+        });
       }
-
-      const deployment = yield* Effect.serviceOption(DeploymentMode);
-      const runtime = yield* Effect.serviceOption(RuntimeMode);
-
-      const hosted = Option.isSome(deployment) && deployment.value.hosted;
-
-      const runtimeMode = Option.isSome(runtime)
-        ? runtime.value.mode
-        : ("all" as const);
-
-      const singleNodeSelfHosted = !hosted && runtimeMode === "all";
 
       if (explicitLocalDir !== "") {
         if (!singleNodeSelfHosted) {

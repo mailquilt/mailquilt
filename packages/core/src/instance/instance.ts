@@ -353,8 +353,14 @@ export const getInstanceSettings = Effect.gen(function* getInstanceSettings() {
     };
   }
 
+  const pendingLocalStorageSync =
+    storage.hasPendingLocalSync === undefined
+      ? false
+      : yield* storage.hasPendingLocalSync;
+
   return new InstanceSettings({
     imageStorage: storageBackendOf(storage),
+    pendingLocalStorageSync,
     signUp: status.signUp,
     systemMailer: Option.getOrNull(systemMailer),
     telemetry: telemetrySettings,

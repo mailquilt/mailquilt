@@ -1424,6 +1424,7 @@ const settingsResponse = (
 ) =>
   HttpResponse.json({
     imageStorage: "none",
+    pendingLocalStorageSync: false,
     signUp,
     systemMailer,
     telemetry: { enabled: true, source: "settings" },

@@ -32,6 +32,8 @@ export class Storage extends Context.Service<
     readonly backend?: ImageStorageBackend | undefined;
     /** Whether a storage backend is configured (`false` for `StorageUnconfigured`). */
     readonly configured: boolean;
+    /** Whether S3 is active while unsynced local files remain in the default local storage directory. */
+    readonly hasPendingLocalSync?: Effect.Effect<boolean> | undefined;
     /** Stores `body` at `key` with its sniffed `contentType`. */
     readonly put: (
       key: string,

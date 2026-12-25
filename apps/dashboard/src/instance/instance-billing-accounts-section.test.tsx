@@ -25,6 +25,7 @@ import { InstanceSettingsPage } from "./instance-settings-page.tsx";
 
 const SETTINGS_RESPONSE = {
   imageStorage: "none",
+  pendingLocalStorageSync: false,
   signUp: "open",
   systemMailer: {
     from: { email: "accounts@example.com", name: "Mailquilt" },

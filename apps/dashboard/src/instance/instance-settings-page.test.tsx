@@ -70,15 +70,17 @@ const renderPage = () => {
 
 type SettingsOverrides = Omit<
   typeof InstanceSettings.Encoded,
-  "imageStorage" | "telemetry"
+  "imageStorage" | "pendingLocalStorageSync" | "telemetry"
 > & {
   readonly imageStorage?: typeof InstanceSettings.Encoded.imageStorage;
+  readonly pendingLocalStorageSync?: boolean;
   readonly telemetry?: typeof InstanceSettings.Encoded.telemetry;
 };
 
 const settingsJson = (settings: SettingsOverrides) =>
   HttpResponse.json({
     imageStorage: "none",
+    pendingLocalStorageSync: false,
     telemetry: TELEMETRY,
     ...settings,
   });
@@ -1340,6 +1342,7 @@ describe("Instance settings", () => {
     );
     answerSettings({
       imageStorage: "s3",
+      pendingLocalStorageSync: true,
       signUp: "invite-only",
       systemMailer: {
         from: { email: "accounts@example.com", name: "Mailquilt" },
@@ -1355,12 +1358,11 @@ describe("Instance settings", () => {
     );
 
     const sesSnapshot = {
-      enabled: sesReady.queryByText("Enabled") !== null,
       ready: sesReady.queryByText("Ready") !== null,
       region: sesReady.queryByText(/Amazon SES \(us-east-1\)/u) !== null,
-      s3Detail:
-        sesReady.queryByText("Enabled via S3-compatible object storage.") !==
-        null,
+      syncCopyButton:
+        sesReady.queryByRole("button", { name: "Copy sync command" }) !== null,
+      syncNeeded: sesReady.queryByText("Sync needed") !== null,
     };
 
     cleanup();
@@ -1411,7 +1413,12 @@ describe("Instance settings", () => {
     }).toStrictEqual({
       hostedHasReadiness: false,
       localStorageDetail: true,
-      sesSnapshot: { enabled: true, ready: true, region: true, s3Detail: true },
+      sesSnapshot: {
+        ready: true,
+        region: true,
+        syncCopyButton: true,
+        syncNeeded: true,
+      },
       smtpHasHost: true,
       unconfiguredSnapshot: {
         accountDetail: true,
