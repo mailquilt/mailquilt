@@ -200,6 +200,7 @@ export const CloudflareDnsDialog = ({
       >
         <Radio.Group
           appearance="card"
+          controlPosition="start"
           disabled={publish.isPending}
           legend="DMARC policy (when creating a new record)"
           name={`${formId}-dmarc-policy`}

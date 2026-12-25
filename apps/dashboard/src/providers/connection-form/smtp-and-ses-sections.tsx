@@ -216,6 +216,7 @@ export const SmtpSections = ({
         {(field) => (
           <Radio.Group
             appearance="card"
+            controlPosition="start"
             legend="Encryption"
             onValueChange={(value) => {
               const security =

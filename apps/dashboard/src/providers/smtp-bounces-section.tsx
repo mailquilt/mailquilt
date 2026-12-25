@@ -680,6 +680,7 @@ const BounceMailboxForm = ({
         {(field) => (
           <Radio.Group
             appearance="card"
+            controlPosition="start"
             legend="Encryption"
             name={field.name}
             onValueChange={(nextValue) => {
@@ -713,6 +714,7 @@ const BounceMailboxForm = ({
           {(field) => (
             <Radio.Group
               appearance="card"
+              controlPosition="start"
               legend="Sign-in"
               name={field.name}
               onValueChange={(nextValue) => {

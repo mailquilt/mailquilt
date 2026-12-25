@@ -23,7 +23,18 @@ const BANNED_UTILITY_CLASS =
   /\b(?:font-bold|tracking-(?:tighter|tight|normal|wide|wider|widest|\[[^\]]+\])|transition-colors)\b/gu;
 
 const INPUT_TAG_START = /<(?:Input|input|Textarea|textarea|FormField)\b/gu;
+const RADIO_GROUP_START = /<Radio(?:\.Group|Group)?(?=\s|>)/gu;
+const RADIO_ITEM_START = /<Radio\.Item(?=\s|>)/gu;
 const INLINE_MONO_TOKEN = /\bmq-inline-mono\b/u;
+
+const CARD_APPEARANCE =
+  /\bappearance\s*=\s*(?:"card"|'card'|\{\s*["']card["']\s*\})/u;
+
+const CONTROL_POSITION_START =
+  /\bcontrolPosition\s*=\s*(?:"start"|'start'|\{\s*["']start["']\s*\})/u;
+
+const CONTROL_POSITION_END =
+  /\bcontrolPosition\s*=\s*(?:"end"|'end'|\{\s*["']end["']\s*\})/u;
 
 const PIXEL_WIDTH_MEDIA_QUERY =
   /\(\s*(?:(?:min-|max-)?width\s*:\s*\d+(?:\.\d+)?px|width\s*[<>]=?\s*\d+(?:\.\d+)?px|\d+(?:\.\d+)?px\s*[<>]=?\s*width(?:\s*[<>]=?\s*\d+(?:\.\d+)?px)?)\s*\)|\b(?:min|max)-\[\d+(?:\.\d+)?px\]:/giu;
@@ -88,10 +99,10 @@ const loadDeclaredKumoTokens = () => {
   return { colorTokens, textColorTokens };
 };
 
-const extractOpeningTags = (source: string) => {
-  const tags: string[] = [];
+const extractOpeningTags = (source: string, tagStart: RegExp) => {
+  const tags: { endIndex: number; tag: string }[] = [];
 
-  for (const match of source.matchAll(INPUT_TAG_START)) {
+  for (const match of source.matchAll(tagStart)) {
     const start = match.index;
     let index = start + match[0].length;
     let braceDepth = 0;
@@ -116,7 +127,10 @@ const extractOpeningTags = (source: string) => {
       } else if (ch === "}") {
         braceDepth = Math.max(0, braceDepth - 1);
       } else if (ch === ">" && braceDepth === 0) {
-        tags.push(source.slice(start, index + 1));
+        tags.push({
+          endIndex: index + 1,
+          tag: source.slice(start, index + 1),
+        });
         break;
       }
 
@@ -125,6 +139,34 @@ const extractOpeningTags = (source: string) => {
   }
 
   return tags;
+};
+
+const radioGroupCloseTag = (openTag: string) => {
+  if (openTag.startsWith("<Radio.Group")) {
+    return "</Radio.Group>";
+  }
+
+  if (openTag.startsWith("<RadioGroup")) {
+    return "</RadioGroup>";
+  }
+
+  return "</Radio>";
+};
+
+const extractRadioGroups = (source: string) => {
+  const groups: { body: string; openTag: string }[] = [];
+
+  for (const { endIndex, tag } of extractOpeningTags(
+    source,
+    RADIO_GROUP_START
+  )) {
+    const closeIndex = source.indexOf(radioGroupCloseTag(tag), endIndex);
+    const body = closeIndex === -1 ? "" : source.slice(endIndex, closeIndex);
+
+    groups.push({ body, openTag: tag });
+  }
+
+  return groups;
 };
 
 describe("Dashboard design-system invariants", () => {
@@ -173,9 +215,41 @@ describe("Dashboard design-system invariants", () => {
     const violations: string[] = [];
 
     for (const file of readDashboardSourceFiles()) {
-      for (const tag of extractOpeningTags(file.content)) {
+      for (const { tag } of extractOpeningTags(file.content, INPUT_TAG_START)) {
         if (INLINE_MONO_TOKEN.test(tag)) {
           violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
+        }
+      }
+    }
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it('places every Kumo radio circle on the left (controlPosition="start" on all card Radio.Groups)', () => {
+    const violations: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      for (const { body, openTag } of extractRadioGroups(code)) {
+        if (CONTROL_POSITION_END.test(openTag)) {
+          violations.push(
+            `${file.relativePath}: controlPosition="end" in ${openTag.slice(0, 80)}`
+          );
+          continue;
+        }
+
+        const hasCardItem = extractOpeningTags(body, RADIO_ITEM_START).some(
+          ({ tag }) => CARD_APPEARANCE.test(tag)
+        );
+
+        if (
+          (CARD_APPEARANCE.test(openTag) || hasCardItem) &&
+          !CONTROL_POSITION_START.test(openTag)
+        ) {
+          violations.push(
+            `${file.relativePath}: missing controlPosition="start" on ${openTag.slice(0, 80)}`
+          );
         }
       }
     }
