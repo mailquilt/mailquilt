@@ -2178,7 +2178,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 ${automationId},
                 ${ORG_ID},
                 'In-flight bounce automation',
-                'active',
+                'draft',
                 ${JSON.stringify({
                   entryStepId: stepId,
                   steps: JSON.parse(stepsJson),
@@ -2202,7 +2202,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
             yield* sql`
               update automations
-              set published_version_id = ${versionId}
+              set status = 'active', published_version_id = ${versionId}
               where id = ${automationId}
             `;
 

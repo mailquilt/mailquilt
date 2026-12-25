@@ -957,7 +957,8 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           const delivered = (yield* outbox.sent)
             .slice(sentBefore)
-            .map((entry) => entry.email);
+            .map((entry) => entry.email)
+            .filter((email) => email.subject === "List+Segment redirect check");
 
           const subscribedEmail = delivered.find(
             (email) => email.to === subscribedContact.email
