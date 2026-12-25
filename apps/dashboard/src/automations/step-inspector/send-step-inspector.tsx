@@ -647,6 +647,7 @@ export const SendStepInspectorBody = ({
 export const SendStepModalSuite = ({
   automationId,
   document,
+  draftProviderConnectionId,
   editorOpen,
   fields,
   onCloseEditor,
@@ -661,6 +662,7 @@ export const SendStepModalSuite = ({
 }: {
   readonly automationId: AutomationId;
   readonly document: BlocksDocument | null;
+  readonly draftProviderConnectionId?: ProviderConnectionId | null;
   readonly editorOpen: boolean;
   readonly fields: readonly ContactField[];
   readonly onCloseEditor: () => void;
@@ -706,6 +708,7 @@ export const SendStepModalSuite = ({
 
     <SendStepTestDialog
       automationId={automationId}
+      draftProviderConnectionId={draftProviderConnectionId}
       finalFocus={subDialogTriggerRef}
       key={testDialog.key}
       onExited={testDialog.handleExited}

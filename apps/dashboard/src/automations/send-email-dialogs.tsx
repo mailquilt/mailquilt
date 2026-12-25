@@ -17,14 +17,19 @@ import {
   MailAddress,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
+  postalAddressLine,
+  renderMergeTagsHtml,
+  renderMergeTagsSubject,
   TemplateDocument,
   templateContentBytes,
+  withFooterText,
 } from "@repo/domain";
 import type {
   AutomationId,
   AutomationSendStep,
   ContactField,
   Organization,
+  ProviderConnectionId,
   Template,
   TemplateId,
 } from "@repo/domain";
@@ -42,9 +47,21 @@ import {
 } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
-import { callApi } from "../api.ts";
+import { callApi, failedWithoutRealData } from "../api.ts";
 import { formatDay } from "../audience/format.ts";
-import { CampaignPreviewFrame } from "../campaigns/campaign-preview.tsx";
+import { useContactPicker } from "../campaigns/campaign-contact-picker.ts";
+import {
+  appendPreviewFooter,
+  CampaignPreviewFrame,
+  InboxHeader,
+  PreviewToolbar,
+} from "../campaigns/campaign-preview.tsx";
+import type {
+  PreviewFormat,
+  PreviewTheme,
+  PreviewViewport,
+} from "../campaigns/campaign-preview.tsx";
+import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { WarningCircleIcon, XIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -105,8 +122,29 @@ const sampleForField = (field: ContactField) => {
 };
 
 const MAX_KB = Math.floor(MAX_CAMPAIGN_HTML_BYTES / 1024);
+const SAMPLE_EMAIL = "preview@example.com";
+const ADDRESS_SLOT = "Your postal address goes here";
 const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
 const decodeRecipientEmail = Schema.decodeUnknownOption(MailAddress);
+
+const plainTextValidationError = (text: string | null) => {
+  if (text === null) {
+    return null;
+  }
+
+  if (text.includes("\0")) {
+    return "Plain text cannot contain NUL characters.";
+  }
+
+  if (
+    text.length > MAX_CAMPAIGN_HTML_BYTES ||
+    campaignHtmlBytes(text) > MAX_CAMPAIGN_HTML_BYTES
+  ) {
+    return `Plain text must stay under ${MAX_KB} KB.`;
+  }
+
+  return null;
+};
 
 const focusablesIn = (root: ParentNode | null | undefined) => {
   if (root === null || root === undefined) {
@@ -115,6 +153,7 @@ const focusablesIn = (root: ParentNode | null | undefined) => {
 
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
     (element) =>
+      element.tabIndex >= 0 &&
       element.closest("[hidden], [inert]") === null &&
       !element.hasAttribute("disabled")
   );
@@ -301,6 +340,12 @@ const htmlSaveValidationError = ({
 }) => {
   if (html.trim() === "") {
     return "Enter email HTML content before saving.";
+  }
+
+  const textError = plainTextValidationError(text);
+
+  if (textError !== null) {
+    return textError;
   }
 
   if (keepingDocument) {
@@ -625,13 +670,16 @@ export const SendStepTemplatePickerDialog = ({
         });
 
   const page = templates.data;
+  const templatesFailed = failedWithoutRealData(templates);
   const totalItems = page?.total ?? 0;
 
   const showPager =
-    page !== undefined && (page.next !== null || page.previous !== null);
+    !templatesFailed &&
+    page !== undefined &&
+    (page.next !== null || page.previous !== null);
 
   const filterLabel = showPager ? "Filter this page" : "Filter templates";
-  const showFilter = !templates.isError && totalItems > 0;
+  const showFilter = !templatesFailed && totalItems > 0;
 
   return (
     <ActionDialog
@@ -673,7 +721,7 @@ export const SendStepTemplatePickerDialog = ({
 
         <TemplatePickerBody
           filtered={filtered}
-          isError={templates.isError && templates.data === undefined}
+          isError={templatesFailed}
           isFetching={templates.isFetching}
           isPending={templates.isPending}
           onPick={handlePickTemplate}
@@ -743,6 +791,7 @@ const testSendErrorMessage = (error: Error) =>
  */
 export const SendStepTestDialog = ({
   automationId,
+  draftProviderConnectionId,
   finalFocus,
   onExited,
   onOpenChange,
@@ -751,6 +800,7 @@ export const SendStepTestDialog = ({
   step,
 }: {
   readonly automationId: AutomationId;
+  readonly draftProviderConnectionId?: ProviderConnectionId | null;
   readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly onExited: () => void;
   readonly onOpenChange: (open: boolean) => void;
@@ -811,7 +861,8 @@ export const SendStepTestDialog = ({
         fromEmail: step.fromEmail,
         fromName: step.fromName,
         html: step.html,
-        providerConnectionId: step.providerConnectionId,
+        providerConnectionId:
+          step.providerConnectionId ?? draftProviderConnectionId ?? null,
         replyTo: step.replyTo,
         stepId: step.id,
         subject: step.subject,
@@ -944,10 +995,108 @@ export const SendStepTestDialog = ({
   );
 };
 
+const SendStepPreviewFrame = ({
+  from,
+  html,
+  organization,
+  subject,
+  text,
+}: {
+  readonly from: { readonly email: string; readonly name: string | null };
+  readonly html: string;
+  readonly organization: Organization;
+  readonly subject: string;
+  readonly text: string;
+}) => {
+  const [format, setFormat] = useState<PreviewFormat>("html");
+  const [viewport, setViewport] = useState<PreviewViewport>("desktop");
+  const [theme, setTheme] = useState<PreviewTheme>("light");
+  const picker = useContactPicker(organization.id);
+  const chosenContact = picker.selectedContact;
+
+  const clientContext = useMemo(
+    () =>
+      chosenContact === undefined
+        ? { email: SAMPLE_EMAIL }
+        : { email: chosenContact.email, fields: chosenContact.fields },
+    [chosenContact]
+  );
+
+  const renderedSubject = useMemo(
+    () => renderMergeTagsSubject(subject, clientContext),
+    [clientContext, subject]
+  );
+
+  const renderedHtml = useMemo(
+    () =>
+      appendPreviewFooter(
+        renderMergeTagsHtml(html, clientContext),
+        organization
+      ),
+    [clientContext, html, organization]
+  );
+
+  const plainText = useMemo(() => {
+    if (format !== "text") {
+      return "";
+    }
+
+    const addressLine =
+      organization.postalAddress === null
+        ? ADDRESS_SLOT
+        : postalAddressLine(organization.name, organization.postalAddress);
+
+    return withFooterText(text, {
+      addressLine,
+      preferencesUrl: "#",
+      unsubscribeUrl: "#",
+    });
+  }, [format, organization.name, organization.postalAddress, text]);
+
+  const mobile = format === "html" && viewport === "mobile";
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-kumo-line bg-kumo-base">
+      <PreviewToolbar
+        format={format}
+        onFormat={setFormat}
+        onTheme={setTheme}
+        onViewport={setViewport}
+        picker={picker}
+        theme={theme}
+        viewport={viewport}
+      />
+
+      <div className={mobile ? "bg-kumo-recessed px-5 py-4" : ""}>
+        <div
+          className="mq-preview-card"
+          data-preview-flush={mobile ? undefined : "true"}
+          data-preview-theme={theme}
+          data-preview-viewport={format === "text" ? "desktop" : viewport}
+        >
+          <InboxHeader from={from} subject={renderedSubject} />
+          {format === "html" ? (
+            <EmailPreview
+              bare
+              className="h-96"
+              dark={theme === "dark"}
+              html={renderedHtml}
+            />
+          ) : (
+            <pre className="h-96 overflow-auto px-5 py-4 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit">
+              {plainText}
+            </pre>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 /**
  * Sandboxed email preview dialog for a Send email Step, matching Campaign
- * preview with Desktop/Mobile, Light/Dark, Contact merge-tag preview, and
- * Organization postal address footer.
+ * preview with Desktop/Mobile, Light/Dark, Contact merge-tag preview, custom
+ * plain-text body, and Organization postal address footer.
  */
 export const SendStepPreviewDialog = ({
   finalFocus,
@@ -974,13 +1123,23 @@ export const SendStepPreviewDialog = ({
     open={open}
     title="Email preview"
   >
-    <CampaignPreviewFrame
-      className="h-96"
-      from={{ email: step.fromEmail, name: step.fromName }}
-      html={step.html}
-      organization={organization}
-      subject={step.subject}
-    />
+    {step.text !== null && step.text.trim() !== "" ? (
+      <SendStepPreviewFrame
+        from={{ email: step.fromEmail, name: step.fromName }}
+        html={step.html}
+        organization={organization}
+        subject={step.subject}
+        text={step.text}
+      />
+    ) : (
+      <CampaignPreviewFrame
+        className="h-96"
+        from={{ email: step.fromEmail, name: step.fromName }}
+        html={step.html}
+        organization={organization}
+        subject={step.subject}
+      />
+    )}
   </ActionDialog>
 );
 
@@ -1277,6 +1436,7 @@ const HtmlEditorPane = ({
   sizeKb,
   text,
   textId,
+  textInvalid,
 }: {
   readonly html: string;
   readonly htmlId: string;
@@ -1289,6 +1449,7 @@ const HtmlEditorPane = ({
   readonly sizeKb: string;
   readonly text: string;
   readonly textId: string;
+  readonly textInvalid: boolean;
 }) => (
   <div className="flex flex-1 flex-col gap-4 px-5 py-4">
     {showDetachNotice ? (
@@ -1347,7 +1508,8 @@ const HtmlEditorPane = ({
         </span>
       </div>
       <Textarea
-        className="w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg"
+        aria-invalid={textInvalid || undefined}
+        className={`w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg ${textInvalid ? "!ring-kumo-danger" : ""}`}
         id={textId}
         onChange={(event) => onChangeText(event.target.value)}
         rows={4}
@@ -1667,6 +1829,13 @@ export const SendStepEmailEditorDialog = ({
       return;
     }
 
+    if (
+      (editorMode === "visual" && pending === "html-textarea") ||
+      (editorMode === "html" && pending === "visual-tab")
+    ) {
+      return;
+    }
+
     pendingFocusRef.current = null;
 
     resolvePendingFocus(pending, {
@@ -1675,7 +1844,7 @@ export const SendStepEmailEditorDialog = ({
       htmlTextarea: htmlTextareaRef.current,
       visualTab: visualTabRef.current,
     })?.focus();
-  }, [open, pendingConfirm, switchingMode]);
+  }, [editorMode, open, pendingConfirm, switchingMode]);
 
   useEffect(() => {
     if (!open) {
@@ -1818,7 +1987,6 @@ export const SendStepEmailEditorDialog = ({
     confirmReturnFocusRef.current = null;
     pendingFocusRef.current = "visual-tab";
     setPendingConfirm(null);
-    pendingFocusRef.current = "visual-tab";
     enterVisualMode();
   };
 
@@ -2008,6 +2176,7 @@ export const SendStepEmailEditorDialog = ({
               sizeKb={sizeKb}
               text={text}
               textId={textId}
+              textInvalid={plainTextValidationError(nextText) !== null}
             />
           )}
         </div>

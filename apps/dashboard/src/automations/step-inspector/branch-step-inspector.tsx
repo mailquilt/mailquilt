@@ -63,7 +63,37 @@ const BRANCH_OPERATORS: readonly BranchComparisonOperator[] = [
   "is_empty",
 ];
 
+const MAX_PROPERTY_KEY_LENGTH = 128;
+
+const RESERVED_PROPERTY_KEYS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+const CANONICAL_NUMBER_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u;
+
 const decodePropertyKey = Schema.decodeUnknownOption(EventPropertyKey);
+
+const eventPropertyKeyErrorMessage = (raw: string) => {
+  if (raw === "") {
+    return "Event property keys cannot be empty.";
+  }
+
+  if (raw.length > MAX_PROPERTY_KEY_LENGTH) {
+    return `Event property keys must be at most ${MAX_PROPERTY_KEY_LENGTH} characters.`;
+  }
+
+  if (raw.includes("\0")) {
+    return "Event property keys cannot contain NUL characters.";
+  }
+
+  if (RESERVED_PROPERTY_KEYS.has(raw)) {
+    return "That event property key is reserved.";
+  }
+
+  return "Enter a valid event property key (1–128 characters, no NUL characters, not reserved).";
+};
 
 const isBranchConditionKind = (value: string): value is BranchConditionKind =>
   BRANCH_CONDITION_KINDS.some((kind) => kind === value);
@@ -75,18 +105,23 @@ const operatorNeedsValue = (operator: BranchComparisonOperator) =>
   operator !== "is_set" && operator !== "is_empty";
 
 const parseEventPropertyScalar = (raw: string) => {
-  const trimmed = raw.trim();
-
-  if (trimmed === "true") {
+  if (raw === "true") {
     return true;
   }
 
-  if (trimmed === "false") {
+  if (raw === "false") {
     return false;
   }
 
-  if (trimmed !== "" && Number.isFinite(Number(trimmed))) {
-    return Number(trimmed);
+  if (CANONICAL_NUMBER_PATTERN.test(raw)) {
+    const parsed = Number(raw);
+
+    if (
+      Number.isFinite(parsed) &&
+      (raw.includes(".") || Number.isSafeInteger(parsed))
+    ) {
+      return parsed === 0 ? 0 : parsed;
+    }
   }
 
   return raw;
@@ -396,8 +431,7 @@ const BranchEventPropertyConditionControl = ({
                 condition: { ...condition, propertyKey: parsed.value },
               });
             } else {
-              const message =
-                "Use letters, numbers, dots, underscores, or hyphens.";
+              const message = eventPropertyKeyErrorMessage(raw);
 
               setPropKeyError(message);
               onErrorChange(message);

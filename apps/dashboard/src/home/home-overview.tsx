@@ -1636,7 +1636,7 @@ const useHomeOverviewData = (organization: Organization) => {
     ...OPTIONAL_QUERY_OPTIONS,
   });
 
-  const queries = [
+  const coreQueries = [
     contacts,
     campaigns,
     campaignOverview,
@@ -1645,6 +1645,11 @@ const useHomeOverviewData = (organization: Organization) => {
     connectionsQuery,
     domainsQuery,
   ] as const;
+
+  const queries =
+    campaignTotalKnown === 0 || isTransactionalMode
+      ? [...coreQueries, transactionalQuery]
+      : coreQueries;
 
   const defaults = overviewQueryDefaults({
     connections: connectionsQuery.data,
@@ -1669,7 +1674,7 @@ const useHomeOverviewData = (organization: Organization) => {
     isTransactionalMode,
     loading: isOverviewLoading({
       apiKeysWaiting: waitingForApiKeys,
-      coreLoading: queries.some(isWaitingForQuery),
+      coreLoading: coreQueries.some(isWaitingForQuery),
       transactionalWaiting: waitingForTransactional,
     }),
     members: membersQuery.data,

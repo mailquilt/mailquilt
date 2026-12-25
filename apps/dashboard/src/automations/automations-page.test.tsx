@@ -2,6 +2,7 @@ import { AutomationDraftSchema, Organization } from "@repo/domain";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -127,6 +128,25 @@ const baseHandlers = () => [
     HttpResponse.json([])
   ),
 ];
+
+const EventReopenHarness = () => {
+  const [eventName, setEventName] = useState<string | undefined>("purchase");
+
+  return (
+    <>
+      <button onClick={() => setEventName(undefined)} type="button">
+        Clear event param
+      </button>
+      <button onClick={() => setEventName("signup")} type="button">
+        Open signup event
+      </button>
+      <AutomationsPage
+        initialEventName={eventName}
+        organization={organization}
+      />
+    </>
+  );
+};
 
 describe("automations index page", () => {
   it("shows empty state and creates a new automation draft via dialog", async () => {
@@ -1039,5 +1059,293 @@ describe("automations starter blueprints", () => {
     expect(
       screen.queryByRole("dialog", { name: "Automation blueprints" })
     ).not.toBeNull();
+  });
+
+  it("surfaces supporting query failures with retry while keeping automations visible", async () => {
+    let failLists = true;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        failLists
+          ? HttpResponse.json({ message: "Boom" }, { status: 500 })
+          : HttpResponse.json([LIST_ROAST])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([TAG_ENGAGED])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([DEFAULT_PROVIDER])
+      ),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json([ACTIVE_SUMMARY])
+      )
+    );
+
+    renderWithOrganizations(<AutomationsPage organization={organization} />);
+
+    await screen.findByRole("link", { name: "New contact welcome" });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Couldn’t load lists");
+
+    fireEvent.click(screen.getByRole("button", { name: "Browse blueprints" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Automation blueprints",
+    });
+
+    expect(
+      within(within(dialog).getByRole("alert")).getByText(/Lists didn’t load/u)
+    ).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "Close automation blueprints",
+      })
+    );
+
+    failLists = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Couldn’t load lists/u)).toBeNull();
+    });
+  });
+
+  it("reopens the New automation dialog when navigated again with a new event query", async () => {
+    server.use(
+      ...baseHandlers(),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json([ACTIVE_SUMMARY])
+      )
+    );
+
+    renderWithOrganizations(<EventReopenHarness />);
+
+    const firstDialog = await screen.findByRole("dialog", {
+      name: "New automation",
+    });
+
+    expect(within(firstDialog).getByLabelText("Event name")).toHaveProperty(
+      "value",
+      "purchase"
+    );
+
+    fireEvent.click(
+      within(firstDialog).getByRole("button", { name: "Cancel" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear event param" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "New automation" })
+      ).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Open signup event" }));
+
+    const secondDialog = await screen.findByRole("dialog", {
+      name: "New automation",
+    });
+
+    expect(within(secondDialog).getByLabelText("Event name")).toHaveProperty(
+      "value",
+      "signup"
+    );
+  });
+
+  it("guards concurrent pause requests per row without clearing another row busy state", async () => {
+    const secondSummary = {
+      ...ACTIVE_SUMMARY,
+      id: "aut_01h455vb4pex5vsknk084sn02r",
+      name: "Second Series",
+    };
+
+    const pausedIds: string[] = [];
+    const statuses = new Map<string, "active" | "paused">();
+    const firstGate = Promise.withResolvers<undefined>();
+    const secondGate = Promise.withResolvers<undefined>();
+
+    server.use(
+      ...baseHandlers(),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json([
+          {
+            ...ACTIVE_SUMMARY,
+            status: statuses.get(ACTIVE_SUMMARY.id) ?? "active",
+          },
+          {
+            ...secondSummary,
+            status: statuses.get(secondSummary.id) ?? "active",
+          },
+        ])
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/automations/:automationId/pause",
+        async ({ params }) => {
+          const id = String(params.automationId);
+          pausedIds.push(id);
+
+          await (id === ACTIVE_SUMMARY.id
+            ? firstGate.promise
+            : secondGate.promise);
+
+          statuses.set(id, "paused");
+
+          const base =
+            id === ACTIVE_SUMMARY.id ? ACTIVE_SUMMARY : secondSummary;
+
+          return HttpResponse.json({
+            createdAt: base.createdAt,
+            draftDefinition: {
+              entryStepId: null,
+              steps: [],
+              trigger: {
+                kind: "list_joined",
+                listId: LIST_ROAST.id,
+                reEntry: "once",
+              },
+            },
+            id: base.id,
+            name: base.name,
+            providerConnectionId: null,
+            publishedVersion: null,
+            publishedVersionId: null,
+            status: "paused",
+            updatedAt: base.updatedAt,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(<AutomationsPage organization={organization} />);
+
+    const firstMenu = await screen.findByRole("button", {
+      name: "More actions for New contact welcome",
+    });
+
+    const secondMenu = await screen.findByRole("button", {
+      name: "More actions for Second Series",
+    });
+
+    fireEvent.click(firstMenu);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Pause" }));
+
+    await waitFor(() => {
+      expect(firstMenu.getAttribute("aria-busy")).toBe("true");
+    });
+
+    fireEvent.click(firstMenu);
+    const pauseItem = await screen.findByRole("menuitem", { name: "Pause" });
+    fireEvent.click(pauseItem);
+
+    expect({
+      pauseDisabled: pauseItem.getAttribute("aria-disabled"),
+      pausedIds,
+    }).toStrictEqual({
+      pauseDisabled: "true",
+      pausedIds: [ACTIVE_SUMMARY.id],
+    });
+
+    fireEvent.keyDown(pauseItem, { key: "Escape" });
+
+    fireEvent.click(secondMenu);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Pause" }));
+
+    await waitFor(() => {
+      expect({
+        firstBusy: firstMenu.getAttribute("aria-busy"),
+        pausedIds,
+        secondBusy: secondMenu.getAttribute("aria-busy"),
+      }).toStrictEqual({
+        firstBusy: "true",
+        pausedIds: [ACTIVE_SUMMARY.id, secondSummary.id],
+        secondBusy: "true",
+      });
+    });
+
+    secondGate.resolve(undefined);
+
+    await waitFor(() => {
+      expect({
+        firstBusy: firstMenu.getAttribute("aria-busy"),
+        secondBusy: secondMenu.getAttribute("aria-busy"),
+        secondToast: screen.queryByText("Paused Second Series") !== null,
+      }).toStrictEqual({
+        firstBusy: "true",
+        secondBusy: null,
+        secondToast: true,
+      });
+    });
+
+    firstGate.resolve(undefined);
+    await screen.findByText("Paused New contact welcome");
+
+    fireEvent.click(firstMenu);
+
+    const firstResumeItem = await screen.findByRole("menuitem", {
+      name: "Resume",
+    });
+
+    fireEvent.keyDown(firstResumeItem, { key: "Escape" });
+
+    fireEvent.click(secondMenu);
+
+    const secondResumeItem = await screen.findByRole("menuitem", {
+      name: "Resume",
+    });
+
+    expect({
+      firstBusy: firstMenu.getAttribute("aria-busy"),
+      firstResumeDisabled: firstResumeItem.getAttribute("aria-disabled"),
+      secondBusy: secondMenu.getAttribute("aria-busy"),
+      secondResumeDisabled: secondResumeItem.getAttribute("aria-disabled"),
+    }).toStrictEqual({
+      firstBusy: null,
+      firstResumeDisabled: null,
+      secondBusy: null,
+      secondResumeDisabled: null,
+    });
+  });
+
+  it("routes blueprint invalid event error to Event name and focuses it", async () => {
+    window.happyDOM?.setViewport({ height: 900, width: 1440 });
+    server.use(
+      ...baseHandlers(),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([DEFAULT_PROVIDER])
+      ),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<AutomationsPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Browse blueprints" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Automation blueprints",
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /Product onboarding drip/u })
+    );
+
+    const eventInput = await within(dialog).findByLabelText("Event name");
+    fireEvent.change(eventInput, { target: { value: "Invalid Event!" } });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create draft" })
+    );
+
+    await expect(
+      within(dialog).findByText(
+        "Enter an event name using lowercase letters, numbers, dots, underscores, or hyphens."
+      )
+    ).resolves.toBeTruthy();
+    expect(document.activeElement).toBe(eventInput);
   });
 });

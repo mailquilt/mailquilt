@@ -5,11 +5,11 @@ The Mailquilt dashboard: a static single-page app built with TanStack Start in S
 ## Develop
 
 ```bash
-pnpm --filter server dev     # the API on http://localhost:3000
-pnpm --filter dashboard dev  # the dashboard on http://localhost:3001
+bun run --filter server dev     # the API on http://localhost:3000
+bun run --filter dashboard dev  # the dashboard on http://localhost:3001
 ```
 
-`vite dev` forwards `/api/*` and `/health` to the API on `http://localhost:3000` (`server.proxy` in `vite.config.ts`). The port is fixed: if 3001 is taken, `vite dev` stops instead of picking another.
+`vite dev` forwards `/api/*`, `/health`, `/images/*`, and server-rendered public pages (`/abuse`, `/confirm`, `/legal/*`, `/onboarding-unsubscribe`, `/preferences`, `/public-signup-typo.*`, `/subscribe`, `/t/*`, `/unsubscribe`) to the API on `http://localhost:3000` (`server.proxy` in `vite.config.ts`). The port is fixed: if 3001 is taken, `vite dev` stops instead of picking another.
 
 ## Design
 
@@ -61,13 +61,13 @@ The bar, the process, the brand rules and the review checklist are in [`docs/age
 ## Build
 
 ```bash
-pnpm --filter dashboard build
+bun run --filter dashboard build
 ```
 
-The static files are written to `dist/client`, with the app shell as `index.html`. `apps/server` serves them next to the API through `HttpStaticServer`. A browser asking for a page that isn't a file or an API route gets `index.html`, so the router handles it in the browser. That fallback applies only to paths without a file extension, so dashboard routes never end in one (`/campaigns/cmp_…`, not `/export.csv`). API routes live under `/api` ([ADR 0004](../../docs/adr/0004-api-routes-live-under-api.md)).
+The static files are written to `dist/client`, with the app shell as `index.html`. `apps/server` serves them next to the API from boot-indexed memory/disk static routes (`makeSharedPublicStaticRoutes` and `makeCachedDashboardStaticRoutes` in `apps/server/src/server.ts`) with precompressed `br`/`gzip` variants and strong `ETag`s. A browser asking for a page that isn't a file or an API route gets `index.html`, so the router handles it in the browser. That fallback applies only to paths without a file extension, so dashboard routes never end in one (`/campaigns/cmp_…`, not `/export.csv`). API routes live under `/api` ([ADR 0004](../../docs/adr/0004-api-routes-live-under-api.md)).
 
 ## Test
 
 ```bash
-pnpm --filter dashboard test
+bun run --filter dashboard test
 ```

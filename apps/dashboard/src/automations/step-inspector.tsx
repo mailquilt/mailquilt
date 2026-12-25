@@ -400,15 +400,14 @@ const useInspectorKeydown = ({
 }) => {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (anyModalOpen) {
+      if (
+        anyModalOpen ||
+        document.querySelector("[data-popup-open]") !== null
+      ) {
         return;
       }
 
-      if (
-        event.key === "Escape" &&
-        !event.defaultPrevented &&
-        document.querySelector("[data-popup-open]") === null
-      ) {
+      if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
         requestClose();
 
@@ -427,6 +426,7 @@ const useInspectorKeydown = ({
 const useInvalidEditCloseGuard = ({
   invalidCloseRequestCount,
   keepEditingBtnRef,
+  onCancelPendingNav,
   onClose,
   onValidationErrorChange,
   returnFocusRef,
@@ -434,7 +434,8 @@ const useInvalidEditCloseGuard = ({
 }: {
   readonly invalidCloseRequestCount: number;
   readonly keepEditingBtnRef: React.RefObject<HTMLButtonElement | null>;
-  readonly onClose: () => void;
+  readonly onCancelPendingNav: (() => void) | undefined;
+  readonly onClose: () => boolean;
   readonly onValidationErrorChange:
     | ((message: string | null) => void)
     | undefined;
@@ -479,18 +480,30 @@ const useInvalidEditCloseGuard = ({
 
       if (message === null) {
         setConfirmDiscardInvalid(false);
+        onCancelPendingNav?.();
       }
 
       onValidationErrorChange?.(message);
     },
-    [onValidationErrorChange]
+    [onCancelPendingNav, onValidationErrorChange]
+  );
+
+  const dismissConfirm = useMemo(
+    () => () => {
+      setConfirmDiscardInvalid(false);
+      onCancelPendingNav?.();
+    },
+    [onCancelPendingNav]
   );
 
   const forceClose = useMemo(
     () => () => {
       setConfirmDiscardInvalid(false);
-      onClose();
-      returnFocusRef.current?.focus();
+      const handledPendingNav = onClose();
+
+      if (!handledPendingNav) {
+        returnFocusRef.current?.focus();
+      }
     },
     [onClose, returnFocusRef]
   );
@@ -511,7 +524,7 @@ const useInvalidEditCloseGuard = ({
   return {
     activeValidationError,
     confirmDiscardInvalid,
-    dismissConfirm: () => setConfirmDiscardInvalid(false),
+    dismissConfirm,
     forceClose,
     reportValidationError,
     requestClose,
@@ -573,6 +586,7 @@ export const StepInspector = ({
   definition,
   invalidCloseRequestCount = 0,
   lookup,
+  onCancelPendingNav,
   onClose,
   onDeleteStep,
   onMoveStep,
@@ -591,7 +605,8 @@ export const StepInspector = ({
   readonly definition: AutomationDefinition;
   readonly invalidCloseRequestCount?: number;
   readonly lookup: AutomationLookup;
-  readonly onClose: () => void;
+  readonly onCancelPendingNav?: () => void;
+  readonly onClose: () => boolean;
   readonly onDeleteStep: (
     stepId: StepId,
     triggerEl?: HTMLElement | null
@@ -651,6 +666,7 @@ export const StepInspector = ({
   } = useInvalidEditCloseGuard({
     invalidCloseRequestCount,
     keepEditingBtnRef,
+    onCancelPendingNav,
     onClose,
     onValidationErrorChange,
     returnFocusRef,
@@ -809,6 +825,7 @@ export const StepInspector = ({
         <SendStepModalSuite
           automationId={automationId}
           document={loadStepDocument(selectedStep)}
+          draftProviderConnectionId={automationProviderConnectionId}
           editorOpen={editorOpen}
           fields={lookup.fields}
           onCloseEditor={() => setEditorOpen(false)}

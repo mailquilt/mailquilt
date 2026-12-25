@@ -306,4 +306,43 @@ describe("bounce and complaint email parser", () => {
 
     assert.deepStrictEqual(parseBounceOrComplaintEmail(bomb), []);
   });
+
+  it("parses DSN messages whose folded multi-hop headers exceed 256 physical lines", () => {
+    const foldedReceived = Array.from({ length: 40 }, (_, hop) =>
+      [
+        `Received: from relay-${hop}.example.net (relay-${hop}.example.net [192.0.2.${hop + 1}])`,
+        ` by mx-${hop}.example.org with ESMTPS id hop${hop}`,
+        ` for <bounce@acme.example>;`,
+        ` Tue, 22 Dec 2026 10:00:${String(hop).padStart(2, "0")} +0000`,
+        ` (envelope-from <sender@acme.example>)`,
+        ` tls-version=TLSv1.3`,
+        ` cipher=TLS_AES_256_GCM_SHA384`,
+      ].join("\r\n")
+    ).join("\r\n");
+
+    const dsn = encodeUtf8(
+      [
+        foldedReceived,
+        "From: postmaster@example.com",
+        "Auto-Submitted: auto-generated",
+        'Content-Type: multipart/report; report-type=delivery-status; boundary="hopbound"',
+        "",
+        "--hopbound",
+        "Content-Type: message/delivery-status",
+        "",
+        "Reporting-MTA: dns; mx.example.com",
+        "",
+        "Final-Recipient: rfc822; folded-user@example.net",
+        "Action: failed",
+        "Status: 5.1.1",
+        "--hopbound--",
+      ].join("\r\n")
+    );
+
+    const parsed = parseBounceOrComplaintEmail(dsn);
+
+    assert.lengthOf(parsed, 1);
+    assert.strictEqual(parsed[0]?.recipient, "folded-user@example.net");
+    assert.strictEqual(parsed[0]?.kind, "hard-bounce");
+  });
 });

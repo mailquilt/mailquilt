@@ -843,6 +843,17 @@ describe("Mailgun provider adapter", () => {
         );
 
         assert.isTrue(Exit.isFailure(malformed));
+
+        const verified = yield* verifyMailgunWebhook({
+          body: signPayload(SIGNING_KEY, nowSec, "tok-returned", {
+            event: "delivered",
+            id: "evt-delivered-token",
+          }),
+          httpSigningKey: key,
+          now,
+        });
+
+        assert.strictEqual(verified.token, "tok-returned");
       })
   );
 });

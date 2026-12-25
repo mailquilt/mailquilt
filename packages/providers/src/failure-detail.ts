@@ -26,15 +26,31 @@ const truncateText = (text: string) => {
   return `${safeHead.trimEnd()}${ELLIPSIS}`;
 };
 
+const redactSecrets = (text: string, secrets: readonly string[]) => {
+  let result = text;
+
+  for (const secret of secrets) {
+    if (secret.length > 0 && result.includes(secret)) {
+      result = result.replaceAll(secret, "[redacted]");
+    }
+  }
+
+  return result;
+};
+
 /**
  * Caps a provider error message for `SendFailed.detail`, falling back when the
  * provider returned an empty or whitespace-only string.
  */
 export const formatFailureDetail = (
   detail: string | undefined,
-  fallback: string
+  fallback: string,
+  secrets: readonly string[] = []
 ) => {
   const trimmed = detail?.trim() ?? "";
+  const source = trimmed === "" ? fallback.trim() : trimmed;
 
-  return truncateText(trimmed === "" ? fallback.trim() : trimmed);
+  return truncateText(
+    secrets.length === 0 ? source : redactSecrets(source, secrets)
+  );
 };

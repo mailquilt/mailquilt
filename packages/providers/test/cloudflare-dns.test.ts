@@ -1,8 +1,9 @@
-import { assert, layer } from "@effect/vitest";
-import { CloudflareDns } from "@repo/core";
+import { assert, it, layer } from "@effect/vitest";
+import { CloudflareDns, OutboundGuard } from "@repo/core";
 import { Context, Effect, Layer, Option, Redacted, Ref, Schema } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import type { HttpClientRequest } from "effect/http";
+import { NetAddress } from "effect/net";
 
 import { cloudflareDnsLayer } from "../src/cloudflare-dns.ts";
 
@@ -73,7 +74,15 @@ const EndpointLive = Layer.effectContext(
   })
 );
 
-const DnsLive = cloudflareDnsLayer.pipe(Layer.provideMerge(EndpointLive));
+const AllowAllGuardLive = Layer.succeed(OutboundGuard, {
+  check: (_host, port) =>
+    Effect.succeed(NetAddress.inetAddressFromIpStringUnsafe("1.1.1.1", port)),
+});
+
+const DnsLive = cloudflareDnsLayer.pipe(
+  Layer.provideMerge(EndpointLive),
+  Layer.provide(AllowAllGuardLive)
+);
 
 const TOKEN = Redacted.make("cf_test_ephemeral_token_123");
 
@@ -214,3 +223,52 @@ layer(DnsLive)("CloudflareDns adapter", (test) => {
       })
   );
 });
+
+it.effect(
+  "CloudflareDns adapter enforces OutboundGuard, redirect: manual, and bounded response reads",
+  () =>
+    Effect.gen(function* enforcesHttpGuards() {
+      const checkedHosts: string[] = [];
+      const redirects: unknown[] = [];
+
+      const guardedHttp = HttpClient.make((request) =>
+        Effect.gen(function* handle() {
+          const init = yield* Effect.serviceOption(FetchHttpClient.RequestInit);
+          redirects.push(Option.isSome(init) ? init.value.redirect : undefined);
+
+          return HttpClientResponse.fromWeb(
+            request,
+            new Response("x".repeat(70_000), { status: 200 })
+          );
+        })
+      );
+
+      const guard = Layer.succeed(OutboundGuard, {
+        check: (host, port) =>
+          Effect.sync(() => {
+            checkedHosts.push(`${host}:${port}`);
+
+            return NetAddress.inetAddressFromIpStringUnsafe("1.1.1.1", port);
+          }),
+      });
+
+      const err = yield* Effect.gen(function* callFindZone() {
+        const dns = yield* CloudflareDns;
+
+        return yield* dns.findZone(TOKEN, "acme.example");
+      }).pipe(
+        Effect.provide(
+          cloudflareDnsLayer.pipe(
+            Layer.provide(Layer.succeed(HttpClient.HttpClient, guardedHttp)),
+            Layer.provide(guard)
+          )
+        ),
+        Effect.flip
+      );
+
+      assert.deepStrictEqual(checkedHosts, ["api.cloudflare.com:443"]);
+      assert.deepStrictEqual(redirects, ["manual"]);
+      assert.strictEqual(err.reason, "rejected");
+      assert.include(err.detail, "No active Cloudflare DNS zone");
+    })
+);

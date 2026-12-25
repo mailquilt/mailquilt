@@ -498,13 +498,22 @@ export const publishSendingDomainToCloudflare = (
       }
     }).pipe(
       Effect.tapError(() =>
-        captureTelemetry({
-          event: "sending_domain_dns_published",
-          organizationId,
-          properties: {
-            record_count: appliedCount,
-            succeeded: false,
-          },
+        Effect.gen(function* recordPartialPublishFailure() {
+          yield* captureTelemetry({
+            event: "sending_domain_dns_published",
+            organizationId,
+            properties: {
+              record_count: appliedCount,
+              succeeded: false,
+            },
+          });
+
+          if (appliedCount > 0) {
+            yield* recordSecurityEvent(
+              "sending_domain_dns_published",
+              `Partially published ${appliedCount} DNS ${appliedCount === 1 ? "record" : "records"} to Cloudflare zone "${zone.name}" for ${domain.domain} before a later record failed.`
+            );
+          }
         })
       )
     );

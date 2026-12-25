@@ -338,6 +338,14 @@ const defaultsFor = (
     const knownSegments = (ids: readonly string[]) =>
       ids.filter((id) => segments.some((segment) => segment.id === id));
 
+    const chosenConnection = connections.find(
+      (connection) => connection.id === campaign.providerConnectionId
+    );
+
+    const feedbackCapable =
+      chosenConnection !== undefined &&
+      isFeedbackCapableConnection(chosenConnection);
+
     const values: typeof CampaignFormValues.Encoded = {
       excludedListIds: knownLists(campaign.excludedListIds),
       excludedSegmentIds: knownSegments(campaign.excludedSegmentIds),
@@ -345,13 +353,9 @@ const defaultsFor = (
       fromName: campaign.from.name ?? "",
       html: campaign.html,
       listIds: knownLists(campaign.listIds),
-      providerConnectionId: connections.some(
-        (connection) => connection.id === campaign.providerConnectionId
-      )
-        ? campaign.providerConnectionId
-        : null,
+      providerConnectionId: chosenConnection?.id ?? null,
       replyTo: campaign.replyTo ?? "",
-      sampleFirst: campaign.sampleFirst,
+      sampleFirst: feedbackCapable ? campaign.sampleFirst : false,
       segmentIds: knownSegments(campaign.segmentIds),
       subject: campaign.subject,
       trackClicks: campaign.trackClicks,
@@ -902,6 +906,7 @@ export const CampaignForm = ({
     template !== undefined && template !== null ? "preview" : "html"
   );
 
+  const formRef = useRef<HTMLFormElement>(null);
   const templatePicker = useDialog();
   const templatePickerButton = useRef<HTMLButtonElement>(null);
   const submitIntentRef = useRef<"save" | "test">("save");
@@ -1150,6 +1155,7 @@ export const CampaignForm = ({
       className="flex flex-col"
       noValidate
       onSubmit={(event) => submitForm(event, form)}
+      ref={formRef}
     >
       <SettingsSection
         about="Target up to 20 lists and 10 segments, and exclude any you want to leave out. Every recipient is sent at most one email, and anyone opted out or suppressed is skipped."
@@ -1519,7 +1525,7 @@ export const CampaignForm = ({
                     }
 
                     submitIntentRef.current = "test";
-                    void form.handleSubmit();
+                    formRef.current?.requestSubmit();
                   }
             }
             onSubmitClick={() => {

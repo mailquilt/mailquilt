@@ -23,11 +23,12 @@ import {
   BillingNotConfigured,
   BillingPlanChangeNotAllowed,
   HighVolumeVerificationRequired,
+  InsufficientRole,
   OrganizationBilling,
   organizationLimitFor,
   OrganizationNotFound,
 } from "@repo/domain";
-import { Context, DateTime, Effect, Option } from "effect";
+import { Cause, Context, DateTime, Duration, Effect, Option } from "effect";
 
 import { CurrentUser } from "../account/current-user.ts";
 import { TrackingDomainCache } from "../delivery/tracking-domain-cache.ts";
@@ -46,8 +47,23 @@ import { SignupPageCache } from "../lists/signup-page-cache.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
+import { InvalidBillingWebhookPayload } from "./billing-errors.ts";
 import type { BillingWebhookEvent } from "./billing-provider.ts";
 import { BillingProvider } from "./billing-provider.ts";
+
+/** Maximum age accepted for incoming billing webhook timestamps (strictly shorter than `billing_webhook_events` retention). */
+export const BILLING_WEBHOOK_MAX_AGE_DAYS = 7;
+
+/** Maximum allowed future clock skew for incoming billing webhook timestamps. */
+export const BILLING_WEBHOOK_MAX_FUTURE_SKEW_MINUTES = 15;
+
+const BILLING_WEBHOOK_MAX_AGE_MS = Duration.toMillis(
+  Duration.days(BILLING_WEBHOOK_MAX_AGE_DAYS)
+);
+
+const BILLING_WEBHOOK_MAX_FUTURE_SKEW_MS = Duration.toMillis(
+  Duration.minutes(BILLING_WEBHOOK_MAX_FUTURE_SKEW_MINUTES)
+);
 
 /** Lightweight Plan + status projection for dispatch-lane and guardrail lookups. */
 export interface BillingPlanStatus {
@@ -333,6 +349,11 @@ export class BillingAccounts extends Context.Service<
 
 const IMAGE_DELETE_CONCURRENCY = 8;
 
+const requireBillingAccountOwner = (record: BillingAccountRecord) =>
+  record.account.isBillingAccountOwner
+    ? Effect.void
+    : Effect.fail(new InsufficientRole({ required: "owner" }));
+
 const validatePlanAndAddOns = (input: {
   readonly extraOrganizations: number;
   readonly extraVolumeBlocks: number;
@@ -612,6 +633,8 @@ export const createBillingCheckout = (input: {
       return yield* new OrganizationNotFound();
     }
 
+    yield* requireBillingAccountOwner(record.value);
+
     const extraOrganizations = input.extraOrganizations ?? 0;
     const extraVolumeBlocks = input.extraVolumeBlocks ?? 0;
     const { account } = record.value;
@@ -678,6 +701,8 @@ export const createBillingPortal = Effect.gen(function* openBillingPortal() {
     return yield* new OrganizationNotFound();
   }
 
+  yield* requireBillingAccountOwner(record.value);
+
   const { providerCustomerId } = record.value;
 
   if (providerCustomerId === null) {
@@ -714,6 +739,8 @@ export const updateBillingPlan = (input: {
       return yield* new OrganizationNotFound();
     }
 
+    yield* requireBillingAccountOwner(record.value);
+
     const { account, providerSubscriptionId } = record.value;
 
     if (
@@ -733,6 +760,21 @@ export const updateBillingPlan = (input: {
       organizationCount: account.organizationCount,
       plan: input.plan,
     });
+
+    const previous = {
+      billingAccountId: account.id,
+      billingInterval: account.billingInterval,
+      extraOrganizations: account.extraOrganizations,
+      extraVolumeBlocks: account.extraVolumeBlocks,
+      plan: account.plan,
+      providerSubscriptionId,
+    };
+
+    const planChanged =
+      previous.plan !== input.plan ||
+      previous.billingInterval !== input.billingInterval ||
+      previous.extraOrganizations !== input.extraOrganizations ||
+      previous.extraVolumeBlocks !== input.extraVolumeBlocks;
 
     yield* provider.updateSubscription({
       billingAccountId: account.id,
@@ -755,6 +797,21 @@ export const updateBillingPlan = (input: {
         plan: input.plan,
       })
       .pipe(
+        Effect.onError((cause) =>
+          !planChanged || Cause.hasInterruptsOnly(cause)
+            ? Effect.void
+            : provider.updateSubscription(previous).pipe(
+                Effect.catch((revertError) =>
+                  Effect.logWarning(
+                    "Failed to revert remote billing subscription after local validation failure",
+                    {
+                      billingAccountId: account.id,
+                      reason: revertError._tag,
+                    }
+                  )
+                )
+              )
+        ),
         Effect.catchTag("BillingAccountNotFound", () =>
           Effect.fail(new OrganizationNotFound())
         )
@@ -776,7 +833,16 @@ export const requestHighVolumeVerification = Effect.gen(
     }
 
     const billingAccounts = yield* BillingAccounts;
+    const user = yield* CurrentUser;
     const now = yield* DateTime.now;
+    const record = yield* billingAccounts.forCurrentOrganization(now, user.id);
+
+    if (Option.isNone(record)) {
+      return yield* new OrganizationNotFound();
+    }
+
+    yield* requireBillingAccountOwner(record.value);
+
     const recorded = yield* billingAccounts.requestHighVolumeVerification(now);
 
     if (!recorded) {
@@ -800,7 +866,16 @@ export const extendOrganizationTrial = Effect.gen(
     }
 
     const billingAccounts = yield* BillingAccounts;
+    const user = yield* CurrentUser;
     const now = yield* DateTime.now;
+    const record = yield* billingAccounts.forCurrentOrganization(now, user.id);
+
+    if (Option.isNone(record)) {
+      return yield* new OrganizationNotFound();
+    }
+
+    yield* requireBillingAccountOwner(record.value);
+
     const extended = yield* billingAccounts.extendTrial(now);
 
     if (Option.isNone(extended)) {
@@ -809,7 +884,6 @@ export const extendOrganizationTrial = Effect.gen(
 
     const account = extended.value;
     const currentOrg = yield* Effect.serviceOption(CurrentOrganization);
-    const user = yield* Effect.serviceOption(CurrentUser);
     const signupCache = yield* Effect.serviceOption(SignupPageCache);
 
     if (Option.isSome(signupCache)) {
@@ -824,7 +898,7 @@ export const extendOrganizationTrial = Effect.gen(
         ? currentOrg.value.id
         : undefined,
       properties: {},
-      userId: Option.isSome(user) ? user.value.id : undefined,
+      userId: user.id,
     });
 
     return yield* getOrganizationBilling;
@@ -849,8 +923,21 @@ export const receiveBillingWebhook = (
 
     yield* provider.verifyWebhookSignature(rawBody, signatureHeader);
     const event = yield* provider.parseWebhookEvent(rawBody);
-    const billingAccounts = yield* BillingAccounts;
     const now = yield* DateTime.now;
+    const nowMs = DateTime.toEpochMillis(now);
+    const occurredAtMs = DateTime.toEpochMillis(event.occurredAt);
+
+    if (
+      nowMs - occurredAtMs > BILLING_WEBHOOK_MAX_AGE_MS ||
+      occurredAtMs - nowMs > BILLING_WEBHOOK_MAX_FUTURE_SKEW_MS
+    ) {
+      return yield* new InvalidBillingWebhookPayload({
+        detail:
+          "Billing webhook event timestamp is outside the accepted freshness window.",
+      });
+    }
+
+    const billingAccounts = yield* BillingAccounts;
 
     const applied = yield* billingAccounts.applyWebhookEvent(event, now);
 

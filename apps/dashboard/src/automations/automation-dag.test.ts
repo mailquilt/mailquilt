@@ -1,5 +1,7 @@
 import { createEmail } from "@mailquilt/core";
 import {
+  AutomationIdSchema,
+  AutomationVersionIdSchema,
   CampaignHtml,
   CampaignSubject,
   ListIdSchema,
@@ -10,11 +12,12 @@ import {
   TemplateDocument,
   validateAutomationDefinition,
 } from "@repo/domain";
-import type { AutomationDefinition } from "@repo/domain";
-import { Schema } from "effect";
+import type { Automation, AutomationDefinition } from "@repo/domain";
+import { DateTime, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
+  areAutomationDefinitionsEqual,
   canMoveStepDown,
   canMoveStepUp,
   createDefaultStep,
@@ -22,6 +25,7 @@ import {
   earlierSendStepsFor,
   getExitInsertionImpact,
   getStepDeletionImpact,
+  hasUnpublishedVersionChanges,
   insertStepAtSlot,
   moveStepInDefinition,
   sendStepHasCustomContent,
@@ -679,5 +683,143 @@ describe("Reordering steps in an automation definition", () => {
     expect(branchNode?.kind === "branch" ? branchNode.yesStepId : null).toBe(
       y2
     );
+  });
+
+  it("blocks publishing a send step when no sending domains exist", () => {
+    const sendId = StepIdSchema.make("send_1");
+
+    const def: AutomationDefinition = {
+      entryStepId: sendId,
+      steps: [
+        {
+          document: null,
+          fromEmail: MailAddress.make("hello@fernhillcoffee.com"),
+          fromName: null,
+          html: CampaignHtml.make("<p>Hi</p>"),
+          id: sendId,
+          kind: "send",
+          nextStepId: null,
+          providerConnectionId: null,
+          replyTo: null,
+          subject: CampaignSubject.make("Welcome"),
+          text: null,
+          trackClicks: false,
+          trackOpens: false,
+        },
+      ],
+      trigger: BASE_DEF.trigger,
+    };
+
+    const lookupWithList = {
+      ...LOOKUP,
+      domains: [],
+      lists: [
+        {
+          confirmationEmail: {
+            body: "Confirm",
+            buttonLabel: "Confirm",
+            providerConnectionId: null,
+            subject: "Confirm",
+          },
+          createdAt: DateTime.makeUnsafe("2026-11-01T09:00:00Z"),
+          doubleOptIn: false,
+          id: LIST_ID,
+          lastImportedAt: null,
+          lastSentAt: null,
+          name: "Main",
+          signupFormUrl: null,
+          subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
+        },
+      ],
+    };
+
+    const issues = validateDraftDefinition(def, lookupWithList, {
+      forPublish: true,
+    });
+
+    expect(issues).toStrictEqual([
+      {
+        message:
+          "Send email step: Add and verify sending domain fernhillcoffee.com under Domains before publishing.",
+        stepId: sendId,
+      },
+    ]);
+
+    expect(
+      validateDraftDefinition(def, lookupWithList, { forPublish: false })
+    ).toStrictEqual([]);
+  });
+
+  it("compares draft and published definitions regardless of object key order", () => {
+    const waitId = StepIdSchema.make("wait_1");
+    const until = DateTime.makeUnsafe("2026-12-01T09:00:00Z");
+
+    const draft: AutomationDefinition = {
+      entryStepId: waitId,
+      steps: [
+        {
+          id: waitId,
+          kind: "wait",
+          nextStepId: null,
+          schedule: { kind: "until", until },
+        },
+      ],
+      trigger: { kind: "list_joined", listId: LIST_ID, reEntry: "once" },
+    };
+
+    const publishedWithReorderedKeys: AutomationDefinition = {
+      trigger: { reEntry: "once", listId: LIST_ID, kind: "list_joined" },
+      steps: [
+        {
+          schedule: {
+            until: DateTime.makeUnsafe("2026-12-01T09:00:00Z"),
+            kind: "until",
+          },
+          nextStepId: null,
+          kind: "wait",
+          id: waitId,
+        },
+      ],
+      entryStepId: waitId,
+    };
+
+    expect(
+      areAutomationDefinitionsEqual(draft, publishedWithReorderedKeys)
+    ).toBeTruthy();
+
+    const automationId = AutomationIdSchema.make(
+      "aut_01h455vb4pex5vsknk084sn02q"
+    );
+
+    const fakeAutomation: Automation = {
+      createdAt: until,
+      draftDefinition: draft,
+      id: automationId,
+      name: "Test",
+      providerConnectionId: null,
+      publishedVersion: {
+        automationId,
+        createdAt: until,
+        entryStepId: waitId,
+        id: AutomationVersionIdSchema.make("auv_01h455vb4pex5vsknk084sn02q"),
+        steps: publishedWithReorderedKeys.steps,
+        trigger: publishedWithReorderedKeys.trigger,
+        versionNumber: 1,
+      },
+      publishedVersionId: AutomationVersionIdSchema.make(
+        "auv_01h455vb4pex5vsknk084sn02q"
+      ),
+      status: "active",
+      updatedAt: until,
+    };
+
+    expect(hasUnpublishedVersionChanges(fakeAutomation, draft)).toBeFalsy();
+
+    const changed: AutomationDefinition = {
+      ...draft,
+      trigger: { kind: "list_joined", listId: LIST_ID, reEntry: "always" },
+    };
+
+    expect(hasUnpublishedVersionChanges(fakeAutomation, changed)).toBeTruthy();
   });
 });

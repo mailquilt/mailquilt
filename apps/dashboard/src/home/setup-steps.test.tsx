@@ -15,7 +15,7 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { Route as HomeRoute } from "../routes/_app/index.tsx";
 import { server } from "../test-setup.ts";
-import { SetupSteps } from "./setup-steps.tsx";
+import { SetupSteps, writeClipboardText } from "./setup-steps.tsx";
 
 const CONNECTIONS = "*/api/organizations/:organizationId/provider-connections";
 
@@ -114,6 +114,15 @@ describe("setup steps", () => {
       ),
       http.get("*/api/organizations/:organizationId/members", () =>
         HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/transactional", () =>
+        HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
       ),
       http.get("*/api/instance", () =>
         HttpResponse.json({
@@ -2264,5 +2273,170 @@ describe("setup steps", () => {
     await expect(navigator.clipboard.readText()).resolves.toBe(
       window.location.href
     );
+  });
+
+  it("reports failure instead of Copied when navigator.clipboard is unavailable over plain HTTP", async () => {
+    await expect(
+      writeClipboardText(undefined, "http://localhost:3001/")
+    ).resolves.toBeFalsy();
+  });
+
+  it("advances a default-goal zero-campaign organization past SetupSteps when transactional sends exist", async () => {
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, onboardingGoal: null }])
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      NO_CONTACTS,
+      NO_CAMPAIGN_OVERVIEW,
+      NO_CAMPAIGNS,
+      http.get("*/api/organizations/:organizationId/suppressions", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          suppressions: [],
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/api-keys", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/transactional", () =>
+        HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 3,
+        })
+      )
+    );
+
+    renderWithOrganizations(<Home />);
+
+    await expect(
+      screen.findByText("Recent transactional")
+    ).resolves.toBeDefined();
+  });
+
+  it("surfaces API key load failures on early transactional setup steps", async () => {
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, onboardingGoal: "transactional_api" }])
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      NO_DOMAINS,
+      http.get("*/api/organizations/:organizationId/api-keys", () =>
+        HttpResponse.error()
+      )
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByText("Your setup didn’t load")
+    ).resolves.toBeDefined();
+  });
+
+  it("surfaces transactional load failures on default-goal zero-campaign organizations", async () => {
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, onboardingGoal: null }])
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      NO_CONTACTS,
+      NO_CAMPAIGN_OVERVIEW,
+      http.get("*/api/organizations/:organizationId/transactional", () =>
+        HttpResponse.error()
+      )
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByText("Your setup didn’t load")
+    ).resolves.toBeDefined();
+  });
+
+  it("resets the justCreated bypass when switching to another organization on Home", async () => {
+    const boltLists = Deferred.makeUnsafe<boolean>();
+    const boltTransactional = Deferred.makeUnsafe<boolean>();
+    let organizations: readonly object[] = [];
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () => HttpResponse.json(organizations)),
+      http.post("*/api/organizations", () => {
+        organizations = [
+          { ...ACME, onboardingGoal: null },
+          { ...BOLT, onboardingGoal: null },
+        ];
+
+        return HttpResponse.json(organizations[0], { status: 201 });
+      }),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      NO_DOMAINS,
+      NO_CONTACTS,
+      NO_CAMPAIGN_OVERVIEW,
+      http.get(
+        "*/api/organizations/:organizationId/lists",
+        async ({ params }) => {
+          if (params["organizationId"] === BOLT.id) {
+            await Effect.runPromise(Deferred.await(boltLists));
+          }
+
+          return HttpResponse.json([]);
+        }
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/transactional",
+        async ({ params }) => {
+          if (params["organizationId"] === BOLT.id) {
+            await Effect.runPromise(Deferred.await(boltTransactional));
+          }
+
+          return HttpResponse.json({
+            messages: [],
+            next: null,
+            previous: null,
+            start: 0,
+            total: 0,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <>
+        <SwitchToBoltButton />
+        <Home />
+      </>
+    );
+
+    const nameInput = await screen.findByLabelText("Organization name");
+    fireEvent.change(nameInput, { target: { value: ACME.name } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create organization" })
+    );
+
+    await expect(
+      screen.findByRole("link", { name: "Connect provider" })
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Bolt" }));
+
+    await expect(
+      screen.findByText("Loading your setup")
+    ).resolves.toBeDefined();
+
+    Deferred.doneUnsafe(boltLists, Effect.succeed(true));
+    Deferred.doneUnsafe(boltTransactional, Effect.succeed(true));
+
+    await expect(
+      screen.findByRole("link", { name: "Connect provider" })
+    ).resolves.toBeDefined();
   });
 });

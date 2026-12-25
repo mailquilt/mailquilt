@@ -15,6 +15,7 @@
 #   AUTH_SECRET           at least 32 random characters: openssl rand -base64 32
 #   ENCRYPTION_KEYS       1:<32 random bytes, base64>: echo "1:$(openssl rand -base64 32)"
 #   POSTGRES_PASSWORD     letters and digits only: openssl rand -hex 32
+#   VALKEY_PASSWORD       letters and digits only: openssl rand -hex 32
 #   APP_URL               exact https:// origin for the dashboard and API
 #   PUBLIC_PAGES_URL      distinct https:// hostname for public pages and /images/*
 #   TURNSTILE_SITE_KEY    Cloudflare Turnstile site key (required when MAILQUILT_HOSTED=true)
@@ -52,7 +53,7 @@ x-mailquilt-env: &mailquilt-env
   QUEUE_CONCURRENCY_AUTOMATION: ${QUEUE_CONCURRENCY_AUTOMATION:-}
   QUEUE_CONCURRENCY_CAMPAIGN_SCALE: ${QUEUE_CONCURRENCY_CAMPAIGN_SCALE:-}
   QUEUE_CONCURRENCY_CAMPAIGN: ${QUEUE_CONCURRENCY_CAMPAIGN:-}
-  REDIS_URL: redis://valkey:6379
+  REDIS_URL: redis://:${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}@valkey:6379
   RATE_LIMITER_BACKEND: ${RATE_LIMITER_BACKEND:-}
   IMAGE_CACHE_MAX_BYTES: ${IMAGE_CACHE_MAX_BYTES:-}
   IMAGE_CACHE_TTL_MS: ${IMAGE_CACHE_TTL_MS:-}
@@ -178,7 +179,7 @@ services:
         condition: service_healthy
 
   pgbouncer:
-    image: edoburu/pgbouncer:v1.25.1-p0
+    image: edoburu/pgbouncer:v1.25.1-p0@sha256:4a8371e79d6627e74f553d0aaa8e4c5ace20e30034fb296e569b71c89c99e108
     restart: unless-stopped
     environment:
       DB_HOST: postgres
@@ -217,8 +218,10 @@ services:
         condition: service_healthy
 
   valkey:
-    image: valkey/valkey:8-alpine
+    image: valkey/valkey:8-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
     restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
     command:
       - valkey-server
       - --save
@@ -229,10 +232,12 @@ services:
       - 256mb
       - --maxmemory-policy
       - volatile-lru
+      - --requirepass
+      - ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
     networks:
       - internal
     healthcheck:
-      test: ["CMD", "valkey-cli", "ping"]
+      test: ["CMD", "valkey-cli", "--no-auth-warning", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10

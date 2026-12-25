@@ -19,7 +19,9 @@ const firstName = (name: string) => name.trim().split(/\s+/u)[0] ?? name;
 const Home = () => {
   const account = useAccount();
   const { active } = useOrganizations();
-  const progress = useSetupProgress();
+  const [justCreatedOrgId, setJustCreatedOrgId] = useState<string | null>(null);
+  const justCreated = active !== null && justCreatedOrgId === active.id;
+  const progress = useSetupProgress({ justCreated });
   const pendingInvitations = usePendingInvitations();
   const [selectedGoal, setSelectedGoal] = useState<OnboardingGoal | null>(null);
 
@@ -94,6 +96,8 @@ const Home = () => {
           below.
         </p>
         <SetupSteps
+          justCreated={justCreated}
+          onOrganizationCreated={(created) => setJustCreatedOrgId(created.id)}
           onSelectedGoalChange={setSelectedGoal}
           selectedGoal={selectedGoal}
         />

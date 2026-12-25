@@ -1135,6 +1135,7 @@ describe("one campaign's page", () => {
             highVolumeVerificationRequestedAt: null,
             highVolumeVerifiedAt: null,
             id: "bac_01h455vb4pex5vsknk084sn02q",
+            isBillingAccountOwner: true,
             monthlySendLimit: 10_000,
             organizationCount: 1,
             organizationLimit: 2,
@@ -1192,6 +1193,7 @@ describe("one campaign's page", () => {
             highVolumeVerificationRequestedAt: null,
             highVolumeVerifiedAt: null,
             id: "bac_01h455vb4pex5vsknk084sn02q",
+            isBillingAccountOwner: true,
             monthlySendLimit: 10_000,
             organizationCount: 1,
             organizationLimit: 2,
@@ -1932,6 +1934,7 @@ describe("one campaign's page", () => {
             highVolumeVerificationRequestedAt: null,
             highVolumeVerifiedAt: null,
             id: "bac_01h455vb4pex5vsknk084sn02q",
+            isBillingAccountOwner: true,
             monthlySendLimit: 10_000,
             organizationCount: 1,
             organizationLimit: 2,
@@ -2030,6 +2033,7 @@ describe("one campaign's page", () => {
             highVolumeVerificationRequestedAt: null,
             highVolumeVerifiedAt: null,
             id: "bac_01h455vb4pex5vsknk084sn02q",
+            isBillingAccountOwner: true,
             monthlySendLimit: 10_000,
             organizationCount: 1,
             organizationLimit: 2,
@@ -2213,5 +2217,48 @@ describe("one campaign's page", () => {
 
     await screen.findByRole("region", { name: "Ready to send" });
     expect(screen.queryByText("Amazon SES is in Sandbox mode")).toBeNull();
+  });
+
+  it("hides Send test when a missing postal address banner masks a missing sending domain", async () => {
+    const noAddressOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      postalAddress: null,
+    });
+
+    server.use(
+      ...ready({ domains: [] }),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage(noAddressOrg);
+
+    await screen.findByText("Add a postal address before sending");
+    fireEvent.click(
+      screen.getByRole("button", { name: "More campaign actions" })
+    );
+    await screen.findByRole("menuitem", { name: "Duplicate" });
+    expect(screen.queryByRole("menuitem", { name: "Send test" })).toBeNull();
+  });
+
+  it("does not recommend Sample-first sending when recipient count failed to load", async () => {
+    const importedRoast = {
+      ...ROAST,
+      lastImportedAt: "2026-12-20T10:00:00.000Z",
+      lastSentAt: null,
+    };
+
+    server.use(
+      ...ready({
+        connections: [{ ...POSTMARK, webhookConfigured: true }],
+        lists: [importedRoast],
+      }),
+      http.get(`${ORGANIZATION}/campaigns/recipient-count`, () =>
+        HttpResponse.error()
+      ),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage();
+
+    await screen.findByRole("region", { name: "Ready to send" });
+    expect(screen.queryByText("Consider Sample-first sending")).toBeNull();
   });
 });

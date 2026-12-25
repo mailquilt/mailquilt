@@ -121,9 +121,6 @@ export const OnboardingEmailsLive = Layer.effect(
       ownerUserId: string | null
     ) =>
       Effect.gen(function* collectVerifiedOwners() {
-        const seen = new Set<string>();
-        const recipients: OnboardingRecipient[] = [];
-
         if (ownerUserId !== null) {
           const [primary] = yield* db
             .select({
@@ -135,14 +132,18 @@ export const OnboardingEmailsLive = Layer.effect(
             .where(eq(users.id, ownerUserId))
             .pipe(Effect.orDie);
 
-          if (primary !== undefined && primary.emailVerified) {
-            seen.add(primary.id);
-            recipients.push({
-              email: primary.email,
-              userId: UserIdSchema.make(primary.id),
-            });
-          }
+          return primary !== undefined && primary.emailVerified
+            ? [
+                {
+                  email: primary.email,
+                  userId: UserIdSchema.make(primary.id),
+                },
+              ]
+            : [];
         }
+
+        const seen = new Set<string>();
+        const recipients: OnboardingRecipient[] = [];
 
         const orgOwners = yield* db
           .select({

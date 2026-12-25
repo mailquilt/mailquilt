@@ -313,7 +313,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "billing.createCheckout",
     {
       description:
-        "Creates a Creem checkout session URL for the Organization's hosted Billing Account (owner only).",
+        "Creates a Creem checkout session URL for the Organization's hosted Billing Account (Billing Account owner only).",
       summary: "Create billing checkout session",
     },
   ],
@@ -321,7 +321,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "billing.createPortal",
     {
       description:
-        "Creates a Creem customer billing portal URL for the Organization's hosted Billing Account (owner only).",
+        "Creates a Creem customer billing portal URL for the Organization's hosted Billing Account (Billing Account owner only).",
       summary: "Create billing portal session",
     },
   ],
@@ -329,7 +329,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "billing.updatePlan",
     {
       description:
-        "Updates an active hosted subscription's Plan, billing interval, extra Organizations, or extra 10M send-volume blocks (owner only).",
+        "Updates an active hosted subscription's Plan, billing interval, extra Organizations, or extra 10M send-volume blocks (Billing Account owner only).",
       summary: "Update billing Plan and add-ons",
     },
   ],
@@ -337,7 +337,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "billing.requestHighVolumeVerification",
     {
       description:
-        "Records an owner's request for one-time >10M/month high-volume account verification so instance admins see pending requests (owner only).",
+        "Records an owner's request for one-time >10M/month high-volume account verification so instance admins see pending requests (Billing Account owner only).",
       summary: "Request high-volume verification",
     },
   ],
@@ -345,7 +345,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "billing.extendTrial",
     {
       description:
-        "Grants a one-time 7-day extension to an eligible hosted trial that has not yet sent an email or subscribed (owner only).",
+        "Grants a one-time 7-day extension to an eligible hosted trial that has not yet sent an email or subscribed (Billing Account owner only).",
       summary: "Extend trial by 7 days",
     },
   ],
@@ -377,7 +377,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "incomingWebhooks.list",
     {
       description:
-        "Returns all Incoming Webhooks configured for the Organization (newest first). Signing secrets are never returned.",
+        "Returns all Incoming Webhooks configured for the Organization (newest first). Signing secrets are never returned. Requires admin or owner role.",
       summary: "List Incoming Webhooks",
     },
   ],
@@ -385,7 +385,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "incomingWebhooks.get",
     {
       description:
-        "Returns one Incoming Webhook's configuration, signed ingestion URL, and JSON-path mapping (never its signing secret).",
+        "Returns one Incoming Webhook's configuration, signed ingestion URL, and JSON-path mapping (never its signing secret). Requires admin or owner role.",
       summary: "Get an Incoming Webhook",
     },
   ],
@@ -393,7 +393,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "incomingWebhooks.create",
     {
       description:
-        "Creates a new Incoming Webhook, seals its write-only signing secret under ADR 0009, and records an incoming_webhook_created security event.",
+        "Creates a new Incoming Webhook, seals its write-only signing secret under ADR 0009, and records an incoming_webhook_created security event. Requires admin or owner role.",
       summary: "Create an Incoming Webhook",
     },
   ],
@@ -401,7 +401,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "incomingWebhooks.update",
     {
       description:
-        "Updates an Incoming Webhook's name, verification mode, header, enabled state, capture toggle, or JSON-path mapping.",
+        "Updates an Incoming Webhook's name, verification mode, header, enabled state, capture toggle, or JSON-path mapping. Requires admin or owner role.",
       summary: "Update an Incoming Webhook",
     },
   ],
@@ -409,7 +409,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "incomingWebhooks.rotateSecret",
     {
       description:
-        "Replaces an Incoming Webhook's sealed write-only signing secret and records an incoming_webhook_secret_rotated security event.",
+        "Replaces an Incoming Webhook's sealed write-only signing secret and records an incoming_webhook_secret_rotated security event. Requires admin or owner role.",
       summary: "Rotate an Incoming Webhook signing secret",
     },
   ],
@@ -417,7 +417,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "incomingWebhooks.remove",
     {
       description:
-        "Deletes an Incoming Webhook and its captured sample payloads, recording an incoming_webhook_deleted security event.",
+        "Deletes an Incoming Webhook and its captured sample payloads, recording an incoming_webhook_deleted security event. Requires admin or owner role.",
       summary: "Delete an Incoming Webhook",
     },
   ],
@@ -425,7 +425,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "incomingWebhooks.listSamples",
     {
       description:
-        "Returns up to the 5 most recent non-expired captured sample payloads (24-hour TTL, auth headers scrubbed) for visual JSON-path mapping.",
+        "Returns up to the 5 most recent non-expired captured sample payloads (24-hour TTL, auth headers scrubbed) for visual JSON-path mapping. Requires admin or owner role.",
       summary: "List Incoming Webhook captured samples",
     },
   ],
@@ -433,7 +433,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "incomingWebhooks.listDeliveries",
     {
       description:
-        "Returns up to the 20 most recent delivery diagnostic entries (`processed`, `captured`, `skipped`, `auth_failed`, or `invalid_json`) without secrets, signatures, or raw payload bodies.",
+        "Returns up to the 20 most recent delivery diagnostic entries (`processed`, `captured`, `skipped`, `auth_failed`, or `invalid_json`) without secrets, signatures, or raw payload bodies. Requires admin or owner role.",
       summary: "List Incoming Webhook recent deliveries",
     },
   ],
@@ -1084,7 +1084,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "lists.remove",
     {
       description:
-        "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign, any saved Segment rule, or any `active` or `paused` Automation Trigger.",
+        "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `preparing`, `sending`, or `paused` Campaign, any saved Segment rule, or any `active` or `paused` Automation Trigger.",
       summary: "Delete a List",
     },
   ],
@@ -1163,7 +1163,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "segments.remove",
     {
       description:
-        "Deletes a Segment, cascading draft/sent/cancelled Campaign links. Refuses with `409 SegmentInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign.",
+        "Deletes a Segment, cascading draft/sent/cancelled Campaign links. Refuses with `409 SegmentInUse` when referenced by any `scheduled`, `preparing`, `sending`, or `paused` Campaign.",
       summary: "Delete a Segment",
     },
   ],
@@ -1521,7 +1521,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.create",
     {
       description:
-        "Creates a new draft Campaign targeting up to 20 included Lists and 20 excluded Lists (HTML capped at 60 KiB UTF-8 JSON), with optional open/click tracking and Amazon SES Sample-first sending.",
+        "Creates a new draft Campaign targeting up to 20 included Lists, 20 excluded Lists, 10 included Segments, and 10 excluded Segments (at least one included List or Segment required; HTML capped at 60 KiB UTF-8 JSON), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid with webhooks configured, or SMTP with an IMAP bounce mailbox or feedback webhook signing secret).",
       summary: "Create a Campaign",
     },
   ],
@@ -1537,7 +1537,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.countRecipients",
     {
       description:
-        "Counts deduplicated eligible recipients for a set of included and excluded Lists using the exact query used when sending.",
+        "Counts deduplicated eligible recipients for a set of included and excluded Lists and Segments using the exact query used when sending.",
       summary: "Count Campaign recipients",
     },
   ],
@@ -1568,7 +1568,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.update",
     {
       description:
-        "Updates a draft Campaign. Campaigns that are scheduled, sending, paused, sent, or cancelled cannot be edited.",
+        "Updates a draft Campaign. Campaigns that are scheduled, preparing, sending, paused, sent, or cancelled cannot be edited.",
       summary: "Update a Campaign",
     },
   ],
@@ -1576,7 +1576,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.delete",
     {
       description:
-        "Deletes a draft Campaign permanently, cascading its audience links. Campaigns that are scheduled, sending, paused, sent, or cancelled cannot be deleted (`CampaignNotDraft`).",
+        "Deletes a draft Campaign permanently, cascading its audience links. Campaigns that are scheduled, preparing, sending, paused, sent, or cancelled cannot be deleted (`CampaignNotDraft`).",
       summary: "Delete a draft Campaign",
     },
   ],
@@ -1584,7 +1584,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.duplicate",
     {
       description:
-        "Duplicates any Campaign (draft, scheduled, sending, paused, sent, or cancelled) into a fresh independent draft copy with ` (copy)` appended to its subject, resetting schedule and delivery fields and clearing a deleted Provider Connection.",
+        "Duplicates any Campaign (draft, scheduled, preparing, sending, paused, sent, or cancelled) into a fresh independent draft copy with ` (copy)` appended to its subject, resetting schedule and delivery fields and clearing a deleted Provider Connection.",
       summary: "Duplicate a Campaign",
     },
   ],
@@ -1632,7 +1632,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.cancel",
     {
       description:
-        "Permanently cancels a sending or paused Campaign; unsent recipients are left unsent.",
+        "Permanently cancels a preparing, sending, or paused Campaign; preparation halts and unsent recipients are left unsent.",
       summary: "Cancel a Campaign",
     },
   ],

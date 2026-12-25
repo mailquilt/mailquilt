@@ -126,6 +126,49 @@ const withRequestTimeout = <A, R>(
     })
   );
 
+interface StreamChunkReader {
+  readonly cancel: () => Promise<void>;
+  readonly read: () => Promise<
+    | { readonly done: true; readonly value?: Uint8Array | undefined }
+    | { readonly done: false; readonly value: Uint8Array }
+  >;
+}
+
+const makeCancelOnAbort = (reader: StreamChunkReader) => () => {
+  reader.cancel().catch(Fn.constVoid);
+};
+
+const readNextStreamChunk = async <S extends StreamChunkReader>(
+  current: S,
+  chunkSignal: AbortSignal
+) => {
+  const onChunkAbort = makeCancelOnAbort(current);
+
+  chunkSignal.addEventListener("abort", onChunkAbort, { once: true });
+
+  try {
+    const next = await current.read();
+
+    return next.done ? undefined : ([next.value, current] as const);
+  } finally {
+    chunkSignal.removeEventListener("abort", onChunkAbort);
+  }
+};
+
+const resolveContentType = async (file: ReturnType<S3Client["file"]>) => {
+  if (file.type.length > 0) {
+    return file.type;
+  }
+
+  try {
+    const stat = await file.stat();
+
+    return stat.type.length > 0 ? stat.type : "application/octet-stream";
+  } catch {
+    return "application/octet-stream";
+  }
+};
+
 /**
  * S3-compatible `Storage` adapter backed by Bun's native `S3Client` (Zig
  * SigV4 signing and HTTP client). Uses path-style URLs so it works identically
@@ -170,13 +213,11 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
 
               try {
                 const body = await file.bytes();
+                const contentType = await resolveContentType(file);
 
                 return Option.some({
                   body,
-                  contentType:
-                    file.type.length > 0
-                      ? file.type
-                      : "application/octet-stream",
+                  contentType,
                 });
               } catch (error) {
                 if (isNotFoundS3Error(error)) {
@@ -206,11 +247,9 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
 
               try {
                 const first = await reader.read();
+                const contentType = await resolveContentType(file);
 
                 signal.removeEventListener("abort", cancelOnAbort);
-
-                const contentType =
-                  file.type.length > 0 ? file.type : "application/octet-stream";
 
                 if (first.done) {
                   reader.releaseLock();
@@ -229,16 +268,14 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
                       Stream.concat(
                         Stream.succeed(first.value),
                         Stream.unfold(active, (current) =>
-                          Effect.tryPromise({
-                            catch: (cause) => toStorageError("GET", cause),
-                            try: async () => {
-                              const next = await current.read();
-
-                              return next.done
-                                ? undefined
-                                : ([next.value, current] as const);
-                            },
-                          })
+                          withRequestTimeout(
+                            "GET",
+                            Effect.tryPromise({
+                              catch: (cause) => toStorageError("GET", cause),
+                              try: (chunkSignal) =>
+                                readNextStreamChunk(current, chunkSignal),
+                            })
+                          )
                         )
                       )
                     )

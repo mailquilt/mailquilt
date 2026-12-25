@@ -44,6 +44,7 @@ export class BillingAccount extends Schema.Class<BillingAccount>(
   highVolumeVerificationRequestedAt: Schema.NullOr(Schema.DateTimeUtc),
   highVolumeVerifiedAt: Schema.NullOr(Schema.DateTimeUtc),
   id: BillingAccountIdSchema,
+  isBillingAccountOwner: Schema.Boolean,
   monthlySendLimit: PositiveInt,
   organizationCount: NonNegativeInt,
   organizationLimit: PositiveInt,

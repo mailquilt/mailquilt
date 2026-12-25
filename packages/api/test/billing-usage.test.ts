@@ -10,7 +10,7 @@ import {
   DomainName,
   StepIdSchema,
 } from "@repo/domain";
-import type { OrganizationId } from "@repo/domain";
+import type { OrganizationBilling, OrganizationId } from "@repo/domain";
 import { creemBillingProviderLayer } from "@repo/providers/creem";
 import { Clock, DateTime, Duration, Effect, Layer, Redacted } from "effect";
 import {
@@ -65,6 +65,23 @@ const CREEM_CONFIG = {
     scaleMonthly: "prod_scale_mo",
   },
   webhookSecret: Redacted.make(CREEM_WEBHOOK_SECRET),
+};
+
+const assertIsolatedAgencyMemberView = (
+  billing: OrganizationBilling,
+  orgId: OrganizationId
+) => {
+  const memberBreakdownIds = (billing.usage?.organizationBreakdown ?? []).map(
+    (item) => item.organizationId
+  );
+
+  assert.deepStrictEqual(memberBreakdownIds, [orgId]);
+  assert.strictEqual(billing.billingAccount?.isBillingAccountOwner, false);
+  assert.isNull(billing.billingAccount?.ownerUserId);
+  assert.strictEqual(billing.billingAccount?.organizationCount, 1);
+  assert.isNull(billing.usage?.combinedAllowance);
+  assert.isNull(billing.usage?.combinedSentCount);
+  assert.isNull(billing.usage?.combinedSoftBufferLimit);
 };
 
 const signCreemBody = (rawBody: string) =>
@@ -130,7 +147,12 @@ const postCreemWebhook = (payload: {
   };
 }) =>
   Effect.gen(function* sendWebhook() {
-    const rawBody = JSON.stringify(payload);
+    const envelope = {
+      created_at: DateTime.toEpochMillis(yield* DateTime.now),
+      ...payload,
+    };
+
+    const rawBody = JSON.stringify(envelope);
     const headers = new Headers({ "content-type": "application/json" });
     headers.set("creem-signature", signCreemBody(rawBody));
     const fetchWithClock = yield* AppFetchWithClock;
@@ -1249,11 +1271,7 @@ layer(
               params: org1Setup.params,
             });
 
-          const memberBreakdownIds = (
-            clientMemberBilling.usage?.organizationBreakdown ?? []
-          ).map((item) => item.organizationId);
-
-          assert.deepStrictEqual(memberBreakdownIds, [org1Setup.org.id]);
+          assertIsolatedAgencyMemberView(clientMemberBilling, org1Setup.org.id);
 
           if (agencyBilling.usage === null) {
             return yield* Effect.die(new Error("Expected agency usage"));

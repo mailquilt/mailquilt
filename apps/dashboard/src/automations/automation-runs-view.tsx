@@ -1,6 +1,10 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: responsive CSS Grid tables use explicit table/rowgroup/row/columnheader/cell ARIA roles so mobile restacking preserves table semantics in Safari. */
 import { Button, Input } from "@cloudflare/kumo";
-import { MAX_AUTOMATION_HOP_DEPTH } from "@repo/domain";
+import {
+  ContactSearch,
+  MAX_AUTOMATION_HOP_DEPTH,
+  MAX_CONTACT_SEARCH_LENGTH,
+} from "@repo/domain";
 import type {
   Automation,
   AutomationRun,
@@ -15,8 +19,15 @@ import type {
   StepId,
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
-import { Array as Arr, DateTime, Order, Predicate } from "effect";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Array as Arr,
+  DateTime,
+  Option,
+  Order,
+  Predicate,
+  Schema,
+} from "effect";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatDateTime, formatDay } from "../audience/format.ts";
@@ -39,6 +50,16 @@ import type { AutomationLookup } from "./automation-dag.ts";
 import type { AutomationDetailSearch } from "./automation-search.ts";
 import { RunStatusLabel, RunStepStatusBlock } from "./automation-status.tsx";
 import { useAutomationRuns, useAutomationRunSteps } from "./automations-api.ts";
+
+const decodeContactSearch = Schema.decodeUnknownOption(ContactSearch);
+
+const contactSearchErrorMessage = (raw: string) => {
+  if (raw.includes("\0")) {
+    return "Search text cannot contain NUL characters.";
+  }
+
+  return `Use at most ${MAX_CONTACT_SEARCH_LENGTH} characters.`;
+};
 
 const ALL_STATUS = "__all_status__";
 const ALL_STEPS = "__all_steps__";
@@ -355,14 +376,15 @@ const RunHistoryInspector = ({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (suppressEscape || event.defaultPrevented) {
+      if (
+        suppressEscape ||
+        event.defaultPrevented ||
+        document.querySelector("[data-popup-open]") !== null
+      ) {
         return;
       }
 
-      if (
-        event.key === "Escape" &&
-        document.querySelector("[data-popup-open]") === null
-      ) {
+      if (event.key === "Escape") {
         event.preventDefault();
         onClose();
         focusReturnOrMain(returnFocusRef.current);
@@ -565,7 +587,9 @@ const collectAllSteps = (automation: Automation) => {
 
 const RunsFiltersForm = ({
   allSteps,
+  emailError,
   emailInput,
+  emailInputRef,
   hasUnknownSelectedStep,
   hasUnknownSelectedVersion,
   isRefreshing,
@@ -579,7 +603,9 @@ const RunsFiltersForm = ({
   versionOptions,
 }: {
   readonly allSteps: readonly AutomationStep[];
+  readonly emailError: string | undefined;
   readonly emailInput: string;
+  readonly emailInputRef: React.RefObject<HTMLInputElement | null>;
   readonly hasUnknownSelectedStep: boolean;
   readonly hasUnknownSelectedVersion: boolean;
   readonly isRefreshing: boolean;
@@ -591,208 +617,231 @@ const RunsFiltersForm = ({
   readonly stepItems: Readonly<Record<string, string>>;
   readonly versionItems: Readonly<Record<string, string>>;
   readonly versionOptions: readonly (readonly [AutomationVersionId, number])[];
-}) => (
-  <form
-    className="mb-3.5 flex flex-wrap items-center gap-2"
-    onSubmit={(event) => {
-      event.preventDefault();
-      onSubmitEmail();
-    }}
-  >
-    <div className="flex w-full items-center gap-1.5 sm:w-auto">
-      <Input
-        aria-label="Search by contact email"
-        className="min-w-0 flex-1 max-sm:h-11 max-sm:text-lg sm:w-56 pointer-coarse:h-11 pointer-coarse:text-lg"
-        onChange={(event) => {
-          const nextValue = event.target.value;
-          onEmailInputChange(nextValue);
+}) => {
+  const emailErrorId = useId();
 
-          if (nextValue === "" && search.email !== undefined) {
-            onSearchChange({
-              ...search,
-              after: undefined,
-              before: undefined,
-              email: undefined,
-              runId: undefined,
-            });
-          }
-        }}
-        placeholder="Search by contact email"
-        type="search"
-        value={emailInput}
-      />
-
-      <Button
-        className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
-        type="submit"
-        variant="secondary"
-      >
-        Search
-      </Button>
-    </div>
-
-    <div
-      className={
-        versionOptions.length > 0 || hasUnknownSelectedVersion
-          ? "grid w-full grid-cols-2 gap-2 sm:contents"
-          : "w-full sm:contents"
-      }
+  return (
+    <form
+      className="mb-3.5 flex flex-wrap items-start gap-2"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmitEmail();
+      }}
     >
-      <div className="w-full sm:w-36">
-        <LabeledSelect
-          aria-label="Filter by status"
-          className="w-full"
-          items={RUN_STATUS_ITEMS}
-          onValueChange={(value) => {
-            if (!Predicate.isString(value)) {
-              return;
+      <div className="flex w-full flex-col gap-1 sm:w-auto">
+        <div className="flex w-full items-center gap-1.5 sm:w-auto">
+          <Input
+            aria-describedby={
+              emailError === undefined ? undefined : emailErrorId
             }
+            aria-invalid={emailError !== undefined || undefined}
+            aria-label="Search by contact email"
+            className={`min-w-0 flex-1 max-sm:h-11 max-sm:text-lg sm:w-56 pointer-coarse:h-11 pointer-coarse:text-lg ${
+              emailError === undefined ? "" : "!ring-kumo-danger"
+            }`}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              onEmailInputChange(nextValue);
 
-            const nextStatus =
-              value !== ALL_STATUS && isRunStatus(value) ? value : undefined;
+              if (nextValue === "" && search.email !== undefined) {
+                onSearchChange({
+                  ...search,
+                  after: undefined,
+                  before: undefined,
+                  email: undefined,
+                  runId: undefined,
+                });
+              }
+            }}
+            placeholder="Search by contact email"
+            ref={emailInputRef}
+            type="search"
+            value={emailInput}
+          />
 
-            onSearchChange({
-              ...search,
-              after: undefined,
-              before: undefined,
-              runId: undefined,
-              status: nextStatus,
-            });
-          }}
-          value={search.status ?? ALL_STATUS}
-        >
-          <LabeledSelect.Option value={ALL_STATUS}>
-            All statuses
-          </LabeledSelect.Option>
-          {RUN_STATUSES.map((status) => (
-            <LabeledSelect.Option key={status} value={status}>
-              {RUN_STATUS_ITEMS[status]}
-            </LabeledSelect.Option>
-          ))}
-        </LabeledSelect>
+          <Button
+            className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
+            type="submit"
+            variant="secondary"
+          >
+            Search
+          </Button>
+        </div>
+        {emailError === undefined ? null : (
+          <p
+            className="text-xs text-kumo-danger"
+            id={emailErrorId}
+            role="alert"
+          >
+            {emailError}
+          </p>
+        )}
       </div>
 
-      {versionOptions.length > 0 || hasUnknownSelectedVersion ? (
+      <div
+        className={
+          versionOptions.length > 0 || hasUnknownSelectedVersion
+            ? "grid w-full grid-cols-2 gap-2 sm:contents"
+            : "w-full sm:contents"
+        }
+      >
         <div className="w-full sm:w-36">
           <LabeledSelect
-            aria-label="Filter by version"
+            aria-label="Filter by status"
             className="w-full"
-            items={versionItems}
+            items={RUN_STATUS_ITEMS}
             onValueChange={(value) => {
               if (!Predicate.isString(value)) {
                 return;
               }
 
-              if (value === ALL_VERSIONS) {
+              const nextStatus =
+                value !== ALL_STATUS && isRunStatus(value) ? value : undefined;
+
+              onSearchChange({
+                ...search,
+                after: undefined,
+                before: undefined,
+                runId: undefined,
+                status: nextStatus,
+              });
+            }}
+            value={search.status ?? ALL_STATUS}
+          >
+            <LabeledSelect.Option value={ALL_STATUS}>
+              All statuses
+            </LabeledSelect.Option>
+            {RUN_STATUSES.map((status) => (
+              <LabeledSelect.Option key={status} value={status}>
+                {RUN_STATUS_ITEMS[status]}
+              </LabeledSelect.Option>
+            ))}
+          </LabeledSelect>
+        </div>
+
+        {versionOptions.length > 0 || hasUnknownSelectedVersion ? (
+          <div className="w-full sm:w-36">
+            <LabeledSelect
+              aria-label="Filter by version"
+              className="w-full"
+              items={versionItems}
+              onValueChange={(value) => {
+                if (!Predicate.isString(value)) {
+                  return;
+                }
+
+                if (value === ALL_VERSIONS) {
+                  onSearchChange({
+                    ...search,
+                    after: undefined,
+                    before: undefined,
+                    runId: undefined,
+                    versionId: undefined,
+                  });
+
+                  return;
+                }
+
+                const matched = versionOptions.find(([id]) => id === value);
+
                 onSearchChange({
                   ...search,
                   after: undefined,
                   before: undefined,
                   runId: undefined,
-                  versionId: undefined,
+                  versionId: matched?.[0] ?? search.versionId,
+                });
+              }}
+              value={search.versionId ?? ALL_VERSIONS}
+            >
+              <LabeledSelect.Option value={ALL_VERSIONS}>
+                All versions
+              </LabeledSelect.Option>
+              {versionOptions.map(([id, num]) => (
+                <LabeledSelect.Option key={id} value={id}>
+                  Version {num}
+                </LabeledSelect.Option>
+              ))}
+              {hasUnknownSelectedVersion && search.versionId !== undefined ? (
+                <LabeledSelect.Option value={search.versionId}>
+                  Selected version
+                </LabeledSelect.Option>
+              ) : null}
+            </LabeledSelect>
+          </div>
+        ) : null}
+      </div>
+
+      {allSteps.length > 0 || hasUnknownSelectedStep ? (
+        <div className="w-full sm:w-44">
+          <LabeledSelect
+            aria-label="Filter by step"
+            className="w-full"
+            items={stepItems}
+            onValueChange={(value) => {
+              if (!Predicate.isString(value)) {
+                return;
+              }
+
+              if (value === ALL_STEPS) {
+                onSearchChange({
+                  ...search,
+                  after: undefined,
+                  before: undefined,
+                  runId: undefined,
+                  stepId: undefined,
                 });
 
                 return;
               }
 
-              const matched = versionOptions.find(([id]) => id === value);
+              const matched = allSteps.find((step) => step.id === value);
 
               onSearchChange({
                 ...search,
                 after: undefined,
                 before: undefined,
                 runId: undefined,
-                versionId: matched?.[0] ?? search.versionId,
+                stepId: matched?.id ?? search.stepId,
               });
             }}
-            value={search.versionId ?? ALL_VERSIONS}
+            value={search.stepId ?? ALL_STEPS}
           >
-            <LabeledSelect.Option value={ALL_VERSIONS}>
-              All versions
+            <LabeledSelect.Option value={ALL_STEPS}>
+              All steps
             </LabeledSelect.Option>
-            {versionOptions.map(([id, num]) => (
-              <LabeledSelect.Option key={id} value={id}>
-                Version {num}
+            {allSteps.map((step) => (
+              <LabeledSelect.Option key={step.id} value={step.id}>
+                {stepItems[step.id]}
               </LabeledSelect.Option>
             ))}
-            {hasUnknownSelectedVersion && search.versionId !== undefined ? (
-              <LabeledSelect.Option value={search.versionId}>
-                Selected version
+            {hasUnknownSelectedStep && search.stepId !== undefined ? (
+              <LabeledSelect.Option value={search.stepId}>
+                {search.stepId}
               </LabeledSelect.Option>
             ) : null}
           </LabeledSelect>
         </div>
       ) : null}
-    </div>
 
-    {allSteps.length > 0 || hasUnknownSelectedStep ? (
-      <div className="w-full sm:w-44">
-        <LabeledSelect
-          aria-label="Filter by step"
-          className="w-full"
-          items={stepItems}
-          onValueChange={(value) => {
-            if (!Predicate.isString(value)) {
-              return;
-            }
-
-            if (value === ALL_STEPS) {
-              onSearchChange({
-                ...search,
-                after: undefined,
-                before: undefined,
-                runId: undefined,
-                stepId: undefined,
-              });
-
-              return;
-            }
-
-            const matched = allSteps.find((step) => step.id === value);
-
-            onSearchChange({
-              ...search,
-              after: undefined,
-              before: undefined,
-              runId: undefined,
-              stepId: matched?.id ?? search.stepId,
-            });
-          }}
-          value={search.stepId ?? ALL_STEPS}
-        >
-          <LabeledSelect.Option value={ALL_STEPS}>
-            All steps
-          </LabeledSelect.Option>
-          {allSteps.map((step) => (
-            <LabeledSelect.Option key={step.id} value={step.id}>
-              {stepItems[step.id]}
-            </LabeledSelect.Option>
-          ))}
-          {hasUnknownSelectedStep && search.stepId !== undefined ? (
-            <LabeledSelect.Option value={search.stepId}>
-              {search.stepId}
-            </LabeledSelect.Option>
-          ) : null}
-        </LabeledSelect>
-      </div>
-    ) : null}
-
-    <BusyButton
-      aria-label="Refresh runs"
-      busy={isRefreshing}
-      busyLabel="Refreshing…"
-      className="max-sm:h-11 max-sm:w-full max-sm:justify-center sm:ml-auto pointer-coarse:h-11"
-      onClick={onRefresh}
-      type="button"
-      variant="secondary"
-    >
-      <span className="inline-flex items-center gap-1.5">
-        <ArrowsClockwise aria-hidden="true" className="size-3.5" />
-        Refresh
-      </span>
-    </BusyButton>
-  </form>
-);
+      <BusyButton
+        aria-label="Refresh runs"
+        busy={isRefreshing}
+        busyLabel="Refreshing…"
+        className="max-sm:h-11 max-sm:w-full max-sm:justify-center sm:ml-auto pointer-coarse:h-11"
+        onClick={onRefresh}
+        type="button"
+        variant="secondary"
+      >
+        <span className="inline-flex items-center gap-1.5">
+          <ArrowsClockwise aria-hidden="true" className="size-3.5" />
+          Refresh
+        </span>
+      </BusyButton>
+    </form>
+  );
+};
 
 const hasActiveRunFilters = (search: AutomationDetailSearch) =>
   search.email !== undefined ||
@@ -877,7 +926,9 @@ export const AutomationRunsView = ({
   readonly suppressEscape?: boolean;
 }) => {
   const [emailInput, setEmailInput] = useState(search.email ?? "");
+  const [emailError, setEmailError] = useState<string | undefined>();
   const [prevSearchEmail, setPrevSearchEmail] = useState(search.email);
+  const emailInputRef = useRef<HTMLInputElement>(null);
 
   const [seenVersions, setSeenVersions] = useState<
     Readonly<Record<string, number>>
@@ -888,6 +939,7 @@ export const AutomationRunsView = ({
   if (prevSearchEmail !== search.email) {
     setPrevSearchEmail(search.email);
     setEmailInput(search.email ?? "");
+    setEmailError(undefined);
   }
 
   const runsQuery = useAutomationRuns(
@@ -1003,11 +1055,35 @@ export const AutomationRunsView = ({
 
   const applyEmailSearch = () => {
     const trimmed = emailInput.trim();
+
+    if (trimmed === "") {
+      setEmailError(undefined);
+      onSearchChange({
+        ...search,
+        after: undefined,
+        before: undefined,
+        email: undefined,
+        runId: undefined,
+      });
+
+      return;
+    }
+
+    const decoded = decodeContactSearch(trimmed);
+
+    if (Option.isNone(decoded)) {
+      setEmailError(contactSearchErrorMessage(trimmed));
+      emailInputRef.current?.focus();
+
+      return;
+    }
+
+    setEmailError(undefined);
     onSearchChange({
       ...search,
       after: undefined,
       before: undefined,
-      email: trimmed === "" ? undefined : trimmed,
+      email: decoded.value,
       runId: undefined,
     });
   };
@@ -1020,11 +1096,19 @@ export const AutomationRunsView = ({
       <div className="min-w-0 px-4 py-3 pb-12 sm:px-6 sm:py-5">
         <RunsFiltersForm
           allSteps={allSteps}
+          emailError={emailError}
           emailInput={emailInput}
+          emailInputRef={emailInputRef}
           hasUnknownSelectedStep={hasUnknownSelectedStep}
           hasUnknownSelectedVersion={hasUnknownSelectedVersion}
           isRefreshing={runsQuery.isFetching}
-          onEmailInputChange={setEmailInput}
+          onEmailInputChange={(value) => {
+            setEmailInput(value);
+
+            if (emailError !== undefined) {
+              setEmailError(undefined);
+            }
+          }}
           onRefresh={() => {
             void runsQuery.refetch();
           }}
@@ -1068,6 +1152,7 @@ export const AutomationRunsView = ({
                 <Button
                   onClick={() => {
                     setEmailInput("");
+                    setEmailError(undefined);
                     onSearchChange({
                       ...search,
                       after: undefined,
