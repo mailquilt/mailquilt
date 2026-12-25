@@ -307,6 +307,11 @@ describe("automations index page", () => {
         name: "More actions for New contact welcome",
       })
     );
+    const editItem = await screen.findByRole("menuitem", { name: "Edit" });
+
+    expect(editItem.getAttribute("href")).toBe(
+      `/automations/${ACTIVE_SUMMARY.id}`
+    );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Pause" }));
     await expect(
       screen.findByText("Paused New contact welcome")

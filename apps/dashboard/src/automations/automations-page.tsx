@@ -1138,13 +1138,8 @@ const AutomationRow = ({
             </DropdownMenu.Trigger>
             <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
               <DropdownMenu.Item
+                href={`/automations/${automation.id}`}
                 icon={PencilSimpleIcon}
-                render={
-                  <Link
-                    params={{ automationId: automation.id }}
-                    to="/automations/$automationId"
-                  />
-                }
               >
                 Edit
               </DropdownMenu.Item>

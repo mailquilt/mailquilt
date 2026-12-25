@@ -23,9 +23,11 @@ const BANNED_UTILITY_CLASS =
   /\b(?:font-bold|tracking-(?:tighter|tight|normal|wide|wider|widest|\[[^\]]+\])|transition-colors)\b/gu;
 
 const INPUT_TAG_START = /<(?:Input|input|Textarea|textarea|FormField)\b/gu;
+const DROPDOWN_ITEM_START = /<DropdownMenu\.Item(?=\s|>)/gu;
 const RADIO_GROUP_START = /<Radio(?:\.Group|Group)?(?=\s|>)/gu;
 const RADIO_ITEM_START = /<Radio\.Item(?=\s|>)/gu;
 const INLINE_MONO_TOKEN = /\bmq-inline-mono\b/u;
+const RENDER_PROP = /\brender\s*=/u;
 
 const CARD_APPEARANCE =
   /\bappearance\s*=\s*(?:"card"|'card'|\{\s*["']card["']\s*\})/u;
@@ -217,6 +219,22 @@ describe("Dashboard design-system invariants", () => {
     for (const file of readDashboardSourceFiles()) {
       for (const { tag } of extractOpeningTags(file.content, INPUT_TAG_START)) {
         if (INLINE_MONO_TOKEN.test(tag)) {
+          violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
+        }
+      }
+    }
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("never passes render= to DropdownMenu.Item (Kumo drops icon and children when render is set; use href instead)", () => {
+    const violations: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      for (const { tag } of extractOpeningTags(code, DROPDOWN_ITEM_START)) {
+        if (RENDER_PROP.test(tag)) {
           violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
         }
       }
