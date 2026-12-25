@@ -14,7 +14,7 @@ import {
   unsubscribePath,
 } from "./campaign-emails.ts";
 import type { Owner } from "./campaign-emails.ts";
-import { APP_URL, TEST_ENCRYPTION_KEYS, TestApp } from "./harness.ts";
+import { APP_URL, AppFetch, TEST_ENCRYPTION_KEYS, TestApp } from "./harness.ts";
 
 const PREFERENCES_LINK = /href="(?<url>[^"]+\/preferences\?token=[^"]+)"/u;
 
@@ -516,6 +516,65 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
         assert.include(afterStop.html, 'role="status"');
         assert.include(afterStop.html, "You’ve stopped all marketing email.");
         assert.notInclude(afterStop.html, "Stop all marketing email</button>");
+      })
+  );
+
+  test.effect(
+    "returns a precompressed 429 page with Retry-After and security headers when preference changes exceed the per-token limit",
+    () =>
+      Effect.gen(function* rateLimitedPreferences() {
+        const { ada, offers } = yield* adaOnTwoLists;
+        const fetchApp = yield* AppFetch;
+        const path = preferencesPath(ada);
+
+        const actionPath = path.replace(
+          "/preferences?",
+          "/preferences/unsubscribe?"
+        );
+
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          const response = yield* change(path, "unsubscribe", offers.id);
+          assert.strictEqual(response.status, 303);
+        }
+
+        const limited = yield* Effect.promise(() =>
+          fetchApp(`${APP_URL}${actionPath}`, {
+            body: `list=${encodeURIComponent(offers.id)}`,
+            headers: {
+              "accept-encoding": "gzip",
+              "content-type": "application/x-www-form-urlencoded",
+            },
+            method: "POST",
+            redirect: "manual",
+          })
+        );
+
+        assert.strictEqual(limited.status, 429);
+
+        const retryAfter = Number(limited.headers.get("retry-after"));
+        assert.isTrue(Number.isFinite(retryAfter));
+        assert.isAbove(retryAfter, 0);
+        assert.isAtMost(retryAfter, 60);
+
+        assert.strictEqual(limited.headers.get("cache-control"), "no-store");
+        assert.strictEqual(
+          limited.headers.get("referrer-policy"),
+          "no-referrer"
+        );
+        assert.strictEqual(
+          limited.headers.get("x-content-type-options"),
+          "nosniff"
+        );
+        assert.strictEqual(limited.headers.get("x-frame-options"), "DENY");
+        assert.strictEqual(limited.headers.get("x-robots-tag"), "noindex");
+        assert.include(
+          limited.headers.get("content-security-policy") ?? "",
+          "default-src 'none'"
+        );
+        assert.strictEqual(limited.headers.get("content-encoding"), "gzip");
+
+        const body = yield* Effect.promise(() => limited.text());
+        assert.include(body, "Slow down for a moment");
       })
   );
 });

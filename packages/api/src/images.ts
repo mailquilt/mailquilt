@@ -11,7 +11,8 @@ import {
   serveImageStream,
   uploadImage,
 } from "@repo/core";
-import { ImageIdSchema, OrganizationIdSchema } from "@repo/domain";
+import { ImageIdSchema, OrganizationIdSchema, RateLimited } from "@repo/domain";
+import type { OrganizationId } from "@repo/domain";
 import {
   Duration,
   Effect,
@@ -36,7 +37,39 @@ const IMAGE_UPLOAD_LIMIT = {
   window: Duration.minutes(10),
 } as const;
 
+const MAX_CONCURRENT_IMAGE_UPLOADS_PER_ORG = 2;
+const IMAGE_UPLOAD_BUSY_RETRY_AFTER_SECONDS = 5;
+
 const IMAGE_UPLOAD_SEMAPHORE = Semaphore.makeUnsafe(4);
+const activeImageUploadsByOrg = new Map<OrganizationId, number>();
+
+const acquireOrgImageUploadSlot = (organizationId: OrganizationId) =>
+  Effect.suspend(() => {
+    const inFlight = activeImageUploadsByOrg.get(organizationId) ?? 0;
+
+    if (inFlight >= MAX_CONCURRENT_IMAGE_UPLOADS_PER_ORG) {
+      return Effect.fail(
+        new RateLimited({
+          retryAfterSeconds: IMAGE_UPLOAD_BUSY_RETRY_AFTER_SECONDS,
+        })
+      );
+    }
+
+    activeImageUploadsByOrg.set(organizationId, inFlight + 1);
+
+    return Effect.succeed(inFlight);
+  });
+
+const releaseOrgImageUploadSlot = (organizationId: OrganizationId) =>
+  Effect.sync(() => {
+    const next = (activeImageUploadsByOrg.get(organizationId) ?? 1) - 1;
+
+    if (next <= 0) {
+      activeImageUploadsByOrg.delete(organizationId);
+    } else {
+      activeImageUploadsByOrg.set(organizationId, next);
+    }
+  });
 
 const decodeOrganizationId = Schema.decodeUnknownOption(OrganizationIdSchema);
 const decodeImageId = Schema.decodeUnknownOption(ImageIdSchema);
@@ -64,8 +97,24 @@ export const ImagesHandlers = HttpApiBuilder.group(
           IMAGE_UPLOAD_LIMIT
         ).pipe(
           Effect.andThen(
-            IMAGE_UPLOAD_SEMAPHORE.withPermits(1)(
-              uploadImage(query.filename ?? null, Stream.orDie(payload))
+            Effect.acquireUseRelease(
+              acquireOrgImageUploadSlot(params.organizationId),
+              () =>
+                IMAGE_UPLOAD_SEMAPHORE.withPermitsIfAvailable(1)(
+                  uploadImage(query.filename ?? null, Stream.orDie(payload))
+                ).pipe(
+                  Effect.flatMap((result) =>
+                    Option.isSome(result)
+                      ? Effect.succeed(result.value)
+                      : Effect.fail(
+                          new RateLimited({
+                            retryAfterSeconds:
+                              IMAGE_UPLOAD_BUSY_RETRY_AFTER_SECONDS,
+                          })
+                        )
+                  )
+                ),
+              () => releaseOrgImageUploadSlot(params.organizationId)
             )
           ),
           Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>

@@ -80,6 +80,7 @@ describe("account step-up re-authentication", () => {
                 Effect.succeed({
                   hasPassword: true,
                   socialProviders: ["github", "google"],
+                  twoFactorEnabled: false,
                 }),
               refreshSessionCreatedAt: () => Effect.succeed(true),
             })
@@ -113,7 +114,11 @@ describe("account step-up re-authentication", () => {
               findCredentialPasswordHash: () =>
                 Effect.succeed(Option.some("stored-hash")),
               getStepUpAuthMethods: () =>
-                Effect.succeed({ hasPassword: true, socialProviders: [] }),
+                Effect.succeed({
+                  hasPassword: true,
+                  socialProviders: [],
+                  twoFactorEnabled: false,
+                }),
               refreshSessionCreatedAt: (input) => {
                 refreshed.push(input);
 
@@ -152,7 +157,11 @@ describe("account step-up re-authentication", () => {
                 findCredentialPasswordHash: () =>
                   Effect.succeed(Option.some("stored-hash")),
                 getStepUpAuthMethods: () =>
-                  Effect.succeed({ hasPassword: true, socialProviders: [] }),
+                  Effect.succeed({
+                    hasPassword: true,
+                    socialProviders: [],
+                    twoFactorEnabled: false,
+                  }),
                 refreshSessionCreatedAt: () => {
                   calledRefresh = true;
 
@@ -187,6 +196,7 @@ describe("account step-up re-authentication", () => {
                   Effect.succeed({
                     hasPassword: false,
                     socialProviders: ["google"],
+                    twoFactorEnabled: false,
                   }),
                 refreshSessionCreatedAt: () => Effect.succeed(true),
               })
@@ -215,7 +225,11 @@ describe("account step-up re-authentication", () => {
                 findCredentialPasswordHash: () =>
                   Effect.succeed(Option.some("stored-hash")),
                 getStepUpAuthMethods: () =>
-                  Effect.succeed({ hasPassword: true, socialProviders: [] }),
+                  Effect.succeed({
+                    hasPassword: true,
+                    socialProviders: [],
+                    twoFactorEnabled: false,
+                  }),
                 refreshSessionCreatedAt: () => Effect.succeed(true),
               })
             )
@@ -237,7 +251,11 @@ describe("account step-up re-authentication", () => {
                 findCredentialPasswordHash: () =>
                   Effect.succeed(Option.some("stored-hash")),
                 getStepUpAuthMethods: () =>
-                  Effect.succeed({ hasPassword: true, socialProviders: [] }),
+                  Effect.succeed({
+                    hasPassword: true,
+                    socialProviders: [],
+                    twoFactorEnabled: false,
+                  }),
                 refreshSessionCreatedAt: () => Effect.succeed(false),
               })
             )
@@ -257,7 +275,11 @@ describe("account step-up re-authentication", () => {
         findCredentialPasswordHash: () =>
           Effect.succeed(Option.some("stored-hash")),
         getStepUpAuthMethods: () =>
-          Effect.succeed({ hasPassword: true, socialProviders: [] }),
+          Effect.succeed({
+            hasPassword: true,
+            socialProviders: [],
+            twoFactorEnabled: false,
+          }),
         refreshSessionCreatedAt: () => Effect.succeed(true),
       });
 

@@ -463,7 +463,7 @@ const deriveDialogMeta = ({
     | {
         readonly hasPassword: boolean;
         readonly socialProviders: readonly ("google" | "github")[];
-        readonly twoFactorEnabled?: boolean;
+        readonly twoFactorEnabled: boolean;
       }
     | undefined;
   readonly formId: string;
@@ -529,6 +529,20 @@ export const StepUpReauthDialog = ({
   const activeOrg = useContext(OrganizationsContext)?.active ?? null;
   const [passwordlessForced, setPasswordlessForced] = useState(false);
   const [twoFactorForced, setTwoFactorForced] = useState(false);
+  const [prevOpen, setPrevOpen] = useState(open);
+
+  const resetForcedModes = () => {
+    setPasswordlessForced(false);
+    setTwoFactorForced(false);
+  };
+
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+
+    if (open) {
+      resetForcedModes();
+    }
+  }
 
   const statusQuery = useStepUpStatus(open);
   const signOut = useSignOutAndReturn();
@@ -600,7 +614,10 @@ export const StepUpReauthDialog = ({
       finalFocus={finalFocus ?? fallbackFocusRef}
       formId={meta.formId}
       initialFocus={meta.hasPassword ? passwordRef : undefined}
-      onExited={onExited}
+      onExited={() => {
+        resetForcedModes();
+        onExited?.();
+      }}
       onOpenChange={onOpenChange}
       open={open}
       title={meta.title}

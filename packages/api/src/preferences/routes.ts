@@ -16,12 +16,7 @@ import type {
 } from "@repo/core";
 import type { ConsentProof } from "@repo/domain";
 import { Cause, Duration, Effect, Layer, Option, Schema } from "effect";
-import {
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-  UrlParams,
-} from "effect/http";
+import { HttpRouter, HttpServerRequest, UrlParams } from "effect/http";
 
 import { AuthConfig } from "../auth/config.ts";
 import {
@@ -203,10 +198,12 @@ const act = (step: {
       Effect.as(seeOther(step.done(token, list))),
       Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
         Effect.succeed(
-          HttpServerResponse.setHeader(
-            htmlPage(rateLimitedPreferencesPage(footer), 429),
-            "Retry-After",
-            String(retryAfterSeconds)
+          precompressedErrorPage(
+            request,
+            "preferences-rate-limited",
+            footer,
+            () => rateLimitedPreferencesPage(footer),
+            { retryAfterSeconds, status: 429 }
           )
         )
       ),

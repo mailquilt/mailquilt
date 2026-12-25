@@ -16,7 +16,6 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { CurrentUser } from "../account/current-user.ts";
 import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
 import { SendDeferred } from "../providers/send-errors.ts";
@@ -353,13 +352,6 @@ describe("SystemMailerLive warning logs", () => {
         const testDeps = Layer.mergeAll(
           Layer.succeed(InstanceAdmin, {
             id: UserIdSchema.make("usr_system_mailer_test"),
-          }),
-          Layer.succeed(CurrentUser, {
-            email: "admin@example.com",
-            id: UserIdSchema.make("usr_system_mailer_test"),
-            ipAddress: Option.some("203.0.113.10"),
-            sessionId: "sess_system_mailer_test",
-            signedInAt: DateTime.makeUnsafe("2026-12-23T00:00:00.000Z"),
           }),
           Layer.succeed(RateLimiter, {
             consume: () =>

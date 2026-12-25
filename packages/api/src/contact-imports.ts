@@ -1,6 +1,7 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   consumeRateLimit,
+  countActiveContactImports,
   discardContactImport,
   estimateContactImportVerification,
   getContactImport,
@@ -9,7 +10,9 @@ import {
   startContactImport,
   uploadContactImport,
 } from "@repo/core";
-import { Duration, Effect, Semaphore, Stream } from "effect";
+import { RateLimited } from "@repo/domain";
+import type { OrganizationId } from "@repo/domain";
+import { Duration, Effect, Option, Semaphore, Stream } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import {
@@ -24,7 +27,39 @@ const CONTACT_IMPORT_UPLOAD_LIMIT = {
   window: Duration.minutes(10),
 } as const;
 
+const MAX_CONCURRENT_CONTACT_IMPORT_UPLOADS_PER_ORG = 2;
+const MAX_ACTIVE_CONTACT_IMPORTS_PER_ORG = 5;
+const UPLOAD_BUSY_RETRY_AFTER_SECONDS = 5;
+const ACTIVE_IMPORTS_RETRY_AFTER_SECONDS = 60;
+
 const CONTACT_IMPORT_UPLOAD_SEMAPHORE = Semaphore.makeUnsafe(4);
+const activeUploadsByOrg = new Map<OrganizationId, number>();
+
+const acquireOrgUploadSlot = (organizationId: OrganizationId) =>
+  Effect.suspend(() => {
+    const inFlight = activeUploadsByOrg.get(organizationId) ?? 0;
+
+    if (inFlight >= MAX_CONCURRENT_CONTACT_IMPORT_UPLOADS_PER_ORG) {
+      return Effect.fail(
+        new RateLimited({ retryAfterSeconds: UPLOAD_BUSY_RETRY_AFTER_SECONDS })
+      );
+    }
+
+    activeUploadsByOrg.set(organizationId, inFlight + 1);
+
+    return Effect.succeed(inFlight);
+  });
+
+const releaseOrgUploadSlot = (organizationId: OrganizationId) =>
+  Effect.sync(() => {
+    const next = (activeUploadsByOrg.get(organizationId) ?? 1) - 1;
+
+    if (next <= 0) {
+      activeUploadsByOrg.delete(organizationId);
+    } else {
+      activeUploadsByOrg.set(organizationId, next);
+    }
+  });
 
 /** An Organization's Contact CSV imports, for its members or scoped API keys (ADR 0007). */
 export const ContactImportsHandlers = HttpApiBuilder.group(
@@ -46,12 +81,41 @@ export const ContactImportsHandlers = HttpApiBuilder.group(
           CONTACT_IMPORT_UPLOAD_LIMIT
         ).pipe(
           Effect.andThen(
-            CONTACT_IMPORT_UPLOAD_SEMAPHORE.withPermits(1)(
-              uploadContactImport(
-                query.filename ?? null,
-                Stream.orDie(payload),
-                query.sourcePlatform ?? "csv"
-              )
+            Effect.acquireUseRelease(
+              acquireOrgUploadSlot(params.organizationId),
+              (priorInFlight) =>
+                Effect.gen(function* runGuardedImportUpload() {
+                  const activeCount = yield* countActiveContactImports;
+
+                  if (
+                    activeCount + priorInFlight >=
+                    MAX_ACTIVE_CONTACT_IMPORTS_PER_ORG
+                  ) {
+                    return yield* new RateLimited({
+                      retryAfterSeconds: ACTIVE_IMPORTS_RETRY_AFTER_SECONDS,
+                    });
+                  }
+
+                  const result =
+                    yield* CONTACT_IMPORT_UPLOAD_SEMAPHORE.withPermitsIfAvailable(
+                      1
+                    )(
+                      uploadContactImport(
+                        query.filename ?? null,
+                        Stream.orDie(payload),
+                        query.sourcePlatform ?? "csv"
+                      )
+                    );
+
+                  if (Option.isNone(result)) {
+                    return yield* new RateLimited({
+                      retryAfterSeconds: UPLOAD_BUSY_RETRY_AFTER_SECONDS,
+                    });
+                  }
+
+                  return result.value;
+                }),
+              () => releaseOrgUploadSlot(params.organizationId)
             )
           ),
           Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>

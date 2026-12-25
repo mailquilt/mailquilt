@@ -52,7 +52,7 @@ export class AccountSessions extends Context.Service<
     readonly getStepUpAuthMethods: (userId: UserId) => Effect.Effect<{
       readonly hasPassword: boolean;
       readonly socialProviders: readonly ("google" | "github")[];
-      readonly twoFactorEnabled?: boolean;
+      readonly twoFactorEnabled: boolean;
     }>;
     readonly findCredentialPasswordHash: (
       userId: UserId
@@ -75,7 +75,7 @@ export const getAccountStepUpStatus = Effect.gen(
     return new StepUpStatus({
       hasPassword: methods.hasPassword,
       socialProviders: [...methods.socialProviders],
-      twoFactorEnabled: methods.twoFactorEnabled === true,
+      twoFactorEnabled: methods.twoFactorEnabled,
     });
   }
 );
@@ -110,7 +110,7 @@ export const confirmAccountStepUp = (input: {
     const accountSessions = yield* AccountSessions;
     const methods = yield* accountSessions.getStepUpAuthMethods(user.id);
 
-    if (methods.twoFactorEnabled === true) {
+    if (methods.twoFactorEnabled) {
       return yield* new TwoFactorSignInRequired();
     }
 

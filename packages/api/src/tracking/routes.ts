@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 
 import {
-  consumeRateLimit,
   isTrackingHostAllowed,
+  makeInMemoryRateLimiter,
   makeTrackingDomainCache,
   scrubLogText,
   TrackingDomainCache,
@@ -10,7 +10,16 @@ import {
   verifyClickToken,
   verifyOpenToken,
 } from "@repo/core";
-import { Cause, DateTime, Duration, Effect, Layer, Option } from "effect";
+import type { RateLimitDecision, RateLimitRule } from "@repo/core";
+import {
+  Cause,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+} from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { AuthConfig } from "../auth/config.ts";
@@ -69,12 +78,33 @@ const trackingTargetKey = (
   return `track-${kind}:target:${digest}`;
 };
 
+/**
+ * Bounded in-memory rate limiter scoped to public tracking routes so
+ * `GET /t/o` and `GET /t/c` never execute synchronous Postgres statements.
+ */
+export class TrackingRateLimiter extends Context.Service<
+  TrackingRateLimiter,
+  {
+    readonly consume: (
+      key: string,
+      rule: RateLimitRule
+    ) => Effect.Effect<RateLimitDecision>;
+  }
+>()("@repo/api/TrackingRateLimiter") {}
+
 const shouldRecordTrackingEvent = (
   kind: "open" | "click",
   request: HttpServerRequest.HttpServerRequest,
   targetKey: string
 ) =>
   Effect.gen(function* checkTrackingRateLimits() {
+    const maybeLimiter = yield* Effect.serviceOption(TrackingRateLimiter);
+
+    if (Option.isNone(maybeLimiter)) {
+      return true;
+    }
+
+    const limiter = maybeLimiter.value;
     const authConfig = yield* AuthConfig;
 
     const ip = Option.getOrNull(
@@ -88,24 +118,27 @@ const shouldRecordTrackingEvent = (
       kind === "open" ? TRACK_OPEN_IP_LIMIT : TRACK_CLICK_IP_LIMIT;
 
     if (ip !== null) {
-      const ipAllowed = yield* consumeRateLimit(
+      const ipDecision = yield* limiter.consume(
         `track-${kind}:ip:${ip}`,
         ipLimit
-      ).pipe(
-        Effect.as(true),
-        Effect.catchTag("RateLimited", () => Effect.succeed(false))
       );
 
-      if (!ipAllowed) {
+      if (!ipDecision.allowed) {
         return false;
       }
     }
 
-    return yield* consumeRateLimit(targetKey, targetLimit).pipe(
-      Effect.as(true),
-      Effect.catchTag("RateLimited", () => Effect.succeed(false))
-    );
-  });
+    const targetDecision = yield* limiter.consume(targetKey, targetLimit);
+
+    return targetDecision.allowed;
+  }).pipe(
+    Effect.catchDefect((defect) =>
+      Effect.logWarning(
+        `Tracking ${kind} rate limiter failed; skipping event recording`,
+        scrubLogText(Cause.pretty(Cause.die(defect)))
+      ).pipe(Effect.as(false))
+    )
+  );
 
 const TRANSPARENT_GIF = new Uint8Array([
   0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00,
@@ -268,6 +301,30 @@ export const DefaultTrackingDomainCacheMiddleware = HttpRouter.middleware(
           Option.isSome(existing)
             ? httpEffect
             : httpEffect.pipe(Effect.provideService(TrackingDomainCache, cache))
+        )
+      );
+  })
+).layer;
+
+/**
+ * Route-scoped middleware that provides a shared bounded in-memory
+ * `TrackingRateLimiter` per router instance unless a caller already supplied
+ * one in request context.
+ */
+export const DefaultTrackingRateLimiterMiddleware = HttpRouter.middleware(
+  Effect.sync(() => {
+    const limiter = makeInMemoryRateLimiter();
+
+    return <E, R>(
+      httpEffect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+    ) =>
+      Effect.serviceOption(TrackingRateLimiter).pipe(
+        Effect.flatMap((existing) =>
+          Option.isSome(existing)
+            ? httpEffect
+            : httpEffect.pipe(
+                Effect.provideService(TrackingRateLimiter, limiter)
+              )
         )
       );
   })

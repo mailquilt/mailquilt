@@ -256,6 +256,7 @@ export {
   CONTACT_IMPORT_BATCH_SIZE,
   CONTACT_IMPORT_FAILED_MESSAGE,
   ContactImports,
+  countActiveContactImports,
   discardContactImport,
   estimateContactImportVerification,
   getContactImport,
@@ -658,6 +659,7 @@ export type { StoredSetupSession } from "./providers/ses/ses-setup-sessions.ts";
 
 export {
   consumeRateLimit,
+  makeInMemoryRateLimiter,
   makeRateLimiterPrunerLive,
   pruneExpiredRateLimits,
   RateLimiter,

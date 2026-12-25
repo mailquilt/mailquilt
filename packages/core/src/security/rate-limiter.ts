@@ -246,110 +246,117 @@ export const pruneExpiredRateLimits = Effect.gen(function* pruneRateLimits() {
 });
 
 /**
- * Opt-in single-replica in-memory fixed-window rate limiter with bounded map
+ * Creates a single-replica in-memory fixed-window rate limiter with bounded map
  * capacity (`maxKeys`), deterministic `Clock` support (`TestClock` compatible),
  * and expired-first eviction so IP floods cannot exhaust process memory.
  */
-export const makeRateLimiterMemoryLive = (options?: {
+export const makeInMemoryRateLimiter = (options?: {
   readonly maxKeys?: number | undefined;
 }) => {
   const maxKeys = Math.max(1, options?.maxKeys ?? DEFAULT_MEMORY_MAX_KEYS);
+  const entries = new Map<string, { count: number; resetAtMs: number }>();
 
-  return Layer.sync(RateLimiter, () => {
-    const entries = new Map<string, { count: number; resetAtMs: number }>();
+  const makeRoom = (now: number) => {
+    if (entries.size < maxKeys) {
+      return;
+    }
 
-    const makeRoom = (now: number) => {
-      if (entries.size < maxKeys) {
-        return;
+    let scanned = 0;
+
+    for (const [candidateKey, candidate] of entries) {
+      if (candidate.resetAtMs <= now) {
+        entries.delete(candidateKey);
       }
 
-      let scanned = 0;
+      scanned += 1;
+
+      if (entries.size < maxKeys || scanned >= MEMORY_EVICTION_SCAN_LIMIT) {
+        break;
+      }
+    }
+
+    while (entries.size >= maxKeys) {
+      const oldestKey = entries.keys().next().value;
+
+      if (oldestKey === undefined) {
+        break;
+      }
+
+      entries.delete(oldestKey);
+    }
+  };
+
+  return {
+    consume: (key: string, rule: RateLimitRule) =>
+      Effect.gen(function* consumeInMemory() {
+        const now = yield* Clock.currentTimeMillis;
+        const windowMs = Duration.toMillis(rule.window);
+        const existing = entries.get(key);
+
+        let count: number;
+        let resetAtMs: number;
+
+        if (existing !== undefined && existing.resetAtMs > now) {
+          existing.count += 1;
+          ({ count, resetAtMs } = existing);
+        } else {
+          if (existing === undefined) {
+            makeRoom(now);
+          } else {
+            entries.delete(key);
+          }
+
+          count = 1;
+          resetAtMs = now + windowMs;
+          entries.set(key, { count, resetAtMs });
+        }
+
+        const remainingMs = Math.max(0, resetAtMs - now);
+        const resetSeconds = Math.ceil(remainingMs / 1000);
+
+        if (count <= rule.max) {
+          return {
+            allowed: true,
+            limit: rule.max,
+            remaining: Math.max(0, rule.max - count),
+            resetSeconds,
+          } as const;
+        }
+
+        return {
+          allowed: false,
+          limit: rule.max,
+          remaining: 0,
+          resetSeconds,
+          retryAfter: Duration.millis(remainingMs),
+        } as const;
+      }),
+
+    pruneExpired: Effect.gen(function* pruneMemoryEntries() {
+      const now = yield* Clock.currentTimeMillis;
+      let pruned = 0;
 
       for (const [candidateKey, candidate] of entries) {
         if (candidate.resetAtMs <= now) {
           entries.delete(candidateKey);
-        }
-
-        scanned += 1;
-
-        if (entries.size < maxKeys || scanned >= MEMORY_EVICTION_SCAN_LIMIT) {
-          break;
+          pruned += 1;
         }
       }
 
-      while (entries.size >= maxKeys) {
-        const oldestKey = entries.keys().next().value;
-
-        if (oldestKey === undefined) {
-          break;
-        }
-
-        entries.delete(oldestKey);
-      }
-    };
-
-    return {
-      consume: (key, rule) =>
-        Effect.gen(function* consumeInMemory() {
-          const now = yield* Clock.currentTimeMillis;
-          const windowMs = Duration.toMillis(rule.window);
-          const existing = entries.get(key);
-
-          let count: number;
-          let resetAtMs: number;
-
-          if (existing !== undefined && existing.resetAtMs > now) {
-            existing.count += 1;
-            ({ count, resetAtMs } = existing);
-          } else {
-            if (existing === undefined) {
-              makeRoom(now);
-            } else {
-              entries.delete(key);
-            }
-
-            count = 1;
-            resetAtMs = now + windowMs;
-            entries.set(key, { count, resetAtMs });
-          }
-
-          const remainingMs = Math.max(0, resetAtMs - now);
-          const resetSeconds = Math.ceil(remainingMs / 1000);
-
-          if (count <= rule.max) {
-            return {
-              allowed: true,
-              limit: rule.max,
-              remaining: Math.max(0, rule.max - count),
-              resetSeconds,
-            } as const;
-          }
-
-          return {
-            allowed: false,
-            limit: rule.max,
-            remaining: 0,
-            resetSeconds,
-            retryAfter: Duration.millis(remainingMs),
-          } as const;
-        }),
-
-      pruneExpired: Effect.gen(function* pruneMemoryEntries() {
-        const now = yield* Clock.currentTimeMillis;
-        let pruned = 0;
-
-        for (const [candidateKey, candidate] of entries) {
-          if (candidate.resetAtMs <= now) {
-            entries.delete(candidateKey);
-            pruned += 1;
-          }
-        }
-
-        return pruned;
-      }),
-    };
-  });
+      return pruned;
+    }),
+  };
 };
+
+/**
+ * Opt-in single-replica in-memory fixed-window rate limiter layer with bounded
+ * map capacity (`maxKeys`), deterministic `Clock` support (`TestClock`
+ * compatible), and expired-first eviction so IP floods cannot exhaust process
+ * memory.
+ */
+export const makeRateLimiterMemoryLive = (options?: {
+  readonly maxKeys?: number | undefined;
+}) => Layer.sync(RateLimiter, () => makeInMemoryRateLimiter(options));
 
 /** Default bounded in-memory `RateLimiter` layer for single-replica deployments. */
 export const RateLimiterMemoryLive = makeRateLimiterMemoryLive();

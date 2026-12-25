@@ -872,26 +872,33 @@ export const makeTrackingRecorderBatchedLayer = (
           })
       );
 
-      const maybeLogDropped = Effect.gen(function* logBufferDrop() {
-        const now = yield* Clock.currentTimeMillis;
+      const maybeLogDropped = (reason: "org-cap" | "buffer-full") =>
+        Effect.gen(function* logBufferDrop() {
+          const now = yield* Clock.currentTimeMillis;
 
-        if (
-          lastDropLogAtMs !== null &&
-          now - lastDropLogAtMs < DROP_LOG_COOLDOWN_MS
-        ) {
-          return;
-        }
+          if (
+            lastDropLogAtMs !== null &&
+            now - lastDropLogAtMs < DROP_LOG_COOLDOWN_MS
+          ) {
+            return;
+          }
 
-        const dropped = droppedSinceLastLog;
+          const dropped = droppedSinceLastLog;
 
-        droppedSinceLastLog = 0;
-        lastDropLogAtMs = now;
+          droppedSinceLastLog = 0;
+          lastDropLogAtMs = now;
 
-        yield* Effect.logWarning(
-          "Tracking event buffer reached capacity; dropped oldest events",
-          { dropped, maxBufferSize }
-        );
-      });
+          const message =
+            reason === "org-cap"
+              ? "Tracking event buffer reached per-Organization capacity; dropped incoming events"
+              : "Tracking event buffer reached capacity; dropped oldest events";
+
+          yield* Effect.logWarning(message, {
+            dropped,
+            maxBufferSize,
+            maxOrgBufferSize,
+          });
+        });
 
       const enqueue = (event: TrackingEventInput) =>
         Effect.gen(function* enqueueTrackingEvent() {
@@ -902,7 +909,7 @@ export const makeTrackingRecorderBatchedLayer = (
             (orgBufferCounts.get(organizationId) ?? 0) >= maxOrgBufferSize
           ) {
             droppedSinceLastLog += 1;
-            yield* maybeLogDropped;
+            yield* maybeLogDropped("org-cap");
 
             return;
           }
@@ -919,7 +926,7 @@ export const makeTrackingRecorderBatchedLayer = (
 
           if (result.dropped) {
             droppedSinceLastLog += 1;
-            yield* maybeLogDropped;
+            yield* maybeLogDropped("buffer-full");
           }
 
           if (result.size >= batchSize) {

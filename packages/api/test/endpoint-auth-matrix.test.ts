@@ -369,7 +369,7 @@ const ENDPOINT_AUTH_MATRIX = {
         params: { automationId, organizationId },
         query: {},
       }),
-    scopes: ["automations:read"],
+    scopes: ["automations:read", "contacts:read"],
   },
   "GET /api/organizations/:organizationId/automations/:automationId/runs/:runId/steps":
     {
@@ -409,7 +409,7 @@ const ENDPOINT_AUTH_MATRIX = {
         params: { campaignId, organizationId },
         query: { type: "hard-bounce" },
       }),
-    scopes: ["campaigns:read"],
+    scopes: ["campaigns:read", "contacts:read"],
   },
   "GET /api/organizations/:organizationId/campaigns/:campaignId/report": {
     access: "api-key",

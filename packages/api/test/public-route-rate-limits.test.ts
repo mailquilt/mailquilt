@@ -55,7 +55,10 @@ const ROUTE_POLICY = new Map<
     { kind: "rate-limited", marker: "consumeRateLimit" },
   ],
   ["signup/routes.ts", { kind: "rate-limited", marker: "submitSignupForm" }],
-  ["tracking/routes.ts", { kind: "rate-limited", marker: "consumeRateLimit" }],
+  [
+    "tracking/routes.ts",
+    { kind: "rate-limited", marker: "makeInMemoryRateLimiter" },
+  ],
   [
     "tracking/tls-allow.ts",
     {

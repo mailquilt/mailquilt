@@ -18,6 +18,7 @@ import { Clock, Effect, Redacted } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { Dns, Host } from "effect/net";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { ownOrganization, signedInAccount } from "./accounts.ts";
@@ -867,6 +868,45 @@ layer(TestApp, { timeout: 60_000 })(
 
           assert.strictEqual(afterWindow.mode, "preview");
         }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    it.effect(
+      "rejects a non-admin member attempting to create an SES setup session and writes no rows",
+      () =>
+        Effect.gen(function* setupSessionRoleCheck() {
+          const { params } = yield* ownOrganization;
+          const member = yield* signedInAccount;
+          const memberClient = yield* clientWithCookieAndClock(member.cookie);
+          const sql = yield* SqlClient.SqlClient;
+
+          const [memberRow] = yield* sql<{ readonly id: string }>`
+            select id from users where email = ${member.email}
+          `;
+
+          assert.isDefined(memberRow);
+
+          yield* sql`
+            insert into members (organization_id, user_id, role)
+            values (${params.organizationId}, ${memberRow.id}, 'member')
+          `;
+
+          const error = yield* memberClient.providerConnections
+            .createSesSetupSession({
+              params,
+              payload: { region: "us-east-1" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(error._tag, "InsufficientRole");
+
+          const [countRow] = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count
+            from provider_setup_sessions
+            where organization_id = ${params.organizationId}
+          `;
+
+          assert.strictEqual(countRow?.count, 0);
+        })
     );
   }
 );
