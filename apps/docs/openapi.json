@@ -7662,7 +7662,7 @@
           }
         },
         "summary": "Delete a List",
-        "description": "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign, any saved Segment rule, or any `active` or `paused` Automation Trigger.\n\nRequires a signed-in session or an Organization API key with the `lists:write` scope."
+        "description": "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `preparing`, `sending`, or `paused` Campaign, any saved Segment rule, any `active` or `paused` Automation Trigger, or any Incoming Webhook mapping.\n\nRequires a signed-in session or an Organization API key with the `lists:write` scope."
       }
     },
     "/api/organizations/{organizationId}/lists/{listId}/subscriptions": {
@@ -9406,6 +9406,16 @@
               }
             }
           },
+          "409": {
+            "description": "TagInUse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagInUseEncoded"
+                }
+              }
+            }
+          },
           "429": {
             "description": "RateLimited",
             "content": {
@@ -9418,7 +9428,7 @@
           }
         },
         "summary": "Delete a Tag",
-        "description": "Deletes a Tag and detaches it from all Contacts without changing any List Subscriptions.\n\nRequires a signed-in session or an Organization API key with the `tags:write` scope."
+        "description": "Deletes a Tag and detaches it from all Contacts without changing any List Subscriptions. Refuses with `409 TagInUse` when referenced by any Incoming Webhook mapping.\n\nRequires a signed-in session or an Organization API key with the `tags:write` scope."
       }
     },
     "/api/organizations/{organizationId}/provider-connections": {
@@ -19681,7 +19691,7 @@
           }
         },
         "summary": "Publish an Automation",
-        "description": "Validates the Automation's DAG, Sending Domain DNS (15-minute cache), Organization postal address, and tracking domain (when Send Steps exist), freezes a new immutable `automation_versions` row (`auv_…`), and sets the Automation `active`.\n\nRequires a signed-in session or an Organization API key with the `automations:write` scope."
+        "description": "Validates the Automation's DAG, Sending Domain DNS (15-minute cache), Organization postal address, and tracking domain (when Send Steps exist), and freezes a new immutable `automation_versions` row (`auv_…`). Publishing a `draft` Automation sets it `active`; publishing a `paused` Automation keeps it `paused` until explicitly resumed.\n\nRequires a signed-in session or an Organization API key with the `automations:write` scope."
       }
     },
     "/api/organizations/{organizationId}/automations/{automationId}/pause": {
@@ -29612,6 +29622,37 @@
         ],
         "additionalProperties": false
       },
+      "TagInUseEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TagInUse"]
+          },
+          "incomingWebhooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListInUseIncomingWebhook"
+            }
+          }
+        },
+        "required": ["_tag", "incomingWebhooks"],
+        "additionalProperties": false
+      },
+      "ListInUseIncomingWebhook": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^whk_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "name"],
+        "additionalProperties": false
+      },
       "TagAlreadyExistsEncoded": {
         "type": "object",
         "properties": {
@@ -30716,6 +30757,12 @@
               "$ref": "#/components/schemas/ListInUseCampaign"
             }
           },
+          "incomingWebhooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListInUseIncomingWebhook"
+            }
+          },
           "segments": {
             "type": "array",
             "items": {
@@ -30723,7 +30770,13 @@
             }
           }
         },
-        "required": ["_tag", "automations", "campaigns", "segments"],
+        "required": [
+          "_tag",
+          "automations",
+          "campaigns",
+          "incomingWebhooks",
+          "segments"
+        ],
         "additionalProperties": false
       },
       "ListInUseSegment": {

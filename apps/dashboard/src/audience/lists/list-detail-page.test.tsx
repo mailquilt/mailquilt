@@ -354,6 +354,7 @@ describe("list detail page", () => {
                 subject: "Winter single-origin drop",
               },
             ],
+            incomingWebhooks: [],
             segments: [],
           },
           { status: 409 }
@@ -742,5 +743,87 @@ describe("list detail page", () => {
     ).resolves.toBeTruthy();
     expect(screen.queryByText(/turn on its signup form/iu)).toBeNull();
     expect(screen.getByText(/share its signup form link/iu)).toBeTruthy();
+  });
+
+  it("shows blocking incoming webhooks alongside campaigns on 409 ListInUse", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(WEEKLY_LIST)
+      ),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([WEEKLY_LIST])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json(page([ADA]))
+      ),
+      http.delete("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(
+          {
+            _tag: "ListInUse",
+            automations: [],
+            campaigns: [
+              {
+                id: "cmp_01h455vb4pex5vsknk084sn02q",
+                status: "scheduled",
+                subject: "Winter single-origin drop",
+              },
+            ],
+            incomingWebhooks: [
+              {
+                id: "whk_01h455vb4pex5vsknk084sn02q",
+                name: "Tally order form",
+              },
+            ],
+            segments: [],
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderWithOrganizations(
+      <ListDetailPage
+        listId={LIST_ID}
+        onSearch={vi.fn<(next: ListDetailSearch) => void>()}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More list actions" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete list" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete Weekly roast notes?",
+    });
+
+    fireEvent.submit(dialog.querySelector("form") ?? document.body);
+
+    const webhooksList = await screen.findByRole("list", {
+      name: "Blocking incoming webhooks",
+    });
+
+    expect(webhooksList.textContent).toContain("Tally order form");
+    expect(
+      within(webhooksList)
+        .getByRole("link", { name: "Open" })
+        .getAttribute("href")
+    ).toBe("/settings/webhooks/whk_01h455vb4pex5vsknk084sn02q");
+    expect(
+      screen.getByText(
+        "This list is still used by active campaigns and incoming webhooks. Finish, update, or archive them first, then try deleting this list again."
+      )
+    ).toBeTruthy();
   });
 });

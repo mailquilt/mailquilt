@@ -9,6 +9,7 @@ import {
 } from "@repo/core";
 import {
   ContactImportIdSchema,
+  ListIdSchema,
   OrganizationIdSchema,
   UserIdSchema,
 } from "@repo/domain";
@@ -1309,6 +1310,120 @@ layer(PostgresLive, { timeout: "2 minutes" })(
         }),
       // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database and stages 5,500 rows to exercise multi-batch staged-row deletion during discard.
       30_000
+    );
+
+    test.effect(
+      "enforces cross-batch suppression precedence (including soft-bounce) and preserves existing hygiene flags",
+      () =>
+        Effect.gen(function* verifyCrossBatchPrecedenceAndFlags() {
+          const { observerPg, repos } = yield* setupContactImportsDatabase;
+
+          const listId = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn901");
+          const softBounceId = "sup_01h455vb4pex5vsknk084sn901";
+          const flaggedContactId = "cnt_01h455vb4pex5vsknk084sn901";
+
+          yield* Effect.gen(function* seedFixtures() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              insert into lists (id, organization_id, name)
+              values (${listId}, ${ORG_ID}, 'Precedence List')
+            `;
+
+            yield* sql`
+              insert into suppressions (id, organization_id, email, reason)
+              values (${softBounceId}, ${ORG_ID}, 'soft@example.com', 'soft-bounce')
+            `;
+
+            yield* sql`
+              insert into contacts (id, organization_id, email, address_flags)
+              values (${flaggedContactId}, ${ORG_ID}, 'flagged@example.com', array['role','vendor-catch-all']::text[])
+            `;
+          }).pipe(Effect.provide(observerPg));
+
+          const csv = [
+            "email,status",
+            "batch-bounce@example.com,hard_bounce",
+            "soft@example.com,subscribed",
+            "flagged@example.com,unsubscribed",
+            "batch-bounce@example.com,subscribed",
+          ].join("\n");
+
+          const imported = yield* Effect.gen(function* runTwoBatches() {
+            const contactImports = yield* ContactImports;
+
+            const created = yield* contactImports.createFromStream(
+              "precedence.csv",
+              Stream.make(new TextEncoder().encode(`${csv}\n`))
+            );
+
+            yield* contactImports.start(
+              created.id,
+              [listId],
+              { emailColumn: 0, fields: {} },
+              () => Effect.void
+            );
+
+            yield* contactImports.processNextBatch(
+              created.id,
+              1,
+              () => Effect.succeed(new Map()),
+              () => Effect.void
+            );
+
+            yield* contactImports.processNextBatch(
+              created.id,
+              10,
+              () =>
+                Effect.succeed(
+                  new Map([
+                    [
+                      "flagged@example.com",
+                      {
+                        flags: ["role"],
+                        status: "allowed" as const,
+                        verification: undefined,
+                      },
+                    ],
+                  ])
+                ),
+              () => Effect.void
+            );
+
+            return created;
+          }).pipe(runAsOrgOwner, Effect.provide(repos));
+
+          const state = yield* Effect.gen(function* inspectAfterImport() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const subscriptions = yield* sql<{ readonly email: string }>`
+              select c.email
+              from subscriptions s
+              join contacts c on c.id = s.contact_id
+              where s.organization_id = ${ORG_ID}
+                and s.list_id = ${listId}
+                and s.status = 'subscribed'
+            `;
+
+            const [flagged] = yield* sql<{
+              readonly address_flags: readonly string[];
+            }>`
+              select address_flags
+              from contacts
+              where organization_id = ${ORG_ID}
+                and id = ${flaggedContactId}
+            `;
+
+            return { flagged, subscriptions };
+          }).pipe(Effect.provide(observerPg));
+
+          assert.isDefined(imported.id);
+          assert.deepStrictEqual(state.subscriptions, []);
+          assert.deepStrictEqual(state.flagged?.address_flags, [
+            "role",
+            "vendor-catch-all",
+          ]);
+        })
     );
   }
 );

@@ -20,6 +20,8 @@ const decodeKey = Schema.decodeUnknownSync(ContactFieldKey);
 describe("custom field keys", () => {
   it("trims and lowercases valid field keys", () => {
     expect(decodeKey("  Plan_Tier_2  ")).toBe("plan_tier_2");
+    expect(Schema.is(ContactFieldKey)("Plan_Tier_2")).toBeFalsy();
+    expect(Schema.is(ContactFieldKey)("plan_tier_2")).toBeTruthy();
   });
 
   it.each([

@@ -258,6 +258,7 @@ describe("lists page", () => {
                   subject: "December roaster’s letter",
                 },
               ],
+              incomingWebhooks: [],
               segments: [],
             },
             { status: 409 }
@@ -327,6 +328,7 @@ describe("lists page", () => {
             _tag: "ListInUse",
             automations: [],
             campaigns: [],
+            incomingWebhooks: [],
             segments: [
               {
                 id: "seg_01h455vb4pex5vsknk084sn02q",
@@ -479,6 +481,7 @@ describe("lists page", () => {
               },
             ],
             campaigns: [],
+            incomingWebhooks: [],
             segments: [],
           },
           { status: 409 }
@@ -520,6 +523,64 @@ describe("lists page", () => {
     expect(
       screen.getByText(
         "Active or paused automations still trigger on this list. Archive them or change their trigger first, then try deleting this list again."
+      )
+    ).toBeDefined();
+  });
+
+  it("shows blocking incoming webhooks when deleting a list returns 409 ListInUse", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.delete(`*/api/organizations/:organizationId/lists/${NEWS.id}`, () =>
+        HttpResponse.json(
+          {
+            _tag: "ListInUse",
+            automations: [],
+            campaigns: [],
+            incomingWebhooks: [
+              {
+                id: "whk_01h455vb4pex5vsknk084sn02q",
+                name: "Typeform signup",
+              },
+            ],
+            segments: [],
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<ListsPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: `More for ${NEWS.name}` })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: `Delete ${NEWS.name}?`,
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete list" })
+    );
+
+    const blockersList = await screen.findByRole("list", {
+      name: "Blocking incoming webhooks",
+    });
+
+    expect(blockersList.textContent).toContain("Typeform signup");
+    expect(blockersList.textContent).toContain("Incoming webhook");
+    expect(
+      within(blockersList)
+        .getByRole("link", { name: "Open" })
+        .getAttribute("href")
+    ).toBe("/settings/webhooks/whk_01h455vb4pex5vsknk084sn02q");
+    expect(
+      screen.getByText(
+        "Incoming webhooks still map contacts to this list. Update or remove those webhooks first, then try deleting this list again."
       )
     ).toBeDefined();
   });

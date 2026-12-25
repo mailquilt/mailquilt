@@ -25,7 +25,6 @@ import {
   newAutomationId,
   newAutomationVersionId,
   OrganizationSuspended,
-  ProviderConnectionNotFound,
   StepIdSchema,
   validateAutomationDefinition,
 } from "@repo/domain";
@@ -45,7 +44,6 @@ import {
   automationVersions,
   contacts,
   organizations,
-  providerConnections,
 } from "../../schema.ts";
 import {
   decodeAutomationDefinition,
@@ -62,23 +60,32 @@ import {
   validatePublishDraftForOrg,
   verifyReferences,
 } from "./shared.ts";
-import type { PendingStepCountEntry } from "./step-counts.ts";
+import type { PendingStepCountEntry, StepCountDelta } from "./step-counts.ts";
 import { stepCountKeyOf } from "./step-counts.ts";
 
 export const makeCrudMethods = (deps: {
+  readonly applyStepCountDelta: (
+    delta: StepCountDelta,
+    committedDeltas: StepCountDelta[]
+  ) => Effect.Effect<void>;
   readonly coalesceStepCounts: boolean;
   readonly db: EffectPgDatabase;
   readonly flushPendingStepCounts: Effect.Effect<void>;
   readonly pendingStepCounts: Map<string, PendingStepCountEntry>;
+  readonly withCommittedStepCounts: <A, E, R>(
+    run: (committedDeltas: StepCountDelta[]) => Effect.Effect<A, E, R>
+  ) => Effect.Effect<A, E, R>;
   readonly withRandom: <A, E, R>(
     effect: Effect.Effect<A, E, R>
   ) => Effect.Effect<A, E, Exclude<R, SecureRandom.SecureRandom>>;
 }) => {
   const {
+    applyStepCountDelta,
     coalesceStepCounts,
     db,
     flushPendingStepCounts,
     pendingStepCounts,
+    withCommittedStepCounts,
     withRandom,
   } = deps;
 
@@ -207,35 +214,7 @@ export const makeCrudMethods = (deps: {
               });
             }
 
-            // WARNING: lock referenced Lists/Tags/Fields/Connections FOR KEY SHARE before locking Automations FOR UPDATE so concurrent `ListsLive.remove` (which locks Lists FOR UPDATE then Automations FOR SHARE) serializes without deadlocks.
-            const [peek] = yield* db
-              .select({
-                id: automations.id,
-                providerConnectionId: automations.providerConnectionId,
-                status: automations.status,
-              })
-              .from(automations)
-              .where(
-                and(
-                  eq(automations.organizationId, organization),
-                  eq(automations.id, id)
-                )
-              )
-              .pipe(Effect.orDie);
-
-            if (peek === undefined) {
-              return yield* new AutomationNotFound();
-            }
-
-            if (peek.status === "archived") {
-              return yield* new AutomationArchived();
-            }
-
-            const peekProviderConnectionId =
-              draft.providerConnectionId === undefined
-                ? peek.providerConnectionId
-                : draft.providerConnectionId;
-
+            // WARNING: lock referenced Lists/Tags/Fields/Connections FOR KEY SHARE before locking Automations FOR UPDATE so concurrent `ListsLive.remove` / `ProviderConnectionsLive.remove` serialize without AB-BA deadlocks.
             const normalizedDefinition = normalizeDraftDefinition(
               draft.definition
             );
@@ -244,14 +223,13 @@ export const makeCrudMethods = (deps: {
               db,
               organization,
               normalizedDefinition,
-              peekProviderConnectionId,
+              draft.providerConnectionId ?? null,
               false
             );
 
             const [existing] = yield* db
               .select({
                 id: automations.id,
-                providerConnectionId: automations.providerConnectionId,
                 status: automations.status,
               })
               .from(automations)
@@ -272,40 +250,23 @@ export const makeCrudMethods = (deps: {
               return yield* new AutomationArchived();
             }
 
-            const providerConnectionId =
+            const updateValues =
               draft.providerConnectionId === undefined
-                ? existing.providerConnectionId
-                : draft.providerConnectionId;
-
-            if (
-              providerConnectionId !== null &&
-              providerConnectionId !== peekProviderConnectionId
-            ) {
-              const [foundConnection] = yield* db
-                .select({ id: providerConnections.id })
-                .from(providerConnections)
-                .where(
-                  and(
-                    eq(providerConnections.organizationId, organization),
-                    eq(providerConnections.id, providerConnectionId)
-                  )
-                )
-                .for("key share")
-                .pipe(Effect.orDie);
-
-              if (foundConnection === undefined) {
-                return yield* new ProviderConnectionNotFound();
-              }
-            }
+                ? {
+                    draftDefinition: normalizedDefinition,
+                    name: draft.name,
+                    updatedAt: sql`now()`,
+                  }
+                : {
+                    draftDefinition: normalizedDefinition,
+                    name: draft.name,
+                    providerConnectionId: draft.providerConnectionId,
+                    updatedAt: sql`now()`,
+                  };
 
             yield* db
               .update(automations)
-              .set({
-                draftDefinition: normalizedDefinition,
-                name: draft.name,
-                providerConnectionId,
-                updatedAt: sql`now()`,
-              })
+              .set(updateValues)
               .where(
                 and(
                   eq(automations.organizationId, organization),
@@ -696,66 +657,74 @@ export const makeCrudMethods = (deps: {
         .pipe(Effect.catchTag("SqlError", Effect.die)),
 
     archive: (id: AutomationId) =>
-      (coalesceStepCounts ? flushPendingStepCounts : Effect.void).pipe(
-        Effect.andThen(
-          db
-            .transaction(() =>
-              Effect.gen(function* archiveOne() {
-                const organization = yield* currentOrganizationId;
+      withCommittedStepCounts((committedDeltas) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* archiveOne() {
+              const organization = yield* currentOrganizationId;
 
-                const [existing] = yield* db
-                  .select({
-                    id: automations.id,
-                    status: automations.status,
-                  })
-                  .from(automations)
-                  .where(
-                    and(
-                      eq(automations.organizationId, organization),
-                      eq(automations.id, id)
-                    )
+              const [existing] = yield* db
+                .select({
+                  id: automations.id,
+                  status: automations.status,
+                })
+                .from(automations)
+                .where(
+                  and(
+                    eq(automations.organizationId, organization),
+                    eq(automations.id, id)
                   )
-                  .for("update")
-                  .pipe(Effect.orDie);
+                )
+                .for("update")
+                .pipe(Effect.orDie);
 
-                if (existing === undefined) {
-                  return yield* new AutomationNotFound();
-                }
+              if (existing === undefined) {
+                return yield* new AutomationNotFound();
+              }
 
-                if (existing.status === "archived") {
-                  return yield* loadAutomationById(db, organization, id).pipe(
-                    Effect.orDie
-                  );
-                }
+              if (existing.status === "archived") {
+                return yield* loadAutomationById(db, organization, id).pipe(
+                  Effect.orDie
+                );
+              }
 
-                yield* db
-                  .update(automations)
-                  .set({ status: "archived", updatedAt: sql`now()` })
-                  .where(
-                    and(
-                      eq(automations.organizationId, organization),
-                      eq(automations.id, id)
-                    )
+              yield* db
+                .update(automations)
+                .set({ status: "archived", updatedAt: sql`now()` })
+                .where(
+                  and(
+                    eq(automations.organizationId, organization),
+                    eq(automations.id, id)
                   )
-                  .pipe(Effect.orDie);
+                )
+                .pipe(Effect.orDie);
 
-                const { rows: stepDeltas } = yield* db
-                  .execute<{
-                    readonly exited_delta: number;
-                    readonly step_id: string;
-                    readonly version_id: string;
-                    readonly waiting_decr: number;
-                  }>(sql`
+              const { rows: stepDeltas } = yield* db
+                .execute<{
+                  readonly entered_delta: number;
+                  readonly exited_delta: number;
+                  readonly step_id: string;
+                  readonly version_id: string;
+                  readonly waiting_decr: number;
+                }>(sql`
                   with doomed as (
                     select
-                      id,
-                      version_id,
-                      current_step_id,
-                      (wake_at is not null) as had_wake
-                    from automation_runs
-                    where organization_id = ${organization}
-                      and automation_id = ${id}
-                      and status in ('running', 'waiting', 'paused')
+                      ar.id,
+                      ar.version_id,
+                      ar.current_step_id,
+                      (ar.wake_at is not null) as had_wake,
+                      exists (
+                        select 1
+                        from automation_run_steps ars
+                        where ars.organization_id = ar.organization_id
+                          and ars.run_id = ar.id
+                          and ars.step_id = ar.current_step_id
+                          and ars.status in ('completed', 'skipped', 'failed')
+                      ) as had_finished_step
+                    from automation_runs ar
+                    where ar.organization_id = ${organization}
+                      and ar.automation_id = ${id}
+                      and ar.status in ('running', 'waiting', 'paused')
                     for update
                   ),
                   updated as (
@@ -767,80 +736,46 @@ export const makeCrudMethods = (deps: {
                     from doomed d
                     where ar.organization_id = ${organization}
                       and ar.id = d.id
-                    returning d.version_id, d.current_step_id, d.had_wake
+                    returning d.version_id, d.current_step_id, d.had_wake, d.had_finished_step
                   )
                   select
                     version_id,
                     current_step_id as step_id,
+                    count(*) filter (where not had_wake and not had_finished_step)::int as entered_delta,
                     count(*)::int as exited_delta,
                     count(*) filter (where had_wake)::int as waiting_decr
                   from updated
                   where current_step_id is not null
                   group by version_id, current_step_id
+                  order by version_id asc, current_step_id asc
                 `)
-                  .pipe(Effect.orDie);
+                .pipe(Effect.orDie);
 
-                if (stepDeltas.length > 0) {
-                  const payload = JSON.stringify(stepDeltas);
-
-                  yield* db
-                    .execute(sql`
-                    insert into automation_step_counts (
-                      organization_id,
-                      automation_id,
-                      version_id,
-                      step_id,
-                      entered,
-                      waiting,
-                      sent,
-                      exited,
-                      updated_at
-                    )
-                    select
-                      ${organization},
-                      ${id},
-                      x.version_id,
-                      x.step_id,
-                      0,
-                      0,
-                      0,
-                      0,
-                      now()
-                    from jsonb_to_recordset(${payload}::jsonb) as x(
-                      version_id text,
-                      step_id text,
-                      exited_delta int,
-                      waiting_decr int
-                    )
-                    on conflict (organization_id, version_id, step_id) do nothing
-                  `)
-                    .pipe(Effect.orDie);
-
-                  yield* db
-                    .execute(sql`
-                    update automation_step_counts as sc
-                    set waiting = greatest(sc.waiting - x.waiting_decr, 0),
-                      exited = sc.exited + x.exited_delta,
-                      updated_at = now()
-                    from jsonb_to_recordset(${payload}::jsonb) as x(
-                      version_id text,
-                      step_id text,
-                      exited_delta int,
-                      waiting_decr int
-                    )
-                    where sc.organization_id = ${organization}
-                      and sc.version_id = x.version_id
-                      and sc.step_id = x.step_id
-                  `)
-                    .pipe(Effect.orDie);
-                }
-
-                return yield* loadAutomationById(db, organization, id).pipe(
-                  Effect.orDie
+              // WARNING: route archive deltas through applyStepCountDelta so coalesced waiting(+1) and waiting(-1) cancel accurately instead of clamping to 0 before the pending flush runs, and record entered_delta for running Runs so exited <= entered holds.
+              for (const row of stepDeltas) {
+                yield* applyStepCountDelta(
+                  {
+                    automationId: id,
+                    enteredDelta: row.entered_delta,
+                    exitedDelta: row.exited_delta,
+                    organizationId: organization,
+                    stepId: StepIdSchema.make(row.step_id),
+                    versionId: row.version_id,
+                    waitingDelta: -row.waiting_decr,
+                  },
+                  committedDeltas
                 );
-              })
-            )
-            .pipe(Effect.catchTag("SqlError", Effect.die))
+              }
+
+              return yield* loadAutomationById(db, organization, id).pipe(
+                Effect.orDie
+              );
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die))
+      ).pipe(
+        Effect.tap(() =>
+          coalesceStepCounts ? flushPendingStepCounts : Effect.void
         )
       ),
 

@@ -8,6 +8,7 @@ import type {
   Tag,
   TagAlreadyExists,
   TagId,
+  TagInUse,
   TagLimitReached,
   TagNotFound,
 } from "@repo/domain";
@@ -55,10 +56,10 @@ export class Tags extends Context.Service<
       TagNotFound | TagAlreadyExists,
       CurrentOrganization
     >;
-    /** Deletes a Tag in the Organization, cascading detachment from Contacts. */
+    /** Deletes a Tag in the Organization, refusing with `TagInUse` if referenced by an Incoming Webhook mapping. */
     readonly remove: (
       id: TagId
-    ) => Effect.Effect<void, TagNotFound, CurrentOrganization>;
+    ) => Effect.Effect<void, TagNotFound | TagInUse, CurrentOrganization>;
     /**
      * Attaches an existing Tag to one Contact (idempotent if already attached).
      * Enforces the 50 Tags/Contact limit.

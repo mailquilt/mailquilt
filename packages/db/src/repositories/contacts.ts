@@ -166,6 +166,7 @@ interface ResolvedFieldUpsert {
 }
 
 interface ResolvedFieldWrites {
+  readonly deletedKeysById: ReadonlyMap<string, string>;
   readonly toDeleteFieldIds: readonly string[];
   readonly toUpsert: readonly ResolvedFieldUpsert[];
 }
@@ -836,6 +837,7 @@ export const ContactsLive = Layer.effect(
 
         if (entries.length === 0) {
           return {
+            deletedKeysById: new Map(),
             toDeleteFieldIds: [],
             toUpsert: [],
           } satisfies ResolvedFieldWrites;
@@ -864,6 +866,7 @@ export const ContactsLive = Layer.effect(
           definitions.map((definition) => [definition.key, definition])
         );
 
+        const deletedKeysById = new Map<string, string>();
         const toDeleteFieldIds: string[] = [];
         const toUpsert: ResolvedFieldUpsert[] = [];
 
@@ -878,6 +881,7 @@ export const ContactsLive = Layer.effect(
           }
 
           if (rawValue === null) {
+            deletedKeysById.set(definition.id, key);
             toDeleteFieldIds.push(definition.id);
           } else {
             const type = decodeFieldType(definition.type);
@@ -899,6 +903,7 @@ export const ContactsLive = Layer.effect(
         }
 
         return {
+          deletedKeysById,
           toDeleteFieldIds: toDeleteFieldIds.toSorted(),
           toUpsert: toUpsert.toSorted((a, b) => {
             if (a.fieldId < b.fieldId) {
@@ -920,8 +925,13 @@ export const ContactsLive = Layer.effect(
       writes: ResolvedFieldWrites
     ) =>
       Effect.gen(function* persistFieldWrites() {
+        const changed: {
+          readonly key: string;
+          readonly value: ContactFieldValue | null;
+        }[] = [];
+
         if (writes.toDeleteFieldIds.length > 0) {
-          yield* db
+          const deleted = yield* db
             .delete(contactFieldValues)
             .where(
               and(
@@ -932,11 +942,24 @@ export const ContactsLive = Layer.effect(
                 ])
               )
             )
+            .returning({ fieldId: contactFieldValues.fieldId })
             .pipe(Effect.orDie);
+
+          for (const row of deleted) {
+            const key = writes.deletedKeysById.get(row.fieldId);
+
+            if (key !== undefined) {
+              changed.push({ key, value: null });
+            }
+          }
         }
 
         if (writes.toUpsert.length > 0) {
-          yield* db
+          const upsertByFieldId = new Map(
+            writes.toUpsert.map((entry) => [entry.fieldId, entry])
+          );
+
+          const upserted = yield* db
             .insert(contactFieldValues)
             .values(
               writes.toUpsert.map((entry) =>
@@ -962,8 +985,19 @@ export const ContactsLive = Layer.effect(
                 contactFieldValues.fieldId,
               ],
             })
+            .returning({ fieldId: contactFieldValues.fieldId })
             .pipe(Effect.orDie);
+
+          for (const row of upserted) {
+            const entry = upsertByFieldId.get(row.fieldId);
+
+            if (entry !== undefined) {
+              changed.push({ key: entry.key, value: entry.typed.value });
+            }
+          }
         }
+
+        return changed;
       });
 
     const resolveFilterPredicate = (
@@ -1559,7 +1593,7 @@ export const ContactsLive = Layer.effect(
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
-      update: (id, changes) =>
+      update: (id, changes, onFieldsChanged) =>
         db
           .transaction(() =>
             Effect.gen(function* updateContact() {
@@ -1583,7 +1617,11 @@ export const ContactsLive = Layer.effect(
 
               const writes =
                 changes.fields === undefined
-                  ? { toDeleteFieldIds: [], toUpsert: [] }
+                  ? {
+                      deletedKeysById: new Map<string, string>(),
+                      toDeleteFieldIds: [],
+                      toUpsert: [],
+                    }
                   : yield* resolveFieldWrites(organization, changes.fields);
 
               const emailChanged =
@@ -1639,7 +1677,15 @@ export const ContactsLive = Layer.effect(
               }
 
               if (fieldsChanged) {
-                yield* applyFieldWrites(organization, id, writes);
+                const changed = yield* applyFieldWrites(
+                  organization,
+                  id,
+                  writes
+                );
+
+                if (onFieldsChanged !== undefined && changed.length > 0) {
+                  yield* onFieldsChanged(changed);
+                }
 
                 if (!emailChanged && !flagsProvided) {
                   yield* db

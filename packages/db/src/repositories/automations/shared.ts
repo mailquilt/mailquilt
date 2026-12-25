@@ -141,30 +141,31 @@ export const equalScalars = (left: ScalarValue, right: ScalarValue) => {
   return left === right;
 };
 
-const compareOrdered = (
-  actual: string | number | boolean,
-  operator: "gt" | "gte" | "lt" | "lte",
-  expected: string | number | boolean
-) => {
-  if (isNumber(actual) && isNumber(expected)) {
-    if (operator === "gt") {
-      return actual > expected;
-    }
-
-    if (operator === "gte") {
-      return actual >= expected;
-    }
-
-    if (operator === "lt") {
-      return actual < expected;
-    }
-
-    return actual <= expected;
+const toComparableNumber = (value: string | number | boolean) => {
+  if (isNumber(value)) {
+    return Number.isFinite(value) ? value : null;
   }
 
-  const left = String(actual);
-  const right = String(expected);
+  if (isString(value)) {
+    const trimmed = value.trim();
 
+    if (trimmed.length === 0) {
+      return null;
+    }
+
+    const parsed = Number(trimmed);
+
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  return null;
+};
+
+const applyOrderedOperator = <T extends string | number>(
+  left: T,
+  operator: "gt" | "gte" | "lt" | "lte",
+  right: T
+) => {
   if (operator === "gt") {
     return left > right;
   }
@@ -178,6 +179,29 @@ const compareOrdered = (
   }
 
   return left <= right;
+};
+
+export const compareOrdered = (
+  actual: string | number | boolean,
+  operator: "gt" | "gte" | "lt" | "lte",
+  expected: string | number | boolean
+) => {
+  if (isNumber(actual) || isNumber(expected)) {
+    const left = toComparableNumber(actual);
+    const right = toComparableNumber(expected);
+
+    if (left === null || right === null) {
+      return false;
+    }
+
+    return applyOrderedOperator(left, operator, right);
+  }
+
+  if (isString(actual) && isString(expected)) {
+    return applyOrderedOperator(actual, operator, expected);
+  }
+
+  return false;
 };
 
 export const compareScalar = (
@@ -339,7 +363,7 @@ export const persistPublishedVersion = (
       .update(automations)
       .set({
         publishedVersionId: input.versionId,
-        status: "active",
+        status: sql`case when ${automations.status} = 'paused' then 'paused' else 'active' end`,
         updatedAt: sql`now()`,
       })
       .where(

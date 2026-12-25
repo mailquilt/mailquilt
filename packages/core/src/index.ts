@@ -846,6 +846,7 @@ export {
 } from "./incoming-webhooks/incoming-webhooks.ts";
 
 export type {
+  AppliedIncomingWebhookOutcome,
   IncomingWebhookWithSecret,
   StoredIncomingWebhook,
 } from "./incoming-webhooks/incoming-webhooks.ts";

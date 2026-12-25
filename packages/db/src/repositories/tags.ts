@@ -6,12 +6,14 @@ import {
   ContactsTagged,
   ContactsUntagged,
   ContactTagLimitReached,
+  ListInUseIncomingWebhookSchema,
   MAX_TAGS_PER_CONTACT,
   MAX_TAGS_PER_ORGANIZATION,
   newTagId,
   Tag,
   TagAlreadyExists,
   TagIdSchema,
+  TagInUse,
   TagLimitReached,
   TagNotFound,
 } from "@repo/domain";
@@ -21,7 +23,13 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
 import { isUniqueConstraintViolation } from "../helpers/pg-errors.ts";
-import { contacts, contactTags, organizations, tags } from "../schema.ts";
+import {
+  contacts,
+  contactTags,
+  incomingWebhooks,
+  organizations,
+  tags,
+} from "../schema.ts";
 import { loadContactById } from "./contacts.ts";
 
 const decodeTag = Schema.decodeUnknownEffect(Tag);
@@ -31,6 +39,10 @@ const decodeTags = Schema.decodeUnknownEffect(Schema.Array(Tag));
 const decodeContactsTagged = Schema.decodeUnknownEffect(ContactsTagged);
 
 const decodeContactsUntagged = Schema.decodeUnknownEffect(ContactsUntagged);
+
+const decodeBlockingIncomingWebhooks = Schema.decodeUnknownEffect(
+  Schema.Array(ListInUseIncomingWebhookSchema)
+);
 
 interface TagRow {
   readonly contactCount: number;
@@ -505,19 +517,61 @@ export const TagsLive = Layer.effect(
         }),
 
       remove: (id) =>
-        Effect.gen(function* removeTag() {
-          const organization = yield* currentOrganizationId;
+        db
+          .transaction(() =>
+            Effect.gen(function* removeTag() {
+              const organization = yield* currentOrganizationId;
 
-          const [deleted] = yield* db
-            .delete(tags)
-            .where(and(eq(tags.organizationId, organization), eq(tags.id, id)))
-            .returning({ id: tags.id })
-            .pipe(Effect.orDie);
+              // WARNING: lock the Tag FOR UPDATE before checking Incoming Webhooks so concurrent webhook create/update (which lock Tags FOR KEY SHARE first) serialize without deadlocks.
+              const [existing] = yield* db
+                .select({ id: tags.id })
+                .from(tags)
+                .where(
+                  and(eq(tags.organizationId, organization), eq(tags.id, id))
+                )
+                .for("update")
+                .pipe(Effect.orDie);
 
-          if (deleted === undefined) {
-            return yield* new TagNotFound();
-          }
-        }),
+              if (existing === undefined) {
+                return yield* new TagNotFound();
+              }
+
+              const blockingWebhooks = yield* db
+                .select({
+                  id: incomingWebhooks.id,
+                  name: incomingWebhooks.name,
+                })
+                .from(incomingWebhooks)
+                .where(
+                  and(
+                    eq(incomingWebhooks.organizationId, organization),
+                    sql`${incomingWebhooks.mapping}->'tagIds' ? ${id}`
+                  )
+                )
+                .orderBy(asc(incomingWebhooks.name), asc(incomingWebhooks.id))
+                .for("share")
+                .pipe(
+                  Effect.orDie,
+                  Effect.flatMap((rows) =>
+                    decodeBlockingIncomingWebhooks(rows).pipe(Effect.orDie)
+                  )
+                );
+
+              if (blockingWebhooks.length > 0) {
+                return yield* new TagInUse({
+                  incomingWebhooks: blockingWebhooks,
+                });
+              }
+
+              yield* db
+                .delete(tags)
+                .where(
+                  and(eq(tags.organizationId, organization), eq(tags.id, id))
+                )
+                .pipe(Effect.orDie);
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       update: (id, name) =>
         db

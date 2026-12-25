@@ -389,4 +389,103 @@ describe("tags page", () => {
       screen.findByRole("table", { name: "Tags" })
     ).resolves.toBeTruthy();
   });
+
+  it("shows blocking incoming webhooks when deleting a tag returns 409 TagInUse", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([VIP, WHOLESALE])
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
+      ),
+      http.delete(`*/api/organizations/:organizationId/tags/${VIP.id}`, () =>
+        HttpResponse.json(
+          {
+            _tag: "TagInUse",
+            incomingWebhooks: [
+              {
+                id: "whk_01h455vb4pex5vsknk084sn02q",
+                name: "Checkout webhook",
+              },
+            ],
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<TagsPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for VIP customer" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete “VIP customer”?",
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete tag" }));
+
+    const blockersList = await screen.findByRole("list", {
+      name: "Blocking incoming webhooks",
+    });
+
+    expect(blockersList.textContent).toContain("Checkout webhook");
+    expect(blockersList.textContent).toContain("Incoming webhook");
+    expect(
+      within(blockersList)
+        .getByRole("link", { name: "Open" })
+        .getAttribute("href")
+    ).toBe("/settings/webhooks/whk_01h455vb4pex5vsknk084sn02q");
+    expect(
+      screen.getByText(
+        "Incoming webhooks still attach this tag in their mapping. Update or remove those webhooks first, then try deleting this tag again."
+      )
+    ).toBeDefined();
+  });
+
+  it("handles 409 TagInUse with an empty blocking webhooks list", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([VIP])
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
+      ),
+      http.delete(`*/api/organizations/:organizationId/tags/${VIP.id}`, () =>
+        HttpResponse.json(
+          {
+            _tag: "TagInUse",
+            incomingWebhooks: [],
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<TagsPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for VIP customer" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete “VIP customer”?",
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete tag" }));
+
+    await expect(
+      screen.findByText("Can’t delete “VIP customer” yet")
+    ).resolves.toBeTruthy();
+    expect(
+      screen.getByText(
+        "Incoming webhooks still attach this tag in their mapping. Update or remove those webhooks first, then try deleting this tag again."
+      )
+    ).toBeTruthy();
+  });
 });

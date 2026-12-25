@@ -202,6 +202,7 @@ const mergeValidatedContactRow = (
     readonly disposition: ContactImportRowDisposition;
     readonly email: string;
     readonly fields: Map<string, TypedContactFieldValue>;
+    readonly hasAddressCheck: boolean;
     readonly lowerEmail: string;
     readonly rowTags: readonly string[];
     readonly verification?: ImportEmailVerificationResult | undefined;
@@ -233,6 +234,7 @@ const mergeValidatedContactRow = (
       disposition: effectiveDisposition,
       email: entry.email,
       fields: entry.fields,
+      hasAddressCheck: entry.hasAddressCheck,
       lowerEmail: entry.lowerEmail,
       rowCount: 1,
       tags: tagMap,
@@ -247,6 +249,11 @@ const mergeValidatedContactRow = (
     existing.disposition,
     effectiveDisposition
   );
+
+  if (entry.hasAddressCheck && !existing.hasAddressCheck) {
+    existing.addressFlags = entry.addressFlags;
+    existing.hasAddressCheck = true;
+  }
 
   if (existing.verification === undefined && entry.verification !== undefined) {
     existing.verification = entry.verification;
@@ -376,6 +383,7 @@ export const validateBatchRows = (
       disposition,
       email,
       fields: fieldsResult.fields,
+      hasAddressCheck: shouldApplyAddressBlock,
       lowerEmail,
       rowTags,
       verification,

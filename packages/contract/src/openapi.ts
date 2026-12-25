@@ -957,7 +957,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "automations.publish",
     {
       description:
-        "Validates the Automation's DAG, Sending Domain DNS (15-minute cache), Organization postal address, and tracking domain (when Send Steps exist), freezes a new immutable `automation_versions` row (`auv_…`), and sets the Automation `active`.",
+        "Validates the Automation's DAG, Sending Domain DNS (15-minute cache), Organization postal address, and tracking domain (when Send Steps exist), and freezes a new immutable `automation_versions` row (`auv_…`). Publishing a `draft` Automation sets it `active`; publishing a `paused` Automation keeps it `paused` until explicitly resumed.",
       summary: "Publish an Automation",
     },
   ],
@@ -1084,7 +1084,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "lists.remove",
     {
       description:
-        "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `sending`, or `paused` Campaign, any saved Segment rule, or any `active` or `paused` Automation Trigger.",
+        "Deletes a List, cascading its Subscriptions, signup form, and draft/sent/cancelled Campaign links while keeping Contacts intact. Refuses with `409 ListInUse` when referenced by any `scheduled`, `preparing`, `sending`, or `paused` Campaign, any saved Segment rule, any `active` or `paused` Automation Trigger, or any Incoming Webhook mapping.",
       summary: "Delete a List",
     },
   ],
@@ -1209,7 +1209,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "tags.remove",
     {
       description:
-        "Deletes a Tag and detaches it from all Contacts without changing any List Subscriptions.",
+        "Deletes a Tag and detaches it from all Contacts without changing any List Subscriptions. Refuses with `409 TagInUse` when referenced by any Incoming Webhook mapping.",
       summary: "Delete a Tag",
     },
   ],

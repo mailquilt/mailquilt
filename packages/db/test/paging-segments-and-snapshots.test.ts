@@ -1335,5 +1335,122 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
           }
         })
     );
+
+    test.effect(
+      "paginates segment contacts accurately with cursors near and past PAGE_TOTAL_CAP (10,000)",
+      () =>
+        Effect.gen(function* verifySegmentCursorNearCap() {
+          const pgSql = yield* SqlClient.SqlClient;
+
+          const capOrg = OrganizationIdSchema.make(
+            "org_01h455vb4pex5vsknk084sn09z"
+          );
+
+          const capList = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn09z");
+
+          const capSegment = SegmentIdSchema.make(
+            "seg_01h455vb4pex5vsknk084sn09z"
+          );
+
+          yield* pgSql`
+            insert into users (id, name, email)
+            values (${USER_ID}, 'Cap Owner', 'cap-owner@scale.example')
+            on conflict (id) do nothing
+          `;
+
+          yield* pgSql`
+            insert into organizations (id, name)
+            values (${capOrg}, 'Segment Cap Org')
+          `;
+
+          yield* pgSql`
+            insert into members (id, organization_id, user_id, role)
+            values ('mem_01h455vb4pex5vsknk084sn09z', ${capOrg}, ${USER_ID}, 'owner')
+          `;
+
+          yield* pgSql`
+            insert into lists (id, organization_id, name)
+            values (${capList}, ${capOrg}, 'Cap List')
+          `;
+
+          yield* pgSql`
+            insert into contacts (id, organization_id, email)
+            select
+              'cnt_01h455vb4pex5vsknk08' || lpad(n::text, 6, '0'),
+              ${capOrg},
+              'cap-' || n || '@example.com'
+            from generate_series(1, 10025) as n
+          `;
+
+          yield* pgSql`
+            insert into subscriptions (id, organization_id, list_id, contact_id, status)
+            select
+              'sub_01h455vb4pex5vsknk08' || lpad(n::text, 6, '0'),
+              ${capOrg},
+              ${capList},
+              'cnt_01h455vb4pex5vsknk08' || lpad(n::text, 6, '0'),
+              'subscribed'
+            from generate_series(1, 10025) as n
+          `;
+
+          yield* pgSql`
+            insert into segments (id, organization_id, name, definition)
+            values (
+              ${capSegment},
+              ${capOrg},
+              'Cap Segment',
+              ${JSON.stringify({
+                match: "all",
+                rules: [
+                  {
+                    kind: "list_subscription",
+                    listId: capList,
+                    operator: "subscribed",
+                  },
+                ],
+              })}::jsonb
+            )
+          `;
+
+          const page1 = yield* Effect.gen(function* readFirst() {
+            const segments = yield* Segments;
+
+            return yield* segments.contacts(capSegment, {});
+          }).pipe(asMemberOf(capOrg, "owner"), asSignedIn());
+
+          assert.strictEqual(page1.contacts.length, PAGE_SIZE);
+          assert.isTrue(page1.totalCapped);
+          assert.isNotNull(page1.next);
+
+          const cursorNearCap = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk08000030"
+          );
+
+          const deepPage = yield* Effect.gen(function* readDeep() {
+            const segments = yield* Segments;
+
+            return yield* segments.contacts(capSegment, {
+              after: cursorNearCap,
+            });
+          }).pipe(asMemberOf(capOrg, "owner"), asSignedIn());
+
+          assert.strictEqual(deepPage.contacts.length, 29);
+          assert.isNull(deepPage.next);
+          assert.isNotNull(deepPage.previous);
+
+          const backPage = yield* Effect.gen(function* readBack() {
+            const segments = yield* Segments;
+
+            return yield* segments.contacts(capSegment, {
+              before: deepPage.previous ?? undefined,
+            });
+          }).pipe(asMemberOf(capOrg, "owner"), asSignedIn());
+
+          assert.strictEqual(backPage.contacts.length, PAGE_SIZE);
+          assert.isTrue(
+            backPage.contacts.every((contact) => contact.id > cursorNearCap)
+          );
+        })
+    );
   }
 );

@@ -2,13 +2,14 @@
 import { Banner, Button, DropdownMenu, Input } from "@cloudflare/kumo";
 import {
   collectSegmentReferences,
+  ListInUseIncomingWebhookSchema,
   MAX_TAGS_PER_ORGANIZATION,
   TagName,
 } from "@repo/domain";
-import type { Organization, Tag } from "@repo/domain";
+import type { ListInUseIncomingWebhook, Organization, Tag } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Link } from "@tanstack/react-router";
-import { Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 import { useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
@@ -101,6 +102,28 @@ const renameTagFailureMessage = (error: Error) =>
     },
   });
 
+const BlockingIncomingWebhooksSchema = Schema.Array(
+  ListInUseIncomingWebhookSchema
+);
+
+const decodeBlockingIncomingWebhooks = Schema.decodeUnknownOption(
+  BlockingIncomingWebhooksSchema
+);
+
+const extractTagBlockers = (error: Error) => {
+  if (!isApiErrorTag(error, "TagInUse")) {
+    return;
+  }
+
+  if (!Predicate.hasProperty(error, "incomingWebhooks")) {
+    return [];
+  }
+
+  return Option.getOrUndefined(
+    decodeBlockingIncomingWebhooks(error.incomingWebhooks)
+  );
+};
+
 const deleteTagFailureMessage = (error: Error) =>
   matchApiError(error, {
     fallback:
@@ -109,6 +132,8 @@ const deleteTagFailureMessage = (error: Error) =>
       InsufficientScope:
         "You don’t have permission to manage tags in this organization.",
       OrganizationNotFound: "This organization is no longer available.",
+      TagInUse:
+        "Incoming webhooks still attach this tag. Update or remove those webhooks first, then try deleting this tag again.",
     },
   });
 
@@ -378,58 +403,130 @@ const DeleteTagDialog = ({
   const toasts = useConfirmationToast();
   const formId = useId();
 
-  const description = deleteTagDescription(tag);
+  const [blockingWebhooks, setBlockingWebhooks] = useState<
+    readonly ListInUseIncomingWebhook[] | undefined
+  >();
+
+  const isBlocked = blockingWebhooks !== undefined;
+
+  const description = isBlocked
+    ? "Incoming webhooks still attach this tag in their mapping. Update or remove those webhooks first, then try deleting this tag again."
+    : deleteTagDescription(tag);
+
+  const unexpectedError =
+    remove.isError && extractTagBlockers(remove.error) === undefined;
+
+  const title = (() => {
+    if (tag === undefined) {
+      return isBlocked ? "Can’t delete this tag yet" : "Delete tag?";
+    }
+
+    return isBlocked
+      ? `Can’t delete “${tag.name}” yet`
+      : `Delete “${tag.name}”?`;
+  })();
+
+  const renderBlockedWebhooks = (
+    webhooks: readonly ListInUseIncomingWebhook[]
+  ) =>
+    webhooks.length === 0 ? null : (
+      <ul
+        aria-label="Blocking incoming webhooks"
+        className="divide-y divide-kumo-hairline overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-base"
+      >
+        {webhooks.map((webhook) => (
+          <li
+            className="flex items-center justify-between gap-4 px-3.5 py-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-2"
+            key={webhook.id}
+          >
+            <div className="min-w-0">
+              <p className="font-medium wrap-anywhere text-kumo-strong">
+                {webhook.name}
+              </p>
+              <p className="mt-0.5 text-xs text-kumo-subtle">
+                Incoming webhook
+              </p>
+            </div>
+            <Link
+              className="inline-flex min-h-6 shrink-0 items-center px-1 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
+              onClick={() => onOpenChange(false)}
+              params={{ webhookId: webhook.id }}
+              to="/settings/webhooks/$webhookId"
+            >
+              Open
+            </Link>
+          </li>
+        ))}
+      </ul>
+    );
 
   return (
     <ActionDialog
-      actionLabel="Delete tag"
+      actionLabel={isBlocked ? undefined : "Delete tag"}
       busy={remove.isPending}
       description={description}
-      destructive
+      destructive={!isBlocked}
+      dismissLabel={isBlocked ? "Close" : "Cancel"}
       finalFocus={finalFocus}
-      formId={formId}
-      onExited={onExited}
+      formId={isBlocked ? undefined : formId}
+      onExited={() => {
+        setBlockingWebhooks(undefined);
+        onExited?.();
+      }}
       onOpenChange={onOpenChange}
       open={open}
-      title={tag === undefined ? "Delete tag?" : `Delete “${tag.name}”?`}
+      title={title}
     >
-      <form
-        className="flex flex-col gap-3"
-        id={formId}
-        onSubmit={(event) => {
-          event.preventDefault();
+      {isBlocked ? (
+        renderBlockedWebhooks(blockingWebhooks)
+      ) : (
+        <form
+          className="flex flex-col gap-3"
+          id={formId}
+          onSubmit={(event) => {
+            event.preventDefault();
 
-          if (tag === undefined || remove.isPending) {
-            return;
-          }
-
-          remove.mutate(tag.id, {
-            onSuccess: () => {
-              onOpenChange(false);
-              toasts.add({ title: `Deleted ${tag.name}` });
-            },
-          });
-        }}
-      >
-        {tag === undefined ? null : (
-          <SegmentImpactNotice
-            itemNoun="tag"
-            matches={(segment) =>
-              collectSegmentReferences(segment.definition).tagIds.includes(
-                tag.id
-              )
+            if (tag === undefined || remove.isPending) {
+              return;
             }
-            segmentsQuery={segmentsQuery}
-          />
-        )}
-        {remove.isError ? (
-          <Banner
-            role="alert"
-            title={deleteTagFailureMessage(remove.error)}
-            variant="error"
-          />
-        ) : null}
-      </form>
+
+            remove.mutate(tag.id, {
+              onError: (error) => {
+                if (error instanceof Error) {
+                  const found = extractTagBlockers(error);
+
+                  if (found !== undefined) {
+                    setBlockingWebhooks(found);
+                  }
+                }
+              },
+              onSuccess: () => {
+                onOpenChange(false);
+                toasts.add({ title: `Deleted ${tag.name}` });
+              },
+            });
+          }}
+        >
+          {tag === undefined ? null : (
+            <SegmentImpactNotice
+              itemNoun="tag"
+              matches={(segment) =>
+                collectSegmentReferences(segment.definition).tagIds.includes(
+                  tag.id
+                )
+              }
+              segmentsQuery={segmentsQuery}
+            />
+          )}
+          {unexpectedError ? (
+            <Banner
+              role="alert"
+              title={deleteTagFailureMessage(remove.error)}
+              variant="error"
+            />
+          ) : null}
+        </form>
+      )}
     </ActionDialog>
   );
 };

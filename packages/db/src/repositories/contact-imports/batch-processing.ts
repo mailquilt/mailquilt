@@ -21,7 +21,17 @@ import {
   newSuppressionId,
   newTagId,
 } from "@repo/domain";
-import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -35,6 +45,7 @@ import {
   contactTags,
   lists,
   organizations,
+  suppressions,
   tags,
 } from "../../schema.ts";
 import {
@@ -141,6 +152,10 @@ export const makeBatchProcessingMethods = ({
             });
           }
 
+          continue;
+        }
+
+        if (!entry.hasAddressCheck) {
           continue;
         }
 
@@ -1001,6 +1016,73 @@ export const makeBatchProcessingMethods = ({
       return unsubscribedContacts.size;
     });
 
+  const resolveEligibleSubscribedContactIds = (
+    organization: OrganizationId,
+    mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>,
+    contactByLowerEmail: ReadonlyMap<
+      string,
+      { readonly id: string; optedOut: boolean }
+    >,
+    suppressionsByLowerEmail: ReadonlyMap<string, MergedSuppressionEntry>
+  ) =>
+    Effect.gen(function* filterSubscribedCandidates() {
+      const candidateLowerEmails: string[] = [];
+
+      for (const entry of mergedByLowerEmail.values()) {
+        if (
+          entry.disposition !== "subscribed" ||
+          suppressionsByLowerEmail.has(entry.lowerEmail)
+        ) {
+          continue;
+        }
+
+        const resolved = contactByLowerEmail.get(entry.lowerEmail);
+
+        if (resolved !== undefined && !resolved.optedOut) {
+          candidateLowerEmails.push(entry.lowerEmail);
+        }
+      }
+
+      if (candidateLowerEmails.length === 0) {
+        return [];
+      }
+
+      // WARNING: enforce cross-batch monotonic precedence so Contacts with any non-manual suppression (hard-bounce, soft-bounce, complaint, unsubscribed) are never re-subscribed while keeping manual suppressions unchanged.
+      const persistedSuppressions = yield* db
+        .select({
+          lowerEmail: sql<string>`lower(${suppressions.email})`,
+        })
+        .from(suppressions)
+        .where(
+          and(
+            eq(suppressions.organizationId, organization),
+            inArray(sql`lower(${suppressions.email})`, candidateLowerEmails),
+            ne(suppressions.reason, "manual")
+          )
+        )
+        .pipe(Effect.orDie);
+
+      const suppressedLowerEmails = new Set(
+        persistedSuppressions.map((row) => row.lowerEmail)
+      );
+
+      const eligibleContactIds: string[] = [];
+
+      for (const lowerEmail of candidateLowerEmails) {
+        if (suppressedLowerEmails.has(lowerEmail)) {
+          continue;
+        }
+
+        const resolved = contactByLowerEmail.get(lowerEmail);
+
+        if (resolved !== undefined) {
+          eligibleContactIds.push(resolved.id);
+        }
+      }
+
+      return eligibleContactIds;
+    });
+
   const subscribeBatchContacts = (
     organization: OrganizationId,
     targetLists: readonly {
@@ -1021,22 +1103,12 @@ export const makeBatchProcessingMethods = ({
       }
 
       // WARNING: Opted-out Contacts, non-subscribed/unsubscribed/suppressed rows are never subscribed by an import; existing Subscriptions (including unsubscribed) are preserved by ON CONFLICT DO NOTHING.
-      const eligibleContactIds: string[] = [];
-
-      for (const entry of mergedByLowerEmail.values()) {
-        if (
-          entry.disposition !== "subscribed" ||
-          suppressionsByLowerEmail.has(entry.lowerEmail)
-        ) {
-          continue;
-        }
-
-        const resolved = contactByLowerEmail.get(entry.lowerEmail);
-
-        if (resolved !== undefined && !resolved.optedOut) {
-          eligibleContactIds.push(resolved.id);
-        }
-      }
+      const eligibleContactIds = yield* resolveEligibleSubscribedContactIds(
+        organization,
+        mergedByLowerEmail,
+        contactByLowerEmail,
+        suppressionsByLowerEmail
+      );
 
       if (eligibleContactIds.length === 0) {
         return 0;

@@ -1,0 +1,286 @@
+import { assert, describe, it } from "@effect/vitest";
+import {
+  AutomationIdSchema,
+  AutomationRunIdSchema,
+  AutomationVersionIdSchema,
+  ContactIdSchema,
+  OrganizationIdSchema,
+  ProviderConnectionIdSchema,
+  SendFailed,
+  SendingDomainIdSchema,
+  StepIdSchema,
+} from "@repo/domain";
+import { DateTime, Effect, Layer, Option, Redacted, Ref } from "effect";
+import { Dns } from "effect/net";
+
+import { BillingAccounts } from "../billing/billing.ts";
+import {
+  DeploymentMode,
+  PublicPagesUrl,
+  PublicUrl,
+} from "../instance/instance-config.ts";
+import { CurrentOrganization } from "../organizations/current-organization.ts";
+import { Organizations } from "../organizations/organizations.ts";
+import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
+import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
+import { ProviderConnections } from "../providers/provider-connections.ts";
+import { SendDeferred } from "../providers/send-errors.ts";
+import { SendGridProvider } from "../providers/sendgrid/sendgrid-provider.ts";
+import { SesProvider } from "../providers/ses/ses-provider.ts";
+import { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
+import { Scheduler } from "../queue/scheduler.ts";
+import { SignedTokens } from "../security/signed-tokens.ts";
+import { SendingDomains } from "../sending-domains/sending-domains.ts";
+import { AdvanceAutomationRun } from "./advance-automation-run.ts";
+import { Automations } from "./automations-port.ts";
+import type { LoadedAutomationRun } from "./automations-port.ts";
+import { advanceAutomationRun } from "./automations.ts";
+
+const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
+const AUTOMATION_ID = AutomationIdSchema.make("aut_01h455vb4pex5vsknk084sn02q");
+
+const VERSION_ID = AutomationVersionIdSchema.make(
+  "auv_01h455vb4pex5vsknk084sn02q"
+);
+
+const RUN_ID = AutomationRunIdSchema.make("aur_01h455vb4pex5vsknk084sn02q");
+const CONTACT_ID = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02q");
+
+const CONNECTION_ID = ProviderConnectionIdSchema.make(
+  "pcn_01h455vb4pex5vsknk084sn02q"
+);
+
+const TRIGGER_STEP_ID = StepIdSchema.make("step_wait");
+const SEND_STEP_ID = StepIdSchema.make("step_send");
+
+const makeRun = () =>
+  ({
+    automationId: AUTOMATION_ID,
+    automationProviderConnectionId: CONNECTION_ID,
+    automationStatus: "active",
+    contactId: CONTACT_ID,
+    currentStepId: SEND_STEP_ID,
+    hopDepth: 0,
+    organizationName: "Acme",
+    postalAddress: "123 Main St",
+    runId: RUN_ID,
+    status: "running",
+    steps: [
+      {
+        document: null,
+        fromEmail: "news@acme.example",
+        fromName: "Acme",
+        html: "<p>Hello</p>",
+        id: SEND_STEP_ID,
+        kind: "send",
+        nextStepId: null,
+        providerConnectionId: CONNECTION_ID,
+        replyTo: null,
+        subject: "Welcome",
+        text: "Hello",
+        trackClicks: false,
+        trackOpens: false,
+      },
+    ],
+    trackingDomain: null,
+    trigger: {
+      eventName: "signed_up",
+      kind: "event_recorded",
+      reEntry: "once",
+    },
+    triggerContext: {},
+    versionId: VERSION_ID,
+    wakeAt: null,
+  }) satisfies LoadedAutomationRun;
+
+const baseLayers = (
+  automationsLayer: Layer.Layer<Automations>,
+  sesLayer: Layer.Layer<SesProvider>
+) =>
+  Layer.mergeAll(
+    automationsLayer,
+    sesLayer,
+    Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+    Layer.succeed(DeploymentMode, { hosted: false }),
+    Layer.succeed(PublicUrl, { origin: "https://mail.acme.example" }),
+    Layer.succeed(PublicPagesUrl, {
+      origin: "https://mail.acme.example",
+      separateDomain: false,
+    }),
+    Layer.mock(Dns.Dns, {}),
+    Layer.mock(MailgunProvider, {}),
+    Layer.mock(PostmarkProvider, {}),
+    Layer.mock(SendGridProvider, {}),
+    Layer.mock(SmtpProvider, {}),
+    Layer.mock(Scheduler, {}),
+    Layer.mock(SignedTokens, {
+      sign: (_purpose, payload) => Effect.succeed(`tok-${payload}`),
+    }),
+    Layer.mock(Organizations, {
+      isSuspended: Effect.succeed(false),
+    }),
+    Layer.mock(BillingAccounts, {
+      isOrganizationReadOnly: () => Effect.succeed(false),
+    }),
+    Layer.mock(SendingDomains, {
+      find: () =>
+        Effect.gen(function* findReadyDomain() {
+          const now = yield* DateTime.now;
+
+          return Option.some({
+            check: {
+              checkedAt: now,
+              dkim: [
+                {
+                  name: "s1._domainkey.acme.example",
+                  problem: null,
+                  selector: "s1",
+                  status: "pass" as const,
+                },
+              ],
+              dmarc: {
+                name: "_dmarc.acme.example",
+                policy: "reject",
+                problem: null,
+                record: "v=DMARC1; p=reject",
+                status: "pass" as const,
+              },
+              dnsHost: "cloudflare" as const,
+              dnsZoneApex: "acme.example",
+              returnPath: null,
+              spf: {
+                name: "acme.example",
+                problem: null,
+                record: "v=spf1 include:_spf.acme.example -all",
+                status: "pass" as const,
+              },
+              status: "ready" as const,
+            },
+            createdAt: now,
+            dkimSelectors: ["s1"] as const,
+            domain: "acme.example",
+            id: SendingDomainIdSchema.make("sdm_01h455vb4pex5vsknk084sn02q"),
+            returnPath: null,
+          });
+        }),
+    }),
+    Layer.mock(ProviderConnections, {
+      takeSendSlot: () => Effect.succeed(Option.some(DateTime.makeUnsafe(0))),
+      withCredentials: () =>
+        Effect.succeed({
+          connection: {
+            createdAt: DateTime.makeUnsafe(0),
+            defaultForCampaigns: true,
+            defaultForTransactional: true,
+            emailsPerMinute: null,
+            from: { email: "news@acme.example", name: "Acme" },
+            id: CONNECTION_ID,
+            name: "Test SES",
+            provider: "ses" as const,
+            ses: {
+              authMode: "access-key" as const,
+              configurationSetName: null,
+              productionAccessEnabled: true,
+              region: "us-east-1",
+              roleArn: null,
+              snsConfirmedAt: null,
+            },
+          },
+          credentials: {
+            accessKeyId: Redacted.make("test-key"),
+            secretAccessKey: Redacted.make("test-secret"),
+          },
+          provider: "ses" as const,
+        }),
+    })
+  );
+
+describe("advanceAutomationRun retry semantics", () => {
+  it.effect(
+    "ignores stale expectedStepId on attempt > 1 for running Runs, releases claim, and fails with BatchDeferred on SendDeferred",
+    () =>
+      Effect.gen(function* deferredRetry() {
+        const released = yield* Ref.make<readonly string[]>([]);
+
+        const automationsLayer = Layer.mock(Automations, {
+          claimSendStep: () =>
+            Effect.succeed({
+              _tag: "claimed" as const,
+              contactEmail: "ada@example.com",
+              contactFields: {},
+              organizationName: "Acme",
+              postalAddress: "123 Main St",
+              trackingDomain: null,
+              trackingDomainVerifiedAt: null,
+            }),
+          loadRun: () => Effect.succeed(Option.some(makeRun())),
+          releaseSendStepClaim: (input) =>
+            Ref.update(released, (existing) => [...existing, input.stepId]),
+        });
+
+        const sesLayer = Layer.mock(SesProvider, {
+          maxSendRate: () => Effect.succeed(Option.none()),
+          send: () =>
+            Effect.fail(
+              new SendDeferred({
+                failed: new SendFailed({
+                  detail: "Rate limited",
+                  reason: "unavailable",
+                }),
+              })
+            ),
+        });
+
+        const message = new AdvanceAutomationRun({
+          expectedStepId: TRIGGER_STEP_ID,
+          expectedWakeAt: null,
+          organizationId: ORG_ID,
+          runId: RUN_ID,
+        });
+
+        const firstAttempt = yield* advanceAutomationRun(message, 1).pipe(
+          Effect.provide(baseLayers(automationsLayer, sesLayer))
+        );
+
+        assert.isUndefined(firstAttempt);
+        assert.deepStrictEqual(yield* Ref.get(released), []);
+
+        const retryError = yield* advanceAutomationRun(message, 2).pipe(
+          Effect.provide(baseLayers(automationsLayer, sesLayer)),
+          Effect.flip
+        );
+
+        assert.strictEqual(retryError._tag, "BatchDeferred");
+        assert.deepStrictEqual(yield* Ref.get(released), [SEND_STEP_ID]);
+      })
+  );
+
+  it.effect(
+    "fails with BatchStillSending when a Send Step claim is already in_flight",
+    () =>
+      Effect.gen(function* inFlightRetry() {
+        const automationsLayer = Layer.mock(Automations, {
+          claimSendStep: () => Effect.succeed({ _tag: "in_flight" as const }),
+          loadRun: () => Effect.succeed(Option.some(makeRun())),
+        });
+
+        const sesLayer = Layer.mock(SesProvider, {
+          maxSendRate: () => Effect.succeed(Option.none()),
+        });
+
+        const message = new AdvanceAutomationRun({
+          expectedStepId: SEND_STEP_ID,
+          expectedWakeAt: null,
+          organizationId: ORG_ID,
+          runId: RUN_ID,
+        });
+
+        const error = yield* advanceAutomationRun(message, 2).pipe(
+          Effect.provide(baseLayers(automationsLayer, sesLayer)),
+          Effect.flip
+        );
+
+        assert.strictEqual(error._tag, "BatchStillSending");
+      })
+  );
+});

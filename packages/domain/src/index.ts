@@ -631,6 +631,7 @@ export {
   ListInUse,
   ListInUseAutomationSchema,
   ListInUseCampaignSchema,
+  ListInUseIncomingWebhookSchema,
   ListInUseSegmentSchema,
   ListNotFound,
   SignupFormSlugRequired,
@@ -642,6 +643,7 @@ export type {
   BlockingCampaignStatus,
   ListInUseAutomation,
   ListInUseCampaign,
+  ListInUseIncomingWebhook,
   ListInUseSegment,
 } from "./lists/list-errors.ts";
 
@@ -935,6 +937,7 @@ export { ContactTag } from "./tags/tag.ts";
 
 export {
   TagAlreadyExists,
+  TagInUse,
   TagLimitReached,
   TagNotFound,
 } from "./tags/tag-errors.ts";

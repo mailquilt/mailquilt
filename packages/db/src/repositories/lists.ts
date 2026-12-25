@@ -17,6 +17,7 @@ import {
   ListInUse,
   ListInUseAutomationSchema,
   ListInUseCampaignSchema,
+  ListInUseIncomingWebhookSchema,
   ListInUseSegmentSchema,
   ListName,
   ListNotFound,
@@ -36,10 +37,11 @@ import { Database } from "../database.ts";
 import {
   automations,
   automationVersions,
-  campaignLists,
   campaigns,
+  campaignLists,
   contactConsentEvents,
   contacts,
+  incomingWebhooks,
   lists,
   organizations,
   providerConnections,
@@ -100,6 +102,10 @@ const decodeBlockingSegments = Schema.decodeUnknownEffect(
 
 const decodeBlockingAutomations = Schema.decodeUnknownEffect(
   Schema.Array(ListInUseAutomationSchema)
+);
+
+const decodeBlockingIncomingWebhooks = Schema.decodeUnknownEffect(
+  Schema.Array(ListInUseIncomingWebhookSchema)
 );
 
 const countWithStatus = (status: string) =>
@@ -298,6 +304,32 @@ const findBlockingAutomations = (
       )
     );
 
+const findBlockingIncomingWebhooks = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  listId: ListId
+) =>
+  db
+    .select({
+      id: incomingWebhooks.id,
+      name: incomingWebhooks.name,
+    })
+    .from(incomingWebhooks)
+    .where(
+      and(
+        eq(incomingWebhooks.organizationId, organization),
+        sql`${incomingWebhooks.mapping}->>'listId' = ${listId}`
+      )
+    )
+    .orderBy(asc(incomingWebhooks.name), asc(incomingWebhooks.id))
+    .for("share")
+    .pipe(
+      Effect.orDie,
+      Effect.flatMap((rows) =>
+        decodeBlockingIncomingWebhooks(rows).pipe(Effect.orDie)
+      )
+    );
+
 const assertListNotInUse = (
   db: EffectPgDatabase,
   organization: OrganizationId,
@@ -322,14 +354,22 @@ const assertListNotInUse = (
       listId
     );
 
+    const blockingIncomingWebhooks = yield* findBlockingIncomingWebhooks(
+      db,
+      organization,
+      listId
+    );
+
     if (
       blockingCampaigns.length > 0 ||
       blockingSegments.length > 0 ||
-      blockingAutomations.length > 0
+      blockingAutomations.length > 0 ||
+      blockingIncomingWebhooks.length > 0
     ) {
       return yield* new ListInUse({
         automations: blockingAutomations,
         campaigns: blockingCampaigns,
+        incomingWebhooks: blockingIncomingWebhooks,
         segments: blockingSegments,
       });
     }

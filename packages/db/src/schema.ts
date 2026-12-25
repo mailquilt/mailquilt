@@ -2874,6 +2874,11 @@ export const automationRunSteps = pgTable(
       table.organizationId,
       table.runId
     ),
+    index("automation_run_steps_organization_id_step_id_run_id_idx").on(
+      table.organizationId,
+      table.stepId,
+      table.runId
+    ),
     foreignKey({
       columns: [table.organizationId, table.runId],
       foreignColumns: [automationRuns.organizationId, automationRuns.id],
@@ -2902,7 +2907,12 @@ export const automationDeliveries = pgTable(
     email: text("email").notNull(),
     providerMessageId: text("provider_message_id"),
     openedAt: timestamp("opened_at", { withTimezone: true }),
+    humanOpenedAt: timestamp("human_opened_at", { withTimezone: true }),
     clickedAt: timestamp("clicked_at", { withTimezone: true }),
+    clickedUrlHashes: text("clicked_url_hashes")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     hardBouncedAt: timestamp("hard_bounced_at", { withTimezone: true }),
     softBouncedAt: timestamp("soft_bounced_at", { withTimezone: true }),
     complainedAt: timestamp("complained_at", { withTimezone: true }),
