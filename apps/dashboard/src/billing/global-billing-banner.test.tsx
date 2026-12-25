@@ -477,14 +477,27 @@ describe(GlobalBillingBanner, () => {
       screen.queryByRole("link", { name: "Request >10M verification" })
     ).toBeNull();
 
-    const dismissButton = screen.getByRole("button", {
+    const dismissButtons = screen.getAllByRole("button", {
       name: "Dismiss usage warning",
     });
+
+    const [dismissButton] = dismissButtons;
+
+    if (dismissButton === undefined) {
+      throw new Error("Expected dismiss button to be present");
+    }
 
     dismissButton.focus();
     fireEvent.click(dismissButton);
 
-    expect(document.activeElement).toBe(document.querySelector("#main"));
+    expect({
+      dismissButtonCount: dismissButtons.length,
+      focusMovedToMain:
+        document.activeElement === document.querySelector("#main"),
+    }).toStrictEqual({
+      dismissButtonCount: 1,
+      focusMovedToMain: true,
+    });
 
     cleanup();
     renderBannerAt("/campaigns");
@@ -772,7 +785,7 @@ describe(GlobalBillingBanner, () => {
         .getAttribute("href"),
       deletionDateShown: screen.queryByText("Jan 21, 2027") !== null,
       exportContactsHref: screen
-        .getByRole("link", { name: "Export contacts" })
+        .getByRole("link", { name: "export contacts" })
         .getAttribute("href"),
     }).toStrictEqual({
       choosePlanHref: "/billing",
@@ -884,6 +897,122 @@ describe(GlobalBillingBanner, () => {
       extendShown: false,
       extendTextShown: false,
     });
+  });
+
+  it("resolves trial_ending for daysLeft <= 3 and returns null for daysLeft === 4", () => {
+    const nowMs = Date.parse("2026-12-20T00:00:00.000Z");
+
+    expect(
+      resolveGlobalBillingNotice(
+        buildBillingAccount({
+          hasProviderCustomer: false,
+          hasProviderSubscription: false,
+          monthlySendLimit: 10_000,
+          status: "trialing",
+          trialEndsAt: DateTime.makeUnsafe("2026-12-23T00:00:00.000Z"),
+        }),
+        null,
+        nowMs
+      )
+    ).toStrictEqual({
+      daysLeft: 3,
+      kind: "trial_ending",
+    });
+
+    expect(
+      resolveGlobalBillingNotice(
+        buildBillingAccount({
+          hasProviderCustomer: false,
+          hasProviderSubscription: false,
+          monthlySendLimit: 10_000,
+          status: "trialing",
+          trialEndsAt: DateTime.makeUnsafe("2026-12-24T00:00:00.000Z"),
+        }),
+        null,
+        nowMs
+      )
+    ).toBeNull();
+  });
+
+  it("shows a calm Day-3 trial_ending banner without Extend 7 days and keeps Choose a plan secondary", async () => {
+    const threeDaysOut = new Date(
+      Date.now() + 3 * 24 * 60 * 60 * 1000
+    ).toISOString();
+
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            monthlySendLimit: 10_000,
+            status: "trialing",
+            trialEndsAt: threeDaysOut,
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText("Your trial ends in 3 days")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText("Choose a plan to keep sending after your trial.")
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
+
+    const choosePlanLink = screen.getByRole("link", { name: "Choose a plan" });
+
+    expect(choosePlanLink.className).toContain("bg-kumo-base");
+    expect(choosePlanLink.className).not.toContain(
+      "bg-(--kumo-button-emphasis-bg)"
+    );
+  });
+
+  it("shows Extend 7 days beside secondary Choose a plan on Day-2 expiring-soon banner", async () => {
+    const twoDaysOut = new Date(
+      Date.now() + 2 * 24 * 60 * 60 * 1000
+    ).toISOString();
+
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            monthlySendLimit: 10_000,
+            status: "trialing",
+            trialEndsAt: twoDaysOut,
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText("Your trial ends in 2 days")
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("button", { name: "Extend 7 days" })).toBeDefined();
+
+    const choosePlanLink = screen.getByRole("link", { name: "Choose a plan" });
+
+    expect(choosePlanLink.className).toContain("bg-kumo-base");
+    expect(choosePlanLink.className).not.toContain(
+      "bg-(--kumo-button-emphasis-bg)"
+    );
   });
 
   it("shows Extend 7 days on Day-13 expiring-soon banner for eligible 0-send owners and hides it after sending or extending", async () => {

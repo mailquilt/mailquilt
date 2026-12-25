@@ -1,4 +1,4 @@
-import { Banner, Button, LinkButton } from "@cloudflare/kumo";
+import { LinkButton } from "@cloudflare/kumo";
 import type {
   BillingAccount,
   Organization,
@@ -7,9 +7,13 @@ import type {
 import { Link, useLocation } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { WarningCircleIcon, WarningIcon, XIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { BusyButton } from "../layout/busy-button.tsx";
+import {
+  BANNER_ACTION_CLASS,
+  BANNER_SINGLE_ACTION_CLASS,
+  ShellBanner,
+} from "../layout/notice-banner.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { useExtendTrial, useOrganizationBilling } from "./billing-api.ts";
 import { billingActionErrorMessage } from "./billing-errors.ts";
@@ -51,7 +55,18 @@ const BILLING_BANNER_QUERY_OPTIONS = {
   staleTime: 30_000,
 } as const;
 
-const TRIAL_ENDING_BANNER_DAYS = 2;
+const TRIAL_ENDING_BANNER_DAYS = 3;
+const TRIAL_EXTEND_BANNER_DAYS = 2;
+
+const formatTrialDaysRemaining = (days: number) => {
+  if (days <= 0) {
+    return "Your trial ends today";
+  }
+
+  return days === 1
+    ? "Your trial ends in 1 day"
+    : `Your trial ends in ${days} days`;
+};
 
 type GlobalBillingNotice =
   | {
@@ -91,7 +106,7 @@ type GlobalBillingNotice =
  * 2. `past_due` (non-dismissible alert)
  * 3. `over_org_limit` / `organization_read_only` (non-dismissible alert)
  * 4. `usage_100` (non-dismissible alert — 100% cap reached)
- * 5. `trial_ending` (non-dismissible alert — final 2 days of trial)
+ * 5. `trial_ending` (non-dismissible alert — final 3 days of trial)
  * 6. `usage_80` (dismissible alert — 80% warning)
  */
 export const resolveGlobalBillingNotice = (
@@ -242,86 +257,86 @@ const TrialEndedReadOnlyBanner = ({
 
   if (eligible) {
     return (
-      <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-        <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
-          <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="text-sm leading-snug font-medium">{title}</p>
-              <p className="text-sm leading-snug text-pretty">
-                Sending is paused{deletionPhrase}. You haven’t sent any emails
-                yet, so you can extend once by 7 days or{" "}
-                <Link
-                  className="inline-flex min-h-6 items-center font-medium underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
-                  to="/contacts"
-                >
-                  Export contacts
-                </Link>
-                .
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
-              <BusyButton
-                busy={extending}
-                busyLabel="Extending…"
-                className="text-kumo-strong max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
-                onClick={onExtendTrial}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                Extend 7 days
-              </BusyButton>
-              <LinkButton
-                className="max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
-                href="/billing"
-                size="sm"
-                variant="primary"
-              >
-                Choose a plan
-              </LinkButton>
-            </div>
-          </div>
-        </Banner>
-      </div>
+      <ShellBanner
+        actions={
+          <>
+            <BusyButton
+              busy={extending}
+              busyLabel="Extending…"
+              className={`text-kumo-strong ${BANNER_ACTION_CLASS}`}
+              onClick={onExtendTrial}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Extend 7 days
+            </BusyButton>
+            <LinkButton
+              className={BANNER_ACTION_CLASS}
+              href="/billing"
+              size="sm"
+              variant="primary"
+            >
+              Choose a plan
+            </LinkButton>
+          </>
+        }
+        description={
+          <>
+            Sending is paused{deletionPhrase}. You haven’t sent any emails yet,
+            so you can extend once by 7 days or{" "}
+            <Link
+              className="inline-flex min-h-6 items-center font-medium underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+              to="/contacts"
+            >
+              export contacts
+            </Link>
+            .
+          </>
+        }
+        role="alert"
+        title={title}
+        variant="error"
+      />
     );
   }
 
   return (
-    <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-      <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="text-sm leading-snug font-medium">{title}</p>
-            <p className="text-sm leading-snug text-pretty">
-              Sending is paused{deletionPhrase}.{" "}
-              {isOwner
-                ? "Choose a plan to keep your data and resume sending."
-                : "Ask the billing account owner to choose a plan."}
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
+    <ShellBanner
+      actions={
+        <>
+          <LinkButton
+            className={`text-kumo-strong ${BANNER_ACTION_CLASS}`}
+            href="/contacts"
+            size="sm"
+            variant="secondary"
+          >
+            Export contacts
+          </LinkButton>
+          {isOwner ? (
             <LinkButton
-              className="text-kumo-strong max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
-              href="/contacts"
+              className={BANNER_ACTION_CLASS}
+              href="/billing"
               size="sm"
-              variant="secondary"
+              variant="primary"
             >
-              Export contacts
+              Choose a plan
             </LinkButton>
-            {isOwner ? (
-              <LinkButton
-                className="max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
-                href="/billing"
-                size="sm"
-                variant="primary"
-              >
-                Choose a plan
-              </LinkButton>
-            ) : null}
-          </div>
-        </div>
-      </Banner>
-    </div>
+          ) : null}
+        </>
+      }
+      description={
+        <>
+          Sending is paused{deletionPhrase}.{" "}
+          {isOwner
+            ? "Choose a plan to keep your data and resume sending."
+            : "Ask the billing account owner to choose a plan."}
+        </>
+      }
+      role="alert"
+      title={title}
+      variant="error"
+    />
   );
 };
 
@@ -340,7 +355,9 @@ const TrialEndingBanner = ({
   readonly onExtendTrial: () => void;
   readonly role: Organization["role"];
 }) => {
-  const eligible = canExtendTrial(account, role);
+  const eligible =
+    daysLeft <= TRIAL_EXTEND_BANNER_DAYS && canExtendTrial(account, role);
+
   const title = formatTrialDaysRemaining(daysLeft);
 
   let description =
@@ -354,41 +371,43 @@ const TrialEndingBanner = ({
   }
 
   return (
-    <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-      <Banner icon={<WarningIcon />} role="alert" variant="alert">
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="text-sm leading-snug font-medium">{title}</p>
-            <p className="text-sm leading-snug text-pretty">{description}</p>
-          </div>
-          {isOwner ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
-              {eligible ? (
-                <BusyButton
-                  busy={extending}
-                  busyLabel="Extending…"
-                  className="text-kumo-strong max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
-                  onClick={onExtendTrial}
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  Extend 7 days
-                </BusyButton>
-              ) : null}
-              <LinkButton
-                className="max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
-                href="/billing"
+    <ShellBanner
+      actions={
+        isOwner ? (
+          <>
+            {eligible ? (
+              <BusyButton
+                busy={extending}
+                busyLabel="Extending…"
+                className={`text-kumo-strong ${BANNER_ACTION_CLASS}`}
+                onClick={onExtendTrial}
                 size="sm"
-                variant="primary"
+                type="button"
+                variant="secondary"
               >
-                Choose a plan
-              </LinkButton>
-            </div>
-          ) : null}
-        </div>
-      </Banner>
-    </div>
+                Extend 7 days
+              </BusyButton>
+            ) : null}
+            <LinkButton
+              className={
+                eligible
+                  ? `text-kumo-strong ${BANNER_ACTION_CLASS}`
+                  : `text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`
+              }
+              href="/billing"
+              size="sm"
+              variant="secondary"
+            >
+              Choose a plan
+            </LinkButton>
+          </>
+        ) : undefined
+      }
+      description={description}
+      role="alert"
+      title={title}
+      variant="alert"
+    />
   );
 };
 
@@ -401,59 +420,45 @@ const OverOrgLimitBanner = ({
   readonly excessCount: number;
   readonly limit: number;
 }) => (
-  <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-    <Banner icon={<WarningIcon />} role="alert" variant="alert">
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="text-sm leading-snug font-medium">
-            {excessCount === 1
-              ? "1 organization is over your plan limit and read-only"
-              : `${excessCount} organizations are over your plan limit and read-only`}
-          </p>
-          <p className="text-sm leading-snug text-pretty">
-            Sending and writes stay paused for organizations above your {limit}
-            -organization limit until you add extra organizations in Billing or
-            remove excess organizations.
-          </p>
-        </div>
-        <LinkButton
-          className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center max-sm:text-base"
-          href="/billing"
-          size="sm"
-          variant="secondary"
-        >
-          {canAddExtraOrgs ? "Add extra organizations" : "Review billing"}
-        </LinkButton>
-      </div>
-    </Banner>
-  </div>
+  <ShellBanner
+    actions={
+      <LinkButton
+        className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
+        href="/billing"
+        size="sm"
+        variant="secondary"
+      >
+        {canAddExtraOrgs ? "Add extra organizations" : "Review billing"}
+      </LinkButton>
+    }
+    description={`Sending and writes stay paused for organizations above your ${limit}-organization limit until you add extra organizations in Billing or remove excess organizations.`}
+    role="alert"
+    title={
+      excessCount === 1
+        ? "1 organization is over your plan limit and read-only"
+        : `${excessCount} organizations are over your plan limit and read-only`
+    }
+    variant="alert"
+  />
 );
 
 const OrganizationReadOnlyBanner = () => (
-  <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-    <Banner icon={<WarningIcon />} role="alert" variant="alert">
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="text-sm leading-snug font-medium">
-            This organization is read-only
-          </p>
-          <p className="text-sm leading-snug text-pretty">
-            This organization exceeds the billing account’s plan limit. Sending
-            and writes stay paused until the billing account owner updates the
-            plan or removes excess organizations.
-          </p>
-        </div>
-        <LinkButton
-          className="shrink-0 text-kumo-strong max-sm:h-10 max-sm:w-full max-sm:justify-center max-sm:text-base"
-          href="/contacts"
-          size="sm"
-          variant="secondary"
-        >
-          Export contacts
-        </LinkButton>
-      </div>
-    </Banner>
-  </div>
+  <ShellBanner
+    actions={
+      <LinkButton
+        className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
+        href="/contacts"
+        size="sm"
+        variant="secondary"
+      >
+        Export contacts
+      </LinkButton>
+    }
+    description="This organization exceeds the billing account’s plan limit. Sending and writes stay paused until the billing account owner updates the plan or removes excess organizations."
+    role="alert"
+    title="This organization is read-only"
+    variant="alert"
+  />
 );
 
 const OrganizationLimitBanner = ({
@@ -518,38 +523,34 @@ const AccountReadOnlyBanner = ({
   });
 
   return (
-    <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-      <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="text-sm leading-snug font-medium">{copy.title}</p>
-            <p className="text-sm leading-snug text-pretty">
-              {copy.description}
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
+    <ShellBanner
+      actions={
+        <>
+          <LinkButton
+            className={`text-kumo-strong ${BANNER_ACTION_CLASS}`}
+            href="/contacts"
+            size="sm"
+            variant="secondary"
+          >
+            Export contacts
+          </LinkButton>
+          {isOwner ? (
             <LinkButton
-              className="text-kumo-strong max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
-              href="/contacts"
+              className={BANNER_ACTION_CLASS}
+              href="/billing"
               size="sm"
-              variant="secondary"
+              variant="primary"
             >
-              Export contacts
+              Reactivate plan
             </LinkButton>
-            {isOwner ? (
-              <LinkButton
-                className="max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
-                href="/billing"
-                size="sm"
-                variant="primary"
-              >
-                Reactivate plan
-              </LinkButton>
-            ) : null}
-          </div>
-        </div>
-      </Banner>
-    </div>
+          ) : null}
+        </>
+      }
+      description={copy.description}
+      role="alert"
+      title={copy.title}
+      variant="error"
+    />
   );
 };
 
@@ -667,28 +668,24 @@ const HostedOrganizationBillingBanner = ({
     });
 
     return (
-      <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-        <Banner icon={<WarningIcon />} role="alert" variant="alert">
-          <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="text-sm leading-snug font-medium">{copy.title}</p>
-              <p className="text-sm leading-snug text-pretty">
-                {copy.description}
-              </p>
-            </div>
-            {isOwner ? (
-              <LinkButton
-                className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center max-sm:text-base"
-                href="/billing"
-                size="sm"
-                variant="secondary"
-              >
-                Update payment
-              </LinkButton>
-            ) : null}
-          </div>
-        </Banner>
-      </div>
+      <ShellBanner
+        actions={
+          isOwner ? (
+            <LinkButton
+              className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
+              href="/billing"
+              size="sm"
+              variant="secondary"
+            >
+              Update payment
+            </LinkButton>
+          ) : undefined
+        }
+        description={copy.description}
+        role="alert"
+        title={copy.title}
+        variant="alert"
+      />
     );
   }
 
@@ -714,26 +711,26 @@ const HostedOrganizationBillingBanner = ({
     const usePrimaryEmphasis = isOwner && linkLabel !== "Review billing";
 
     return (
-      <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-        <Banner icon={<WarningIcon />} role="alert" variant="alert">
-          <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="text-sm leading-snug font-medium">{copy.title}</p>
-              <p className="text-sm leading-snug text-pretty">
-                {copy.description}
-              </p>
-            </div>
-            <LinkButton
-              className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center max-sm:text-base"
-              href="/billing"
-              size="sm"
-              variant={usePrimaryEmphasis ? "primary" : "secondary"}
-            >
-              {linkLabel}
-            </LinkButton>
-          </div>
-        </Banner>
-      </div>
+      <ShellBanner
+        actions={
+          <LinkButton
+            className={
+              usePrimaryEmphasis
+                ? BANNER_SINGLE_ACTION_CLASS
+                : `text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`
+            }
+            href="/billing"
+            size="sm"
+            variant={usePrimaryEmphasis ? "primary" : "secondary"}
+          >
+            {linkLabel}
+          </LinkButton>
+        }
+        description={copy.description}
+        role="alert"
+        title={copy.title}
+        variant="alert"
+      />
     );
   }
 
@@ -764,38 +761,23 @@ const HostedOrganizationBillingBanner = ({
   };
 
   return (
-    <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-      <Banner icon={<WarningIcon />} variant="alert">
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="text-sm leading-snug font-medium">{copy.title}</p>
-            <p className="text-sm leading-snug text-pretty">
-              {copy.description}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5 max-sm:w-full">
-            <LinkButton
-              className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center max-sm:text-base"
-              href="/billing"
-              size="sm"
-              variant="secondary"
-            >
-              Review billing
-            </LinkButton>
-            <Button
-              aria-label="Dismiss usage warning"
-              className="size-8 shrink-0 justify-center px-0 max-sm:size-10"
-              onClick={handleDismiss}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
-              <XIcon aria-hidden="true" className="size-4" />
-            </Button>
-          </div>
-        </div>
-      </Banner>
-    </div>
+    <ShellBanner
+      actions={
+        <LinkButton
+          className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
+          href="/billing"
+          size="sm"
+          variant="secondary"
+        >
+          Review billing
+        </LinkButton>
+      }
+      description={copy.description}
+      dismissLabel="Dismiss usage warning"
+      onDismiss={handleDismiss}
+      title={copy.title}
+      variant="alert"
+    />
   );
 };
 
@@ -821,87 +803,4 @@ export const GlobalBillingBanner = ({
   }
 
   return <HostedOrganizationBillingBanner organization={organization} />;
-};
-
-const formatTrialDaysRemaining = (days: number) => {
-  if (days <= 0) {
-    return "Your trial ends today";
-  }
-
-  return days === 1
-    ? "Your trial ends in 1 day"
-    : `Your trial ends in ${days} days`;
-};
-
-/**
- * Compact notice shown on Home during the final 3 days of a hosted trial so
- * owners can pick a plan without a heavy full-width banner dominating the setup
- * checklist. Fills its parent column.
- */
-export const TrialEndingNotice = ({
-  className,
-  organization,
-}: {
-  readonly className?: string;
-  readonly organization: Organization;
-}) => {
-  const instanceStatus = useInstanceStatus();
-
-  const billing = useOrganizationBilling(organization.id, {
-    ...BILLING_BANNER_QUERY_OPTIONS,
-    enabled: instanceStatus.data?.hosted === true,
-  });
-
-  if (
-    instanceStatus.data?.hosted !== true ||
-    billing.data?.hosted !== true ||
-    billing.data.billingAccount?.status !== "trialing" ||
-    billing.data.billingAccount.trialEndsAt === null
-  ) {
-    return null;
-  }
-
-  const daysLeft = daysRemainingUntil(billing.data.billingAccount.trialEndsAt);
-
-  if (daysLeft > 3 || daysLeft <= TRIAL_ENDING_BANNER_DAYS) {
-    return null;
-  }
-
-  const isOwner =
-    organization.role === "owner" &&
-    billing.data.billingAccount.isBillingAccountOwner;
-
-  return (
-    <aside
-      aria-label="Trial ending soon"
-      className={`flex flex-col items-start gap-2.5 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) px-4 py-3 text-sm text-(--mq-warning-text) sm:flex-row sm:items-center sm:justify-between${className ? ` ${className}` : ""}`}
-    >
-      <div className="flex min-w-0 items-start gap-2.5">
-        <span className="flex h-lh shrink-0 items-center">
-          <span
-            aria-hidden="true"
-            className="size-2 shrink-0 rounded-xs bg-(--mq-warn)"
-          />
-        </span>
-        <p className="min-w-0 leading-snug text-pretty">
-          <span className="font-semibold">
-            {formatTrialDaysRemaining(daysLeft)}.
-          </span>{" "}
-          {isOwner
-            ? "Choose a plan to keep sending after your trial."
-            : "Ask the billing account owner to choose a plan to keep sending."}
-        </p>
-      </div>
-      {isOwner ? (
-        <LinkButton
-          className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
-          href="/billing"
-          size="sm"
-          variant="secondary"
-        >
-          Choose a plan
-        </LinkButton>
-      ) : null}
-    </aside>
-  );
 };

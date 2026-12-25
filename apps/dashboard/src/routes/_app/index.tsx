@@ -3,7 +3,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
-import { TrialEndingNotice } from "../../billing/global-billing-banner.tsx";
 import { HomeOverview } from "../../home/home-overview.tsx";
 import { SetupSteps, useSetupProgress } from "../../home/setup-steps.tsx";
 import { LoadFailed } from "../../layout/empty-state.tsx";
@@ -71,10 +70,7 @@ const Home = () => {
 
   return (
     <PageFrame>
-      <div className="mx-auto max-w-[44rem] pt-6 max-sm:pt-1">
-        {active === null ? null : (
-          <TrialEndingNotice className="mb-6" organization={active} />
-        )}
+      <div className="mq-setup-column mx-auto max-w-[44rem] pt-6 max-sm:pt-1">
         <p className="mb-3 text-base text-kumo-subtle max-sm:mb-1.5">
           Welcome, {firstName(account.name)}.
         </p>

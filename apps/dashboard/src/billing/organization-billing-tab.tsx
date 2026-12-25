@@ -26,6 +26,10 @@ import {
 import { useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import {
+  BANNER_SINGLE_ACTION_CLASS,
+  NoticeBanner,
+} from "../layout/notice-banner.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -1652,43 +1656,21 @@ const OverOrgLimitAlert = ({
     }
 
     return (
-      <Banner icon={<WarningIcon />} role="alert" variant="alert">
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="text-sm leading-snug font-medium">
-              This organization is over the plan limit and read-only
-            </p>
-            <p className="text-sm leading-snug text-pretty">
-              Sending and writes stay paused for this organization until the
-              billing account owner updates the plan or removes excess
-              organizations.
-            </p>
-          </div>
-        </div>
-      </Banner>
+      <NoticeBanner
+        description="Sending and writes stay paused for this organization until the billing account owner updates the plan or removes excess organizations."
+        role="alert"
+        title="This organization is over the plan limit and read-only"
+        variant="alert"
+      />
     );
   }
 
   return (
-    <Banner icon={<WarningIcon />} role="alert" variant="alert">
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="text-sm leading-snug font-medium">
-            {excessOrgCount === 1
-              ? "1 organization is over your plan limit and read-only"
-              : `${formatCount(excessOrgCount)} organizations are over your plan limit and read-only`}
-          </p>
-          <p className="text-sm leading-snug text-pretty">
-            This billing account has {formatCount(account.organizationCount)}{" "}
-            organizations on a {formatCount(account.organizationLimit)}
-            -organization limit. Sending and writes stay paused for excess
-            organizations until you add extra organizations under Add-ons or
-            remove them.
-          </p>
-        </div>
-        {isOwner && account.plan === "agency" ? (
+    <NoticeBanner
+      actions={
+        isOwner && account.plan === "agency" ? (
           <Button
-            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
+            className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
             disabled={!billingConfigured}
             onClick={(event) => onAddExtraOrgs(event.currentTarget)}
             size="sm"
@@ -1697,9 +1679,17 @@ const OverOrgLimitAlert = ({
           >
             Add extra organizations
           </Button>
-        ) : null}
-      </div>
-    </Banner>
+        ) : undefined
+      }
+      description={`This billing account has ${formatCount(account.organizationCount)} organizations on a ${formatCount(account.organizationLimit)}-organization limit. Sending and writes stay paused for excess organizations until you add extra organizations under Add-ons or remove them.`}
+      role="alert"
+      title={
+        excessOrgCount === 1
+          ? "1 organization is over your plan limit and read-only"
+          : `${formatCount(excessOrgCount)} organizations are over your plan limit and read-only`
+      }
+      variant="alert"
+    />
   );
 };
 
