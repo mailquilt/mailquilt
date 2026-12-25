@@ -453,6 +453,7 @@ const InviteMemberDialog = ({
                 </span>
                 <Radio.Group
                   appearance="card"
+                  controlPosition="start"
                   onValueChange={(value) =>
                     field.handleChange(
                       Schema.decodeUnknownSync(RoleSchema)(value)

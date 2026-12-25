@@ -241,6 +241,7 @@ const DmarcPolicyPicker = ({
     ) : null}
     <Radio.Group
       appearance="card"
+      controlPosition="start"
       legend="DMARC policy"
       name={`dmarc-policy-${domain}`}
       onValueChange={(value) =>

@@ -153,6 +153,7 @@ const SignUpSection = ({
       >
         <Radio.Group
           appearance="card"
+          controlPosition="start"
           onValueChange={(value) => {
             if (update.isError) {
               update.reset();

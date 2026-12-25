@@ -531,6 +531,7 @@ export const CreateOrganizationForm = ({
           <Radio.Group
             appearance="default"
             className="gap-0"
+            controlPosition="start"
             disabled={create.isPending}
             onValueChange={(value) => {
               const decoded = decodeOnboardingGoal(value);
