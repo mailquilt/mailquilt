@@ -429,7 +429,16 @@ export const MailgunSections = ({
                         domain: form.getFieldValue("mailgunDomain"),
                         region: form.getFieldValue("mailgunRegion"),
                       })}
-                      onInspectionChange={setMailgunInspection}
+                      onInspectionChange={(inspection) => {
+                        setMailgunInspection(inspection);
+
+                        if (
+                          inspection !== undefined &&
+                          !inspection.canConfigureWebhooks
+                        ) {
+                          form.setFieldValue("autoConfigureWebhook", false);
+                        }
+                      }}
                       onPickDomain={(picked, discovered) => {
                         form.setFieldValue("mailgunDomain", picked.domain);
                         form.setFieldValue(
@@ -710,7 +719,16 @@ export const SendGridSections = ({
                     getValues={() => ({
                       apiKey: form.getFieldValue("sendGridApiKey"),
                     })}
-                    onInspectionChange={setSendGridInspection}
+                    onInspectionChange={(inspection) => {
+                      setSendGridInspection(inspection);
+
+                      if (
+                        inspection !== undefined &&
+                        !inspection.canConfigureWebhooks
+                      ) {
+                        form.setFieldValue("autoConfigureWebhook", false);
+                      }
+                    }}
                     onPickDomain={(picked, discovered) => {
                       form.setFieldValue(
                         "fromEmail",

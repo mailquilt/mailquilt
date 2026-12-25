@@ -106,4 +106,56 @@ describe(ImportSuppressionsDialog, () => {
       window.happyDOM?.setViewport({ height: 768, width: 1024 });
     }
   });
+
+  it("shows accurate permission copy without falsely requiring owner or admin on 403", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.post("*/api/organizations/:organizationId/suppressions", () =>
+        HttpResponse.json(
+          { _tag: "InsufficientScope", required: "suppressions:write" },
+          { status: 403 }
+        )
+      )
+    );
+
+    renderWithOrganizations(
+      <ImportSuppressionsDialog
+        finalFocus={{ current: null }}
+        onOpenChange={() => {}}
+        open
+        organization={organization}
+      />
+    );
+
+    const file = new File(
+      ["email\nblocked@example.com\n"],
+      "suppressions.csv",
+      {
+        type: "text/csv",
+      }
+    );
+
+    fireEvent.change(await screen.findByLabelText("CSV file"), {
+      target: { files: [file] },
+    });
+
+    const btn = await screen.findByRole("button", {
+      name: "Suppress 1 address",
+    });
+
+    const form = btn.closest("[role=dialog]")?.querySelector("form");
+
+    if (form === null || form === undefined) {
+      throw new Error("missing form");
+    }
+
+    fireEvent.submit(form);
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toBe(
+      "The import stopped: you don’t have permission to import suppressions."
+    );
+    expect(alert.textContent).not.toMatch(/owner or admin/iu);
+  });
 });

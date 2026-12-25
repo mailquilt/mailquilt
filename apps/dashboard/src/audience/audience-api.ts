@@ -1070,6 +1070,43 @@ const findContactByEmail = (contacts: readonly Contact[], email: string) => {
   );
 };
 
+const MAX_TEST_CONTACT_LOOKUP_PAGES = 20;
+
+const assertCreatedTestContactSubscribable = (
+  created: Contact,
+  targetList: List
+) => {
+  if (created.suppression !== null) {
+    return Effect.fail(
+      testContactError(
+        "This email address is suppressed in this organization and can’t receive test emails. Remove the suppression or use another address."
+      )
+    );
+  }
+
+  if (created.optedOutAt !== null) {
+    return Effect.fail(
+      testContactError(
+        "This contact has opted out of emails from this organization and can’t be subscribed. Use another email address."
+      )
+    );
+  }
+
+  const subscription = created.subscriptions.find(
+    (item) => item.listId === targetList.id
+  );
+
+  if (targetList.doubleOptIn && subscription?.status === "pending") {
+    return Effect.fail(
+      testContactError(
+        `Added ${created.email} to ${targetList.name}, but they’re pending confirmation because it’s a double opt-in list. Confirm their subscription or pick a single opt-in list.`
+      )
+    );
+  }
+
+  return Effect.succeed(created);
+};
+
 const addOrReuseTestContact = async (
   organizationId: OrganizationId,
   rawEmail: string,
@@ -1110,14 +1147,40 @@ const addOrReuseTestContact = async (
         payload: { email, listIds: [targetList.id], testContact: true },
       })
       .pipe(
+        Effect.flatMap((created) =>
+          assertCreatedTestContactSubscribable(created, targetList)
+        ),
         Effect.catchTag("ContactAlreadyExists", () =>
           Effect.gen(function* reuseExistingContact() {
-            const page = yield* client.contacts.list({
-              params: { organizationId },
-              query: { search: email },
-            });
+            let existing: Contact | undefined;
+            let after: ContactId | undefined;
 
-            const existing = findContactByEmail(page.contacts, email);
+            for (
+              let pageIndex = 0;
+              pageIndex < MAX_TEST_CONTACT_LOOKUP_PAGES;
+              pageIndex += 1
+            ) {
+              const page = yield* client.contacts.list({
+                params: { organizationId },
+                query:
+                  after === undefined
+                    ? { search: email }
+                    : { after, search: email },
+              });
+
+              const match = findContactByEmail(page.contacts, email);
+
+              if (match !== undefined) {
+                existing = match;
+                break;
+              }
+
+              if (page.next === null || page.next === after) {
+                break;
+              }
+
+              after = page.next;
+            }
 
             if (existing === undefined) {
               return yield* Effect.fail(
@@ -1164,6 +1227,14 @@ const addOrReuseTestContact = async (
               );
             }
 
+            if (targetList.doubleOptIn && result.added > 0) {
+              return yield* Effect.fail(
+                testContactError(
+                  `Added ${existing.email} to ${targetList.name}, but they’re pending confirmation because it’s a double opt-in list. Confirm their subscription or pick a single opt-in list.`
+                )
+              );
+            }
+
             return existing;
           })
         )
@@ -1184,6 +1255,11 @@ export const useAddTestContact = (organizationId: OrganizationId) => {
   return useMutation({
     mutationFn: (input: { readonly email: string; readonly listId?: ListId }) =>
       addOrReuseTestContact(organizationId, input.email, input.listId),
+    onError: (error) => {
+      if (isApiErrorTag(error, TEST_CONTACT_ERROR_TAG)) {
+        refresh();
+      }
+    },
     onSuccess: refresh,
   });
 };

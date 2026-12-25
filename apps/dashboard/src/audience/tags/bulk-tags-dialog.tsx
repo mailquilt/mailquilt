@@ -249,7 +249,10 @@ export const BulkTagsDialog = ({
             </span>
             <button
               className="inline-flex min-h-6 cursor-pointer items-center rounded px-1.5 font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
-              onClick={() => setPicked([])}
+              onClick={() => {
+                setPicked([]);
+                searchInputRef.current?.focus();
+              }}
               type="button"
             >
               Clear selection

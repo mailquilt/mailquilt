@@ -13,6 +13,8 @@ import type { SearchablePickerOption } from "../../layout/searchable-picker.tsx"
 import { useConfirmationToast, useProblemToast } from "../../layout/toast.tsx";
 import { useAttachTag, useCreateTag, useDetachTag } from "../audience-api.ts";
 
+const EMPTY_PENDING_NAMES: readonly string[] = [];
+
 const attachFailureMessage = (error: Error) =>
   matchApiError(error, {
     fallback:
@@ -74,7 +76,10 @@ export const ContactTagsCard = ({
   organization: Organization;
   staged?: {
     readonly onAttach: (tag: Contact["tags"][number]) => void;
+    readonly onCreate?: (name: string) => void;
     readonly onDetach: (tagId: TagId) => void;
+    readonly onRemovePendingNew?: (name: string) => void;
+    readonly pendingNewNames?: readonly string[];
     readonly tags: readonly Contact["tags"][number][];
   };
   tags: readonly Tag[];
@@ -86,10 +91,11 @@ export const ContactTagsCard = ({
   const confirmToast = useConfirmationToast();
 
   const displayedTags = staged === undefined ? contact.tags : staged.tags;
+  const pendingNewNames = staged?.pendingNewNames ?? EMPTY_PENDING_NAMES;
 
   const problemToast = useProblemToast(
     `contact-tags-${contact.id}`,
-    `${contact.id}-${displayedTags.length}-${tags.length}`
+    `${contact.id}-${displayedTags.length}-${pendingNewNames.length}-${tags.length}`
   );
 
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -101,10 +107,19 @@ export const ContactTagsCard = ({
     [displayedTags]
   );
 
-  const existingByLowerName = useMemo(
-    () => new Map(tags.map((item) => [item.name.toLowerCase(), item])),
-    [tags]
-  );
+  const existingByLowerName = useMemo(() => {
+    const map = new Map<string, Tag | undefined>();
+
+    for (const item of tags) {
+      map.set(item.name.toLowerCase(), item);
+    }
+
+    for (const pendingName of pendingNewNames) {
+      map.set(pendingName.toLowerCase(), undefined);
+    }
+
+    return map;
+  }, [pendingNewNames, tags]);
 
   const availableOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
@@ -118,7 +133,8 @@ export const ContactTagsCard = ({
     [attachedIds, tags]
   );
 
-  const atLimit = displayedTags.length >= MAX_TAGS_PER_CONTACT;
+  const totalDisplayed = displayedTags.length + pendingNewNames.length;
+  const atLimit = totalDisplayed >= MAX_TAGS_PER_CONTACT;
   const busy = disabled || attach.isPending || create.isPending;
 
   const handleAttach = (tagId: TagId, tagName: string) => {
@@ -191,6 +207,12 @@ export const ContactTagsCard = ({
 
     problemToast.clear();
 
+    if (staged?.onCreate !== undefined) {
+      staged.onCreate(trimmed);
+
+      return;
+    }
+
     create.mutate(trimmed, {
       onError: (error) => {
         if (isApiErrorTag(error, "TagLimitReached")) {
@@ -215,7 +237,7 @@ export const ContactTagsCard = ({
       <span className="text-base font-medium text-kumo-strong">
         Tags{" "}
         <span className="font-normal text-kumo-subtle tabular-nums">
-          {displayedTags.length} of {MAX_TAGS_PER_CONTACT}
+          {totalDisplayed} of {MAX_TAGS_PER_CONTACT}
         </span>
       </span>
       <span className="text-sm text-kumo-subtle">
@@ -234,6 +256,20 @@ export const ContactTagsCard = ({
             className="mq-tag-chip-remove"
             disabled={disabled || pendingTagId === tag.id}
             onClick={() => handleDetach(tag.id, tag.name)}
+            type="button"
+          >
+            <XIcon aria-hidden="true" className="size-3" />
+          </button>
+        </span>
+      ))}
+      {pendingNewNames.map((name) => (
+        <span className="mq-tag-chip" key={`pending:${name.toLowerCase()}`}>
+          <span className="truncate">{name}</span>
+          <button
+            aria-label={`Remove ${name} tag`}
+            className="mq-tag-chip-remove"
+            disabled={disabled}
+            onClick={() => staged?.onRemovePendingNew?.(name)}
             type="button"
           >
             <XIcon aria-hidden="true" className="size-3" />
@@ -323,7 +359,7 @@ export const ContactTagsCard = ({
             Tags
           </h2>
           <span className="text-sm font-normal text-kumo-subtle tabular-nums">
-            {displayedTags.length} of {MAX_TAGS_PER_CONTACT}
+            {totalDisplayed} of {MAX_TAGS_PER_CONTACT}
           </span>
         </div>
         <span className="text-sm text-kumo-subtle">

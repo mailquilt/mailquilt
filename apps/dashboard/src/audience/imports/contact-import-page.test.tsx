@@ -673,9 +673,15 @@ describe("Contact import page", () => {
       screen.findByRole("heading", { name: "Columns" })
     ).resolves.toBeTruthy();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Start import (3 rows)" })
-    );
+    const startButton = screen.getByRole("button", {
+      name: "Start import (3 rows)",
+    });
+
+    await waitFor(() => {
+      expect(startButton.hasAttribute("disabled")).toBeFalsy();
+    });
+
+    fireEvent.click(startButton);
 
     await expect(
       screen.findByText("Column index 5 is out of range.")
@@ -900,9 +906,15 @@ describe("Contact import page", () => {
       target: { files: [csvFile] },
     });
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Start import (3 rows)" })
-    );
+    const startButton = await screen.findByRole("button", {
+      name: "Start import (3 rows)",
+    });
+
+    await waitFor(() => {
+      expect(startButton.hasAttribute("disabled")).toBeFalsy();
+    });
+
+    fireEvent.click(startButton);
 
     await expect(
       screen.findByText(/This import is no longer available/u)
@@ -1005,9 +1017,16 @@ describe("Contact import page", () => {
     fireEvent.change(await screen.findByLabelText("Import file"), {
       target: { files: [csvFile] },
     });
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Start import (3 rows)" })
-    );
+
+    const startButton = await screen.findByRole("button", {
+      name: "Start import (3 rows)",
+    });
+
+    await waitFor(() => {
+      expect(startButton.hasAttribute("disabled")).toBeFalsy();
+    });
+
+    fireEvent.click(startButton);
 
     await expect(
       screen.findByText("Database connection interrupted.")
@@ -1387,9 +1406,15 @@ describe("Contact import page", () => {
       optOutChecked: "true",
     });
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Start import (3 rows)" })
-    );
+    const startButton = screen.getByRole("button", {
+      name: "Start import (3 rows)",
+    });
+
+    await waitFor(() => {
+      expect(startButton.hasAttribute("disabled")).toBeFalsy();
+    });
+
+    fireEvent.click(startButton);
 
     await screen.findByRole(
       "heading",
@@ -1522,9 +1547,15 @@ describe("Contact import page", () => {
       optOutChecked: "false",
     });
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Start import (3 rows)" })
-    );
+    const startButton = screen.getByRole("button", {
+      name: "Start import (3 rows)",
+    });
+
+    await waitFor(() => {
+      expect(startButton.hasAttribute("disabled")).toBeFalsy();
+    });
+
+    fireEvent.click(startButton);
 
     await screen.findByRole(
       "heading",
@@ -1806,9 +1837,15 @@ describe("Contact import page", () => {
       optOutBeforeList: "false",
     });
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Start import (3 rows)" })
-    );
+    const startButton = screen.getByRole("button", {
+      name: "Start import (3 rows)",
+    });
+
+    await waitFor(() => {
+      expect(startButton.hasAttribute("disabled")).toBeFalsy();
+    });
+
+    fireEvent.click(startButton);
 
     await screen.findByRole(
       "heading",
@@ -2720,5 +2757,97 @@ describe("Contact import page", () => {
         screen.queryByText(/Importing a CSV of active subscribers only\?/u)
       ).toBeNull();
     });
+  });
+
+  it("blocks Start import while verification estimate is errored, uses 2,000 batch copy, and omits empty Recent imports hairline", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(UPLOADED_CSV_JOB, { status: 201 })
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/verification-estimate",
+        () =>
+          HttpResponse.json({ _tag: "OrganizationNotFound" }, { status: 500 })
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    await screen.findByLabelText("Import file");
+    expect(document.querySelector(".border-t.border-kumo-hairline")).toBeNull();
+
+    const csvFile = new File(["email\na@example.com\n"], "subscribers.csv", {
+      type: "text/csv",
+    });
+
+    fireEvent.change(screen.getByLabelText("Import file"), {
+      target: { files: [csvFile] },
+    });
+
+    await screen.findByText("Couldn’t load verification estimate");
+
+    const startButton = screen.getByRole("button", {
+      name: "Start import (3 rows)",
+    });
+
+    expect(startButton.hasAttribute("disabled")).toBeTruthy();
+    expect(screen.getByText(/batches of 2,000 rows/u)).toBeDefined();
+  });
+
+  it("shows separate unsubscribed and opted-out counts instead of a merged Math.max total when optOutUnsubscribed is enabled", async () => {
+    const overlappingJob = {
+      ...COMPLETED_CSV_JOB,
+      optedOutCount: 3,
+      optOutUnsubscribed: true,
+      skippedCount: 0,
+      unsubscribedCount: 5,
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json([overlappingJob])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json(overlappingJob)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            rows: [],
+            start: 0,
+            total: 0,
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactImportPage
+        importId={ContactImportIdSchema.make(IMPORT_ID)}
+        organization={organization}
+      />
+    );
+
+    await expect(
+      screen.findByText("5 unsubscribed, 3 opted out")
+    ).resolves.toBeDefined();
+    expect(screen.getByText("Counts may overlap")).toBeDefined();
   });
 });

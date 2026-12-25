@@ -284,7 +284,7 @@ export const ContactImportPage = ({
       return `Import stopped before finishing ${job.filename ?? "uploaded file"}.`;
     }
 
-    return "Processing rows in background batches of 500. You can leave this page safely.";
+    return "Processing rows in background batches of 2,000. You can leave this page safely.";
   };
 
   const headerActions = () => {
@@ -357,12 +357,10 @@ export const ContactImportPage = ({
             organization={organization}
             selectedPlatform={selectedPlatform}
           />
-          <div className="border-t border-kumo-hairline pt-7">
-            <RecentImportsCard
-              onOpenImport={handleOpenRecentImport}
-              organization={organization}
-            />
-          </div>
+          <RecentImportsCard
+            onOpenImport={handleOpenRecentImport}
+            organization={organization}
+          />
         </div>
       );
     }

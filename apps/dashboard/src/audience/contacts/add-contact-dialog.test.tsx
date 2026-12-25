@@ -15,6 +15,7 @@ import {
   renderWithOrganizations,
 } from "../../organizations/test-organizations.tsx";
 import { server } from "../../test-setup.ts";
+import { useAddTestContact } from "../audience-api.ts";
 import { AddToListDialog } from "../lists/add-to-list-dialog.tsx";
 import { AddContactDialog } from "./add-contact-dialog.tsx";
 
@@ -382,5 +383,214 @@ describe(AddToListDialog, () => {
       doubleDetail: expect.stringContaining("Double opt-in"),
       singleDetail: expect.stringContaining("Single opt-in"),
     });
+  });
+});
+
+const TestContactHarness = ({
+  email,
+  listId,
+}: {
+  readonly email: string;
+  readonly listId?: ReturnType<typeof ListIdSchema.make>;
+}) => {
+  const add = useAddTestContact(organization.id);
+
+  return (
+    <div>
+      <button
+        onClick={() =>
+          add.mutate(listId === undefined ? { email } : { email, listId })
+        }
+        type="button"
+      >
+        Run add test contact
+      </button>
+      {add.isError ? <p role="alert">{add.error.message}</p> : null}
+      {add.isSuccess ? <output>ok:{add.data.contact.email}</output> : null}
+    </div>
+  );
+};
+
+describe(useAddTestContact, () => {
+  const baseContact = {
+    addressFlags: [],
+    addressVerificationStatus: null,
+    addressVerifiedAt: null,
+    createdAt: "2026-11-12T09:00:00.000Z",
+    engagement: {
+      bounced: 0,
+      clicked: 0,
+      complained: 0,
+      lastClickedAt: null,
+      lastOpenedAt: null,
+      lastSentAt: null,
+      opened: 0,
+      sent: 0,
+      unsubscribed: 0,
+    },
+    fields: {},
+    optedOutAt: null,
+    subscriptions: [],
+    suppression: null,
+    tags: [],
+  };
+
+  it("rejects suppressed new contacts, warns on double opt-in pending subscriptions, and paginates existing contact lookups", async () => {
+    const doubleOptInList = {
+      confirmationEmail: {
+        body: "Confirm",
+        buttonLabel: "Confirm",
+        providerConnectionId: null,
+        subject: "Confirm",
+      },
+      createdAt: "2026-11-02T09:00:00.000Z",
+      doubleOptIn: true,
+      id: "lst_01h455vb4pex5vsknk084sn02q",
+      lastImportedAt: null,
+      lastSentAt: null,
+      name: "Weekly news",
+      signupFormUrl: null,
+      subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([doubleOptInList])
+      ),
+      http.post(CONTACTS, () =>
+        HttpResponse.json(
+          {
+            ...baseContact,
+            email: "suppressed@example.com",
+            id: "cnt_01h455vb4pex5vsknk084sn02a",
+            suppression: {
+              createdAt: "2026-11-12T09:00:00.000Z",
+              id: "sup_01h455vb4pex5vsknk084sn02a",
+              reason: "hard-bounce",
+            },
+          },
+          { status: 201 }
+        )
+      )
+    );
+
+    renderWithOrganizations(
+      <TestContactHarness
+        email="suppressed@example.com"
+        listId={ListIdSchema.make(doubleOptInList.id)}
+      />
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Run add test contact" })
+    );
+    await screen.findByText(/suppressed in this organization/u);
+    cleanup();
+
+    server.use(
+      http.post(CONTACTS, () =>
+        HttpResponse.json(
+          {
+            ...baseContact,
+            email: "pending@example.com",
+            id: "cnt_01h455vb4pex5vsknk084sn02b",
+            subscriptions: [
+              {
+                consentSource: "member",
+                consentedAt: null,
+                createdAt: "2026-11-12T09:00:00.000Z",
+                listId: doubleOptInList.id,
+                listName: doubleOptInList.name,
+                status: "pending",
+                updatedAt: "2026-11-12T09:00:00.000Z",
+              },
+            ],
+          },
+          { status: 201 }
+        )
+      )
+    );
+
+    renderWithOrganizations(
+      <TestContactHarness
+        email="pending@example.com"
+        listId={ListIdSchema.make(doubleOptInList.id)}
+      />
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Run add test contact" })
+    );
+    await screen.findByText(
+      /pending confirmation because it’s a double opt-in list/u
+    );
+    cleanup();
+
+    let requestedAfter: string | null = null;
+
+    server.use(
+      http.post(CONTACTS, () =>
+        HttpResponse.json({ _tag: "ContactAlreadyExists" }, { status: 409 })
+      ),
+      http.get(CONTACTS, ({ request }) => {
+        const after = new URL(request.url).searchParams.get("after");
+
+        if (after === null) {
+          return HttpResponse.json({
+            contacts: [
+              {
+                ...baseContact,
+                email: "ada@example.com.other",
+                id: "cnt_01h455vb4pex5vsknk084sn02c",
+              },
+            ],
+            next: "cnt_01h455vb4pex5vsknk084sn02c",
+            previous: null,
+            start: 0,
+            total: 2,
+          });
+        }
+
+        requestedAfter = after;
+
+        return HttpResponse.json({
+          contacts: [
+            {
+              ...baseContact,
+              email: "ada@example.com",
+              id: "cnt_01h455vb4pex5vsknk084sn02d",
+            },
+          ],
+          next: null,
+          previous: "cnt_01h455vb4pex5vsknk084sn02c",
+          start: 1,
+          total: 2,
+        });
+      }),
+      http.post(
+        "*/api/organizations/:organizationId/lists/:listId/subscriptions",
+        () =>
+          HttpResponse.json({
+            added: 1,
+            alreadySubscribed: 0,
+            leftPending: 0,
+            leftUnsubscribed: 0,
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <TestContactHarness
+        email="ada@example.com"
+        listId={ListIdSchema.make(doubleOptInList.id)}
+      />
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Run add test contact" })
+    );
+
+    await screen.findByText(
+      /pending confirmation because it’s a double opt-in list/u
+    );
+    expect(requestedAfter).toBe("cnt_01h455vb4pex5vsknk084sn02c");
   });
 });

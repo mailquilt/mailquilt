@@ -392,21 +392,26 @@ export const StepProgress = ({
   const percentage = progressPercentage(job);
   const filledSegments = Math.round((percentage / 100) * PROGRESS_SEGMENTS);
 
-  const consentPreservedTotal = job.optOutUnsubscribed
-    ? Math.max(job.unsubscribedCount, job.optedOutCount)
-    : job.unsubscribedCount + job.optedOutCount;
+  const hasOverlappingConsentCounts =
+    job.optOutUnsubscribed &&
+    job.unsubscribedCount > 0 &&
+    job.optedOutCount > 0;
+
+  const consentPreservedTotal = job.unsubscribedCount + job.optedOutCount;
 
   const progressTone = progressToneFor(isDone, isFailed);
 
-  const consentSubnote = consentSubnoteFor({
-    isInProgress: !isDone && !isFailed,
-    listCount: job.listIds.length,
-    optOutUnsubscribed: job.optOutUnsubscribed,
-    optedOutCount: job.optedOutCount,
-    previewOptedOut: job.previewSummary.optedOut,
-    previewUnsubscribed: job.previewSummary.unsubscribed,
-    unsubscribedCount: job.unsubscribedCount,
-  });
+  const consentSubnote = hasOverlappingConsentCounts
+    ? "Counts may overlap"
+    : consentSubnoteFor({
+        isInProgress: !isDone && !isFailed,
+        listCount: job.listIds.length,
+        optOutUnsubscribed: job.optOutUnsubscribed,
+        optedOutCount: job.optedOutCount,
+        previewOptedOut: job.previewSummary.optedOut,
+        previewUnsubscribed: job.previewSummary.unsubscribed,
+        unsubscribedCount: job.unsubscribedCount,
+      });
 
   return (
     <div className="flex flex-col gap-5">
@@ -480,7 +485,9 @@ export const StepProgress = ({
                 Unsubscribed / Opted out
               </dt>
               <dd className="text-base font-semibold text-kumo-strong tabular-nums">
-                {formatCount(consentPreservedTotal)}
+                {hasOverlappingConsentCounts
+                  ? `${formatCount(job.unsubscribedCount)} unsubscribed, ${formatCount(job.optedOutCount)} opted out`
+                  : formatCount(consentPreservedTotal)}
               </dd>
               <dd className="text-sm text-kumo-subtle">{consentSubnote}</dd>
             </div>

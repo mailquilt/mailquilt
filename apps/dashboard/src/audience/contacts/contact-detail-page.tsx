@@ -140,6 +140,33 @@ const ContactEventsPanel = ({
   const showPager =
     page !== undefined && (page.previous !== null || page.next !== null);
 
+  const isRefetchError = eventsQuery.isError && page !== undefined;
+
+  const refetchErrorBanner = isRefetchError ? (
+    <div className="border-b border-kumo-hairline p-3 sm:px-5">
+      <Banner
+        action={
+          <BusyButton
+            busy={eventsQuery.isFetching}
+            busyLabel="Retrying…"
+            onClick={() => {
+              void eventsQuery.refetch();
+            }}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Try again
+          </BusyButton>
+        }
+        className="[&>div]:flex-wrap"
+        role="alert"
+        title="Couldn’t load the latest events"
+        variant="error"
+      />
+    </div>
+  ) : null;
+
   let body: React.ReactNode;
 
   if (eventsQuery.isPending) {
@@ -161,57 +188,65 @@ const ContactEventsPanel = ({
     );
   } else if (page === undefined || page.events.length === 0) {
     body = (
-      <EmptyState
-        description="Custom events sent through POST /events or mapped from Incoming Webhooks appear here so you can verify exact event names and properties."
-        title="No events recorded yet"
-      />
+      <>
+        {refetchErrorBanner}
+        <EmptyState
+          description="Custom events sent through POST /events or mapped from Incoming Webhooks appear here so you can verify exact event names and properties."
+          title="No events recorded yet"
+        />
+      </>
     );
   } else {
     body = (
-      <ul
-        aria-label="Recorded contact events"
-        className={`divide-y divide-kumo-hairline ${eventsQuery.isPlaceholderData && eventsQuery.isFetching ? "opacity-60" : ""}`}
-      >
-        {page.events.map((event) => {
-          const propEntries = Object.entries(event.properties);
+      <>
+        {refetchErrorBanner}
+        <ul
+          aria-label="Recorded contact events"
+          className={`divide-y divide-kumo-hairline ${eventsQuery.isPlaceholderData && eventsQuery.isFetching ? "opacity-60" : ""}`}
+        >
+          {page.events.map((event) => {
+            const propEntries = Object.entries(event.properties);
 
-          return (
-            <li className="px-4 py-3.5 sm:px-5" key={event.id}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <code className="mq-inline-mono font-medium text-kumo-strong">
-                    {event.name}
-                  </code>
-                  <SquareChip>{EVENT_SOURCE_LABELS[event.source]}</SquareChip>
+            return (
+              <li className="px-4 py-3.5 sm:px-5" key={event.id}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <code className="mq-inline-mono font-medium text-kumo-strong">
+                      {event.name}
+                    </code>
+                    <SquareChip>{EVENT_SOURCE_LABELS[event.source]}</SquareChip>
+                  </div>
+                  <time
+                    className="text-sm text-kumo-subtle tabular-nums"
+                    dateTime={DateTime.formatIso(event.occurredAt)}
+                  >
+                    {formatEventTimestamp(event.occurredAt)}
+                  </time>
                 </div>
-                <time
-                  className="text-sm text-kumo-subtle tabular-nums"
-                  dateTime={DateTime.formatIso(event.occurredAt)}
-                >
-                  {formatEventTimestamp(event.occurredAt)}
-                </time>
-              </div>
-              {propEntries.length === 0 ? (
-                <p className="mt-1.5 text-sm text-kumo-subtle">No properties</p>
-              ) : (
-                <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
-                  {propEntries.map(([key, value]) => (
-                    <div
-                      className="mq-inline-mono flex max-w-full items-baseline gap-1.5 rounded border border-kumo-hairline bg-kumo-recessed px-2 py-1"
-                      key={key}
-                    >
-                      <dt className="break-words text-kumo-subtle">{key}:</dt>
-                      <dd className="break-all text-kumo-strong">
-                        {JSON.stringify(value)}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                {propEntries.length === 0 ? (
+                  <p className="mt-1.5 text-sm text-kumo-subtle">
+                    No properties
+                  </p>
+                ) : (
+                  <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
+                    {propEntries.map(([key, value]) => (
+                      <div
+                        className="mq-inline-mono flex max-w-full items-baseline gap-1.5 rounded border border-kumo-hairline bg-kumo-recessed px-2 py-1"
+                        key={key}
+                      >
+                        <dt className="break-words text-kumo-subtle">{key}:</dt>
+                        <dd className="break-all text-kumo-strong">
+                          {JSON.stringify(value)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </>
     );
   }
 

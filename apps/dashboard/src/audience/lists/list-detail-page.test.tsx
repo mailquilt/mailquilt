@@ -392,7 +392,7 @@ describe("list detail page", () => {
       await screen.findByRole("menuitem", { name: "Delete list" })
     );
 
-    const confirmDialog = await screen.findByRole("alertdialog", {
+    const confirmDialog = await screen.findByRole("dialog", {
       name: "Delete Friday coffee notes?",
     });
 
@@ -804,7 +804,7 @@ describe("list detail page", () => {
       await screen.findByRole("menuitem", { name: "Delete list" })
     );
 
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Delete Weekly roast notes?",
     });
 

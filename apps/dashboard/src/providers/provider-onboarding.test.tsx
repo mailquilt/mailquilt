@@ -1927,4 +1927,199 @@ describe("provider and domain onboarding assistants", () => {
       Node.DOCUMENT_POSITION_FOLLOWING
     );
   });
+
+  it("validates Mailgun Sending domain and SMTP host client-side before calling inspect", async () => {
+    let inspectCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(INSPECT, () => {
+        inspectCalls += 1;
+
+        return HttpResponse.json(SES_INSPECTION);
+      })
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Mailgun$/u);
+    fireEvent.change(
+      screen.getByLabelText("Mailgun API key", { selector: "input" }),
+      { target: { value: "key-test" } }
+    );
+    fireEvent.change(screen.getByLabelText("Sending domain"), {
+      target: { value: "not a domain!" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check key and discover domains" })
+    );
+
+    await screen.findByText(/Enter a valid sending domain/u);
+    expect(inspectCalls).toBe(0);
+
+    await chooseProvider(/^SMTP server$/u);
+    fireEvent.change(screen.getByLabelText("Host"), {
+      target: { value: "invalid host!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify server" }));
+
+    await screen.findByText("Enter a valid SMTP host and port first.");
+    expect(inspectCalls).toBe(0);
+  });
+
+  it("clears hidden autoConfigureWebhook when Mailgun inspection reports canConfigureWebhooks false", async () => {
+    let createdPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(INSPECT, () =>
+        HttpResponse.json({
+          canConfigureWebhooks: false,
+          canListDomains: true,
+          domains: [
+            {
+              dkimSelectors: ["k1"],
+              domain: "mg.acme.example",
+              state: "active",
+              verified: true,
+            },
+          ],
+          provider: "mailgun",
+          region: "us",
+        })
+      ),
+      http.post("*/api/organizations/:organizationId/sending-domains", () =>
+        HttpResponse.json(
+          {
+            check: null,
+            createdAt: "2026-12-20T09:00:00.000Z",
+            dkimSelectors: ["k1"],
+            domain: "mg.acme.example",
+            id: "sdm_01h455vb4pex5vsknk084sn02w",
+            returnPath: null,
+          },
+          { status: 201 }
+        )
+      ),
+      http.post(CONNECTIONS, async ({ request }) => {
+        createdPayload = await request.json();
+
+        return HttpResponse.json(
+          {
+            createdAt: "2026-12-20T09:00:00.000Z",
+            defaultForCampaigns: true,
+            defaultForTransactional: true,
+            emailsPerMinute: null,
+            from: { email: "news@mg.acme.example", name: null },
+            id: "pcn_01h455vb4pex5vsknk084sn02w",
+            mailgun: {
+              domain: "mg.acme.example",
+              region: "us",
+              webhookConfigured: false,
+            },
+            name: "Mailgun",
+            provider: "mailgun",
+          },
+          { status: 201 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Mailgun$/u);
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Mailgun" },
+    });
+    fireEvent.change(
+      screen.getByLabelText("Mailgun API key", { selector: "input" }),
+      { target: { value: "key-domain-only" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check key and discover domains" })
+    );
+
+    await screen.findByText("Manual webhook setup after connecting");
+    fireEvent.click(screen.getByRole("button", { name: "mg.acme.example" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+    await waitFor(() => {
+      expect(createdPayload).toBeDefined();
+    });
+
+    expect(createdPayload).toMatchObject({
+      autoConfigureWebhook: false,
+      mailgun: { domain: "mg.acme.example", region: "us" },
+    });
+  });
+
+  it("drops stale startSession responses and clears errors when the SES Region changes mid-request", async () => {
+    const deferredSession = await Effect.runPromise(Deferred.make<Response>());
+    let postCount = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.post(SES_SESSIONS, () => {
+        postCount += 1;
+
+        if (postCount === 1) {
+          return Effect.runPromise(Deferred.await(deferredSession));
+        }
+
+        return HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 10 },
+          { status: 429 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Amazon SES$/u);
+    await chooseRegion(/Ireland/u);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    );
+
+    await waitFor(() => {
+      expect(postCount).toBe(1);
+    });
+
+    await chooseRegion(/Virginia|us-east-1/u);
+
+    await Effect.runPromise(
+      Deferred.succeed(
+        deferredSession,
+        HttpResponse.json(
+          makeSesSetupSession({
+            authMode: "access-key",
+            id: "pss_01h455vb4pex5vsknk084sn02z",
+          }),
+          { status: 201 }
+        )
+      )
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("link", {
+          name: /Launch CloudFormation in eu-west-1/iu,
+        })
+      ).toBeNull();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    );
+
+    await screen.findByText(/Couldn’t start AWS setup/u);
+
+    await chooseRegion(/Frankfurt|eu-central-1/u);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Couldn’t start AWS setup/u)).toBeNull();
+    });
+  });
 });

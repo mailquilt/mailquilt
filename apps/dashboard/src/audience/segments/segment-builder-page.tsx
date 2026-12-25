@@ -31,6 +31,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError } from "../../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
+import { useSyncedDraft } from "../../forms/use-synced-draft.ts";
 import { PlusIcon, XIcon } from "../../icons/icons.tsx";
 import { useDialog } from "../../layout/action-dialog.tsx";
 import { Breakable } from "../../layout/breakable.tsx";
@@ -1349,6 +1350,18 @@ const MatchingContactsCard = ({
     SegmentDefinition | undefined
   >(compiledDefinition);
 
+  const [wasCompiledInvalid, setWasCompiledInvalid] = useState(
+    compiledDefinition === undefined
+  );
+
+  if (compiledDefinition === undefined && !wasCompiledInvalid) {
+    setWasCompiledInvalid(true);
+    setDebouncedDefinition(undefined);
+    setCursor({});
+  } else if (compiledDefinition !== undefined && wasCompiledInvalid) {
+    setWasCompiledInvalid(false);
+  }
+
   useEffect(() => {
     if (compiledDefinition === undefined) {
       return;
@@ -1560,14 +1573,28 @@ const segmentSnapshot = (name: string, draft: DraftDefinition) =>
     rules: stripDraftIds(draft.rules),
   });
 
+interface SegmentBuilderDraft {
+  readonly draft: DraftDefinition;
+  readonly name: string;
+}
+
+const segmentBuilderDraftEqual = (
+  left: SegmentBuilderDraft,
+  right: SegmentBuilderDraft
+) =>
+  segmentSnapshot(left.name, left.draft) ===
+  segmentSnapshot(right.name, right.draft);
+
 const SegmentBuilderView = ({
   context,
   eventNameSuggestions,
+  eventSuggestionsWarning,
   organization,
   segment,
 }: {
   context: SegmentContextData;
   eventNameSuggestions: readonly string[];
+  eventSuggestionsWarning?: string | undefined;
   organization: Organization;
   segment?: Segment;
 }) => {
@@ -1588,17 +1615,53 @@ const SegmentBuilderView = ({
   const errorBannerId = useId();
   const formId = useId();
 
-  const [name, setName] = useState(segment?.name ?? "");
-
-  const [draft, setDraft] = useState<DraftDefinition>(() =>
-    segment === undefined
-      ? initialDraftDefinition(context)
-      : definitionToDraft(segment.definition)
+  const newInitialDraft = useMemo(
+    () => initialDraftDefinition(context),
+    [context]
   );
 
-  const currentSnapshot = segmentSnapshot(name, draft);
-  const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
-  const guard = useUnsavedChangesGuard(currentSnapshot !== savedSnapshot);
+  const sourceState = useMemo<SegmentBuilderDraft>(
+    () => ({
+      draft:
+        segment === undefined
+          ? newInitialDraft
+          : definitionToDraft(segment.definition),
+      name: segment?.name ?? "",
+    }),
+    [newInitialDraft, segment]
+  );
+
+  const synced = useSyncedDraft(sourceState, {
+    isEqual: segmentBuilderDraftEqual,
+    resetKey: segment?.id ?? "new",
+  });
+
+  const { draft, name } = synced.draft;
+
+  const setName = (nextName: string) => {
+    synced.setDraft((prev) => ({ ...prev, name: nextName }));
+  };
+
+  const setDraft = (
+    updater: DraftDefinition | ((current: DraftDefinition) => DraftDefinition)
+  ) => {
+    synced.setDraft((prev) => ({
+      ...prev,
+      draft: Predicate.isFunction(updater) ? updater(prev.draft) : updater,
+    }));
+  };
+
+  const guard = useUnsavedChangesGuard(synced.isDirty);
+
+  const clearSaveErrors = () => {
+    setValidationError(undefined);
+
+    if (segment === undefined && create.isError) {
+      create.reset();
+    } else if (segment !== undefined && update.isError) {
+      update.reset();
+    }
+  };
 
   const [validationError, setValidationError] = useState<string | undefined>();
   const [nameInvalid, setNameInvalid] = useState(false);
@@ -1629,7 +1692,7 @@ const SegmentBuilderView = ({
       return;
     }
 
-    setValidationError(undefined);
+    clearSaveErrors();
     setDraft((prev) => ({
       ...prev,
       rules: [
@@ -1644,7 +1707,7 @@ const SegmentBuilderView = ({
       return;
     }
 
-    setValidationError(undefined);
+    clearSaveErrors();
     setDraft((prev) => ({
       ...prev,
       rules: [
@@ -1660,7 +1723,7 @@ const SegmentBuilderView = ({
   };
 
   const updateRootRule = (ruleId: string, next: DraftRule) => {
-    setValidationError(undefined);
+    clearSaveErrors();
     setDraft((prev) => ({
       ...prev,
       rules: prev.rules.map((item) =>
@@ -1676,7 +1739,7 @@ const SegmentBuilderView = ({
       return;
     }
 
-    setValidationError(undefined);
+    clearSaveErrors();
     setDraft((prev) => ({
       ...prev,
       rules: prev.rules.filter(
@@ -1686,7 +1749,7 @@ const SegmentBuilderView = ({
   };
 
   const updateGroupMatch = (groupId: string, match: SegmentMatchMode) => {
-    setValidationError(undefined);
+    clearSaveErrors();
     setDraft((prev) => ({
       ...prev,
       rules: prev.rules.map((item) =>
@@ -1700,7 +1763,7 @@ const SegmentBuilderView = ({
       return;
     }
 
-    setValidationError(undefined);
+    clearSaveErrors();
     setDraft((prev) => ({
       ...prev,
       rules: prev.rules.map((item) =>
@@ -1719,7 +1782,7 @@ const SegmentBuilderView = ({
     ruleId: string,
     next: DraftRule
   ) => {
-    setValidationError(undefined);
+    clearSaveErrors();
     setDraft((prev) => ({
       ...prev,
       rules: prev.rules.map((item) =>
@@ -1740,7 +1803,7 @@ const SegmentBuilderView = ({
       return;
     }
 
-    setValidationError(undefined);
+    clearSaveErrors();
     setDraft((prev) => ({
       ...prev,
       rules: prev.rules.flatMap((item) => {
@@ -1772,7 +1835,7 @@ const SegmentBuilderView = ({
       return;
     }
 
-    setValidationError(undefined);
+    clearSaveErrors();
     setDraft((prev) => ({
       ...prev,
       rules: prev.rules.filter(
@@ -1836,10 +1899,10 @@ const SegmentBuilderView = ({
         },
       });
     } else {
-      const submittedSnapshot = currentSnapshot;
+      const submittedState = synced.draft;
       update.mutate(payload, {
         onSuccess: (updated) => {
-          setSavedSnapshot(submittedSnapshot);
+          synced.markSaved(submittedState);
           toasts.add({ title: `Saved ${updated.name}` });
         },
       });
@@ -1909,6 +1972,12 @@ const SegmentBuilderView = ({
             </div>
           )}
 
+          {eventSuggestionsWarning === undefined ? null : (
+            <output className="block text-sm text-kumo-subtle">
+              {eventSuggestionsWarning}
+            </output>
+          )}
+
           <LayerCard>
             <LayerCard.Secondary className="flex-wrap justify-between gap-3">
               <div className="flex min-w-[14rem] flex-1 items-center gap-2.5">
@@ -1934,7 +2003,7 @@ const SegmentBuilderView = ({
                   onChange={(event) => {
                     setName(event.target.value);
                     setNameInvalid(false);
-                    setValidationError(undefined);
+                    clearSaveErrors();
                   }}
                   placeholder="Active wholesale readers"
                   ref={nameInputRef}
@@ -1946,12 +2015,13 @@ const SegmentBuilderView = ({
                 <span className="text-sm text-kumo-subtle">Match</span>
                 <Tabs
                   indicatorClassName="mq-tabs-indicator"
-                  onValueChange={(value) =>
+                  onValueChange={(value) => {
+                    clearSaveErrors();
                     setDraft((prev) => ({
                       ...prev,
                       match: value === "any" ? "any" : "all",
-                    }))
-                  }
+                    }));
+                  }}
                   tabs={[
                     { label: "All rules", value: "all" },
                     { label: "Any rule", value: "any" },
@@ -2107,6 +2177,21 @@ const useSegmentBuilderContext = (organization: Organization) => {
     [segments.data, webhooks.data]
   );
 
+  const missingSuggestions: string[] = [];
+
+  if (segments.isError && segments.data === undefined) {
+    missingSuggestions.push("saved segments");
+  }
+
+  if (canManageWebhooks && webhooks.isError && webhooks.data === undefined) {
+    missingSuggestions.push("incoming webhooks");
+  }
+
+  const eventSuggestionsWarning =
+    missingSuggestions.length === 0
+      ? undefined
+      : `Couldn’t load event name suggestions from ${missingSuggestions.join(" and ")}. You can still type event names manually.`;
+
   const retryFailed = () => {
     for (const query of [lists, tags, fields]) {
       if (query.isError || query.data === undefined) {
@@ -2120,6 +2205,7 @@ const useSegmentBuilderContext = (organization: Organization) => {
   return {
     context,
     eventNameSuggestions,
+    eventSuggestionsWarning,
     loading,
     missingNames,
     retryFailed,
@@ -2165,6 +2251,7 @@ export const NewSegmentPage = ({
   const {
     context,
     eventNameSuggestions,
+    eventSuggestionsWarning,
     loading,
     missingNames,
     retryFailed,
@@ -2190,6 +2277,7 @@ export const NewSegmentPage = ({
     <SegmentBuilderView
       context={context}
       eventNameSuggestions={eventNameSuggestions}
+      eventSuggestionsWarning={eventSuggestionsWarning}
       organization={organization}
     />
   );
@@ -2208,6 +2296,7 @@ export const SegmentDetailPage = ({
   const {
     context,
     eventNameSuggestions,
+    eventSuggestionsWarning,
     loading: contextLoading,
     missingNames,
     retryFailed,
@@ -2279,6 +2368,7 @@ export const SegmentDetailPage = ({
     <SegmentBuilderView
       context={context}
       eventNameSuggestions={eventNameSuggestions}
+      eventSuggestionsWarning={eventSuggestionsWarning}
       key={segment.data.id}
       organization={organization}
       segment={segment.data}

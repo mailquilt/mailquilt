@@ -148,6 +148,12 @@ const buildMappingDraft = (
   return { mapping, ok: true as const };
 };
 
+const isVerificationBlocking = (
+  mappedEmailColumn: number | undefined,
+  estimate: { readonly isError: boolean; readonly isPending: boolean }
+) =>
+  mappedEmailColumn !== undefined && (estimate.isPending || estimate.isError);
+
 export const StepMapping = ({
   customFields,
   headingRef,
@@ -258,10 +264,25 @@ export const StepMapping = ({
     mappedEmailColumn
   );
 
+  const verificationBlocked = isVerificationBlocking(
+    mappedEmailColumn,
+    verificationEstimate
+  );
+
   const handleStart = (event: React.FormEvent) => {
     event.preventDefault();
 
     if (start.isPending) {
+      return;
+    }
+
+    if (verificationBlocked) {
+      setValidationError(
+        verificationEstimate.isError
+          ? "Retry loading the address verification estimate before starting this import."
+          : undefined
+      );
+
       return;
     }
 
@@ -746,7 +767,7 @@ export const StepMapping = ({
           <div aria-hidden="true" className="hidden lg:block" />
           <div className="flex min-w-0 flex-col gap-3">
             <p className="text-sm text-kumo-subtle">
-              Runs in background batches of 500 rows. You can leave this page
+              Runs in background batches of 2,000 rows. You can leave this page
               once started.
             </p>
             <div className="mq-form-end">
@@ -779,6 +800,7 @@ export const StepMapping = ({
               <BusyButton
                 busy={start.isPending}
                 busyLabel="Starting import…"
+                disabled={verificationBlocked}
                 type="submit"
                 variant="primary"
               >

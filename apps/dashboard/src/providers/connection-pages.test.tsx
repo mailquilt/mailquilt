@@ -749,11 +749,11 @@ describe("connecting and editing an SMTP server", () => {
       Deferred.doneUnsafe(releaseInspect, Effect.succeed(true));
 
       await expect(
-        screen.findByText("Server handshake and sign-in passed")
-      ).resolves.toBeDefined();
-      await expect(
         screen.findByRole("button", { name: "Verify server" })
       ).resolves.toBeDefined();
+      expect(
+        screen.queryByText("Server handshake and sign-in passed")
+      ).toBeNull();
     } finally {
       Deferred.doneUnsafe(releaseInspect, Effect.succeed(true));
     }

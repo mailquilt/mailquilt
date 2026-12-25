@@ -1628,4 +1628,67 @@ describe("the steps for an SES connection's bounces and complaints", () => {
       webhookPublicKey: expect.any(String),
     });
   });
+
+  it("clears stale automatic webhook error when saving signing key manually in MailgunBounces", async () => {
+    const mailgunUnconfigured = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@mg.acme.example", name: null },
+      id: "pcn_01h455vb4pex5vsknk084sn055",
+      mailgun: {
+        domain: "mg.acme.example",
+        region: "us",
+        webhookConfigured: false,
+      },
+      name: "Mailgun",
+      provider: "mailgun",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([mailgunUnconfigured])),
+      http.get(
+        `${CONNECTIONS}/${mailgunUnconfigured.id}/mailgun-notifications-url`,
+        () => HttpResponse.json({ url: "https://hooks.example/mg" })
+      ),
+      http.post(
+        `${CONNECTIONS}/${mailgunUnconfigured.id}/mailgun-webhooks/setup`,
+        () =>
+          HttpResponse.json(
+            { _tag: "RateLimited", retryAfterSeconds: 30 },
+            { status: 429 }
+          )
+      ),
+      http.put(
+        `${CONNECTIONS}/${mailgunUnconfigured.id}/mailgun-webhooks/signing-key`,
+        () =>
+          HttpResponse.json(
+            { _tag: "InsufficientRole", required: "admin" },
+            { status: 403 }
+          )
+      )
+    );
+
+    renderBounces(mailgunUnconfigured.id);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Try automatic setup" })
+    );
+    await screen.findByText(/Too many requests.*30 seconds/u);
+
+    fireEvent.change(
+      screen.getByLabelText("Mailgun HTTP webhook signing key", {
+        selector: "input",
+      }),
+      { target: { value: "signing-secret-value" } }
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save signing key" }));
+
+    await screen.findByText(
+      "Only an organization owner or admin can manage Mailgun webhooks."
+    );
+    expect(screen.queryByText(/Too many requests/u)).toBeNull();
+  });
 });

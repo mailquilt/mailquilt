@@ -1,6 +1,6 @@
 import { Toasty } from "@cloudflare/kumo";
-import { Organization, OrganizationIdSchema } from "@repo/domain";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { ListIdSchema, Organization, OrganizationIdSchema } from "@repo/domain";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
@@ -187,5 +187,52 @@ describe(ExportContactsDialog, () => {
         "Exports all 10,000+ matching contacts (Email contains “ada”) in a spreadsheet-safe CSV."
       )
     ).resolves.toBeDefined();
+  });
+
+  it("sends canonical listId query parameter when exporting a filtered list", async () => {
+    let requestedUrl: URL | undefined;
+
+    server.use(
+      http.get(
+        `*/api/organizations/${ORG.id}/contacts/export`,
+        ({ request }) => {
+          requestedUrl = new URL(request.url);
+
+          return HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 });
+        }
+      )
+    );
+
+    render(
+      <Toasty>
+        <ExportContactsDialog
+          count={5}
+          customFields={[]}
+          finalFocus={{ current: null }}
+          list={undefined}
+          onOpenChange={() => {}}
+          open
+          organization={ORG}
+          search={{
+            listId: ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q"),
+            status: "subscribed",
+          }}
+        />
+      </Toasty>
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Download CSV" })
+    );
+
+    await waitFor(() => {
+      expect(requestedUrl).toBeDefined();
+    });
+
+    expect(requestedUrl?.searchParams.get("listId")).toBe(
+      "lst_01h455vb4pex5vsknk084sn02q"
+    );
+    expect(requestedUrl?.searchParams.get("list")).toBeNull();
+    expect(requestedUrl?.searchParams.get("status")).toBe("subscribed");
   });
 });
