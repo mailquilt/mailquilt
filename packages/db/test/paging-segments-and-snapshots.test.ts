@@ -1376,7 +1376,7 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
           yield* pgSql`
             insert into contacts (id, organization_id, email)
             select
-              'cnt_01h455vb4pex5vsknk08' || lpad(n::text, 6, '0'),
+              'cnt_01h455vb4pex5vsknp' || lpad(n::text, 8, '0'),
               ${capOrg},
               'cap-' || n || '@example.com'
             from generate_series(1, 10025) as n
@@ -1385,10 +1385,10 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
           yield* pgSql`
             insert into subscriptions (id, organization_id, list_id, contact_id, status)
             select
-              'sub_01h455vb4pex5vsknk08' || lpad(n::text, 6, '0'),
+              'sub_01h455vb4pex5vsknp' || lpad(n::text, 8, '0'),
               ${capOrg},
               ${capList},
-              'cnt_01h455vb4pex5vsknk08' || lpad(n::text, 6, '0'),
+              'cnt_01h455vb4pex5vsknp' || lpad(n::text, 8, '0'),
               'subscribed'
             from generate_series(1, 10025) as n
           `;
@@ -1423,7 +1423,7 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
           assert.isNotNull(page1.next);
 
           const cursorNearCap = ContactIdSchema.make(
-            "cnt_01h455vb4pex5vsknk08000030"
+            "cnt_01h455vb4pex5vsknp00000030"
           );
 
           const deepPage = yield* Effect.gen(function* readDeep() {
