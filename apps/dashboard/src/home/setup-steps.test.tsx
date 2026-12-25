@@ -895,7 +895,8 @@ describe("setup steps", () => {
           start: 0,
           total: 0,
         })
-      )
+      ),
+      NO_CAMPAIGN_OVERVIEW
     );
 
     renderWithOrganizations(<SetupSteps />);
@@ -1972,7 +1973,8 @@ describe("setup steps", () => {
           start: 0,
           total: 0,
         })
-      )
+      ),
+      NO_CAMPAIGN_OVERVIEW
     );
 
     renderWithOrganizations(<SetupSteps />);
@@ -2333,7 +2335,8 @@ describe("setup steps", () => {
       NO_DOMAINS,
       http.get("*/api/organizations/:organizationId/api-keys", () =>
         HttpResponse.error()
-      )
+      ),
+      NO_CAMPAIGN_OVERVIEW
     );
 
     renderWithOrganizations(<SetupSteps />);
@@ -2551,7 +2554,8 @@ describe("setup steps", () => {
           start: 0,
           total: 0,
         })
-      )
+      ),
+      NO_CAMPAIGN_OVERVIEW
     );
 
     renderWithOrganizations(<SetupSteps />);
@@ -2564,5 +2568,95 @@ describe("setup steps", () => {
         "Ask an organization admin or owner to create an API key in Settings."
       )
     ).toBeDefined();
+  });
+
+  it("graduates a transactional_api organization to HomeOverview when transactional total is 0 and an active campaign exists, without graduating for an unsent draft", async () => {
+    const transactionalOrg = {
+      ...BOLT,
+      onboardingGoal: "transactional_api" as const,
+      postalAddress: null,
+    };
+
+    const baseHandlers = [
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([transactionalOrg])
+      ),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/suppressions", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          suppressions: [],
+          total: 0,
+        })
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      http.get("*/api/organizations/:organizationId/api-keys", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/transactional", () =>
+        HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      NO_CONTACTS,
+      NO_CAMPAIGNS,
+    ];
+
+    server.use(
+      ...baseHandlers,
+      http.get(CAMPAIGN_OVERVIEW, () =>
+        HttpResponse.json({
+          delivered: { campaigns: 1, sent: 12, total: 12 },
+          drafts: 0,
+          hasActiveCampaign: true,
+          nextScheduled: null,
+          total: 1,
+        })
+      )
+    );
+
+    renderWithOrganizations(<SignedInHome />);
+
+    await expect(
+      screen.findByRole("heading", { name: /Bolt Weekly/u })
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByRole("list", {
+        name: /^Steps to your first transactional email/u,
+      })
+    ).toBeNull();
+
+    cleanup();
+
+    server.use(
+      ...baseHandlers,
+      http.get(CAMPAIGN_OVERVIEW, () =>
+        HttpResponse.json({
+          delivered: { campaigns: 0, sent: 0, total: 0 },
+          drafts: 1,
+          hasActiveCampaign: false,
+          nextScheduled: null,
+          total: 1,
+        })
+      )
+    );
+
+    renderWithOrganizations(<SignedInHome />);
+
+    await expect(
+      screen.findByRole("list", {
+        name: /^Steps to your first transactional email/u,
+      })
+    ).resolves.toBeDefined();
   });
 });

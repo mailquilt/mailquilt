@@ -457,6 +457,7 @@ const useDomainCheckPolling = ({
   checking,
   checkNow,
   error,
+  hasAttemptedCheck = false,
   paused = false,
   ready,
   unchecked,
@@ -465,6 +466,7 @@ const useDomainCheckPolling = ({
   checking: boolean;
   checkNow: () => void;
   error: Error | null;
+  hasAttemptedCheck?: boolean;
   paused?: boolean;
   ready: boolean;
   unchecked: boolean;
@@ -480,13 +482,19 @@ const useDomainCheckPolling = ({
 
   // WARNING: a domain is checked once it's added, so its page never sits on "Not checked yet". Suppressed while editing so EditDomainDialog owns its post-save recheck.
   useEffect(() => {
-    if (paused || !canManage || !unchecked || initialCheckStarted.current) {
+    if (
+      paused ||
+      !canManage ||
+      !unchecked ||
+      hasAttemptedCheck ||
+      initialCheckStarted.current
+    ) {
       return;
     }
 
     initialCheckStarted.current = true;
     checkNow();
-  }, [canManage, checkNow, paused, unchecked]);
+  }, [canManage, checkNow, hasAttemptedCheck, paused, unchecked]);
 
   // WARNING: check again every minute while it isn't ready and the page is in view, skipping overlapping checks and stopping on terminal client errors.
   useEffect(() => {
@@ -825,6 +833,7 @@ const DomainView = ({
     checking,
     checkNow,
     error: check.error,
+    hasAttemptedCheck: !check.isIdle,
     paused: editing.open,
     ready,
     unchecked,

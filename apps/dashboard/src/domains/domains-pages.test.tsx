@@ -2052,13 +2052,19 @@ describe("Sending Domains in the dashboard", () => {
   it("does not trigger a duplicate check when EditDomainDialog saves and clears firstCheckRunning if the recheck fails", async () => {
     let checkCalls = 0;
 
+    let currentDomain: Omit<typeof ACME_DOMAIN_HELD, "check"> & {
+      check: typeof ACME_DOMAIN_HELD.check | null;
+    } = ACME_DOMAIN_HELD;
+
     server.use(
       organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
-      http.put(`${DOMAINS}/${ACME_DOMAIN_HELD.id}`, () =>
-        HttpResponse.json({ ...ACME_DOMAIN_HELD, check: null })
-      ),
+      http.get(DOMAINS, () => HttpResponse.json([currentDomain])),
+      http.put(`${DOMAINS}/${ACME_DOMAIN_HELD.id}`, () => {
+        currentDomain = { ...ACME_DOMAIN_HELD, check: null };
+
+        return HttpResponse.json(currentDomain);
+      }),
       http.post(CHECK, () => {
         checkCalls += 1;
 
@@ -2103,10 +2109,14 @@ describe("Sending Domains in the dashboard", () => {
         })
       )
       .toBeNull();
+    await expect(
+      screen.findByText("Check now to look its records up.")
+    ).resolves.toBeDefined();
     expect(checkCalls).toBe(1);
     expect(
-      screen.getByRole("button", { name: "Download BIND file" })
+      screen.getByRole("button", { name: "Add records to Cloudflare" })
     ).toBeDefined();
+    expect(screen.getByRole("button", { name: "Check now" })).toBeDefined();
     expect(screen.queryByText("Checking its DNS records…")).toBeNull();
   });
 

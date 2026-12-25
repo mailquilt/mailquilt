@@ -1241,6 +1241,7 @@ const activeApiKeyCountOf = (
 
 const resolveTransactionalProgress = ({
   apiKeys,
+  campaignOverview,
   canManage,
   connectedProvider,
   readyDomain,
@@ -1248,6 +1249,17 @@ const resolveTransactionalProgress = ({
 }: {
   readonly apiKeys: {
     readonly data: readonly { readonly revokedAt: unknown }[] | undefined;
+    readonly errorUpdatedAt: number;
+    readonly isError: boolean;
+    readonly isFetching: boolean;
+    readonly isPending: boolean;
+    readonly isPlaceholderData: boolean;
+    readonly refetch: () => Promise<object>;
+  };
+  readonly campaignOverview?: {
+    readonly data:
+      | { readonly hasActiveCampaign: boolean; readonly total: number }
+      | undefined;
     readonly errorUpdatedAt: number;
     readonly isError: boolean;
     readonly isFetching: boolean;
@@ -1273,6 +1285,9 @@ const resolveTransactionalProgress = ({
     !failedWithoutRealData(transactional) &&
     transactional.data !== undefined;
 
+  const campaignOverviewFailed =
+    campaignOverview !== undefined && failedWithoutRealData(campaignOverview);
+
   const activeKeyCount = activeApiKeyCountOf(canManage, apiKeys);
 
   const apiKeysReady =
@@ -1294,10 +1309,12 @@ const resolveTransactionalProgress = ({
     } satisfies SetupProgress;
   }
 
-  if (!transactionalReady || !apiKeysReady) {
-    const failedQueries = canManage
-      ? [apiKeys, transactional]
-      : [transactional];
+  if (!transactionalReady || !apiKeysReady || campaignOverviewFailed) {
+    const failedQueries = [
+      ...(canManage ? [apiKeys] : []),
+      transactional,
+      ...(campaignOverviewFailed ? [campaignOverview] : []),
+    ];
 
     return {
       connectedProvider,
@@ -1322,6 +1339,7 @@ const resolveTransactionalProgress = ({
 
 const collectEarlyTxFailures = ({
   apiKeys,
+  campaignOverview,
   canManage,
   isMature,
   transactional,
@@ -1331,6 +1349,12 @@ const collectEarlyTxFailures = ({
     readonly refetch: () => Promise<object>;
     readonly isFetching: boolean;
   };
+  readonly campaignOverview:
+    | (Parameters<typeof failedWithoutRealData>[0] & {
+        readonly refetch: () => Promise<object>;
+        readonly isFetching: boolean;
+      })
+    | undefined;
   readonly canManage: boolean;
   readonly isMature: boolean;
   readonly transactional: Parameters<typeof failedWithoutRealData>[0] & {
@@ -1343,7 +1367,11 @@ const collectEarlyTxFailures = ({
     return [];
   }
 
-  const failed: (typeof transactional)[] = [];
+  const failed: {
+    readonly isError: boolean;
+    readonly isFetching: boolean;
+    readonly refetch: () => Promise<object>;
+  }[] = [];
 
   if (!transactionalReady) {
     failed.push(transactional);
@@ -1351,6 +1379,13 @@ const collectEarlyTxFailures = ({
 
   if (canManage && failedWithoutRealData(apiKeys)) {
     failed.push(apiKeys);
+  }
+
+  if (
+    campaignOverview !== undefined &&
+    failedWithoutRealData(campaignOverview)
+  ) {
+    failed.push(campaignOverview);
   }
 
   return failed;
@@ -1387,8 +1422,39 @@ const earlyTransactionalStep4 = (
     : { apiKeyCount: activeKeyCount, step4Done: activeKeyCount > 0 };
 };
 
+const transactionalCampaignStatusOf = (
+  campaignOverview:
+    | {
+        readonly data:
+          | { readonly hasActiveCampaign: boolean; readonly total: number }
+          | undefined;
+        readonly errorUpdatedAt: number;
+        readonly isError: boolean;
+        readonly isPending: boolean;
+        readonly isPlaceholderData: boolean;
+      }
+    | undefined
+) => {
+  if (campaignOverview === undefined) {
+    return { failed: false, hasActiveCampaign: false };
+  }
+
+  const failed = failedWithoutRealData(campaignOverview);
+
+  const ready =
+    !waitingForData(campaignOverview) &&
+    !failed &&
+    campaignOverview.data !== undefined;
+
+  return {
+    failed,
+    hasActiveCampaign: ready && campaignOverview.data.hasActiveCampaign,
+  };
+};
+
 const resolveTransactionalSetupState = ({
   apiKeys,
+  campaignOverview,
   canManage,
   connections,
   domains,
@@ -1396,6 +1462,17 @@ const resolveTransactionalSetupState = ({
 }: {
   readonly apiKeys: {
     readonly data: readonly { readonly revokedAt: unknown }[] | undefined;
+    readonly errorUpdatedAt: number;
+    readonly isError: boolean;
+    readonly isFetching: boolean;
+    readonly isPending: boolean;
+    readonly isPlaceholderData: boolean;
+    readonly refetch: () => Promise<object>;
+  };
+  readonly campaignOverview?: {
+    readonly data:
+      | { readonly hasActiveCampaign: boolean; readonly total: number }
+      | undefined;
     readonly errorUpdatedAt: number;
     readonly isError: boolean;
     readonly isFetching: boolean;
@@ -1437,14 +1514,29 @@ const resolveTransactionalSetupState = ({
     !failedWithoutRealData(transactional) &&
     transactional.data !== undefined;
 
-  const isMature = transactionalReady && transactional.data.total > 0;
+  const { failed: campaignOverviewFailed, hasActiveCampaign } =
+    transactionalCampaignStatusOf(campaignOverview);
 
-  const waitingQueries = canManage
-    ? [connections, domains, apiKeys, transactional]
-    : [connections, domains, transactional];
+  const isMature =
+    (transactionalReady && transactional.data.total > 0) || hasActiveCampaign;
+
+  const waitingQueries = [
+    connections,
+    domains,
+    ...(canManage ? [apiKeys] : []),
+    transactional,
+    ...(campaignOverview === undefined ? [] : [campaignOverview]),
+  ];
 
   if (waitingQueries.some(waitingForData)) {
     return;
+  }
+
+  if (hasActiveCampaign) {
+    return {
+      doneCount: 5,
+      isMature: true,
+    } satisfies SetupProgress;
   }
 
   const setupQueries = [connections, domains] as const;
@@ -1454,19 +1546,27 @@ const resolveTransactionalSetupState = ({
     connections.data === undefined ||
     domains.data === undefined
   ) {
-    return isMature
-      ? ({ doneCount: 1, isMature: true } satisfies SetupProgress)
-      : ({
-          doneCount: 1,
-          failed: retryFailedQueries(setupQueries),
-          isMature: false,
-        } satisfies SetupProgress);
+    if (isMature) {
+      return { doneCount: 1, isMature: true } satisfies SetupProgress;
+    }
+
+    const failedQueries =
+      campaignOverviewFailed && campaignOverview !== undefined
+        ? [...setupQueries, campaignOverview]
+        : setupQueries;
+
+    return {
+      doneCount: 1,
+      failed: retryFailedQueries(failedQueries),
+      isMature: false,
+    } satisfies SetupProgress;
   }
 
   const [first] = connections.data;
 
   const earlyFailedQueries = collectEarlyTxFailures({
     apiKeys,
+    campaignOverview,
     canManage,
     isMature,
     transactional,
@@ -1513,6 +1613,7 @@ const resolveTransactionalSetupState = ({
 
   return resolveTransactionalProgress({
     apiKeys,
+    campaignOverview,
     canManage,
     connectedProvider: first.name,
     readyDomain: ready.domain,
@@ -1832,6 +1933,24 @@ const resolveCampaignSetupState = ({
   });
 };
 
+const isEmptyRealPage = (query: {
+  readonly data: { readonly total: number } | undefined;
+  readonly isPlaceholderData: boolean;
+}) => !query.isPlaceholderData && query.data?.total === 0;
+
+const setupFlagsFor = (active: Organization | null) => {
+  const hasActive = active !== null;
+  const isTransactionalGoal = active?.onboardingGoal === "transactional_api";
+
+  return {
+    canManage: hasActive && hasRole(active.role, "admin"),
+    hasActive,
+    isCampaignGoal: hasActive && !isTransactionalGoal,
+    isTransactionalGoal: hasActive && isTransactionalGoal,
+    organizationId: active?.id ?? NO_ORGANIZATION,
+  };
+};
+
 /**
  * How many setup steps are done, the first connected provider's name, and
  * the first Sending Domain that can send (or, while none can, the first
@@ -1844,69 +1963,77 @@ export const useSetupProgress = (options?: {
 }) => {
   const skipEmptyChildWait = options?.justCreated === true;
   const { active } = useOrganizations();
-  const organizationId = active?.id ?? NO_ORGANIZATION;
-  const canManage = active !== null && hasRole(active.role, "admin");
-  const isTransactionalGoal = active?.onboardingGoal === "transactional_api";
+
+  const {
+    canManage,
+    hasActive,
+    isCampaignGoal,
+    isTransactionalGoal,
+    organizationId,
+  } = setupFlagsFor(active);
 
   const connections = useProviderConnections(organizationId, {
-    enabled: active !== null,
+    enabled: hasActive,
     retryWhenFailed: false,
   });
 
   const domains = useSendingDomains(organizationId, {
-    enabled: active !== null,
+    enabled: hasActive,
     retryWhenFailed: false,
   });
 
   const contacts = useContactPage(
     organizationId,
     EMPTY_CONTACT_SEARCH,
-    active !== null && !isTransactionalGoal
-  );
-
-  const campaignOverview = useCampaignOverview(
-    organizationId,
-    active !== null && !isTransactionalGoal
+    isCampaignGoal
   );
 
   const lists = useLists(organizationId, {
-    enabled: active !== null && !isTransactionalGoal,
+    enabled: isCampaignGoal,
     retryWhenFailed: false,
   });
 
-  const apiKeys = useApiKeys(
+  const apiKeys = useApiKeys(organizationId, isTransactionalGoal && canManage, {
+    retryWhenFailed: false,
+  });
+
+  const transactionalGoalPage = useTransactionalPage(
     organizationId,
-    active !== null && isTransactionalGoal && canManage,
-    { retryWhenFailed: false }
+    EMPTY_TRANSACTIONAL_SEARCH,
+    { enabled: isTransactionalGoal, retryWhenFailed: false }
+  );
+
+  const checkTransactionalGoalCampaigns =
+    isTransactionalGoal && isEmptyRealPage(transactionalGoalPage);
+
+  const campaignOverview = useCampaignOverview(
+    organizationId,
+    isCampaignGoal || checkTransactionalGoalCampaigns
   );
 
   const checkDefaultGoalTransactional =
-    active !== null &&
-    !isTransactionalGoal &&
-    campaignOverview.data?.total === 0;
+    isCampaignGoal && campaignOverview.data?.total === 0;
 
-  const transactional = useTransactionalPage(
+  const defaultGoalTransactional = useTransactionalPage(
     organizationId,
     EMPTY_TRANSACTIONAL_SEARCH,
-    {
-      enabled:
-        active !== null &&
-        (isTransactionalGoal || checkDefaultGoalTransactional),
-      retryWhenFailed: false,
-    }
+    { enabled: checkDefaultGoalTransactional, retryWhenFailed: false }
   );
 
-  if (!active) {
+  if (!hasActive) {
     return { doneCount: 0, isMature: false } satisfies SetupProgress;
   }
 
   if (isTransactionalGoal) {
     return resolveTransactionalSetupState({
       apiKeys,
+      campaignOverview: checkTransactionalGoalCampaigns
+        ? campaignOverview
+        : undefined,
       canManage,
       connections,
       domains,
-      transactional,
+      transactional: transactionalGoalPage,
     });
   }
 
@@ -1917,7 +2044,9 @@ export const useSetupProgress = (options?: {
     domains,
     lists,
     skipEmptyChildWait,
-    transactional: checkDefaultGoalTransactional ? transactional : undefined,
+    transactional: checkDefaultGoalTransactional
+      ? defaultGoalTransactional
+      : undefined,
   });
 };
 
