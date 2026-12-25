@@ -125,6 +125,7 @@ import type { QueueMessage } from "../queue/queue.ts";
 import { Scheduler } from "../queue/scheduler.ts";
 import { consumeRateLimit } from "../security/rate-limiter.ts";
 import { requireReadySendingDomain } from "../sending-domains/sending-domains.ts";
+import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import { plainTextOf } from "../shared/plain-text.ts";
 import { deliverTransactionalMessage } from "../transactional/transactional-messages.ts";
 import { resolveCampaignDispatchLane } from "./campaign-dispatch-lane.ts";
@@ -441,7 +442,8 @@ export class Campaigns extends Context.Service<
       id: CampaignId,
       now: DateTime.Utc,
       enqueue: (batches: readonly number[]) => Effect.Effect<void>,
-      dispatchWindowSize?: number
+      dispatchWindowSize: number | undefined,
+      scheduleSampleEvaluation: (at: DateTime.Utc) => Effect.Effect<void>
     ) => Effect.Effect<
       Campaign,
       CampaignNotFound | CampaignNotSending | OrganizationSuspended,
@@ -620,6 +622,14 @@ const mapMissedScheduleReason = (reason: MissedScheduleReason) => {
 
   if (reason === "organization-suspended") {
     return "organization_suspended" as const;
+  }
+
+  if (reason === "billing-read-only") {
+    return "billing_read_only" as const;
+  }
+
+  if (reason === "plan-volume-limit-reached") {
+    return "plan_volume_limit_reached" as const;
   }
 
   return "other" as const;
@@ -1222,6 +1232,7 @@ export const resumeCampaign = (id: CampaignId) =>
   Effect.gen(function* resumeOrganizationCampaign() {
     const campaigns = yield* Campaigns;
     const queue = yield* Queue;
+    const scheduler = yield* Scheduler;
     const organization = yield* CurrentOrganization;
     const campaign = yield* campaigns.get(id);
 
@@ -1244,7 +1255,18 @@ export const resumeCampaign = (id: CampaignId) =>
       now,
       (batches) =>
         queue.enqueue(batchMessages(organization.id, id, batches, lane)),
-      dispatchWindowSize
+      dispatchWindowSize,
+      (at) => {
+        const message = new EvaluateCampaignSample({
+          campaignId: id,
+          evaluateAt: at,
+          organizationId: organization.id,
+        });
+
+        return DateTime.isGreaterThan(at, now)
+          ? scheduler.schedule(message, at)
+          : queue.enqueue([message]);
+      }
     );
 
     yield* captureTelemetry({
@@ -1306,6 +1328,8 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
       }
 
       if (yield* isOrganizationBillingReadOnly) {
+        yield* missed("billing-read-only")();
+
         return;
       }
 
@@ -1315,6 +1339,8 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
       );
 
       if (!withinVolumeLimit) {
+        yield* missed("plan-volume-limit-reached")();
+
         return;
       }
 
@@ -2121,7 +2147,19 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           );
 
           if (acceptedCount > 0) {
-            yield* recordHostedAcceptedSends(acceptedCount);
+            yield* recordHostedAcceptedSends(acceptedCount).pipe(
+              catchNonInterruptCause((cause) =>
+                Effect.logWarning(
+                  "Failed to record hosted send usage after campaign outcomes committed",
+                  {
+                    acceptedCount,
+                    campaignId: message.campaignId,
+                    cause: scrubLogText(Cause.pretty(cause)),
+                    organizationId: message.organizationId,
+                  }
+                )
+              )
+            );
           }
 
           if (Option.isSome(autoPaused)) {

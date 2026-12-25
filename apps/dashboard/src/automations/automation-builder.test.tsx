@@ -2672,4 +2672,47 @@ describe("automation flowchart builder", () => {
 
     expect(failedCount.className).toContain("text-kumo-danger");
   });
+
+  it("marks step-picker menu wrappers as presentation and closes the desktop popover on Tab", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(DRAFT_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    const trigger = await screen.findByRole("button", { name: "Add step" });
+    fireEvent.click(trigger);
+
+    const menu = await screen.findByRole("menu", { name: "Add step" });
+    const wrappers = [...menu.querySelectorAll(":scope > div")];
+
+    expect(wrappers.length).toBeGreaterThan(0);
+
+    for (const wrapper of wrappers) {
+      expect(wrapper.getAttribute("role")).toBe("presentation");
+    }
+
+    const firstItem = within(menu).getByRole("menuitem", {
+      name: /Send email/u,
+    });
+
+    firstItem.focus();
+    fireEvent.keyDown(firstItem, { key: "Tab" });
+
+    await expect
+      .poll(() => screen.queryByRole("menu", { name: "Add step" }))
+      .toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
 });

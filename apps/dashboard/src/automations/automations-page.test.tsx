@@ -1007,7 +1007,7 @@ describe("automations starter blueprints", () => {
     });
 
     fireEvent.click(
-      await within(dialog).findByRole("button", { name: "Trigger list" })
+      await within(dialog).findByRole("button", { name: /^Trigger list /u })
     );
 
     const searchInput = await screen.findByRole("combobox", {

@@ -8,6 +8,7 @@ import { Effect, Schema } from "effect";
 
 import { rememberVerificationEmail } from "../../auth/check-inbox.tsx";
 import { LinkExpired } from "../../auth/link-expired.tsx";
+import { useInstanceStatusOfGate } from "../../instance/setup-gate.tsx";
 import { Redirect } from "../../layout/redirect.tsx";
 import { SignedOutOnly } from "../../layout/session-gates.tsx";
 
@@ -22,6 +23,7 @@ const decodeVerifiedSearch = Schema.decodeUnknownSync(
 const VERIFIED_SIGN_IN_SEARCH = { verified: 1 } as const;
 
 const IntoTheAppOrLinkExpired = () => {
+  const { turnstileSiteKey } = useInstanceStatusOfGate();
   const { error } = Route.useSearch();
   const navigate = useNavigate();
 
@@ -44,6 +46,7 @@ const IntoTheAppOrLinkExpired = () => {
           to: "/check-your-inbox",
         });
       }}
+      turnstileSiteKey={turnstileSiteKey}
     />
   );
 };

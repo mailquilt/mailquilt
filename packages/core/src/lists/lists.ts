@@ -7,6 +7,7 @@ import type {
   ListId,
   ListInUse,
   ListNotFound,
+  OrganizationSuspended,
   ProviderConnectionNotFound,
   SubscriptionNotPending,
 } from "@repo/domain";
@@ -21,6 +22,7 @@ import { currentConsentActor } from "../organizations/current-membership.ts";
 import type { MembershipActor } from "../organizations/current-membership.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
+import { requireOrganizationNotSuspended } from "../organizations/organizations.ts";
 import { Queue } from "../queue/queue.ts";
 import { SendConfirmationEmail } from "./list-jobs.ts";
 import { SignupPageCache } from "./signup-page-cache.ts";
@@ -136,7 +138,10 @@ export class Lists extends Context.Service<
       onPending: () => Effect.Effect<void>
     ) => Effect.Effect<
       void,
-      ListNotFound | ContactNotFound | SubscriptionNotPending,
+      | ListNotFound
+      | ContactNotFound
+      | OrganizationSuspended
+      | SubscriptionNotPending,
       CurrentOrganization
     >;
   }
@@ -291,6 +296,8 @@ export const addToList = (list: ListId, contacts: readonly ContactId[]) =>
  */
 export const resendListConfirmation = (listId: ListId, contactId: ContactId) =>
   Effect.gen(function* resendConfirmation() {
+    yield* requireOrganizationNotSuspended;
+
     const lists = yield* Lists;
     const queue = yield* Queue;
     const organizationId = yield* currentOrganizationId;

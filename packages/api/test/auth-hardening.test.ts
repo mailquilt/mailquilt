@@ -1228,6 +1228,81 @@ layer(
         );
         assert.strictEqual(activeCookies(staleVerify), "");
 
+        const victimEmail2 = uniqueEmail();
+        const sql = yield* SqlClient.SqlClient;
+
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+          const response = yield* send("POST", "/api/auth/sign-up/email", {
+            body: {
+              callbackURL: `${APP_URL}/email-verified`,
+              email: victimEmail2,
+              name: `Attempt ${attempt}`,
+              password: victimPassword,
+            },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          });
+
+          assert.strictEqual(response.status, 200);
+        }
+
+        const [pendingBeforeLimit] = yield* sql<{ readonly id: string }>`
+          select id from users where lower(email) = lower(${victimEmail2})
+        `;
+
+        assert.isDefined(pendingBeforeLimit);
+
+        const linksBeforeLimit = yield* verificationLinksFor(victimEmail2);
+
+        assert.strictEqual(linksBeforeLimit.length, 3);
+
+        const rateLimitedSignUp = yield* send(
+          "POST",
+          "/api/auth/sign-up/email",
+          {
+            body: {
+              callbackURL: `${APP_URL}/email-verified`,
+              email: victimEmail2.toUpperCase(),
+              name: "Bomber",
+              password: attackerPassword,
+            },
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(rateLimitedSignUp.status, 429);
+
+        const [pendingAfterLimit] = yield* sql<{ readonly id: string }>`
+          select id from users where lower(email) = lower(${victimEmail2})
+        `;
+
+        assert.strictEqual(pendingAfterLimit?.id, pendingBeforeLimit.id);
+
+        const linksAfterLimit = yield* verificationLinksFor(victimEmail2);
+
+        assert.strictEqual(linksAfterLimit.length, 3);
+
+        const thirdLink = linksAfterLimit.at(-1);
+
+        if (thirdLink === undefined) {
+          return yield* Effect.die(
+            new Error("Missing pending verification link")
+          );
+        }
+
+        const verifiedAfterLimit = yield* send(
+          "GET",
+          thirdLink.slice(APP_URL.length),
+          {
+            headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+          }
+        );
+
+        assert.strictEqual(verifiedAfterLimit.status, 302);
+        assert.strictEqual(
+          verifiedAfterLimit.headers.get("location"),
+          `${APP_URL}/email-verified`
+        );
+
         const victimVerify = yield* send(
           "GET",
           victimLink.slice(APP_URL.length),

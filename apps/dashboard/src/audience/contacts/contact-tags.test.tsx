@@ -256,7 +256,7 @@ describe("ContactTagsCard and Contacts page tag workflows", () => {
       />
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: "Tag" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Tag /u }));
     fireEvent.click(
       await screen.findByRole("option", { name: /VIP customer/u })
     );

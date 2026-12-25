@@ -204,6 +204,7 @@ export type { SyncBounceKind } from "./providers/send-errors.ts";
 
 export {
   messageIdCandidates,
+  normalizeMessageId,
   SMTP_FEEDBACK_HEADER,
   verifySmtpFeedbackToken,
 } from "./providers/smtp/smtp-feedback-token.ts";

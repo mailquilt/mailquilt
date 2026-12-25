@@ -1,3 +1,4 @@
+import { OrganizationIdSchema } from "@repo/domain";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -15,7 +16,12 @@ import { AppShell } from "../layout/app-shell.tsx";
 import { SignedInApp } from "../layout/signed-in-app.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
-import { useCreateOrganization, useOrganizations } from "./organizations.tsx";
+import {
+  useCreateOrganization,
+  useDeleteOrganization,
+  useOrganizations,
+  useUpdateOrganizationName,
+} from "./organizations.tsx";
 import { ACME, BOLT, renderInAppRouter } from "./test-organizations.tsx";
 
 const DEFAULT_HANDLERS = [
@@ -156,6 +162,29 @@ const SignedInShell = () => (
     </AppShell>
   </SignedInApp>
 );
+
+const BillingInvalidationHarness = () => {
+  const create = useCreateOrganization();
+  const rename = useUpdateOrganizationName(OrganizationIdSchema.make(ACME.id));
+  const remove = useDeleteOrganization(OrganizationIdSchema.make(BOLT.id));
+
+  return (
+    <>
+      <button
+        onClick={() => create.mutate({ name: "Created Org" })}
+        type="button"
+      >
+        Create org
+      </button>
+      <button onClick={() => rename.mutate("Acme Renamed")} type="button">
+        Rename org
+      </button>
+      <button onClick={() => remove.mutate()} type="button">
+        Delete org
+      </button>
+    </>
+  );
+};
 
 describe("organizations", () => {
   beforeEach(() => {
@@ -358,5 +387,101 @@ describe("organizations", () => {
     expect(
       screen.getByRole("list", { name: "Organizations" }).textContent
     ).toBe(BOLT.name);
+  });
+
+  it("invalidates all organization billing queries on create, rename, and delete", async () => {
+    const queryClient = createTestQueryClient();
+    const acmeBillingKey = ["organizations", ACME.id, "billing"] as const;
+    const boltBillingKey = ["organizations", BOLT.id, "billing"] as const;
+
+    const primeBillingCaches = () => {
+      queryClient.setQueryData(acmeBillingKey, { cached: "acme" });
+      queryClient.setQueryData(boltBillingKey, { cached: "bolt" });
+    };
+
+    const billingInvalidationState = () => ({
+      acme: queryClient.getQueryState(acmeBillingKey)?.isInvalidated,
+      bolt: queryClient.getQueryState(boltBillingKey)?.isInvalidated,
+    });
+
+    primeBillingCaches();
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "s1", token: "t1" },
+          user: {
+            email: "ada@example.com",
+            id: "u1",
+            instanceAdmin: false,
+            name: "Ada",
+          },
+        })
+      ),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT])),
+      http.post("*/api/organizations", () =>
+        HttpResponse.json(
+          {
+            ...ACME,
+            id: "org_01h455vb4pex5vsknk084sn02z",
+            name: "Created Org",
+          },
+          { status: 201 }
+        )
+      ),
+      http.put(`*/api/organizations/${ACME.id}/name`, () =>
+        HttpResponse.json({ ...ACME, name: "Acme Renamed" })
+      ),
+      http.delete(
+        `*/api/organizations/${BOLT.id}`,
+        () => new HttpResponse(null, { status: 204 })
+      ),
+      ...DEFAULT_HANDLERS
+    );
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routeTree: createRootRoute({
+        component: () => (
+          <SignedInApp>
+            <BillingInvalidationHarness />
+          </SignedInApp>
+        ),
+      }),
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Create org" }));
+    await expect
+      .poll(billingInvalidationState)
+      .toStrictEqual({ acme: true, bolt: true });
+
+    primeBillingCaches();
+    expect(billingInvalidationState()).toStrictEqual({
+      acme: false,
+      bolt: false,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename org" }));
+    await expect
+      .poll(billingInvalidationState)
+      .toStrictEqual({ acme: true, bolt: true });
+
+    primeBillingCaches();
+    expect(billingInvalidationState()).toStrictEqual({
+      acme: false,
+      bolt: false,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete org" }));
+    await expect
+      .poll(billingInvalidationState)
+      .toStrictEqual({ acme: true, bolt: true });
   });
 });

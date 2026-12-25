@@ -20,6 +20,7 @@ import {
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, loadingFirstTime, updateQueryData } from "../api.ts";
+import { invalidateAllBillingQueries } from "../billing/billing-api.ts";
 import { sendingDomainsKey } from "../domains/domains-api.ts";
 import { useAccount } from "../layout/session-gates.tsx";
 import { connectionsKey } from "../providers/providers-api.ts";
@@ -652,6 +653,7 @@ export const useCreateOrganization = () => {
       choose(created.id);
       // WARNING: don't await the reload, or the dialog stays busy, and can't be closed, after the Organization already exists.
       void queryClient.invalidateQueries({ queryKey });
+      void invalidateAllBillingQueries(queryClient);
     },
   });
 };
@@ -704,6 +706,7 @@ export const useUpdateOnboardingGoal = (organizationId: OrganizationId) => {
  * name without a reload.
  */
 export const useUpdateOrganizationName = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
   const keep = useKeepOrganization();
 
   return useMutation({
@@ -714,7 +717,10 @@ export const useUpdateOrganizationName = (organizationId: OrganizationId) => {
           payload: { name },
         })
       ),
-    onSuccess: keep,
+    onSuccess: async (saved) => {
+      await keep(saved);
+      void invalidateAllBillingQueries(queryClient);
+    },
   });
 };
 
@@ -869,6 +875,7 @@ export const useDeleteOrganization = (organizationId: OrganizationId) => {
           )
       );
       void queryClient.invalidateQueries({ queryKey });
+      void invalidateAllBillingQueries(queryClient);
     },
   });
 };

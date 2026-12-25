@@ -41,7 +41,7 @@ export const IntegrationsHandlers = HttpApiBuilder.group(
       )
       .handle("disconnectAddressVerification", ({ params }) =>
         disconnectAddressVerificationIntegration.pipe(
-          asWritableMemberOf(params.organizationId, "admin"),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

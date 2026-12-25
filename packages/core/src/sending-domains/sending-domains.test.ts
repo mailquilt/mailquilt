@@ -343,4 +343,63 @@ describe(requireReadySendingDomainCached, () => {
         }).pipe(Effect.provide(env));
       })
   );
+
+  it.effect(
+    "fails closed with SendingDomainNotReady when live saveCheck returns check: null after a concurrent edit",
+    () =>
+      Effect.gen(function* verifyLiveNullCheckRejected() {
+        const unverified = makeDomain({ check: null });
+
+        const dns = Layer.succeed(
+          Dns.Dns,
+          Dns.make({
+            lookup: () => Effect.die("unused"),
+            resolve: (hostname, recordType) => {
+              if (
+                recordType === "TXT" &&
+                hostname === "s1._domainkey.acme.example"
+              ) {
+                return Effect.succeed([txt(`v=DKIM1; k=rsa; p=${PUBLISHED}`)]);
+              }
+
+              if (recordType === "TXT" && hostname === "_dmarc.acme.example") {
+                return Effect.succeed([txt("v=DMARC1; p=reject")]);
+              }
+
+              return Effect.succeed([]);
+            },
+          })
+        );
+
+        const domainsLayer = Layer.succeed(SendingDomains, {
+          create: () => Effect.die("unused"),
+          find: (domain) =>
+            Effect.succeed(
+              domain === unverified.domain
+                ? Option.some(unverified)
+                : Option.none()
+            ),
+          get: () => Effect.succeed(unverified),
+          list: () => Effect.succeed([unverified]),
+          remove: () => Effect.void,
+          saveCheck: () => Effect.succeed(unverified),
+          update: () => Effect.die("unused"),
+        });
+
+        const error = yield* requireReadySendingDomain(
+          "hello@acme.example"
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+              domainsLayer,
+              dns
+            )
+          ),
+          Effect.flip
+        );
+
+        assert.strictEqual(error._tag, "SendingDomainNotReady");
+      })
+  );
 });

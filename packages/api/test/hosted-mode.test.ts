@@ -1145,6 +1145,35 @@ layer(
 
         assert.strictEqual(allowedPasswordReset.status, 200);
 
+        const rejectedVerificationResend = yield* send(
+          "POST",
+          "/api/auth/send-verification-email",
+          {
+            body: { email },
+            headers: { [TRUSTED_IP_HEADER]: ip },
+          }
+        );
+
+        assert.strictEqual(rejectedVerificationResend.status, 403);
+        assert.strictEqual(
+          yield* errorCode(rejectedVerificationResend),
+          CAPTCHA_FAILED
+        );
+
+        const allowedVerificationResend = yield* send(
+          "POST",
+          "/api/auth/send-verification-email",
+          {
+            body: { email },
+            headers: {
+              [TRUSTED_IP_HEADER]: ip,
+              "x-turnstile-token": VALID_TURNSTILE_TOKEN,
+            },
+          }
+        );
+
+        assert.strictEqual(allowedVerificationResend.status, 200);
+
         const rejectedInviteSignUp = yield* send(
           "POST",
           "/api/invitations/accept-new-account",

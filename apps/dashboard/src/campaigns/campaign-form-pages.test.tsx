@@ -1909,7 +1909,7 @@ describe("writing and editing a campaign", () => {
     type("From name (optional)", "Weekly Digest");
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Provider connection" })
+      screen.getByRole("button", { name: /^Provider connection /u })
     );
     fireEvent.click(await screen.findByRole("option", { name: /SES/u }));
 
@@ -1924,7 +1924,7 @@ describe("writing and editing a campaign", () => {
     type("From email", "custom@example.com");
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Provider connection" })
+      screen.getByRole("button", { name: /^Provider connection /u })
     );
     fireEvent.click(await screen.findByRole("option", { name: /Postmark/u }));
 

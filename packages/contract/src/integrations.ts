@@ -91,7 +91,6 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
-          BillingAccountReadOnlyError,
           IntegrationNotFoundError,
           RateLimitedError,
         ],

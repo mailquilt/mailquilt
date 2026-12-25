@@ -22,6 +22,7 @@ import {
   ListNotFound,
   newListId,
   newSubscriptionId,
+  OrganizationSuspended,
   ProviderConnectionNotFound,
   SignupFormSlug,
   SubscriptionNotPending,
@@ -40,6 +41,7 @@ import {
   contactConsentEvents,
   contacts,
   lists,
+  organizations,
   providerConnections,
   segments,
   subscriptions,
@@ -606,6 +608,17 @@ export const ListsLive = Layer.effect(
           .transaction(() =>
             Effect.gen(function* resendListConfirmation() {
               const organization = yield* currentOrganizationId;
+
+              const [org] = yield* db
+                .select({ suspendedAt: organizations.suspendedAt })
+                .from(organizations)
+                .where(eq(organizations.id, organization))
+                .for("share")
+                .pipe(Effect.orDie);
+
+              if (org !== undefined && org.suspendedAt !== null) {
+                return yield* new OrganizationSuspended();
+              }
 
               const [list] = yield* db
                 .select({ id: lists.id })

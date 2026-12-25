@@ -56,7 +56,7 @@ export const IncomingWebhooksHandlers = HttpApiBuilder.group(
       )
       .handle("remove", ({ params }) =>
         deleteIncomingWebhook(params.webhookId).pipe(
-          asWritableMemberOf(params.organizationId, "admin"),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

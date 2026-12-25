@@ -70,7 +70,6 @@ export class ApiKeysApi extends HttpApiGroup.make("apiKeys")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
-          BillingAccountReadOnlyError,
           ApiKeyNotFoundError,
           RateLimitedError,
         ],

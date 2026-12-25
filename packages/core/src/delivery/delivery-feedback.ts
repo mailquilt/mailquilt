@@ -142,9 +142,13 @@ export class DeliveryFeedback extends Context.Service<
       CurrentOrganization
     >;
     /**
-     * Records a provider-reported unsubscribe once per webhook event without
-     * downgrading existing bounce/complaint suppressions or inserting unknown
-     * addresses (such as Postmark webhook verification probes).
+     * Records a provider-reported unsubscribe once per webhook event. Opts out
+     * existing Contacts (including re-created Contacts) without inserting an
+     * `'unsubscribed'` Suppression so they can re-subscribe via `/preferences`.
+     * When a matched delivery's Contact was deleted and no Contact exists for
+     * the address, inserts an `'unsubscribed'` Suppression without downgrading
+     * existing bounce/complaint Suppressions. Ignores unknown addresses with
+     * no matching delivery and Postmark webhook verification probes.
      */
     readonly recordUnsubscribe: (
       message: ReceivedWebhookEvent,

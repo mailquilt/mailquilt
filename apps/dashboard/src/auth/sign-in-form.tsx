@@ -67,9 +67,31 @@ const signInErrorCallbackUrl = (callbackURL: string) =>
 const TEXT_LINK_BUTTON =
   "inline-flex min-h-6 cursor-pointer items-center justify-center rounded-sm py-0.5 text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
-const VerifyFirst = ({ email }: { email: string }) => {
+const VerifyFirst = ({
+  email,
+  turnstileSiteKey,
+}: {
+  readonly email: string;
+  readonly turnstileSiteKey?: string | null | undefined;
+}) => {
   const send = useSendVerificationLink();
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileError, setTurnstileError] = useState<string | null>(null);
+  const [resetSignal, setResetSignal] = useState(0);
   const sentOutputRef = useRef<HTMLOutputElement>(null);
+
+  const handleToken = useCallback((token: string | null) => {
+    setTurnstileToken(token);
+
+    if (token !== null) {
+      setTurnstileError(null);
+    }
+  }, []);
+
+  const resetTurnstile = useCallback(() => {
+    setTurnstileToken(null);
+    setResetSignal((count) => count + 1);
+  }, []);
 
   useEffect(() => {
     if (send.isSuccess) {
@@ -87,27 +109,63 @@ const VerifyFirst = ({ email }: { email: string }) => {
 
   return (
     <Banner icon={<WarningIcon />} variant="alert">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5" role="alert">
-          <p className="leading-snug font-medium">
-            Verify your email address first
-          </p>
-          <p className="text-sm leading-snug">
-            {send.isError
-              ? LINK_NOT_SENT_MESSAGE
-              : "Open the link we emailed you to finish signing up."}
-          </p>
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5" role="alert">
+            <p className="leading-snug font-medium">
+              Verify your email address first
+            </p>
+            <p className="text-sm leading-snug">
+              {send.isError
+                ? LINK_NOT_SENT_MESSAGE
+                : "Open the link we emailed you to finish signing up."}
+            </p>
+          </div>
+          <BusyButton
+            busy={send.isPending}
+            busyLabel="Sending…"
+            onClick={() => {
+              if (send.isPending) {
+                return;
+              }
+
+              if (turnstileSiteKey && !turnstileToken) {
+                setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+
+                return;
+              }
+
+              send.mutate(
+                { email, token: turnstileToken },
+                {
+                  onError: () => {
+                    if (turnstileSiteKey) {
+                      resetTurnstile();
+                    }
+                  },
+                  onSuccess: () => {
+                    if (turnstileSiteKey) {
+                      resetTurnstile();
+                    }
+                  },
+                }
+              );
+            }}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {SEND_LINK_LABEL}
+          </BusyButton>
         </div>
-        <BusyButton
-          busy={send.isPending}
-          busyLabel="Sending…"
-          onClick={() => send.mutate(email)}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          {SEND_LINK_LABEL}
-        </BusyButton>
+        {turnstileSiteKey ? (
+          <TurnstileWidget
+            error={turnstileError}
+            onToken={handleToken}
+            resetSignal={resetSignal}
+            siteKey={turnstileSiteKey}
+          />
+        ) : null}
       </div>
     </Banner>
   );
@@ -469,6 +527,7 @@ const signInProblemBanner = ({
   email,
   error,
   isError,
+  turnstileSiteKey,
 }: {
   readonly email: string | undefined;
   readonly error:
@@ -476,9 +535,10 @@ const signInProblemBanner = ({
     | null
     | undefined;
   readonly isError: boolean;
+  readonly turnstileSiteKey?: string | null | undefined;
 }) => {
   if (error?.code === "EMAIL_NOT_VERIFIED" && email !== undefined) {
-    return <VerifyFirst email={email} />;
+    return <VerifyFirst email={email} turnstileSiteKey={turnstileSiteKey} />;
   }
 
   if (error) {
@@ -729,6 +789,7 @@ export const SignInForm = ({
     email: signIn.variables?.credentials.email,
     error: signIn.data?.error,
     isError: signIn.isError,
+    turnstileSiteKey,
   });
 
   return (
