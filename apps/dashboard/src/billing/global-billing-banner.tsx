@@ -306,16 +306,14 @@ const TrialEndingBanner = ({
   extending,
   isOwner,
   onExtendTrial,
-  role,
 }: {
   readonly account: BillingAccount;
   readonly daysLeft: number;
   readonly extending: boolean;
   readonly isOwner: boolean;
   readonly onExtendTrial: () => void;
-  readonly role: Organization["role"];
 }) => {
-  const eligible = canExtendTrial(account, role);
+  const eligible = canExtendTrial(account, isOwner ? "owner" : "member");
   const title = formatTrialDaysRemaining(daysLeft);
 
   let description =
@@ -401,7 +399,8 @@ const HostedOrganizationBillingBanner = ({
     return null;
   }
 
-  const isOwner = organization.role === "owner";
+  const isOwner =
+    organization.role === "owner" && account.isBillingAccountOwner;
 
   const handleExtendTrial = () => {
     if (extendTrial.isPending) {
@@ -496,7 +495,6 @@ const HostedOrganizationBillingBanner = ({
         extending={extendTrial.isPending}
         isOwner={isOwner}
         onExtendTrial={handleExtendTrial}
-        role={organization.role}
       />
     );
   }
@@ -709,7 +707,9 @@ export const TrialEndingNotice = ({
     return null;
   }
 
-  const isOwner = organization.role === "owner";
+  const isOwner =
+    organization.role === "owner" &&
+    billing.data.billingAccount.isBillingAccountOwner;
 
   return (
     <aside

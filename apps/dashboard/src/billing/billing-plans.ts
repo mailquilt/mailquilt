@@ -101,6 +101,17 @@ const STATUS_LABELS: Record<BillingStatus, string> = {
 /** Returns the static pricing and inclusion metadata for a hosted Plan. */
 export const planDefinition = (plan: Plan) => PLAN_BY_ID[plan];
 
+/**
+ * Returns an eligible starting plan for checkout flows so multi-organization
+ * trials and beta accounts never preselect disabled Pro/Scale options.
+ */
+export const initialEligiblePlan = (
+  account: Pick<BillingAccount, "organizationCount" | "plan">
+) =>
+  account.organizationCount > 1 && account.plan !== "agency"
+    ? ("agency" satisfies Plan)
+    : account.plan;
+
 /** Returns a Plan's description parameterized by billing interval so add-on prices match the chosen cadence. */
 export const planDescription = (plan: Plan, interval: BillingInterval) => {
   const def = PLAN_BY_ID[plan];

@@ -10,7 +10,6 @@ import {
   INCOMING_WEBHOOK_AUTH_MODES,
   IncomingWebhookAuthHeader,
   IncomingWebhookAuthModeSchema,
-  IncomingWebhookName,
   MAX_INCOMING_WEBHOOK_SECRET_LENGTH,
   hasRole,
 } from "@repo/domain";
@@ -55,11 +54,11 @@ import {
   formatWebhookDateTime,
   incomingWebhookErrorMessage,
   supportsCustomAuthHeader,
+  validateIncomingWebhookName,
   WEBHOOK_AUTH_MODE_SELECT_ITEMS,
   WEBHOOK_AUTH_MODE_SHORT_LABELS,
 } from "./incoming-webhooks-shared.ts";
 
-const decodeName = Schema.decodeUnknownOption(IncomingWebhookName);
 const decodeHeader = Schema.decodeUnknownOption(IncomingWebhookAuthHeader);
 const decodeAuthMode = Schema.decodeUnknownSync(IncomingWebhookAuthModeSchema);
 
@@ -311,10 +310,10 @@ const CreateIncomingWebhookDialog = ({
 
           const nextErrors: CreateWebhookFormErrors = {};
 
-          const parsedName = decodeName(name);
+          const nameResult = validateIncomingWebhookName(name);
 
-          if (Option.isNone(parsedName)) {
-            nextErrors.name = "Enter a name for the webhook.";
+          if (!nameResult.ok) {
+            nextErrors.name = nameResult.error;
           }
 
           let parsedHeader: string | null = null;
@@ -354,7 +353,7 @@ const CreateIncomingWebhookDialog = ({
             return;
           }
 
-          if (Option.isNone(parsedName)) {
+          if (!nameResult.ok) {
             return;
           }
 
@@ -362,7 +361,7 @@ const CreateIncomingWebhookDialog = ({
             {
               authHeader: parsedHeader,
               authMode,
-              name: parsedName.value,
+              name: nameResult.value,
               secret: secret.trim(),
             },
             {
@@ -419,7 +418,15 @@ const CreateIncomingWebhookDialog = ({
             label="Signature verification"
             onValueChange={(value) => {
               if (Predicate.isString(value)) {
-                setAuthMode(decodeAuthMode(value));
+                const nextMode = decodeAuthMode(value);
+                setAuthMode(nextMode);
+
+                if (
+                  !supportsCustomAuthHeader(nextMode) &&
+                  errors.authHeader !== undefined
+                ) {
+                  setErrors((prev) => ({ ...prev, authHeader: undefined }));
+                }
               }
             }}
             value={authMode}
@@ -735,6 +742,7 @@ const IncomingWebhookRow = ({
 
         <div className="flex items-center justify-end gap-1.5">
           <Button
+            className="h-8 max-sm:h-9"
             onClick={() => onEdit(webhook)}
             size="sm"
             type="button"
@@ -745,7 +753,7 @@ const IncomingWebhookRow = ({
 
           <DropdownMenu>
             <DropdownMenu.Trigger
-              className="mq-press inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+              className="mq-press inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-9"
               ref={menuButtonRef}
               render={
                 <button

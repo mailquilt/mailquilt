@@ -7,7 +7,7 @@ import type {
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { Option, Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 import type { Redacted } from "effect";
 import {
   createContext,
@@ -35,10 +35,40 @@ export const organizationsQueryKey = (accountId: string) =>
 const STORAGE_KEY = "mailquilt.organization";
 const REAUTH_STORAGE_KEY = "mailquilt.reauth-organization";
 
-const readRemembered = () => {
+const RememberedOrganizationSchema = Schema.Struct({
+  organizationId: Schema.String,
+  userId: Schema.String,
+});
+
+const decodeRememberedOrganization = Schema.decodeUnknownOption(
+  Schema.fromJsonString(RememberedOrganizationSchema)
+);
+
+const readRememberedFrom = (storage: Storage, userId: string | null) => {
+  if (userId === null) {
+    return null;
+  }
+
+  const raw = storage.getItem(STORAGE_KEY);
+
+  if (raw === null) {
+    return null;
+  }
+
+  const parsed = decodeRememberedOrganization(raw);
+
+  if (Option.isSome(parsed) && parsed.value.userId === userId) {
+    return parsed.value.organizationId;
+  }
+
+  return null;
+};
+
+const readRemembered = (userId: string | null) => {
   try {
     return (
-      sessionStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(STORAGE_KEY)
+      readRememberedFrom(sessionStorage, userId) ??
+      readRememberedFrom(localStorage, userId)
     );
   } catch {
     return null;
@@ -56,10 +86,17 @@ export const resolveCachedActiveOrganizationId = (queryClient: QueryClient) => {
     queryKey: ["organizations"],
   });
 
+  let accountId: string | null = null;
   let organizations: readonly Organization[] | undefined;
 
   for (const [key, data] of entries) {
-    if (key.length === 2 && data !== undefined && data.length > 0) {
+    if (
+      key.length === 2 &&
+      Predicate.isString(key[1]) &&
+      data !== undefined &&
+      data.length > 0
+    ) {
+      [, accountId] = key;
       organizations = data;
       break;
     }
@@ -69,7 +106,7 @@ export const resolveCachedActiveOrganizationId = (queryClient: QueryClient) => {
     return null;
   }
 
-  const remembered = readRemembered();
+  const remembered = readRemembered(accountId);
 
   const active =
     organizations.find((organization) => organization.id === remembered) ??
@@ -143,10 +180,18 @@ const peekOrganizationForReauth = (userId: string | null) => {
   }
 };
 
-const remember = (organizationId: string) => {
+/**
+ * Remembers the active Organization in tab and browser storage, bound to
+ * `userId` so another account signing in on the same browser never inherits it.
+ */
+export const rememberOrganization = (
+  userId: string,
+  organizationId: string
+) => {
   try {
-    sessionStorage.setItem(STORAGE_KEY, organizationId);
-    localStorage.setItem(STORAGE_KEY, organizationId);
+    const serialized = JSON.stringify({ organizationId, userId });
+    sessionStorage.setItem(STORAGE_KEY, serialized);
+    localStorage.setItem(STORAGE_KEY, serialized);
 
     return true;
   } catch {
@@ -154,9 +199,12 @@ const remember = (organizationId: string) => {
   }
 };
 
-const keepForThisTab = (organizationId: string) => {
+const keepForThisTab = (userId: string, organizationId: string) => {
   try {
-    sessionStorage.setItem(STORAGE_KEY, organizationId);
+    sessionStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ organizationId, userId })
+    );
 
     return true;
   } catch {
@@ -175,10 +223,17 @@ export const clearRemembered = () => {
   }
 };
 
-const replaceRememberedIfMatching = (previousId: string, nextId: string) => {
+const replaceRememberedIfMatching = (
+  userId: string,
+  previousId: string,
+  nextId: string
+) => {
   try {
-    if (localStorage.getItem(STORAGE_KEY) === previousId) {
-      localStorage.setItem(STORAGE_KEY, nextId);
+    if (readRememberedFrom(localStorage, userId) === previousId) {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ organizationId: nextId, userId })
+      );
     }
 
     return true;
@@ -373,7 +428,7 @@ export const useOrganizationsController = (
   sessionRefetching = false
 ) => {
   const [chosenId, setChosenId] = useState(
-    () => peekOrganizationForReauth(accountId) ?? readRemembered()
+    () => peekOrganizationForReauth(accountId) ?? readRemembered(accountId)
   );
 
   const [trackedAccountId, setTrackedAccountId] = useState(accountId);
@@ -399,7 +454,9 @@ export const useOrganizationsController = (
 
     if (restored !== null) {
       setChosenId(restored);
-    } else if (trackedAccountId !== null) {
+    } else if (trackedAccountId === null) {
+      setChosenId(readRemembered(accountId));
+    } else {
       setChosenId(null);
     }
   }
@@ -424,10 +481,16 @@ export const useOrganizationsController = (
     queryKey: organizationsQueryKey(accountId ?? ""),
   });
 
-  const choose = useCallback((organizationId: string) => {
-    remember(organizationId);
-    setChosenId(organizationId);
-  }, []);
+  const choose = useCallback(
+    (organizationId: string) => {
+      if (accountId !== null) {
+        rememberOrganization(accountId, organizationId);
+      }
+
+      setChosenId(organizationId);
+    },
+    [accountId]
+  );
 
   const clearChoice = useCallback(() => {
     clearRemembered();
@@ -482,16 +545,24 @@ export const useOrganizationsController = (
   const activeId = active?.id;
 
   useEffect(() => {
-    if (activeId !== undefined) {
-      keepForThisTab(activeId);
+    if (accountId !== null && activeId !== undefined) {
+      keepForThisTab(accountId, activeId);
     }
-  }, [activeId]);
+  }, [accountId, activeId]);
 
   useEffect(() => {
-    if (fallbackNotice !== null && activeId !== undefined) {
-      replaceRememberedIfMatching(fallbackNotice.previousId, activeId);
+    if (
+      accountId !== null &&
+      fallbackNotice !== null &&
+      activeId !== undefined
+    ) {
+      replaceRememberedIfMatching(
+        accountId,
+        fallbackNotice.previousId,
+        activeId
+      );
     }
-  }, [activeId, fallbackNotice]);
+  }, [accountId, activeId, fallbackNotice]);
 
   const { refetch } = query;
 

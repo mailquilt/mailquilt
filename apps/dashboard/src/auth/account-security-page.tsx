@@ -21,6 +21,7 @@ import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
+import { PageAreaLoading } from "../layout/page-states.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
@@ -132,7 +133,7 @@ const downloadBackupCodes = (codes: readonly string[]) => {
   document.body.append(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
 const describeUserAgent = (userAgent: string | null | undefined) => {
@@ -789,6 +790,22 @@ const TwoFactorTab = () => {
   );
 
   const [localEnabled, setLocalEnabled] = useState<boolean | null>(null);
+
+  const [prevAccountEnabled, setPrevAccountEnabled] = useState(
+    account.twoFactorEnabled === true
+  );
+
+  const serverEnabled = account.twoFactorEnabled === true;
+
+  if (prevAccountEnabled !== serverEnabled) {
+    setPrevAccountEnabled(serverEnabled);
+    setLocalEnabled(null);
+
+    if (!serverEnabled) {
+      setRevealedCodes(null);
+    }
+  }
+
   const regenDialog = useDialog();
   const disableDialog = useDialog();
   const regenButtonRef = useRef<HTMLButtonElement>(null);
@@ -1226,29 +1243,22 @@ export const AccountSecurityPage = ({
   const navigate = useNavigate();
   const tabsId = useId();
   const instanceStatus = useInstanceStatus();
+
+  if (loadingFirstTime(instanceStatus)) {
+    return <PageAreaLoading label="Loading account security" />;
+  }
+
   const hosted = instanceStatus.data?.hosted === true;
-
-  const waitingForEmailsTab =
-    activeTab === "emails" && instanceStatus.isPending;
-
   const tabs = hosted ? HOSTED_TABS : BASE_TABS;
 
   const resolvedTab: AccountSecurityTab =
-    activeTab === "emails" && !hosted && !waitingForEmailsTab
-      ? "two-factor"
-      : activeTab;
+    activeTab === "emails" && !hosted ? "two-factor" : activeTab;
 
   const activeTabVisible = tabs.some((tab) => tab.id === resolvedTab);
 
   let panel: React.ReactNode = <TwoFactorTab />;
 
-  if (waitingForEmailsTab) {
-    panel = (
-      <div className="pt-2">
-        <PatchLoader />
-      </div>
-    );
-  } else if (resolvedTab === "sessions") {
+  if (resolvedTab === "sessions") {
     panel = <SessionsTab />;
   } else if (resolvedTab === "emails") {
     panel = <OnboardingEmailsSection />;

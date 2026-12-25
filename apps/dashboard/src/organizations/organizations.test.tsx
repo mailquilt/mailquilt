@@ -186,6 +186,12 @@ const BillingInvalidationHarness = () => {
   );
 };
 
+const ActiveOrgDisplay = () => {
+  const { active } = useOrganizations();
+
+  return <p>Active: {active?.name ?? "none"}</p>;
+};
+
 describe("organizations", () => {
   beforeEach(() => {
     server.use(...DEFAULT_HANDLERS);
@@ -483,5 +489,54 @@ describe("organizations", () => {
     await expect
       .poll(billingInvalidationState)
       .toStrictEqual({ acme: true, bolt: true });
+  });
+
+  it("ignores remembered organization storage bound to a different user", async () => {
+    localStorage.setItem(
+      "mailquilt.organization",
+      JSON.stringify({ organizationId: BOLT.id, userId: "other-user" })
+    );
+    sessionStorage.setItem(
+      "mailquilt.organization",
+      JSON.stringify({ organizationId: BOLT.id, userId: "other-user" })
+    );
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "s2", token: "t2" },
+          user: {
+            email: "ada@example.com",
+            id: "ada-user",
+            instanceAdmin: false,
+            name: "Ada",
+          },
+        })
+      ),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT])),
+      ...DEFAULT_HANDLERS
+    );
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routeTree: createRootRoute({
+        component: () => (
+          <SignedInApp>
+            <ActiveOrgDisplay />
+          </SignedInApp>
+        ),
+      }),
+    });
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await expect(
+      screen.findByText(`Active: ${ACME.name}`)
+    ).resolves.toBeDefined();
   });
 });

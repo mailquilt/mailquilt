@@ -6,8 +6,10 @@ import {
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 import { flow, Schema } from "effect";
 
+import { loadingFirstTime } from "../../../api.ts";
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { useInstanceStatus } from "../../../instance/instance-api.ts";
+import { PageAreaLoading } from "../../../layout/page-states.tsx";
 import { OrganizationSettingsPage } from "../../../organizations/organization-settings-page.tsx";
 import type { OrganizationSettingsTab } from "../../../organizations/organization-settings-page.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
@@ -136,6 +138,10 @@ const Settings = () => {
         title="Settings"
       />
     );
+  }
+
+  if (loadingFirstTime(instanceStatus)) {
+    return <PageAreaLoading label="Loading settings" />;
   }
 
   const { returnToCampaign } = search;

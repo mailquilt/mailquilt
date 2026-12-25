@@ -322,4 +322,81 @@ describe("Organization settings: Incoming webhooks tab", () => {
       screen.findByText("No incoming webhooks yet")
     ).resolves.toBeDefined();
   });
+
+  it("clears custom header errors when switching presets and preserves domain schema name errors", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOKS_URL, () => HttpResponse.json([TYPEFORM_HOOK])),
+      http.get(LISTS_URL, () => HttpResponse.json([]))
+    );
+
+    renderWithOrganizations(
+      <OrganizationSettingsPage
+        activeTab="incoming-webhooks"
+        organization={ADMIN_ORG}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add incoming webhook" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Add incoming webhook",
+    });
+
+    fireEvent.change(within(dialog).getByLabelText("Webhook name"), {
+      target: { value: "a".repeat(200) },
+    });
+
+    const presetSelect = within(dialog).getByRole("combobox", {
+      name: "Signature verification",
+    });
+
+    fireEvent.click(presetSelect);
+
+    const customOption = await screen.findByRole("option", {
+      name: "Custom HMAC (X-Webhook-Signature)",
+    });
+
+    fireEvent.pointerDown(customOption, { pointerType: "mouse" });
+    fireEvent.pointerUp(customOption, { pointerType: "mouse" });
+    fireEvent.click(customOption);
+
+    fireEvent.change(within(dialog).getByLabelText("Header name"), {
+      target: { value: "bad header!" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Signing secret"), {
+      target: { value: "test-secret-aaaa" },
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create webhook" })
+    );
+
+    await within(dialog).findByText(
+      "Header names can contain only letters, numbers, and hyphens."
+    );
+    expect(
+      within(dialog).getByText("Use at most 120 characters.")
+    ).toBeDefined();
+
+    fireEvent.click(presetSelect);
+
+    const typeformOption = await screen.findByRole("option", {
+      name: "Typeform (Typeform-Signature)",
+    });
+
+    fireEvent.pointerDown(typeformOption, { pointerType: "mouse" });
+    fireEvent.pointerUp(typeformOption, { pointerType: "mouse" });
+    fireEvent.click(typeformOption);
+
+    await waitFor(() => {
+      expect(
+        within(dialog).queryByText(
+          "Header names can contain only letters, numbers, and hyphens."
+        )
+      ).toBeNull();
+    });
+  });
 });

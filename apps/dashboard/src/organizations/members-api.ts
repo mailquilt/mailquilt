@@ -288,6 +288,7 @@ export const useAcceptInvitationWithNewAccount = () =>
       return {
         organization,
         signedIn: refreshed.ok && refreshed.hasSession,
+        userId: refreshed.userId,
       };
     },
   });

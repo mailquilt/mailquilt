@@ -691,4 +691,58 @@ describe("sign-in form", () => {
       delete window.turnstile;
     }
   });
+
+  it("syncs step mode when initialTwoFactor changes after mount", () => {
+    const queryClient = createTestQueryClient();
+
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <SignInForm initialTwoFactor={false} />
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByLabelText("Email")).toBeDefined();
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <SignInForm initialTwoFactor />
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByLabelText("Verification code")).toBeDefined();
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <SignInForm initialTwoFactor={false} />
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByLabelText("Email")).toBeDefined();
+  });
+
+  it("shows an error if session refresh returns no active session after sign-in", async () => {
+    server.use(
+      http.post("*/api/auth/sign-in/email", () =>
+        HttpResponse.json({
+          token: "test-token",
+          user: { email: "ada@example.com", id: "u1", name: "Ada" },
+        })
+      ),
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null))
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SignInForm />
+      </QueryClientProvider>
+    );
+
+    submit();
+
+    await expect(
+      screen.findByText(
+        "Mailquilt couldn’t be reached. Check your connection, then try again."
+      )
+    ).resolves.toBeDefined();
+  });
 });

@@ -205,6 +205,7 @@ export const TrackingDomainCloudflareDialog = ({
 
         <InputGroup
           className="w-full max-sm:h-11 pointer-coarse:h-11"
+          disabled={publish.isPending}
           error={
             tokenError === undefined
               ? undefined
@@ -244,6 +245,7 @@ export const TrackingDomainCloudflareDialog = ({
           <InputGroup.Addon align="end">
             <InputGroup.Button
               aria-label={tokenVisible ? "Hide token" : "Show token"}
+              disabled={publish.isPending}
               onClick={() => setTokenVisible((shown) => !shown)}
               variant="ghost"
             >
@@ -272,7 +274,7 @@ export const TrackingDomainCloudflareDialog = ({
                 Planned change for zone {preview.zoneName}
               </p>
               <Button
-                aria-disabled={publish.isPending || undefined}
+                disabled={publish.isPending}
                 onClick={() => {
                   if (publish.isPending) {
                     return;

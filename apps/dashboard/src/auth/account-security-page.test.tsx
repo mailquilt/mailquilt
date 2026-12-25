@@ -594,4 +594,68 @@ describe("Account security page", () => {
       )
     ).toBeNull();
   });
+
+  it("waits for instance status before rendering AccountSecurityPage tabs", async () => {
+    const { promise: statusGate, resolve: releaseStatus } =
+      Promise.withResolvers<undefined>();
+
+    const account: Account = {
+      email: "priya@fernhillcoffee.com",
+      id: "usr_1",
+      instanceAdmin: false,
+      name: "Priya Shah",
+      twoFactorEnabled: false,
+    };
+
+    const root = createRootRoute({ component: Outlet });
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/account"] }),
+      routeTree: root.addChildren([
+        createRoute({
+          component: () => <AccountSecurityPage activeTab="two-factor" />,
+          getParentRoute: () => root,
+          path: "/account",
+        }),
+      ]),
+    });
+
+    server.use(
+      http.get("*/api/instance", async () => {
+        await statusGate;
+
+        return HttpResponse.json({
+          hosted: true,
+          imageUploadsEnabled: false,
+          magicLinkEnabled: true,
+          publicPagesOrigin: null,
+          setUp: true,
+          signUp: "open",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        });
+      })
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Toasty>
+          <AccountContext value={account}>
+            <RouterProvider router={router} />
+          </AccountContext>
+        </Toasty>
+      </QueryClientProvider>
+    );
+
+    expect(
+      screen.queryByRole("heading", { name: "Account security" })
+    ).toBeNull();
+
+    releaseStatus(undefined);
+
+    await screen.findByRole("heading", { name: "Account security" });
+    expect(screen.getByRole("tab", { name: "Emails" })).toBeDefined();
+  });
 });

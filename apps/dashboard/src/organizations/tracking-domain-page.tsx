@@ -288,6 +288,7 @@ const DomainEntryForm = ({
   cnameTarget,
   defaultValue,
   error,
+  hosted,
   inputRef,
   onCancel,
   onClearError,
@@ -300,6 +301,7 @@ const DomainEntryForm = ({
   readonly cnameTarget: string | null;
   readonly defaultValue: string;
   readonly error: Error | null;
+  readonly hosted: boolean;
   readonly inputRef: React.RefObject<HTMLInputElement | null>;
   readonly onCancel?: () => void;
   readonly onClearError: () => void;
@@ -352,12 +354,15 @@ const DomainEntryForm = ({
         <Banner
           description={
             <span>
-              Open and click tracking stop using{" "}
+              Previously sent open and click links on{" "}
               <span className="mq-inline-mono">
                 <Breakable value={defaultValue} />
               </span>{" "}
-              until the new hostname passes CNAME verification. Previously sent
-              links remain valid only if the old DNS record stays in place.
+              stop working immediately after saving, even if the old DNS record
+              stays in place.{" "}
+              {hosted
+                ? "Open and click tracking stay paused until the new hostname passes CNAME verification."
+                : "Open and click tracking will only accept the new hostname after saving."}
             </span>
           }
           title="Changing this hostname resets verification"
@@ -1136,6 +1141,7 @@ const ClearTrackingDomainDialog = ({
   error,
   finalFocus,
   formId,
+  hosted,
   onConfirm,
   onExited,
   onOpenChange,
@@ -1146,40 +1152,49 @@ const ClearTrackingDomainDialog = ({
   readonly error: Error | null;
   readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly formId: string;
+  readonly hosted: boolean;
   readonly onConfirm: () => void;
   readonly onExited: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
-}) => (
-  <ActionDialog
-    actionLabel="Clear domain"
-    busy={busy}
-    description={`Clearing removes ${domain ?? "this tracking domain"} and falls back to the default tracking host. Previously sent links remain valid only if the old DNS record stays in place.`}
-    destructive
-    finalFocus={finalFocus}
-    formId={formId}
-    onExited={onExited}
-    onOpenChange={onOpenChange}
-    open={open}
-    title="Clear tracking domain?"
-  >
-    <form
-      id={formId}
-      onSubmit={(event) => {
-        event.preventDefault();
-        onConfirm();
-      }}
+}) => {
+  const hostLabel = domain ?? "this tracking domain";
+
+  const description = hosted
+    ? `Clearing removes ${hostLabel} and immediately stops previously sent open and click links on it from working, even if its DNS record stays in place. On hosted installs, clearing disables open and click tracking with no fallback host.`
+    : `Clearing removes ${hostLabel} and immediately stops previously sent open and click links on it from working, even if its DNS record stays in place. New emails fall back to the default tracking host.`;
+
+  return (
+    <ActionDialog
+      actionLabel="Clear domain"
+      busy={busy}
+      description={description}
+      destructive
+      finalFocus={finalFocus}
+      formId={formId}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Clear tracking domain?"
     >
-      {error === null ? null : (
-        <Banner
-          role="alert"
-          title={saveErrorMessage(error, "clear")}
-          variant="error"
-        />
-      )}
-    </form>
-  </ActionDialog>
-);
+      <form
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onConfirm();
+        }}
+      >
+        {error === null ? null : (
+          <Banner
+            role="alert"
+            title={saveErrorMessage(error, "clear")}
+            variant="error"
+          />
+        )}
+      </form>
+    </ActionDialog>
+  );
+};
 
 /**
  * Dedicated `/settings/tracking-domain` guided setup page (Direction A + B
@@ -1377,6 +1392,7 @@ export const TrackingDomainPage = ({
             cnameTarget={cnameTarget}
             defaultValue={trackingDomain}
             error={saveError}
+            hosted={hosted}
             inputRef={focus.domainInputRef}
             onCancel={handleCancelEditing}
             onClearError={() => update.reset()}
@@ -1402,6 +1418,7 @@ export const TrackingDomainPage = ({
                 cnameTarget={cnameTarget}
                 defaultValue=""
                 error={saveError}
+                hosted={hosted}
                 inputRef={focus.domainInputRef}
                 onClearError={() => update.reset()}
                 onSubmit={handleSaveDomain}
@@ -1557,6 +1574,7 @@ export const TrackingDomainPage = ({
           trackingDomain === null ? focus.domainInputRef : clearButtonRef
         }
         formId={clearFormId}
+        hosted={hosted}
         key={clearDialog.key}
         onConfirm={handleClearDomain}
         onExited={clearDialog.handleExited}

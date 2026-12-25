@@ -59,6 +59,7 @@ export type Problem =
 /** Remaining trial send capacity derived from a hosted trialing Billing Account. */
 export interface TrialCapInfo {
   readonly allowance: number;
+  readonly isBillingAccountOwner: boolean;
   readonly remaining: number;
   readonly sentCount: number;
 }
@@ -81,6 +82,7 @@ export const resolveTrialCap = (billing: OrganizationBilling | undefined) => {
 
   return {
     allowance,
+    isBillingAccountOwner: billing.billingAccount.isBillingAccountOwner,
     remaining: Math.max(0, allowance - sentCount),
     sentCount,
   } satisfies TrialCapInfo;
@@ -593,12 +595,16 @@ const buildTrialCapCheck = ({
     description = `${formatCount(counted)} ${recipientWord} exceeds your ${formatCount(trialCap.remaining)}-send trial limit.`;
   }
 
+  const canChoosePlan = isOwner && trialCap.isBillingAccountOwner;
+
   return {
-    action: isOwner ? { href: "/billing", label: "Choose a plan" } : undefined,
+    action: canChoosePlan
+      ? { href: "/billing", label: "Choose a plan" }
+      : undefined,
     description,
     id: "trial-cap",
     mark: "fail",
-    ownerOnly: !isOwner,
+    ownerOnly: !canChoosePlan,
     title: "Exceeds free trial send limit",
   } satisfies PreflightCheck;
 };
