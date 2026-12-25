@@ -48,7 +48,7 @@ A control marked **planned** isn't built yet and names the issue that builds it.
   - inviting a member, changing a role, or removing a member
   - turning off 2FA
   - deleting the Organization
-- **Hosted** (#38): Turnstile is enforced on sign-up and sign-in (`MAILQUILT_HOSTED=true`).
+- **Hosted** (#38): Turnstile is enforced on sign-up, sign-in, password-reset requests, and verification-email resends (`MAILQUILT_HOSTED=true`).
 - **Self-hosted:** invite-only by default; a first-run wizard creates the instance admin.
 
 ### Authorization and tenant isolation

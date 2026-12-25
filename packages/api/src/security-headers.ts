@@ -66,7 +66,10 @@ const TOKEN_PUBLIC_PREFIXES = [
   "/abuse",
 ] as const;
 
-const TOKEN_DASHBOARD_PREFIXES = ["/reset-password"] as const;
+const TOKEN_DASHBOARD_PREFIXES = [
+  "/invitations/accept",
+  "/reset-password",
+] as const;
 
 const NON_DASHBOARD_PREFIXES = [
   "/api",

@@ -434,28 +434,44 @@ export const OrganizationsLive = Layer.effect(
       updatePostalAddress: (postalAddress) =>
         Effect.gen(function* updatePostalAddress() {
           const organizationId = yield* currentOrganizationId;
-          const role = yield* currentRole;
+          const actorId = yield* currentUserId;
 
-          const [row] = yield* db
-            .update(organizations)
-            .set({ postalAddress, updatedAt: sql`now()` })
-            .where(eq(organizations.id, organizationId))
-            .returning(ORGANIZATION_COLUMNS)
-            .pipe(Effect.orDie);
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updatePostalAddressInsideTransaction() {
+                // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
 
-          if (row === undefined) {
-            return yield* new OrganizationNotFound();
-          }
+                const [row] = yield* db
+                  .update(organizations)
+                  .set({ postalAddress, updatedAt: sql`now()` })
+                  .where(eq(organizations.id, organizationId))
+                  .returning(ORGANIZATION_COLUMNS)
+                  .pipe(Effect.orDie);
 
-          const ownBillingAccount = yield* optionalOwnBillingAccount(
-            row.billingAccountId
-          );
+                if (row === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
 
-          return yield* decodeOrganizationRow({
-            ...row,
-            ownBillingAccount,
-            role,
-          }).pipe(Effect.orDie);
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  row.billingAccountId,
+                  actorId
+                );
+
+                return yield* decodeOrganizationRow({
+                  ...row,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       updateTrackingDomain: (trackingDomain) =>

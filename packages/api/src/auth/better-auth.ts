@@ -278,6 +278,10 @@ const TurnstileBody = Schema.Struct({
   turnstileToken: Schema.optionalKey(Schema.String),
 });
 
+const OAuthCallbackParams = Schema.Struct({
+  id: Schema.String,
+});
+
 const TwoFactorUser = Schema.Struct({
   twoFactorEnabled: Schema.optional(Schema.NullOr(Schema.Boolean)),
 });
@@ -339,7 +343,8 @@ const requiresHostedCaptchaBefore = (
   (path === "/sign-in/email" && !skipInternalSignInChecks) ||
   path === "/sign-in/magic-link" ||
   path === "/sign-in/social" ||
-  path === "/request-password-reset";
+  path === "/request-password-reset" ||
+  path === "/send-verification-email";
 
 const clientIpFromHeaders = (headers: Headers | undefined) =>
   headers?.get(CLIENT_IP_HEADER) ?? null;
@@ -1339,10 +1344,18 @@ const makeAuth: Effect.Effect<
 
               if (path.includes("magic-link")) {
                 authMethod = "magic_link";
-              } else if (path === "/callback/google") {
-                authMethod = "google";
-              } else if (path === "/callback/github") {
-                authMethod = "github";
+              } else if (path === "/callback/:id") {
+                const callbackParams = Schema.decodeUnknownOption(
+                  OAuthCallbackParams
+                )(ctx?.params);
+
+                if (Option.isSome(callbackParams)) {
+                  if (callbackParams.value.id === "google") {
+                    authMethod = "google";
+                  } else if (callbackParams.value.id === "github") {
+                    authMethod = "github";
+                  }
+                }
               }
 
               captureAuthTelemetry({
@@ -1535,6 +1548,16 @@ const makeAuth: Effect.Effect<
             assertSignUpPasswordLength(password.value.password);
             await checkPasswordNotCompromised(password.value.password);
             await checkNewAccountAllowed(email.value.email);
+
+            const verificationDecision = await runPromise(
+              consumeForEmail(
+                "verification-email",
+                email.value.email,
+                EMAIL_LINK_PER_ADDRESS
+              )
+            );
+
+            assertRateLimitAllowed(verificationDecision);
             await revokeUnprovenUnverifiedUser(email.value.email);
 
             // WARNING: pre-hash outside Better Auth's sign-up database transaction so scrypt (33-150ms) never holds a Postgres pool connection; single-use and scoped strictly to this request's AsyncLocalStorage store.

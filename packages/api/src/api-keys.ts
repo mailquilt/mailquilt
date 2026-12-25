@@ -30,7 +30,7 @@ export const ApiKeysHandlers = HttpApiBuilder.group(
       )
       .handle("revoke", ({ params }) =>
         revokeApiKey(params.apiKeyId).pipe(
-          asWritableMemberOf(params.organizationId, "admin"),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

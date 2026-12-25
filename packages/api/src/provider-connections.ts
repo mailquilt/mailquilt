@@ -203,7 +203,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
       })
       .handle("delete", ({ params }) =>
         deleteProviderConnection(params.providerConnectionId).pipe(
-          asWritableMemberOf(params.organizationId, "admin"),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
@@ -447,7 +447,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
       )
       .handle("removeSmtpBounceMailbox", ({ params }) =>
         removeSmtpBounceMailbox(params.providerConnectionId).pipe(
-          asWritableMemberOf(params.organizationId, "admin"),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
@@ -498,7 +498,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
       )
       .handle("removeSmtpWebhookSecret", ({ params }) =>
         removeSmtpWebhookSigningSecret(params.providerConnectionId).pipe(
-          asWritableMemberOf(params.organizationId, "admin"),
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

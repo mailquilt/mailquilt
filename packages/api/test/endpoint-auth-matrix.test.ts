@@ -533,7 +533,7 @@ const ENDPOINT_AUTH_MATRIX = {
     access: "api-key",
     call: (client, { contactId, organizationId }) =>
       client.contacts.exportContact({ params: { contactId, organizationId } }),
-    scopes: ["contacts:read"],
+    scopes: ["contacts:read", "events:read"],
   },
   "GET /api/organizations/:organizationId/contacts/export": {
     access: "session-only",

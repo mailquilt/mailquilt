@@ -138,7 +138,6 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
-          BillingAccountReadOnlyError,
           IncomingWebhookNotFoundError,
           RateLimitedError,
         ],

@@ -112,13 +112,13 @@ export class Organizations extends Context.Service<
       OrganizationNotFound | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
-    /** Saves the postal address every Campaign of the Organization ends with. */
+    /** Saves the postal address every Campaign of the Organization ends with, rechecking acting admin/owner under lock. */
     readonly updatePostalAddress: (
       postalAddress: string
     ) => Effect.Effect<
       Organization,
-      OrganizationNotFound,
-      CurrentOrganization | CurrentMembership
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
     >;
     /** Sets or clears the custom hostname used for open and click tracking links, clearing verification state when changed and rechecking acting admin/owner under lock. */
     readonly updateTrackingDomain: (

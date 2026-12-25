@@ -107,7 +107,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
     ]),
   ],
   ["contacts.detachTags", requireAnyScope("contacts:write", "tags:write")],
-  ["contacts.exportContact", requireScope("contacts:read")],
+  ["contacts.exportContact", requireAllScopes("contacts:read", "events:read")],
   ["contacts.get", requireScope("contacts:read")],
   [
     "contacts.list",
