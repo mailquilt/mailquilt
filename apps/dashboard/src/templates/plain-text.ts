@@ -46,11 +46,23 @@ const NAMED_ENTITIES = new Map<string, string>([
 const ENTITY_PATTERN =
   /&(?:#(?<dec>\d+)|#x(?<hex>[0-9a-fA-F]+)|(?<named>[a-zA-Z]+));/gu;
 
-const STYLE_ATTR_PATTERN =
-  /\bstyle\s*=\s*(?:"(?<dq>[^"]*)"|'(?<sq>[^']*)'|(?<uq>[^\s"'=<>`]+))/iu;
+const IMPORTANT_SUFFIX = "!important";
 
-const DISPLAY_NONE_PATTERN =
-  /(?:^|;)\s*display\s*:\s*none(?:\s*!important)?\s*(?:;|$)/iu;
+const isWhitespace = (ch: string) =>
+  ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f";
+
+const isRawTagBoundary = (ch: string | undefined) =>
+  ch === ">" || ch === "/" || (ch !== undefined && isWhitespace(ch));
+
+const skipWhitespace = (input: string, start: number) => {
+  let cursor = start;
+
+  while (cursor < input.length && isWhitespace(input[cursor] ?? "")) {
+    cursor += 1;
+  }
+
+  return cursor;
+};
 
 const decodeNumericEntity = (raw: string, radix: number, fallback: string) => {
   const code = Number.parseInt(raw, radix);
@@ -102,17 +114,136 @@ const findTagEnd = (html: string, start: number) => {
   return -1;
 };
 
-const hasDisplayNone = (attributes: string) => {
-  const match = STYLE_ATTR_PATTERN.exec(attributes);
+const readAttrValue = (input: string, start: number) => {
+  const first = input[start];
 
-  if (match === null) {
-    return false;
+  if (first === '"' || first === "'") {
+    const end = input.indexOf(first, start + 1);
+
+    if (end === -1) {
+      return { next: input.length, value: input.slice(start + 1) };
+    }
+
+    return { next: end + 1, value: input.slice(start + 1, end) };
   }
 
-  const rawStyle =
-    match.groups?.["dq"] ?? match.groups?.["sq"] ?? match.groups?.["uq"] ?? "";
+  let end = start;
 
-  return DISPLAY_NONE_PATTERN.test(decodeHtmlEntities(rawStyle));
+  while (end < input.length && !isWhitespace(input[end] ?? "")) {
+    end += 1;
+  }
+
+  return { next: end, value: input.slice(start, end) };
+};
+
+const styleDeclaresDisplayNone = (rawStyle: string) => {
+  const declarations = decodeHtmlEntities(rawStyle).split(";");
+
+  for (const declaration of declarations) {
+    const colon = declaration.indexOf(":");
+
+    if (colon === -1) {
+      continue;
+    }
+
+    const property = declaration.slice(0, colon).trim().toLowerCase();
+
+    if (property !== "display") {
+      continue;
+    }
+
+    let value = declaration
+      .slice(colon + 1)
+      .trim()
+      .toLowerCase();
+
+    if (value.endsWith(IMPORTANT_SUFFIX)) {
+      value = value.slice(0, -IMPORTANT_SUFFIX.length).trim();
+    }
+
+    if (value === "none") {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const hasDisplayNone = (attributes: string) => {
+  let index = 0;
+
+  while (index < attributes.length) {
+    const nameStart = skipWhitespace(attributes, index);
+
+    if (nameStart >= attributes.length) {
+      break;
+    }
+
+    let nameEnd = nameStart;
+
+    while (nameEnd < attributes.length) {
+      const ch = attributes[nameEnd] ?? "";
+
+      if (ch === "=" || ch === "/" || isWhitespace(ch)) {
+        break;
+      }
+
+      nameEnd += 1;
+    }
+
+    if (nameEnd === nameStart) {
+      index = nameStart + 1;
+      continue;
+    }
+
+    const name = attributes.slice(nameStart, nameEnd).toLowerCase();
+    const afterName = skipWhitespace(attributes, nameEnd);
+
+    if (attributes[afterName] !== "=") {
+      index = afterName;
+      continue;
+    }
+
+    const valueStart = skipWhitespace(attributes, afterName + 1);
+    const { next, value } = readAttrValue(attributes, valueStart);
+
+    if (name === "style") {
+      return styleDeclaresDisplayNone(value);
+    }
+
+    index = next;
+  }
+
+  return false;
+};
+
+const findClosingRawTagEnd = (html: string, start: number, tagName: string) => {
+  let searchFrom = start;
+
+  while (searchFrom < html.length) {
+    const candidate = html.indexOf("</", searchFrom);
+
+    if (candidate === -1) {
+      return -1;
+    }
+
+    const nameStart = candidate + 2;
+    const nameEnd = nameStart + tagName.length;
+
+    if (
+      nameEnd < html.length &&
+      html.slice(nameStart, nameEnd).toLowerCase() === tagName &&
+      isRawTagBoundary(html[nameEnd])
+    ) {
+      const close = html.indexOf(">", nameEnd);
+
+      return close === -1 ? -1 : close + 1;
+    }
+
+    searchFrom = nameStart;
+  }
+
+  return -1;
 };
 
 const readTagInfo = (html: string, start: number) => {
@@ -145,7 +276,10 @@ const readTagInfo = (html: string, start: number) => {
   const isSelfClosing =
     !isClosing && (raw.endsWith("/") || VOID_TAGS.has(name));
 
-  const hidden = !isClosing && hasDisplayNone(rest);
+  const trimmedRest =
+    !isClosing && raw.endsWith("/") ? rest.slice(0, -1) : rest;
+
+  const hidden = !isClosing && hasDisplayNone(trimmedRest);
 
   return { close, hidden, isClosing, isComment: false, isSelfClosing, name };
 };
@@ -245,8 +379,20 @@ export const estimatePlainText = (html: string) => {
   let index = 0;
 
   while (index < html.length) {
+    if (state.skippedTag !== null) {
+      const closeEnd = findClosingRawTagEnd(html, index, state.skippedTag);
+
+      if (closeEnd === -1) {
+        break;
+      }
+
+      state.skippedTag = null;
+      index = closeEnd;
+      continue;
+    }
+
     const tagStart = html.indexOf("<", index);
-    const suppressing = state.skippedTag !== null || state.hiddenTag !== null;
+    const suppressing = state.hiddenTag !== null;
 
     if (tagStart === -1) {
       if (!suppressing) {
@@ -273,7 +419,7 @@ export const estimatePlainText = (html: string) => {
   return decodeHtmlEntities(state.parts.join(""))
     .replaceAll(/[ \t\f\r]+/gu, " ")
     .replaceAll(/\n[ \t]+/gu, "\n")
-    .replaceAll(/[ \t]+\n/gu, "\n")
+    .replaceAll(" \n", "\n")
     .replaceAll(/\n{3,}/gu, "\n\n")
     .trim();
 };

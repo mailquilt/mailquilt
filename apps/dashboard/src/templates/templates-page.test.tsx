@@ -10,16 +10,18 @@ import {
   TemplateIdSchema,
 } from "@repo/domain";
 import type { TemplateId } from "@repo/domain";
-import { focusManager } from "@tanstack/react-query";
+import { focusManager, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
   fireEvent,
+  renderHook,
   screen,
   within,
 } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -39,7 +41,14 @@ import {
   NewTemplatePage,
 } from "./template-editor-page.tsx";
 import type { TemplateSearch } from "./template-search.ts";
-import { listEditorImages, uploadEditorImage } from "./templates-api.ts";
+import {
+  allTemplatesKey,
+  listEditorImages,
+  uploadEditorImage,
+  useCreateTemplate,
+  useDeleteTemplate,
+  useUpdateTemplate,
+} from "./templates-api.ts";
 import { TemplatesPage } from "./templates-page.tsx";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
@@ -2656,5 +2665,65 @@ describe("templates dashboard UI", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("invalidates allTemplatesKey when creating, updating, and deleting a template", async () => {
+    server.use(
+      http.post(TEMPLATES_URL, () =>
+        HttpResponse.json(HTML_TEMPLATE, { status: 201 })
+      ),
+      http.put(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
+        HttpResponse.json({ ...HTML_TEMPLATE, name: "Renamed template" })
+      ),
+      http.delete(
+        `${TEMPLATES_URL}/${TEMPLATE_ID}`,
+        () => new HttpResponse(null, { status: 204 })
+      )
+    );
+
+    const queryClient = createTestQueryClient();
+    const key = allTemplatesKey(organization.id);
+
+    const wrapper = ({ children }: { readonly children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    const draft = decodeDraft({
+      format: "html",
+      html: "<p>Hello</p>",
+      name: "New template",
+      subject: "Hi",
+    });
+
+    const createHook = renderHook(() => useCreateTemplate(organization.id), {
+      wrapper,
+    });
+
+    const updateHook = renderHook(
+      () => useUpdateTemplate(organization.id, TEMPLATE_ID),
+      { wrapper }
+    );
+
+    const deleteHook = renderHook(() => useDeleteTemplate(organization.id), {
+      wrapper,
+    });
+
+    queryClient.setQueryData(key, [VISUAL_SUMMARY]);
+    await act(async () => {
+      await createHook.result.current.mutateAsync(draft);
+    });
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBeTruthy();
+
+    queryClient.setQueryData(key, [VISUAL_SUMMARY]);
+    await act(async () => {
+      await updateHook.result.current.mutateAsync(draft);
+    });
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBeTruthy();
+
+    queryClient.setQueryData(key, [VISUAL_SUMMARY]);
+    await act(async () => {
+      await deleteHook.result.current.mutateAsync(TEMPLATE_ID);
+    });
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBeTruthy();
   });
 });

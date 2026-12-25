@@ -23,9 +23,29 @@ describe(estimatePlainText, () => {
     const html = [
       '<div style="display: none; max-height: 0"><div>Preheader</div> Hidden tail</div>',
       '<span style="DISPLAY:NONE">Secret</span>',
+      '<span style="display: none !important">Important secret</span>',
       "<p>Visible &amp; clear</p>",
     ].join("");
 
     expect(estimatePlainText(html)).toBe("Visible & clear");
+  });
+
+  it("exits raw-text tags even when CSS or JS contains quotes and angle brackets", () => {
+    const html = [
+      '<style>.a::before { content: "<"; }</style>',
+      '<script>const x = "<";</script>',
+      "<p>Hello</p>",
+    ].join("");
+
+    expect(estimatePlainText(html)).toBe("Hello");
+  });
+
+  it("ignores style text inside non-style attributes and quoted attribute values", () => {
+    const html = [
+      '<div data-style="display: none">Visible data-style</div>',
+      `<div title='style="display: none"'>Visible title</div>`,
+    ].join("");
+
+    expect(estimatePlainText(html)).toBe("Visible data-style\n\nVisible title");
   });
 });

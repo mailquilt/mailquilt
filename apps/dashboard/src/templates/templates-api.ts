@@ -37,6 +37,9 @@ const templatesKey = (organizationId: OrganizationId) =>
 const pagesKey = (organizationId: OrganizationId) =>
   [...templatesKey(organizationId), "pages"] as const;
 
+export const allTemplatesKey = (organizationId: OrganizationId) =>
+  [...templatesKey(organizationId), "all-summaries"] as const;
+
 const templateKey = (organizationId: OrganizationId, templateId: TemplateId) =>
   [...templatesKey(organizationId), "one", templateId] as const;
 
@@ -88,7 +91,7 @@ const fetchAllTemplates = async (
 export const useAllTemplates = (organizationId: OrganizationId) =>
   useQuery({
     queryFn: ({ signal }) => fetchAllTemplates(organizationId, signal),
-    queryKey: [...templatesKey(organizationId), "all-summaries"],
+    queryKey: allTemplatesKey(organizationId),
   });
 
 /** One page of an Organization's Templates, newest first (ADR 0008). */
@@ -173,6 +176,9 @@ export const useCreateTemplate = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: pagesKey(organizationId),
       });
+      void queryClient.invalidateQueries({
+        queryKey: allTemplatesKey(organizationId),
+      });
       invalidateSidebarCounts(queryClient, organizationId);
     },
   });
@@ -202,6 +208,9 @@ export const useUpdateTemplate = (
       void queryClient.invalidateQueries({
         queryKey: pagesKey(organizationId),
       });
+      void queryClient.invalidateQueries({
+        queryKey: allTemplatesKey(organizationId),
+      });
     },
   });
 };
@@ -226,6 +235,9 @@ export const useDeleteTemplate = (organizationId: OrganizationId) => {
       });
       void queryClient.invalidateQueries({
         queryKey: pagesKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: allTemplatesKey(organizationId),
       });
       invalidateSidebarCounts(queryClient, organizationId);
     },

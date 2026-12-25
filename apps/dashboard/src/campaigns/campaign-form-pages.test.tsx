@@ -1982,6 +1982,43 @@ describe("writing and editing a campaign", () => {
     expect(document.activeElement).toBe(subjectInput);
   });
 
+  it("keeps Save draft as the default form submit button instead of Save & send test", async () => {
+    const create = answerWith(DRAFT, 201);
+
+    server.use(...ready(), http.post(CAMPAIGNS, create.handler));
+
+    const router = renderWithOrganizations(
+      <NewCampaignPage organization={organization} />
+    );
+
+    const subjectInput = await screen.findByLabelText("Subject");
+
+    const saveAndTestButton = screen.getByRole("button", {
+      name: "Save & send test",
+    });
+
+    const saveDraftButton = screen.getByRole("button", { name: "Save draft" });
+
+    expect(saveAndTestButton.getAttribute("type")).toBe("button");
+    expect(saveDraftButton.getAttribute("type")).toBe("submit");
+
+    writeTheEmail();
+    const form = subjectInput.closest("form");
+
+    if (form === null) {
+      throw new Error("Expected subject input to be inside a form");
+    }
+
+    fireEvent.submit(form);
+
+    await expect(create.received).resolves.toMatchObject({
+      subject: "December roast: Ethiopia Guji Hambela",
+    });
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/campaigns/${DRAFT.id}`)
+    );
+  });
+
   it("coerces sampleFirst to false on load for drafts whose connection lacks feedback tracking", async () => {
     server.use(
       ...ready({

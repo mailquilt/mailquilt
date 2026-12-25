@@ -2005,7 +2005,7 @@ const CampaignView = ({
 
   const sendTestBlocked = useProblemToast(
     `send-test-blocked-${campaign.id}`,
-    `${campaign.status}:${problem ?? "ok"}`
+    `${campaign.status}:${testSendBlocker ?? "ok"}`
   );
 
   const cancelling = useCancelSchedule(organization.id, campaign.id);
@@ -2696,7 +2696,10 @@ export const CampaignPage = ({
     const previous = seenStatus.current;
 
     const leftSending =
-      (previous === "preparing" || previous === "sending") &&
+      previous !== status &&
+      (previous === "preparing" ||
+        previous === "sending" ||
+        previous === "paused") &&
       (status === "sent" || status === "paused" || status === "cancelled");
 
     const finished =

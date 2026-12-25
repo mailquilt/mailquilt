@@ -808,7 +808,7 @@ const CampaignFormActions = ({
   readonly busy: boolean;
   readonly busyLabel: string;
   readonly cancelHref: string;
-  readonly onSaveAndTest?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  readonly onSaveAndTest?: () => void;
   readonly onSubmitClick: () => void;
   readonly saveAndTestButtonRef?: React.RefObject<HTMLButtonElement | null>;
   readonly savingAction: "save" | "test";
@@ -823,7 +823,7 @@ const CampaignFormActions = ({
         aria-busy={busy && savingAction === "test"}
         onClick={onSaveAndTest}
         ref={saveAndTestButtonRef}
-        type="submit"
+        type="button"
         variant="secondary"
       >
         {busy && savingAction === "test" ? "Saving…" : "Save & send test"}
@@ -906,6 +906,7 @@ export const CampaignForm = ({
     template !== undefined && template !== null ? "preview" : "html"
   );
 
+  const formRef = useRef<HTMLFormElement>(null);
   const templatePicker = useDialog();
   const templatePickerButton = useRef<HTMLButtonElement>(null);
   const submitIntentRef = useRef<"save" | "test">("save");
@@ -1154,6 +1155,7 @@ export const CampaignForm = ({
       className="flex flex-col"
       noValidate
       onSubmit={(event) => submitForm(event, form)}
+      ref={formRef}
     >
       <SettingsSection
         about="Target up to 20 lists and 10 segments, and exclude any you want to leave out. Every recipient is sent at most one email, and anyone opted out or suppressed is skipped."
@@ -1517,14 +1519,13 @@ export const CampaignForm = ({
             onSaveAndTest={
               onSaveAndTest === undefined
                 ? undefined
-                : (event) => {
+                : () => {
                     if (busy) {
-                      event.preventDefault();
-
                       return;
                     }
 
                     submitIntentRef.current = "test";
+                    formRef.current?.requestSubmit();
                   }
             }
             onSubmitClick={() => {

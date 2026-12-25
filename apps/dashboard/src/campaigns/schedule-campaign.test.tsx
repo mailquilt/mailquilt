@@ -923,6 +923,7 @@ describe("scheduling a campaign", () => {
             highVolumeVerificationRequestedAt: null,
             highVolumeVerifiedAt: null,
             id: "bac_01h455vb4pex5vsknk084sn02q",
+            isBillingAccountOwner: true,
             monthlySendLimit: 1000,
             organizationCount: 1,
             organizationLimit: 2,
