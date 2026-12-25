@@ -270,7 +270,13 @@ describe("organization switcher", () => {
       name: "Organization: Acme Newsletter, Owner",
     });
 
-    localStorage.setItem("mailquilt.organization", BOLT.id);
+    localStorage.setItem(
+      "mailquilt.organization",
+      JSON.stringify({
+        organizationId: BOLT.id,
+        userId: "usr_01h455vb4pex5vsknk084sn02q",
+      })
+    );
     cleanup();
     renderWithOrganizations(<OrganizationSwitcher />);
 
@@ -1332,5 +1338,120 @@ describe("organization switcher", () => {
         pathname: "/campaigns/new",
         value: { value: "" },
       });
+  });
+
+  it("prompts before creating an organization from a dirty detail route and navigates to the parent list once created", async () => {
+    let organizations: readonly (typeof ACME | typeof BOLT)[] = [ACME];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json(organizations)),
+      http.post("*/api/organizations", () => {
+        organizations = [ACME, BOLT];
+
+        return HttpResponse.json(BOLT, { status: 201 });
+      })
+    );
+
+    const detailPath = "/campaigns/cmp_01h455vb4pex5vsknk084sn02q";
+
+    const router = renderWithOrganizations(
+      <>
+        <OrganizationSwitcher />
+        <DirtyEditorHarness />
+      </>,
+      { initialEntries: [detailPath] }
+    );
+
+    fireEvent.change(await screen.findByLabelText("Campaign name"), {
+      target: { value: "Unsaved campaign" },
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "New organization" })
+    );
+
+    await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+    fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "New organization" })
+      ).toBeNull();
+    });
+    expect(router.state.location.pathname).toBe(detailPath);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "New organization" })
+    );
+    await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+    fireEvent.click(screen.getByRole("button", { name: "Leave page" }));
+
+    fireEvent.change(await screen.findByLabelText("Organization name"), {
+      target: { value: "Bolt Weekly" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create organization" })
+    );
+
+    await expect.poll(() => router.state.location.pathname).toBe("/campaigns");
+    await expect(
+      screen.findByRole("button", {
+        name: "Organization: Bolt Weekly, Owner",
+      })
+    ).resolves.toBeDefined();
+  });
+
+  it("omits 'You’re working in it now.' when staying on a dirty route after accepting a pending invitation", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/invitations/pending", () =>
+        HttpResponse.json([PENDING_BOLT_INVITATION])
+      ),
+      http.post(
+        `*/api/invitations/pending/${PENDING_BOLT_INVITATION.id}/accept`,
+        () => HttpResponse.json(BOLT)
+      )
+    );
+
+    renderWithOrganizations(
+      <>
+        <OrganizationSwitcher />
+        <DirtyEditorHarness />
+      </>,
+      { initialEntries: ["/campaigns/cmp_01h455vb4pex5vsknk084sn02q"] }
+    );
+
+    fireEvent.change(await screen.findByLabelText("Campaign name"), {
+      target: { value: "Keep editing" },
+    });
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /Organization: Acme Newsletter.*1 pending invitation/u,
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: /Accept invitation to Bolt Weekly/u,
+      })
+    );
+
+    await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+    fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+
+    await expect(
+      screen.findByText(`Joined ${BOLT.name}`)
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("You’re working in it now.")).toBeNull();
   });
 });

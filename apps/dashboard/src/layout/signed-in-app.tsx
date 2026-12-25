@@ -274,6 +274,8 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
 
       if (previousUserId !== null && previousUserId !== currentUserId) {
         abortBootFetch();
+        clearRemembered();
+        clearSignInReturnPath();
         queryClient.clear();
       }
 

@@ -57,6 +57,7 @@ import {
   formatSendAllowance,
   formatShortBillingDate,
   formatUsd,
+  initialEligiblePlan,
   intervalLabel,
   isTrialEndedReadOnly,
   navigateToBillingUrl,
@@ -95,9 +96,15 @@ const DetailRow = ({
   </>
 );
 
-const OwnerOnlyNote = () => (
+const OwnerOnlyNote = ({
+  sharedBillingAccount = false,
+}: {
+  readonly sharedBillingAccount?: boolean;
+}) => (
   <p className="text-sm text-kumo-subtle">
-    Only an organization owner can change the plan or open billing.
+    {sharedBillingAccount
+      ? "Only the billing account owner can change the plan or open billing."
+      : "Only an organization owner can change the plan or open billing."}
   </p>
 );
 
@@ -271,15 +278,17 @@ const UsageAlertBanner = ({
 
 const ExtendTrialStrip = ({
   account,
+  isOwner,
   organization,
 }: {
   readonly account: BillingAccount;
+  readonly isOwner: boolean;
   readonly organization: Organization;
 }) => {
   const extendTrial = useExtendTrial(organization.id);
   const toasts = useConfirmationToast();
 
-  if (!canExtendTrial(account, organization.role)) {
+  if (!canExtendTrial(account, isOwner ? "owner" : "member")) {
     return null;
   }
 
@@ -380,7 +389,10 @@ const TrialingBillingView = ({
 }) => {
   const checkout = useCreateBillingCheckout(organization.id);
   const choosePlanRef = useRef<HTMLDivElement>(null);
-  const [selectedPlan, setSelectedPlan] = useState<Plan>(account.plan);
+
+  const [selectedPlan, setSelectedPlan] = useState<Plan>(() =>
+    initialEligiblePlan(account)
+  );
 
   const [selectedInterval, setSelectedInterval] = useState<BillingInterval>(
     account.billingInterval
@@ -423,7 +435,7 @@ const TrialingBillingView = ({
 
     const target =
       container.querySelector<HTMLElement>(
-        'input[type="radio"]:checked, button:not(:disabled)'
+        'input[type="radio"]:checked:not(:disabled), button:not(:disabled)'
       ) ?? container;
 
     target.focus({ preventScroll: true });
@@ -500,8 +512,16 @@ const TrialingBillingView = ({
               </DetailRow>
               <DetailRow label="Payment">No card on file</DetailRow>
             </dl>
-            <ExtendTrialStrip account={account} organization={organization} />
-            {isOwner ? null : <OwnerOnlyNote />}
+            <ExtendTrialStrip
+              account={account}
+              isOwner={isOwner}
+              organization={organization}
+            />
+            {isOwner ? null : (
+              <OwnerOnlyNote
+                sharedBillingAccount={!account.isBillingAccountOwner}
+              />
+            )}
           </div>
         </SettingsSection>
 
@@ -610,7 +630,9 @@ const BetaBillingView = ({
   let betaAction: React.ReactNode = null;
 
   if (!isOwner) {
-    betaAction = <OwnerOnlyNote />;
+    betaAction = (
+      <OwnerOnlyNote sharedBillingAccount={!account.isBillingAccountOwner} />
+    );
   } else if (billingConfigured) {
     betaAction = (
       <div className="flex flex-wrap items-center gap-2">
@@ -836,7 +858,10 @@ const ReadOnlyReactivateSection = ({
   readonly sectionRef: RefObject<HTMLDivElement | null>;
 }) => {
   const checkout = useCreateBillingCheckout(organizationId);
-  const [selectedPlan, setSelectedPlan] = useState<Plan>(account.plan);
+
+  const [selectedPlan, setSelectedPlan] = useState<Plan>(() =>
+    initialEligiblePlan(account)
+  );
 
   const [selectedInterval, setSelectedInterval] = useState<BillingInterval>(
     account.billingInterval
@@ -1043,7 +1068,7 @@ const ReadOnlyBillingView = ({
 
     const target =
       container.querySelector<HTMLElement>(
-        'input[type="radio"]:checked, button:not(:disabled)'
+        'input[type="radio"]:checked:not(:disabled), button:not(:disabled)'
       ) ?? container;
 
     target.focus({ preventScroll: true });
@@ -1101,8 +1126,16 @@ const ReadOnlyBillingView = ({
                 Sent to organization owners on day 1, day 23, and day 29
               </DetailRow>
             </dl>
-            <ExtendTrialStrip account={account} organization={organization} />
-            {isOwner ? null : <OwnerOnlyNote />}
+            <ExtendTrialStrip
+              account={account}
+              isOwner={isOwner}
+              organization={organization}
+            />
+            {isOwner ? null : (
+              <OwnerOnlyNote
+                sharedBillingAccount={!account.isBillingAccountOwner}
+              />
+            )}
           </div>
         </SettingsSection>
 
@@ -1453,12 +1486,113 @@ const ActivePlanDetailsSection = ({
             ) : null}
           </div>
         ) : (
-          <OwnerOnlyNote />
+          <OwnerOnlyNote
+            sharedBillingAccount={!account.isBillingAccountOwner}
+          />
         )}
       </div>
     </SettingsSection>
   );
 };
+
+const resolveTopBannerError = ({
+  isPastDue,
+  portalError,
+  requestVerificationError,
+  verificationSource,
+}: {
+  readonly isPastDue: boolean;
+  readonly portalError: string | null;
+  readonly requestVerificationError: string | null;
+  readonly verificationSource: "addons" | "banner" | null;
+}) => {
+  if (isPastDue && portalError !== null) {
+    return portalError;
+  }
+
+  if (verificationSource === "banner" && requestVerificationError !== null) {
+    return requestVerificationError;
+  }
+
+  return null;
+};
+
+const ActiveTopBanner = ({
+  account,
+  billingConfigured,
+  graceDaysLeft,
+  graceShortDate,
+  isOwner,
+  isPastDue,
+  onAction,
+  onOpenPortal,
+  organizationName,
+  portalBusy,
+  requestVerificationBusy,
+  usage,
+  usageAlert,
+}: {
+  readonly account: BillingAccount;
+  readonly billingConfigured: boolean;
+  readonly graceDaysLeft: number | null;
+  readonly graceShortDate: string | null;
+  readonly isOwner: boolean;
+  readonly isPastDue: boolean;
+  readonly onAction: (kind: UsageCtaKind, trigger: HTMLButtonElement) => void;
+  readonly onOpenPortal: () => void;
+  readonly organizationName: string;
+  readonly portalBusy: boolean;
+  readonly requestVerificationBusy: boolean;
+  readonly usage: OrganizationBillingUsage | null;
+  readonly usageAlert: UsageAlert | null;
+}) => {
+  if (isPastDue) {
+    return (
+      <PastDueBanner
+        billingConfigured={billingConfigured}
+        graceDaysLeft={graceDaysLeft}
+        graceShortDate={graceShortDate}
+        hasProviderCustomer={account.hasProviderCustomer}
+        isOwner={isOwner}
+        onOpenPortal={onOpenPortal}
+        organizationCount={account.organizationCount}
+        portalBusy={portalBusy}
+      />
+    );
+  }
+
+  if (usageAlert !== null && usage !== null) {
+    return (
+      <UsageAlertBanner
+        account={account}
+        alert={usageAlert}
+        billingConfigured={billingConfigured}
+        isOwner={isOwner}
+        onAction={onAction}
+        organizationName={organizationName}
+        requestVerificationBusy={requestVerificationBusy}
+        usage={usage}
+      />
+    );
+  }
+
+  return null;
+};
+
+const resolveGraceDates = (account: BillingAccount) => ({
+  graceDaysLeft:
+    account.graceEndsAt === null
+      ? null
+      : daysRemainingUntil(account.graceEndsAt),
+  graceLongDate:
+    account.graceEndsAt === null
+      ? null
+      : formatBillingDate(account.graceEndsAt),
+  graceShortDate:
+    account.graceEndsAt === null
+      ? null
+      : formatShortBillingDate(account.graceEndsAt),
+});
 
 const ActiveOrPastDueBillingView = ({
   account,
@@ -1499,6 +1633,10 @@ const ActiveOrPastDueBillingView = ({
   const topBannerRef = useRef<HTMLDivElement>(null);
   const verificationSourceRef = useRef<"addons" | "banner" | null>(null);
 
+  const [verificationSource, setVerificationSource] = useState<
+    "addons" | "banner" | null
+  >(null);
+
   const isPastDue = account.status === "past_due";
   const usageAlert = resolveUsageAlert(account, usage);
 
@@ -1526,20 +1664,8 @@ const ActiveOrPastDueBillingView = ({
     target?.focus({ preventScroll: true });
   }, [verificationRequestedAt]);
 
-  const graceShortDate =
-    account.graceEndsAt === null
-      ? null
-      : formatShortBillingDate(account.graceEndsAt);
-
-  const graceLongDate =
-    account.graceEndsAt === null
-      ? null
-      : formatBillingDate(account.graceEndsAt);
-
-  const graceDaysLeft =
-    account.graceEndsAt === null
-      ? null
-      : daysRemainingUntil(account.graceEndsAt);
+  const { graceDaysLeft, graceLongDate, graceShortDate } =
+    resolveGraceDates(account);
 
   const showAddOns = account.plan === "agency" || account.plan === "scale";
 
@@ -1549,12 +1675,14 @@ const ActiveOrPastDueBillingView = ({
     }
 
     verificationSourceRef.current = source;
+    setVerificationSource(source);
 
     requestVerification.mutate(undefined, {
       onError: () => {
         verificationSourceRef.current = null;
       },
       onSuccess: () => {
+        setVerificationSource(null);
         toasts.add({
           description:
             "Pending review for capacity past 10M emails/month. Check back under Add-ons once approved. No email is sent on approval.",
@@ -1601,47 +1729,48 @@ const ActiveOrPastDueBillingView = ({
     usage?.monthlyAllowance ??
     1_000_000;
 
-  let topBanner: React.ReactNode = null;
+  const hasTopBanner = isPastDue || (usageAlert !== null && usage !== null);
 
-  if (isPastDue) {
-    topBanner = (
-      <PastDueBanner
-        billingConfigured={billingConfigured}
-        graceDaysLeft={graceDaysLeft}
-        graceShortDate={graceShortDate}
-        hasProviderCustomer={account.hasProviderCustomer}
-        isOwner={isOwner}
-        onOpenPortal={onOpenPortal}
-        organizationCount={account.organizationCount}
-        portalBusy={portalBusy}
-      />
-    );
-  } else if (usageAlert !== null && usage !== null) {
-    topBanner = (
-      <UsageAlertBanner
-        account={account}
-        alert={usageAlert}
-        billingConfigured={billingConfigured}
-        isOwner={isOwner}
-        onAction={handleUsageBannerAction}
-        organizationName={organization.name}
-        requestVerificationBusy={requestVerification.isPending}
-        usage={usage}
-      />
-    );
-  }
+  const topBannerError = resolveTopBannerError({
+    isPastDue,
+    portalError,
+    requestVerificationError,
+    verificationSource,
+  });
 
   return (
     <div className="flex flex-col gap-6">
-      {topBanner === null ? null : (
+      {hasTopBanner ? (
         <div
-          className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+          className="flex flex-col gap-3 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
           ref={topBannerRef}
           tabIndex={-1}
         >
-          {topBanner}
+          <ActiveTopBanner
+            account={account}
+            billingConfigured={billingConfigured}
+            graceDaysLeft={graceDaysLeft}
+            graceShortDate={graceShortDate}
+            isOwner={isOwner}
+            isPastDue={isPastDue}
+            onAction={handleUsageBannerAction}
+            onOpenPortal={onOpenPortal}
+            organizationName={organization.name}
+            portalBusy={portalBusy}
+            requestVerificationBusy={requestVerification.isPending}
+            usage={usage}
+            usageAlert={usageAlert}
+          />
+          {topBannerError === null ? null : (
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title={topBannerError}
+              variant="error"
+            />
+          )}
         </div>
-      )}
+      ) : null}
 
       <BillingNotConfiguredBanner
         billingConfigured={billingConfigured}
@@ -1697,7 +1826,9 @@ const ActiveOrPastDueBillingView = ({
             }}
             onRequestVerification={() => handleRequestVerification("addons")}
             requestVerificationBusy={requestVerification.isPending}
-            requestVerificationError={requestVerificationError}
+            requestVerificationError={
+              verificationSource === "addons" ? requestVerificationError : null
+            }
             usage={usage}
             volumeStatusRef={volumeStatusRef}
           />
@@ -1966,7 +2097,10 @@ export const OrganizationBillingTab = ({
 
   const portal = useCreateBillingPortal(organization.id);
   const [portalUrlError, setPortalUrlError] = useState<string | null>(null);
-  const isOwner = organization.role === "owner";
+
+  const isOwner =
+    organization.role === "owner" &&
+    (billingQuery.data?.billingAccount?.isBillingAccountOwner ?? false);
 
   const confirmingBanner = checkoutConfirming ? (
     <div className="mb-6">

@@ -944,6 +944,11 @@ const InstanceOrganizationsSection = () => {
   );
 
   const safePage = Math.min(page, totalPages - 1);
+
+  if (page !== safePage) {
+    setPage(safePage);
+  }
+
   const atFirstPage = safePage === 0;
   const atLastPage = safePage >= totalPages - 1;
   const pageStart = safePage * ORGANIZATIONS_PAGE_SIZE;
@@ -1135,6 +1140,10 @@ const InstanceOrganizationsSection = () => {
                       </span>
                     </div>
                     <BusyButton
+                      aria-disabled={
+                        (suspended && unsuspend.isPending && !unsuspending) ||
+                        undefined
+                      }
                       aria-label={actionLabel}
                       busy={suspended && unsuspending}
                       busyLabel="Unsuspending…"

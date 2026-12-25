@@ -226,11 +226,16 @@ export const CloudflareDnsDialog = ({
 
         <Radio.Group
           appearance="card"
+          disabled={publish.isPending}
           legend="DMARC policy (when creating a new record)"
           name={`${formId}-dmarc-policy`}
-          onValueChange={(value) =>
-            setDmarcPolicy(value === "quarantine" ? "quarantine" : "none")
-          }
+          onValueChange={(value) => {
+            if (publish.isPending) {
+              return;
+            }
+
+            setDmarcPolicy(value === "quarantine" ? "quarantine" : "none");
+          }}
           value={dmarcPolicy}
         >
           <Radio.Item
@@ -247,6 +252,7 @@ export const CloudflareDnsDialog = ({
 
         <InputGroup
           className="w-full max-sm:h-11 pointer-coarse:h-11"
+          disabled={publish.isPending}
           error={
             tokenError === undefined
               ? undefined
@@ -287,6 +293,7 @@ export const CloudflareDnsDialog = ({
             <InputGroup.Button
               aria-label="Show token"
               aria-pressed={tokenVisible}
+              disabled={publish.isPending}
               onClick={() => setTokenVisible((shown) => !shown)}
               variant="ghost"
             >
@@ -315,7 +322,7 @@ export const CloudflareDnsDialog = ({
                 Planned changes for zone {preview.zoneName}
               </p>
               <Button
-                aria-disabled={publish.isPending || undefined}
+                disabled={publish.isPending}
                 onClick={() => {
                   if (publish.isPending) {
                     return;

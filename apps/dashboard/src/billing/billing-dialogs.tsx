@@ -35,6 +35,7 @@ import {
 import { billingActionErrorMessage } from "./billing-errors.ts";
 import {
   billingTotalBreakdown,
+  initialEligiblePlan,
   intervalLabel,
   navigateToBillingUrl,
   planDefinition,
@@ -110,7 +111,7 @@ const QuantityStepperField = ({
       <div className="flex items-center gap-2">
         <Button
           aria-label={`Decrease ${lowerLabel}`}
-          className="size-10 shrink-0 justify-center px-0 text-base max-sm:size-11"
+          className="size-10 shrink-0 justify-center px-0 text-base max-sm:size-11 pointer-coarse:size-11"
           disabled={decreaseDisabled}
           onClick={() => {
             const next = Math.max(min, current - 1);
@@ -130,7 +131,7 @@ const QuantityStepperField = ({
           aria-describedby={describedBy}
           aria-invalid={error ? true : undefined}
           aria-labelledby={labelId}
-          className="min-w-0 flex-1 text-center tabular-nums max-sm:h-11 max-sm:text-lg pointer-coarse:text-lg"
+          className="h-10 min-w-0 flex-1 text-center tabular-nums max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
           id={inputId}
           inputMode="numeric"
           name={name}
@@ -142,7 +143,7 @@ const QuantityStepperField = ({
         />
         <Button
           aria-label={`Increase ${lowerLabel}`}
-          className="size-10 shrink-0 justify-center px-0 text-base max-sm:size-11"
+          className="size-10 shrink-0 justify-center px-0 text-base max-sm:size-11 pointer-coarse:size-11"
           disabled={increaseDisabled}
           onClick={() => {
             const next = Math.min(max, current + 1);
@@ -464,7 +465,13 @@ export const ChangePlanDialog = ({
     null
   );
 
-  const selectedPlan = pickedPlan ?? defaultPlan ?? account.plan;
+  const defaultEligiblePlan =
+    defaultPlan !== undefined &&
+    (account.organizationCount <= 1 || defaultPlan === "agency")
+      ? defaultPlan
+      : initialEligiblePlan(account);
+
+  const selectedPlan = pickedPlan ?? defaultEligiblePlan;
   const selectedInterval = pickedInterval ?? defaultInterval;
 
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -733,12 +740,17 @@ export const AdjustExtraOrganizationsDialog = ({
     },
   });
 
+  const { reset: resetUpdate } = update;
+  const wasOpenRef = useRef(open);
+
   useEffect(() => {
-    if (!open) {
+    if (wasOpenRef.current && !open) {
       form.reset({ count: String(account.extraOrganizations) });
-      update.reset();
+      resetUpdate();
     }
-  }, [account.extraOrganizations, form, open, update]);
+
+    wasOpenRef.current = open;
+  }, [account.extraOrganizations, form, open, resetUpdate]);
 
   const rawCount = useStore(form.store, (state) => state.values.count);
   const parsedCount = parseNonNegativeInt(rawCount);
@@ -923,12 +935,17 @@ export const AdjustVolumeBlocksDialog = ({
     },
   });
 
+  const { reset: resetUpdate } = update;
+  const wasOpenRef = useRef(open);
+
   useEffect(() => {
-    if (!open) {
+    if (wasOpenRef.current && !open) {
       form.reset({ blocks: String(account.extraVolumeBlocks) });
-      update.reset();
+      resetUpdate();
     }
-  }, [account.extraVolumeBlocks, form, open, update]);
+
+    wasOpenRef.current = open;
+  }, [account.extraVolumeBlocks, form, open, resetUpdate]);
 
   const rawBlocks = useStore(form.store, (state) => state.values.blocks);
   const parsedBlocks = parseNonNegativeInt(rawBlocks);

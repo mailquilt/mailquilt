@@ -1060,4 +1060,50 @@ describe("signed-in app loading", () => {
     );
     expect(peekSignInReturnPath()).toBeNull();
   });
+
+  it("clears remembered organization and sign-in return path on a direct cross-tab user switch", async () => {
+    let session: typeof ADA_SESSION | typeof GRACE_SESSION = ADA_SESSION;
+
+    localStorage.setItem(
+      "mailquilt.organization",
+      JSON.stringify({ organizationId: ACME.id, userId: ADA_SESSION.user.id })
+    );
+    sessionStorage.setItem(
+      "mailquilt.organization",
+      JSON.stringify({ organizationId: ACME.id, userId: ADA_SESSION.user.id })
+    );
+    sessionStorage.setItem(
+      "mailquilt.signInReturnPath",
+      "/settings?tab=billing"
+    );
+
+    server.use(
+      ...emptyOrgEndpoints,
+      http.get("*/api/auth/get-session", () => HttpResponse.json(session)),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json(session === ADA_SESSION ? [ACME] : [BOLT])
+      )
+    );
+
+    renderAppAt("/");
+
+    await expect(
+      screen.findByText(`Signed in as Ada in ${ACME.name}`)
+    ).resolves.toBeDefined();
+
+    session = GRACE_SESSION;
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await expect(
+      screen.findByText(`Signed in as Grace in ${BOLT.name}`)
+    ).resolves.toBeDefined();
+
+    expect({
+      localOrg: localStorage.getItem("mailquilt.organization"),
+      returnPath: peekSignInReturnPath(),
+    }).toStrictEqual({
+      localOrg: null,
+      returnPath: null,
+    });
+  });
 });

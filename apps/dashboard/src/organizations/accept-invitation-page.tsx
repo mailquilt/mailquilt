@@ -45,6 +45,7 @@ import {
 import {
   clearOrganizationForReauth,
   clearRemembered,
+  rememberOrganization,
 } from "./organizations.tsx";
 import {
   clearPendingInvitationToken,
@@ -78,17 +79,6 @@ const formatInviteHeadingDescription = (
   }
 
   return `You’ve been invited as ${roleLabel}. Expires ${expiry}.`;
-};
-
-const rememberOrganization = (organizationId: string) => {
-  try {
-    sessionStorage.setItem("mailquilt.organization", organizationId);
-    localStorage.setItem("mailquilt.organization", organizationId);
-
-    return true;
-  } catch {
-    return false;
-  }
 };
 
 const acceptErrorMessage = (error: Error) =>
@@ -592,13 +582,19 @@ export const AcceptInvitationPage = ({
 
           onErrorReset();
         },
-        onSuccess: ({ organization, signedIn }) => {
+        onSuccess: async ({ organization, signedIn, userId }) => {
           clearPendingInvitationToken();
-          rememberOrganization(organization.id);
-          void queryClient.invalidateQueries({ queryKey: ["organizations"] });
-          void queryClient.invalidateQueries({
-            queryKey: ["invitations", "pending"],
-          });
+
+          if (userId !== null) {
+            rememberOrganization(userId, organization.id);
+          }
+
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["organizations"] }),
+            queryClient.invalidateQueries({
+              queryKey: ["invitations", "pending"],
+            }),
+          ]);
           toasts.add({ title: `Joined ${organization.name}` });
           void navigate({ to: signedIn ? "/" : "/sign-in" });
         },
@@ -633,21 +629,29 @@ export const AcceptInvitationPage = ({
               signOut.reset();
             }
 
+            const currentUserId = session.data?.user.id ?? null;
+
             accept.mutate(effectiveToken, {
               onError: (error) => {
                 if (isApiErrorTag(error, "InvitationNotFound")) {
                   clearPendingInvitationToken();
                 }
               },
-              onSuccess: (joined) => {
+              onSuccess: async (joined) => {
                 clearPendingInvitationToken();
-                rememberOrganization(joined.id);
-                void queryClient.invalidateQueries({
-                  queryKey: ["organizations"],
-                });
-                void queryClient.invalidateQueries({
-                  queryKey: ["invitations", "pending"],
-                });
+
+                if (currentUserId !== null) {
+                  rememberOrganization(currentUserId, joined.id);
+                }
+
+                await Promise.all([
+                  queryClient.invalidateQueries({
+                    queryKey: ["organizations"],
+                  }),
+                  queryClient.invalidateQueries({
+                    queryKey: ["invitations", "pending"],
+                  }),
+                ]);
                 toasts.add({ title: `Joined ${joined.name}` });
                 void navigate({ to: "/" });
               },

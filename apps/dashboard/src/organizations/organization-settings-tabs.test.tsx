@@ -1866,4 +1866,42 @@ describe("Organization settings tabs (Direction A)", () => {
       screen.findByText("Created API key “Shopify sync”.")
     ).resolves.toBeDefined();
   });
+
+  it("omits (0) from the Pending invitations heading while loading or errored", async () => {
+    const { promise: gate, resolve: release } =
+      Promise.withResolvers<undefined>();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-01T00:00:00.000Z",
+            email: "ada@example.com",
+            id: "mem_01h455vb4pex5vsknk084sn02q",
+            name: "Ada Lovelace",
+            role: "owner",
+          },
+        ])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, async () => {
+        await gate;
+
+        return HttpResponse.json({ _tag: "ServerError" }, { status: 500 });
+      })
+    );
+
+    renderWithOrganizations(<Page initialTab="members" />);
+
+    await screen.findByText("Active members (1)");
+    expect(screen.queryByText("Pending invitations (0)")).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Pending invitations" })
+    ).toBeDefined();
+
+    release(undefined);
+
+    await screen.findByText("Pending invitations didn’t load");
+    expect(screen.queryByText("Pending invitations (0)")).toBeNull();
+  });
 });

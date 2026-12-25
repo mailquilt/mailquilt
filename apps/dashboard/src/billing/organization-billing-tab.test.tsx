@@ -2674,4 +2674,222 @@ describe("trial extension CTA", () => {
     await expect(screen.findByText("14-day free trial")).resolves.toBeDefined();
     expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
   });
+
+  it("preselects Agency for 2-org trials and focuses an enabled radio when jumping to Choose a plan", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              firstSendAt: null,
+              hasProviderCustomer: false,
+              hasProviderSubscription: false,
+              monthlySendLimit: 10_000,
+              organizationCount: 2,
+              organizationLimit: 2,
+              plan: "pro",
+              status: "trialing",
+              trialEndsAt: "2026-12-24T12:00:00.000Z",
+            },
+            {
+              usage: {
+                alert80SentAt: null,
+                alert100SentAt: null,
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 10_000,
+                organizationBreakdown: null,
+                periodEnd: "2026-12-24T12:00:00.000Z",
+                periodStart: "2026-12-10T12:00:00.000Z",
+                sentCount: 8500,
+                softBufferLimit: 11_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    const agencyRadio = await screen.findByRole("radio", {
+      name: /Agency/u,
+    });
+
+    const proRadio = screen.getByRole("radio", {
+      name: /Pro/u,
+    });
+
+    expect(agencyRadio.getAttribute("aria-checked")).toBe("true");
+    expect(proRadio.getAttribute("aria-disabled")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose a plan" }));
+    expect(document.activeElement).not.toBe(proRadio);
+    expect(document.activeElement?.hasAttribute("disabled")).toBeFalsy();
+    expect(document.activeElement?.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("hides owner billing CTAs for an organization owner who does not own the shared billing account", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            isBillingAccountOwner: false,
+            ownerUserId: null,
+            status: "trialing",
+            trialEndsAt: "2026-12-24T12:00:00.000Z",
+          })
+        )
+      )
+    );
+
+    renderSettingsBilling({ organization: OWNER_ORG });
+
+    await expect(
+      screen.findByText(
+        "Only the billing account owner can change the plan or open billing."
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: "Continue to checkout" })
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
+  });
+
+  it("surfaces verification errors beside the top billing banner when requested from the banner", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              highVolumeVerificationRequestedAt: null,
+              highVolumeVerifiedAt: null,
+              monthlySendLimit: 10_000_000,
+              plan: "scale",
+              status: "active",
+            },
+            {
+              usage: {
+                alert80SentAt: "2026-12-20T00:00:00.000Z",
+                alert100SentAt: null,
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 10_000_000,
+                organizationBreakdown: null,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 8_500_000,
+                softBufferLimit: 11_000_000,
+              },
+            }
+          )
+        )
+      ),
+      http.post(`${BILLING_URL}/high-volume-verification-request`, () =>
+        HttpResponse.json({ _tag: "ServerError" }, { status: 500 })
+      )
+    );
+
+    renderSettingsBilling();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Request >10M verification",
+      })
+    );
+
+    const alerts = await screen.findAllByRole("alert");
+
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.textContent).toContain(
+      "Mailquilt couldn’t send your verification request."
+    );
+  });
+
+  it("explains per-organization cap enforcement when an Agency organization hits its 1M cap before the combined pool", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              monthlySendLimit: 10_000_000,
+              organizationCount: 2,
+              organizationLimit: 5,
+              perOrganizationMonthlySendLimit: 1_000_000,
+              plan: "agency",
+              status: "active",
+            },
+            {
+              usage: {
+                alert80SentAt: null,
+                alert100SentAt: null,
+                combinedAllowance: 10_000_000,
+                combinedSentCount: 1_500_000,
+                combinedSoftBufferLimit: 11_000_000,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 1_000_000,
+                organizationBreakdown: [
+                  {
+                    allowance: 1_000_000,
+                    organizationId: OWNER_ORG.id,
+                    organizationName: OWNER_ORG.name,
+                    sentCount: 1_050_000,
+                  },
+                ],
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 1_050_000,
+                softBufferLimit: 1_100_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    const section = await screen.findByRole("region", {
+      name: "Monthly sends",
+    });
+
+    expect(section.textContent).toContain(
+      "+10M pool blocks raise the combined pool only, not per-organization caps"
+    );
+    expect(section.textContent).toContain("1,050,000 of 1,000,000");
+  });
+
+  it("mounts AdjustExtraOrganizationsDialog and AdjustVolumeBlocksDialog closed without spinning reset loops", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            extraOrganizations: 1,
+            extraVolumeBlocks: 1,
+            highVolumeVerifiedAt: "2026-12-10T00:00:00.000Z",
+            organizationCount: 2,
+            organizationLimit: 6,
+            plan: "agency",
+            status: "active",
+          })
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(
+      screen.findByRole("region", { name: "Add-ons" })
+    ).resolves.toBeDefined();
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 });

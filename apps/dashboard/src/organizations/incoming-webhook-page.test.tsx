@@ -4,6 +4,7 @@ import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { IncomingWebhookDetailPage } from "./incoming-webhook-page.tsx";
 import { ACME, renderWithOrganizations } from "./test-organizations.tsx";
@@ -637,5 +638,185 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
       screen.findByText("This event property is already mapped above.")
     ).resolves.toBeDefined();
     expect(saved).toBe(0);
+  });
+
+  it("flips enabled off and saves cleanly when clearing the Email JSON path on an enabled webhook", async () => {
+    let savedPayload: Record<string, Schema.Json> | undefined;
+
+    const enabledWebhook = {
+      ...SAMPLE_WEBHOOK,
+      enabled: true,
+      mapping: {
+        ...SAMPLE_WEBHOOK.mapping,
+        emailPath: "form_response.answers[0].email",
+      },
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () => HttpResponse.json(enabledWebhook)),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () => HttpResponse.json([])),
+      http.put(WEBHOOK_URL, async ({ request }) => {
+        savedPayload = decodeJsonObject(await request.json());
+
+        return HttpResponse.json({
+          ...enabledWebhook,
+          enabled: false,
+          mapping: { ...enabledWebhook.mapping, emailPath: null },
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    const emailInput = await screen.findByLabelText("Email JSON path");
+
+    fireEvent.change(emailInput, { target: { value: "" } });
+
+    const [saveButton] = screen.getAllByRole("button", {
+      name: "Save webhook",
+    });
+
+    if (saveButton === undefined) {
+      throw new Error("Expected Save webhook button");
+    }
+
+    fireEvent.click(saveButton);
+
+    await expect(
+      screen.findByText("Saved incoming webhook")
+    ).resolves.toBeDefined();
+    expect(savedPayload).toMatchObject({
+      enabled: false,
+      mapping: { emailPath: null },
+    });
+  });
+
+  it("preserves domain schema name errors and clears header errors when switching auth preset", async () => {
+    const customWebhook = {
+      ...SAMPLE_WEBHOOK,
+      authHeader: "X-Custom-Sig",
+      authMode: "hmac-custom" as const,
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () => HttpResponse.json(customWebhook)),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () => HttpResponse.json([]))
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    const nameInput = await screen.findByLabelText("Webhook name");
+    const headerInput = screen.getByLabelText("Header name");
+
+    fireEvent.change(nameInput, { target: { value: "a".repeat(200) } });
+    fireEvent.change(headerInput, { target: { value: "bad header!" } });
+
+    const [saveButton] = screen.getAllByRole("button", {
+      name: "Save webhook",
+    });
+
+    if (saveButton === undefined) {
+      throw new Error("Expected Save webhook button");
+    }
+
+    fireEvent.click(saveButton);
+
+    await screen.findByText("Use at most 120 characters.");
+    expect(
+      screen.getByText(
+        "Header names can contain only letters, numbers, and hyphens."
+      )
+    ).toBeDefined();
+
+    const presetSelect = screen.getByRole("combobox", {
+      name: "Signature preset",
+    });
+
+    fireEvent.click(presetSelect);
+
+    const typeformOption = await screen.findByRole("option", {
+      name: "Typeform (Typeform-Signature)",
+    });
+
+    fireEvent.pointerDown(typeformOption, { pointerType: "mouse" });
+    fireEvent.pointerUp(typeformOption, { pointerType: "mouse" });
+    fireEvent.click(typeformOption);
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText(
+          "Header names can contain only letters, numbers, and hyphens."
+        )
+      ).toBeNull();
+    });
+  });
+
+  it("syncs clean webhook drafts on background refetch while keeping unsaved edits", async () => {
+    let serverName = "Initial hook";
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () =>
+        HttpResponse.json({ ...SAMPLE_WEBHOOK, name: serverName })
+      ),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () => HttpResponse.json([]))
+    );
+
+    const queryClient = createTestQueryClient();
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />,
+      { queryClient }
+    );
+
+    const nameInput =
+      await screen.findByLabelText<HTMLInputElement>("Webhook name");
+
+    expect(nameInput.value).toBe("Initial hook");
+
+    serverName = "Refetched clean hook";
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", ACME.id, "incoming-webhooks", WEBHOOK_ID],
+    });
+
+    await expect.poll(() => nameInput.value).toBe("Refetched clean hook");
+
+    fireEvent.change(nameInput, { target: { value: "My local edit" } });
+    serverName = "Server edit while dirty";
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", ACME.id, "incoming-webhooks", WEBHOOK_ID],
+    });
+
+    await expect(
+      screen.findByRole("heading", { name: "Server edit while dirty" })
+    ).resolves.toBeDefined();
+    expect(nameInput.value).toBe("My local edit");
   });
 });

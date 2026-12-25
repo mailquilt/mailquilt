@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 
 import { useRetryableSession } from "../auth/auth-client.ts";
 import { safeNextPath } from "../auth/next-path.ts";
@@ -59,10 +59,21 @@ export const SignedOutOnly = ({
   } = useRetryableSession();
 
   const [settledSignedOut, setSettledSignedOut] = useState(() => isSignedOut);
+  const wasFailedRef = useRef(isFailed);
 
   if (!settledSignedOut && isSignedOut) {
     setSettledSignedOut(true);
   }
+
+  useEffect(() => {
+    if (wasFailedRef.current && settledSignedOut && !session) {
+      document
+        .querySelector<HTMLElement>("main input, main button, main h1, main")
+        ?.focus({ preventScroll: true });
+    }
+
+    wasFailedRef.current = isFailed;
+  }, [isFailed, session, settledSignedOut]);
 
   if (session) {
     const safeDestination = safeNextPath(redirectTo) ?? "/";
