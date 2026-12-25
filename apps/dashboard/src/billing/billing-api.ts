@@ -74,8 +74,8 @@ export const useCreateBillingCheckout = (organizationId: OrganizationId) =>
   useMutation({
     mutationFn: (payload: {
       readonly billingInterval: BillingInterval;
-      readonly extraOrganizations?: number;
-      readonly extraVolumeBlocks?: number;
+      readonly extraOrganizations?: 0;
+      readonly extraVolumeBlocks?: 0;
       readonly plan: Plan;
     }) =>
       callApi((client) =>

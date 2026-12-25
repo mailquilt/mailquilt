@@ -268,7 +268,6 @@ export const makeBillingWebhookMethods = (deps: {
       }
 
       const ownerEmails = yield* shared.ownerEmailsForBillingAccount(
-        target.id,
         target.ownerUserId
       );
 
@@ -340,7 +339,6 @@ export const makeBillingWebhookMethods = (deps: {
       }
 
       const ownerEmails = yield* shared.ownerEmailsForBillingAccount(
-        target.id,
         target.ownerUserId
       );
 

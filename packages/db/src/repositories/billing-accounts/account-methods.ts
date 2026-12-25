@@ -409,16 +409,24 @@ export const makeBillingAccountMethods = (deps: {
             return Option.none<never>();
           }
 
-          const count = yield* shared.countOrganizations(joined.account.id);
+          const isBillingAccountOwner =
+            joined.account.ownerUserId !== null &&
+            joined.account.ownerUserId === actingUserId;
+
+          const count = isBillingAccountOwner
+            ? yield* shared.countOrganizations(joined.account.id)
+            : 1;
 
           const payload = yield* buildBillingAccountPayload(
             joined.account,
             count
           ).pipe(Effect.orDie);
 
-          const account = yield* decodeBillingAccount(payload).pipe(
-            Effect.orDie
-          );
+          const account = yield* decodeBillingAccount({
+            ...payload,
+            isBillingAccountOwner,
+            ownerUserId: isBillingAccountOwner ? payload.ownerUserId : null,
+          }).pipe(Effect.orDie);
 
           const period = billingUsagePeriodFor(
             {
@@ -439,20 +447,27 @@ export const makeBillingAccountMethods = (deps: {
           const combinedAllowance = account.monthlySendLimit;
           const perOrgAllowance = account.perOrganizationMonthlySendLimit;
 
-          const combinedSentCount = yield* shared.sumSentCountForAccountPeriod(
-            joined.account.id,
-            period.periodStart
+          const combinedSentCount = isBillingAccountOwner
+            ? yield* shared.sumSentCountForAccountPeriod(
+                joined.account.id,
+                period.periodStart
+              )
+            : null;
+
+          const periodStartUtc = DateTime.fromDateUnsafe(period.periodStart);
+          const periodEndUtc = DateTime.fromDateUnsafe(period.periodEnd);
+
+          const orgAlert80 = toNullableUtc(orgUsageRow?.alert80SentAt ?? null);
+
+          const orgAlert100 = toNullableUtc(
+            orgUsageRow?.alert100SentAt ?? null
           );
 
           const usagePayload =
             perOrgAllowance === null
               ? {
-                  alert80SentAt: toNullableUtc(
-                    orgUsageRow?.alert80SentAt ?? null
-                  ),
-                  alert100SentAt: toNullableUtc(
-                    orgUsageRow?.alert100SentAt ?? null
-                  ),
+                  alert80SentAt: isBillingAccountOwner ? orgAlert80 : null,
+                  alert100SentAt: isBillingAccountOwner ? orgAlert100 : null,
                   combinedAllowance: null,
                   combinedSentCount: null,
                   combinedSoftBufferLimit: null,
@@ -460,22 +475,25 @@ export const makeBillingAccountMethods = (deps: {
                     account.highVolumeVerificationRequestedAt,
                   monthlyAllowance: combinedAllowance,
                   organizationBreakdown: null,
-                  periodEnd: DateTime.fromDateUnsafe(period.periodEnd),
-                  periodStart: DateTime.fromDateUnsafe(period.periodStart),
-                  sentCount: combinedSentCount,
+                  periodEnd: periodEndUtc,
+                  periodStart: periodStartUtc,
+                  sentCount: isBillingAccountOwner
+                    ? (combinedSentCount ?? 0)
+                    : orgSentCount,
                   softBufferLimit: softBufferLimitFor(combinedAllowance),
                 }
               : {
-                  alert80SentAt: toNullableUtc(
-                    orgUsageRow?.alert80SentAt ?? null
-                  ),
-                  alert100SentAt: toNullableUtc(
-                    orgUsageRow?.alert100SentAt ?? null
-                  ),
-                  combinedAllowance,
-                  combinedSentCount,
-                  combinedSoftBufferLimit:
-                    softBufferLimitFor(combinedAllowance),
+                  alert80SentAt: orgAlert80,
+                  alert100SentAt: orgAlert100,
+                  combinedAllowance: isBillingAccountOwner
+                    ? combinedAllowance
+                    : null,
+                  combinedSentCount: isBillingAccountOwner
+                    ? combinedSentCount
+                    : null,
+                  combinedSoftBufferLimit: isBillingAccountOwner
+                    ? softBufferLimitFor(combinedAllowance)
+                    : null,
                   highVolumeVerificationRequestedAt:
                     account.highVolumeVerificationRequestedAt,
                   monthlyAllowance: perOrgAllowance,
@@ -486,8 +504,8 @@ export const makeBillingAccountMethods = (deps: {
                     actingUserId,
                     joined.account.ownerUserId
                   ),
-                  periodEnd: DateTime.fromDateUnsafe(period.periodEnd),
-                  periodStart: DateTime.fromDateUnsafe(period.periodStart),
+                  periodEnd: periodEndUtc,
+                  periodStart: periodStartUtc,
                   sentCount: orgSentCount,
                   softBufferLimit: softBufferLimitFor(perOrgAllowance),
                 };
@@ -761,9 +779,10 @@ export const makeBillingAccountMethods = (deps: {
                   orgCount
                 ).pipe(Effect.orDie);
 
-                const decoded = yield* decodeBillingAccount(payload).pipe(
-                  Effect.orDie
-                );
+                const decoded = yield* decodeBillingAccount({
+                  ...payload,
+                  isBillingAccountOwner: true,
+                }).pipe(Effect.orDie);
 
                 usageFlusher.invalidateAccountCache(updated.id);
 
@@ -824,6 +843,30 @@ export const makeBillingAccountMethods = (deps: {
                 return yield* new BillingAccountNotFound();
               }
 
+              if (
+                existing.providerSubscriptionId === null ||
+                (existing.status !== "active" && existing.status !== "past_due")
+              ) {
+                return yield* new BillingPlanChangeNotAllowed({
+                  detail:
+                    "Start a paid subscription through checkout before modifying plan add-ons.",
+                });
+              }
+
+              if (input.extraOrganizations > 0 && input.plan !== "agency") {
+                return yield* new BillingPlanChangeNotAllowed({
+                  detail:
+                    "Extra organizations are only available on the Agency plan.",
+                });
+              }
+
+              if (input.extraVolumeBlocks > 0 && input.plan === "pro") {
+                return yield* new BillingPlanChangeNotAllowed({
+                  detail:
+                    "Extra 10M/mo volume blocks are only available on the Scale and Agency plans.",
+                });
+              }
+
               const addOns = normalizedAddOnsForPlan(
                 input.plan,
                 input.extraOrganizations,
@@ -881,9 +924,10 @@ export const makeBillingAccountMethods = (deps: {
                 currentCount
               ).pipe(Effect.orDie);
 
-              const decodedAccount = yield* decodeBillingAccount(payload).pipe(
-                Effect.orDie
-              );
+              const decodedAccount = yield* decodeBillingAccount({
+                ...payload,
+                isBillingAccountOwner: true,
+              }).pipe(Effect.orDie);
 
               usageFlusher.invalidateAccountCache(input.billingAccountId);
 
@@ -1318,7 +1362,6 @@ export const makeBillingAccountMethods = (deps: {
                   .pipe(Effect.orDie);
 
                 const ownerEmails = yield* shared.ownerEmailsForBillingAccount(
-                  row.id,
                   row.ownerUserId
                 );
 

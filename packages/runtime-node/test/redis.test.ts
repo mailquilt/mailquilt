@@ -45,7 +45,9 @@ import { SqlClient } from "effect/sql";
 import { GenericContainer, Wait } from "testcontainers";
 
 import {
+  BILLING_GUARD_CACHE_EVICT_CHANNEL,
   IMAGE_CACHE_EVICT_CHANNEL,
+  makeRedisBillingGuardInvalidation,
   makeRedisCacheInvalidationLayer,
   SIGNUP_PAGE_CACHE_EVICT_CHANNEL,
   TRACKING_CACHE_EVICT_CHANNEL,
@@ -630,6 +632,119 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
 
         assert.isAbove(openSubCaptured.logs.length, 0);
         assert.notInclude(openSubCaptured.logs.join("\n"), "sub_secret");
+      })
+  );
+
+  vitestIt.live(
+    "Redis billing guard invalidation ignores own echoes and malformed payloads, forwards remote invalidations, and fails open on publish errors",
+    () =>
+      Effect.gen(function* testBillingGuardInvalidation() {
+        const captured = captureWarnings();
+        const listeners = new Map<string, (message: string) => void>();
+
+        const published: { readonly channel: string; readonly msg: string }[] =
+          [];
+
+        const subscriberHandle: RedisSubscriberHandle = {
+          close: () => Promise.resolve(),
+          subscribe: (channel, listener) => {
+            listeners.set(channel, (msg) => {
+              listener(msg, channel);
+            });
+
+            return Promise.resolve();
+          },
+        };
+
+        const connection: RedisConnection = {
+          eval: () => Promise.reject(new Error("unused")),
+          evalSha: () => Promise.reject(new Error("unused")),
+          openSubscriber: () => Effect.succeed(subscriberHandle),
+          publish: (channel, msg) => {
+            published.push({ channel, msg });
+
+            return Promise.resolve(1);
+          },
+        };
+
+        const invalidated: string[] = [];
+        const scope = yield* Scope.make();
+
+        const hooks = yield* makeRedisBillingGuardInvalidation(connection, {
+          originId: "origin-a",
+        }).pipe(Effect.provide(captured.layer), Scope.provide(scope));
+
+        yield* hooks.registerRemoteInvalidator((id) => {
+          invalidated.push(id);
+        });
+
+        const listener = listeners.get(BILLING_GUARD_CACHE_EVICT_CHANNEL);
+        assert.isDefined(listener);
+
+        const accountId = "bac_01jq8m4k9v2x7m3n5p8q1r2s3t";
+
+        listener?.("not-json");
+        listener?.(
+          JSON.stringify({ billingAccountId: "bad", originId: "origin-b" })
+        );
+        listener?.(
+          JSON.stringify({ billingAccountId: accountId, originId: "origin-a" })
+        );
+
+        assert.deepStrictEqual(invalidated, []);
+
+        listener?.(
+          JSON.stringify({ billingAccountId: accountId, originId: "origin-b" })
+        );
+
+        assert.deepStrictEqual(invalidated, [accountId]);
+
+        hooks.onInvalidateAccount(accountId);
+
+        const didPublish = yield* waitUntil(() =>
+          Effect.sync(() => published.length === 1)
+        );
+
+        assert.isTrue(didPublish);
+        assert.strictEqual(
+          published[0]?.channel,
+          BILLING_GUARD_CACHE_EVICT_CHANNEL
+        );
+        assert.include(published[0]?.msg ?? "", accountId);
+        assert.include(published[0]?.msg ?? "", "origin-a");
+
+        yield* Scope.close(scope, Exit.void);
+
+        const failCaptured = captureWarnings();
+        const failScope = yield* Scope.make();
+
+        const failingConnection: RedisConnection = {
+          eval: () => Promise.reject(new Error("unused")),
+          evalSha: () => Promise.reject(new Error("unused")),
+          openSubscriber: () => Effect.succeed(subscriberHandle),
+          publish: () =>
+            Promise.reject(new Error("redis://user:pub_secret@valkey:6379")),
+        };
+
+        const failHooks = yield* makeRedisBillingGuardInvalidation(
+          failingConnection,
+          { originId: "origin-c" }
+        ).pipe(Effect.provide(failCaptured.layer), Scope.provide(failScope));
+
+        failHooks.onInvalidateAccount(accountId);
+
+        const logged = yield* waitUntil(() =>
+          Effect.sync(() =>
+            failCaptured.logs.some((line) =>
+              line.includes("Redis billing guard invalidation publish failed")
+            )
+          )
+        );
+
+        assert.isTrue(logged);
+        assert.notInclude(failCaptured.logs.join("\n"), "pub_secret");
+
+        yield* Scope.close(failScope, Exit.void);
       })
   );
 });

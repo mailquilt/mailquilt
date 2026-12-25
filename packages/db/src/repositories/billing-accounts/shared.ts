@@ -30,6 +30,13 @@ import {
 
 const DAY_MILLIS = 86_400_000;
 
+/**
+ * Sentinel `billing_usage_periods.organization_id` holding Agency combined-pool
+ * 80%/100% alert timestamps (`sent_count = 0`) so combined alerts never stamp or
+ * suppress per-Organization alert rows.
+ */
+export const AGENCY_COMBINED_ALERT_ORG_ID = "__agency_combined__";
+
 export const toSafeCount = (
   value: bigint | number | string | null | undefined
 ) => {
@@ -354,55 +361,19 @@ export const makeBillingSharedQueries = (db: EffectPgDatabase) => {
       return emails;
     });
 
-  const ownerEmailsForBillingAccount = (
-    billingAccountId: string,
-    ownerUserId: string | null
-  ) =>
+  const ownerEmailsForBillingAccount = (ownerUserId: string | null) =>
     Effect.gen(function* collectOwnerEmails() {
-      const seen = new Set<string>();
-      const emails: string[] = [];
-
-      if (ownerUserId !== null) {
-        const [primary] = yield* db
-          .select({ email: users.email })
-          .from(users)
-          .where(eq(users.id, ownerUserId))
-          .pipe(Effect.orDie);
-
-        if (primary !== undefined) {
-          const lower = primary.email.toLowerCase();
-
-          if (!seen.has(lower)) {
-            seen.add(lower);
-            emails.push(primary.email);
-          }
-        }
+      if (ownerUserId === null) {
+        return [];
       }
 
-      const orgOwners = yield* db
+      const [primary] = yield* db
         .select({ email: users.email })
-        .from(organizations)
-        .innerJoin(members, eq(members.organizationId, organizations.id))
-        .innerJoin(users, eq(users.id, members.userId))
-        .where(
-          and(
-            eq(organizations.billingAccountId, billingAccountId),
-            eq(members.role, "owner")
-          )
-        )
-        .orderBy(asc(members.createdAt), asc(members.id))
+        .from(users)
+        .where(eq(users.id, ownerUserId))
         .pipe(Effect.orDie);
 
-      for (const row of orgOwners) {
-        const lower = row.email.toLowerCase();
-
-        if (!seen.has(lower)) {
-          seen.add(lower);
-          emails.push(row.email);
-        }
-      }
-
-      return emails;
+      return primary === undefined ? [] : [primary.email];
     });
 
   const clearAlertsBelowNewThresholds = (
@@ -473,7 +444,10 @@ export const makeBillingSharedQueries = (db: EffectPgDatabase) => {
           set alert_100_sent_at = null
           where billing_account_id = ${accountRow.id}
             and period_start = ${period.periodStart}
-            and sent_count < ${perOrgAllowance}
+            and (
+              organization_id = ${AGENCY_COMBINED_ALERT_ORG_ID}
+              or sent_count < ${perOrgAllowance}
+            )
             and alert_100_sent_at is not null
         `)
           .pipe(Effect.orDie);
@@ -486,7 +460,10 @@ export const makeBillingSharedQueries = (db: EffectPgDatabase) => {
           set alert_80_sent_at = null
           where billing_account_id = ${accountRow.id}
             and period_start = ${period.periodStart}
-            and sent_count * 5 < ${perOrgAllowance} * 4
+            and (
+              organization_id = ${AGENCY_COMBINED_ALERT_ORG_ID}
+              or sent_count * 5 < ${perOrgAllowance} * 4
+            )
             and alert_80_sent_at is not null
         `)
           .pipe(Effect.orDie);
