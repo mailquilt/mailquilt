@@ -1,19 +1,4 @@
 ALTER TABLE "automation_step_counts" ADD COLUMN IF NOT EXISTS "failed" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
-INSERT INTO "automation_step_counts" ("organization_id", "automation_id", "version_id", "step_id", "failed")
-SELECT
-  ars."organization_id",
-  ar."automation_id",
-  ar."version_id",
-  ars."step_id",
-  count(*)::int
-FROM "automation_run_steps" AS ars
-JOIN "automation_runs" AS ar
-  ON ar."organization_id" = ars."organization_id"
- AND ar."id" = ars."run_id"
-WHERE ars."status" = 'failed'
-GROUP BY ars."organization_id", ar."automation_id", ar."version_id", ars."step_id"
-ON CONFLICT ("organization_id", "version_id", "step_id")
-DO UPDATE SET "failed" = EXCLUDED."failed";--> statement-breakpoint
 ALTER TABLE "campaigns" ADD COLUMN IF NOT EXISTS "recipients_pruned_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "campaigns" ADD COLUMN IF NOT EXISTS "link_clicks_pruned_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "automation_runs" ADD COLUMN IF NOT EXISTS "history_pruned_at" timestamp with time zone;--> statement-breakpoint
