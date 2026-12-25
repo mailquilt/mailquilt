@@ -1,7 +1,6 @@
 import type {
-  DnsLookupFailed,
-  InsufficientRole,
   NewSendingDomain,
+  OrganizationId,
   OrganizationNotFound,
   SendingDomain,
   SendingDomainAlreadyExists,
@@ -9,6 +8,7 @@ import type {
   SendingDomainCheck,
   SendingDomainId,
   SendingDomainNotFound,
+  InsufficientRole,
 } from "@repo/domain";
 import {
   fitsSendingDomainDns,
@@ -17,23 +17,18 @@ import {
   SendingDomainRequired,
   TRANSACTIONAL_DNS_CACHE_TTL_MINUTES,
 } from "@repo/domain";
-import {
-  Cause,
-  Clock,
-  Context,
-  DateTime,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Option,
-} from "effect";
+import { Context, DateTime, Duration, Effect, Option } from "effect";
 
 import type { CurrentUser } from "../account/current-user.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { checkSendingDomainDns } from "./sending-domain-check.ts";
+import {
+  makeSendingDomainReadyCache,
+  SendingDomainReadyCache,
+} from "./sending-domain-ready-cache.ts";
+import type { SendingDomainReadyCacheService } from "./sending-domain-ready-cache.ts";
 
 /**
  * The Sending Domain DNS settings that were checked before `saveCheck`
@@ -121,110 +116,61 @@ export const listSendingDomains = Effect.gen(
   }
 );
 
-const READY_DOMAIN_CACHE_TTL_MS = 60_000;
-
-const MAX_READY_DOMAIN_CACHE_ENTRIES = 10_000;
-
-type ReadyDomainInFlightOutcome =
-  | { readonly kind: "ready" }
-  | {
-      readonly cause: Cause.Cause<
-        SendingDomainRequired | SendingDomainNotReady | DnsLookupFailed
-      >;
-      readonly kind: "cause";
-    }
-  | { readonly kind: "interrupted" };
-
-interface ReadySendingDomainCache {
-  readonly entries: Map<string, number>;
-  readonly inFlight: Map<string, Deferred.Deferred<ReadyDomainInFlightOutcome>>;
-}
-
 const readySendingDomainCaches = new WeakMap<
   SendingDomains["Service"],
-  ReadySendingDomainCache
+  SendingDomainReadyCacheService
 >();
 
-const readyCacheFor = (domains: SendingDomains["Service"]) => {
+const fallbackReadyCacheFor = (domains: SendingDomains["Service"]) => {
   let cache = readySendingDomainCaches.get(domains);
 
   if (cache === undefined) {
-    cache = {
-      entries: new Map(),
-      inFlight: new Map(),
-    };
+    cache = makeSendingDomainReadyCache();
     readySendingDomainCaches.set(domains, cache);
   }
 
   return cache;
 };
 
-const readyCacheKey = (organizationId: string, domain: string) =>
-  `${organizationId}:${domain.toLowerCase()}`;
+const activeReadyCache = (domains: SendingDomains["Service"]) =>
+  Effect.serviceOption(SendingDomainReadyCache).pipe(
+    Effect.map((maybeCache) =>
+      Option.isSome(maybeCache)
+        ? maybeCache.value
+        : fallbackReadyCacheFor(domains)
+    )
+  );
 
-const invalidateReadyCacheDomain = (
+/**
+ * Invalidates the cached readiness entry for one Sending Domain both locally
+ * and across replicas (when `SendingDomainReadyCache` is wired to Redis).
+ */
+export const invalidateSendingDomainReadyCache = (
   domains: SendingDomains["Service"],
-  organizationId: string,
+  organizationId: OrganizationId,
   domain: string
-) => {
-  const cache = readySendingDomainCaches.get(domains);
-
-  if (cache === undefined) {
-    return;
-  }
-
-  const key = readyCacheKey(organizationId, domain);
-
-  cache.entries.delete(key);
-  cache.inFlight.delete(key);
-};
+) =>
+  activeReadyCache(domains).pipe(
+    Effect.tap((cache) =>
+      Effect.sync(() => {
+        cache.invalidateDomain(organizationId, domain);
+      })
+    ),
+    Effect.asVoid
+  );
 
 const invalidateReadyCacheOrganization = (
   domains: SendingDomains["Service"],
-  organizationId: string
-) => {
-  const cache = readySendingDomainCaches.get(domains);
-
-  if (cache === undefined) {
-    return;
-  }
-
-  const prefix = `${organizationId}:`;
-
-  for (const key of cache.entries.keys()) {
-    if (key.startsWith(prefix)) {
-      cache.entries.delete(key);
-    }
-  }
-
-  for (const key of cache.inFlight.keys()) {
-    if (key.startsWith(prefix)) {
-      cache.inFlight.delete(key);
-    }
-  }
-};
-
-const setReadyCacheEntry = (
-  cache: ReadySendingDomainCache,
-  key: string,
-  expiresAtMs: number
-) => {
-  if (cache.entries.has(key)) {
-    cache.entries.delete(key);
-  }
-
-  while (cache.entries.size >= MAX_READY_DOMAIN_CACHE_ENTRIES) {
-    const oldestKey = cache.entries.keys().next().value;
-
-    if (oldestKey === undefined) {
-      break;
-    }
-
-    cache.entries.delete(oldestKey);
-  }
-
-  cache.entries.set(key, expiresAtMs);
-};
+  organizationId: OrganizationId
+) =>
+  activeReadyCache(domains).pipe(
+    Effect.tap((cache) =>
+      Effect.sync(() => {
+        cache.invalidateOrganization(organizationId);
+      })
+    ),
+    Effect.asVoid
+  );
 
 /** Adds a Sending Domain to the Organization this request acts in. */
 export const addSendingDomain = (domain: typeof NewSendingDomain.Type) =>
@@ -233,7 +179,11 @@ export const addSendingDomain = (domain: typeof NewSendingDomain.Type) =>
     const organizationId = yield* currentOrganizationId;
     const created = yield* domains.create(domain);
 
-    invalidateReadyCacheDomain(domains, organizationId, created.domain);
+    yield* invalidateSendingDomainReadyCache(
+      domains,
+      organizationId,
+      created.domain
+    );
 
     yield* captureTelemetry({
       event: "sending_domain_added",
@@ -273,7 +223,11 @@ export const updateSendingDomain = (
 
     const updated = yield* domains.update(id, changes);
 
-    invalidateReadyCacheDomain(domains, organizationId, updated.domain);
+    yield* invalidateSendingDomainReadyCache(
+      domains,
+      organizationId,
+      updated.domain
+    );
 
     return updated;
   });
@@ -285,7 +239,7 @@ export const removeSendingDomain = (id: SendingDomainId) =>
     const organizationId = yield* currentOrganizationId;
 
     yield* domains.remove(id);
-    invalidateReadyCacheOrganization(domains, organizationId);
+    yield* invalidateReadyCacheOrganization(domains, organizationId);
   });
 
 const checkAndSave = (
@@ -319,7 +273,11 @@ export const checkSendingDomain = (id: SendingDomainId) =>
     const organizationId = yield* currentOrganizationId;
     const checked = yield* checkAndSave(yield* domains.get(id));
 
-    invalidateReadyCacheDomain(domains, organizationId, checked.domain);
+    yield* invalidateSendingDomainReadyCache(
+      domains,
+      organizationId,
+      checked.domain
+    );
 
     if (checked.check !== null) {
       yield* captureTelemetry({
@@ -357,21 +315,21 @@ export const requireReadySendingDomain = (from: string) =>
     const found = yield* domains.find(domain);
 
     if (Option.isNone(found)) {
-      invalidateReadyCacheDomain(domains, organizationId, domain);
+      yield* invalidateSendingDomainReadyCache(domains, organizationId, domain);
 
       return yield* new SendingDomainRequired({ domain });
     }
 
     const checked = yield* checkAndSave(found.value).pipe(
-      Effect.catchTag("SendingDomainNotFound", () => {
-        invalidateReadyCacheDomain(domains, organizationId, domain);
-
-        return Effect.fail(new SendingDomainRequired({ domain }));
-      })
+      Effect.catchTag("SendingDomainNotFound", () =>
+        invalidateSendingDomainReadyCache(domains, organizationId, domain).pipe(
+          Effect.andThen(Effect.fail(new SendingDomainRequired({ domain })))
+        )
+      )
     );
 
     if (checked.check === null || checked.check.status === "blocked") {
-      invalidateReadyCacheDomain(domains, organizationId, domain);
+      yield* invalidateSendingDomainReadyCache(domains, organizationId, domain);
 
       return yield* new SendingDomainNotReady({
         domain,
@@ -407,45 +365,10 @@ export const requireReadySendingDomainCached = (from: string) =>
     const domains = yield* SendingDomains;
     const organizationId = yield* currentOrganizationId;
     const domain = domainOf(from);
-    const cache = readyCacheFor(domains);
-    const key = readyCacheKey(organizationId, domain);
+    const cache = yield* activeReadyCache(domains);
 
-    for (;;) {
-      const nowMs = yield* Clock.currentTimeMillis;
-      const cachedExpiresAt = cache.entries.get(key);
-
-      if (cachedExpiresAt !== undefined) {
-        if (nowMs < cachedExpiresAt) {
-          cache.entries.delete(key);
-          cache.entries.set(key, cachedExpiresAt);
-
-          return;
-        }
-
-        cache.entries.delete(key);
-      }
-
-      const pending = cache.inFlight.get(key);
-
-      if (pending !== undefined) {
-        const outcome = yield* Deferred.await(pending);
-
-        if (outcome.kind === "ready") {
-          return;
-        }
-
-        if (outcome.kind === "cause") {
-          return yield* Effect.failCause(outcome.cause);
-        }
-
-        continue;
-      }
-
-      const deferred = Deferred.makeUnsafe<ReadyDomainInFlightOutcome>();
-
-      cache.inFlight.set(key, deferred);
-
-      const loadAndVerify = Effect.gen(function* verifyReadyDomain() {
+    yield* cache.checkOrLoad(organizationId, domain, () =>
+      Effect.gen(function* verifyReadyDomain() {
         const found = yield* domains.find(domain);
 
         if (Option.isNone(found)) {
@@ -458,7 +381,7 @@ export const requireReadySendingDomainCached = (from: string) =>
           const { check } = found.value;
 
           return check === null
-            ? DateTime.toEpochMillis(now) + READY_DOMAIN_CACHE_TTL_MS
+            ? DateTime.toEpochMillis(now) + 60_000
             : DateTime.toEpochMillis(
                 DateTime.addDuration(
                   check.checkedAt,
@@ -488,54 +411,6 @@ export const requireReadySendingDomainCached = (from: string) =>
             TRANSACTIONAL_DNS_CACHE_TTL
           )
         );
-      });
-
-      yield* loadAndVerify.pipe(
-        Effect.onExit((exit) =>
-          Effect.gen(function* settleInFlight() {
-            const stillCurrent = cache.inFlight.get(key) === deferred;
-
-            if (stillCurrent) {
-              cache.inFlight.delete(key);
-            }
-
-            if (Exit.isSuccess(exit)) {
-              if (stillCurrent) {
-                const completedAtMs = yield* Clock.currentTimeMillis;
-
-                const expiresAtMs = Math.min(
-                  completedAtMs + READY_DOMAIN_CACHE_TTL_MS,
-                  exit.value
-                );
-
-                if (expiresAtMs > completedAtMs) {
-                  setReadyCacheEntry(cache, key, expiresAtMs);
-                }
-              }
-
-              Deferred.doneUnsafe(deferred, Exit.succeed({ kind: "ready" }));
-
-              return;
-            }
-
-            if (Cause.hasInterruptsOnly(exit.cause)) {
-              Deferred.doneUnsafe(
-                deferred,
-                Exit.succeed({ kind: "interrupted" })
-              );
-
-              return;
-            }
-
-            Deferred.doneUnsafe(
-              deferred,
-              Exit.succeed({ cause: exit.cause, kind: "cause" })
-            );
-          })
-        ),
-        Effect.asVoid
-      );
-
-      return;
-    }
+      })
+    );
   });

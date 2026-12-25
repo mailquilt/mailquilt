@@ -52,7 +52,9 @@ import {
   campaignTotals,
   campaigns,
   contacts,
+  lists as listsTable,
   providerConnections,
+  segments as segmentsTable,
   smtpBounceMailboxes,
   suppressions,
 } from "../../schema.ts";
@@ -562,23 +564,39 @@ export const makeCampaignCrudMethods = (deps: {
 
                 yield* db
                   .execute(sql`
+                with locked_lists as (
+                  select l.id, cl.excluded
+                  from ${campaignLists} cl
+                  join ${listsTable} l
+                    on l.organization_id = cl.organization_id
+                    and l.id = cl.list_id
+                  where cl.organization_id = ${organization}
+                    and cl.campaign_id = ${id}
+                  order by l.id asc
+                  for key share of l
+                )
                 insert into ${campaignLists} (organization_id, campaign_id, list_id, excluded)
-                select ${organization}, ${copyId}, list_id, excluded
-                from ${campaignLists}
-                where organization_id = ${organization}
-                  and campaign_id = ${id}
-                order by list_id
+                select ${organization}, ${copyId}, id, excluded
+                from locked_lists
               `)
                   .pipe(Effect.orDie);
 
                 yield* db
                   .execute(sql`
+                with locked_segments as (
+                  select s.id, cs.excluded
+                  from ${campaignSegments} cs
+                  join ${segmentsTable} s
+                    on s.organization_id = cs.organization_id
+                    and s.id = cs.segment_id
+                  where cs.organization_id = ${organization}
+                    and cs.campaign_id = ${id}
+                  order by s.id asc
+                  for key share of s
+                )
                 insert into ${campaignSegments} (organization_id, campaign_id, segment_id, excluded)
-                select ${organization}, ${copyId}, segment_id, excluded
-                from ${campaignSegments}
-                where organization_id = ${organization}
-                  and campaign_id = ${id}
-                order by segment_id
+                select ${organization}, ${copyId}, id, excluded
+                from locked_segments
               `)
                   .pipe(Effect.orDie);
 
@@ -995,183 +1013,224 @@ export const makeCampaignCrudMethods = (deps: {
       }),
 
     resume: (id, now, enqueue, dispatchWindowSize, scheduleSampleEvaluation) =>
-      db
-        .transaction(() =>
-          Effect.gen(function* resume() {
-            const organization = yield* currentOrganizationId;
+      Effect.gen(function* resumeCampaign() {
+        const organization = yield* currentOrganizationId;
 
-            const windowSize =
-              dispatchWindowSize ?? CAMPAIGN_DISPATCH_WINDOW_SIZE;
+        const outcome = yield* db
+          .transaction(() =>
+            Effect.gen(function* resume() {
+              const windowSize =
+                dispatchWindowSize ?? CAMPAIGN_DISPATCH_WINDOW_SIZE;
 
-            yield* requireNotSuspended(db, organization);
+              yield* requireNotSuspended(db, organization);
 
-            const [locked] = yield* db
-              .select({
-                autoPauseOverriddenAt: campaigns.autoPauseOverriddenAt,
-                id: campaigns.id,
-                nextDispatchBatch: campaigns.nextDispatchBatch,
-                pauseReason: campaigns.pauseReason,
-                sampleEvaluateAt: campaigns.sampleEvaluateAt,
-                sampleEvaluatedAt: campaigns.sampleEvaluatedAt,
-                sampleSize: campaigns.sampleSize,
-                status: campaigns.status,
-              })
-              .from(campaigns)
-              .where(inOrganization(organization, id))
-              .for("update")
-              .pipe(Effect.orDie);
+              const [locked] = yield* db
+                .select({
+                  autoPauseOverriddenAt: campaigns.autoPauseOverriddenAt,
+                  id: campaigns.id,
+                  nextDispatchBatch: campaigns.nextDispatchBatch,
+                  pauseReason: campaigns.pauseReason,
+                  sampleEvaluateAt: campaigns.sampleEvaluateAt,
+                  sampleEvaluatedAt: campaigns.sampleEvaluatedAt,
+                  sampleSize: campaigns.sampleSize,
+                  status: campaigns.status,
+                })
+                .from(campaigns)
+                .where(inOrganization(organization, id))
+                .for("update")
+                .pipe(Effect.orDie);
 
-            if (locked === undefined) {
-              return yield* new CampaignNotFound();
-            }
+              if (locked === undefined) {
+                return yield* new CampaignNotFound();
+              }
 
-            if (locked.status === "sending") {
-              return yield* lookups.one(organization, id).pipe(Effect.orDie);
-            }
+              if (locked.status === "sending") {
+                return {
+                  campaign: yield* lookups
+                    .one(organization, id)
+                    .pipe(Effect.orDie),
+                  finished: false,
+                };
+              }
 
-            if (locked.status !== "paused") {
-              return yield* new CampaignNotSending();
-            }
+              if (locked.status !== "paused") {
+                return yield* new CampaignNotSending();
+              }
 
-            const plan = resumePlanFor(locked, now);
+              const plan = resumePlanFor(locked, now);
 
-            if (plan.stillWaitingOnSampleHold) {
+              if (plan.stillWaitingOnSampleHold) {
+                yield* db
+                  .update(campaigns)
+                  .set({
+                    autoPauseOverriddenAt: plan.wasAutoPaused
+                      ? sql`now()`
+                      : locked.autoPauseOverriddenAt,
+                    pauseDetail: null,
+                    pauseReason: null,
+                    status: "sending",
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id))
+                  .pipe(Effect.orDie);
+
+                yield* enqueue([]);
+
+                if (locked.sampleEvaluateAt !== null) {
+                  yield* scheduleSampleEvaluation(
+                    DateTime.fromDateUnsafe(locked.sampleEvaluateAt)
+                  );
+                }
+
+                return {
+                  campaign: yield* lookups
+                    .one(organization, id)
+                    .pipe(Effect.orDie),
+                  finished: false,
+                };
+              }
+
+              if (plan.sampleHoldElapsed && locked.sampleEvaluateAt !== null) {
+                yield* db
+                  .update(campaigns)
+                  .set({
+                    pauseDetail: null,
+                    pauseReason: null,
+                    status: "sending",
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id))
+                  .pipe(Effect.orDie);
+
+                yield* enqueue([]);
+
+                yield* scheduleSampleEvaluation(
+                  DateTime.fromDateUnsafe(locked.sampleEvaluateAt)
+                );
+
+                return {
+                  campaign: yield* lookups
+                    .one(organization, id)
+                    .pipe(Effect.orDie),
+                  finished: false,
+                };
+              }
+
+              const unfinished = yield* db
+                .selectDistinct({ batch: campaignRecipients.batch })
+                .from(campaignRecipients)
+                .where(
+                  and(
+                    eq(campaignRecipients.organizationId, organization),
+                    eq(campaignRecipients.campaignId, id),
+                    inArray(campaignRecipients.status, ["queued", "sending"]),
+                    plan.stillSendingSample
+                      ? eq(campaignRecipients.isSample, true)
+                      : undefined
+                  )
+                )
+                .orderBy(asc(campaignRecipients.batch))
+                .limit(windowSize)
+                .pipe(Effect.orDie);
+
+              const batches = unfinished.map((row) => row.batch);
+              const lastBatch = batches.at(-1);
+
+              if (plan.stillSendingSample && batches.length === 0) {
+                yield* db
+                  .update(campaigns)
+                  .set({
+                    pauseDetail: null,
+                    pauseReason: null,
+                    status: "sending",
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id))
+                  .pipe(Effect.orDie);
+
+                const finished = yield* lookups
+                  .finishIfDone(organization, id, { deferListStamp: true })
+                  .pipe(Effect.orDie);
+
+                if (finished.length === 0) {
+                  const evaluateAt = DateTime.addDuration(
+                    now,
+                    Duration.minutes(SAMPLE_FIRST_WAIT_MINUTES)
+                  );
+
+                  yield* db
+                    .update(campaigns)
+                    .set({
+                      sampleEvaluateAt: DateTime.toDateUtc(evaluateAt),
+                      updatedAt: sql`now()`,
+                    })
+                    .where(inOrganization(organization, id))
+                    .pipe(Effect.orDie);
+
+                  yield* scheduleSampleEvaluation(evaluateAt);
+                }
+
+                yield* enqueue([]);
+
+                return {
+                  campaign: yield* lookups
+                    .one(organization, id)
+                    .pipe(Effect.orDie),
+                  finished: finished.length > 0,
+                };
+              }
+
               yield* db
                 .update(campaigns)
                 .set({
                   autoPauseOverriddenAt: plan.wasAutoPaused
                     ? sql`now()`
                     : locked.autoPauseOverriddenAt,
+                  nextDispatchBatch:
+                    lastBatch === undefined
+                      ? locked.nextDispatchBatch
+                      : lastBatch + 1,
                   pauseDetail: null,
                   pauseReason: null,
+                  sampleEvaluatedAt: plan.shouldMarkSampleEvaluated
+                    ? sql`now()`
+                    : locked.sampleEvaluatedAt,
                   status: "sending",
                   updatedAt: sql`now()`,
                 })
                 .where(inOrganization(organization, id))
                 .pipe(Effect.orDie);
 
-              yield* enqueue([]);
+              let finishedCampaign = false;
 
-              if (locked.sampleEvaluateAt !== null) {
-                yield* scheduleSampleEvaluation(
-                  DateTime.fromDateUnsafe(locked.sampleEvaluateAt)
-                );
-              }
-
-              return yield* lookups.one(organization, id).pipe(Effect.orDie);
-            }
-
-            if (plan.sampleHoldElapsed && locked.sampleEvaluateAt !== null) {
-              yield* db
-                .update(campaigns)
-                .set({
-                  pauseDetail: null,
-                  pauseReason: null,
-                  status: "sending",
-                  updatedAt: sql`now()`,
-                })
-                .where(inOrganization(organization, id))
-                .pipe(Effect.orDie);
-
-              yield* enqueue([]);
-
-              yield* scheduleSampleEvaluation(
-                DateTime.fromDateUnsafe(locked.sampleEvaluateAt)
-              );
-
-              return yield* lookups.one(organization, id).pipe(Effect.orDie);
-            }
-
-            const unfinished = yield* db
-              .selectDistinct({ batch: campaignRecipients.batch })
-              .from(campaignRecipients)
-              .where(
-                and(
-                  eq(campaignRecipients.organizationId, organization),
-                  eq(campaignRecipients.campaignId, id),
-                  inArray(campaignRecipients.status, ["queued", "sending"]),
-                  plan.stillSendingSample
-                    ? eq(campaignRecipients.isSample, true)
-                    : undefined
-                )
-              )
-              .orderBy(asc(campaignRecipients.batch))
-              .limit(windowSize)
-              .pipe(Effect.orDie);
-
-            const batches = unfinished.map((row) => row.batch);
-            const lastBatch = batches.at(-1);
-
-            if (plan.stillSendingSample && batches.length === 0) {
-              yield* db
-                .update(campaigns)
-                .set({
-                  pauseDetail: null,
-                  pauseReason: null,
-                  status: "sending",
-                  updatedAt: sql`now()`,
-                })
-                .where(inOrganization(organization, id))
-                .pipe(Effect.orDie);
-
-              const finished = yield* lookups
-                .finishIfDone(organization, id)
-                .pipe(Effect.orDie);
-
-              if (finished.length === 0) {
-                const evaluateAt = DateTime.addDuration(
-                  now,
-                  Duration.minutes(SAMPLE_FIRST_WAIT_MINUTES)
-                );
-
-                yield* db
-                  .update(campaigns)
-                  .set({
-                    sampleEvaluateAt: DateTime.toDateUtc(evaluateAt),
-                    updatedAt: sql`now()`,
-                  })
-                  .where(inOrganization(organization, id))
+              if (batches.length === 0 && !plan.stillSendingSample) {
+                const finished = yield* lookups
+                  .finishIfDone(organization, id, { deferListStamp: true })
                   .pipe(Effect.orDie);
 
-                yield* scheduleSampleEvaluation(evaluateAt);
+                finishedCampaign = finished.length > 0;
               }
 
-              yield* enqueue([]);
+              yield* enqueue(batches);
 
-              return yield* lookups.one(organization, id).pipe(Effect.orDie);
-            }
+              return {
+                campaign: yield* lookups
+                  .one(organization, id)
+                  .pipe(Effect.orDie),
+                finished: finishedCampaign,
+              };
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die));
 
-            yield* db
-              .update(campaigns)
-              .set({
-                autoPauseOverriddenAt: plan.wasAutoPaused
-                  ? sql`now()`
-                  : locked.autoPauseOverriddenAt,
-                nextDispatchBatch:
-                  lastBatch === undefined
-                    ? locked.nextDispatchBatch
-                    : lastBatch + 1,
-                pauseDetail: null,
-                pauseReason: null,
-                sampleEvaluatedAt: plan.shouldMarkSampleEvaluated
-                  ? sql`now()`
-                  : locked.sampleEvaluatedAt,
-                status: "sending",
-                updatedAt: sql`now()`,
-              })
-              .where(inOrganization(organization, id))
-              .pipe(Effect.orDie);
+        if (outcome.finished) {
+          yield* lookups
+            .stampListsLastSentAt(organization, id)
+            .pipe(Effect.orDie);
+        }
 
-            if (batches.length === 0 && !plan.stillSendingSample) {
-              yield* lookups.finishIfDone(organization, id).pipe(Effect.orDie);
-            }
-
-            yield* enqueue(batches);
-
-            return yield* lookups.one(organization, id).pipe(Effect.orDie);
-          })
-        )
-        .pipe(Effect.catchTag("SqlError", Effect.die)),
+        return outcome.campaign;
+      }),
 
     schedule: (id, at, timeZone, checked, schedule) =>
       db

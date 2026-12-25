@@ -21,6 +21,11 @@ import { TestClock } from "effect/testing";
 import { CurrentUser } from "../account/current-user.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import {
+  makeSendingDomainReadyCache,
+  SendingDomainReadyCache,
+} from "./sending-domain-ready-cache.ts";
+import {
+  invalidateSendingDomainReadyCache,
   requireReadySendingDomain,
   requireReadySendingDomainCached,
   SendingDomains,
@@ -400,6 +405,98 @@ describe(requireReadySendingDomainCached, () => {
         );
 
         assert.strictEqual(error._tag, "SendingDomainNotReady");
+      })
+  );
+
+  it.effect(
+    "shares and invalidates SendingDomainReadyCache across domain invalidation calls",
+    () =>
+      Effect.gen(function* verifySharedReadyCacheInvalidation() {
+        let findCalls = 0;
+        const readyCache = makeSendingDomainReadyCache();
+
+        const checkedAt = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
+
+        const domain = makeDomain({
+          check: {
+            checkedAt,
+            dkim: [
+              {
+                name: "s1._domainkey.acme.example",
+                problem: null,
+                selector: "s1",
+                status: "pass",
+              },
+            ],
+            dmarc: {
+              name: "_dmarc.acme.example",
+              policy: "reject",
+              problem: null,
+              record: "v=DMARC1; p=reject",
+              status: "pass",
+            },
+            dnsHost: "cloudflare",
+            dnsZoneApex: "acme.example",
+            returnPath: null,
+            spf: {
+              name: "acme.example",
+              problem: null,
+              record: "v=spf1 include:_spf.acme.example -all",
+              status: "pass",
+            },
+            status: "ready",
+          },
+        });
+
+        const domainsService: SendingDomains["Service"] = {
+          create: () => Effect.die("unused"),
+          find: () =>
+            Effect.sync(() => {
+              findCalls += 1;
+
+              return Option.some(domain);
+            }),
+          get: () => Effect.succeed(domain),
+          list: () => Effect.succeed([domain]),
+          remove: () => Effect.void,
+          saveCheck: () => Effect.succeed(domain),
+          update: () => Effect.die("unused"),
+        };
+
+        const env = Layer.mergeAll(
+          orgContext,
+          Layer.succeed(SendingDomains, domainsService),
+          Layer.succeed(SendingDomainReadyCache, readyCache),
+          Layer.succeed(
+            Dns.Dns,
+            Dns.make({
+              lookup: () => Effect.die("unused"),
+              resolve: () => Effect.succeed([]),
+            })
+          )
+        );
+
+        yield* TestClock.setTime(DateTime.toEpochMillis(checkedAt));
+        yield* requireReadySendingDomainCached("hello@acme.example").pipe(
+          Effect.provide(env)
+        );
+        yield* requireReadySendingDomainCached("hello@acme.example").pipe(
+          Effect.provide(env)
+        );
+        assert.strictEqual(findCalls, 1);
+
+        yield* invalidateSendingDomainReadyCache(
+          domainsService,
+          ORG_ID,
+          "acme.example"
+        ).pipe(
+          Effect.provide(Layer.succeed(SendingDomainReadyCache, readyCache))
+        );
+
+        yield* requireReadySendingDomainCached("hello@acme.example").pipe(
+          Effect.provide(env)
+        );
+        assert.strictEqual(findCalls, 2);
       })
   );
 });

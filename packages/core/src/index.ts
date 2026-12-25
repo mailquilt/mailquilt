@@ -931,6 +931,13 @@ export {
 export type { TrackingDomainCacheService } from "./delivery/tracking-domain-cache.ts";
 
 export {
+  SendingDomainReadyCache,
+  sendingDomainReadyCacheLayer,
+} from "./sending-domains/sending-domain-ready-cache.ts";
+
+export type { SendingDomainReadyCacheService } from "./sending-domains/sending-domain-ready-cache.ts";
+
+export {
   makeTrackingRecorderBatchedLayer,
   TrackingRecorder,
   TrackingRecorderBatchedLive,

@@ -25,6 +25,7 @@ import {
   ObservabilityFromEnv,
   parseOptionalBooleanFlag,
   RateLimiterConfigFromEnv,
+  sendingDomainReadyCacheLayer,
   SesSetupConfigFromEnv,
   signupPageCacheLayer,
   SystemMailerAfterResponding,
@@ -226,6 +227,7 @@ const SynchronizedCachesLive = RedisCacheInvalidationLive.pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       ImageCacheLive,
+      sendingDomainReadyCacheLayer(),
       signupPageCacheLayer(),
       trackingDomainCacheLayer()
     )

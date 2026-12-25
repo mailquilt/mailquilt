@@ -22055,6 +22055,9 @@
                       }
                     ]
                   },
+                  "sampleFirst": {
+                    "type": "boolean"
+                  },
                   "trackOpens": {
                     "type": "boolean"
                   },

@@ -174,7 +174,7 @@ export const ExcludedSegmentIds = Schema.Array(SegmentIdSchema).check(
   eachSegmentOnce
 );
 
-const atLeastOneTarget = Schema.makeFilter(
+export const atLeastOneCampaignTarget = Schema.makeFilter(
   (audience: {
     readonly listIds?: readonly string[];
     readonly segmentIds?: readonly string[];
@@ -183,7 +183,7 @@ const atLeastOneTarget = Schema.makeFilter(
   { message: "Choose at least one list or segment." }
 );
 
-const neverBothLists = Schema.makeFilter(
+export const neverBothCampaignLists = Schema.makeFilter(
   (audience: {
     readonly listIds?: readonly string[];
     readonly excludedListIds?: readonly string[];
@@ -196,7 +196,7 @@ const neverBothLists = Schema.makeFilter(
   { message: "A list can’t be both sent to and left out." }
 );
 
-const neverBothSegments = Schema.makeFilter(
+export const neverBothCampaignSegments = Schema.makeFilter(
   (audience: {
     readonly segmentIds?: readonly string[];
     readonly excludedSegmentIds?: readonly string[];
@@ -221,7 +221,11 @@ export const CampaignLists = Schema.Struct({
   excludedSegmentIds: Schema.optionalKey(ExcludedSegmentIds),
   listIds: Schema.optionalKey(StoredCampaignListIds),
   segmentIds: Schema.optionalKey(StoredCampaignSegmentIds),
-}).check(atLeastOneTarget, neverBothLists, neverBothSegments);
+}).check(
+  atLeastOneCampaignTarget,
+  neverBothCampaignLists,
+  neverBothCampaignSegments
+);
 
 /**
  * What a member writes into a Campaign: its subject, who it's from and who
@@ -241,4 +245,8 @@ export const CampaignDraft = Schema.Struct({
   sampleFirst: Schema.optionalKey(Schema.Boolean),
   trackOpens: Schema.optionalKey(Schema.Boolean),
   trackClicks: Schema.optionalKey(Schema.Boolean),
-}).check(atLeastOneTarget, neverBothLists, neverBothSegments);
+}).check(
+  atLeastOneCampaignTarget,
+  neverBothCampaignLists,
+  neverBothCampaignSegments
+);

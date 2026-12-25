@@ -56,11 +56,30 @@ const sampleHealthOf = (
   const hardBounced = totals?.hardBounced ?? 0;
   const syncBounced = totals?.syncBounced ?? 0;
 
+  if (acceptedSent === 0) {
+    if (hardBounced > 0 && syncBounced > 0) {
+      const hardBounceBreach = evaluateSampleHealth({
+        complained: 0,
+        hardBounced,
+        sent: syncBounced,
+      });
+
+      if (hardBounceBreach !== null) {
+        return hardBounceBreach;
+      }
+    }
+
+    return evaluateSampleHealth({
+      complained: 0,
+      hardBounced: 0,
+      sent: 0,
+    });
+  }
+
   return evaluateSampleHealth({
     complained: totals?.complained ?? 0,
     hardBounced,
-    sent:
-      acceptedSent === 0 && hardBounced === 0 ? 0 : acceptedSent + syncBounced,
+    sent: acceptedSent + syncBounced,
   });
 };
 
@@ -418,7 +437,10 @@ export const makeCampaignDispatchMethods = (deps: {
     outcomes: readonly RecipientOutcome[]
   ) => {
     if (outcomes.length === 0) {
-      return Effect.succeed(Option.none<AutoPausedCampaign>());
+      return Effect.succeed({
+        autoPaused: Option.none<AutoPausedCampaign>(),
+        recordedSent: 0,
+      });
     }
 
     const sortedOutcomes = sortOutcomesByContactId(outcomes);
@@ -430,6 +452,7 @@ export const makeCampaignDispatchMethods = (deps: {
     // WARNING: lock order matches `DeliveryFeedbackLive.recordFor` (`campaign_recipients` -> `campaign_totals` -> `campaigns`) via CTE data dependencies (`updated_campaign` reads `totals`, which reads `recorded`), preventing AB-BA 40P01 deadlocks across concurrent batches.
     const executeBulkWrite = db.execute<{
       readonly complained: number | null;
+      readonly delta_sent: number;
       readonly hard_bounced: number | null;
       readonly sent: number | null;
       readonly sync_bounced: number | null;
@@ -565,6 +588,7 @@ export const makeCampaignDispatchMethods = (deps: {
         and (select count(*) from totals) >= 0
     )
     select
+      coalesce((select delta_sent from deltas), 0)::int as delta_sent,
       t.sent,
       t.sync_bounced,
       t.hard_bounced,
@@ -586,16 +610,24 @@ export const makeCampaignDispatchMethods = (deps: {
     if (!hasSyncBounce) {
       return Effect.gen(function* recordNonBounceBatch() {
         const { rows } = yield* executeBulkWrite;
-        const totals = toTotalsRow(rows[0]);
+        const [row] = rows;
+        const recordedSent = row?.delta_sent ?? 0;
+        const totals = toTotalsRow(row);
 
         if (
           totals === undefined ||
           (totals.hard_bounced === 0 && totals.complained === 0)
         ) {
-          return Option.none<AutoPausedCampaign>();
+          return {
+            autoPaused: Option.none<AutoPausedCampaign>(),
+            recordedSent,
+          };
         }
 
-        return yield* tryAutoPauseCampaign(organization, id, totals);
+        return {
+          autoPaused: yield* tryAutoPauseCampaign(organization, id, totals),
+          recordedSent,
+        };
       });
     }
 
@@ -603,6 +635,7 @@ export const makeCampaignDispatchMethods = (deps: {
       Effect.gen(function* recordBatchWithSyncBounces() {
         const { rows } = yield* executeBulkWrite;
         const [row] = rows;
+        const recordedSent = row?.delta_sent ?? 0;
         const syncBounces = row?.sync_bounces ?? [];
 
         const hasHardBounce = syncBounces.some(
@@ -627,10 +660,16 @@ export const makeCampaignDispatchMethods = (deps: {
             totals.hard_bounced === 0 &&
             totals.complained === 0)
         ) {
-          return Option.none<AutoPausedCampaign>();
+          return {
+            autoPaused: Option.none<AutoPausedCampaign>(),
+            recordedSent,
+          };
         }
 
-        return yield* tryAutoPauseCampaign(organization, id, totals);
+        return {
+          autoPaused: yield* tryAutoPauseCampaign(organization, id, totals),
+          recordedSent,
+        };
       })
     );
   };
@@ -818,7 +857,11 @@ export const makeCampaignDispatchMethods = (deps: {
       Effect.gen(function* recordSingleOutcome() {
         const organization = yield* currentOrganizationId;
 
-        return yield* recordOutcomesBatchInOrg(organization, id, [outcome]);
+        const result = yield* recordOutcomesBatchInOrg(organization, id, [
+          outcome,
+        ]);
+
+        return result.autoPaused;
       }).pipe(Effect.orDie),
 
     recordOutcomesBatch: (id, outcomes) =>
@@ -1024,142 +1067,173 @@ export const makeCampaignDispatchMethods = (deps: {
       }).pipe(Effect.orDie),
 
     evaluateSample: (id, evaluateAt, enqueueRemainder, dispatchWindowSize) =>
-      db
-        .transaction(() =>
-          Effect.gen(function* evaluateCampaignSampleTx() {
-            const organization = yield* currentOrganizationId;
+      Effect.gen(function* evaluateCampaignSample() {
+        const organization = yield* currentOrganizationId;
 
-            const windowSize =
-              dispatchWindowSize ?? CAMPAIGN_DISPATCH_WINDOW_SIZE;
+        const outcome = yield* db
+          .transaction(() =>
+            Effect.gen(function* evaluateCampaignSampleTx() {
+              const windowSize =
+                dispatchWindowSize ?? CAMPAIGN_DISPATCH_WINDOW_SIZE;
 
-            const [org] = yield* db
-              .select({ suspendedAt: organizations.suspendedAt })
-              .from(organizations)
-              .where(eq(organizations.id, organization))
-              .for("share")
-              .pipe(Effect.orDie);
+              const [org] = yield* db
+                .select({ suspendedAt: organizations.suspendedAt })
+                .from(organizations)
+                .where(eq(organizations.id, organization))
+                .for("share")
+                .pipe(Effect.orDie);
 
-            if (org !== undefined && org.suspendedAt !== null) {
-              return Option.none<AutoPausedCampaign>();
-            }
+              if (org !== undefined && org.suspendedAt !== null) {
+                return {
+                  autoPaused: Option.none<AutoPausedCampaign>(),
+                  finished: false,
+                };
+              }
 
-            const [campaign] = yield* db
-              .select({
-                id: campaigns.id,
-                recipientsFailed: campaigns.recipientsFailed,
-                recipientsSent: campaigns.recipientsSent,
-                recipientsTotal: campaigns.recipientsTotal,
-                sampleEvaluateAt: campaigns.sampleEvaluateAt,
-                sampleEvaluatedAt: campaigns.sampleEvaluatedAt,
-                sampleSize: campaigns.sampleSize,
-                status: campaigns.status,
-                subject: campaigns.subject,
-              })
-              .from(campaigns)
-              .where(inOrganization(organization, id))
-              .for("update")
-              .pipe(Effect.orDie);
+              const [campaign] = yield* db
+                .select({
+                  id: campaigns.id,
+                  recipientsFailed: campaigns.recipientsFailed,
+                  recipientsSent: campaigns.recipientsSent,
+                  recipientsTotal: campaigns.recipientsTotal,
+                  sampleEvaluateAt: campaigns.sampleEvaluateAt,
+                  sampleEvaluatedAt: campaigns.sampleEvaluatedAt,
+                  sampleSize: campaigns.sampleSize,
+                  status: campaigns.status,
+                  subject: campaigns.subject,
+                })
+                .from(campaigns)
+                .where(inOrganization(organization, id))
+                .for("update")
+                .pipe(Effect.orDie);
 
-            if (
-              campaign === undefined ||
-              campaign.status !== "sending" ||
-              campaign.sampleSize === null ||
-              campaign.sampleEvaluateAt === null ||
-              campaign.sampleEvaluatedAt !== null ||
-              campaign.sampleEvaluateAt.getTime() !==
-                DateTime.toEpochMillis(evaluateAt)
-            ) {
-              return Option.none<AutoPausedCampaign>();
-            }
+              if (
+                campaign === undefined ||
+                campaign.status !== "sending" ||
+                campaign.sampleSize === null ||
+                campaign.sampleEvaluateAt === null ||
+                campaign.sampleEvaluatedAt !== null ||
+                campaign.sampleEvaluateAt.getTime() !==
+                  DateTime.toEpochMillis(evaluateAt)
+              ) {
+                return {
+                  autoPaused: Option.none<AutoPausedCampaign>(),
+                  finished: false,
+                };
+              }
 
-            const [totals] = yield* db
-              .select({
-                complained: campaignTotals.complained,
-                hardBounced: campaignTotals.hardBounced,
-                sent: campaignTotals.sent,
-                syncBounced: campaignTotals.syncBounced,
-              })
-              .from(campaignTotals)
-              .where(
-                and(
-                  eq(campaignTotals.organizationId, organization),
-                  eq(campaignTotals.campaignId, id)
+              const [totals] = yield* db
+                .select({
+                  complained: campaignTotals.complained,
+                  hardBounced: campaignTotals.hardBounced,
+                  sent: campaignTotals.sent,
+                  syncBounced: campaignTotals.syncBounced,
+                })
+                .from(campaignTotals)
+                .where(
+                  and(
+                    eq(campaignTotals.organizationId, organization),
+                    eq(campaignTotals.campaignId, id)
+                  )
                 )
-              )
-              .pipe(Effect.orDie);
+                .pipe(Effect.orDie);
 
-            const breach = sampleHealthOf(totals);
+              const breach = sampleHealthOf(totals);
 
-            if (breach !== null) {
+              if (breach !== null) {
+                yield* db
+                  .update(campaigns)
+                  .set({
+                    pauseDetail: breach.detail,
+                    pauseReason: breach.reason,
+                    sampleEvaluatedAt: sql`now()`,
+                    status: "paused",
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id))
+                  .pipe(Effect.orDie);
+
+                return {
+                  autoPaused: Option.some<AutoPausedCampaign>({
+                    campaignId: CampaignIdSchema.make(campaign.id),
+                    campaignSubject: campaign.subject,
+                    detail: breach.detail,
+                    reason: breach.reason,
+                    remaining: Math.max(
+                      0,
+                      campaign.recipientsTotal -
+                        campaign.recipientsSent -
+                        campaign.recipientsFailed
+                    ),
+                  }),
+                  finished: false,
+                };
+              }
+
+              const remaining = yield* db
+                .selectDistinct({ batch: campaignRecipients.batch })
+                .from(campaignRecipients)
+                .where(
+                  and(
+                    eq(campaignRecipients.organizationId, organization),
+                    eq(campaignRecipients.campaignId, id),
+                    inArray(campaignRecipients.status, ["queued", "sending"])
+                  )
+                )
+                .orderBy(asc(campaignRecipients.batch))
+                .limit(windowSize)
+                .pipe(Effect.orDie);
+
+              const batches = remaining.map((row) => row.batch);
+              const lastBatch = batches.at(-1);
+
+              const evaluatedUpdate =
+                lastBatch === undefined
+                  ? {
+                      sampleEvaluatedAt: sql`now()`,
+                      updatedAt: sql`now()`,
+                    }
+                  : {
+                      nextDispatchBatch: lastBatch + 1,
+                      sampleEvaluatedAt: sql`now()`,
+                      updatedAt: sql`now()`,
+                    };
+
               yield* db
                 .update(campaigns)
-                .set({
-                  pauseDetail: breach.detail,
-                  pauseReason: breach.reason,
-                  sampleEvaluatedAt: sql`now()`,
-                  status: "paused",
-                  updatedAt: sql`now()`,
-                })
+                .set(evaluatedUpdate)
                 .where(inOrganization(organization, id))
                 .pipe(Effect.orDie);
 
-              return Option.some<AutoPausedCampaign>({
-                campaignId: CampaignIdSchema.make(campaign.id),
-                campaignSubject: campaign.subject,
-                detail: breach.detail,
-                reason: breach.reason,
-                remaining: Math.max(
-                  0,
-                  campaign.recipientsTotal -
-                    campaign.recipientsSent -
-                    campaign.recipientsFailed
-                ),
-              });
-            }
+              if (batches.length === 0) {
+                const finishedRows = yield* lookups
+                  .finishIfDone(organization, id, { deferListStamp: true })
+                  .pipe(Effect.orDie);
 
-            const remaining = yield* db
-              .selectDistinct({ batch: campaignRecipients.batch })
-              .from(campaignRecipients)
-              .where(
-                and(
-                  eq(campaignRecipients.organizationId, organization),
-                  eq(campaignRecipients.campaignId, id),
-                  inArray(campaignRecipients.status, ["queued", "sending"])
-                )
-              )
-              .orderBy(asc(campaignRecipients.batch))
-              .limit(windowSize)
-              .pipe(Effect.orDie);
+                return {
+                  autoPaused: Option.none<AutoPausedCampaign>(),
+                  finished: finishedRows.length > 0,
+                };
+              }
 
-            const batches = remaining.map((row) => row.batch);
-            const lastBatch = batches.at(-1);
+              yield* enqueueRemainder(batches);
 
-            const evaluatedUpdate =
-              lastBatch === undefined
-                ? {
-                    sampleEvaluatedAt: sql`now()`,
-                    updatedAt: sql`now()`,
-                  }
-                : {
-                    nextDispatchBatch: lastBatch + 1,
-                    sampleEvaluatedAt: sql`now()`,
-                    updatedAt: sql`now()`,
-                  };
+              return {
+                autoPaused: Option.none<AutoPausedCampaign>(),
+                finished: false,
+              };
+            })
+          )
+          .pipe(Effect.orDie);
 
-            yield* db
-              .update(campaigns)
-              .set(evaluatedUpdate)
-              .where(inOrganization(organization, id))
-              .pipe(Effect.orDie);
+        if (outcome.finished) {
+          yield* lookups
+            .stampListsLastSentAt(organization, id)
+            .pipe(Effect.orDie);
+        }
 
-            yield* batches.length === 0
-              ? lookups.finishIfDone(organization, id).pipe(Effect.orDie)
-              : enqueueRemainder(batches);
-
-            return Option.none<AutoPausedCampaign>();
-          })
-        )
-        .pipe(Effect.orDie),
+        return outcome.autoPaused;
+      }),
   } satisfies Pick<
     Campaigns["Service"],
     | "claim"

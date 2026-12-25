@@ -1,11 +1,14 @@
 import { Schema } from "effect";
 
 import {
+  atLeastOneCampaignTarget,
   CampaignHtml,
   CampaignLists,
   CampaignSubject,
   MAX_CAMPAIGN_HTML_BYTES,
   campaignHtmlBytes,
+  neverBothCampaignLists,
+  neverBothCampaignSegments,
 } from "../campaigns/campaign-content.ts";
 import { ProviderConnectionIdSchema } from "../ids.ts";
 import { MailAddress, SenderInput } from "../providers/provider-connection.ts";
@@ -181,26 +184,11 @@ export const CampaignFromTemplateDraft = Schema.Struct({
   replyTo: Schema.optionalKey(MailAddress),
   ...CampaignLists.fields,
   providerConnectionId: Schema.NullOr(ProviderConnectionIdSchema),
+  sampleFirst: Schema.optionalKey(Schema.Boolean),
   trackOpens: Schema.optionalKey(Schema.Boolean),
   trackClicks: Schema.optionalKey(Schema.Boolean),
 }).check(
-  Schema.makeFilter(
-    (audience) =>
-      (audience.listIds?.length ?? 0) + (audience.segmentIds?.length ?? 0) > 0,
-    { message: "Choose at least one list or segment." }
-  ),
-  Schema.makeFilter(
-    (audience) =>
-      !(audience.excludedListIds ?? []).some((id) =>
-        (audience.listIds ?? []).includes(id)
-      ),
-    { message: "A list can’t be both sent to and left out." }
-  ),
-  Schema.makeFilter(
-    (audience) =>
-      !(audience.excludedSegmentIds ?? []).some((id) =>
-        (audience.segmentIds ?? []).includes(id)
-      ),
-    { message: "A segment can’t be both sent to and left out." }
-  )
+  atLeastOneCampaignTarget,
+  neverBothCampaignLists,
+  neverBothCampaignSegments
 );

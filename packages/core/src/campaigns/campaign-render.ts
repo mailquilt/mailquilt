@@ -4,6 +4,7 @@ import type {
   CompiledHtmlMergeTag,
   CompiledHtmlMergeTemplate,
   CompiledSubjectMergeTemplate,
+  CompiledTextMergeTemplate,
   ContactFields,
   ContactId,
   OrganizationId,
@@ -12,12 +13,14 @@ import type {
 import {
   compileHtmlMergeTags,
   compileSubjectMergeTags,
+  compileTextMergeTags,
   escapeHtml,
   findLastClosingBodyIndex,
   MAX_MERGE_TAG_HTML_LENGTH,
   MAX_MERGE_TAG_SUBSTITUTIONS,
   renderCompiledHtmlMergeTags,
   renderCompiledSubjectMergeTags,
+  renderCompiledTextMergeTags,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
   resolveCompiledHtmlMergeTag,
@@ -472,6 +475,7 @@ const prescanTrackableLinks = (
 /** Pre-compiled Campaign or Automation Send Step template state shared across deliveries. */
 export interface CompiledCampaignTemplate {
   readonly canTrack: boolean;
+  readonly compiledExplicitTextMerge: CompiledTextMergeTemplate | null;
   readonly compiledHtmlMerge: CompiledHtmlMergeTemplate;
   readonly compiledSubjectMerge: CompiledSubjectMergeTemplate;
   readonly explicitText: string | null;
@@ -627,9 +631,16 @@ const compileTemplateWithCache = (
 
     let sharedText: string | null = null;
     let precompiledText: PrecompiledTextTemplate | null = null;
+    let compiledExplicitTextMerge: CompiledTextMergeTemplate | null = null;
 
     if (input.explicitText !== null) {
-      sharedText = input.explicitText;
+      const compiledText = compileTextMergeTags(input.explicitText);
+
+      if (compiledText.tags.length === 0) {
+        sharedText = input.explicitText;
+      } else {
+        compiledExplicitTextMerge = compiledText;
+      }
     } else if (htmlHasMergeTags) {
       precompiledText = precompileMergeTagPlainText(
         input.html,
@@ -673,6 +684,7 @@ const compileTemplateWithCache = (
 
     const compiled = {
       canTrack: input.canTrack,
+      compiledExplicitTextMerge,
       compiledHtmlMerge,
       compiledSubjectMerge,
       explicitText: input.explicitText,
@@ -974,7 +986,18 @@ const renderCompiledEmailForTarget = (
 
     let plainBody: string;
 
-    if (compiled.sharedText === null) {
+    if (compiled.sharedText !== null) {
+      plainBody = compiled.sharedText;
+    } else if (
+      compiled.explicitText !== null &&
+      compiled.compiledExplicitTextMerge !== null
+    ) {
+      plainBody = renderCompiledTextMergeTags(
+        compiled.explicitText,
+        compiled.compiledExplicitTextMerge,
+        mergeContext
+      );
+    } else {
       const precompiled =
         compiled.precompiledText === null
           ? null
@@ -995,8 +1018,6 @@ const renderCompiledEmailForTarget = (
       } else {
         plainBody = precompiled;
       }
-    } else {
-      plainBody = compiled.sharedText;
     }
 
     const footer = {
