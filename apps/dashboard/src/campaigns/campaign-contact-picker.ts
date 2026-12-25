@@ -52,12 +52,17 @@ export const useContactPicker = (
   const [selectedContact, setSelectedContact] = useState<Contact>();
 
   useEffect(() => {
+    if (search === debouncedSearch) {
+      return;
+    }
+
     const timer = setTimeout(() => {
       setDebouncedSearch(search);
+      setCursor(undefined);
     }, SEARCH_DEBOUNCE_MS);
 
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [debouncedSearch, search]);
 
   const queryParams = useMemo(
     () => buildQuery(debouncedSearch, cursor),
@@ -118,7 +123,6 @@ export const useContactPicker = (
 
   const updateSearch = (next: string) => {
     setSearch(next.slice(0, MAX_CONTACT_SEARCH_LENGTH));
-    setCursor(undefined);
   };
 
   const nextCursor = page?.next ?? null;

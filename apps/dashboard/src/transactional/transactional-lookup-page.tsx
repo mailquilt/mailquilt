@@ -35,7 +35,7 @@ import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion, Toolbar } from "../layout/table-region.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
-import { useTemplatePage } from "../templates/templates-api.ts";
+import { useAllTemplates } from "../templates/templates-api.ts";
 import {
   useTransactionalMessage,
   useTransactionalPage,
@@ -372,7 +372,7 @@ const TransactionalFeedRows = ({
             <div className="min-w-0" role="cell">
               <button
                 aria-current={isSelected ? "true" : undefined}
-                aria-label={`Inspect message to ${message.to}, ${TRANSACTIONAL_STATUS_LABELS[message.status]}`}
+                aria-label={`Inspect message to ${message.to}, ${TRANSACTIONAL_STATUS_LABELS[message.status]}, ${message.subject}`}
                 className="block w-full cursor-pointer text-left after:absolute after:inset-0 focus-visible:outline-none"
                 onClick={(event) => {
                   selectedRowRef.current = event.currentTarget;
@@ -464,6 +464,7 @@ const TransactionalPageBody = ({
   defaultTransactionalProvider,
   displayedMessages,
   domains,
+  domainsFailed,
   domainsLoaded,
   domainsPending,
   failed,
@@ -491,6 +492,7 @@ const TransactionalPageBody = ({
   readonly defaultTransactionalProvider: ProviderConnection | undefined;
   readonly displayedMessages: readonly TransactionalMessage[];
   readonly domains: readonly SendingDomain[] | undefined;
+  readonly domainsFailed: boolean;
   readonly domainsLoaded: boolean;
   readonly domainsPending: boolean;
   readonly failed: boolean;
@@ -535,6 +537,7 @@ const TransactionalPageBody = ({
         <TransactionalQuickstartCard
           defaultProvider={defaultTransactionalProvider}
           domains={domains}
+          domainsFailed={domainsFailed}
           domainsLoaded={domainsLoaded}
           domainsPending={domainsPending}
           onClearSent={onClearSentTest}
@@ -629,7 +632,7 @@ const useTransactionalReferenceMaps = (
 ) => {
   const providersQuery = useProviderConnections(organizationId);
   const domainsQuery = useSendingDomains(organizationId);
-  const templatesQuery = useTemplatePage(organizationId, {});
+  const templatesQuery = useAllTemplates(organizationId);
 
   const defaultTransactionalProvider = useMemo(
     () =>
@@ -651,10 +654,10 @@ const useTransactionalReferenceMaps = (
 
   const templateOptions = useMemo(
     () =>
-      (templatesQuery.data?.templates ?? []).map(
+      (templatesQuery.data ?? []).map(
         (template) => [template.id, template.name] as const
       ),
-    [templatesQuery.data?.templates]
+    [templatesQuery.data]
   );
 
   const templatesById = useMemo(() => {
@@ -676,6 +679,7 @@ const useTransactionalReferenceMaps = (
   return {
     defaultTransactionalProvider,
     domains: domainsQuery.data,
+    domainsFailed: failedWithoutRealData(domainsQuery),
     domainsLoaded: domainsQuery.isSuccess,
     domainsPending: loadingFirstTime(domainsQuery),
     missingDefaultProvider:
@@ -851,6 +855,7 @@ export const TransactionalLookupPage = ({
             defaultTransactionalProvider={refs.defaultTransactionalProvider}
             displayedMessages={displayedMessages}
             domains={refs.domains}
+            domainsFailed={refs.domainsFailed}
             domainsLoaded={refs.domainsLoaded}
             domainsPending={refs.domainsPending}
             failed={failed}

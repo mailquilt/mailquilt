@@ -1969,4 +1969,120 @@ describe("writing and editing a campaign", () => {
     ).resolves.toBeDefined();
     expect(screen.queryByRole("button", { name: "Desktop" })).toBeNull();
   });
+
+  it("focuses the first invalid field when Save & send test is submitted through submitForm", async () => {
+    server.use(...ready());
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    const subjectInput = await screen.findByLabelText("Subject");
+    fireEvent.click(screen.getByRole("button", { name: "Save & send test" }));
+
+    await expect(screen.findByText("Enter a subject.")).resolves.toBeDefined();
+    expect(document.activeElement).toBe(subjectInput);
+  });
+
+  it("keeps Save draft as the default form submit button instead of Save & send test", async () => {
+    const create = answerWith(DRAFT, 201);
+
+    server.use(...ready(), http.post(CAMPAIGNS, create.handler));
+
+    const router = renderWithOrganizations(
+      <NewCampaignPage organization={organization} />
+    );
+
+    const subjectInput = await screen.findByLabelText("Subject");
+
+    const saveAndTestButton = screen.getByRole("button", {
+      name: "Save & send test",
+    });
+
+    const saveDraftButton = screen.getByRole("button", { name: "Save draft" });
+
+    expect(saveAndTestButton.getAttribute("type")).toBe("button");
+    expect(saveDraftButton.getAttribute("type")).toBe("submit");
+
+    writeTheEmail();
+    const form = subjectInput.closest("form");
+
+    if (form === null) {
+      throw new Error("Expected subject input to be inside a form");
+    }
+
+    fireEvent.submit(form);
+
+    await expect(create.received).resolves.toMatchObject({
+      subject: "December roast: Ethiopia Guji Hambela",
+    });
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/campaigns/${DRAFT.id}`)
+    );
+  });
+
+  it("coerces sampleFirst to false on load for drafts whose connection lacks feedback tracking", async () => {
+    server.use(
+      ...ready({
+        connections: [{ ...POSTMARK, webhookConfigured: false }],
+      }),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...DRAFT,
+          sampleFirst: true,
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    const toggle = await screen.findByRole("switch", {
+      name: "Sample-first sending",
+    });
+
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("marks cached campaign queries stale on unmount when saving encounters CampaignNotFound", async () => {
+    const queryClient = createTestQueryClient();
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.put(CAMPAIGN, () =>
+        HttpResponse.json({ _tag: "CampaignNotFound" }, { status: 404 })
+      )
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />,
+      { queryClient }
+    );
+
+    await screen.findByDisplayValue(DRAFT.subject);
+    type("Subject", "Updated subject");
+    submit("Save changes");
+
+    await expect(
+      screen.findByText("This campaign was deleted, so it can’t be saved.")
+    ).resolves.toBeDefined();
+
+    cleanup();
+
+    expect(
+      queryClient.getQueryState([
+        "organizations",
+        organization.id,
+        "campaigns",
+        "one",
+        DRAFT.id,
+      ])?.isInvalidated
+    ).toBeTruthy();
+  });
 });

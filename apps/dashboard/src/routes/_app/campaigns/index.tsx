@@ -1,5 +1,4 @@
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
 
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import {
@@ -9,30 +8,22 @@ import {
 import type { CampaignSearch } from "../../../campaigns/campaign-search.ts";
 import { CampaignsPage } from "../../../campaigns/campaigns-page.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
+import { useOrganizationScopedSearch } from "../../../organizations/use-organization-scoped-search.ts";
 
 const EMPTY_SEARCH: CampaignSearch = {};
+const clearSearch = () => EMPTY_SEARCH;
 
 const Campaigns = () => {
   const { active } = useOrganizations();
-  const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const [shownFor, setShownFor] = useState(active?.id);
-  const organizationChanged = shownFor !== active?.id;
-
-  const searchIsEmpty = Object.values(search).every(
-    (value) => value === undefined
-  );
-
-  if (organizationChanged && searchIsEmpty) {
-    setShownFor(active?.id);
-  }
 
   // WARNING: cursors belong to one Organization; switching keeps the page, clears the URL, and holds back the old search until the URL catches up.
-  useEffect(() => {
-    if (organizationChanged && !searchIsEmpty) {
-      void navigate({ replace: true, search: {} });
-    }
-  }, [navigate, organizationChanged, searchIsEmpty]);
+  const search = useOrganizationScopedSearch({
+    navigate,
+    organizationId: active?.id,
+    sanitize: clearSearch,
+    search: Route.useSearch(),
+  });
 
   if (!active) {
     return (
@@ -48,7 +39,7 @@ const Campaigns = () => {
       key={active.id}
       onSearch={(next: CampaignSearch) => navigate({ search: next })}
       organization={active}
-      search={organizationChanged ? EMPTY_SEARCH : search}
+      search={search}
     />
   );
 };

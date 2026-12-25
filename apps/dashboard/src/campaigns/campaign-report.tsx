@@ -496,7 +496,11 @@ const reportScopeNote = (campaign: Campaign) => {
     return `Partial report: ${formatCount(campaign.recipients.sent)} sent before cancellation`;
   }
 
-  if (campaign.status === "sending" || campaign.status === "paused") {
+  if (campaign.status === "paused") {
+    return `Paused report: ${formatCount(campaign.recipients.sent)} sent so far`;
+  }
+
+  if (campaign.status === "sending") {
     return "Live report: updates as delivery feedback arrives";
   }
 

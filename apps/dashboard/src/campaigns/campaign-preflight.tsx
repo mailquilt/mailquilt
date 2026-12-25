@@ -549,7 +549,7 @@ const buildSampleRecommendation = ({
     return;
   }
 
-  if (counted !== undefined && counted < SAMPLE_FIRST_MIN_RECIPIENTS) {
+  if (counted === undefined || counted < SAMPLE_FIRST_MIN_RECIPIENTS) {
     return;
   }
 

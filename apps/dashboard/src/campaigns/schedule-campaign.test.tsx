@@ -903,4 +903,114 @@ describe("scheduling a campaign", () => {
       )
     ).resolves.toBeDefined();
   });
+
+  it("tells hosted trial users a scheduled campaign will still start when trial sends remain", async () => {
+    server.use(
+      ...ready({ hosted: true, recipients: 1200 }),
+      http.get(`*/api/organizations/${ACME.id}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: {
+            betaMonthlyLimit: null,
+            billingInterval: "monthly",
+            createdAt: "2026-11-01T09:00:00.000Z",
+            deleteAfter: null,
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            firstSendAt: null,
+            graceEndsAt: null,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            highVolumeVerificationRequestedAt: null,
+            highVolumeVerifiedAt: null,
+            id: "bac_01h455vb4pex5vsknk084sn02q",
+            isBillingAccountOwner: true,
+            monthlySendLimit: 1000,
+            organizationCount: 1,
+            organizationLimit: 2,
+            ownerUserId: "usr_01h455vb4pex5vsknk084sn02q",
+            perOrganizationMonthlySendLimit: null,
+            plan: "pro",
+            provider: "creem",
+            readOnlySince: null,
+            status: "trialing",
+            trialEndsAt: "2026-12-24T09:00:00.000Z",
+            trialExtendedAt: null,
+            updatedAt: "2026-11-01T09:00:00.000Z",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: {
+            alert100SentAt: null,
+            alert80SentAt: null,
+            combinedAllowance: null,
+            combinedSentCount: null,
+            combinedSoftBufferLimit: null,
+            highVolumeVerificationRequestedAt: null,
+            monthlyAllowance: 1000,
+            organizationBreakdown: null,
+            periodEnd: "2026-12-24T09:00:00.000Z",
+            periodStart: "2026-11-01T09:00:00.000Z",
+            sentCount: 600,
+            softBufferLimit: 1100,
+          },
+        })
+      ),
+      http.get(CAMPAIGN, () => HttpResponse.json(SCHEDULED))
+    );
+    renderPage();
+
+    await expect(
+      screen.findByText("Exceeds your remaining trial sends")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText(/400 trial sends left.*still start/u)
+    ).toBeDefined();
+  });
+
+  it("clears the already-sent refusal once a scheduled campaign returns as a fresh draft", async () => {
+    let asked = 0;
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => {
+        asked += 1;
+
+        return HttpResponse.json(
+          asked === 1
+            ? SCHEDULED
+            : {
+                ...DRAFT,
+                schedule: {
+                  ...NINE_IN_NEW_YORK,
+                  missed: "no-subscribed-contacts",
+                },
+              }
+        );
+      }),
+      http.put(SCHEDULE, () =>
+        HttpResponse.json({ _tag: "CampaignNotDraft" }, { status: 409 })
+      )
+    );
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Change time" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Change when it sends",
+    });
+
+    submit(dialog);
+
+    await expect
+      .poll(() =>
+        screen
+          .getByRole("button", { name: "Send now" })
+          .hasAttribute("disabled")
+      )
+      .toBeFalsy();
+    expect(
+      screen.getByRole("button", { name: "Schedule" }).hasAttribute("disabled")
+    ).toBeFalsy();
+    expect(screen.queryByText(/already been sent/u)).toBeNull();
+  });
 });
