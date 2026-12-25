@@ -29,6 +29,7 @@ export interface TelemetryDbSnapshot {
 /** Static runtime deployment capability flags passed at boot for `instance_heartbeat`. */
 export interface TelemetryRuntimeFlags {
   readonly envSystemMailerProvider: TelemetryProvider | null;
+  readonly hasLocalStorage: boolean;
   readonly hasOauthGithub: boolean;
   readonly hasOauthGoogle: boolean;
   readonly hasOtel: boolean;

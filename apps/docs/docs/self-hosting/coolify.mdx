@@ -35,7 +35,7 @@ Mailquilt ships a dedicated [`compose.coolify.yaml`](https://github.com/mailquil
     | Cloudflare proxy in front of Coolify | `CF-Connecting-IP` |
     | Caddy (unless configured to overwrite `X-Real-IP`) | Leave empty |
 
-    You can also pin `MAILQUILT_VERSION` to a release tag (such as `0.8.0` for the default Bun JIT image, or `0.8.0-aot` / `latest-aot` for the experimental low-RAM AOT image—see [Choosing a runtime variant](/self-hosting/docker#choosing-a-runtime-variant-jit-vs-aot)) and set any pre-wired optional variables—`S3_*` for image uploads, Google/GitHub OAuth credentials, `TURNSTILE_*`, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, or `DISABLE_TELEMETRY`. To pass advanced overrides such as `SYSTEM_MAILER_*`, `OTEL_*`, or `PUBLIC_PAGES_URL`, add them to the `mailquilt` service's `environment:` section in Coolify's compose editor (see [Configuration Reference](/self-hosting/configuration)).
+    You can also pin `MAILQUILT_VERSION` to a release tag (such as `0.8.0` for the default Bun JIT image, or `0.8.0-aot` / `latest-aot` for the experimental low-RAM AOT image—see [Choosing a runtime variant](/self-hosting/docker#choosing-a-runtime-variant-jit-vs-aot)) and set any pre-wired optional variables—`S3_*` to use object storage instead of the built-in `storage` volume, Google/GitHub OAuth credentials, `TURNSTILE_*`, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, or `DISABLE_TELEMETRY`. To pass advanced overrides such as `SYSTEM_MAILER_*`, `OTEL_*`, or `PUBLIC_PAGES_URL`, add them to the `mailquilt` service's `environment:` section in Coolify's compose editor (see [Configuration Reference](/self-hosting/configuration)).
 
   </Step>
 
@@ -54,7 +54,7 @@ Mailquilt ships a dedicated [`compose.coolify.yaml`](https://github.com/mailquil
 ## Important operational notes
 
 - **Keep your generated `ENCRYPTION_KEYS` backed up.** Copy the evaluated value of `ENCRYPTION_KEYS` from Coolify's environment tab into your password manager or backup vault. Losing it makes saved Provider Connection credentials unreadable and invalidates existing signed links and Amazon SNS webhook URLs.
-- **Persistent PostgreSQL volume.** `compose.coolify.yaml` mounts a named `postgres` volume at `/var/lib/postgresql` and schedules regular health checks with `pg_isready`. Enable Coolify's scheduled PostgreSQL backups for production installs.
+- **Persistent PostgreSQL and storage volumes.** `compose.coolify.yaml` mounts a named `postgres` volume at `/var/lib/postgresql` (with `pg_isready` health checks) and a named `storage` volume at `/var/lib/mailquilt/storage` for zero-config local uploads. Enable Coolify's scheduled PostgreSQL backups and back up the `storage` volume alongside it unless you configure `S3_*`.
 - **Graceful stops.** `stop_grace_period: 90s` lets queue workers, HTTP requests, buffered flushers, and System Mailer sends drain cleanly (up to 72s sequential worst case) during redeployments.
 - **Separate public domain (optional).** To serve unsubscribe, preferences, confirmation, signup pages, and uploaded images from a cookieless domain (for example `https://pages.example.com`), point a second HTTPS domain at the same `mailquilt` service, add `PUBLIC_PAGES_URL=${PUBLIC_PAGES_URL:-}` under `mailquilt.environment` in Coolify's compose editor, and set `PUBLIC_PAGES_URL=https://pages.example.com`.
 

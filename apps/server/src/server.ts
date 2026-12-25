@@ -19,6 +19,7 @@ import {
   EMAIL_LOGO_PATH,
   isQuietObservabilityPath,
   JsonLoggingLive,
+  parseRuntimeMode as parseCoreRuntimeMode,
   scrubErrorOnce,
   scrubLogText,
   scrubUrl,
@@ -829,21 +830,7 @@ export const DEFAULT_RUNTIME_MODE: RuntimeMode = "all";
  * `"worker"`, case-insensitive and trimmed; unset or blank defaults to
  * `"all"`). Dies with a descriptive `Error` on invalid values.
  */
-export const parseRuntimeMode = (raw: string | undefined) => {
-  const normalized = raw?.trim().toLowerCase() ?? "";
-
-  if (normalized === "" || normalized === "all") {
-    return Effect.succeed<RuntimeMode>("all");
-  }
-
-  if (normalized === "api" || normalized === "worker") {
-    return Effect.succeed<RuntimeMode>(normalized);
-  }
-
-  return Effect.die(
-    new Error('MAILQUILT_RUNTIME_MODE must be "all", "api", or "worker".')
-  );
-};
+export const parseRuntimeMode = parseCoreRuntimeMode;
 
 /**
  * Reads and validates `MAILQUILT_RUNTIME_MODE` from the environment, failing

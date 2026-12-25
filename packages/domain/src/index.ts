@@ -452,6 +452,7 @@ export {
 } from "./instance/instance.ts";
 
 export type {
+  ImageStorageBackend,
   SignUpPolicy,
   SystemMailerSettings,
 } from "./instance/instance.ts";

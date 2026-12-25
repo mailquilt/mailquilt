@@ -1418,6 +1418,18 @@ const renderAsInstanceAdmin = (ui: React.ReactNode) =>
     </AccountContext>
   );
 
+const settingsResponse = (
+  systemMailer: SystemMailerSettings | null,
+  signUp: "invite-only" | "open" = "invite-only"
+) =>
+  HttpResponse.json({
+    imageStorage: "none",
+    pendingLocalStorageSync: false,
+    signUp,
+    systemMailer,
+    telemetry: { enabled: true, source: "settings" },
+  });
+
 const mockSelfHostedInstance = (
   overrides?: Partial<{
     hosted: boolean;
@@ -1425,9 +1437,7 @@ const mockSelfHostedInstance = (
   }>
 ) => {
   const hosted = overrides?.hosted ?? false;
-
-  const systemMailer =
-    overrides?.systemMailer === undefined ? null : overrides.systemMailer;
+  const systemMailer = overrides?.systemMailer ?? null;
 
   server.use(
     http.get("*/api/organizations", () => HttpResponse.json([ACME])),
@@ -1446,11 +1456,7 @@ const mockSelfHostedInstance = (
       })
     ),
     http.get("*/api/instance/settings", () =>
-      HttpResponse.json({
-        signUp: hosted ? "open" : "invite-only",
-        systemMailer,
-        telemetry: { enabled: true, source: "settings" },
-      })
+      settingsResponse(systemMailer, hosted ? "open" : "invite-only")
     )
   );
 };
@@ -1471,20 +1477,16 @@ describe("Also use these credentials for Account emails", () => {
       http.put("*/api/instance/settings/system-mailer", async ({ request }) => {
         systemMailerSaved = await request.json();
 
-        return HttpResponse.json({
-          signUp: "invite-only",
-          systemMailer: {
-            from: { email: "news@acme.example", name: null },
-            provider: "smtp",
-            signsIn: true,
-            smtp: {
-              host: "smtp.postmarkapp.com",
-              port: 587,
-              security: "starttls",
-            },
-            source: "settings",
+        return settingsResponse({
+          from: { email: "news@acme.example", name: null },
+          provider: "smtp",
+          signsIn: true,
+          smtp: {
+            host: "smtp.postmarkapp.com",
+            port: 587,
+            security: "starttls",
           },
-          telemetry: { enabled: true, source: "settings" },
+          source: "settings",
         });
       })
     );
@@ -1556,15 +1558,11 @@ describe("Also use these credentials for Account emails", () => {
       http.put("*/api/instance/settings/system-mailer", async ({ request }) => {
         systemMailerSaved = await request.json();
 
-        return HttpResponse.json({
-          signUp: "invite-only",
-          systemMailer: {
-            from: { email: "news@acme.example", name: null },
-            provider: "ses",
-            ses: { region: "eu-west-1" },
-            source: "settings",
-          },
-          telemetry: { enabled: true, source: "settings" },
+        return settingsResponse({
+          from: { email: "news@acme.example", name: null },
+          provider: "ses",
+          ses: { region: "eu-west-1" },
+          source: "settings",
         });
       })
     );
@@ -1711,14 +1709,10 @@ describe("Also use these credentials for Account emails", () => {
       http.put("*/api/instance/settings/system-mailer", async ({ request }) => {
         savedSystemMailers.push(await request.json());
 
-        return HttpResponse.json({
-          signUp: "invite-only",
-          systemMailer: {
-            from: { email: "news@acme.example", name: null },
-            provider: "sendgrid",
-            source: "settings",
-          },
-          telemetry: { enabled: true, source: "settings" },
+        return settingsResponse({
+          from: { email: "news@acme.example", name: null },
+          provider: "sendgrid",
+          source: "settings",
         });
       })
     );

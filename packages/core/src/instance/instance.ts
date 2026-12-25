@@ -25,7 +25,7 @@ import {
 import { Context, Effect, Option } from "effect";
 
 import { CurrentUser } from "../account/current-user.ts";
-import { Storage } from "../images/storage.ts";
+import { Storage, storageBackendOf } from "../images/storage.ts";
 import {
   captureTelemetry,
   notifyTelemetryInstanceState,
@@ -324,6 +324,7 @@ export const asInstanceAdmin = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 export const getInstanceSettings = Effect.gen(function* getInstanceSettings() {
   const instance = yield* Instance;
   const fromEnvironment = yield* SystemMailerConfig;
+  const storage = yield* Storage;
   const telemetry = yield* Effect.serviceOption(Telemetry);
   const status = yield* instance.status;
 
@@ -352,7 +353,14 @@ export const getInstanceSettings = Effect.gen(function* getInstanceSettings() {
     };
   }
 
+  const pendingLocalStorageSync =
+    storage.hasPendingLocalSync === undefined
+      ? false
+      : yield* storage.hasPendingLocalSync;
+
   return new InstanceSettings({
+    imageStorage: storageBackendOf(storage),
+    pendingLocalStorageSync,
     signUp: status.signUp,
     systemMailer: Option.getOrNull(systemMailer),
     telemetry: telemetrySettings,

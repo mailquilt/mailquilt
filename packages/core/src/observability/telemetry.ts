@@ -588,6 +588,7 @@ export const sendTelemetryHeartbeat = Effect.gen(function* sendHeartbeat() {
       has_custom_tracking_domain: db.hasCustomTrackingDomain,
       has_double_opt_in_list: db.hasDoubleOptInList,
       has_enabled_signup_form: db.hasEnabledSignupForm,
+      has_local_storage: runtime.hasLocalStorage,
       has_oauth_github: runtime.hasOauthGithub,
       has_oauth_google: runtime.hasOauthGoogle,
       has_otel: runtime.hasOtel,

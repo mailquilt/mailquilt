@@ -68,15 +68,26 @@ const renderPage = () => {
   return queryClient;
 };
 
-const answerSettings = (
-  settings: Omit<typeof InstanceSettings.Encoded, "telemetry"> & {
-    readonly telemetry?: typeof InstanceSettings.Encoded.telemetry;
-  }
-) =>
+type SettingsOverrides = Omit<
+  typeof InstanceSettings.Encoded,
+  "imageStorage" | "pendingLocalStorageSync" | "telemetry"
+> & {
+  readonly imageStorage?: typeof InstanceSettings.Encoded.imageStorage;
+  readonly pendingLocalStorageSync?: boolean;
+  readonly telemetry?: typeof InstanceSettings.Encoded.telemetry;
+};
+
+const settingsJson = (settings: SettingsOverrides) =>
+  HttpResponse.json({
+    imageStorage: "none",
+    pendingLocalStorageSync: false,
+    telemetry: TELEMETRY,
+    ...settings,
+  });
+
+const answerSettings = (settings: SettingsOverrides) =>
   server.use(
-    http.get(SETTINGS, () =>
-      HttpResponse.json({ telemetry: TELEMETRY, ...settings })
-    ),
+    http.get(SETTINGS, () => settingsJson(settings)),
     http.get("*/api/instance/organizations", () => HttpResponse.json([]))
   );
 
@@ -116,11 +127,7 @@ describe("Instance settings", () => {
       http.put(`${SETTINGS}/sign-up`, async ({ request }) => {
         saved = await request.json();
 
-        return HttpResponse.json({
-          signUp: "open",
-          systemMailer: SAVED,
-          telemetry: TELEMETRY,
-        });
+        return settingsJson({ signUp: "open", systemMailer: SAVED });
       })
     );
     renderPage();
@@ -164,11 +171,7 @@ describe("Instance settings", () => {
         saves += 1;
         await answered;
 
-        return HttpResponse.json({
-          signUp: "open",
-          systemMailer: SAVED,
-          telemetry: TELEMETRY,
-        });
+        return settingsJson({ signUp: "open", systemMailer: SAVED });
       })
     );
     renderPage();
@@ -203,11 +206,7 @@ describe("Instance settings", () => {
       http.put(`${SETTINGS}/system-mailer`, async ({ request }) => {
         saved = await request.json();
 
-        return HttpResponse.json({
-          signUp: "invite-only",
-          systemMailer: SAVED,
-          telemetry: TELEMETRY,
-        });
+        return settingsJson({ signUp: "invite-only", systemMailer: SAVED });
       }),
       http.get("*/api/instance/organizations", () => HttpResponse.json([]))
     );
@@ -249,13 +248,12 @@ describe("Instance settings", () => {
       http.put(`${SETTINGS}/system-mailer`, async ({ request }) => {
         saved = await request.json();
 
-        return HttpResponse.json({
+        return settingsJson({
           signUp: "invite-only",
           systemMailer: {
             ...savedSes,
             from: { email: "accounts@example.com", name: "Renamed" },
           },
-          telemetry: TELEMETRY,
         });
       }),
       http.get("*/api/instance/organizations", () => HttpResponse.json([]))
@@ -329,11 +327,7 @@ describe("Instance settings", () => {
         const body = await request.json();
         savedPayloads.push(body);
 
-        return HttpResponse.json({
-          signUp: "invite-only",
-          systemMailer: SAVED,
-          telemetry: TELEMETRY,
-        });
+        return settingsJson({ signUp: "invite-only", systemMailer: SAVED });
       })
     );
     renderPage();
@@ -479,11 +473,7 @@ describe("Instance settings", () => {
       http.put(`${SETTINGS}/system-mailer`, async ({ request }) => {
         savedPayloads.push(await request.json());
 
-        return HttpResponse.json({
-          signUp: "invite-only",
-          systemMailer: SAVED,
-          telemetry: TELEMETRY,
-        });
+        return settingsJson({ signUp: "invite-only", systemMailer: SAVED });
       })
     );
 
@@ -880,11 +870,7 @@ describe("Instance settings", () => {
     answerSettings({ signUp: "invite-only", systemMailer: SAVED });
     server.use(
       http.put(`${SETTINGS}/system-mailer`, () =>
-        HttpResponse.json({
-          signUp: "invite-only",
-          systemMailer: SAVED,
-          telemetry: TELEMETRY,
-        })
+        settingsJson({ signUp: "invite-only", systemMailer: SAVED })
       )
     );
     renderPage();
@@ -919,11 +905,7 @@ describe("Instance settings", () => {
           Deferred.doneUnsafe(saveStarted, Effect.succeed(true));
           await Effect.runPromise(Deferred.await(releaseSave));
 
-          return HttpResponse.json({
-            signUp: "invite-only",
-            systemMailer: SAVED,
-            telemetry: TELEMETRY,
-          });
+          return settingsJson({ signUp: "invite-only", systemMailer: SAVED });
         })
       );
       renderPage();
@@ -968,7 +950,7 @@ describe("Instance settings", () => {
         saved = await request.json();
         await answered;
 
-        return HttpResponse.json({
+        return settingsJson({
           signUp: "invite-only",
           systemMailer: SAVED,
           telemetry: { enabled: false, source: "settings" },
@@ -1064,18 +1046,10 @@ describe("Instance settings", () => {
       http.put(`${SETTINGS}/sign-up`, async ({ request }) => {
         savedSignUp = await request.json();
 
-        return HttpResponse.json({
-          signUp: "open",
-          systemMailer: null,
-          telemetry: TELEMETRY,
-        });
+        return settingsJson({ signUp: "open", systemMailer: null });
       }),
       http.put(`${SETTINGS}/system-mailer`, () =>
-        HttpResponse.json({
-          signUp: "open",
-          systemMailer: SAVED,
-          telemetry: TELEMETRY,
-        })
+        settingsJson({ signUp: "open", systemMailer: SAVED })
       )
     );
     const queryClient = renderPage();
@@ -1354,6 +1328,8 @@ describe("Instance settings", () => {
       notSet: unconfigured.queryByText("Not set") !== null,
       optional: unconfigured.queryByText("Optional") !== null,
       reminder: unconfigured.queryByText("Reminder") !== null,
+      storageOff:
+        unconfigured.queryByText(/\/var\/lib\/mailquilt\/storage/u) !== null,
     };
 
     cleanup();
@@ -1365,6 +1341,8 @@ describe("Instance settings", () => {
       })
     );
     answerSettings({
+      imageStorage: "s3",
+      pendingLocalStorageSync: true,
       signUp: "invite-only",
       systemMailer: {
         from: { email: "accounts@example.com", name: "Mailquilt" },
@@ -1380,14 +1358,17 @@ describe("Instance settings", () => {
     );
 
     const sesSnapshot = {
-      enabled: sesReady.queryByText("Enabled") !== null,
       ready: sesReady.queryByText("Ready") !== null,
       region: sesReady.queryByText(/Amazon SES \(us-east-1\)/u) !== null,
+      syncCopyButton:
+        sesReady.queryByRole("button", { name: "Copy sync command" }) !== null,
+      syncNeeded: sesReady.queryByText("Sync needed") !== null,
     };
 
     cleanup();
 
     answerSettings({
+      imageStorage: "local",
       signUp: "invite-only",
       systemMailer: SAVED,
     });
@@ -1397,9 +1378,11 @@ describe("Instance settings", () => {
       name: "Instance readiness",
     });
 
-    const smtpHasHost = /SMTP \(smtp\.example\.com\)/u.test(
-      smtpReadySection.textContent ?? ""
-    );
+    const smtpText = smtpReadySection.textContent ?? "";
+    const smtpHasHost = /SMTP \(smtp\.example\.com\)/u.test(smtpText);
+
+    const localStorageDetail =
+      /Enabled via local disk storage\..*storage volume/u.test(smtpText);
 
     cleanup();
 
@@ -1423,18 +1406,26 @@ describe("Instance settings", () => {
     expect({
       hostedHasReadiness:
         screen.queryByRole("region", { name: "Instance readiness" }) !== null,
+      localStorageDetail,
       sesSnapshot,
       smtpHasHost,
       unconfiguredSnapshot,
     }).toStrictEqual({
       hostedHasReadiness: false,
-      sesSnapshot: { enabled: true, ready: true, region: true },
+      localStorageDetail: true,
+      sesSnapshot: {
+        ready: true,
+        region: true,
+        syncCopyButton: true,
+        syncNeeded: true,
+      },
       smtpHasHost: true,
       unconfiguredSnapshot: {
         accountDetail: true,
         notSet: true,
         optional: true,
         reminder: true,
+        storageOff: true,
       },
     });
   });

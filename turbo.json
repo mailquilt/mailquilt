@@ -84,6 +84,7 @@
         "REDIS_URL",
         "S3_*",
         "SES_CFN_*",
+        "STORAGE_LOCAL_DIR",
         "SYSTEM_MAILER_*",
         "TLS_ALLOW_SECRET",
         "TRACKING_CNAME_TARGET",

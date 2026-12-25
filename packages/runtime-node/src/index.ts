@@ -47,4 +47,4 @@ export { SmtpProviderLive } from "./smtp.ts";
 
 export { SesNotificationsLive } from "./sns.ts";
 
-export { StorageFromEnv } from "./storage.ts";
+export { StorageFromEnv, syncLocalToS3FromEnv } from "./storage.ts";

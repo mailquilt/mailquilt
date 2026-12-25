@@ -264,7 +264,7 @@ const imageUploadErrorMessage = (error: Error | null) => {
       RateLimited: "Too many uploads right now. Wait a moment and try again.",
       SignInRequired: "Your session expired. Sign in again to upload images.",
       StorageUnavailable:
-        "Image storage isn’t available right now. Ask your instance admin to check object storage settings.",
+        "Image storage isn’t available right now. Ask your instance admin to check image storage settings.",
     },
   });
 };

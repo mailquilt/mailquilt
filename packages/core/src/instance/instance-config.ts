@@ -48,6 +48,55 @@ export const DeploymentModeFromEnv = Layer.effect(
 );
 
 /**
+ * Validates `MAILQUILT_RUNTIME_MODE`, defaulting blank or unset values to
+ * `"all"` and failing fast on unknown values.
+ */
+export const parseRuntimeMode = (raw: string | undefined) => {
+  const normalized = raw?.trim().toLowerCase() ?? "";
+
+  if (normalized === "" || normalized === "all") {
+    return Effect.succeed<"all" | "api" | "worker">("all");
+  }
+
+  if (normalized === "api" || normalized === "worker") {
+    return Effect.succeed<"all" | "api" | "worker">(normalized);
+  }
+
+  return Effect.die(
+    new Error('MAILQUILT_RUNTIME_MODE must be "all", "api", or "worker".')
+  );
+};
+
+/**
+ * Process split role (`all`, `api`, or `worker`) read from
+ * `MAILQUILT_RUNTIME_MODE`.
+ */
+export class RuntimeMode extends Context.Service<
+  RuntimeMode,
+  {
+    readonly mode: "all" | "api" | "worker";
+  }
+>()("@repo/core/RuntimeMode") {}
+
+/** Builds a `RuntimeMode` Layer for a known process split role. */
+export const runtimeModeLayer = (mode: "all" | "api" | "worker") =>
+  Layer.succeed(RuntimeMode, { mode });
+
+/** Reads `MAILQUILT_RUNTIME_MODE` from the environment; defaults to `"all"`. */
+export const RuntimeModeFromEnv = Layer.effect(
+  RuntimeMode,
+  Effect.gen(function* readRuntimeModeLayer() {
+    const raw = yield* Config.option(
+      Config.String("MAILQUILT_RUNTIME_MODE")
+    ).pipe(Effect.orDie);
+
+    const mode = yield* parseRuntimeMode(Option.getOrUndefined(raw));
+
+    return { mode };
+  })
+);
+
+/**
  * Optional physical postal address included in the footer of hosted
  * onboarding lifecycle emails (`OPERATOR_POSTAL_ADDRESS`).
  */

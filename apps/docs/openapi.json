@@ -24149,6 +24149,13 @@
       "InstanceSettingsEncoded": {
         "type": "object",
         "properties": {
+          "imageStorage": {
+            "type": "string",
+            "enum": ["none", "local", "s3"]
+          },
+          "pendingLocalStorageSync": {
+            "type": "boolean"
+          },
           "signUp": {
             "type": "string",
             "enum": ["invite-only", "open"]
@@ -24410,7 +24417,13 @@
             "additionalProperties": false
           }
         },
-        "required": ["signUp", "systemMailer", "telemetry"],
+        "required": [
+          "imageStorage",
+          "pendingLocalStorageSync",
+          "signUp",
+          "systemMailer",
+          "telemetry"
+        ],
         "additionalProperties": false
       },
       "SendFailedEncoded": {

@@ -1,6 +1,6 @@
 # Architecture
 
-How Mailquilt is built to run on Docker (Bun 1.5 — JIT default, opt-in AOT) with Postgres and any S3-compatible object store ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md)). Capitalized terms are defined in [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs are in [docs/adr](adr/).
+How Mailquilt is built to run on Docker (Bun 1.5 — JIT default, opt-in AOT) with Postgres and local disk or S3-compatible image storage ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md), [ADR 0031](adr/0031-local-disk-image-storage-for-single-node-self-hosting.md)). Capitalized terms are defined in [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs are in [docs/adr](adr/).
 
 This is the design P1 builds toward. Where a part isn't built yet, it says **planned** and names the issue that builds it.
 
@@ -10,7 +10,7 @@ This is the design P1 builds toward. Where a part isn't built yet, it says **pla
 | --- | --- |
 | Entry app | `apps/server` (one Bun 1.5 process — JIT default on Alpine, or opt-in `-aot` single binary, [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md)) |
 | Database | Postgres (in `compose.yaml`, or managed Postgres) |
-| Storage | Any S3-compatible store (AWS S3, Cloudflare R2, MinIO) via `S3_*` settings |
+| Storage | S3-compatible object storage (AWS S3, Cloudflare R2, MinIO) via `S3_*`, or automatic local disk volume (`/var/lib/mailquilt/storage` / `STORAGE_LOCAL_DIR`) on single-node self-hosted installs ([ADR 0031](adr/0031-local-disk-image-storage-for-single-node-self-hosting.md)) |
 | Queue | `pg-boss` on Postgres ([ADR 0014](adr/0014-queued-work-acts-in-the-organization-its-message-names.md)) |
 | Scheduler | `pg-boss` jobs with `startAfter` ([ADR 0017](adr/0017-a-scheduled-campaign-starts-from-a-delayed-queue-message.md)) |
 | Rate limiting | Postgres counters by default; optional Valkey/Redis backend via `REDIS_URL` for multi-replica atomic rate limiting, send-slot pacing (with Postgres fallback), and cross-replica cache invalidation |
@@ -30,7 +30,7 @@ This is the design P1 builds toward. Where a part isn't built yet, it says **pla
 | `api` | `HttpApi` handlers: each endpoint calls a `core` use case. Better Auth behind our allow list ([ADR 0005](adr/0005-better-auth-runs-per-request-on-the-sql-client.md)). One `ApiLive` Layer that every entry app serves | `domain`, `contract`, `core` |
 | `db` | Drizzle Postgres schema, migrations, repository implementations | `domain`, ports in `core` |
 | `providers` | One adapter per Provider, implementing its Provider port from `core`: SMTP through Nodemailer (with sync `5xx` `SendBounced` classification), a zero-dependency Bun-native RFC 3501 IMAP client (`EXAMINE` and bounded `BODY.PEEK`), SES through `node:crypto` SigV4 signing and Effect's `HttpClient`, and native REST adapters. Use cases reach them through `sendThrough` ([ADR 0015](adr/0015-use-cases-send-through-a-provider-connection-with-one-function.md)). Provider bounces and complaints arrive through verified webhooks or IMAP polling ([ADR 0019](adr/0019-a-provider-webhook-url-carries-a-signed-token-naming-its-connection.md), [ADR 0030](adr/0030-smtp-delivery-feedback-and-metrics.md)) | `domain`, ports in `core` |
-| `runtime-node` | Layers for each runtime port (Postgres, `pg-boss`, DNS, S3 storage, providers) | `domain`, ports in `core`, `db`, `providers` |
+| `runtime-node` | Layers for each runtime port (Postgres, `pg-boss`, DNS, S3/local storage, providers) | `domain`, ports in `core`, `db`, `providers` |
 
 Apps only assemble Layers. `apps/server` builds one Postgres pool per process and provides every port as a request requirement of `ApiLive` via `HttpRouter.provideRequest` ([ADR 0003](adr/0003-ports-are-provided-per-request.md), [ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md)). Better Auth is built per request on the same `SqlClient` ([ADR 0005](adr/0005-better-auth-runs-per-request-on-the-sql-client.md)).
 

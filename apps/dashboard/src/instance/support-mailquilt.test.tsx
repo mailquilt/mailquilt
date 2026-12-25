@@ -199,6 +199,8 @@ describe("Self-hosted Support Mailquilt prompt", () => {
       organizationsHandler([ACME]),
       http.get("*/api/instance/settings", () =>
         HttpResponse.json({
+          imageStorage: "none",
+          pendingLocalStorageSync: false,
           signUp: "invite-only",
           systemMailer: null,
           telemetry: { enabled: true, source: "settings" },

@@ -3,13 +3,13 @@ title: Self-Host with Docker Compose
 description: Run Mailquilt and PostgreSQL on any Linux server or local machine with Docker Compose, HTTPS, release signature verification, and automatic boot migrations.
 ---
 
-Mailquilt runs as a single Bun 1.5 container backed by PostgreSQL (and optional S3-compatible object storage for image uploads). It serves the dashboard, the JSON API, public recipient pages, and background `pg-boss` sending workers from one process—no Redis or separate worker container required.
+Mailquilt runs as a single Bun 1.5 container backed by PostgreSQL, with built-in local disk image storage (and optional S3-compatible object storage). It serves the dashboard, the JSON API, public recipient pages, and background `pg-boss` sending workers from one process—no Redis or separate worker container required.
 
 ## Prerequisites
 
 - **Docker Engine** with the **Docker Compose** plugin (`docker compose version`)
 - A domain name pointing to your server (for example `mail.example.com`) and an HTTPS reverse proxy such as Caddy, Nginx, or Traefik
-- Optional: an S3-compatible bucket (AWS S3, Cloudflare R2, or MinIO) if you plan to upload images in the visual Template editor
+- Optional: an S3-compatible bucket (AWS S3, Cloudflare R2, or MinIO) if you prefer object storage over the built-in `storage` Docker volume or plan to run multiple replicas
 
 <Callout type="warning" title="HTTPS is required off localhost">
   Browsers drop Mailquilt's `Secure` sign-in cookie over plain HTTP on any host
@@ -156,9 +156,15 @@ Every release publishes two interchangeable multi-arch (`linux/amd64`, `linux/ar
   `docker compose pull app && docker compose up -d app`.
 </Callout>
 
-## Optional: S3-compatible image uploads
+## Image storage (local disk and S3)
 
-If you want Members to upload images in the visual Template editor, configure an S3-compatible bucket (AWS S3, Cloudflare R2, or MinIO) in `.env`:
+`compose.yaml` mounts a persistent `storage` volume at `/var/lib/mailquilt/storage`. When no `S3_*` variables are set on a single-node self-hosted install, Mailquilt detects the mounted volume automatically and enables image uploads in the visual Template editor with zero extra configuration. Back up the `storage` volume alongside PostgreSQL and `.env`.
+
+If you are upgrading an older `compose.yaml` without the `storage` volume, Mailquilt keeps image uploads disabled with a startup warning instead of writing to ephemeral container disk—add `storage:/var/lib/mailquilt/storage` (and the top-level `storage:` volume) to enable local storage.
+
+### Optional: switch to S3-compatible object storage
+
+To store uploaded images in AWS S3, Cloudflare R2, or MinIO instead of local disk (required for multi-replica or hosted deployments), set `S3_*` in `.env`:
 
 ```bash
 S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
@@ -168,7 +174,20 @@ S3_ACCESS_KEY_ID=<your-s3-access-key-id>
 S3_SECRET_ACCESS_KEY=<your-s3-secret-access-key>
 ```
 
-Leave all `S3_*` variables unset if you do not need image uploads; Mailquilt runs cleanly without object storage and only fails upload calls with `503 StorageUnavailable`.
+`S3_*` automatically takes precedence over the mounted `storage` volume (and logs a startup warning if local files remain in `/var/lib/mailquilt/storage`). Because both backends use the exact same key layout (`organizations/<organizationId>/images/<imageId>`) and public `/images/…` URLs, moving existing uploads from local disk to S3/R2 keeps every sent email working:
+
+1. Add the `S3_*` variables above to `.env` and restart the container (`docker compose up -d app`).
+2. Run Mailquilt's built-in idempotent sync command inside the container (copies any missing files to S3 without deleting local files):
+
+```bash
+# Default Bun JIT image:
+docker compose exec app bun apps/server/dist/main.mjs sync-local-to-s3
+
+# Bun AOT image (-aot tags):
+docker compose exec app ./mailquilt-server sync-local-to-s3
+```
+
+3. Verify existing images load from S3, then remove the old `storage` volume when ready.
 
 ## Verify a release image
 

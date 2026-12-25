@@ -50,7 +50,9 @@ WORKDIR /app
 ENV NODE_ENV=production PORT=3000 MAILQUILT_VERSION=${MAILQUILT_VERSION}
 # libstdc++ and libgcc are required by the Bun AOT binary on Alpine musl.
 RUN apk add --no-cache libstdc++ libgcc \
-  && adduser -D -u 1000 mailquilt
+  && adduser -D -u 1000 mailquilt \
+  && mkdir -p /var/lib/mailquilt/storage \
+  && chown -R mailquilt:mailquilt /var/lib/mailquilt
 COPY --from=compile /app/mailquilt-server ./mailquilt-server
 USER mailquilt
 EXPOSE 3000
@@ -72,6 +74,8 @@ ENV NODE_ENV=production PORT=3000 MAILQUILT_VERSION=${MAILQUILT_VERSION}
 COPY --from=build /app/apps/server/dist ./apps/server/dist
 COPY --from=build /app/packages/db/migrations ./packages/db/migrations
 COPY --from=build /app/apps/dashboard/dist/client ./apps/dashboard/dist/client
+RUN mkdir -p /var/lib/mailquilt/storage \
+  && chown -R bun:bun /var/lib/mailquilt
 USER bun
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \

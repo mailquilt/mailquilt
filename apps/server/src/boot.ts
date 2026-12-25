@@ -25,9 +25,12 @@ import {
   ObservabilityFromEnv,
   parseOptionalBooleanFlag,
   RateLimiterConfigFromEnv,
+  RuntimeModeFromEnv,
   sendingDomainReadyCacheLayer,
   SesSetupConfigFromEnv,
   signupPageCacheLayer,
+  Storage,
+  storageBackendOf,
   SystemMailerAfterResponding,
   SystemMailerConfig,
   SystemMailerConfigFromEnv,
@@ -135,6 +138,7 @@ const TelemetryRuntimeInfoLive = Layer.effect(
   TelemetryRuntimeInfo,
   Effect.gen(function* buildTelemetryRuntimeInfo() {
     const captcha = yield* Captcha;
+    const storage = yield* Storage;
     const systemMailer = yield* SystemMailerConfig;
 
     const rawGoogleClientId = yield* Config.option(
@@ -158,10 +162,7 @@ const TelemetryRuntimeInfoLive = Layer.effect(
       Option.getOrUndefined(rawOtelDisabled)
     );
 
-    const rawS3Bucket = yield* Config.option(Config.String("S3_BUCKET")).pipe(
-      Effect.orDie
-    );
-
+    const storageBackend = storageBackendOf(storage);
     const nodeMajor = Number(process.versions.node.split(".")[0]) || 24;
 
     return {
@@ -169,6 +170,7 @@ const TelemetryRuntimeInfoLive = Layer.effect(
         onNone: () => null,
         onSome: (target) => target.provider,
       }),
+      hasLocalStorage: storageBackend === "local",
       hasOauthGithub:
         (Option.getOrUndefined(rawGithubClientId)?.trim() ?? "") !== "",
       hasOauthGoogle:
@@ -176,7 +178,7 @@ const TelemetryRuntimeInfoLive = Layer.effect(
       hasOtel:
         !otelDisabled &&
         (Option.getOrUndefined(rawOtelEndpoint)?.trim() ?? "") !== "",
-      hasS3: (Option.getOrUndefined(rawS3Bucket)?.trim() ?? "") !== "",
+      hasS3: storageBackend === "s3",
       hasTurnstile: captcha.challenge.kind === "turnstile",
       nodeMajor,
     };
@@ -210,7 +212,10 @@ const BaseConfigLive = Layer.mergeAll(
   SystemMailerConfigFromEnv,
   TelemetryConfigFromEnv,
   UpdateCheckerLive
-).pipe(Layer.provideMerge(DeploymentModeFromEnv));
+).pipe(
+  Layer.provideMerge(DeploymentModeFromEnv),
+  Layer.provideMerge(RuntimeModeFromEnv)
+);
 
 const ConfigLive = TelemetryRuntimeInfoLive.pipe(
   Layer.provideMerge(BaseConfigLive)

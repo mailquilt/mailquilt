@@ -370,11 +370,22 @@ jobs:
       - if: needs.changes.outputs.smoke == 'true'
         run: test "$(docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml exec -T app printenv BLOCK_PRIVATE_NETWORKS)" = false
       - if: needs.changes.outputs.smoke == 'true'
-        name: Verify container runs as non-root
+        name: Verify container runs as non-root with local image storage volume
         run: |
           set -euo pipefail
           uid=$(docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml exec -T app id -u)
           test -n "$uid" && test "$uid" -ne 0
+          docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml exec -T app sh -eu -c '
+            test -d /var/lib/mailquilt/storage && test -w /var/lib/mailquilt/storage
+            status=$(wget -qO- http://127.0.0.1:3000/api/instance)
+            case "$status" in
+              *"\"imageUploadsEnabled\":true"*) ;;
+              *)
+                echo "Expected mounted storage volume to enable imageUploadsEnabled: $status" >&2
+                exit 1
+                ;;
+            esac
+          '
       - if: needs.changes.outputs.smoke == 'true'
         name: Verify runtime image excludes sourcemaps and dashboard server build
         run: |
@@ -423,6 +434,7 @@ jobs:
             docker run --rm --entrypoint sh mailquilt-aot-check -eu -c '
               test -x /app/mailquilt-server
               test ! -e /usr/local/bin/node
+              test -d /var/lib/mailquilt/storage && test -w /var/lib/mailquilt/storage
               if [ -e /app/apps/dashboard/dist/server ]; then
                 echo "Unexpected /app/apps/dashboard/dist/server in AOT image" >&2
                 exit 1
@@ -484,6 +496,15 @@ jobs:
             case "$public_css" in
               *"<!doctype html>"*|*"<!DOCTYPE html>"*|*"<html"*)
                 echo "AOT container GET /public-pages.css fell back to HTML" >&2
+                exit 1
+                ;;
+            esac
+            local aot_status
+            aot_status=$(docker exec "$aot_container" wget -qO- http://127.0.0.1:3000/api/instance)
+            case "$aot_status" in
+              *"\"imageUploadsEnabled\":false"*) ;;
+              *)
+                echo "Expected unmounted AOT container to keep imageUploadsEnabled false: $aot_status" >&2
                 exit 1
                 ;;
             esac

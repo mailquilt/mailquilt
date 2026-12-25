@@ -2,7 +2,7 @@
 
 Mailquilt is an open-source email platform for newsletters, automations and transactional email. It provides the interface and logic; every email is delivered through a sending service you connect yourself, such as your own SMTP server.
 
-It runs anywhere Docker runs, backed by Postgres and optional S3-compatible object storage.
+It runs anywhere Docker runs, backed by Postgres with built-in local disk image storage (and optional S3-compatible object storage).
 
 ## Status
 
@@ -15,7 +15,7 @@ What works today:
 - Contacts (detail pages, email editing, manual Subscription actions, safe deletion, append-only consent logs, per-Contact GDPR JSON exports, typed custom fields), Lists (detail pages, double opt-in, hosted signup forms), flat Tags with bulk actions, live-SQL Segments (including Event predicates), and Suppressions.
 - Switcher file-export importers for Mailchimp (ZIP/CSV), Kit, Substack, Sendy, listmonk, and standard CSV, plus built-in address checks (MX, throwaway domains, role addresses, signup typo hints) and optional BYO ZeroBounce, MillionVerifier, or Bouncer verification with 90-day result reuse.
 - Sending Domains with live DKIM and DMARC verification, guided Tracking Domain CNAME verification (with 1-click Cloudflare DNS push and Caddy on-demand TLS support), plus native Provider Connections for Amazon SES (1-click CloudFormation + SNS webhooks), Mailgun (US/EU + HMAC webhooks), Postmark (Broadcast/Transactional streams + webhooks), SendGrid (Email API v3 + ECDSA Event Webhooks), and SMTP (one-click presets including Cloudflare Email, Resend, Brevo, and Microsoft 365, synchronous `5xx` bounce classification, optional IMAP DSN/ARF bounce polling with VERP, and signed feedback webhooks).
-- Visual, MJML, and raw HTML Templates with S3-compatible image uploads.
+- Visual, MJML, and raw HTML Templates with built-in local disk or S3-compatible image uploads.
 - Campaigns targeting Lists and Segments (with exclusions), duplication, immediate or time-zone scheduled sends, Sample-first sending and automatic bounce/complaint pause guardrails, pause/resume/cancel, unsubscribe and preference-center public pages, open/click tracking, delivery reports, and per-link click reporting.
 - Contact Events API (`evt_…`), Incoming Webhooks (`whk_…`) with HMAC presets (Typeform, Tally, Cal.com, Calendly, custom) and visual JSON-path mapping, priority Transactional Messages API (`trx_…`), and Core Automations (`aut_…`) with an acyclic visual flowchart builder, immutable versions, and Run reporting.
 - Priority `pg-boss` sending queues (`send-transactional`, `send-automation`, `send-campaign-scale`, `send-campaign`) with bounded 4-batch sliding-window Campaign dispatch, plus hosted-only Billing Accounts (`bac_…`), Creem billing, monthly send-volume metering, and GDPR DPA/subprocessor pages (completely bypassed when self-hosted).

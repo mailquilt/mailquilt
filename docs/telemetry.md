@@ -77,7 +77,7 @@ Numeric totals are grouped into coarse buckets (`0`, `1`, `2-5`, `6-20`, `21-100
 
 ### Daily heartbeat (once every 24 hours)
 
-- `instance_heartbeat`: `node_major`, `sign_up_policy`, `has_system_mailer`, `system_mailer_provider`, `has_s3`, `has_otel`, `has_oauth_google`, `has_oauth_github`, `has_turnstile`, `has_custom_tracking_domain`, `active_providers`, `template_formats_used`, `has_verified_sending_domain`, `has_enabled_signup_form`, `has_double_opt_in_list`, `has_api_keys`, `has_two_factor_users`, and bucketed counts (`org_count_bucket`, `member_count_bucket`, `contact_count_bucket`, `list_count_bucket`, `custom_field_count_bucket`, `template_count_bucket`, `campaign_sent_total_bucket`).
+- `instance_heartbeat`: `node_major`, `sign_up_policy`, `has_system_mailer`, `system_mailer_provider`, `has_s3`, `has_local_storage`, `has_otel`, `has_oauth_google`, `has_oauth_github`, `has_turnstile`, `has_custom_tracking_domain`, `active_providers`, `template_formats_used`, `has_verified_sending_domain`, `has_enabled_signup_form`, `has_double_opt_in_list`, `has_api_keys`, `has_two_factor_users`, and bucketed counts (`org_count_bucket`, `member_count_bucket`, `contact_count_bucket`, `list_count_bucket`, `custom_field_count_bucket`, `template_count_bucket`, `campaign_sent_total_bucket`).
 
 ### Lifecycle milestones
 
