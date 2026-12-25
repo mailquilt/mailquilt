@@ -519,6 +519,40 @@ const supersededWebhookPayloads = (billingAccountId: string) =>
       },
     },
     {
+      eventType: "subscription.paid",
+      id: "evt_superseded_paid",
+      object: {
+        customer: { id: "cust_pin_1" },
+        id: "sub_old_1",
+        metadata: { billingAccountId },
+        product: { id: "prod_pro_mo" },
+      },
+    },
+    {
+      eventType: "subscription.active",
+      id: "evt_superseded_active",
+      object: {
+        customer: { id: "cust_pin_1" },
+        id: "sub_old_1",
+        metadata: { billingAccountId },
+        product: { id: "prod_pro_mo" },
+      },
+    },
+    {
+      eventType: "checkout.completed",
+      id: "evt_superseded_checkout",
+      object: {
+        customer: { id: "cust_pin_1" },
+        metadata: {
+          billingAccountId,
+          extraOrganizations: 99,
+          extraVolumeBlocks: 99,
+        },
+        product: { id: "prod_pro_mo" },
+        subscription: { id: "sub_old_1" },
+      },
+    },
+    {
       eventType: "subscription.canceled",
       id: "evt_missing_sub_canceled",
       object: {
@@ -2580,6 +2614,17 @@ layer(
           "processed"
         );
 
+        const pastDueBeforeIgnored = yield* owner.billing.get({ params });
+
+        const expectedGraceEndsAt =
+          pastDueBeforeIgnored.billingAccount?.graceEndsAt;
+
+        assert.strictEqual(
+          pastDueBeforeIgnored.billingAccount?.status,
+          "past_due"
+        );
+        assert.isNotNull(expectedGraceEndsAt);
+
         yield* assertPostCreemStatus(
           {
             eventType: "checkout.completed",
@@ -2594,9 +2639,26 @@ layer(
           "ignored"
         );
 
+        yield* assertPostCreemStatus(
+          {
+            eventType: "subscription.paid",
+            id: "evt_superseded_paid_past_due",
+            object: {
+              customer: { id: "cust_pin_1" },
+              id: "sub_old_1",
+              metadata: { billingAccountId },
+              product: { id: "prod_pro_mo" },
+            },
+          },
+          "ignored"
+        );
+
         const stillPastDue = yield* owner.billing.get({ params });
         assert.strictEqual(stillPastDue.billingAccount?.status, "past_due");
-        assert.isNotNull(stillPastDue.billingAccount?.graceEndsAt);
+        assert.deepStrictEqual(
+          stillPastDue.billingAccount?.graceEndsAt,
+          expectedGraceEndsAt
+        );
 
         for (const stale of staleWebhookPayloads(startMs)) {
           const res = yield* postCreemWebhook(stale, { useClock: true });

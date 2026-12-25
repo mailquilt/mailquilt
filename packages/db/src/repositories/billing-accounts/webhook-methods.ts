@@ -54,6 +54,27 @@ const isMismatchedSubscription = (
   target.providerSubscriptionId !== null &&
   event.providerSubscriptionId !== target.providerSubscriptionId;
 
+const shouldIgnoreActivationWebhook = (
+  target: RawBillingAccountRow,
+  event: ActivationWebhookEvent
+) => {
+  if (
+    event._tag === "subscription_updated" &&
+    target.providerSubscriptionId === null
+  ) {
+    return true;
+  }
+
+  const hasLiveSubscription =
+    target.providerSubscriptionId !== null &&
+    (target.status === "active" || target.status === "past_due");
+
+  return (
+    isMismatchedSubscription(target, event) &&
+    (event._tag === "subscription_updated" || hasLiveSubscription)
+  );
+};
+
 export const makeBillingWebhookMethods = (deps: {
   readonly db: EffectPgDatabase;
   readonly invalidateAccountCache: (billingAccountId: string) => void;
@@ -123,10 +144,7 @@ export const makeBillingWebhookMethods = (deps: {
     nowDate: Date
   ) =>
     Effect.gen(function* applyActivation() {
-      if (
-        event._tag === "subscription_updated" &&
-        isMismatchedSubscription(target, event)
-      ) {
+      if (shouldIgnoreActivationWebhook(target, event)) {
         return {
           notification: null,
           status: "ignored",
