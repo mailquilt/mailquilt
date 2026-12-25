@@ -365,7 +365,8 @@ const resolveChangePlanActionLabel = (
   return unchanged ? "Done" : "Update plan";
 };
 
-const resolveChangePlanState = (
+/** Computes derived totals, validation errors, and downgrade warnings for the Change plan dialog. */
+export const resolveChangePlanState = (
   account: BillingAccount,
   selectedPlan: Plan,
   selectedInterval: BillingInterval,
@@ -713,7 +714,8 @@ export const ChangePlanDialog = ({
   );
 };
 
-const extraOrganizationsSchema = (minExtra: number) =>
+/** Validation schema for extra Agency organization counts. */
+export const extraOrganizationsSchema = (minExtra: number) =>
   Schema.Struct({
     count: Schema.String.check(
       Schema.makeFilter(
@@ -802,10 +804,21 @@ export const AdjustExtraOrganizationsDialog = ({
 
   const { reset: resetUpdate } = update;
   const wasOpenRef = useRef(open);
+  const syncedCountRef = useRef(account.extraOrganizations);
 
   useEffect(() => {
-    if (wasOpenRef.current && !open) {
+    const closing = wasOpenRef.current && !open;
+
+    const accountChangedWhileClosed =
+      !wasOpenRef.current &&
+      syncedCountRef.current !== account.extraOrganizations;
+
+    if (closing || accountChangedWhileClosed) {
       form.reset({ count: String(account.extraOrganizations) });
+      syncedCountRef.current = account.extraOrganizations;
+    }
+
+    if (closing) {
       resetUpdate();
     }
 
@@ -914,7 +927,8 @@ export const AdjustExtraOrganizationsDialog = ({
   );
 };
 
-const extraVolumeBlocksSchema = Schema.Struct({
+/** Validation schema for extra +10M send-volume blocks. */
+export const extraVolumeBlocksSchema = Schema.Struct({
   blocks: Schema.String.check(
     Schema.makeFilter(
       (raw) => {
@@ -997,10 +1011,21 @@ export const AdjustVolumeBlocksDialog = ({
 
   const { reset: resetUpdate } = update;
   const wasOpenRef = useRef(open);
+  const syncedBlocksRef = useRef(account.extraVolumeBlocks);
 
   useEffect(() => {
-    if (wasOpenRef.current && !open) {
+    const closing = wasOpenRef.current && !open;
+
+    const accountChangedWhileClosed =
+      !wasOpenRef.current &&
+      syncedBlocksRef.current !== account.extraVolumeBlocks;
+
+    if (closing || accountChangedWhileClosed) {
       form.reset({ blocks: String(account.extraVolumeBlocks) });
+      syncedBlocksRef.current = account.extraVolumeBlocks;
+    }
+
+    if (closing) {
       resetUpdate();
     }
 

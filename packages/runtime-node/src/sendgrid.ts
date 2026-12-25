@@ -1,7 +1,7 @@
 import { sendGridProviderLayer } from "@repo/providers/sendgrid";
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 
+import { noRedirectFetchHttpClientLayer } from "./http-client.ts";
 import { OutboundGuardFromEnv } from "./outbound-guard.ts";
 
 /**
@@ -10,12 +10,6 @@ import { OutboundGuardFromEnv } from "./outbound-guard.ts";
  * through `OutboundGuard` before each request (ADR 0010).
  */
 export const SendGridProviderLive = sendGridProviderLayer.pipe(
-  Layer.provide(
-    Layer.fresh(FetchHttpClient.layer).pipe(
-      Layer.provide(
-        Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })
-      )
-    )
-  ),
+  Layer.provide(noRedirectFetchHttpClientLayer),
   Layer.provide(OutboundGuardFromEnv)
 );

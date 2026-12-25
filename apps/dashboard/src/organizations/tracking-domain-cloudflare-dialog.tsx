@@ -1,32 +1,20 @@
-import { Banner, Button, InputGroup } from "@cloudflare/kumo";
+import { Banner, Button } from "@cloudflare/kumo";
 import type { CloudflareDnsPreview, Organization } from "@repo/domain";
-import { CloudflareDnsApiToken, SendFailed } from "@repo/domain";
-import { Schema } from "effect";
+import { SendFailed } from "@repo/domain";
 import { useId, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
-import type { SquareChipTone } from "../brand/quilt-block.tsx";
-import { ArrowSquareOutIcon, EyeIcon, EyeSlashIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
-import { cloudflareDnsTokenTemplateUrl } from "../providers/cloudflare-links.ts";
+import {
+  CLOUDFLARE_ACTION_BADGE,
+  CloudflareTokenField,
+  validateCloudflareApiToken,
+} from "../providers/cloudflare-token-field.tsx";
 import { usePublishTrackingDomainCloudflareDns } from "./organizations.tsx";
 import { verifiedHttpsCopy } from "./tracking-domain-copy.ts";
-
-const ACTION_BADGE = {
-  "already-present": { label: "Already set", tone: "default" },
-  create: { label: "Create, DNS only", tone: "strong" },
-  "skip-existing-conflict": { label: "Skip", tone: "warn" },
-} as const satisfies Record<
-  string,
-  { readonly label: string; readonly tone: SquareChipTone }
->;
-
-const validateCloudflareToken = Schema.toStandardSchemaV1(
-  CloudflareDnsApiToken
-)["~standard"].validate;
 
 const errorDetailOf = (error: Error) => {
   if (error instanceof SendFailed) {
@@ -88,24 +76,10 @@ export const TrackingDomainCloudflareDialog = ({
       return;
     }
 
-    if (token.trim() === "") {
-      setTokenError("Paste a one-time Cloudflare API token.");
-      setSubmitCount((count) => count + 1);
-      tokenInput.current?.focus();
+    const validated = validateCloudflareApiToken(token);
 
-      return;
-    }
-
-    const validated = validateCloudflareToken(token);
-
-    if (!("value" in validated)) {
-      const message =
-        "issues" in validated
-          ? (validated.issues?.[0]?.message ??
-            "Paste a one-time Cloudflare API token.")
-          : "Paste a one-time Cloudflare API token.";
-
-      setTokenError(message);
+    if (!validated.ok) {
+      setTokenError(validated.message);
       setSubmitCount((count) => count + 1);
       tokenInput.current?.focus();
 
@@ -203,80 +177,29 @@ export const TrackingDomainCloudflareDialog = ({
         noValidate
         onSubmit={handleSubmit}
       >
-        <div className="flex flex-col gap-2">
-          <a
-            className="inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-            href={cloudflareDnsTokenTemplateUrl(trackingDomain)}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            Create one-time token in Cloudflare
-            <ArrowSquareOutIcon
-              aria-hidden="true"
-              className="size-3.5 shrink-0"
-            />
-            <span className="sr-only"> (opens in a new tab)</span>
-          </a>
-          <p className="text-sm text-pretty text-kumo-subtle">
-            Pre-selects Zone Read and DNS Edit. You can revoke it in Cloudflare
-            right after this step.
-          </p>
-        </div>
-
-        <InputGroup
-          className="w-full max-sm:h-11 pointer-coarse:h-11"
+        <CloudflareTokenField
           disabled={publish.isPending}
-          error={
-            tokenError === undefined
-              ? undefined
-              : {
-                  match: true,
-                  message: (
-                    <span key={submitCount} role="alert">
-                      {tokenError}
-                    </span>
-                  ),
-                }
-          }
-          label="One-time Cloudflare API token"
-          size="base"
-        >
-          <InputGroup.Input
-            autoComplete="off"
-            className="max-sm:text-lg pointer-coarse:text-lg"
-            id={`${formId}-token`}
-            onChange={(event) => {
-              setToken(event.target.value);
-              setTokenError(undefined);
+          domain={trackingDomain}
+          error={tokenError}
+          id={`${formId}-token`}
+          inputRef={tokenInput}
+          onChange={(nextToken) => {
+            setToken(nextToken);
+            setTokenError(undefined);
 
-              if (!publish.isPending && publish.error !== null) {
-                publish.reset();
-              }
+            if (!publish.isPending && publish.error !== null) {
+              publish.reset();
+            }
 
-              if (preview !== undefined) {
-                setPreview(undefined);
-              }
-            }}
-            placeholder="Paste token"
-            ref={tokenInput}
-            type={tokenVisible ? "text" : "password"}
-            value={token}
-          />
-          <InputGroup.Addon align="end">
-            <InputGroup.Button
-              aria-label={tokenVisible ? "Hide token" : "Show token"}
-              disabled={publish.isPending}
-              onClick={() => setTokenVisible((shown) => !shown)}
-              variant="ghost"
-            >
-              {tokenVisible ? (
-                <EyeSlashIcon aria-hidden="true" className="size-4" />
-              ) : (
-                <EyeIcon aria-hidden="true" className="size-4" />
-              )}
-            </InputGroup.Button>
-          </InputGroup.Addon>
-        </InputGroup>
+            if (preview !== undefined) {
+              setPreview(undefined);
+            }
+          }}
+          onToggleVisible={() => setTokenVisible((shown) => !shown)}
+          submitCount={submitCount}
+          value={token}
+          visible={tokenVisible}
+        />
 
         {publish.error === null ? null : (
           <Banner
@@ -313,7 +236,7 @@ export const TrackingDomainCloudflareDialog = ({
             </div>
             <ul className="flex flex-col gap-2">
               {preview.actions.map((item) => {
-                const badge = ACTION_BADGE[item.action];
+                const badge = CLOUDFLARE_ACTION_BADGE[item.action];
 
                 return (
                   <li

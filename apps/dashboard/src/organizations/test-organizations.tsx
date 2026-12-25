@@ -8,10 +8,12 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 
 import { FrameLoading } from "../layout/frame.tsx";
 import { RouterLink } from "../layout/router-link.tsx";
 import { AccountContext, useAccount } from "../layout/session-gates.tsx";
+import type { Account } from "../layout/session-gates.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import {
   OrganizationsContext,
@@ -60,6 +62,25 @@ export const BOLT = {
   trackingDomainLastCheck: null,
   trackingDomainVerifiedAt: null,
 } as const;
+
+export const LATE = {
+  id: "org_01h455vb4pex5vsknk084sn02s",
+  name: "Late Gazette",
+  onboardingGoal: null,
+  ownBillingAccount: true,
+  postalAddress: null,
+  role: "owner",
+  suspendedAt: null,
+  suspendedReason: null,
+  trackingDomain: null,
+  trackingDomainLastCheck: null,
+  trackingDomainVerifiedAt: null,
+} as const;
+
+/** MSW handler for `GET /api/organizations` returning the given list (defaults to `[ACME]`). */
+export const organizationsHandler = (
+  organizations: readonly object[] = [ACME]
+) => http.get("*/api/organizations", () => HttpResponse.json(organizations));
 
 const ADA = {
   email: "ada@example.com",
@@ -116,12 +137,13 @@ export const renderInAppRouter = (
 export const renderWithOrganizations = (
   ui: React.ReactNode,
   options?: {
+    readonly account?: Account;
     readonly initialEntries?: string[];
     readonly queryClient?: QueryClient;
   }
 ) =>
   renderInAppRouter(
-    <AccountContext value={ADA}>
+    <AccountContext value={options?.account ?? ADA}>
       <TestOrganizationsProvider>
         <Sidebar.Provider>{ui}</Sidebar.Provider>
       </TestOrganizationsProvider>

@@ -79,6 +79,8 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
 
   const entries = new Map<string, CacheEntry>();
   const inFlight = new Map<string, Deferred.Deferred<InFlightOutcome>>();
+  const orgInvalidatedAt = new Map<OrganizationId, number>();
+  let orgInvalidationEpoch = 0;
 
   const setEntry = (key: string, entry: CacheEntry) => {
     if (maxEntries <= 0) {
@@ -139,37 +141,45 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
       }
 
       const deferred = Deferred.makeUnsafe<InFlightOutcome>();
+      const startedEpoch = orgInvalidationEpoch;
 
       inFlight.set(key, deferred);
 
       return yield* load().pipe(
         Effect.onExit((exit) =>
           Effect.gen(function* finishInFlightSignupPage() {
-            const stillCurrent = inFlight.get(key) === deferred;
-
-            if (stillCurrent) {
-              inFlight.delete(key);
-            }
-
             if (Exit.isSuccess(exit)) {
+              const completedAt = yield* Clock.currentTimeMillis;
+              const stillCurrent = inFlight.get(key) === deferred;
+
               if (stillCurrent) {
-                const completedAt = yield* Clock.currentTimeMillis;
+                inFlight.delete(key);
 
                 if (Option.isSome(exit.value)) {
-                  if (ttlMs > 0) {
+                  const orgId = exit.value.value.form.organizationId;
+                  const invalidatedAt = orgInvalidatedAt.get(orgId) ?? 0;
+
+                  if (ttlMs > 0 && invalidatedAt <= startedEpoch) {
                     setEntry(key, {
                       expiresAtMs: completedAt + ttlMs,
                       kind: "found",
-                      organizationId: exit.value.value.form.organizationId,
+                      organizationId: orgId,
                       page: exit.value.value,
                     });
                   }
-                } else if (notFoundTtlMs > 0) {
+                } else if (
+                  notFoundTtlMs > 0 &&
+                  orgInvalidationEpoch === startedEpoch
+                ) {
                   setEntry(key, {
                     expiresAtMs: completedAt + notFoundTtlMs,
                     kind: "not_found",
                   });
                 }
+              }
+
+              if (inFlight.size === 0) {
+                orgInvalidatedAt.clear();
               }
 
               Deferred.doneUnsafe(
@@ -178,6 +188,14 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
               );
 
               return;
+            }
+
+            if (inFlight.get(key) === deferred) {
+              inFlight.delete(key);
+            }
+
+            if (inFlight.size === 0) {
+              orgInvalidatedAt.clear();
             }
 
             if (Cause.hasInterruptsOnly(exit.cause)) {
@@ -203,6 +221,7 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
     clear: () => {
       entries.clear();
       inFlight.clear();
+      orgInvalidatedAt.clear();
     },
     getOrLoad,
     invalidateOrganization: (organizationId) => {
@@ -216,13 +235,20 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
         }
       }
 
-      inFlight.clear();
+      if (inFlight.size > 0) {
+        orgInvalidationEpoch += 1;
+        orgInvalidatedAt.set(organizationId, orgInvalidationEpoch);
+      }
     },
     invalidateSlug: (slug) => {
       const key = normalizeSlug(slug);
 
       entries.delete(key);
       inFlight.delete(key);
+
+      if (inFlight.size === 0) {
+        orgInvalidatedAt.clear();
+      }
     },
   } satisfies SignupPageCacheService;
 };

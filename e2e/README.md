@@ -1,6 +1,6 @@
 # Smoke test
 
-One Playwright test that proves a deployment's pieces work together end to end: it sets up a fresh install, makes an Organization, connects Mailpit as an SMTP Provider Connection, adds `acme.example` as a Sending Domain, imports a Kit switcher export preserving Subscriptions, Tags, Opt-outs, and bounce/complaint Suppressions, builds a Segment targeting imported Contacts and sends a Campaign to it, publishes and triggers a Welcome Automation plus a click-triggered follow-up Automation via real click tracking, sends Transactional Messages through a scoped API key, and verifies every Contact's Mailpit inbox obeys consent, Opt-out, and Suppression rules. `acme.example` has no real DNS, so the app reads its records from `DEV_DNS_RECORDS` in `e2e/smoke.env`, a setting for development only. It holds no rules; those are tested in the packages (`docs/agents/testing.md`).
+One Playwright test that proves a deployment's pieces work together end to end: it sets up a fresh install, makes an Organization, adds a postal address, connects Mailpit as an SMTP Provider Connection, adds `acme.example` as a Sending Domain, creates a List with one subscribed Contact, sends a Campaign, and checks the message arrives in Mailpit with its subject, body, and unsubscribe link. `acme.example` has no real DNS, so the app reads its records from `DEV_DNS_RECORDS` in `e2e/smoke.env`, a setting for development only. It holds no rules; those are tested in the packages (`docs/agents/testing.md`).
 
 It runs against the Docker image in CI's `smoke` job.
 

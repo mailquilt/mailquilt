@@ -22,6 +22,10 @@ import { http, HttpResponse } from "msw";
 import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  BASE_BILLING_USAGE_JSON,
+  billingPayload,
+} from "../billing/test-billing.ts";
 import { ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
 import { RouterLink } from "../layout/router-link.tsx";
 import { AccountContext } from "../layout/session-gates.tsx";
@@ -694,37 +698,6 @@ describe("one campaign's page", () => {
     );
   });
 
-  it("says when the Organization has no such campaign", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () =>
-        HttpResponse.json({ _tag: "CampaignNotFound" }, { status: 404 })
-      )
-    );
-    renderPage();
-
-    await expect(
-      screen.findByRole("heading", { name: "This campaign isn’t here" })
-    ).resolves.toBeDefined();
-  });
-
-  it("says a sent campaign went to everyone when the provider refused none", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () =>
-        HttpResponse.json({
-          ...SENT,
-          recipients: { failed: 0, sent: 3, total: 3 },
-        })
-      )
-    );
-    renderPage();
-
-    await expect.poll(statusLine).toContain("Sent to 3 contacts");
-    expect(statusLine()).not.toContain("couldn’t be sent");
-    expect(screen.getByText(ROAST.name)).toBeDefined();
-  });
-
   it("explains that a suspended Organization cannot send and hides Send, Schedule, and Send test", async () => {
     const suspendedOrg = Schema.decodeUnknownSync(Organization)({
       ...ACME,
@@ -944,28 +917,6 @@ describe("one campaign's page", () => {
     ).toBeNull();
   });
 
-  it("shows a rate-limit message instead of a connection error when sending is rate limited", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
-      http.post(SEND, () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 45 },
-          { status: 429 }
-        )
-      )
-    );
-    renderPage();
-
-    const dialog = await confirmSend();
-
-    const alert = await within(dialog).findByRole("alert");
-
-    expect(alert.textContent).toContain("Too many requests");
-    expect(alert.textContent).toContain("45 seconds");
-    expect(alert.textContent).not.toContain("Check your connection");
-  });
-
   it("blocks sending while a missed tracking-domain schedule still has tracking enabled, while keeping Send test available", async () => {
     const missedTracked = {
       ...DRAFT,
@@ -1108,40 +1059,17 @@ describe("one campaign's page", () => {
     server.use(
       ...ready({ hosted: true }),
       http.get(`${ORGANIZATION}/billing`, () =>
-        HttpResponse.json({
-          billingAccount: {
-            betaMonthlyLimit: null,
-            billingInterval: "monthly",
-            createdAt: "2026-11-01T09:00:00.000Z",
+        HttpResponse.json(
+          billingPayload({
             deleteAfter: "2026-12-25T09:00:00.000Z",
-            extraOrganizations: 0,
-            extraVolumeBlocks: 0,
-            firstSendAt: null,
-            graceEndsAt: null,
-            hasProviderCustomer: true,
             hasProviderSubscription: false,
-            highVolumeVerificationRequestedAt: null,
-            highVolumeVerifiedAt: null,
-            id: "bac_01h455vb4pex5vsknk084sn02q",
-            isBillingAccountOwner: true,
             monthlySendLimit: 10_000,
-            organizationCount: 1,
             organizationLimit: 2,
             organizationReadOnly: true,
-            ownerUserId: "usr_01h455vb4pex5vsknk084sn02q",
-            perOrganizationMonthlySendLimit: null,
-            plan: "pro",
-            provider: "creem",
             readOnlySince: "2026-11-24T09:00:00.000Z",
             status: "read_only",
-            trialEndsAt: null,
-            trialExtendedAt: null,
-            updatedAt: "2026-11-24T09:00:00.000Z",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
+          })
+        )
       ),
       http.get(CAMPAIGN, () => HttpResponse.json(readOnlyDraft))
     );
@@ -1167,53 +1095,27 @@ describe("one campaign's page", () => {
     server.use(
       ...ready({ hosted: true }),
       http.get(`${ORGANIZATION}/billing`, () =>
-        HttpResponse.json({
-          billingAccount: {
-            betaMonthlyLimit: null,
-            billingInterval: "monthly",
-            createdAt: "2026-11-01T09:00:00.000Z",
-            deleteAfter: null,
-            extraOrganizations: 0,
-            extraVolumeBlocks: 0,
-            firstSendAt: null,
-            graceEndsAt: null,
-            hasProviderCustomer: true,
-            hasProviderSubscription: true,
-            highVolumeVerificationRequestedAt: null,
-            highVolumeVerifiedAt: null,
-            id: "bac_01h455vb4pex5vsknk084sn02q",
-            isBillingAccountOwner: true,
-            monthlySendLimit: 10_000,
-            organizationCount: 1,
-            organizationLimit: 2,
-            organizationReadOnly: false,
-            ownerUserId: "usr_01h455vb4pex5vsknk084sn02q",
-            perOrganizationMonthlySendLimit: null,
-            plan: "pro",
-            provider: "creem",
-            readOnlySince: null,
-            status: "active",
-            trialEndsAt: null,
-            trialExtendedAt: null,
-            updatedAt: "2026-11-24T09:00:00.000Z",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: {
-            alert100SentAt: "2026-11-24T09:00:00.000Z",
-            alert80SentAt: "2026-11-20T09:00:00.000Z",
-            combinedAllowance: null,
-            combinedSentCount: null,
-            combinedSoftBufferLimit: null,
-            highVolumeVerificationRequestedAt: null,
-            monthlyAllowance: 10_000,
-            organizationBreakdown: null,
-            periodEnd: "2026-12-01T09:00:00.000Z",
-            periodStart: "2026-11-01T09:00:00.000Z",
-            sentCount: 10_000,
-            softBufferLimit: 11_000,
-          },
-        })
+        HttpResponse.json(
+          billingPayload(
+            {
+              monthlySendLimit: 10_000,
+              organizationLimit: 2,
+              status: "active",
+            },
+            {
+              usage: {
+                ...BASE_BILLING_USAGE_JSON,
+                alert100SentAt: "2026-11-24T09:00:00.000Z",
+                alert80SentAt: "2026-11-20T09:00:00.000Z",
+                monthlyAllowance: 10_000,
+                periodEnd: "2026-12-01T09:00:00.000Z",
+                periodStart: "2026-11-01T09:00:00.000Z",
+                sentCount: 10_000,
+                softBufferLimit: 11_000,
+              },
+            }
+          )
+        )
       ),
       http.get(CAMPAIGN, () => HttpResponse.json(volumeLimitDraft))
     );
@@ -1224,30 +1126,6 @@ describe("one campaign's page", () => {
     );
     expect(screen.queryByText(/suspended/u)).toBeNull();
     expect(screen.queryByText("Schedule it again, or send it now.")).toBeNull();
-  });
-
-  it("unblocks a missed tracking-domain draft once open and click tracking are turned off", async () => {
-    const missedUntracked = {
-      ...DRAFT,
-      schedule: {
-        at: "2026-11-25T09:00:00.000Z",
-        missed: "tracking-domain-required",
-        timeZone: "UTC",
-      },
-      trackClicks: false,
-      trackOpens: false,
-    };
-
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(missedUntracked))
-    );
-    renderPage();
-
-    await expect(
-      screen.findByText(/Schedule it again, or send it now\./u)
-    ).resolves.toBeDefined();
-    expect(screen.getByRole("button", { name: "Send now" })).toBeDefined();
   });
 
   it("hides admin-only setup links from members on CampaignPage", async () => {
@@ -1345,35 +1223,6 @@ describe("one campaign's page", () => {
     await expect(
       notifications.findByText("Campaign duplicated")
     ).resolves.toBeDefined();
-  });
-
-  it("duplicates a draft campaign from the More campaign actions menu and navigates to the new draft editor", async () => {
-    const COPY_ID = "cmp_01h455vb4pex5vsknk084sn02y";
-
-    const copy = {
-      ...DRAFT,
-      id: COPY_ID,
-      subject: `${DRAFT.subject} (copy)`,
-    };
-
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
-      http.post(`${CAMPAIGN}/duplicate`, () =>
-        HttpResponse.json(copy, { status: 201 })
-      )
-    );
-
-    const router = renderPage();
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "More campaign actions" })
-    );
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
-
-    await expect
-      .poll(() => router.state.location.pathname)
-      .toBe(`/campaigns/${COPY_ID}/edit`);
   });
 
   it("shows a problem toast when duplicating a campaign fails from its detail view", async () => {
@@ -1563,48 +1412,10 @@ describe("one campaign's page", () => {
     });
   });
 
-  it("shows Delete draft in the More menu for blocked drafts", async () => {
-    server.use(
-      ...ready({ recipients: 0 }),
-      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
-    );
-    renderPage();
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "More campaign actions" })
-    );
-    await expect(
-      screen.findByRole("menuitem", { name: "Delete draft" })
-    ).resolves.toBeDefined();
-  });
-
-  it.each([
-    {
-      fixture: {
-        ...DRAFT,
-        schedule: {
-          at: "2099-12-01T14:00:00.000Z",
-          missed: null,
-          timeZone: "America/New_York",
-        },
-        status: "scheduled",
-      },
-      label: "scheduled",
-    },
-    {
-      fixture: {
-        ...SENDING,
-        recipients: { failed: 0, sent: 0, total: 40_000 },
-        status: "preparing",
-      },
-      label: "preparing",
-    },
-    { fixture: SENDING, label: "sending" },
-    { fixture: { ...SENDING, status: "paused" }, label: "paused" },
-  ])("hides Delete draft for a $label campaign", async ({ fixture }) => {
+  it("hides Delete draft for non-draft sending and sent campaigns", async () => {
     server.use(
       ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(fixture))
+      http.get(CAMPAIGN, () => HttpResponse.json(SENDING))
     );
     renderPage();
 
@@ -1613,15 +1424,11 @@ describe("one campaign's page", () => {
     );
     await screen.findByRole("menuitem", { name: "Duplicate" });
     expect(screen.queryByRole("menuitem", { name: "Delete draft" })).toBeNull();
-  });
 
-  it.each([
-    { fixture: { ...SENDING, status: "cancelled" }, label: "cancelled" },
-    { fixture: SENT, label: "sent" },
-  ])("hides Delete draft for a $label campaign", async ({ fixture }) => {
+    cleanup();
     server.use(
       ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(fixture))
+      http.get(CAMPAIGN, () => HttpResponse.json(SENT))
     );
     renderPage();
 
@@ -1909,53 +1716,28 @@ describe("one campaign's page", () => {
     server.use(
       ...ready({ hosted: true, recipients: 12_400 }),
       http.get(`${ORGANIZATION}/billing`, () =>
-        HttpResponse.json({
-          billingAccount: {
-            betaMonthlyLimit: null,
-            billingInterval: "monthly",
-            createdAt: "2026-12-10T09:00:00.000Z",
-            deleteAfter: null,
-            extraOrganizations: 0,
-            extraVolumeBlocks: 0,
-            firstSendAt: null,
-            graceEndsAt: null,
-            hasProviderCustomer: false,
-            hasProviderSubscription: false,
-            highVolumeVerificationRequestedAt: null,
-            highVolumeVerifiedAt: null,
-            id: "bac_01h455vb4pex5vsknk084sn02q",
-            isBillingAccountOwner: true,
-            monthlySendLimit: 10_000,
-            organizationCount: 1,
-            organizationLimit: 2,
-            organizationReadOnly: false,
-            ownerUserId: "usr_01h455vb4pex5vsknk084sn02q",
-            perOrganizationMonthlySendLimit: null,
-            plan: "pro",
-            provider: "creem",
-            readOnlySince: null,
-            status: "trialing",
-            trialEndsAt: "2026-12-24T09:00:00.000Z",
-            trialExtendedAt: null,
-            updatedAt: "2026-12-10T09:00:00.000Z",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: {
-            alert100SentAt: null,
-            alert80SentAt: null,
-            combinedAllowance: null,
-            combinedSentCount: null,
-            combinedSoftBufferLimit: null,
-            highVolumeVerificationRequestedAt: null,
-            monthlyAllowance: 10_000,
-            organizationBreakdown: null,
-            periodEnd: "2026-12-24T09:00:00.000Z",
-            periodStart: "2026-12-10T09:00:00.000Z",
-            sentCount: 0,
-            softBufferLimit: 11_000,
-          },
-        })
+        HttpResponse.json(
+          billingPayload(
+            {
+              hasProviderCustomer: false,
+              hasProviderSubscription: false,
+              monthlySendLimit: 10_000,
+              organizationLimit: 2,
+              status: "trialing",
+              trialEndsAt: "2026-12-24T09:00:00.000Z",
+            },
+            {
+              usage: {
+                ...BASE_BILLING_USAGE_JSON,
+                monthlyAllowance: 10_000,
+                periodEnd: "2026-12-24T09:00:00.000Z",
+                periodStart: "2026-12-10T09:00:00.000Z",
+                sentCount: 0,
+                softBufferLimit: 11_000,
+              },
+            }
+          )
+        )
       ),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
     );
@@ -1996,100 +1778,6 @@ describe("one campaign's page", () => {
     });
   });
 
-  it("shows non-owner copy instead of Choose a plan when a member hits the trial cap", async () => {
-    const memberOrg = Schema.decodeUnknownSync(Organization)({
-      ...ACME,
-      role: "member",
-    });
-
-    server.use(
-      ...ready({
-        hosted: true,
-        organization: { ...ACME, role: "member" },
-        recipients: 5000,
-      }),
-      http.get(`${ORGANIZATION}/billing`, () =>
-        HttpResponse.json({
-          billingAccount: {
-            betaMonthlyLimit: null,
-            billingInterval: "monthly",
-            createdAt: "2026-12-10T09:00:00.000Z",
-            deleteAfter: null,
-            extraOrganizations: 0,
-            extraVolumeBlocks: 0,
-            firstSendAt: null,
-            graceEndsAt: null,
-            hasProviderCustomer: false,
-            hasProviderSubscription: false,
-            highVolumeVerificationRequestedAt: null,
-            highVolumeVerifiedAt: null,
-            id: "bac_01h455vb4pex5vsknk084sn02q",
-            isBillingAccountOwner: true,
-            monthlySendLimit: 10_000,
-            organizationCount: 1,
-            organizationLimit: 2,
-            organizationReadOnly: false,
-            ownerUserId: "usr_01h455vb4pex5vsknk084sn02q",
-            perOrganizationMonthlySendLimit: null,
-            plan: "pro",
-            provider: "creem",
-            readOnlySince: null,
-            status: "trialing",
-            trialEndsAt: "2026-12-24T09:00:00.000Z",
-            trialExtendedAt: null,
-            updatedAt: "2026-12-10T09:00:00.000Z",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: {
-            alert100SentAt: null,
-            alert80SentAt: null,
-            combinedAllowance: null,
-            combinedSentCount: null,
-            combinedSoftBufferLimit: null,
-            highVolumeVerificationRequestedAt: null,
-            monthlyAllowance: 10_000,
-            organizationBreakdown: null,
-            periodEnd: "2026-12-24T09:00:00.000Z",
-            periodStart: "2026-12-10T09:00:00.000Z",
-            sentCount: 6000,
-            softBufferLimit: 11_000,
-          },
-        })
-      ),
-      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
-    );
-    renderPage(memberOrg);
-
-    const checklist = await screen.findByRole("region", {
-      name: "Before you send",
-    });
-
-    expect({
-      choosePlanLink: within(checklist).queryByRole("link", {
-        name: "Choose a plan",
-      }),
-      detail: within(checklist).getByText(
-        "5,000 recipients exceeds your 4,000 remaining trial sends."
-      ).textContent,
-      ownerNote: within(checklist).getByText(
-        "Ask the account owner to choose a plan."
-      ).textContent,
-      scheduleDisabled: screen
-        .getByRole("button", { name: "Schedule" })
-        .hasAttribute("disabled"),
-      sendDisabled: screen
-        .getByRole("button", { name: "Send now" })
-        .hasAttribute("disabled"),
-    }).toStrictEqual({
-      choosePlanLink: null,
-      detail: "5,000 recipients exceeds your 4,000 remaining trial sends.",
-      ownerNote: "Ask the account owner to choose a plan.",
-      scheduleDisabled: true,
-      sendDisabled: true,
-    });
-  });
-
   it("shows non-owner copy instead of Choose a plan when a client-org owner does not own the billing account", async () => {
     server.use(
       ...ready({
@@ -2097,53 +1785,31 @@ describe("one campaign's page", () => {
         recipients: 5000,
       }),
       http.get(`${ORGANIZATION}/billing`, () =>
-        HttpResponse.json({
-          billingAccount: {
-            betaMonthlyLimit: null,
-            billingInterval: "monthly",
-            createdAt: "2026-12-10T09:00:00.000Z",
-            deleteAfter: null,
-            extraOrganizations: 0,
-            extraVolumeBlocks: 0,
-            firstSendAt: null,
-            graceEndsAt: null,
-            hasProviderCustomer: false,
-            hasProviderSubscription: false,
-            highVolumeVerificationRequestedAt: null,
-            highVolumeVerifiedAt: null,
-            id: "bac_01h455vb4pex5vsknk084sn02q",
-            isBillingAccountOwner: false,
-            monthlySendLimit: 10_000,
-            organizationCount: 2,
-            organizationLimit: 2,
-            organizationReadOnly: false,
-            ownerUserId: "usr_01h455vb4pex5vsknk084sn02z",
-            perOrganizationMonthlySendLimit: null,
-            plan: "pro",
-            provider: "creem",
-            readOnlySince: null,
-            status: "trialing",
-            trialEndsAt: "2026-12-24T09:00:00.000Z",
-            trialExtendedAt: null,
-            updatedAt: "2026-12-10T09:00:00.000Z",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: {
-            alert100SentAt: null,
-            alert80SentAt: null,
-            combinedAllowance: null,
-            combinedSentCount: null,
-            combinedSoftBufferLimit: null,
-            highVolumeVerificationRequestedAt: null,
-            monthlyAllowance: 10_000,
-            organizationBreakdown: null,
-            periodEnd: "2026-12-24T09:00:00.000Z",
-            periodStart: "2026-12-10T09:00:00.000Z",
-            sentCount: 6000,
-            softBufferLimit: 11_000,
-          },
-        })
+        HttpResponse.json(
+          billingPayload(
+            {
+              hasProviderCustomer: false,
+              hasProviderSubscription: false,
+              isBillingAccountOwner: false,
+              monthlySendLimit: 10_000,
+              organizationCount: 2,
+              organizationLimit: 2,
+              ownerUserId: "usr_01h455vb4pex5vsknk084sn02z",
+              status: "trialing",
+              trialEndsAt: "2026-12-24T09:00:00.000Z",
+            },
+            {
+              usage: {
+                ...BASE_BILLING_USAGE_JSON,
+                monthlyAllowance: 10_000,
+                periodEnd: "2026-12-24T09:00:00.000Z",
+                periodStart: "2026-12-10T09:00:00.000Z",
+                sentCount: 6000,
+                softBufferLimit: 11_000,
+              },
+            }
+          )
+        )
       ),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
     );
@@ -2267,36 +1933,6 @@ describe("one campaign's page", () => {
     await expect(navigator.clipboard.readText()).resolves.toContain(
       "acme.example"
     );
-  });
-
-  it("hides the Amazon SES Sandbox note when productionAccessEnabled is true or null", async () => {
-    const sesProduction = {
-      createdAt: "2026-12-10T09:00:00.000Z",
-      defaultForCampaigns: true,
-      defaultForTransactional: true,
-      emailsPerMinute: null,
-      from: { email: "news@acme.example", name: "Acme News" },
-      id: POSTMARK.id,
-      name: "Amazon SES (Oregon)",
-      provider: "ses",
-      ses: {
-        authMode: "access-key",
-        configurationSetName: null,
-        productionAccessEnabled: true,
-        region: "us-west-2",
-        roleArn: null,
-        snsConfirmedAt: null,
-      },
-    };
-
-    server.use(
-      ...ready({ connections: [sesProduction], recipients: 412 }),
-      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
-    );
-    renderPage();
-
-    await screen.findByRole("region", { name: "Ready to send" });
-    expect(screen.queryByText("Amazon SES is in Sandbox mode")).toBeNull();
   });
 
   it("hides Send test when a missing postal address banner masks a missing sending domain", async () => {

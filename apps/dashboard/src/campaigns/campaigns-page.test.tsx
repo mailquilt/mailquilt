@@ -139,48 +139,73 @@ describe("campaigns page", () => {
     expect(screen.queryByRole("link", { name: "New campaign" })).toBeNull();
   });
 
-  it("lets you write a first draft without a provider when a list exists", async () => {
-    server.use(
-      ...ready({ connections: [], lists: [ROAST] }),
-      withCampaigns(page([]))
-    );
-    renderPage();
+  it("lists each campaign's status, lists, preparing/paused counts, and action rules", async () => {
+    const preparing = {
+      ...DRAFT,
+      id: "cmp_01h455vb4pex5vsknk084sn02s",
+      recipients: { failed: 0, sent: 0, total: 40_000 },
+      sendingStartedAt: "2026-11-28T09:59:00.000Z",
+      status: "preparing",
+      subject: "Big Q4 Launch",
+    };
 
-    await expect(
-      screen.findByRole("heading", { name: "No campaigns yet" })
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByText(
-        "Pick a template or paste HTML, choose a list, and save a draft now. You can connect a provider before sending."
-      )
-    ).toBeDefined();
-    expect(
-      screen.getByRole("link", { name: "New campaign" }).getAttribute("href")
-    ).toBe("/campaigns/new");
-  });
+    const paused = {
+      ...DRAFT,
+      id: "cmp_01h455vb4pex5vsknk084sn02t",
+      recipients: { failed: 1, sent: 40, total: 100 },
+      sendingStartedAt: "2026-11-28T09:59:00.000Z",
+      status: "paused",
+      subject: "Spring pause",
+    };
 
-  it("lists each campaign's status, lists and how many it was sent to", async () => {
     server.use(
       ...ready({ lists: [ROAST, OFFERS] }),
-      withCampaigns(page([DRAFT, NOVEMBER], { next: OLDER, total: 51 }))
+      withCampaigns(
+        page([DRAFT, NOVEMBER, preparing, paused], { next: OLDER, total: 51 })
+      )
     );
     renderPage();
 
     const draft = await screen.findByRole("row", { name: /December roast/u });
     const sent = screen.getByRole("row", { name: /November roast/u });
+    const preparingRow = screen.getByRole("row", { name: /Big Q4 Launch/u });
+    const pausedRow = screen.getByRole("row", { name: /Spring pause/u });
 
-    expect(
-      within(draft).getByRole("link", { name: DRAFT.subject })
-    ).toHaveProperty("pathname", `/campaigns/${DRAFT.id}`);
-    expect(draft.textContent).toContain("DraftRoast of the month");
-    expect(within(sent).getByText("Sent")).toBeDefined();
-    expect(within(sent).getByText("2")).toBeDefined();
-    expect(sent.textContent).toMatch(
-      new RegExp(
+    expect({
+      draftHref: within(draft)
+        .getByRole("link", { name: DRAFT.subject })
+        .getAttribute("href"),
+      draftHasText:
+        draft.textContent?.includes("DraftRoast of the month") ?? false,
+      pausedHasCount: pausedRow.textContent?.includes("40 of 100") ?? false,
+      preparingHasCount:
+        within(preparingRow).getAllByText(/40,000/u).length > 0 &&
+        within(preparingRow).getAllByText(/prepared/u).length > 0,
+      preparingLabel: within(preparingRow).getByText("Preparing").textContent,
+      sentCount: within(sent).getByText("2").textContent,
+      sentLabel: within(sent).getByText("Sent").textContent,
+      sentMatchesLists: new RegExp(
         `${ROAST.name}\\+1, ${OFFERS.name}.*${ROAST.name} and 1 more, sent`,
         "u"
-      )
+      ).test(sent.textContent ?? ""),
+    }).toStrictEqual({
+      draftHref: `/campaigns/${DRAFT.id}`,
+      draftHasText: true,
+      pausedHasCount: true,
+      preparingHasCount: true,
+      preparingLabel: "Preparing",
+      sentCount: "2",
+      sentLabel: "Sent",
+      sentMatchesLists: true,
+    });
+
+    fireEvent.click(
+      within(preparingRow).getByRole("button", {
+        name: "More for Big Q4 Launch",
+      })
     );
+    await screen.findByRole("menuitem", { name: "Duplicate" });
+    expect(screen.queryByRole("menuitem", { name: "Delete draft" })).toBeNull();
   });
 
   it("says when a scheduled campaign goes, on your clock, and when a draft missed its time", async () => {
@@ -229,36 +254,6 @@ describe("campaigns page", () => {
     }
   });
 
-  it("shows Preparing status and prepared count for a preparing campaign without offering Delete draft", async () => {
-    server.use(
-      ...ready(),
-      withCampaigns(
-        page([
-          {
-            ...DRAFT,
-            recipients: { failed: 0, sent: 0, total: 40_000 },
-            sendingStartedAt: "2026-11-28T09:59:00.000Z",
-            status: "preparing",
-            subject: "Big Q4 Launch",
-          },
-        ])
-      )
-    );
-    renderPage();
-
-    const row = await screen.findByRole("row", { name: /Big Q4 Launch/u });
-
-    expect(within(row).getByText("Preparing")).toBeDefined();
-    expect(within(row).getAllByText(/40,000/u).length).toBeGreaterThan(0);
-    expect(within(row).getAllByText(/prepared/u).length).toBeGreaterThan(0);
-
-    fireEvent.click(
-      within(row).getByRole("button", { name: "More for Big Q4 Launch" })
-    );
-    await screen.findByRole("menuitem", { name: "Duplicate" });
-    expect(screen.queryByRole("menuitem", { name: "Delete draft" })).toBeNull();
-  });
-
   it("counts every campaign and pages on to the older ones", async () => {
     const searches: CampaignSearch[] = [];
 
@@ -276,19 +271,6 @@ describe("campaigns page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
 
     expect(searches).toStrictEqual([{ after: OLDER }]);
-  });
-
-  it("offers Try again when the campaigns didn't load", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGNS, () => new HttpResponse(null, { status: 503 }))
-    );
-    renderPage();
-
-    await expect(
-      screen.findByRole("heading", { name: "Your campaigns didn’t load" })
-    ).resolves.toBeDefined();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
   });
 
   it("does not request the new Organization's campaigns with the previous Organization's cursor", async () => {

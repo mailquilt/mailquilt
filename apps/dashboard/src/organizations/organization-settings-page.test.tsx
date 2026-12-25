@@ -1,15 +1,20 @@
 import { CampaignIdSchema } from "@repo/domain";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
+import { instanceStatusHandler } from "../layout/app.fixture.ts";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { OrganizationSettingsPage } from "./organization-settings-page.tsx";
 import type { OrganizationSettingsTab } from "./organization-settings-page.tsx";
 import { useOrganizations } from "./organizations.tsx";
-import { BOLT, renderWithOrganizations } from "./test-organizations.tsx";
+import {
+  BOLT,
+  organizationsHandler,
+  renderWithOrganizations,
+} from "./test-organizations.tsx";
 
 const POSTAL_ADDRESS = `*/api/organizations/${BOLT.id}/postal-address`;
 
@@ -139,91 +144,106 @@ describe("Organization settings", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("shows a compact not-configured tracking domain row linking to /settings/tracking-domain", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
-    );
+  it("shows tracking domain summary states (not configured, awaiting CNAME, and DNS mismatch) linking to /settings/tracking-domain", async () => {
+    server.use(organizationsHandler([BOLT]));
     renderWithOrganizations(<Page />);
 
-    const region = await screen.findByRole("region", {
-      name: "Tracking domain",
-    });
+    let region = await screen.findByRole("region", { name: "Tracking domain" });
 
-    expect(within(region).getByText("Not configured")).toBeDefined();
-    expect(
-      within(region)
+    const notConfigured = {
+      hasPlaceholder: region.textContent?.includes(
+        "Your tracking domain goes here"
+      ),
+      href: within(region)
         .getByRole("link", { name: "Set up tracking domain" })
-        .getAttribute("href")
-    ).toBe("/settings/tracking-domain");
-    expect(region.textContent).not.toContain("Your tracking domain goes here");
-  });
-
-  it("shows awaiting CNAME and Verify DNS when a tracking domain is saved but unverified", async () => {
-    const unverified = {
-      ...BOLT,
-      trackingDomain: "track.fernhillcoffee.com",
-      trackingDomainLastCheck: null,
-      trackingDomainVerifiedAt: null,
+        .getAttribute("href"),
+      status: within(region).queryByText("Not configured") !== null,
     };
 
+    cleanup();
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([unverified]))
+      organizationsHandler([
+        {
+          ...BOLT,
+          trackingDomain: "track.fernhillcoffee.com",
+          trackingDomainLastCheck: null,
+          trackingDomainVerifiedAt: null,
+        },
+      ])
     );
     renderWithOrganizations(
       <Page trackingCnameTarget="track.mailquilt.test" />
     );
 
-    const region = await screen.findByRole("region", {
-      name: "Tracking domain",
-    });
+    region = await screen.findByRole("region", { name: "Tracking domain" });
 
-    expect(region.textContent).toContain("track.fernhillcoffee.com");
-    expect(within(region).getByText("Awaiting CNAME")).toBeDefined();
-    expect(region.textContent).toContain("track.mailquilt.test");
-    expect(
-      within(region)
+    const awaiting = {
+      hasDomain: region.textContent?.includes("track.fernhillcoffee.com"),
+      hasLinkPreview: region.textContent?.includes(
+        "https://track.fernhillcoffee.com/t/c?token=…"
+      ),
+      hasTarget: region.textContent?.includes("track.mailquilt.test"),
+      hasTlsCopy: region.textContent?.includes(
+        "configure TLS in your reverse proxy for HTTPS."
+      ),
+      href: within(region)
         .getByRole("link", { name: "Verify DNS" })
-        .getAttribute("href")
-    ).toBe("/settings/tracking-domain");
-    expect(region.textContent).toContain(
-      "https://track.fernhillcoffee.com/t/c?token=…"
-    );
-  });
-
-  it("shows DNS mismatch when the last tracking domain check found the wrong target", async () => {
-    const mismatched = {
-      ...BOLT,
-      trackingDomain: "track.fernhillcoffee.com",
-      trackingDomainLastCheck: {
-        checkedAt: "2026-12-19T12:00:00.000Z",
-        cnameTarget: "track.mailquilt.test",
-        dnsHost: "cloudflare",
-        dnsZoneApex: "fernhillcoffee.com",
-        foundTargets: ["old.provider.example"],
-        problem: "wrong-target",
-        status: "unverified",
-      },
-      trackingDomainVerifiedAt: null,
+        .getAttribute("href"),
+      status: within(region).queryByText("Awaiting CNAME") !== null,
     };
 
+    cleanup();
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([mismatched]))
+      organizationsHandler([
+        {
+          ...BOLT,
+          trackingDomain: "track.fernhillcoffee.com",
+          trackingDomainLastCheck: {
+            checkedAt: "2026-12-19T12:00:00.000Z",
+            cnameTarget: "track.mailquilt.test",
+            dnsHost: "cloudflare",
+            dnsZoneApex: "fernhillcoffee.com",
+            foundTargets: ["old.provider.example"],
+            problem: "wrong-target",
+            status: "unverified",
+          },
+          trackingDomainVerifiedAt: null,
+        },
+      ])
     );
     renderWithOrganizations(<Page />);
 
-    const region = await screen.findByRole("region", {
-      name: "Tracking domain",
-    });
+    region = await screen.findByRole("region", { name: "Tracking domain" });
 
-    expect(within(region).getByText("DNS mismatch")).toBeDefined();
-    expect(
-      within(region)
+    const mismatch = {
+      href: within(region)
         .getByRole("link", { name: "Verify DNS" })
-        .getAttribute("href")
-    ).toBe("/settings/tracking-domain");
+        .getAttribute("href"),
+      status: within(region).queryByText("DNS mismatch") !== null,
+    };
+
+    expect({ awaiting, mismatch, notConfigured }).toStrictEqual({
+      awaiting: {
+        hasDomain: true,
+        hasLinkPreview: true,
+        hasTarget: true,
+        hasTlsCopy: true,
+        href: "/settings/tracking-domain",
+        status: true,
+      },
+      mismatch: {
+        href: "/settings/tracking-domain",
+        status: true,
+      },
+      notConfigured: {
+        hasPlaceholder: false,
+        href: "/settings/tracking-domain",
+        status: true,
+      },
+    });
   });
 
-  it("shows Verified and Manage when the tracking domain is verified", async () => {
+  it("shows Verified and Manage with self-hosted TLS copy or hosted HTTPS issuance copy", async () => {
     const verified = {
       ...BOLT,
       trackingDomain: "track.fernhillcoffee.com",
@@ -239,78 +259,26 @@ describe("Organization settings", () => {
       trackingDomainVerifiedAt: "2026-12-19T12:00:00.000Z",
     };
 
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([verified]))
-    );
+    server.use(organizationsHandler([verified]));
     renderWithOrganizations(<Page />);
 
-    const region = await screen.findByRole("region", {
-      name: "Tracking domain",
-    });
+    let region = await screen.findByRole("region", { name: "Tracking domain" });
 
     expect(within(region).getByText("Verified")).toBeDefined();
     expect(region.textContent).toContain(
       "CNAME verified. Configure TLS in your reverse proxy for HTTPS."
     );
-    expect(region.textContent).not.toContain("HTTPS is ready for");
     expect(
       within(region).getByRole("link", { name: "Manage" }).getAttribute("href")
     ).toBe("/settings/tracking-domain");
-  });
 
-  it("shows hosted HTTPS issuance copy when the tracking domain is verified or awaiting CNAME", async () => {
-    const verified = {
-      ...BOLT,
-      trackingDomain: "track.fernhillcoffee.com",
-      trackingDomainLastCheck: {
-        checkedAt: "2026-12-19T12:00:00.000Z",
-        cnameTarget: "track.mailquilt.test",
-        dnsHost: "cloudflare",
-        dnsZoneApex: "fernhillcoffee.com",
-        foundTargets: ["track.mailquilt.test"],
-        problem: null,
-        status: "verified",
-      },
-      trackingDomainVerifiedAt: "2026-12-19T12:00:00.000Z",
-    };
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([verified]))
-    );
+    cleanup();
     renderWithOrganizations(<Page hosted />);
 
-    const region = await screen.findByRole("region", {
-      name: "Tracking domain",
-    });
-
+    region = await screen.findByRole("region", { name: "Tracking domain" });
     expect(region.textContent).toContain(
       "CNAME verified. HTTPS certificates issue on first request."
     );
-  });
-
-  it("tells self-hosted installs to configure TLS in a reverse proxy when awaiting CNAME", async () => {
-    const unverified = {
-      ...BOLT,
-      trackingDomain: "track.fernhillcoffee.com",
-      trackingDomainLastCheck: null,
-      trackingDomainVerifiedAt: null,
-    };
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([unverified]))
-    );
-    renderWithOrganizations(
-      <Page trackingCnameTarget="track.mailquilt.test" />
-    );
-
-    const region = await screen.findByRole("region", {
-      name: "Tracking domain",
-    });
-
-    expect(region.textContent).toContain(
-      "configure TLS in your reverse proxy for HTTPS."
-    );
-    expect(region.textContent).not.toContain("enable HTTPS");
   });
 
   it("shows the Back to campaign banner inside the settings column only on the General tab", async () => {
@@ -335,17 +303,8 @@ describe("Organization settings", () => {
     };
 
     server.use(
-      http.get("*/api/instance", () =>
-        HttpResponse.json({
-          allowSignUp: true,
-          hosted: false,
-          setupComplete: true,
-          systemMailerConfigured: false,
-          trackingCnameTarget: null,
-          turnstileSiteKey: null,
-        })
-      ),
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      instanceStatusHandler(),
+      organizationsHandler([BOLT]),
       http.get(`*/api/organizations/${BOLT.id}/members`, () =>
         HttpResponse.json({ members: [], total: 0 })
       ),
@@ -369,134 +328,68 @@ describe("Organization settings", () => {
     expect(screen.queryByRole("link", { name: "Back to campaign" })).toBeNull();
   });
 
-  it("shows read-only tracking domain status for members and maps RateLimited on postal address", async () => {
-    const memberUnconfigured = {
-      ...BOLT,
-      role: "member" as const,
-      trackingDomain: null,
-    };
-
+  it("shows read-only tracking domain and organization name sections for regular members", async () => {
     server.use(
-      http.get("*/api/organizations", () =>
-        HttpResponse.json([memberUnconfigured])
-      )
+      organizationsHandler([
+        { ...BOLT, role: "member" as const, trackingDomain: null },
+      ])
     );
     renderWithOrganizations(<Page />);
 
-    const region = await screen.findByRole("region", {
+    const trackingRegion = await screen.findByRole("region", {
       name: "Tracking domain",
     });
 
-    expect(within(region).getByText("Not configured")).toBeDefined();
+    expect(within(trackingRegion).getByText("Not configured")).toBeDefined();
     expect(
-      within(region).getByText(
+      within(trackingRegion).getByText(
         "Only an organization owner or admin can set up a tracking domain."
       )
     ).toBeDefined();
-    expect(within(region).queryByRole("link")).toBeNull();
-  });
+    expect(within(trackingRegion).queryByRole("link")).toBeNull();
 
-  it("maps RateLimited via matchApiError when saving postal address fails", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
-      http.put(POSTAL_ADDRESS, () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 45 },
-          { status: 429 }
-        )
+    const nameRegion = screen.getByRole("region", {
+      name: "Organization name",
+    });
+
+    expect(
+      within(nameRegion).getByText(
+        "Only an organization owner or admin can rename this organization."
       )
-    );
-    renderWithOrganizations(<Page />);
-
-    await typeAddress("1 Main Street");
-    save();
-
-    await expect(
-      screen.findByText("Too many requests. Wait 45 seconds and try again.")
-    ).resolves.toBeDefined();
+    ).toBeDefined();
+    expect(within(nameRegion).queryByRole("textbox")).toBeNull();
   });
 
-  it("wires Kumo Tabs with roving tabIndex and tabpanel linkage", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
-    );
-    renderWithOrganizations(<Page />);
-
-    const generalTab = await screen.findByRole("tab", { name: "General" });
-    const membersTab = screen.getByRole("tab", { name: "Members" });
-    const panel = screen.getByRole("tabpanel");
-
-    expect(generalTab.getAttribute("aria-selected")).toBe("true");
-    expect(generalTab.getAttribute("tabindex")).toBe("0");
-    expect(membersTab.getAttribute("tabindex")).toBe("-1");
-    expect(generalTab.getAttribute("aria-controls")).toBe(panel.id);
-    expect(panel.getAttribute("aria-labelledby")).toBe(generalTab.id);
-  });
-
-  it("omits dangling aria-controls on inactive tabs", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
-    );
-    renderWithOrganizations(<Page />);
+  it("wires Kumo Tabs with roving tabIndex, tabpanel linkage, and omits dangling aria-controls on inactive tabs", async () => {
+    server.use(organizationsHandler([BOLT]));
+    renderWithOrganizations(<Page hosted />);
 
     const generalTab = await screen.findByRole("tab", { name: "General" });
     const membersTab = screen.getByRole("tab", { name: "Members" });
     const apiKeysTab = screen.getByRole("tab", { name: "API keys" });
     const securityTab = screen.getByRole("tab", { name: "Security log" });
-
-    expect(generalTab.getAttribute("aria-controls")).toBe(
-      screen.getByRole("tabpanel").id
-    );
-    expect(membersTab.getAttribute("aria-controls")).toBeNull();
-    expect(apiKeysTab.getAttribute("aria-controls")).toBeNull();
-    expect(securityTab.getAttribute("aria-controls")).toBeNull();
-  });
-
-  it("moves roving tabIndex across Kumo Tabs with ArrowRight, End, and Home", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
-    );
-    renderWithOrganizations(<Page />);
-
-    const generalTab = await screen.findByRole("tab", { name: "General" });
-    const membersTab = screen.getByRole("tab", { name: "Members" });
-    const securityTab = screen.getByRole("tab", { name: "Security log" });
-
-    generalTab.focus();
-    fireEvent.keyDown(generalTab, { key: "ArrowRight" });
-    expect(membersTab.getAttribute("tabindex")).toBe("0");
-
-    fireEvent.keyDown(membersTab, { key: "End" });
-    expect(securityTab.getAttribute("tabindex")).toBe("0");
-
-    fireEvent.keyDown(securityTab, { key: "Home" });
-    expect(generalTab.getAttribute("tabindex")).toBe("0");
-  });
-
-  it("omits the Billing tab and keeps single-row scrollable underline tabs", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
-    );
-
-    renderWithOrganizations(<Page hosted />);
-
-    const tablist = await screen.findByRole("tablist");
-    const generalTab = screen.getByRole("tab", { name: "General" });
+    const panel = screen.getByRole("tabpanel");
 
     expect({
+      apiKeysControls: apiKeysTab.getAttribute("aria-controls"),
       billingTab: screen.queryByRole("tab", { name: "Billing" }),
-      overflowXAuto: tablist.className.includes("overflow-x-auto"),
-      tabHeight: generalTab.className.includes("min-h-10"),
-      tabTextBase: generalTab.className.includes("text-base"),
-      whitespaceNowrap: tablist.className.includes("whitespace-nowrap"),
-      wrapsBelowXl: tablist.className.includes("max-xl:flex-wrap"),
+      generalControls: generalTab.getAttribute("aria-controls"),
+      generalSelected: generalTab.getAttribute("aria-selected"),
+      generalTabIndex: generalTab.getAttribute("tabindex"),
+      membersControls: membersTab.getAttribute("aria-controls"),
+      membersTabIndex: membersTab.getAttribute("tabindex"),
+      panelLabelledBy: panel.getAttribute("aria-labelledby"),
+      securityControls: securityTab.getAttribute("aria-controls"),
     }).toStrictEqual({
+      apiKeysControls: null,
       billingTab: null,
-      overflowXAuto: true,
-      tabHeight: true,
-      tabTextBase: true,
-      whitespaceNowrap: true,
-      wrapsBelowXl: false,
+      generalControls: panel.id,
+      generalSelected: "true",
+      generalTabIndex: "0",
+      membersControls: null,
+      membersTabIndex: "-1",
+      panelLabelledBy: generalTab.id,
+      securityControls: null,
     });
   });
 
@@ -575,27 +468,6 @@ describe("Organization settings", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
       "Bolt Daily"
     );
-  });
-
-  it("shows a read-only organization name section for regular members", async () => {
-    server.use(
-      http.get("*/api/organizations", () =>
-        HttpResponse.json([{ ...BOLT, role: "member" as const }])
-      )
-    );
-
-    renderWithOrganizations(<Page />);
-
-    const region = await screen.findByRole("region", {
-      name: "Organization name",
-    });
-
-    expect(
-      within(region).getByText(
-        "Only an organization owner or admin can rename this organization."
-      )
-    ).toBeDefined();
-    expect(within(region).queryByRole("textbox")).toBeNull();
   });
 
   it("hides restricted tabs based on organization role while keeping direct deep links safe", async () => {

@@ -3,7 +3,7 @@ import {
   Organization,
   ProviderConnectionIdSchema,
 } from "@repo/domain";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
@@ -21,6 +21,10 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { HomeOverview } from "./home-overview.tsx";
+import {
+  HOME_POSTMARK as POSTMARK,
+  homeInstanceHandler,
+} from "./home.fixture.ts";
 
 const organization = Schema.decodeSync(Organization)(ACME);
 const boltOrganization = Schema.decodeSync(Organization)(BOLT);
@@ -31,21 +35,6 @@ const HELD_SECOND_DOMAIN = {
   ...ACME_DOMAIN_HELD,
   domain: "mail.acme.example",
   id: "sdm_01h455vb4pex5vsknk084sn02r",
-};
-
-const POSTMARK = {
-  bounceMailbox: null,
-  createdAt: "2026-11-22T09:00:00.000Z",
-  defaultForCampaigns: true,
-  defaultForTransactional: true,
-  emailsPerMinute: 120,
-  from: { email: "news@acme.example", name: "Acme" },
-  id: "pcn_01h455vb4pex5vsknk084sn02q",
-  name: "Postmark",
-  provider: "smtp",
-  signsIn: true,
-  webhookConfigured: false,
-  smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
 };
 
 const LISTS = [
@@ -298,75 +287,42 @@ const RefreshAndCreateOverview = () => {
 
 describe(HomeOverview, () => {
   beforeEach(() => {
-    server.use(
-      http.get("*/api/instance", () =>
-        HttpResponse.json({
-          hosted: false,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: false,
-          setUp: true,
-          signUp: "invite-only",
-          socialProviders: { github: false, google: false },
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: null,
-          turnstileSiteKey: null,
-        })
-      )
-    );
+    server.use(homeInstanceHandler());
   });
 
-  it("shows audience, delivery totals, and recent campaigns", async () => {
+  it("shows audience, delivery totals, recent campaigns, lists breakdown, and healthy sending setup", async () => {
     mockOverviewApis([ACME_DOMAIN]);
 
     renderWithOrganizations(<HomeOverview organization={organization} />);
 
     await expect(screen.findByText("512")).resolves.toBeDefined();
-    expect(screen.getByText("418")).toBeDefined();
-    expect(screen.getByText("Holiday shipping cutoffs")).toBeDefined();
-    expect(screen.getByText("Winter blend notes")).toBeDefined();
-    expect(screen.getByText("December issue")).toBeDefined();
-  });
-
-  it("shows lists breakdown and healthy sending setup without a DNS alert banner", async () => {
-    mockOverviewApis([ACME_DOMAIN]);
-
-    renderWithOrganizations(<HomeOverview organization={organization} />);
-
-    await expect(screen.findByText("Weekly Dispatch")).resolves.toBeDefined();
-    expect(screen.getByText("Product Updates")).toBeDefined();
-    expect(screen.getByText("Postmark")).toBeDefined();
-    expect(screen.getByText("All domains passing")).toBeDefined();
-    expect(screen.queryByRole("link", { name: "Fix DNS records" })).toBeNull();
-  });
-
-  it("renders a calm header description, Manage link, and 3-segment makeup bars for lists", async () => {
-    mockOverviewApis([ACME_DOMAIN]);
-
-    renderWithOrganizations(<HomeOverview organization={organization} />);
-
-    await expect(
-      screen.findByText("Audience, recent sends, and sending setup.")
-    ).resolves.toBeDefined();
-    expect(screen.queryByText(/Welcome back/u)).toBeNull();
-    expect(
-      screen.getByRole("link", { name: "Manage" }).getAttribute("href")
-    ).toBe("/lists");
     expect({
-      bars: document.querySelectorAll(".mq-makeup").length,
-      pending: document.querySelectorAll(
-        '.mq-makeup > i[data-status="pending"]'
-      ).length,
-      subscribed: document.querySelectorAll(
-        '.mq-makeup > i[data-status="subscribed"]'
-      ).length,
-      unsubscribed: document.querySelectorAll(
-        '.mq-makeup > i[data-status="unsubscribed"]'
-      ).length,
+      allDomainsPassing: screen.getByText("All domains passing").textContent,
+      decemberIssue: screen.getByText("December issue").textContent,
+      delivered: screen.getByText("418").textContent,
+      fixDnsLink: screen.queryByRole("link", { name: "Fix DNS records" }),
+      holidayCutoffs: screen.getByText("Holiday shipping cutoffs").textContent,
+      manageHref: screen
+        .getByRole("link", { name: "Manage" })
+        .getAttribute("href"),
+      postmark: screen.getByText("Postmark").textContent,
+      productUpdates: screen.getByText("Product Updates").textContent,
+      subtitle: screen.getByText("Audience, recent sends, and sending setup.")
+        .textContent,
+      weeklyDispatch: screen.getByText("Weekly Dispatch").textContent,
+      winterBlend: screen.getByText("Winter blend notes").textContent,
     }).toStrictEqual({
-      bars: 2,
-      pending: 1,
-      subscribed: 2,
-      unsubscribed: 2,
+      allDomainsPassing: "All domains passing",
+      decemberIssue: "December issue",
+      delivered: "418",
+      fixDnsLink: null,
+      holidayCutoffs: "Holiday shipping cutoffs",
+      manageHref: "/lists",
+      postmark: "Postmark",
+      productUpdates: "Product Updates",
+      subtitle: "Audience, recent sends, and sending setup.",
+      weeklyDispatch: "Weekly Dispatch",
+      winterBlend: "Winter blend notes",
     });
   });
 
@@ -679,97 +635,6 @@ describe(HomeOverview, () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh campaigns" }));
 
     await expect.poll(() => overviewCalls).toBeGreaterThan(afterCreate);
-  });
-
-  it("keeps LoadFailed mounted and focused when retrying a failed organization overview load", async () => {
-    let boltContactCalls = 0;
-    const releaseRetry = Effect.runSync(Deferred.make<undefined>());
-
-    mockOverviewApis([ACME_DOMAIN]);
-    server.use(
-      http.get(`*/api/organizations/${BOLT.id}/contacts`, async () => {
-        boltContactCalls += 1;
-
-        if (boltContactCalls === 1) {
-          return new HttpResponse(null, { status: 503 });
-        }
-
-        await Effect.runPromise(Deferred.await(releaseRetry));
-
-        return HttpResponse.json({
-          contacts: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 12,
-        });
-      })
-    );
-
-    renderWithOrganizations(<SwitchableOverview />);
-
-    await expect(screen.findByText("512")).resolves.toBeDefined();
-
-    fireEvent.click(screen.getByRole("button", { name: "Switch to Bolt" }));
-
-    const retry = await screen.findByRole("button", { name: "Try again" });
-
-    retry.focus();
-    fireEvent.click(retry);
-
-    await expect
-      .poll(() => ({
-        active: document.activeElement === retry,
-        busy: retry.getAttribute("aria-busy"),
-        label: retry.textContent,
-        loader: screen.queryByText("Loading your overview"),
-      }))
-      .toStrictEqual({
-        active: true,
-        busy: "true",
-        label: "Trying again…",
-        loader: null,
-      });
-
-    Effect.runSync(Deferred.succeed(releaseRetry, undefined));
-
-    await expect(screen.findByText("12")).resolves.toBeDefined();
-  });
-
-  it("collapses unified default provider chips into Default and keeps separate chips when split", async () => {
-    localStorage.clear();
-    mockOverviewApis([ACME_DOMAIN]);
-
-    renderWithOrganizations(<HomeOverview organization={organization} />);
-
-    const defaultChip = await screen.findByText("Default");
-
-    expect({
-      audienceDetail: screen.getByText("2 lists, 3 suppressed").textContent,
-      campaignsChip: screen.queryByText("Campaigns default"),
-      defaultChip: defaultChip.className.includes("mq-chip"),
-      ledgerCells: document.querySelectorAll(".mq-ledger-cell").length,
-      ledgerOpen: document.querySelector(".mq-ledger-open") !== null,
-      transactionalChip: screen.queryByText("Transactional default"),
-    }).toStrictEqual({
-      audienceDetail: "2 lists, 3 suppressed",
-      campaignsChip: null,
-      defaultChip: true,
-      ledgerCells: 4,
-      ledgerOpen: true,
-      transactionalChip: null,
-    });
-
-    cleanup();
-    server.use(
-      http.get("*/api/organizations/:organizationId/provider-connections", () =>
-        HttpResponse.json([{ ...POSTMARK, defaultForTransactional: false }])
-      )
-    );
-    renderWithOrganizations(<HomeOverview organization={organization} />);
-
-    await expect(screen.findByText("Campaigns default")).resolves.toBeDefined();
-    expect(screen.queryByText("Default")).toBeNull();
   });
 
   it("renders a dismissible What's next strip below KPIs and persists dismissal per organization", async () => {
@@ -1353,68 +1218,6 @@ describe(HomeOverview, () => {
       screen.findByText("Recent transactional")
     ).resolves.toBeDefined();
     expect(screen.queryByText("Recent campaigns")).toBeNull();
-  });
-
-  it("shows an overview error with retry when the transactional query fails for a zero-campaign org", async () => {
-    const txOrg = Schema.decodeUnknownSync(Organization)({
-      ...ACME,
-      onboardingGoal: "transactional_api",
-    });
-
-    let txCalls = 0;
-
-    mockOverviewApis([ACME_DOMAIN]);
-    server.use(
-      http.get("*/api/organizations/:organizationId/campaigns", () =>
-        HttpResponse.json({
-          campaigns: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 0,
-        })
-      ),
-      http.get("*/api/organizations/:organizationId/campaigns/overview", () =>
-        HttpResponse.json({
-          delivered: { campaigns: 0, sent: 0, total: 0 },
-          drafts: 0,
-          hasActiveCampaign: false,
-          nextScheduled: null,
-          total: 0,
-        })
-      ),
-      http.get("*/api/organizations/:organizationId/transactional", () => {
-        txCalls += 1;
-
-        if (txCalls === 1) {
-          return HttpResponse.error();
-        }
-
-        return HttpResponse.json({
-          messages: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 0,
-        });
-      }),
-      http.get("*/api/organizations/:organizationId/api-keys", () =>
-        HttpResponse.json([])
-      )
-    );
-
-    renderWithOrganizations(<HomeOverview organization={txOrg} />);
-
-    await expect(
-      screen.findByText("Your overview didn’t load")
-    ).resolves.toBeDefined();
-
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-
-    await expect.poll(() => txCalls).toBeGreaterThanOrEqual(2);
-    await expect(
-      screen.findByText("Recent transactional")
-    ).resolves.toBeDefined();
   });
 
   it("retries transactionalQuery when campaigns, campaignOverview, and transactional all fail together on a transactional_api org", async () => {

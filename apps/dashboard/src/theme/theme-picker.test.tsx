@@ -54,7 +54,6 @@ const setDeviceColorScheme = (scheme: "light" | "dark") => {
 
 describe("theme picker", () => {
   afterEach(() => {
-    localStorage.clear();
     setDeviceColorScheme("light");
   });
 

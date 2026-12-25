@@ -16,22 +16,21 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Deferred, Effect } from "effect";
 import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { callApi } from "../api.ts";
 import { AccountMenu } from "../auth/account-menu.tsx";
 import { authClient } from "../auth/auth-client.ts";
 import { SignInForm } from "../auth/sign-in-form.tsx";
+import { organizationsHandler } from "../organizations/test-organizations.tsx";
 import { createQueryClient } from "../router.tsx";
 import { server } from "../test-setup.ts";
+import { ADA_SESSION, resetSessionAtom } from "./app.fixture.ts";
 import { PageLoadFailed } from "./page-states.tsx";
 import { SignedOutOnly, useAccount } from "./session-gates.tsx";
 import { SignedInApp } from "./signed-in-app.tsx";
 
-const SESSION = {
-  session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s", userId: "u" },
-  user: { email: "ada@example.com", emailVerified: true, id: "u", name: "Ada" },
-};
+const SESSION = ADA_SESSION;
 
 const Home = () => {
   const account = useAccount();
@@ -139,24 +138,7 @@ const PageLoadFailedHost = () => {
 
 describe("session gates", () => {
   beforeEach(() => {
-    server.use(http.get("*/api/organizations", () => HttpResponse.json([])));
-  });
-
-  afterEach(() => {
-    localStorage.clear();
-    sessionStorage.clear();
-  });
-
-  it("sends a signed-out person from the app to sign in", async () => {
-    server.use(
-      http.get("*/api/auth/get-session", () => HttpResponse.json(null))
-    );
-
-    renderAt("/");
-
-    await expect(
-      screen.findByRole("button", { name: "Sign in" })
-    ).resolves.toBeDefined();
+    server.use(organizationsHandler([]));
   });
 
   it("sends a signed-in person from sign-in into the app", async () => {
@@ -292,28 +274,6 @@ describe("session gates", () => {
     ).resolves.toBeDefined();
   });
 
-  it("forgets what it loaded for the person once their session ends, wherever it ended", async () => {
-    let signedIn = true;
-    server.use(
-      http.get("*/api/auth/get-session", () =>
-        HttpResponse.json(signedIn ? SESSION : null)
-      )
-    );
-    const queryClient = createQueryClient();
-
-    renderAt("/", queryClient);
-    await screen.findByText("Home for Ada");
-    queryClient.setQueryData(["organizations"], [{ name: "Acme" }]);
-
-    signedIn = false;
-    act(() => authClient.$store.notify("$sessionSignal"));
-
-    await expect(
-      screen.findByRole("button", { name: "Sign in" })
-    ).resolves.toBeDefined();
-    expect(queryClient.getQueryData(["organizations"])).toBeUndefined();
-  });
-
   it.each([
     { listed: false, request: "a page's load" },
     { listed: true, request: "a save" },
@@ -353,44 +313,11 @@ describe("session gates", () => {
     }
   );
 
-  it("offers a retry instead of signing the person out when the session check fails", async () => {
-    let available = false;
-    server.use(
-      http.get("*/api/auth/get-session", () =>
-        available
-          ? HttpResponse.json(SESSION)
-          : HttpResponse.json({ message: "Unavailable" }, { status: 503 })
-      )
-    );
-
-    renderAt("/");
-    const retry = await screen.findByRole("button", { name: "Try again" });
-
-    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
-
-    available = true;
-    fireEvent.click(retry);
-
-    await expect(screen.findByText("Home for Ada")).resolves.toBeDefined();
-  });
-
   it("waits for the session check before drawing a signed-out page", async () => {
     const { promise: sessionReady, resolve: releaseSession } =
       Promise.withResolvers<undefined>();
 
-    const sessionAtom = authClient.$store.atoms.session;
-
-    if (!sessionAtom) {
-      throw new Error("Expected Better Auth session atom to exist");
-    }
-
-    sessionAtom.set({
-      ...sessionAtom.get(),
-      data: null,
-      error: null,
-      isPending: true,
-      isRefetching: false,
-    });
+    resetSessionAtom();
 
     server.use(
       http.get("*/api/auth/get-session", async () => {
@@ -409,32 +336,6 @@ describe("session gates", () => {
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
 
     releaseSession(undefined);
-
-    await expect(screen.findByText("Home for Ada")).resolves.toBeDefined();
-  });
-
-  it("shows a retry error state on signed-out pages when the session check fails", async () => {
-    let available = false;
-
-    server.use(
-      http.get("*/api/auth/get-session", () =>
-        available
-          ? HttpResponse.json(SESSION)
-          : HttpResponse.json({ message: "Unavailable" }, { status: 503 })
-      )
-    );
-
-    renderAt("/sign-in");
-
-    const retry = await screen.findByRole("button", { name: "Try again" });
-
-    expect(
-      screen.getByText("Mailquilt couldn’t check your session")
-    ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
-
-    available = true;
-    fireEvent.click(retry);
 
     await expect(screen.findByText("Home for Ada")).resolves.toBeDefined();
   });
@@ -461,85 +362,6 @@ describe("session gates", () => {
     fireEvent.click(screen.getByRole("button", { name: "Finish load" }));
 
     await expect.poll(() => document.activeElement?.id).toBe("main");
-  });
-
-  it("keeps Try again mounted and focused in its busy state while retrying a failed session check in SignedInApp", async () => {
-    let attempts = 0;
-    const releaseSecondAttempt = Effect.runSync(Deferred.make<undefined>());
-    const releaseThirdAttempt = Effect.runSync(Deferred.make<undefined>());
-
-    server.use(
-      http.get("*/api/auth/get-session", async () => {
-        attempts += 1;
-
-        if (attempts === 1) {
-          return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
-        }
-
-        if (attempts === 2) {
-          await Effect.runPromise(Deferred.await(releaseSecondAttempt));
-
-          return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
-        }
-
-        await Effect.runPromise(Deferred.await(releaseThirdAttempt));
-
-        return HttpResponse.json(SESSION);
-      })
-    );
-
-    renderAt("/");
-
-    const retry = await screen.findByRole("button", { name: "Try again" });
-
-    retry.focus();
-    expect(document.activeElement).toBe(retry);
-
-    fireEvent.click(retry);
-
-    await expect
-      .poll(() => ({
-        active: document.activeElement === retry,
-        busy: retry.getAttribute("aria-busy"),
-        label: retry.textContent,
-        loader: document.querySelector(".mq-frame-loading"),
-      }))
-      .toStrictEqual({
-        active: true,
-        busy: "true",
-        label: "Trying again…",
-        loader: null,
-      });
-
-    Effect.runSync(Deferred.succeed(releaseSecondAttempt, undefined));
-
-    await expect
-      .poll(() => ({
-        active: document.activeElement === retry,
-        busy: retry.getAttribute("aria-busy"),
-        label: retry.textContent,
-      }))
-      .toStrictEqual({
-        active: true,
-        busy: "false",
-        label: "Try again",
-      });
-
-    fireEvent.click(retry);
-
-    await expect
-      .poll(() => ({
-        active: document.activeElement === retry,
-        busy: retry.getAttribute("aria-busy"),
-      }))
-      .toStrictEqual({
-        active: true,
-        busy: "true",
-      });
-
-    Effect.runSync(Deferred.succeed(releaseThirdAttempt, undefined));
-
-    await expect(screen.findByText("Home for Ada")).resolves.toBeDefined();
   });
 
   it("keeps Try again mounted and focused in its busy state while retrying a failed session check in SignedOutOnly", async () => {

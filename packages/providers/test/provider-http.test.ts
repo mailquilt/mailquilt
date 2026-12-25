@@ -12,6 +12,8 @@ import { TestClock } from "effect/testing";
 
 import {
   boundedBodyText,
+  classifyProviderInspectStatus,
+  classifyProviderSendStatus,
   drainResponse,
   makeCachedHostCheck,
 } from "../src/provider-http.ts";
@@ -377,4 +379,85 @@ describe("provider-http helpers", () => {
         assert.isAtLeast(oversized.getChunksPulled(), 9);
       })
   );
+
+  it("classifyProviderSendStatus maps the full HTTP status table into auth, deferred, rejected, and failed outcomes", () => {
+    const options = {
+      authDetail: "Vendor rejected credentials.",
+      vendorLabel: "Vendor",
+    } as const;
+
+    const sendCases = [
+      { expectedReason: "auth", expectedTag: "SendFailed", status: 401 },
+      { expectedReason: "auth", expectedTag: "SendFailed", status: 403 },
+      {
+        expectedReason: "unavailable",
+        expectedTag: "SendDeferred",
+        status: 429,
+      },
+      {
+        expectedReason: "unavailable",
+        expectedTag: "SendDeferred",
+        status: 503,
+      },
+      { expectedReason: "failed", expectedTag: "SendFailed", status: 500 },
+      { expectedReason: "failed", expectedTag: "SendFailed", status: 502 },
+      { expectedReason: "failed", expectedTag: "SendFailed", status: 504 },
+      { expectedReason: "rejected", expectedTag: "SendFailed", status: 400 },
+      { expectedReason: "rejected", expectedTag: "SendFailed", status: 402 },
+      { expectedReason: "rejected", expectedTag: "SendFailed", status: 404 },
+      { expectedReason: "rejected", expectedTag: "SendFailed", status: 413 },
+      { expectedReason: "rejected", expectedTag: "SendFailed", status: 422 },
+      { expectedReason: "failed", expectedTag: "SendFailed", status: 302 },
+    ] as const;
+
+    for (const testCase of sendCases) {
+      const outcome = classifyProviderSendStatus(testCase.status, options);
+
+      assert.strictEqual(outcome._tag, testCase.expectedTag);
+
+      if (outcome._tag === "SendDeferred") {
+        assert.isTrue(outcome.everyEmail);
+        assert.strictEqual(outcome.failed.reason, testCase.expectedReason);
+      } else {
+        assert.strictEqual(outcome.reason, testCase.expectedReason);
+      }
+    }
+
+    const withSuffix = classifyProviderSendStatus(422, {
+      ...options,
+      rejectedSuffix: " (ErrorCode 300)",
+    });
+
+    assert.strictEqual(withSuffix._tag, "SendFailed");
+
+    if (withSuffix._tag === "SendFailed") {
+      assert.strictEqual(
+        withSuffix.detail,
+        "Vendor rejected the message (HTTP 422) (ErrorCode 300)."
+      );
+    }
+  });
+
+  it("classifyProviderInspectStatus maps auth, temporary unavailability, and fallback statuses", () => {
+    const options = {
+      authDetail: "Vendor rejected that key.",
+      vendorLabel: "Vendor",
+    } as const;
+
+    const inspectCases = [
+      { expectedReason: "auth", status: 401 },
+      { expectedReason: "auth", status: 403 },
+      { expectedReason: "unavailable", status: 429 },
+      { expectedReason: "unavailable", status: 503 },
+      { expectedReason: "failed", status: 400 },
+      { expectedReason: "failed", status: 500 },
+    ] as const;
+
+    for (const testCase of inspectCases) {
+      const outcome = classifyProviderInspectStatus(testCase.status, options);
+
+      assert.strictEqual(outcome._tag, "SendFailed");
+      assert.strictEqual(outcome.reason, testCase.expectedReason);
+    }
+  });
 });

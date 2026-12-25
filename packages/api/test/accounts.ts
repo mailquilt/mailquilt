@@ -9,7 +9,7 @@ import {
 import { SmtpOutbox, SystemMailerOutbox } from "@repo/core/testing";
 import type { OrganizationId, Role } from "@repo/domain";
 import { VERIFICATION_EMAIL_SUBJECT } from "@repo/domain";
-import { Effect, Layer, Schema } from "effect";
+import { Clock, Effect, Layer, Schema } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -18,10 +18,12 @@ import {
 } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 
 import {
   APP_URL,
   AppFetch,
+  AppFetchWithClock,
   InstanceAdminCookie,
   TRUSTED_IP_HEADER,
 } from "./harness.ts";
@@ -200,6 +202,36 @@ export const clientWithApiKey = (token: string) =>
       Effect.provideService(FetchHttpClient.Fetch, fetch)
     );
   });
+
+/** The typed client generated from `contract`, authenticating with an API key and forwarding the fiber's `TestClock`. */
+export const clockedApiClient = (token: string) =>
+  Effect.gen(function* makeClockedApiClient() {
+    const fetchWithClock = yield* AppFetchWithClock;
+    const context = yield* Effect.context<never>();
+    const run = Effect.runPromiseWith(context);
+
+    const clockedFetch: typeof globalThis.fetch = (input, init) =>
+      run(fetchWithClock(input, init));
+
+    return yield* HttpApiClient.make(MailquiltApi, {
+      baseUrl: APP_URL,
+      transformClient: HttpClient.mapRequest(
+        HttpClientRequest.setHeader("authorization", `Bearer ${token}`)
+      ),
+    }).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(FetchHttpClient.Fetch, clockedFetch)
+    );
+  });
+
+/** Initializes `TestClock` to current wall-clock time so tests can advance time cleanly from "now". */
+export const startOwnClock = Effect.gen(function* initClock() {
+  const now = yield* TestClock.withLive(Clock.currentTimeMillis);
+
+  yield* TestClock.setTime(now);
+
+  return now;
+});
 
 /** A newly signed-in person's typed client. */
 export const signedInClient = signedInPerson.pipe(

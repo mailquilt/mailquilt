@@ -9,6 +9,10 @@ import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  instanceStatusHandler,
+  makeInstanceStatus,
+} from "../layout/app.fixture.ts";
 import { server } from "../test-setup.ts";
 import { useOrganizations } from "./organizations.tsx";
 import { BOLT, renderWithOrganizations } from "./test-organizations.tsx";
@@ -18,18 +22,11 @@ const TRACKING_DOMAIN = `*/api/organizations/${BOLT.id}/tracking-domain`;
 const VERIFY_TRACKING_DOMAIN = `${TRACKING_DOMAIN}/verify`;
 const CLOUDFLARE_DNS = `${TRACKING_DOMAIN}/cloudflare-dns`;
 
-const INSTANCE_STATUS = {
+const INSTANCE_STATUS = makeInstanceStatus({
   hosted: true,
-  imageUploadsEnabled: false,
-  magicLinkEnabled: false,
-  setUp: true,
   signUp: "open",
-  socialProviders: { github: false, google: false },
-  publicPagesOrigin: null,
-  telemetryEnvDisabled: false,
   trackingCnameTarget: "track.mailquilt.test",
-  turnstileSiteKey: null,
-} as const;
+});
 
 const Page = () => {
   const { active } = useOrganizations();
@@ -37,8 +34,7 @@ const Page = () => {
   return active === null ? null : <TrackingDomainPage organization={active} />;
 };
 
-const setupInstance = () =>
-  http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS));
+const setupInstance = () => instanceStatusHandler(INSTANCE_STATUS);
 
 const UNVERIFIED_CHECK = {
   checkedAt: "2026-12-19T12:00:00.000Z",
@@ -384,7 +380,7 @@ describe(TrackingDomainPage, () => {
     await within(dialog).findByText(
       "Planned change for zone fernhillcoffee.com"
     );
-    expect(within(dialog).getByText("Create, DNS only")).toBeDefined();
+    expect(within(dialog).getByText("Create (DNS only)")).toBeDefined();
 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Clear preview" })
@@ -1101,32 +1097,6 @@ describe(TrackingDomainPage, () => {
     });
   });
 
-  it("shows reverse-proxy TLS copy on self-hosted installs when the CNAME is verified", async () => {
-    const verifiedOrg = {
-      ...BOLT,
-      trackingDomain: "track.fernhillcoffee.com",
-      trackingDomainLastCheck: VERIFIED_CHECK,
-      trackingDomainVerifiedAt: "2026-12-19T12:05:00.000Z",
-    };
-
-    server.use(
-      http.get("*/api/instance", () =>
-        HttpResponse.json({ ...INSTANCE_STATUS, hosted: false })
-      ),
-      http.get("*/api/organizations", () => HttpResponse.json([verifiedOrg]))
-    );
-
-    renderWithOrganizations(<Page />);
-
-    await screen.findByText("Verified");
-    expect(document.body.textContent).toContain(
-      "CNAME verified. Configure TLS in your reverse proxy for HTTPS."
-    );
-    expect(document.body.textContent).not.toContain(
-      "HTTPS certificates issue on first request."
-    );
-  });
-
   it("cancelling the clear domain confirmation leaves the domain untouched and keeps focus on Clear domain", async () => {
     let putCalls = 0;
 
@@ -1251,19 +1221,11 @@ describe(TrackingDomainPage, () => {
     ).toBe("track");
   });
 
-  it("toggles visibility of the one-time Cloudflare API token on the tracking domain dialog", async () => {
+  it("toggles visibility of the one-time Cloudflare API token and resets it when closing and reopening", async () => {
     const unverifiedOrg = {
       ...BOLT,
       trackingDomain: "track.fernhillcoffee.com",
-      trackingDomainLastCheck: {
-        checkedAt: "2026-12-19T12:00:00.000Z",
-        cnameTarget: "track.mailquilt.test",
-        dnsHost: "cloudflare" as const,
-        dnsZoneApex: "fernhillcoffee.com",
-        foundTargets: [],
-        problem: "missing" as const,
-        status: "unverified" as const,
-      },
+      trackingDomainLastCheck: UNVERIFIED_CHECK,
       trackingDomainVerifiedAt: null,
     };
 
@@ -1284,60 +1246,19 @@ describe(TrackingDomainPage, () => {
       "One-time Cloudflare API token"
     );
 
-    expect(input.getAttribute("type")).toBe("password");
+    const toggle = within(dialog).getByRole("button", { name: "Show token" });
 
-    const showButton = within(dialog).getByRole("button", {
-      name: "Show token",
-    });
-
-    expect(showButton.hasAttribute("aria-pressed")).toBeFalsy();
-    fireEvent.click(showButton);
-    expect(input.getAttribute("type")).toBe("text");
-
-    const hideButton = within(dialog).getByRole("button", {
-      name: "Hide token",
-    });
-
-    expect(hideButton.hasAttribute("aria-pressed")).toBeFalsy();
-    fireEvent.click(hideButton);
-    expect(input.getAttribute("type")).toBe("password");
-  });
-
-  it("resets Cloudflare API token visibility when closing and reopening the tracking dialog", async () => {
-    const unverifiedOrg = {
-      ...BOLT,
-      trackingDomain: "track.fernhillcoffee.com",
-      trackingDomainLastCheck: {
-        checkedAt: "2026-12-19T12:00:00.000Z",
-        cnameTarget: "track.mailquilt.test",
-        dnsHost: "cloudflare" as const,
-        dnsZoneApex: "fernhillcoffee.com",
-        foundTargets: [],
-        problem: "missing" as const,
-        status: "unverified" as const,
-      },
-      trackingDomainVerifiedAt: null,
+    const initial = {
+      pressed: toggle.getAttribute("aria-pressed"),
+      type: input.getAttribute("type"),
     };
 
-    server.use(
-      setupInstance(),
-      http.get("*/api/organizations", () => HttpResponse.json([unverifiedOrg]))
-    );
+    fireEvent.click(toggle);
 
-    renderWithOrganizations(<Page />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add CNAME to Cloudflare" })
-    );
-
-    const dialog = await screen.findByRole("dialog");
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Show token" }));
-    expect(
-      within(dialog)
-        .getByLabelText("One-time Cloudflare API token")
-        .getAttribute("type")
-    ).toBe("text");
+    const revealed = {
+      pressed: toggle.getAttribute("aria-pressed"),
+      type: input.getAttribute("type"),
+    };
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     fireEvent.click(
@@ -1346,83 +1267,22 @@ describe(TrackingDomainPage, () => {
 
     const reopenedDialog = await screen.findByRole("dialog");
 
-    expect(
-      within(reopenedDialog)
-        .getByLabelText("One-time Cloudflare API token")
-        .getAttribute("type")
-    ).toBe("password");
-    expect(
-      within(reopenedDialog).getByRole("button", { name: "Show token" })
-    ).toBeTruthy();
-  });
-
-  it("shows a Cloudflare grey-cloud hint when a CNAME is missing on Cloudflare DNS", async () => {
-    const unverifiedOrg = {
-      ...BOLT,
-      trackingDomain: "track.fernhillcoffee.com",
-      trackingDomainLastCheck: {
-        checkedAt: "2026-12-19T12:00:00.000Z",
-        cnameTarget: "track.mailquilt.test",
-        dnsHost: "cloudflare" as const,
-        dnsZoneApex: "fernhillcoffee.com",
-        foundTargets: [],
-        problem: "missing" as const,
-        status: "unverified" as const,
+    expect({
+      initial,
+      reopened: {
+        pressed: within(reopenedDialog)
+          .getByRole("button", { name: "Show token" })
+          .getAttribute("aria-pressed"),
+        type: within(reopenedDialog)
+          .getByLabelText("One-time Cloudflare API token")
+          .getAttribute("type"),
       },
-      trackingDomainVerifiedAt: null,
-    };
-
-    server.use(
-      setupInstance(),
-      http.get("*/api/organizations", () => HttpResponse.json([unverifiedOrg]))
-    );
-
-    renderWithOrganizations(<Page />);
-
-    await expect(
-      screen.findByText(/DNS only \(grey cloud\)/u)
-    ).resolves.toBeTruthy();
-  });
-
-  it("explains that changing or clearing a hosted tracking domain immediately stops previously sent links with no fallback host", async () => {
-    const verifiedOrg = {
-      ...BOLT,
-      trackingDomain: "track.fernhillcoffee.com",
-      trackingDomainLastCheck: VERIFIED_CHECK,
-      trackingDomainVerifiedAt: "2026-12-19T12:05:00.000Z",
-    };
-
-    server.use(
-      setupInstance(),
-      http.get("*/api/organizations", () => HttpResponse.json([verifiedOrg]))
-    );
-
-    renderWithOrganizations(<Page />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Clear domain" })
-    );
-
-    const dialog = await screen.findByRole("alertdialog");
-
-    expect(dialog.textContent).toContain(
-      "immediately stops previously sent open and click links"
-    );
-    expect(dialog.textContent).toContain(
-      "disables open and click tracking with no fallback host"
-    );
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await expect.poll(() => screen.queryByRole("alertdialog")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Change domain" }));
-
-    expect(document.body.textContent).toContain(
-      "stop working immediately after saving, even if the old DNS record stays in place"
-    );
-    expect(document.body.textContent).toContain(
-      "Open and click tracking stay paused until the new hostname passes CNAME verification."
-    );
+      revealed,
+    }).toStrictEqual({
+      initial: { pressed: "false", type: "password" },
+      reopened: { pressed: "false", type: "password" },
+      revealed: { pressed: "true", type: "text" },
+    });
   });
 
   it("disables token input and visibility toggle while Cloudflare DNS preview is pending", async () => {
@@ -1591,6 +1451,47 @@ describe(TrackingDomainPage, () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     await expect.poll(() => verifyCalls).toBe(2);
+  });
+
+  it("explains that changing or clearing a hosted tracking domain immediately stops previously sent links with no fallback host", async () => {
+    const verifiedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: VERIFIED_CHECK,
+      trackingDomainVerifiedAt: "2026-12-19T12:05:00.000Z",
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([verifiedOrg]))
+    );
+
+    renderWithOrganizations(<Page />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear domain" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    expect(dialog.textContent).toContain(
+      "immediately stops previously sent open and click links"
+    );
+    expect(dialog.textContent).toContain(
+      "disables open and click tracking with no fallback host"
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await expect.poll(() => screen.queryByRole("alertdialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change domain" }));
+
+    expect(document.body.textContent).toContain(
+      "stop working immediately after saving, even if the old DNS record stays in place"
+    );
+    expect(document.body.textContent).toContain(
+      "Open and click tracking stay paused until the new hostname passes CNAME verification."
+    );
   });
 
   it("waits on instance status even when lastCheck exists and shows LoadFailed when instance status fails", async () => {

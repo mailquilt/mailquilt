@@ -35,6 +35,8 @@ import {
 
 import {
   boundedBodyText,
+  classifyProviderInspectStatus,
+  classifyProviderSendStatus,
   drainResponse,
   makeCachedHostCheck,
 } from "./provider-http.ts";
@@ -295,11 +297,7 @@ const buildSendBody = (messageStream: string, email: OutgoingEmail) => {
 };
 
 const classifySendError = (status: number, errorCode?: number) => {
-  if (
-    status === 401 ||
-    status === 403 ||
-    errorCode === POSTMARK_AUTH_ERROR_CODE
-  ) {
+  if (errorCode === POSTMARK_AUTH_ERROR_CODE) {
     return new SendFailed({
       detail: "Postmark rejected the Server API token.",
       reason: "auth",
@@ -314,50 +312,10 @@ const classifySendError = (status: number, errorCode?: number) => {
     });
   }
 
-  if (status === 429) {
-    return new SendDeferred({
-      everyEmail: true,
-      failed: new SendFailed({
-        detail: "Postmark rate limited the send request.",
-        reason: "unavailable",
-      }),
-    });
-  }
-
-  if (status === 503) {
-    return new SendDeferred({
-      everyEmail: true,
-      failed: new SendFailed({
-        detail: "Postmark is temporarily unavailable.",
-        reason: "unavailable",
-      }),
-    });
-  }
-
-  if (status === 500 || status === 502 || status === 504) {
-    return new SendFailed({
-      detail: `Postmark answered with HTTP ${status}.`,
-      reason: "failed",
-    });
-  }
-
-  if (
-    status === 400 ||
-    status === 404 ||
-    status === 422 ||
-    (status >= 400 && status < 500)
-  ) {
-    const codeText = errorCode === undefined ? "" : ` (ErrorCode ${errorCode})`;
-
-    return new SendFailed({
-      detail: `Postmark rejected the message (HTTP ${status})${codeText}.`,
-      reason: "rejected",
-    });
-  }
-
-  return new SendFailed({
-    detail: `Postmark answered with HTTP ${status}.`,
-    reason: "failed",
+  return classifyProviderSendStatus(status, {
+    authDetail: "Postmark rejected the Server API token.",
+    rejectedSuffix: errorCode === undefined ? "" : ` (ErrorCode ${errorCode})`,
+    vendorLabel: "Postmark",
   });
 };
 
@@ -383,26 +341,11 @@ const classifyBatchItemError = (errorCode: number) => {
   });
 };
 
-const classifyInspectStatus = (status: number) => {
-  if (status === 401 || status === 403) {
-    return new SendFailed({
-      detail: "Postmark rejected that Server API token.",
-      reason: "auth",
-    });
-  }
-
-  if (status === 429 || status === 503) {
-    return new SendFailed({
-      detail: "Postmark is temporarily unavailable.",
-      reason: "unavailable",
-    });
-  }
-
-  return new SendFailed({
-    detail: `Postmark answered with HTTP ${status}.`,
-    reason: "failed",
+const classifyInspectStatus = (status: number) =>
+  classifyProviderInspectStatus(status, {
+    authDetail: "Postmark rejected that Server API token.",
+    vendorLabel: "Postmark",
   });
-};
 
 const mapDiscoveredStreams = (
   rawStreams: readonly (typeof StreamSummarySchema.Type)[] | undefined

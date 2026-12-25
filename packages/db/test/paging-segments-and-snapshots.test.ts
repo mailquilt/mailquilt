@@ -1,4 +1,3 @@
-import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
 import {
   asMemberOf,
@@ -29,14 +28,13 @@ import { eq, sql } from "drizzle-orm";
 import { EffectLogger } from "drizzle-orm/effect-core";
 import * as PgDrizzle from "drizzle-orm/effect-postgres";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { DateTime, Effect, Layer, Option, Redacted } from "effect";
+import { DateTime, Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 
 import { Database, DatabaseLive } from "../src/database.ts";
 import { newestFirstPage } from "../src/helpers/newest-first-page.ts";
 import { compileSegmentDefinition } from "../src/helpers/segment-compiler.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { CampaignsLive } from "../src/repositories/campaigns.ts";
 import {
   ContactsLive,
@@ -47,7 +45,7 @@ import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { SegmentsLive } from "../src/repositories/segments.ts";
 import { contacts } from "../src/schema.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { migratedPgLayer, PostgresLive } from "./postgres.ts";
 
 const USER_ID = UserIdSchema.make("usr_01h455vb4pex5vsknk084sn02q");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -81,21 +79,7 @@ const DbOptimizationTestLive = Layer.mergeAll(
 ).pipe(
   Layer.provide(DatabaseLive),
   Layer.provide(SecureRandom.layerWebCrypto),
-  Layer.provideMerge(
-    Layer.unwrap(
-      Effect.gen(function* connectAndMigrate() {
-        const databaseUrl = yield* emptyDatabase;
-        const pgLayer = PgClient.layer({ url: Redacted.make(databaseUrl) });
-
-        yield* migrateDatabase.pipe(
-          Effect.provide(DatabaseLive),
-          Effect.provide(pgLayer)
-        );
-
-        return pgLayer;
-      })
-    )
-  ),
+  Layer.provideMerge(migratedPgLayer),
   Layer.provide(PostgresLive)
 );
 
@@ -1392,6 +1376,9 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
               'subscribed'
             from generate_series(1, 10025) as n
           `;
+
+          // WARNING: Refresh planner stats after bulk seeding so stale autovacuum MCV stats from earlier single-org tests cannot trigger a 50M-row Nested Loop plan for capOrg.
+          yield* pgSql`analyze contacts, subscriptions`;
 
           yield* pgSql`
             insert into segments (id, organization_id, name, definition)

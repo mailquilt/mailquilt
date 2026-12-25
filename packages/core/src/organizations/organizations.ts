@@ -153,9 +153,9 @@ export class Organizations extends Context.Service<
      * Loads up to `limit` active (non-suspended) Organizations' verified
      * `tracking_domain` hostnames for the TLS-allow snapshot cache.
      */
-    readonly listVerifiedTrackingDomains?: (
-      limit: number
-    ) => Effect.Effect<readonly string[]>;
+    readonly listVerifiedTrackingDomains?:
+      | ((limit: number) => Effect.Effect<readonly string[]>)
+      | undefined;
     /** Reads the current Organization's built-in email address check policy. */
     readonly addressCheckSettings: Effect.Effect<
       AddressCheckSettings,

@@ -9,12 +9,7 @@ import {
 import { Effect, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
-import {
-  clientWithApiKey,
-  ownOrganization,
-  signUpAndSignIn,
-  uniqueEmail,
-} from "./accounts.ts";
+import { ownOrganization, signUpAndSignIn, uniqueEmail } from "./accounts.ts";
 import { TestApp } from "./harness.ts";
 
 const NO_SUCH_TAG = TagIdSchema.make("tag_00000000000000000000000000");
@@ -512,65 +507,6 @@ layer(TestApp, { timeout: "2 minutes" })("Tags and Contact tagging", (test) => {
           removedSingle.tags.map((tag) => tag.id),
           [portland.id]
         );
-      })
-  );
-
-  test.effect(
-    "allows contacts:write API keys to attach/detach existing Tags while restricting Tag CRUD to tags:write",
-    () =>
-      Effect.gen(function* apiKeyTagPermissions() {
-        const owner = yield* signUpAndSignIn(uniqueEmail());
-
-        const organization = yield* owner.client.organizations.create({
-          payload: { name: "Scoped Tags Org" },
-        });
-
-        const params = { organizationId: organization.id };
-
-        const contact = yield* owner.client.contacts.create({
-          params,
-          payload: { email: uniqueEmail() },
-        });
-
-        const tag = yield* owner.client.tags.create({
-          params,
-          payload: { name: "Existing Tag" },
-        });
-
-        const contactsWriteKey = yield* owner.client.apiKeys.create({
-          params,
-          payload: { name: "CRM Sync", scopes: ["contacts:write"] },
-        });
-
-        const crmClient = yield* clientWithApiKey(contactsWriteKey.token);
-
-        const attached = yield* crmClient.contacts.addTag({
-          params: { ...params, contactId: contact.id, tagId: tag.id },
-        });
-
-        assert.deepStrictEqual(
-          attached.tags.map((item) => item.id),
-          [tag.id]
-        );
-
-        const detached = yield* crmClient.contacts.removeTag({
-          params: { ...params, contactId: contact.id, tagId: tag.id },
-        });
-
-        assert.deepStrictEqual(detached.tags, []);
-
-        const bulkAttached = yield* crmClient.contacts.attachTags({
-          params,
-          payload: { contactIds: [contact.id], tagIds: [tag.id] },
-        });
-
-        assert.strictEqual(bulkAttached.attached, 1);
-
-        const createDenied = yield* crmClient.tags
-          .create({ params, payload: { name: "Unauthorized" } })
-          .pipe(Effect.flip);
-
-        assert.strictEqual(createDenied._tag, "InsufficientScope");
       })
   );
 

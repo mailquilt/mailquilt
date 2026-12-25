@@ -48,4 +48,14 @@ describe(estimatePlainText, () => {
 
     expect(estimatePlainText(html)).toBe("Visible data-style\n\nVisible title");
   });
+
+  it("hides elements with numeric/hex entity-obfuscated display:none styles and stops cleanly on unclosed tags", () => {
+    const obfuscated = [
+      '<span style="&#100;isplay:none">Decimal hidden</span>',
+      '<div style="&#x64;isplay:&#x6e;one !important">Hex hidden</div>',
+      "<p>Safe body</p><div unclosed",
+    ].join("");
+
+    expect(estimatePlainText(obfuscated)).toBe("Safe body");
+  });
 });

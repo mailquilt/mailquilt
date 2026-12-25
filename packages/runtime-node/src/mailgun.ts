@@ -1,7 +1,7 @@
 import { mailgunProviderLayer } from "@repo/providers/mailgun";
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 
+import { noRedirectFetchHttpClientLayer } from "./http-client.ts";
 import { OutboundGuardFromEnv } from "./outbound-guard.ts";
 
 /**
@@ -10,12 +10,6 @@ import { OutboundGuardFromEnv } from "./outbound-guard.ts";
  * `api.eu.mailgun.net` through `OutboundGuard` before each request (ADR 0010).
  */
 export const MailgunProviderLive = mailgunProviderLayer.pipe(
-  Layer.provide(
-    Layer.fresh(FetchHttpClient.layer).pipe(
-      Layer.provide(
-        Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })
-      )
-    )
-  ),
+  Layer.provide(noRedirectFetchHttpClientLayer),
   Layer.provide(OutboundGuardFromEnv)
 );

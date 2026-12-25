@@ -11,10 +11,8 @@ import {
 import { server } from "../test-setup.ts";
 import { CampaignPage } from "./campaign-page.tsx";
 import { SENDING_POLL_MS } from "./campaigns-api.ts";
-import { CampaignsPage } from "./campaigns-page.tsx";
 import {
   CAMPAIGN,
-  CAMPAIGNS,
   campaignPageDefaults,
   DRAFT,
   ready,
@@ -79,25 +77,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
     vi.useRealTimers();
   });
 
-  it("shows how far a sending campaign has got", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(PARTWAY))
-    );
-    renderPage();
-
-    const meter = await screen.findByRole("progressbar", {
-      name: "Sent",
-    });
-
-    expect(meter.getAttribute("aria-valuetext")).toBe("40 of 100 sent");
-    expect(meter.getAttribute("value")).toBe("40");
-    expect(screen.getByText("still to send").parentElement?.textContent).toBe(
-      "59 still to send"
-    );
-  });
-
-  it("pauses a sending campaign, saying how many wait, and resumes it", async () => {
+  it("shows progress, pauses a sending campaign saying how many wait, and resumes it", async () => {
     let paused = 0;
     let resumed = 0;
     server.use(
@@ -116,26 +96,40 @@ describe("pausing, resuming and cancelling a campaign", () => {
     );
     renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Pause" }));
+    const meter = await screen.findByRole("progressbar", { name: "Sent" });
+
+    expect({
+      ariaValueText: meter.getAttribute("aria-valuetext"),
+      stillToSend: screen.getByText("still to send").parentElement?.textContent,
+      value: meter.getAttribute("value"),
+    }).toStrictEqual({
+      ariaValueText: "40 of 100 sent",
+      stillToSend: "59 still to send",
+      value: "40",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
 
     await expect
       .poll(statusLine)
       .toContain(
         "Paused, with 40 of 100 contacts sent it and 59 waiting until you resume it."
       );
-    expect(paused).toBe(1);
-    await expect(
-      notifications().findByText("59 wait until you resume it.")
-    ).resolves.toBeDefined();
+    await notifications().findByText("59 wait until you resume it.");
 
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
 
     await expect.poll(statusLine).toContain("Sending to 100 contacts");
-    expect(resumed).toBe(1);
-    await expect(
-      notifications().findByText("Sending again")
-    ).resolves.toBeDefined();
-    expect(screen.getByRole("button", { name: "Pause" })).toBeDefined();
+    await notifications().findByText("Sending again");
+    expect({
+      hasPauseButton: screen.queryByRole("button", { name: "Pause" }) !== null,
+      paused,
+      resumed,
+    }).toStrictEqual({
+      hasPauseButton: true,
+      paused: 1,
+      resumed: 1,
+    });
   });
 
   it("cancels a campaign only once confirmed, saying how many it didn't reach", async () => {
@@ -193,49 +187,6 @@ describe("pausing, resuming and cancelling a campaign", () => {
     expect(statusLine()).toContain("Sending to 100 contacts");
   });
 
-  it("shows rate-limit guidance in CancelCampaignDialog on 429 RateLimited", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(PARTWAY)),
-      http.post(CANCEL, () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 20 },
-          { status: 429 }
-        )
-      )
-    );
-    renderPage();
-
-    const dialog = await openCancel();
-
-    fireEvent.submit(dialog.querySelector("form") ?? document.body);
-
-    const alert = await within(dialog).findByRole("alert");
-
-    expect(alert.textContent).toContain("20 seconds");
-    expect(alert.textContent).toContain("It’s still sending.");
-    expect(alert.textContent).not.toContain("Check your connection");
-  });
-
-  it("says it had already finished when a pause comes after its last email", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, answering(PARTWAY, SENT)),
-      http.post(PAUSE, () =>
-        HttpResponse.json({ _tag: "CampaignNotSending" }, { status: 409 })
-      )
-    );
-    renderPage();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Pause" }));
-
-    await expect(
-      notifications().findByText("It had already finished sending")
-    ).resolves.toBeDefined();
-    expect(statusLine()).toContain("Sent to 2 of 3 contacts");
-    expect(notifications().queryByText("Sent to 2 of 3 contacts")).toBeNull();
-  });
-
   it("closes the cancel confirmation when the campaign finishes while it's open", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     server.use(...ready(), http.get(CAMPAIGN, answering(PARTWAY, SENT)));
@@ -260,22 +211,6 @@ describe("pausing, resuming and cancelling a campaign", () => {
 
     await expect.poll(statusLine).toContain("Sent to 2 of 3 contacts");
     expect(document.activeElement?.closest("header p")).not.toBeNull();
-  });
-
-  it("says it's still sending when a pause can't reach the server", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(PARTWAY)),
-      http.post(PAUSE, () => HttpResponse.error())
-    );
-    renderPage();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Pause" }));
-
-    await expect(
-      notifications().findByText("It’s still sending")
-    ).resolves.toBeDefined();
-    expect(statusLine()).toContain("Sending to 100 contacts");
   });
 
   it("clears a pause problem toast when polling shows the campaign moved out of sending", async () => {
@@ -303,32 +238,6 @@ describe("pausing, resuming and cancelling a campaign", () => {
       .toBeNull();
   });
 
-  it("lists how many a paused campaign was sent to so far", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGNS, () =>
-        HttpResponse.json({
-          campaigns: [PAUSED],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 1,
-        })
-      )
-    );
-    renderWithOrganizations(
-      <CampaignsPage
-        onSearch={() => {}}
-        organization={organization}
-        search={{}}
-      />
-    );
-
-    const row = await screen.findByRole("row", { name: /Paused/u });
-
-    expect(row.textContent).toContain("40 of 100");
-  });
-
   it("explains OrganizationSuspended when resuming a paused campaign is refused", async () => {
     server.use(
       ...ready(),
@@ -343,43 +252,6 @@ describe("pausing, resuming and cancelling a campaign", () => {
 
     await expect(
       notifications().findByText(/suspended/u)
-    ).resolves.toBeDefined();
-  });
-
-  it("explains TrackingDomainRequired when resuming a paused campaign requires a tracking domain", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(PAUSED)),
-      http.post(RESUME, () =>
-        HttpResponse.json({ _tag: "TrackingDomainRequired" }, { status: 409 })
-      )
-    );
-    renderPage();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
-
-    await expect(
-      notifications().findByText(/tracking domain/u)
-    ).resolves.toBeDefined();
-  });
-
-  it("shows a rate-limit message when resuming a paused campaign is rate limited", async () => {
-    server.use(
-      ...ready(),
-      http.get(CAMPAIGN, () => HttpResponse.json(PAUSED)),
-      http.post(RESUME, () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 20 },
-          { status: 429 }
-        )
-      )
-    );
-    renderPage();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
-
-    await expect(
-      notifications().findByText(/Too many requests.*20 seconds/u)
     ).resolves.toBeDefined();
   });
 

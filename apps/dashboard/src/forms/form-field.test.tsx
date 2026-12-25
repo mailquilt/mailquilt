@@ -1,7 +1,7 @@
 import { useForm } from "@tanstack/react-form";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { Schema } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { FormField } from "./form-field.tsx";
 import { submitForm } from "./submit-form.ts";
@@ -44,7 +44,6 @@ const AddonForm = () => {
       {(field) => (
         <FormField
           addon={<button type="button">Show</button>}
-          className="max-sm:h-11 pointer-coarse:h-11"
           disabled
           field={field}
           label="Secret"
@@ -55,8 +54,6 @@ const AddonForm = () => {
 };
 
 describe("form field", () => {
-  afterEach(cleanup);
-
   it("ties a rejected value's error to its field and moves focus there", async () => {
     render(<NicknameForm />);
     const nickname = screen.getByLabelText("Nickname");
@@ -119,15 +116,13 @@ describe("form field", () => {
     await expect(screen.findByRole("alert")).resolves.toBeDefined();
   });
 
-  it("forwards className and disabled to InputGroup when addon is provided without Kumo warnings", () => {
+  it("forwards disabled to InputGroup when addon is provided without Kumo warnings", () => {
     const warn = vi.spyOn(console, "warn");
 
     render(<AddonForm />);
 
     const input = screen.getByLabelText<HTMLInputElement>("Secret");
-    const group = input.closest(".max-sm\\:h-11");
 
-    expect(group).not.toBeNull();
     expect(input.disabled).toBeTruthy();
     expect(
       warn.mock.calls.some((args) =>

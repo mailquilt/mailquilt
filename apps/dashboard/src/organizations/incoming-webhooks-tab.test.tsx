@@ -6,7 +6,11 @@ import { describe, expect, it } from "vitest";
 
 import { server } from "../test-setup.ts";
 import { OrganizationSettingsPage } from "./organization-settings-page.tsx";
-import { ACME, renderWithOrganizations } from "./test-organizations.tsx";
+import {
+  ACME,
+  organizationsHandler,
+  renderWithOrganizations,
+} from "./test-organizations.tsx";
 
 const EnabledPatchSchema = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
@@ -15,11 +19,6 @@ const EnabledPatchSchema = Schema.Struct({
 const decodeEnabledPatch = Schema.decodeUnknownSync(EnabledPatchSchema);
 
 const ADMIN_ORG = Schema.decodeUnknownSync(Organization)(ACME);
-
-const MEMBER_ORG = Schema.decodeUnknownSync(Organization)({
-  ...ACME,
-  role: "member",
-});
 
 const WEBHOOKS_URL = `*/api/organizations/${ADMIN_ORG.id}/incoming-webhooks`;
 const LISTS_URL = `*/api/organizations/${ADMIN_ORG.id}/lists`;
@@ -72,6 +71,11 @@ const UNMAPPED_HOOK = {
 
 describe("Organization settings: Incoming webhooks tab", () => {
   it("restricts incoming webhooks management to admins and owners", async () => {
+    const memberOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      role: "member",
+    });
+
     server.use(
       http.get("*/api/organizations", () =>
         HttpResponse.json([{ ...ACME, role: "member" }])
@@ -81,7 +85,7 @@ describe("Organization settings: Incoming webhooks tab", () => {
     renderWithOrganizations(
       <OrganizationSettingsPage
         activeTab="incoming-webhooks"
-        organization={MEMBER_ORG}
+        organization={memberOrg}
       />
     );
 
@@ -240,15 +244,22 @@ describe("Organization settings: Incoming webhooks tab", () => {
     });
   });
 
-  it("keeps the row switch focusable while toggling and returns focus after deleting the last webhook", async () => {
-    let currentHooks = [TYPEFORM_HOOK];
+  it("keeps the row switch focusable and scopes aria-busy to the toggled row, then returns focus after deleting the last webhook", async () => {
+    const secondHook = {
+      ...TYPEFORM_HOOK,
+      enabled: false,
+      id: "whk_01h455vb4pex5vsknk084sn01b",
+      name: "Second hook",
+    };
+
+    let currentHooks = [TYPEFORM_HOOK, secondHook];
     let putCount = 0;
 
     const requestStarted = Deferred.makeUnsafe<undefined>();
     const pendingToggle = Deferred.makeUnsafe<undefined>();
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      organizationsHandler([ACME]),
       http.get(WEBHOOKS_URL, () => HttpResponse.json(currentHooks)),
       http.get(LISTS_URL, () => HttpResponse.json([])),
       http.put(`${WEBHOOKS_URL}/${TYPEFORM_HOOK.id}`, async ({ request }) => {
@@ -259,7 +270,7 @@ describe("Organization settings: Incoming webhooks tab", () => {
         await Effect.runPromise(Deferred.await(pendingToggle));
 
         const updated = { ...TYPEFORM_HOOK, enabled: body.enabled ?? false };
-        currentHooks = [updated];
+        currentHooks = [updated, secondHook];
 
         return HttpResponse.json(updated);
       }),
@@ -281,21 +292,38 @@ describe("Organization settings: Incoming webhooks tab", () => {
       name: "Enable Typeform waitlist signup",
     });
 
+    const secondSwitch = screen.getByRole("switch", {
+      name: "Enable Second hook",
+    });
+
     mappedSwitch.focus();
     fireEvent.click(mappedSwitch);
 
     await Effect.runPromise(Deferred.await(requestStarted));
-
-    expect(mappedSwitch.hasAttribute("disabled")).toBeFalsy();
-    expect(document.activeElement).toBe(mappedSwitch);
+    await expect
+      .poll(() => mappedSwitch.getAttribute("aria-busy"))
+      .toBe("true");
 
     fireEvent.click(mappedSwitch);
-    expect(putCount).toBe(1);
+    expect({
+      active: document.activeElement === mappedSwitch,
+      disabled: mappedSwitch.hasAttribute("disabled"),
+      putCount,
+      secondBusy: secondSwitch.getAttribute("aria-busy"),
+    }).toStrictEqual({
+      active: true,
+      disabled: false,
+      putCount: 1,
+      secondBusy: null,
+    });
 
     Deferred.doneUnsafe(pendingToggle, Effect.succeed(undefined));
 
     await waitFor(() => {
-      expect(mappedSwitch.getAttribute("aria-checked")).toBe("false");
+      expect({
+        busy: mappedSwitch.getAttribute("aria-busy"),
+        checked: mappedSwitch.getAttribute("aria-checked"),
+      }).toStrictEqual({ busy: null, checked: "false" });
     });
 
     const moreActionsButton = screen.getByRole("button", {
@@ -323,99 +351,14 @@ describe("Organization settings: Incoming webhooks tab", () => {
     ).resolves.toBeDefined();
   });
 
-  it("clears custom header errors when switching presets and preserves domain schema name errors", async () => {
+  it("clears custom header errors when switching presets and resets create error on edit", async () => {
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(WEBHOOKS_URL, () => HttpResponse.json([TYPEFORM_HOOK])),
-      http.get(LISTS_URL, () => HttpResponse.json([]))
-    );
-
-    renderWithOrganizations(
-      <OrganizationSettingsPage
-        activeTab="incoming-webhooks"
-        organization={ADMIN_ORG}
-      />
-    );
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add incoming webhook" })
-    );
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Add incoming webhook",
-    });
-
-    fireEvent.change(within(dialog).getByLabelText("Webhook name"), {
-      target: { value: "a".repeat(200) },
-    });
-
-    const presetSelect = within(dialog).getByRole("combobox", {
-      name: "Signature verification",
-    });
-
-    fireEvent.click(presetSelect);
-
-    const customOption = await screen.findByRole("option", {
-      name: "Custom HMAC (X-Webhook-Signature)",
-    });
-
-    fireEvent.pointerDown(customOption, { pointerType: "mouse" });
-    fireEvent.pointerUp(customOption, { pointerType: "mouse" });
-    fireEvent.click(customOption);
-
-    fireEvent.change(within(dialog).getByLabelText("Header name"), {
-      target: { value: "bad header!" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Signing secret"), {
-      target: { value: "test-secret-aaaa" },
-    });
-
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Create webhook" })
-    );
-
-    await within(dialog).findByText(
-      "Header names can contain only letters, numbers, and hyphens."
-    );
-    expect(
-      within(dialog).getByText("Use at most 120 characters.")
-    ).toBeDefined();
-
-    fireEvent.click(presetSelect);
-
-    const typeformOption = await screen.findByRole("option", {
-      name: "Typeform (Typeform-Signature)",
-    });
-
-    fireEvent.pointerDown(typeformOption, { pointerType: "mouse" });
-    fireEvent.pointerUp(typeformOption, { pointerType: "mouse" });
-    fireEvent.click(typeformOption);
-
-    await waitFor(() => {
-      expect(
-        within(dialog).queryByText(
-          "Header names can contain only letters, numbers, and hyphens."
-        )
-      ).toBeNull();
-    });
-  });
-
-  it("shows schema max-length error for >64-char header and resets create error on edit", async () => {
-    let failCreate = true;
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      organizationsHandler([ACME]),
       http.get(WEBHOOKS_URL, () => HttpResponse.json([])),
       http.get(LISTS_URL, () => HttpResponse.json([])),
-      http.post(WEBHOOKS_URL, () => {
-        if (failCreate) {
-          failCreate = false;
-
-          return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
-        }
-
-        return HttpResponse.json({ message: "Unexpected" }, { status: 500 });
-      })
+      http.post(WEBHOOKS_URL, () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      )
     );
 
     renderWithOrganizations(
@@ -452,7 +395,7 @@ describe("Organization settings: Incoming webhooks tab", () => {
     fireEvent.click(customOption);
 
     fireEvent.change(within(dialog).getByLabelText("Header name"), {
-      target: { value: `X-${"A".repeat(64)}` },
+      target: { value: "bad header!" },
     });
     fireEvent.change(within(dialog).getByLabelText("Signing secret"), {
       target: { value: "test-secret-aaaa" },
@@ -461,11 +404,28 @@ describe("Organization settings: Incoming webhooks tab", () => {
       within(dialog).getByRole("button", { name: "Create webhook" })
     );
 
-    await within(dialog).findByText("Use at most 64 characters.");
+    await within(dialog).findByText(
+      "Header names can contain only letters, numbers, and hyphens."
+    );
 
-    fireEvent.change(within(dialog).getByLabelText("Header name"), {
-      target: { value: "X-Custom-Sig" },
+    fireEvent.click(presetSelect);
+
+    const typeformOption = await screen.findByRole("option", {
+      name: "Typeform (Typeform-Signature)",
     });
+
+    fireEvent.pointerDown(typeformOption, { pointerType: "mouse" });
+    fireEvent.pointerUp(typeformOption, { pointerType: "mouse" });
+    fireEvent.click(typeformOption);
+
+    await waitFor(() => {
+      expect(
+        within(dialog).queryByText(
+          "Header names can contain only letters, numbers, and hyphens."
+        )
+      ).toBeNull();
+    });
+
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Create webhook" })
     );
@@ -485,56 +445,5 @@ describe("Organization settings: Incoming webhooks tab", () => {
         )
       ).toBeNull();
     });
-  });
-
-  it("scopes switch aria-busy via transitioning to the toggled webhook row only", async () => {
-    const firstPending = Promise.withResolvers<Response>();
-
-    const first = {
-      ...TYPEFORM_HOOK,
-      enabled: false,
-      id: "whk_01h455vb4pex5vsknk084sn01a",
-      name: "First hook",
-    };
-
-    const second = {
-      ...TYPEFORM_HOOK,
-      enabled: false,
-      id: "whk_01h455vb4pex5vsknk084sn01b",
-      name: "Second hook",
-    };
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(WEBHOOKS_URL, () => HttpResponse.json([first, second])),
-      http.get(LISTS_URL, () => HttpResponse.json([])),
-      http.put(
-        `*/api/organizations/${ACME.id}/incoming-webhooks/:id`,
-        () => firstPending.promise
-      )
-    );
-
-    renderWithOrganizations(
-      <OrganizationSettingsPage
-        activeTab="incoming-webhooks"
-        organization={ADMIN_ORG}
-      />
-    );
-
-    const firstSwitch = await screen.findByRole("switch", {
-      name: "Enable First hook",
-    });
-
-    const secondSwitch = screen.getByRole("switch", {
-      name: "Enable Second hook",
-    });
-
-    fireEvent.click(firstSwitch);
-
-    await expect.poll(() => firstSwitch.getAttribute("aria-busy")).toBe("true");
-    expect(secondSwitch.getAttribute("aria-busy")).toBeNull();
-
-    firstPending.resolve(HttpResponse.json({ ...first, enabled: true }));
-    await expect.poll(() => firstSwitch.getAttribute("aria-busy")).toBeNull();
   });
 });

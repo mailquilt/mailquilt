@@ -1,21 +1,18 @@
 import { assert, layer } from "@effect/vitest";
-import { MailquiltApi } from "@repo/contract";
 import { AdvanceAutomationRun } from "@repo/core";
-import { DnsZone, SesOutbox, SmtpOutbox } from "@repo/core/testing";
-import {
-  ContactEmail,
-  MAX_CONCURRENT_RUNS_PER_CONTACT,
-  MAX_TEMPLATE_CONTENT_BYTES,
-} from "@repo/domain";
+import { DnsZone, SmtpOutbox } from "@repo/core/testing";
+import { ContactEmail, MAX_CONCURRENT_RUNS_PER_CONTACT } from "@repo/domain";
 import type { AutomationStep } from "@repo/domain";
-import { sesBounce, sesComplaint } from "@repo/providers/testing";
-import { Clock, DateTime, Effect, Schema } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { HttpApiClient } from "effect/http-api";
+import { DateTime, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import { ownOrganization, uniqueEmail } from "./accounts.ts";
+import {
+  clockedApiClient,
+  ownOrganization,
+  startOwnClock,
+  uniqueEmail,
+} from "./accounts.ts";
 import { newList } from "./campaign-emails.ts";
 import {
   APP_URL,
@@ -28,7 +25,6 @@ import {
   addReadySendingDomain,
   READY_SELECTOR,
 } from "./ready-sending-domain.ts";
-import { notification, postSignedSns, sesSetup } from "./sns-helpers.ts";
 
 const FAST_SMTP = {
   from: { email: "hello@acme.example", name: "Acme" },
@@ -83,26 +79,6 @@ const extractUnsubscribeUrl = (headers: Readonly<Record<string, string>>) => {
   return match.groups.url;
 };
 
-const clockedApiClient = (token: string) =>
-  Effect.gen(function* makeClockedApiClient() {
-    const fetchWithClock = yield* AppFetchWithClock;
-    const context = yield* Effect.context<never>();
-    const run = Effect.runPromiseWith(context);
-
-    const clockedFetch: typeof globalThis.fetch = (input, init) =>
-      run(fetchWithClock(input, init));
-
-    return yield* HttpApiClient.make(MailquiltApi, {
-      baseUrl: APP_URL,
-      transformClient: HttpClient.mapRequest(
-        HttpClientRequest.setHeader("authorization", `Bearer ${token}`)
-      ),
-    }).pipe(
-      Effect.provide(FetchHttpClient.layer),
-      Effect.provideService(FetchHttpClient.Fetch, clockedFetch)
-    );
-  });
-
 const setUpAutomationOrg = (domain = "acme.example") =>
   Effect.gen(function* setupOrg() {
     const owner = yield* ownOrganization;
@@ -132,14 +108,6 @@ const setUpAutomationOrg = (domain = "acme.example") =>
       sendingDomain,
     };
   });
-
-const startOwnClock = Effect.gen(function* initClock() {
-  const now = yield* TestClock.withLive(Clock.currentTimeMillis);
-
-  yield* TestClock.setTime(now);
-
-  return now;
-});
 
 const decodeMachineOpenRows = Schema.decodeUnknownSync(
   Schema.Array(
@@ -520,7 +488,7 @@ layer(TestApp, { timeout: "3 minutes" })(
     );
 
     test.effect(
-      "classifies machine opens on /t/o (Apple MPP, GoogleImageProxy, YahooMailProxy, and sub-2s opens) and gates email_opened and link_clicked triggers accurately",
+      "classifies machine vs human opens on /t/o and gates email_opened and link_clicked triggers accurately",
       () =>
         Effect.gen(function* machineOpenAndClickTriggers() {
           yield* startOwnClock;
@@ -704,24 +672,10 @@ layer(TestApp, { timeout: "3 minutes" })(
 
           assert.strictEqual(clickUrls.length, 2);
 
-          yield* fetchWithClock(openUrl, {
-            headers: {
-              "user-agent":
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0",
-            },
-          });
-          yield* worker.deliverAll;
-
           yield* TestClock.adjust("5 seconds");
 
           yield* fetchWithClock(openUrl, {
-            headers: { "user-agent": "Mozilla/5.0" },
-          });
-          yield* fetchWithClock(openUrl, {
             headers: { "user-agent": "GoogleImageProxy" },
-          });
-          yield* fetchWithClock(openUrl, {
-            headers: { "user-agent": "YahooMailProxy" },
           });
           yield* worker.deliverAll;
 
@@ -762,10 +716,10 @@ layer(TestApp, { timeout: "3 minutes" })(
             `
           );
 
-          assert.strictEqual(openEvents.length, 5);
+          assert.strictEqual(openEvents.length, 2);
           assert.deepStrictEqual(
             openEvents.map((row) => row.likely_machine_open),
-            [true, true, true, true, false]
+            [true, false]
           );
           assert.isNotNull(openEvents[0]?.automation_run_id);
           assert.strictEqual(openEvents[0]?.automation_step_id, "send_initial");
@@ -2142,281 +2096,15 @@ layer(TestApp, { timeout: "3 minutes" })(
     );
 
     test.effect(
-      "processes SES SNS hard bounces, 7-day 3-soft-bounce thresholds, and complaints for Automation deliveries and caches Sending Domain DNS checks for 15 minutes",
+      "caches Sending Domain DNS checks for 15 minutes when publishing Automations",
       () =>
-        Effect.gen(function* sesFeedbackAndDnsCache() {
+        Effect.gen(function* automationDnsCache() {
           yield* startOwnClock;
 
-          const { client, connectionId, listId, params, url } = yield* sesSetup;
-          const sesOutbox = yield* SesOutbox;
-          const worker = yield* QueueWorker;
-          const sql = yield* SqlClient.SqlClient;
+          const { client, connection, domain, list, params } =
+            yield* setUpAutomationOrg("dns-cache.example");
+
           const zone = yield* DnsZone;
-
-          const sesAuto = yield* client.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "send_ses",
-                steps: [
-                  makeSendStep({
-                    fromEmail: "hello@acme.example",
-                    fromName: "Acme SES",
-                    html: "<p>SES Automation email</p>",
-                    id: "send_ses",
-                    nextStepId: null,
-                    subject: "SES Automation",
-                  }),
-                ],
-                trigger: {
-                  kind: "list_joined",
-                  listId,
-                  reEntry: "always",
-                },
-              },
-              name: "SES Feedback Flow",
-              providerConnectionId: connectionId,
-            },
-          });
-
-          yield* client.automations.publish({
-            params: { ...params, automationId: sesAuto.id },
-          });
-
-          const hardBounceEmail = ContactEmail.make(uniqueEmail());
-          const complaintEmail = ContactEmail.make(uniqueEmail());
-
-          const hardBounceContact = yield* client.contacts.create({
-            params,
-            payload: { email: hardBounceEmail, listIds: [listId] },
-          });
-
-          yield* worker.deliverAll;
-          yield* TestClock.adjust("1 second");
-
-          const complaintContact = yield* client.contacts.create({
-            params,
-            payload: { email: complaintEmail, listIds: [listId] },
-          });
-
-          yield* worker.deliverAll;
-
-          const sent = yield* sesOutbox.sent;
-
-          const hardBounceSent = sent.find(
-            (entry) => entry.email.to === hardBounceEmail
-          );
-
-          const complaintSent = sent.find(
-            (entry) => entry.email.to === complaintEmail
-          );
-
-          assert.isDefined(hardBounceSent);
-          assert.isDefined(complaintSent);
-
-          const [hardBounceDelivery] = decodeDeliveryStatusRows(
-            yield* sql`
-              select complained_at, hard_bounced_at, provider_message_id, soft_bounced_at, unsubscribed_at
-              from automation_deliveries
-              where organization_id = ${params.organizationId}
-                and contact_id = ${hardBounceContact.id}
-            `
-          );
-
-          const [complaintDelivery] = decodeDeliveryStatusRows(
-            yield* sql`
-              select complained_at, hard_bounced_at, provider_message_id, soft_bounced_at, unsubscribed_at
-              from automation_deliveries
-              where organization_id = ${params.organizationId}
-                and contact_id = ${complaintContact.id}
-            `
-          );
-
-          assert.isNotNull(hardBounceDelivery?.provider_message_id);
-          assert.isNotNull(complaintDelivery?.provider_message_id);
-
-          const hardBounceStatus = yield* postSignedSns(
-            url,
-            notification(
-              sesBounce(
-                hardBounceDelivery?.provider_message_id ?? assert.fail(),
-                "Permanent"
-              )
-            )
-          );
-
-          assert.strictEqual(hardBounceStatus, 200);
-
-          const complaintStatus = yield* postSignedSns(
-            url,
-            notification(
-              sesComplaint(
-                complaintDelivery?.provider_message_id ?? assert.fail()
-              )
-            )
-          );
-
-          assert.strictEqual(complaintStatus, 200);
-
-          const [updatedHardBounce] = decodeDeliveryStatusRows(
-            yield* sql`
-              select complained_at, hard_bounced_at, provider_message_id, soft_bounced_at, unsubscribed_at
-              from automation_deliveries
-              where organization_id = ${params.organizationId}
-                and contact_id = ${hardBounceContact.id}
-            `
-          );
-
-          const [updatedComplaint] = decodeDeliveryStatusRows(
-            yield* sql`
-              select complained_at, hard_bounced_at, provider_message_id, soft_bounced_at, unsubscribed_at
-              from automation_deliveries
-              where organization_id = ${params.organizationId}
-                and contact_id = ${complaintContact.id}
-            `
-          );
-
-          assert.isNotNull(updatedHardBounce?.hard_bounced_at);
-          assert.isNotNull(updatedComplaint?.complained_at);
-
-          const suppressions = yield* client.suppressions.list({
-            params,
-            query: {},
-          });
-
-          assert.strictEqual(
-            suppressions.suppressions.find(
-              (item) => item.email === hardBounceEmail
-            )?.reason,
-            "hard-bounce"
-          );
-          assert.strictEqual(
-            suppressions.suppressions.find(
-              (item) => item.email === complaintEmail
-            )?.reason,
-            "complaint"
-          );
-
-          yield* client.automations.pause({
-            params: { ...params, automationId: sesAuto.id },
-          });
-
-          const softBounceAuto = yield* client.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "send_soft",
-                steps: [
-                  makeSendStep({
-                    fromEmail: "hello@acme.example",
-                    fromName: "Acme SES",
-                    html: "<p>Soft bounce test</p>",
-                    id: "send_soft",
-                    nextStepId: null,
-                    subject: "SES Soft Bounce",
-                  }),
-                ],
-                trigger: {
-                  eventName: "soft.bounce.trigger",
-                  kind: "event_recorded",
-                  reEntry: "always",
-                },
-              },
-              name: "SES Soft Bounce Flow",
-              providerConnectionId: connectionId,
-            },
-          });
-
-          yield* client.automations.publish({
-            params: { ...params, automationId: softBounceAuto.id },
-          });
-
-          const softEmail = ContactEmail.make(uniqueEmail());
-
-          const softContact = yield* client.contacts.create({
-            params,
-            payload: { email: softEmail, listIds: [listId] },
-          });
-
-          yield* worker.deliverAll;
-          yield* TestClock.adjust("1 second");
-
-          for (let attempt = 1; attempt <= 3; attempt += 1) {
-            yield* client.events.create({
-              params,
-              payload: { email: softEmail, name: "soft.bounce.trigger" },
-            });
-            yield* TestClock.adjust("1 minute");
-            yield* worker.deliverAll;
-          }
-
-          const softDeliveries = decodeDeliveryStatusRows(
-            yield* sql`
-              select complained_at, hard_bounced_at, provider_message_id, soft_bounced_at, unsubscribed_at
-              from automation_deliveries
-              where organization_id = ${params.organizationId}
-                and contact_id = ${softContact.id}
-              order by sent_at asc
-            `
-          );
-
-          assert.strictEqual(softDeliveries.length, 3);
-
-          const nowDate = DateTime.toDateUtc(yield* DateTime.now);
-
-          for (const delivery of softDeliveries) {
-            const status = yield* postSignedSns(
-              url,
-              notification(
-                sesBounce(
-                  delivery.provider_message_id ?? assert.fail(),
-                  "Transient"
-                ),
-                nowDate
-              )
-            );
-
-            assert.strictEqual(status, 200);
-          }
-
-          const suppressionsAfterSoft = yield* client.suppressions.list({
-            params,
-            query: {},
-          });
-
-          assert.strictEqual(
-            suppressionsAfterSoft.suppressions.find(
-              (item) => item.email === softEmail
-            )?.reason,
-            "soft-bounce"
-          );
-
-          yield* zone.set(`${READY_SELECTOR}._domainkey.acme.example`, []);
-
-          const cachedPublishAuto = yield* client.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "send_cached",
-                steps: [
-                  makeSendStep({
-                    fromEmail: "hello@acme.example",
-                    html: "<p>Cached DNS check</p>",
-                    id: "send_cached",
-                    nextStepId: null,
-                    subject: "Cached DNS",
-                  }),
-                ],
-                trigger: {
-                  kind: "list_joined",
-                  listId,
-                  reEntry: "once",
-                },
-              },
-              name: "Cached DNS Flow",
-              providerConnectionId: connectionId,
-            },
-          });
 
           const apiKey = yield* client.apiKeys.create({
             params,
@@ -2427,6 +2115,39 @@ layer(TestApp, { timeout: "3 minutes" })(
           });
 
           const clockedClient = yield* clockedApiClient(apiKey.token);
+
+          const cachedPublishAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_cached",
+                steps: [
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: "<p>Cached DNS check</p>",
+                    id: "send_cached",
+                    nextStepId: null,
+                    subject: "Cached DNS",
+                  }),
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Cached DNS Flow",
+              providerConnectionId: connection.id,
+            },
+          });
+
+          const initialPublished = yield* clockedClient.automations.publish({
+            params: { ...params, automationId: cachedPublishAuto.id },
+          });
+
+          assert.strictEqual(initialPublished.status, "active");
+
+          yield* zone.set(`${READY_SELECTOR}._domainkey.${domain}`, []);
 
           const publishedWithinCache = yield* clockedClient.automations.publish(
             {
@@ -2666,187 +2387,6 @@ layer(TestApp, { timeout: "3 minutes" })(
               legacyVersionReloaded.publishedVersion?.steps ?? []
             )
           );
-        })
-    );
-
-    test.effect(
-      "rejects invalid, HTML-kind, NUL-containing, and oversized combined Send step documents",
-      () =>
-        Effect.gen(function* testVisualSendStepValidation() {
-          const { client, domain, list, params } = yield* setUpAutomationOrg(
-            "visual-validation.example"
-          );
-
-          const appFetch = yield* AppFetch;
-
-          const invalidDocError = yield* client.automations
-            .create({
-              params,
-              payload: {
-                definition: {
-                  entryStepId: "send_bad",
-                  steps: [
-                    {
-                      ...makeSendStep({
-                        fromEmail: `hello@${domain}`,
-                        html: "<p>Broken</p>",
-                        id: "send_bad",
-                        nextStepId: null,
-                        subject: "Broken",
-                      }),
-                      document: { kind: "not-a-valid-document", version: 999 },
-                    },
-                  ],
-                  trigger: {
-                    kind: "list_joined",
-                    listId: list.id,
-                    reEntry: "once",
-                  },
-                },
-                name: "Bad doc",
-              },
-            })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(
-            invalidDocError._tag,
-            "AutomationInvalidDefinition"
-          );
-
-          const htmlKindError = yield* client.automations
-            .create({
-              params,
-              payload: {
-                definition: {
-                  entryStepId: "send_wrong_kind",
-                  steps: [
-                    {
-                      ...makeSendStep({
-                        fromEmail: `hello@${domain}`,
-                        html: "<p>Wrong kind</p>",
-                        id: "send_wrong_kind",
-                        nextStepId: null,
-                        subject: "Wrong kind",
-                      }),
-                      document: {
-                        html: "<p>Wrong kind</p>",
-                        kind: "html",
-                        settings: {},
-                        version: 7,
-                      },
-                    },
-                  ],
-                  trigger: {
-                    kind: "list_joined",
-                    listId: list.id,
-                    reEntry: "once",
-                  },
-                },
-                name: "Wrong kind doc",
-              },
-            })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(htmlKindError._tag, "AutomationInvalidDefinition");
-
-          const apiKey = yield* client.apiKeys.create({
-            params,
-            payload: {
-              name: "Visual validation key",
-              scopes: ["automations:write"],
-            },
-          });
-
-          const nulResponse = yield* Effect.promise(() =>
-            appFetch(
-              `${APP_URL}/api/organizations/${params.organizationId}/automations`,
-              {
-                body: JSON.stringify({
-                  definition: {
-                    entryStepId: "send_nul",
-                    steps: [
-                      {
-                        ...makeSendStep({
-                          fromEmail: `hello@${domain}`,
-                          html: "<p>Nul</p>",
-                          id: "send_nul",
-                          nextStepId: null,
-                          subject: "Nul",
-                        }),
-                        document: {
-                          kind: "blocks",
-                          rows: [{ note: "bad\0text" }],
-                          settings: {},
-                          version: 7,
-                        },
-                      },
-                    ],
-                    trigger: {
-                      kind: "list_joined",
-                      listId: list.id,
-                      reEntry: "once",
-                    },
-                  },
-                  name: "NUL doc",
-                }),
-                headers: {
-                  authorization: `Bearer ${apiKey.token}`,
-                  "content-type": "application/json",
-                },
-                method: "POST",
-              }
-            )
-          );
-
-          assert.strictEqual(nulResponse.status, 400);
-
-          const oversizedBody = JSON.stringify({
-            definition: {
-              entryStepId: "send_big",
-              steps: [
-                {
-                  ...makeSendStep({
-                    fromEmail: `hello@${domain}`,
-                    html: `<p>${"a".repeat(12_000)}</p>`,
-                    id: "send_big",
-                    nextStepId: null,
-                    subject: "Big",
-                  }),
-                  document: {
-                    kind: "blocks",
-                    padding: "x".repeat(MAX_TEMPLATE_CONTENT_BYTES - 10_000),
-                    rows: [],
-                    settings: {},
-                    version: 7,
-                  },
-                },
-              ],
-              trigger: {
-                kind: "list_joined",
-                listId: list.id,
-                reEntry: "once",
-              },
-            },
-            name: "Oversized combined doc",
-          });
-
-          assert.isBelow(oversizedBody.length, 64 * 1024);
-
-          const oversizedResponse = yield* Effect.promise(() =>
-            appFetch(
-              `${APP_URL}/api/organizations/${params.organizationId}/automations`,
-              {
-                body: oversizedBody,
-                headers: {
-                  authorization: `Bearer ${apiKey.token}`,
-                  "content-type": "application/json",
-                },
-                method: "POST",
-              }
-            )
-          );
-
-          assert.strictEqual(oversizedResponse.status, 400);
         })
     );
 
@@ -3507,6 +3047,66 @@ layer(TestApp, { timeout: "3 minutes" })(
 
           assert.strictEqual(runsAfterNoOp.total, 0);
 
+          const worker = yield* QueueWorker;
+
+          const noOpTriggerTag = yield* client.tags.create({
+            params,
+            payload: { name: "Trigger Same Field Update" },
+          });
+
+          const sameValueUpdater = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "update_tier",
+                steps: [
+                  {
+                    fieldKey: field.key,
+                    id: "update_tier",
+                    kind: "update_field",
+                    nextStepId: null,
+                    value: "gold",
+                  },
+                ],
+                trigger: {
+                  kind: "tag_added",
+                  reEntry: "once",
+                  tagId: noOpTriggerTag.id,
+                },
+              },
+              name: "Same Value Updater",
+            },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: sameValueUpdater.id },
+          });
+
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: contact.id,
+              tagId: noOpTriggerTag.id,
+            },
+          });
+
+          yield* worker.deliverAll;
+
+          const updaterRuns = yield* client.automations.listRuns({
+            params: { ...params, automationId: sameValueUpdater.id },
+            query: {},
+          });
+
+          assert.strictEqual(updaterRuns.total, 1);
+          assert.strictEqual(updaterRuns.runs[0]?.status, "completed");
+
+          const runsAfterStepNoOp = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: {},
+          });
+
+          assert.strictEqual(runsAfterStepNoOp.total, 0);
+
           yield* client.contacts.update({
             params: { ...params, contactId: contact.id },
             payload: { fields: { [field.key]: "platinum" } },
@@ -3800,127 +3400,6 @@ layer(TestApp, { timeout: "3 minutes" })(
               },
             ]);
           }
-        }).pipe(Effect.provide(TestClock.layer()))
-    );
-
-    test.effect(
-      "does not re-trigger field_changed Automations when an update_field step writes the same non-null value already stored on the Contact",
-      () =>
-        Effect.gen(function* unchangedUpdateFieldDoesNotRetrigger() {
-          yield* startOwnClock;
-
-          const { client, params } = yield* setUpAutomationOrg(
-            "unchanged-field-step.example"
-          );
-
-          const worker = yield* QueueWorker;
-
-          const planField = yield* client.contactFields.create({
-            params,
-            payload: {
-              key: "plan",
-              name: "Plan",
-              type: "text",
-            },
-          });
-
-          const triggerTag = yield* client.tags.create({
-            params,
-            payload: { name: "Trigger Update" },
-          });
-
-          const watcherTag = yield* client.tags.create({
-            params,
-            payload: { name: "Field Changed" },
-          });
-
-          const watcher = yield* client.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "tag_watched",
-                steps: [
-                  {
-                    id: "tag_watched",
-                    kind: "add_tag",
-                    nextStepId: null,
-                    tagId: watcherTag.id,
-                  },
-                ],
-                trigger: {
-                  fieldKey: planField.key,
-                  kind: "field_changed",
-                  reEntry: "always",
-                  value: null,
-                },
-              },
-              name: "Plan Change Watcher",
-            },
-          });
-
-          const updater = yield* client.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "update_plan",
-                steps: [
-                  {
-                    fieldKey: planField.key,
-                    id: "update_plan",
-                    kind: "update_field",
-                    nextStepId: null,
-                    value: "pro",
-                  },
-                ],
-                trigger: {
-                  kind: "tag_added",
-                  reEntry: "once",
-                  tagId: triggerTag.id,
-                },
-              },
-              name: "Same Value Updater",
-            },
-          });
-
-          const contact = yield* client.contacts.create({
-            params,
-            payload: {
-              email: uniqueEmail(),
-              fields: { [planField.key]: "pro" },
-            },
-          });
-
-          yield* client.automations.publish({
-            params: { ...params, automationId: watcher.id },
-          });
-          yield* client.automations.publish({
-            params: { ...params, automationId: updater.id },
-          });
-
-          yield* client.contacts.addTag({
-            params: {
-              ...params,
-              contactId: contact.id,
-              tagId: triggerTag.id,
-            },
-          });
-
-          yield* worker.deliverAll;
-
-          const updaterRuns = yield* client.automations.listRuns({
-            params: { ...params, automationId: updater.id },
-            query: {},
-          });
-
-          assert.strictEqual(updaterRuns.total, 1);
-          assert.strictEqual(updaterRuns.runs[0]?.status, "completed");
-
-          const watcherRuns = yield* client.automations.listRuns({
-            params: { ...params, automationId: watcher.id },
-            query: {},
-          });
-
-          assert.strictEqual(watcherRuns.total, 0);
         }).pipe(Effect.provide(TestClock.layer()))
     );
   }

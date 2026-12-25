@@ -306,13 +306,7 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
     };
   });
 
-/**
- * Parses optional S3 environment variables (`S3_ENDPOINT`, `S3_BUCKET`,
- * `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`). Returns
- * `Option.none()` when none are set, or dies if only a subset of required
- * variables is set.
- */
-export const parseOptionalS3Storage = (env: {
+const parseOptionalS3Storage = (env: {
   readonly endpoint: string | undefined;
   readonly bucket: string | undefined;
   readonly region: string | undefined;

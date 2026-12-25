@@ -1,7 +1,7 @@
 import { sesProviderLayer } from "@repo/providers/ses";
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 
+import { noRedirectFetchHttpClientLayer } from "./http-client.ts";
 import { OutboundGuardFromEnv } from "./outbound-guard.ts";
 
 /**
@@ -10,12 +10,6 @@ import { OutboundGuardFromEnv } from "./outbound-guard.ts";
  * `OutboundGuard` (ADR 0010).
  */
 export const SesProviderLive = sesProviderLayer.pipe(
-  Layer.provide(
-    Layer.fresh(FetchHttpClient.layer).pipe(
-      Layer.provide(
-        Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })
-      )
-    )
-  ),
+  Layer.provide(noRedirectFetchHttpClientLayer),
   Layer.provide(OutboundGuardFromEnv)
 );

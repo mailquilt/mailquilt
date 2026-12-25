@@ -1,4 +1,3 @@
-import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
 import {
   DeliveryEventPartitions,
@@ -10,23 +9,17 @@ import {
   ContactIdSchema,
   OrganizationIdSchema,
 } from "@repo/domain";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { DeliveryEventPartitionsLive } from "../src/partitions/delivery-event-partitions.ts";
 import { TrackingEventsLive } from "../src/repositories/tracking.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
 
 const databaseWithCampaign = Effect.gen(function* databaseWithCampaign() {
-  const url = yield* emptyDatabase;
-  const client = PgClient.layer({ url: Redacted.make(url) });
-
-  yield* migrateDatabase.pipe(
-    Effect.provide(DatabaseLive),
-    Effect.provide(client)
-  );
+  const { pg } = yield* openMigratedDatabase();
+  const database = DatabaseLive.pipe(Layer.provideMerge(pg));
 
   yield* Effect.gen(function* insertCampaign() {
     const sql = yield* SqlClient.SqlClient;
@@ -34,15 +27,12 @@ const databaseWithCampaign = Effect.gen(function* databaseWithCampaign() {
     yield* sql`
       insert into campaigns (id, organization_id, subject, from_email, html)
       values ('cmp_1', 'org_1', 'Hello', 'news@acme.example', '<p>Hello</p>')`;
-  }).pipe(Effect.provide(client));
+  }).pipe(Effect.provide(pg));
 
   return Layer.mergeAll(
-    client,
-    DeliveryEventPartitionsLive.pipe(
-      Layer.provide(DatabaseLive),
-      Layer.provide(client)
-    ),
-    TrackingEventsLive.pipe(Layer.provide(DatabaseLive), Layer.provide(client))
+    pg,
+    DeliveryEventPartitionsLive.pipe(Layer.provide(database)),
+    TrackingEventsLive.pipe(Layer.provide(database))
   );
 });
 

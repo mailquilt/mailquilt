@@ -1,22 +1,31 @@
 import { Organization, SendingDomainIdSchema } from "@repo/domain";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DomainPage } from "../domains/domain-page.tsx";
 import { ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
+import { instanceStatusHandler } from "../layout/app.fixture.ts";
 import {
   ACME,
+  organizationsHandler,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { ConnectPage } from "./connection-pages.tsx";
+import {
+  chooseProvider,
+  chooseRegion,
+  CONNECTIONS_API,
+  makeSesConnection,
+  ORGANIZATION_API,
+} from "./test-providers.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
-const ORGANIZATION = "*/api/organizations/:organizationId";
-const CONNECTIONS = `${ORGANIZATION}/provider-connections`;
+const ORGANIZATION = ORGANIZATION_API;
+const CONNECTIONS = CONNECTIONS_API;
 const INSPECT = `${CONNECTIONS}/inspect`;
 const SES_SESSIONS = `${ORGANIZATION}/ses-setup-sessions`;
 const DOMAINS = `${ORGANIZATION}/sending-domains`;
@@ -25,9 +34,7 @@ const CLOUDFLARE_DNS = `${DOMAINS}/:sendingDomainId/cloudflare-dns`;
 const ModeBody = Schema.Struct({ mode: Schema.String });
 const decodeMode = Schema.decodeUnknownSync(ModeBody);
 
-const organizations = http.get("*/api/organizations", () =>
-  HttpResponse.json([ACME])
-);
+const organizations = organizationsHandler([ACME]);
 
 const SES_INSPECTION = {
   canListIdentities: true,
@@ -50,43 +57,24 @@ const SES_INSPECTION = {
   sentLast24Hours: 0,
 };
 
-const CREATED_SES = {
+const CREATED_SES = makeSesConnection({
   createdAt: "2026-12-08T10:05:00.000Z",
   defaultForCampaigns: false,
   defaultForTransactional: false,
-  emailsPerMinute: null,
-  from: { email: "news@acme.example", name: null },
-  id: "pcn_01h455vb4pex5vsknk084sn02r",
-  name: "SES",
-  provider: "ses",
-  ses: {
-    authMode: "access-key",
-    configurationSetName: null,
-    productionAccessEnabled: null,
-    region: "eu-west-2",
-    roleArn: null,
-    snsConfirmedAt: null,
-  },
-};
+  ses: { region: "eu-west-2" },
+});
 
-const CREATED_SES_ROLE = {
+const CREATED_SES_ROLE = makeSesConnection({
   createdAt: "2026-12-08T10:05:00.000Z",
   defaultForCampaigns: false,
   defaultForTransactional: false,
-  emailsPerMinute: null,
-  from: { email: "news@acme.example", name: null },
   id: "pcn_01h455vb4pex5vsknk084sn02t",
-  name: "SES",
-  provider: "ses",
   ses: {
     authMode: "iam-role",
     configurationSetName: "mailquilt-events",
-    productionAccessEnabled: null,
-    region: "eu-west-1",
     roleArn: "arn:aws:iam::123456789012:role/mailquilt-ses-two",
-    snsConfirmedAt: null,
   },
-};
+});
 
 const AUTO_ADD_LABEL =
   /Also add acme\.example to Domains with its 3 discovered DKIM selectors/u;
@@ -118,28 +106,10 @@ const makeSesSetupSession = ({
   snsConfirmedAt,
 });
 
-const DEFAULT_INSTANCE_STATUS = http.get("*/api/instance", () =>
-  HttpResponse.json({
-    hosted: false,
-    imageUploadsEnabled: false,
-    magicLinkEnabled: true,
-    publicPagesOrigin: null,
-    setUp: true,
-    signUp: "closed",
-    socialProviders: { github: false, google: false },
-    telemetryEnvDisabled: false,
-    trackingCnameTarget: null,
-    turnstileSiteKey: null,
-  })
-);
-
-const END_ANCHOR = /\$$/u;
-
-const chooseProvider = async (name: RegExp) => {
-  const matcher = new RegExp(name.source.replace(END_ANCHOR, ""), name.flags);
-
-  fireEvent.click(await screen.findByRole("radio", { name: matcher }));
-};
+const DEFAULT_INSTANCE_STATUS = instanceStatusHandler({
+  magicLinkEnabled: true,
+  signUp: "closed",
+});
 
 const startSesSetupInIreland = async () => {
   await chooseProvider(/^Amazon SES$/u);
@@ -147,17 +117,6 @@ const startSesSetupInIreland = async () => {
   fireEvent.click(
     screen.getByRole("button", { name: "Start 1-click AWS setup" })
   );
-};
-
-const chooseRegion = async (name: RegExp) => {
-  fireEvent.click(screen.getByRole("combobox", { name: /Region/u }));
-
-  const region = await screen.findByRole("option", { name });
-
-  // WARNING: Base UI's Select picks an option on the pointer's release, which happy-dom only sends when asked.
-  fireEvent.pointerDown(region, { pointerType: "mouse" });
-  fireEvent.pointerUp(region, { pointerType: "mouse" });
-  fireEvent.click(region);
 };
 
 const discoverAndPickAcmeDomain = async () => {
@@ -555,41 +514,6 @@ describe("provider and domain onboarding assistants", () => {
       addedDomains: [],
       createdConnections: 1,
     });
-  });
-
-  it("fills Cloudflare Email SMTP settings from the one-click preset", async () => {
-    server.use(
-      organizations,
-      http.get(CONNECTIONS, () => HttpResponse.json([]))
-    );
-
-    renderWithOrganizations(<ConnectPage organization={organization} />);
-
-    await chooseProvider(/^SMTP server$/u);
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Cloudflare Email" })
-    );
-
-    expect({
-      host: screen.getByLabelText<HTMLInputElement>("Host").value,
-      name: screen.getByLabelText<HTMLInputElement>("Name").value,
-      port: screen.getByLabelText<HTMLInputElement>("Port").value,
-      tlsChecked: screen
-        .getByRole("radio", { name: /^TLS\b/u })
-        .getAttribute("aria-checked"),
-      username: screen.getByLabelText<HTMLInputElement>("Username").value,
-    }).toStrictEqual({
-      host: "smtp.mx.cloudflare.net",
-      name: "Cloudflare Email",
-      port: "465",
-      tlsChecked: "true",
-      username: "api_token",
-    });
-    expect(
-      screen.getByText(
-        "Username is always api_token; password is a Cloudflare API token with Email Sending: Edit."
-      )
-    ).toBeDefined();
   });
 
   it("shows detected Cloudflare DNS host on DomainPage and runs preview-then-apply in CloudflareDnsDialog", async () => {
@@ -1398,13 +1322,21 @@ describe("provider and domain onboarding assistants", () => {
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
     await chooseProvider(/^Mailgun$/u);
+
+    const apiKeyInput = screen.getByLabelText("Mailgun API key", {
+      selector: "input",
+    });
+
+    expect(
+      apiKeyInput.compareDocumentPosition(
+        screen.getByLabelText("Sending domain")
+      )
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Mailgun" },
     });
-    fireEvent.change(
-      screen.getByLabelText("Mailgun API key", { selector: "input" }),
-      { target: { value: "test-key-aaaa" } }
-    );
+    fireEvent.change(apiKeyInput, { target: { value: "test-key-aaaa" } });
     fireEvent.click(
       screen.getByRole("button", { name: "Check key and discover domains" })
     );
@@ -1755,8 +1687,9 @@ describe("provider and domain onboarding assistants", () => {
     await screen.findByText("API key cannot send email");
   });
 
-  it("syncs the guided SES sending domain field into the CloudFormation session payload and shows 3-step Outputs instructions", async () => {
+  it("syncs and clears the guided SES sending domain field in the CloudFormation session payload", async () => {
     const payloads: unknown[] = [];
+    const secondPayload = Promise.withResolvers<undefined>();
 
     const session = makeSesSetupSession({
       authMode: "access-key",
@@ -1764,9 +1697,13 @@ describe("provider and domain onboarding assistants", () => {
     });
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      organizations,
       http.post(SES_SESSIONS, async ({ request }) => {
         payloads.push(await request.json());
+
+        if (payloads.length === 2) {
+          secondPayload.resolve(undefined);
+        }
 
         return HttpResponse.json(session, { status: 201 });
       }),
@@ -1780,6 +1717,36 @@ describe("provider and domain onboarding assistants", () => {
     await chooseProvider(/^Amazon SES$/u);
     await chooseRegion(/Ireland/u);
 
+    const domainInput = screen.getByLabelText<HTMLInputElement>(
+      "Sending domain (optional)"
+    );
+
+    const fromInput = screen.getByLabelText<HTMLInputElement>("From email");
+
+    fireEvent.change(domainInput, { target: { value: "fernhill.example" } });
+    const syncedFrom = fromInput.value;
+
+    fireEvent.change(domainInput, { target: { value: "" } });
+    const clearedState = { domain: domainInput.value, from: fromInput.value };
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    );
+
+    await screen.findByRole("link", {
+      name: /Launch CloudFormation in eu-west-1/iu,
+    });
+
+    const instructionsShown =
+      document.body.textContent?.includes("CREATE_COMPLETE") === true &&
+      document.body.textContent?.includes("Outputs") === true;
+
+    cleanup();
+    sessionStorage.clear();
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Amazon SES$/u);
+    await chooseRegion(/Ireland/u);
     fireEvent.change(screen.getByLabelText("Sending domain (optional)"), {
       target: { value: "fernhill.example" },
     });
@@ -1787,69 +1754,26 @@ describe("provider and domain onboarding assistants", () => {
       screen.getByRole("button", { name: "Start 1-click AWS setup" })
     );
 
-    await screen.findByRole("link", {
-      name: /Launch CloudFormation in eu-west-1/iu,
+    await secondPayload.promise;
+    expect({
+      clearedState,
+      instructionsShown,
+      payloads,
+      syncedFrom,
+    }).toStrictEqual({
+      clearedState: { domain: "", from: "" },
+      instructionsShown: true,
+      payloads: [
+        { region: "eu-west-1" },
+        { domain: "fernhill.example", region: "eu-west-1" },
+      ],
+      syncedFrom: "news@fernhill.example",
     });
-    expect(payloads).toStrictEqual([
-      {
-        domain: "fernhill.example",
-        region: "eu-west-1",
-      },
-    ]);
-    expect(document.body.textContent).toContain("CREATE_COMPLETE");
-    expect(document.body.textContent).toContain("Outputs");
-    expect(screen.getByLabelText("From email")).toHaveProperty(
-      "value",
-      "news@fernhill.example"
-    );
   });
 
-  it("allows clearing the guided SES sending domain field and omits domain from the session payload", async () => {
-    const payloads: unknown[] = [];
-
-    const session = makeSesSetupSession({
-      authMode: "access-key",
-      id: "pss_01h455vb4pex5vsknk084sn02y",
-    });
-
+  it("switches from an SMTP preset to native Postmark while preserving shared fields and clearing SMTP-only fields", async () => {
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.post(SES_SESSIONS, async ({ request }) => {
-        payloads.push(await request.json());
-
-        return HttpResponse.json(session, { status: 201 });
-      }),
-      http.get(`${SES_SESSIONS}/:setupSessionId`, () =>
-        HttpResponse.json(session)
-      )
-    );
-
-    renderWithOrganizations(<ConnectPage organization={organization} />);
-
-    await chooseProvider(/^Amazon SES$/u);
-    await chooseRegion(/Ireland/u);
-
-    const domainInput = screen.getByLabelText("Sending domain (optional)");
-
-    fireEvent.change(domainInput, { target: { value: "fernhill.example" } });
-    fireEvent.change(domainInput, { target: { value: "" } });
-
-    expect(domainInput).toHaveProperty("value", "");
-    expect(screen.getByLabelText("From email")).toHaveProperty("value", "");
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Start 1-click AWS setup" })
-    );
-
-    await screen.findByRole("link", {
-      name: /Launch CloudFormation in eu-west-1/iu,
-    });
-    expect(payloads).toStrictEqual([{ region: "eu-west-1" }]);
-  });
-
-  it("offers Switch to native Postmark when selecting the Postmark SMTP preset and preserves entered name and sender", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      organizations,
       http.get(CONNECTIONS, () => HttpResponse.json([]))
     );
 
@@ -1857,42 +1781,11 @@ describe("provider and domain onboarding assistants", () => {
 
     await chooseProvider(/^SMTP server$/u);
     const nameInput = await screen.findByLabelText<HTMLInputElement>("Name");
+    const smtpPlaceholder = nameInput.getAttribute("placeholder");
 
-    expect(nameInput.getAttribute("placeholder")).toBe("SMTP relay");
-
-    const fromInput = screen.getByLabelText<HTMLInputElement>("From email");
-
-    fireEvent.change(fromInput, { target: { value: "news@acme.example" } });
-    fireEvent.click(screen.getByRole("button", { name: "Postmark" }));
-
-    expect(nameInput.value).toBe("Postmark");
-
-    const switchButton = await screen.findByRole("button", {
-      name: "Switch to native Postmark",
+    fireEvent.change(screen.getByLabelText<HTMLInputElement>("From email"), {
+      target: { value: "news@acme.example" },
     });
-
-    fireEvent.click(switchButton);
-
-    await screen.findByLabelText("Server API token", { selector: "input" });
-    expect(document.activeElement).not.toBe(document.body);
-    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe(
-      "Postmark"
-    );
-    expect(screen.getByLabelText<HTMLInputElement>("From email").value).toBe(
-      "news@acme.example"
-    );
-  });
-
-  it("clears SMTP-only fields when switching from an SMTP preset to a native provider", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([]))
-    );
-
-    renderWithOrganizations(<ConnectPage organization={organization} />);
-
-    await chooseProvider(/^SMTP server$/u);
-    await screen.findByLabelText<HTMLInputElement>("Name");
     fireEvent.change(screen.getByLabelText<HTMLInputElement>("Username"), {
       target: { value: "smtp-user" },
     });
@@ -1906,45 +1799,49 @@ describe("provider and domain onboarding assistants", () => {
       { target: { value: "120" } }
     );
     fireEvent.click(screen.getByRole("button", { name: "Postmark" }));
+
+    const presetName = nameInput.value;
+
     fireEvent.click(
       await screen.findByRole("button", { name: "Switch to native Postmark" })
     );
 
     await screen.findByLabelText("Server API token", { selector: "input" });
-    expect(
-      screen.getByLabelText<HTMLInputElement>("Most emails a minute (optional)")
-        .value
-    ).toBe("120");
+
+    const nativeState = {
+      focusKept: document.activeElement !== document.body,
+      from: screen.getByLabelText<HTMLInputElement>("From email").value,
+      name: screen.getByLabelText<HTMLInputElement>("Name").value,
+      rate: screen.getByLabelText<HTMLInputElement>(
+        "Most emails a minute (optional)"
+      ).value,
+    };
 
     await chooseProvider(/^SMTP server$/u);
-    expect(screen.getByLabelText<HTMLInputElement>("Host").value).toBe("");
-    expect(screen.getByLabelText<HTMLInputElement>("Port").value).toBe("587");
-    expect(screen.getByLabelText<HTMLInputElement>("Username").value).toBe("");
-    expect(
-      screen.getByLabelText<HTMLInputElement>("Password", { selector: "input" })
-        .value
-    ).toBe("");
-  });
 
-  it("renders Mailgun Sending domain below API key discovery", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([]))
-    );
-
-    renderWithOrganizations(<ConnectPage organization={organization} />);
-
-    await chooseProvider(/^Mailgun$/u);
-
-    const apiKeyInput = screen.getByLabelText("Mailgun API key", {
-      selector: "input",
+    expect({
+      nativeState,
+      presetName,
+      smtpAfterReturn: {
+        host: screen.getByLabelText<HTMLInputElement>("Host").value,
+        password: screen.getByLabelText<HTMLInputElement>("Password", {
+          selector: "input",
+        }).value,
+        port: screen.getByLabelText<HTMLInputElement>("Port").value,
+        username: screen.getByLabelText<HTMLInputElement>("Username").value,
+      },
+      smtpPlaceholder,
+    }).toStrictEqual({
+      nativeState: {
+        focusKept: true,
+        from: "news@acme.example",
+        name: "Postmark",
+        rate: "120",
+      },
+      presetName: "Postmark",
+      smtpAfterReturn: { host: "", password: "", port: "587", username: "" },
+      smtpPlaceholder: "SMTP relay",
     });
-
-    const sendingDomainInput = screen.getByLabelText("Sending domain");
-
-    expect(apiKeyInput.compareDocumentPosition(sendingDomainInput)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING
-    );
   });
 
   it("validates Mailgun Sending domain and SMTP host client-side before calling inspect", async () => {

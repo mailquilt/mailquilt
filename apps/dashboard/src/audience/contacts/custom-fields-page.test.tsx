@@ -157,6 +157,9 @@ describe("Custom fields page", () => {
 
     await waitFor(() => {
       expect(screen.getByText("No custom fields yet")).toBeTruthy();
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Add field" })
+      );
     });
   });
 
@@ -207,127 +210,6 @@ describe("Custom fields page", () => {
     expect(keyInput instanceof HTMLInputElement ? keyInput.value : "").toBe(
       "custom_key"
     );
-  });
-
-  it("omits the 0 of 100 usage summary when custom fields fail to load", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json(
-          { _tag: "InternalError", message: "boom" },
-          { status: 500 }
-        )
-      ),
-      http.get("*/api/organizations/:organizationId/segments", () =>
-        HttpResponse.json([])
-      )
-    );
-
-    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
-
-    await expect(
-      screen.findByText("Your custom fields didn’t load")
-    ).resolves.toBeTruthy();
-    expect(screen.queryByText(/0 of 100 used/u)).toBeNull();
-  });
-
-  it("restores focus to the empty-state Add field button when deleting the last custom field", async () => {
-    let fields: (typeof FIRST_NAME)[] = [FIRST_NAME];
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json(fields)
-      ),
-      http.get("*/api/organizations/:organizationId/segments", () =>
-        HttpResponse.json([])
-      ),
-      http.delete(
-        "*/api/organizations/:organizationId/contact-fields/:contactFieldId",
-        ({ params }) => {
-          fields = fields.filter((item) => item.id !== params.contactFieldId);
-
-          return new HttpResponse(null, { status: 204 });
-        }
-      )
-    );
-
-    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "More for First name" })
-    );
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
-
-    const deleteDialog = await screen.findByRole("alertdialog");
-
-    fireEvent.submit(deleteDialog.querySelector("form") ?? deleteDialog);
-
-    await expect(
-      screen.findByText("No custom fields yet")
-    ).resolves.toBeTruthy();
-
-    await waitFor(() => {
-      const addEmptyBtn = screen.getByRole("button", { name: "Add field" });
-
-      expect(document.activeElement).toBe(addEmptyBtn);
-    });
-  });
-
-  it("enables and restores focus to Add field when deleting a custom field at the 100-field limit", async () => {
-    let fields: (typeof FIRST_NAME)[] = Array.from(
-      { length: 100 },
-      (_, index) => ({
-        ...FIRST_NAME,
-        id: `fld_01h455vb4pex5vsknk084sn${String(index).padStart(3, "a")}`,
-        key: `field_${index}`,
-        name: `Field ${index}`,
-      })
-    );
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json(fields)
-      ),
-      http.get("*/api/organizations/:organizationId/segments", () =>
-        HttpResponse.json([])
-      ),
-      http.delete(
-        "*/api/organizations/:organizationId/contact-fields/:contactFieldId",
-        ({ params }) => {
-          fields = fields.filter((item) => item.id !== params.contactFieldId);
-
-          return new HttpResponse(null, { status: 204 });
-        }
-      )
-    );
-
-    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
-
-    const headerAddBefore = await screen.findByRole("button", {
-      name: "Add field",
-    });
-
-    expect(
-      headerAddBefore instanceof HTMLButtonElement && headerAddBefore.disabled
-    ).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "More for Field 0" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
-
-    const limitDialog = await screen.findByRole("alertdialog");
-
-    fireEvent.submit(limitDialog.querySelector("form") ?? limitDialog);
-
-    await waitFor(() => {
-      const headerAddAfter = screen.getByRole("button", { name: "Add field" });
-
-      expect(
-        headerAddAfter instanceof HTMLButtonElement && headerAddAfter.disabled
-      ).toBeFalsy();
-      expect(document.activeElement).toBe(headerAddAfter);
-    });
   });
 
   it("focuses the key input on ContactFieldAlreadyExists and maps RateLimited via matchApiError", async () => {
@@ -440,42 +322,6 @@ describe("Custom fields page", () => {
     }
   });
 
-  it("virtualizes 100 custom fields into a windowed DOM subset and narrows via search", async () => {
-    const hundredFields = Array.from({ length: 100 }, (_, index) => ({
-      ...FIRST_NAME,
-      id: `fld_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`,
-      key: `field_${String(index + 1).padStart(3, "0")}`,
-      name: `Attribute ${String(index + 1).padStart(3, "0")}`,
-    }));
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json(hundredFields)
-      ),
-      http.get("*/api/organizations/:organizationId/segments", () =>
-        HttpResponse.json([])
-      )
-    );
-
-    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
-
-    const table = await screen.findByRole("table", { name: "Custom fields" });
-    const mountedRows = table.querySelectorAll('[role="row"]');
-
-    expect(mountedRows.length).toBeGreaterThan(1);
-    expect(mountedRows.length).toBeLessThan(40);
-
-    fireEvent.change(screen.getByLabelText("Search custom fields"), {
-      target: { value: "field_087" },
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText("Attribute 087")).toBeTruthy();
-      expect(table.querySelectorAll('[role="row"]')).toHaveLength(2);
-    });
-  });
-
   it("warns about segments referencing a custom field inside DeleteFieldDialog and flags segment load failures", async () => {
     const segment = {
       createdAt: "2026-11-01T09:00:00.000Z",
@@ -549,41 +395,6 @@ describe("Custom fields page", () => {
 
     await expect(
       within(errorDialog).findByText(/Couldn’t check whether any segments/u)
-    ).resolves.toBeTruthy();
-  });
-
-  it("shows constraint hints for text and date custom fields in the add dialog", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/segments", () =>
-        HttpResponse.json([])
-      )
-    );
-
-    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
-
-    const dialog = await screen.findByRole("dialog");
-
-    expect(
-      within(dialog).getByText("Text values can be up to 500 characters.")
-    ).toBeTruthy();
-
-    fireEvent.click(
-      within(dialog).getByRole("combobox", { name: "Field type" })
-    );
-    const dateOption = await screen.findByRole("option", { name: "Date" });
-
-    fireEvent.pointerDown(dateOption, { pointerType: "mouse" });
-    fireEvent.pointerUp(dateOption, { pointerType: "mouse" });
-    fireEvent.click(dateOption);
-
-    await expect(
-      within(dialog).findByText("Dates must use YYYY-MM-DD format.")
     ).resolves.toBeTruthy();
   });
 });

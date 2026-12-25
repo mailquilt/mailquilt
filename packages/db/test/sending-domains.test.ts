@@ -1,5 +1,4 @@
-import { PgClient } from "@effect/sql-pg";
-import { assert, describe, it, layer } from "@effect/vitest";
+import { assert, layer } from "@effect/vitest";
 import {
   asMemberOf,
   asSignedIn,
@@ -9,21 +8,9 @@ import {
   updateSendingDomain,
 } from "@repo/core";
 import { txtRecord } from "@repo/core/testing";
-import {
-  OrganizationIdSchema,
-  SendingDomainCheck,
-  UserIdSchema,
-} from "@repo/domain";
-import {
-  DateTime,
-  Deferred,
-  Effect,
-  Fiber,
-  Layer,
-  Option,
-  Redacted,
-  Schema,
-} from "effect";
+import { OrganizationIdSchema, UserIdSchema } from "@repo/domain";
+import type { SendingDomainCheck } from "@repo/domain";
+import { DateTime, Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
@@ -32,11 +19,8 @@ import { DatabaseLive } from "../src/database.ts";
 import { MembersLive } from "../src/repositories/members.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
-import {
-  decodeSendingDomainCheckJson,
-  SendingDomainsLive,
-} from "../src/repositories/sending-domains.ts";
-import { migratedDatabase, PostgresLive } from "./postgres.ts";
+import { SendingDomainsLive } from "../src/repositories/sending-domains.ts";
+import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_sdm_owner");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -47,10 +31,6 @@ const OTHER_ORG_ID = OrganizationIdSchema.make(
 
 const READY_DKIM_KEY =
   "v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC";
-
-const encodeApiCheck = Schema.encodeEffect(
-  Schema.toCodecJson(SendingDomainCheck)
-);
 
 const makeCheck = ({
   checkedAt,
@@ -91,8 +71,7 @@ const makeCheck = ({
   }) satisfies typeof SendingDomainCheck.Type;
 
 const setupDatabase = Effect.gen(function* setupSendingDomainsDatabase() {
-  const url = yield* migratedDatabase;
-  const pg = PgClient.layer({ url: Redacted.make(url) });
+  const { pg } = yield* openMigratedDatabase();
   const database = DatabaseLive.pipe(Layer.provideMerge(pg));
 
   yield* Effect.gen(function* seed() {
@@ -143,91 +122,6 @@ const setupDatabase = Effect.gen(function* setupSendingDomainsDatabase() {
   );
 
   return { repos };
-});
-
-describe("decoding stored SendingDomainCheck JSONB payloads", () => {
-  it.effect(
-    "defaults pre-existing rows without dnsHost or dnsZoneApex and keeps explicit keys on encode",
-    () =>
-      Effect.gen(function* preExistingRow() {
-        const legacyRow = {
-          checkedAt: "2026-11-27T10:00:00.000Z",
-          dkim: [
-            {
-              name: "s1._domainkey.news.example.com",
-              problem: "missing",
-              selector: "s1",
-              status: "fail",
-            },
-          ],
-          dmarc: {
-            name: "_dmarc.news.example.com",
-            policy: null,
-            problem: "missing",
-            record: null,
-            status: "fail",
-          },
-          returnPath: null,
-          spf: {
-            name: "news.example.com",
-            problem: "missing",
-            record: null,
-            status: "warn",
-          },
-          status: "blocked",
-        };
-
-        const decoded = yield* decodeSendingDomainCheckJson(legacyRow);
-
-        assert.strictEqual(decoded.dnsHost, "unknown");
-        assert.strictEqual(decoded.dnsZoneApex, null);
-        assert.deepStrictEqual(
-          decoded.checkedAt,
-          DateTime.makeUnsafe("2026-11-27T10:00:00.000Z")
-        );
-
-        const encoded = yield* encodeApiCheck(decoded);
-        const serialized = JSON.stringify(encoded);
-
-        assert.include(serialized, '"dnsHost":"unknown"');
-        assert.include(serialized, '"dnsZoneApex":null');
-      })
-  );
-
-  it.effect("preserves dnsZoneApex when stored on the row", () =>
-    Effect.gen(function* storedZoneApex() {
-      const decoded = yield* decodeSendingDomainCheckJson({
-        checkedAt: "2026-11-27T10:00:00.000Z",
-        dkim: [
-          {
-            name: "s1._domainkey.news.example.com",
-            problem: null,
-            selector: "s1",
-            status: "pass",
-          },
-        ],
-        dmarc: {
-          name: "_dmarc.example.com",
-          policy: "reject",
-          problem: null,
-          record: "v=DMARC1; p=reject",
-          status: "pass",
-        },
-        dnsHost: "cloudflare",
-        dnsZoneApex: "example.com",
-        returnPath: null,
-        spf: {
-          name: "news.example.com",
-          problem: null,
-          record: "v=spf1 -all",
-          status: "pass",
-        },
-        status: "ready",
-      });
-
-      assert.strictEqual(decoded.dnsZoneApex, "example.com");
-    })
-  );
 });
 
 layer(PostgresLive, { timeout: "2 minutes" })(

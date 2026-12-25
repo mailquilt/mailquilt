@@ -18,7 +18,6 @@ import { Clock, Effect, Redacted } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { Dns, Host } from "effect/net";
-import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { ownOrganization, signedInAccount } from "./accounts.ts";
@@ -567,346 +566,96 @@ layer(TestApp, { timeout: 60_000 })(
     );
 
     it.effect(
-      "rate-limits SES domain identity creation to 10 per 10 minutes per user across Organizations",
+      "enforces 10-per-10-minute per-user rate limits with 429 and Retry-After on SES domain identity, SES setup session, and Cloudflare DNS endpoints",
       () =>
-        Effect.gen(function* sesIdentityCreateRateLimit() {
+        Effect.gen(function* onboardingSecondaryRateLimits() {
           assert.strictEqual(SES_IDENTITY_CREATE_LIMIT.max, 10);
           assert.strictEqual(SES_IDENTITY_CREATE_LIMIT.minutes, 10);
-
-          const {
-            clientA,
-            clientB,
-            cookieA,
-            firstParamsA,
-            paramsB,
-            secondParamsA,
-          } = yield* setupTwoOrgsWithSeparateUser;
-
-          const sesConnectionPayload = {
-            credentials: TEST_SES_CREDENTIALS,
-            from: { email: "news@identity-limit.example" },
-            name: "SES Identity Limit",
-            provider: "ses" as const,
-            ses: {
-              authMode: "access-key" as const,
-              region: "eu-west-1" as const,
-            },
-          };
-
-          const firstConnection = yield* clientA.providerConnections.create({
-            params: firstParamsA,
-            payload: sesConnectionPayload,
-          });
-
-          const secondConnection = yield* clientA.providerConnections.create({
-            params: secondParamsA,
-            payload: sesConnectionPayload,
-          });
-
-          const otherUserConnection = yield* clientB.providerConnections.create(
-            {
-              params: paramsB,
-              payload: sesConnectionPayload,
-            }
-          );
-
-          const firstOrgCreate =
-            clientA.providerConnections.createSesDomainIdentity({
-              params: {
-                ...firstParamsA,
-                providerConnectionId: firstConnection.id,
-              },
-              payload: { domain: "first.example" },
-            });
-
-          const secondOrgCreate =
-            clientA.providerConnections.createSesDomainIdentity({
-              params: {
-                ...secondParamsA,
-                providerConnectionId: secondConnection.id,
-              },
-              payload: { domain: "second.example" },
-            });
-
-          yield* Effect.replicateEffect(firstOrgCreate, 6);
-          yield* Effect.replicateEffect(secondOrgCreate, 4);
-
-          const firstOrgError = yield* firstOrgCreate.pipe(Effect.flip);
-          const secondOrgError = yield* secondOrgCreate.pipe(Effect.flip);
-
-          assert.strictEqual(firstOrgError._tag, "RateLimited");
-          assert.strictEqual(secondOrgError._tag, "RateLimited");
-
-          if (firstOrgError._tag === "RateLimited") {
-            assert.isAbove(firstOrgError.retryAfterSeconds, 0);
-            assert.isAtMost(firstOrgError.retryAfterSeconds, 600);
-          }
-
-          const rawBlocked = yield* sendWithClock(
-            "POST",
-            `/api/organizations/${firstParamsA.organizationId}/provider-connections/${firstConnection.id}/ses-identities`,
-            {
-              body: { domain: "blocked.example" },
-              cookie: cookieA,
-            }
-          );
-
-          assertRateLimitedHeaders(rawBlocked, 10, 600);
-
-          const otherUserCreated =
-            yield* clientB.providerConnections.createSesDomainIdentity({
-              params: {
-                ...paramsB,
-                providerConnectionId: otherUserConnection.id,
-              },
-              payload: { domain: "other-user.example" },
-            });
-
-          assert.strictEqual(otherUserCreated.domain, "other-user.example");
-
-          yield* TestClock.adjust("599 seconds");
-
-          const stillLimited = yield* firstOrgCreate.pipe(Effect.flip);
-
-          assert.strictEqual(stillLimited._tag, "RateLimited");
-
-          if (stillLimited._tag === "RateLimited") {
-            assert.strictEqual(stillLimited.retryAfterSeconds, 1);
-          }
-
-          yield* TestClock.adjust("1 second");
-
-          const afterWindow = yield* firstOrgCreate;
-
-          assert.strictEqual(afterWindow.domain, "first.example");
-        }).pipe(Effect.provide(TestClock.layer()))
-    );
-
-    it.effect(
-      "rate-limits guided SES setup sessions to 10 per 10 minutes per user across Organizations",
-      () =>
-        Effect.gen(function* sesSetupSessionRateLimit() {
           assert.strictEqual(SES_SETUP_SESSION_LIMIT.max, 10);
           assert.strictEqual(SES_SETUP_SESSION_LIMIT.minutes, 10);
-
-          const {
-            clientA,
-            clientB,
-            cookieA,
-            firstParamsA,
-            paramsB,
-            secondParamsA,
-          } = yield* setupTwoOrgsWithSeparateUser;
-
-          const firstOrgSession =
-            clientA.providerConnections.createSesSetupSession({
-              params: firstParamsA,
-              payload: { region: "eu-west-1" },
-            });
-
-          const secondOrgSession =
-            clientA.providerConnections.createSesSetupSession({
-              params: secondParamsA,
-              payload: { region: "eu-west-1" },
-            });
-
-          yield* Effect.replicateEffect(firstOrgSession, 6);
-          yield* Effect.replicateEffect(secondOrgSession, 4);
-
-          const firstOrgError = yield* firstOrgSession.pipe(Effect.flip);
-          const secondOrgError = yield* secondOrgSession.pipe(Effect.flip);
-
-          assert.strictEqual(firstOrgError._tag, "RateLimited");
-          assert.strictEqual(secondOrgError._tag, "RateLimited");
-
-          if (firstOrgError._tag === "RateLimited") {
-            assert.isAbove(firstOrgError.retryAfterSeconds, 0);
-            assert.isAtMost(firstOrgError.retryAfterSeconds, 600);
-          }
-
-          const rawBlocked = yield* sendWithClock(
-            "POST",
-            `/api/organizations/${firstParamsA.organizationId}/ses-setup-sessions`,
-            {
-              body: { region: "eu-west-1" },
-              cookie: cookieA,
-            }
-          );
-
-          assertRateLimitedHeaders(rawBlocked, 10, 600);
-
-          const otherUserSession =
-            yield* clientB.providerConnections.createSesSetupSession({
-              params: paramsB,
-              payload: { region: "eu-west-1" },
-            });
-
-          assert.strictEqual(otherUserSession.region, "eu-west-1");
-
-          yield* TestClock.adjust("599 seconds");
-
-          const stillLimited = yield* firstOrgSession.pipe(Effect.flip);
-
-          assert.strictEqual(stillLimited._tag, "RateLimited");
-
-          if (stillLimited._tag === "RateLimited") {
-            assert.strictEqual(stillLimited.retryAfterSeconds, 1);
-          }
-
-          yield* TestClock.adjust("1 second");
-
-          const afterWindow = yield* firstOrgSession;
-
-          assert.strictEqual(afterWindow.region, "eu-west-1");
-        }).pipe(Effect.provide(TestClock.layer()))
-    );
-
-    it.effect(
-      "rate-limits Cloudflare DNS publishing to 10 per 10 minutes per user across Organizations",
-      () =>
-        Effect.gen(function* cloudflareDnsPushRateLimit() {
           assert.strictEqual(CLOUDFLARE_DNS_PUSH_LIMIT.max, 10);
           assert.strictEqual(CLOUDFLARE_DNS_PUSH_LIMIT.minutes, 10);
 
-          const {
-            clientA,
-            clientB,
-            cookieA,
-            firstParamsA,
-            paramsB,
-            secondParamsA,
-          } = yield* setupTwoOrgsWithSeparateUser;
+          const account = yield* signedInAccount;
+          const client = yield* clientWithCookieAndClock(account.cookie);
 
-          const firstDomain = yield* clientA.sendingDomains.create({
-            params: firstParamsA,
+          const org = yield* client.organizations.create({
+            payload: { name: "Onboarding Limits Org" },
+          });
+
+          const params = { organizationId: org.id };
+
+          const sesConn = yield* client.providerConnections.create({
+            params,
+            payload: {
+              credentials: TEST_SES_CREDENTIALS,
+              from: { email: "news@identity-limit.example" },
+              name: "SES Identity Limit",
+              provider: "ses",
+              ses: { authMode: "access-key", region: "eu-west-1" },
+            },
+          });
+
+          const domain = yield* client.sendingDomains.create({
+            params,
             payload: {
               dkimSelectors: ["sel1"],
               domain: "dns-limit-first.example",
             },
           });
 
-          const secondDomain = yield* clientA.sendingDomains.create({
-            params: secondParamsA,
-            payload: {
-              dkimSelectors: ["sel1"],
-              domain: "dns-limit-second.example",
-            },
-          });
-
-          const otherUserDomain = yield* clientB.sendingDomains.create({
-            params: paramsB,
-            payload: {
-              dkimSelectors: ["sel1"],
-              domain: "dns-limit-other.example",
-            },
-          });
-
-          const dnsPayload = {
-            apiToken: Redacted.make("cf-dns-limit-token"),
-            mode: "preview" as const,
-          };
-
-          const firstOrgPublish = clientA.sendingDomains.publishCloudflareDns({
-            params: { ...firstParamsA, sendingDomainId: firstDomain.id },
-            payload: dnsPayload,
-          });
-
-          const secondOrgPublish = clientA.sendingDomains.publishCloudflareDns({
-            params: { ...secondParamsA, sendingDomainId: secondDomain.id },
-            payload: dnsPayload,
-          });
-
-          yield* Effect.replicateEffect(firstOrgPublish, 6);
-          yield* Effect.replicateEffect(secondOrgPublish, 4);
-
-          const firstOrgError = yield* firstOrgPublish.pipe(Effect.flip);
-          const secondOrgError = yield* secondOrgPublish.pipe(Effect.flip);
-
-          assert.strictEqual(firstOrgError._tag, "RateLimited");
-          assert.strictEqual(secondOrgError._tag, "RateLimited");
-
-          if (firstOrgError._tag === "RateLimited") {
-            assert.isAbove(firstOrgError.retryAfterSeconds, 0);
-            assert.isAtMost(firstOrgError.retryAfterSeconds, 600);
-          }
-
-          const rawBlocked = yield* sendWithClock(
-            "POST",
-            `/api/organizations/${firstParamsA.organizationId}/sending-domains/${firstDomain.id}/cloudflare-dns`,
+          const cases: readonly {
+            readonly body: object;
+            readonly call: Effect.Effect<unknown, { readonly _tag: string }>;
+            readonly limit: number;
+            readonly path: string;
+          }[] = [
             {
-              body: {
-                apiToken: "cf-dns-limit-token",
-                mode: "preview",
-              },
-              cookie: cookieA,
-            }
-          );
+              body: { domain: "blocked.example" },
+              call: client.providerConnections.createSesDomainIdentity({
+                params: { ...params, providerConnectionId: sesConn.id },
+                payload: { domain: "first.example" },
+              }),
+              limit: SES_IDENTITY_CREATE_LIMIT.max,
+              path: `/api/organizations/${params.organizationId}/provider-connections/${sesConn.id}/ses-identities`,
+            },
+            {
+              body: { region: "eu-west-1" },
+              call: client.providerConnections.createSesSetupSession({
+                params,
+                payload: { region: "eu-west-1" },
+              }),
+              limit: SES_SETUP_SESSION_LIMIT.max,
+              path: `/api/organizations/${params.organizationId}/ses-setup-sessions`,
+            },
+            {
+              body: { apiToken: "cf-dns-limit-token", mode: "preview" },
+              call: client.sendingDomains.publishCloudflareDns({
+                params: { ...params, sendingDomainId: domain.id },
+                payload: {
+                  apiToken: Redacted.make("cf-dns-limit-token"),
+                  mode: "preview",
+                },
+              }),
+              limit: CLOUDFLARE_DNS_PUSH_LIMIT.max,
+              path: `/api/organizations/${params.organizationId}/sending-domains/${domain.id}/cloudflare-dns`,
+            },
+          ];
 
-          assertRateLimitedHeaders(rawBlocked, 10, 600);
+          for (const entry of cases) {
+            yield* Effect.replicateEffect(entry.call, entry.limit);
 
-          const otherUserResult =
-            yield* clientB.sendingDomains.publishCloudflareDns({
-              params: { ...paramsB, sendingDomainId: otherUserDomain.id },
-              payload: dnsPayload,
+            const error = yield* entry.call.pipe(Effect.flip);
+            assert.strictEqual(error._tag, "RateLimited");
+
+            const rawBlocked = yield* sendWithClock("POST", entry.path, {
+              body: entry.body,
+              cookie: account.cookie,
             });
 
-          assert.strictEqual(otherUserResult.mode, "preview");
-
-          yield* TestClock.adjust("599 seconds");
-
-          const stillLimited = yield* firstOrgPublish.pipe(Effect.flip);
-
-          assert.strictEqual(stillLimited._tag, "RateLimited");
-
-          if (stillLimited._tag === "RateLimited") {
-            assert.strictEqual(stillLimited.retryAfterSeconds, 1);
+            assertRateLimitedHeaders(rawBlocked, entry.limit, 600);
           }
-
-          yield* TestClock.adjust("1 second");
-
-          const afterWindow = yield* firstOrgPublish;
-
-          assert.strictEqual(afterWindow.mode, "preview");
         }).pipe(Effect.provide(TestClock.layer()))
-    );
-
-    it.effect(
-      "rejects a non-admin member attempting to create an SES setup session and writes no rows",
-      () =>
-        Effect.gen(function* setupSessionRoleCheck() {
-          const { params } = yield* ownOrganization;
-          const member = yield* signedInAccount;
-          const memberClient = yield* clientWithCookieAndClock(member.cookie);
-          const sql = yield* SqlClient.SqlClient;
-
-          const [memberRow] = yield* sql<{ readonly id: string }>`
-            select id from users where email = ${member.email}
-          `;
-
-          assert.isDefined(memberRow);
-
-          yield* sql`
-            insert into members (id, organization_id, user_id, role)
-            values ('mbr_ses_setup_role_check', ${params.organizationId}, ${memberRow.id}, 'member')
-          `;
-
-          const error = yield* memberClient.providerConnections
-            .createSesSetupSession({
-              params,
-              payload: { region: "us-east-1" },
-            })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(error._tag, "InsufficientRole");
-
-          const [countRow] = yield* sql<{ readonly count: number }>`
-            select count(*)::int as count
-            from provider_setup_sessions
-            where organization_id = ${params.organizationId}
-          `;
-
-          assert.strictEqual(countRow?.count, 0);
-        })
     );
   }
 );

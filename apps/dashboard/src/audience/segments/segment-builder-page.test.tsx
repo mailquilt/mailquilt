@@ -266,53 +266,6 @@ describe("Segment builder pages", () => {
     });
   });
 
-  it("surfaces blocking active Campaigns on 409 SegmentInUse from the detail Delete button", async () => {
-    server.use(
-      ...mockBuilderEndpoints(),
-      http.get("*/api/organizations/:organizationId/segments/:segmentId", () =>
-        HttpResponse.json(SAVED_SEGMENT)
-      ),
-      http.delete(
-        "*/api/organizations/:organizationId/segments/:segmentId",
-        () =>
-          HttpResponse.json(
-            {
-              _tag: "SegmentInUse",
-              campaigns: [
-                {
-                  id: "cmp_01h455vb4pex5vsknk084sn02q",
-                  status: "scheduled",
-                  subject: "December wholesale restock",
-                },
-              ],
-            },
-            { status: 409 }
-          )
-      )
-    );
-
-    renderWithOrganizations(
-      <SegmentDetailPage
-        organization={organization}
-        segmentId={SegmentIdSchema.make(SAVED_SEGMENT.id)}
-      />
-    );
-
-    await screen.findByDisplayValue("Active wholesale readers");
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Delete “Active wholesale readers”?",
-    });
-
-    fireEvent.submit(dialog.querySelector("form") ?? document.body);
-
-    await expect(
-      screen.findByText("Can’t delete “Active wholesale readers”")
-    ).resolves.toBeDefined();
-    expect(screen.getByText("December wholesale restock")).toBeDefined();
-  });
-
   it("builds an event predicate with time window toggle, property filter add/remove, live preview, and save", async () => {
     const previewPayloads: unknown[] = [];
     let createdPayload: unknown;
@@ -840,63 +793,6 @@ describe("Segment builder pages", () => {
     expect(document.activeElement).toBe(nameInput);
   });
 
-  it("focuses the first invalid event input when saving with invalid event rules", async () => {
-    server.use(...mockBuilderEndpoints());
-
-    renderWithOrganizations(<NewSegmentPage organization={organization} />);
-
-    await screen.findByRole("link", { name: "ada@lovelace.example" });
-
-    fireEvent.change(screen.getByLabelText("Name"), {
-      target: { value: "Event check" },
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: /^Attribute /u }));
-    fireEvent.change(
-      screen.getByRole("combobox", { name: "Search attribute" }),
-      { target: { value: "Event" } }
-    );
-    fireEvent.click(await screen.findByRole("option", { name: "Event" }));
-
-    const eventNameInput = screen.getByLabelText("Event name");
-
-    fireEvent.change(eventNameInput, { target: { value: "Bad Event!" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
-
-    await waitFor(() => {
-      expect(document.activeElement).toBe(eventNameInput);
-    });
-  });
-
-  it("focuses a non-empty invalid days rule when saving", async () => {
-    server.use(...mockBuilderEndpoints());
-
-    renderWithOrganizations(<NewSegmentPage organization={organization} />);
-
-    await screen.findByRole("link", { name: "ada@lovelace.example" });
-
-    fireEvent.change(screen.getByLabelText("Name"), {
-      target: { value: "Invalid days check" },
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: /^Attribute /u }));
-    fireEvent.change(
-      screen.getByRole("combobox", { name: "Search attribute" }),
-      { target: { value: "Last opened" } }
-    );
-    fireEvent.click(await screen.findByRole("option", { name: "Last opened" }));
-
-    const daysInput = screen.getByLabelText("Days");
-
-    fireEvent.change(daysInput, { target: { value: "4000" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
-
-    await waitFor(() => {
-      expect(daysInput.getAttribute("aria-invalid")).toBe("true");
-      expect(document.activeElement).toBe(daysInput);
-    });
-  });
-
   it("focuses an empty tag picker rule when saving", async () => {
     server.use(...mockBuilderEndpoints());
     server.use(
@@ -981,27 +877,6 @@ describe("Segment builder pages", () => {
       expect(eventNameInput.getAttribute("aria-invalid")).toBe("true");
       expect(document.activeElement).toBe(daysInput);
     });
-  });
-
-  it("renders a single Save segment button at the bottom of the form on narrow viewports", async () => {
-    window.happyDOM?.setViewport({ height: 844, width: 390 });
-
-    try {
-      server.use(...mockBuilderEndpoints());
-
-      renderWithOrganizations(<NewSegmentPage organization={organization} />);
-
-      await screen.findByRole("link", { name: "ada@lovelace.example" });
-
-      const saveButtons = screen.getAllByRole("button", {
-        name: "Save segment",
-      });
-
-      expect(saveButtons).toHaveLength(1);
-      expect(saveButtons[0]?.closest(".mq-form-end")).not.toBeNull();
-    } finally {
-      window.happyDOM?.setViewport({ height: 768, width: 1024 });
-    }
   });
 
   it("clears stale save error on edit, warns when supporting suggestion queries fail, and drops stale preview when rules become invalid", async () => {

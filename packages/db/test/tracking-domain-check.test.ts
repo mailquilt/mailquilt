@@ -1,17 +1,15 @@
-import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
 import { asMemberOf, asSignedIn, Organizations, Sessions } from "@repo/core";
 import { DomainName, OrganizationIdSchema, UserIdSchema } from "@repo/domain";
 import type { TrackingDomainCheck } from "@repo/domain";
-import { DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_tdc_owner");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -36,11 +34,8 @@ const makeCheck = ({
   }) satisfies typeof TrackingDomainCheck.Type;
 
 const setupDatabase = Effect.gen(function* setupTrackingDomainDatabase() {
-  const url = yield* emptyDatabase;
-  const pg = PgClient.layer({ url: Redacted.make(url) });
+  const { pg } = yield* openMigratedDatabase();
   const database = DatabaseLive.pipe(Layer.provideMerge(pg));
-
-  yield* migrateDatabase.pipe(Effect.provide(database));
 
   yield* Effect.gen(function* seed() {
     const sql = yield* SqlClient.SqlClient;

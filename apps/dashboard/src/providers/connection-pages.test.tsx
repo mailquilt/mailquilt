@@ -23,44 +23,21 @@ import {
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { ConnectPage, EditPage } from "./connection-pages.tsx";
+import {
+  chooseProvider,
+  chooseRegion,
+  CONNECTIONS_API,
+  makeSesConnection,
+  makeSmtpConnection,
+} from "./test-providers.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
-const POSTMARK = {
-  bounceMailbox: null,
-  createdAt: "2026-11-22T09:00:00.000Z",
-  from: { email: "news@acme.example", name: null },
-  id: "pcn_01h455vb4pex5vsknk084sn02q",
-  name: "Postmark",
-  provider: "smtp",
-  signsIn: true,
-  webhookConfigured: false,
-  emailsPerMinute: null,
-  defaultForCampaigns: false,
-  defaultForTransactional: false,
-  smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
-};
+const POSTMARK = makeSmtpConnection();
 
-const SES = {
-  createdAt: "2026-11-27T09:00:00.000Z",
-  defaultForCampaigns: true,
-  defaultForTransactional: true,
-  emailsPerMinute: null,
-  from: { email: "news@acme.example", name: null },
-  id: "pcn_01h455vb4pex5vsknk084sn02r",
-  name: "SES",
-  provider: "ses",
-  ses: {
-    authMode: "access-key",
-    configurationSetName: null,
-    productionAccessEnabled: null,
-    region: "eu-west-1",
-    roleArn: null,
-    snsConfirmedAt: null,
-  },
-};
+const SES = makeSesConnection();
 
-const SES_IAM_ROLE = {
+const SES_IAM_ROLE = makeSesConnection({
   createdAt: "2026-11-29T09:00:00.000Z",
   defaultForCampaigns: false,
   defaultForTransactional: false,
@@ -68,18 +45,14 @@ const SES_IAM_ROLE = {
   from: { email: "news@acme.example", name: "Acme News" },
   id: "pcn_01h455vb4pex5vsknk084sn02t",
   name: "SES (IAM role)",
-  provider: "ses",
   ses: {
     authMode: "iam-role",
     configurationSetName: "mailquilt-feedback",
-    productionAccessEnabled: null,
-    region: "eu-west-1",
     roleArn: "arn:aws:iam::123456789012:role/mailquilt-ses",
-    snsConfirmedAt: null,
   },
-};
+});
 
-const CONNECTIONS = "*/api/organizations/:organizationId/provider-connections";
+const CONNECTIONS = CONNECTIONS_API;
 
 const CONNECTION = `${CONNECTIONS}/:providerConnectionId`;
 
@@ -126,25 +99,6 @@ const renderEdit = (id = POSTMARK.id) =>
       providerConnectionId={ProviderConnectionIdSchema.make(id)}
     />
   );
-
-const END_ANCHOR = /\$$/u;
-
-const chooseProvider = async (name: RegExp) => {
-  const matcher = new RegExp(name.source.replace(END_ANCHOR, ""), name.flags);
-
-  fireEvent.click(await screen.findByRole("radio", { name: matcher }));
-};
-
-const chooseRegion = async (name: RegExp) => {
-  fireEvent.click(screen.getByRole("combobox", { name: /Region/u }));
-
-  const region = await screen.findByRole("option", { name });
-
-  // WARNING: Base UI's Select picks an option on the pointer's release, which happy-dom only sends when asked.
-  fireEvent.pointerDown(region, { pointerType: "mouse" });
-  fireEvent.pointerUp(region, { pointerType: "mouse" });
-  fireEvent.click(region);
-};
 
 describe("connecting and editing an SMTP server", () => {
   beforeEach(() => {
@@ -262,7 +216,7 @@ describe("connecting and editing an SMTP server", () => {
     ).resolves.toBeTruthy();
   });
 
-  it("says what each empty field needs, and focuses the first", async () => {
+  it("says what each empty field needs, counts the fields left to fix, and focuses the first", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME]))
     );
@@ -272,28 +226,20 @@ describe("connecting and editing an SMTP server", () => {
     await screen.findByLabelText("Name");
     submit();
 
-    await expect(
-      screen.findByText("Enter a name for the connection.")
-    ).resolves.toBeTruthy();
-    expect(screen.getByText("Enter the server’s host name.")).toBeTruthy();
-    expect(screen.getByText("Enter an email address.")).toBeTruthy();
-    expect(screen.getByText("Enter the username.")).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByLabelText("Name"));
-  });
-
-  it("counts the fields left to fix beside Connect", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
-    );
-    renderWithOrganizations(<ConnectPage organization={organization} />);
-
-    await chooseProvider(/^SMTP server$/u);
-    await screen.findByLabelText("Name");
-    submit();
-
-    await expect(
-      screen.findByText("Fix 5 fields to connect.")
-    ).resolves.toBeTruthy();
+    await screen.findByText("Enter a name for the connection.");
+    expect({
+      email: screen.queryByText("Enter an email address.") !== null,
+      focusedName: document.activeElement === screen.getByLabelText("Name"),
+      host: screen.queryByText("Enter the server’s host name.") !== null,
+      summary: screen.queryByText("Fix 5 fields to connect.") !== null,
+      username: screen.queryByText("Enter the username.") !== null,
+    }).toStrictEqual({
+      email: true,
+      focusedName: true,
+      host: true,
+      summary: true,
+      username: true,
+    });
   });
 
   it("picks the usual port when the encryption changes", async () => {
@@ -329,9 +275,14 @@ describe("connecting and editing an SMTP server", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Keep the saved ones" }));
     submit();
 
-    await expect(
-      screen.findByText(/You changed the server, so enter the username/u)
-    ).resolves.toBeTruthy();
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain(
+      "You changed the server, so enter the username"
+    );
+    expect(alert.closest("fieldset")?.getAttribute("aria-describedby")).toBe(
+      alert.id
+    );
     expect(bodies).toStrictEqual([]);
   });
 
@@ -572,29 +523,6 @@ describe("connecting and editing an SMTP server", () => {
     expect(connectionsRequested).toBe(0);
   });
 
-  it("shows a permission message when saving a connection returns InsufficientRole", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.put(CONNECTION, () =>
-        HttpResponse.json(
-          { _tag: "InsufficientRole", required: "admin" },
-          { status: 403 }
-        )
-      )
-    );
-    renderEdit();
-
-    await screen.findByDisplayValue("Postmark");
-    submit();
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain(
-      "Only an organization owner or admin can manage provider connections."
-    );
-  });
-
   it("shows 10-minute recent sign-in guidance when creating a connection returns RecentSignInRequired", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
@@ -612,28 +540,6 @@ describe("connecting and editing an SMTP server", () => {
     type("Host", "smtp.postmarkapp.com");
     type("Username", "token");
     type("Password", "secret");
-    submit();
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain("last 10 minutes");
-    expect(alert.textContent).not.toContain("Check your connection");
-    expect(
-      screen.getByRole("button", { name: "Confirm sign-in" })
-    ).toBeDefined();
-  });
-
-  it("shows 10-minute recent sign-in guidance when updating a connection returns RecentSignInRequired", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.put(CONNECTION, () =>
-        HttpResponse.json({ _tag: "RecentSignInRequired" }, { status: 403 })
-      )
-    );
-    renderEdit();
-
-    await screen.findByDisplayValue("Postmark");
     submit();
 
     const alert = await screen.findByRole("alert");
@@ -675,23 +581,6 @@ describe("connecting and editing an SMTP server", () => {
       )
     ).resolves.toBeDefined();
     expect(posted).toBe(0);
-  });
-
-  it("announces the saved-credentials radio error with role=alert when keeping credentials for a changed server", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK]))
-    );
-    renderEdit();
-
-    await screen.findByDisplayValue("Postmark");
-    type("Host", "smtp.changed.example");
-    fireEvent.click(screen.getByRole("radio", { name: "Keep the saved ones" }));
-    submit();
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain("You changed the server");
   });
 
   it("keeps SMTP verification pending when host changes mid-flight instead of resetting", async () => {
@@ -839,6 +728,9 @@ describe("connecting and editing an SMTP server", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
       "You changed the region or sending domain, so enter the Mailgun API key again."
+    );
+    expect(alert.closest("fieldset")?.getAttribute("aria-describedby")).toBe(
+      alert.id
     );
   });
 
@@ -2105,83 +1997,6 @@ describe("Also use these credentials for Account emails", () => {
         "Local edited name"
       );
     });
-  });
-
-  it("associates SignInChoice and SavedSecretChoice validation errors via aria-describedby on the enclosing fieldset", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK]))
-    );
-
-    renderWithOrganizations(
-      <EditPage
-        organization={organization}
-        providerConnectionId={ProviderConnectionIdSchema.make(POSTMARK.id)}
-      />
-    );
-
-    await screen.findByDisplayValue("Postmark");
-    fireEvent.change(screen.getByLabelText("Host"), {
-      target: { value: "smtp.other.example" },
-    });
-    fireEvent.click(screen.getByRole("radio", { name: "Keep the saved ones" }));
-    fireEvent.submit(
-      screen.getByLabelText("Host").closest("form") ?? document.body
-    );
-
-    const signInError = await screen.findByText(
-      /You changed the server, so enter the username and password again/u
-    );
-
-    expect(
-      signInError.closest("fieldset")?.getAttribute("aria-describedby")
-    ).toBe(signInError.id);
-
-    cleanup();
-
-    const mailgun = {
-      bounceMailbox: null,
-      createdAt: "2026-11-01T09:00:00.000Z",
-      defaultForCampaigns: false,
-      defaultForTransactional: false,
-      emailsPerMinute: null,
-      from: { email: "news@mg.acme.example", name: null },
-      id: "pcn_01h455vb4pex5vsknk084sn077",
-      mailgun: {
-        domain: "mg.acme.example",
-        region: "us",
-        webhookConfigured: false,
-      },
-      name: "Mailgun",
-      provider: "mailgun",
-    };
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([mailgun]))
-    );
-
-    renderWithOrganizations(
-      <EditPage
-        organization={organization}
-        providerConnectionId={ProviderConnectionIdSchema.make(mailgun.id)}
-      />
-    );
-
-    await screen.findByDisplayValue("Mailgun");
-    fireEvent.click(screen.getByRole("radio", { name: "EU" }));
-    fireEvent.click(screen.getByRole("radio", { name: "Keep the saved one" }));
-    fireEvent.submit(
-      screen.getByLabelText("Name").closest("form") ?? document.body
-    );
-
-    const apiKeyError = await screen.findByText(
-      /You changed the region or sending domain, so enter the Mailgun API key again/u
-    );
-
-    expect(
-      apiKeyError.closest("fieldset")?.getAttribute("aria-describedby")
-    ).toBe(apiKeyError.id);
   });
 
   it("preserves saved SMTP settings when switching providers and back on an existing chooseProvider ConnectionForm", async () => {

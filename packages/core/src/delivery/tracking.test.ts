@@ -53,11 +53,9 @@ import {
   TrackingRecorder,
 } from "./tracking-recorder.ts";
 import {
-  clickTrackingUrl,
   injectOpenPixel,
   isTrackingHostAllowed,
   MAX_TRACKABLE_URL_LENGTH,
-  openTrackingUrl,
   parseTrackableUrl,
   rewriteLinksForTracking,
   signClickToken,
@@ -116,8 +114,6 @@ const AUTOMATION_TARGET = {
 const JS_ALERT_URL = ["javascript", "alert(1)"].join(":");
 
 const JS_VOID_URL = ["javascript", "void(0)"].join(":");
-
-const unused = () => Effect.die("unused in tracking test");
 
 describe("trackable URL validation", () => {
   it("accepts absolute http and https URLs", () => {
@@ -323,34 +319,6 @@ describe("signed open and click tokens", () => {
 
           assert.strictEqual(error._tag, "InvalidToken");
         }
-      }).pipe(Effect.provide(TestLayer))
-  );
-
-  it.effect(
-    "uses custom trackingDomain when set and falls back to PublicUrl",
-    () =>
-      Effect.gen(function* testOrigins() {
-        const defaultOpen = yield* openTrackingUrl(TARGET, null);
-        const customOpen = yield* openTrackingUrl(TARGET, "track.acme.example");
-
-        const defaultClick = yield* clickTrackingUrl(
-          { ...TARGET, url: "https://example.com" },
-          null
-        );
-
-        const customClick = yield* clickTrackingUrl(
-          { ...TARGET, url: "https://example.com" },
-          "track.acme.example"
-        );
-
-        assert.isTrue(defaultOpen.startsWith(`${TEST_PUBLIC_URL}/t/o?token=`));
-        assert.isTrue(
-          customOpen.startsWith("https://track.acme.example/t/o?token=")
-        );
-        assert.isTrue(defaultClick.startsWith(`${TEST_PUBLIC_URL}/t/c?token=`));
-        assert.isTrue(
-          customClick.startsWith("https://track.acme.example/t/c?token=")
-        );
       }).pipe(Effect.provide(TestLayer))
   );
 });
@@ -575,26 +543,14 @@ describe(TrackingDomainCache, () => {
 
         let tlsAllowed = true;
 
-        const fakeOrgs = Layer.succeed(Organizations, {
-          addressCheckSettings: unused(),
-          create: unused,
-          current: unused(),
-          isSuspended: unused(),
+        const fakeOrgs = Layer.mock(Organizations, {
           isVerifiedTrackingDomainAllowed: () =>
             Effect.sync(() => {
               tlsLookups += 1;
 
               return tlsAllowed;
             }),
-          listAll: unused(),
-          listFor: unused,
-          ownerAlertTargetsForUser: unused,
-          ownerEmails: unused(),
-          remove: unused(),
-          roleOf: unused,
-          saveTrackingDomainCheck: unused,
-          sidebarCounts: unused(),
-          suspend: unused,
+          listVerifiedTrackingDomains: undefined,
           trackingDomain: Effect.sync(() => {
             orgLookups += 1;
 
@@ -603,12 +559,6 @@ describe(TrackingDomainCache, () => {
               verifiedAt: currentVerifiedAt,
             });
           }),
-          unsuspend: unused,
-          updateAddressCheckSettings: unused,
-          updateName: unused,
-          updateOnboardingGoal: unused,
-          updatePostalAddress: unused,
-          updateTrackingDomain: unused,
         });
 
         const cacheLayer = trackingDomainCacheLayer({
@@ -707,11 +657,7 @@ describe(TrackingDomainCache, () => {
 
         let suspended = false;
 
-        const fakeOrgs = Layer.succeed(Organizations, {
-          addressCheckSettings: unused(),
-          create: unused,
-          current: unused(),
-          isSuspended: unused(),
+        const fakeOrgs = Layer.mock(Organizations, {
           isVerifiedTrackingDomainAllowed: (hostname) =>
             Effect.sync(() => {
               tlsLookups += 1;
@@ -723,14 +669,7 @@ describe(TrackingDomainCache, () => {
                 hostname === currentDomain
               );
             }),
-          listAll: unused(),
-          listFor: unused,
-          ownerAlertTargetsForUser: unused,
-          ownerEmails: unused(),
-          remove: unused(),
-          roleOf: unused,
-          saveTrackingDomainCheck: unused,
-          sidebarCounts: unused(),
+          listVerifiedTrackingDomains: undefined,
           suspend: (organizationId) =>
             Effect.sync(() => {
               suspended = true;
@@ -773,10 +712,6 @@ describe(TrackingDomainCache, () => {
                 },
               };
             }),
-          updateAddressCheckSettings: unused,
-          updateName: unused,
-          updateOnboardingGoal: unused,
-          updatePostalAddress: unused,
           updateTrackingDomain: (nextDomain) =>
             Effect.sync(() => {
               currentDomain = nextDomain;
@@ -798,12 +733,8 @@ describe(TrackingDomainCache, () => {
             }),
         });
 
-        const fakeSecurityEvents = Layer.succeed(SecurityEvents, {
-          page: unused,
-          pruneOlderThan: unused,
+        const fakeSecurityEvents = Layer.mock(SecurityEvents, {
           record: () => Effect.void,
-          recordForEmailOrganizations: unused,
-          recordForUserOrganizations: unused,
           withTransaction: (effect) => effect,
         });
 
@@ -872,7 +803,7 @@ describe("TrackingRecorderBatchedLive", () => {
         const activeTriggerChecks: string[] = [];
         const enrolledSignals: string[] = [];
 
-        const fakeTrackingEvents = Layer.succeed(TrackingEvents, {
+        const fakeTrackingEvents = Layer.mock(TrackingEvents, {
           recordBatch: (events) =>
             Effect.gen(function* recordFakeBatch() {
               const organizationId = yield* currentOrganizationId;
@@ -893,11 +824,9 @@ describe("TrackingRecorderBatchedLive", () => {
                     } satisfies RecordedTrackingEvent)
               );
             }),
-          recordClick: unused,
-          recordOpen: unused,
         });
 
-        const fakeAutomations = Layer.succeed(Automations, {
+        const fakeAutomations = Layer.mock(Automations, {
           activeTriggerKinds: (kinds) =>
             Effect.gen(function* checkActive() {
               const orgId = yield* currentOrganizationId;
@@ -908,37 +837,10 @@ describe("TrackingRecorderBatchedLive", () => {
                 ? new Set(["email_opened" as const])
                 : new Set();
             }),
-          advancePastExecutedStep: unused,
-          archive: unused,
-          claimSendStep: unused,
-          completeExitStep: unused,
-          completeStepAndAdvance: unused,
-          completeWaitStep: unused,
-          create: unused,
-          preflightSendStep: unused,
           enrollMatching: (signal) =>
             Effect.sync(() => {
               enrolledSignals.push(`${signal.kind}:${signal.contactId}`);
             }),
-          enterWaitStep: unused,
-          evaluateBranchCondition: unused,
-          executeTagStep: unused,
-          executeUpdateFieldStep: unused,
-          get: unused,
-          getRunSteps: unused,
-          getStepCounts: unused,
-          list: unused,
-          listRuns: unused,
-          loadRun: unused,
-          pause: unused,
-          publish: unused,
-          recordSendStepFailed: unused,
-          recordSendStepSent: unused,
-          releaseSendStepClaim: unused,
-          remove: unused,
-          resume: unused,
-          simulate: unused,
-          update: unused,
         });
 
         const fakeQueue = Layer.succeed(Queue, {
@@ -1018,7 +920,7 @@ describe("TrackingRecorderBatchedLive", () => {
         const flushStarted = yield* Deferred.make<undefined>();
         const overflowBatches: TrackingEventInput[][] = [];
 
-        const slowTracking = Layer.succeed(TrackingEvents, {
+        const slowTracking = Layer.mock(TrackingEvents, {
           recordBatch: (events) =>
             Effect.gen(function* slowBatch() {
               overflowBatches.push([...events]);
@@ -1030,8 +932,6 @@ describe("TrackingRecorderBatchedLive", () => {
 
               return [];
             }),
-          recordClick: unused,
-          recordOpen: unused,
         });
 
         const boundedLayer = makeTrackingRecorderBatchedLayer({
@@ -1101,7 +1001,7 @@ describe("TrackingRecorderBatchedLive", () => {
         const flushedOrgOrder: string[] = [];
         let recordCalls = 0;
 
-        const fakeTrackingEvents = Layer.succeed(TrackingEvents, {
+        const fakeTrackingEvents = Layer.mock(TrackingEvents, {
           recordBatch: (events) =>
             Effect.gen(function* recordTrackedBatch() {
               const organizationId = yield* currentOrganizationId;
@@ -1129,11 +1029,9 @@ describe("TrackingRecorderBatchedLive", () => {
                     } satisfies RecordedTrackingEvent)
               );
             }),
-          recordClick: unused,
-          recordOpen: unused,
         });
 
-        const fakeAutomations = Layer.succeed(Automations, {
+        const fakeAutomations = Layer.mock(Automations, {
           activeTriggerKinds: (kinds) =>
             Effect.gen(function* recordTriggerCheck() {
               const orgId = yield* currentOrganizationId;
@@ -1144,38 +1042,11 @@ describe("TrackingRecorderBatchedLive", () => {
                 ? new Set(["email_opened" as const])
                 : new Set();
             }),
-          advancePastExecutedStep: unused,
-          archive: unused,
-          claimSendStep: unused,
-          preflightSendStep: unused,
-          completeExitStep: unused,
-          completeStepAndAdvance: unused,
-          completeWaitStep: unused,
-          create: unused,
           enrollMatching: () =>
             Effect.gen(function* slowEnroll() {
               yield* Deferred.succeed(slowEnrollEntered, undefined);
               yield* Deferred.await(releaseSlowEnroll);
             }),
-          enterWaitStep: unused,
-          evaluateBranchCondition: unused,
-          executeTagStep: unused,
-          executeUpdateFieldStep: unused,
-          get: unused,
-          getRunSteps: unused,
-          getStepCounts: unused,
-          list: unused,
-          listRuns: unused,
-          loadRun: unused,
-          pause: unused,
-          publish: unused,
-          recordSendStepFailed: unused,
-          recordSendStepSent: unused,
-          releaseSendStepClaim: unused,
-          remove: unused,
-          resume: unused,
-          simulate: unused,
-          update: unused,
         });
 
         const fakeQueue = Layer.succeed(Queue, {

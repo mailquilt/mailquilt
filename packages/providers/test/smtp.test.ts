@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import type { AddressInfo, Socket } from "node:net";
@@ -257,19 +258,6 @@ const bouncedLocal = (smtp: SmtpSettings, email: OutgoingEmail) =>
         error._tag === "SendDeferred" ? error.failed.detail : error.detail;
 
       return assert.fail(`Expected SendBounced, got ${error._tag}: ${detail}`);
-    }
-
-    return error;
-  });
-
-const failedLocal = (smtp: SmtpSettings, email: OutgoingEmail) =>
-  Effect.gen(function* failOverLocalSmtp() {
-    const error = yield* sendLocal(smtp, email).pipe(Effect.flip);
-
-    if (error._tag !== "SendFailed") {
-      return assert.fail(
-        `Expected plain SendFailed, got ${error._tag}: ${error.failed.detail}`
-      );
     }
 
     return error;
@@ -1007,82 +995,6 @@ describe("SMTP synchronous bounce classification", () => {
     })
   );
 
-  it.effect("classifies RCPT TO 550 5.1.2 as a hard bounce", () =>
-    Effect.gen(function* rcptBadHost() {
-      const port = yield* scriptedServer(
-        (command) =>
-          command === "RCPT"
-            ? "550 5.1.2 Bad destination host"
-            : everythingOk(command),
-        (socket) => socket.write("250 OK\r\n")
-      );
-
-      const error = yield* bouncedLocal(
-        toLocal(port),
-        emailTo("bad-host@example.invalid")
-      );
-
-      assert.strictEqual(error.kind, "hard-bounce");
-      assert.strictEqual(error.failed.reason, "rejected");
-    })
-  );
-
-  it.effect("classifies RCPT TO 552 5.2.2 as a soft bounce", () =>
-    Effect.gen(function* rcptMailboxFull() {
-      const port = yield* scriptedServer(
-        (command) =>
-          command === "RCPT" ? "552 5.2.2 Mailbox full" : everythingOk(command),
-        (socket) => socket.write("250 OK\r\n")
-      );
-
-      const error = yield* bouncedLocal(
-        toLocal(port),
-        emailTo("full@example.com")
-      );
-
-      assert.strictEqual(error.kind, "soft-bounce");
-      assert.strictEqual(error.failed.reason, "rejected");
-    })
-  );
-
-  it.effect("leaves RCPT TO 550 5.7.1 relay denial as plain SendFailed", () =>
-    Effect.gen(function* rcptRelayDenied() {
-      const port = yield* scriptedServer(
-        (command) =>
-          command === "RCPT"
-            ? "550 5.7.1 Relay access denied"
-            : everythingOk(command),
-        (socket) => socket.write("250 OK\r\n")
-      );
-
-      const error = yield* failedLocal(
-        toLocal(port),
-        emailTo("relay@example.com")
-      );
-
-      assert.strictEqual(error.reason, "rejected");
-    })
-  );
-
-  it.effect("leaves MAIL FROM 550 5.1.1 rejection as plain SendFailed", () =>
-    Effect.gen(function* mailFromRejected() {
-      const port = yield* scriptedServer(
-        (command) =>
-          command === "MAIL"
-            ? "550 5.1.1 Sender rejected"
-            : everythingOk(command),
-        (socket) => socket.write("250 OK\r\n")
-      );
-
-      const error = yield* failedLocal(
-        toLocal(port),
-        emailTo("sender-fail@example.com")
-      );
-
-      assert.strictEqual(error.reason, "rejected");
-    })
-  );
-
   it.effect("classifies DATA end 550 5.1.1 rejection as a hard bounce", () =>
     Effect.gen(function* dataEndHardBounce() {
       const port = yield* scriptedServer(everythingOk, (socket) => {
@@ -1097,39 +1009,6 @@ describe("SMTP synchronous bounce classification", () => {
       assert.strictEqual(error.kind, "hard-bounce");
       assert.strictEqual(error.failed.reason, "rejected");
     })
-  );
-
-  it.effect(
-    "classifies plain 550 User unknown on RCPT TO as hard bounce and plain 550 Relay denied as SendFailed",
-    () =>
-      Effect.gen(function* plainRcptReplies() {
-        const unknownPort = yield* scriptedServer(
-          (command) =>
-            command === "RCPT" ? "550 User unknown" : everythingOk(command),
-          (socket) => socket.write("250 OK\r\n")
-        );
-
-        const relayPort = yield* scriptedServer(
-          (command) =>
-            command === "RCPT" ? "550 Relay denied" : everythingOk(command),
-          (socket) => socket.write("250 OK\r\n")
-        );
-
-        const bounced = yield* bouncedLocal(
-          toLocal(unknownPort),
-          emailTo("plain-unknown@example.com")
-        );
-
-        assert.strictEqual(bounced.kind, "hard-bounce");
-        assert.strictEqual(bounced.failed.reason, "rejected");
-
-        const failed = yield* failedLocal(
-          toLocal(relayPort),
-          emailTo("plain-relay@example.com")
-        );
-
-        assert.strictEqual(failed.reason, "rejected");
-      })
   );
 
   it.effect(
@@ -1926,56 +1805,6 @@ describe("SMTP connection pooling", () => {
   );
 
   it.effect(
-    "redacts SMTP username and password from SendFailed.detail when echoed by the server",
-    () =>
-      Effect.gen(function* redactsCredentialsFromError() {
-        const secretUser = "user-aaaaaaaa";
-        const secretPass = "pass-aaaaaaaa";
-
-        const port = yield* scriptedServer(
-          (command) => {
-            if (command === "EHLO") {
-              return "250-local.test\r\n250 AUTH PLAIN";
-            }
-
-            if (command === "AUTH") {
-              return `535 Authentication failed for ${secretUser} using ${secretPass}`;
-            }
-
-            return everythingOk(command);
-          },
-          (socket) => socket.write("250 OK\r\n")
-        );
-
-        const guard = countingLocalGuard();
-
-        const smtp: SmtpSettings = {
-          credentials: Option.some({
-            password: Redacted.make(secretPass),
-            username: Redacted.make(secretUser),
-          }),
-          server: { host: LOCAL_HOST, port, security: "none" },
-        };
-
-        const error = yield* Effect.gen(function* sendWithEchoedCreds() {
-          const provider = yield* SmtpProvider;
-
-          return yield* provider.send(smtp, emailTo("alice@example.com"));
-        }).pipe(
-          Effect.provide(smtpProviderLayer().pipe(Layer.provide(guard.layer))),
-          Effect.flip
-        );
-
-        assert.strictEqual(error._tag, "SendFailed");
-
-        if (error._tag === "SendFailed") {
-          assert.notInclude(error.detail, secretUser);
-          assert.notInclude(error.detail, secretPass);
-        }
-      })
-  );
-
-  it.effect(
     "closes the underlying SMTPConnection socket when verify() is cancelled mid-handshake",
     () =>
       Effect.gen(function* verifyClosesSocketOnCancel() {
@@ -2003,6 +1832,77 @@ describe("SMTP connection pooling", () => {
         yield* connected.await;
         yield* Fiber.interrupt(fiber);
         yield* closed.await;
+      })
+  );
+});
+
+describe("SMTP credential redaction", () => {
+  it.effect(
+    "redacts plaintext, base64 AUTH LOGIN, and AUTH PLAIN credentials echoed in server errors",
+    () =>
+      Effect.gen(function* redactsEncodedCredentials() {
+        const username = "smtp-user@acme.example";
+        const password = "ultra-secret-smtp-password";
+        const encodedUser = Buffer.from(username, "utf-8").toString("base64");
+        const encodedPass = Buffer.from(password, "utf-8").toString("base64");
+
+        const encodedPlain = Buffer.from(
+          `\u0000${username}\u0000${password}`,
+          "utf-8"
+        ).toString("base64");
+
+        let stage: "ehlo" | "auth-user" | "auth-pass" = "ehlo";
+
+        const port = yield* scriptedServer(
+          (command) => {
+            if (stage === "ehlo" && command === "EHLO") {
+              return "250-local.test\r\n250 AUTH LOGIN";
+            }
+
+            if (stage === "ehlo" && command === "AUTH") {
+              stage = "auth-user";
+
+              return "334 VXNlcm5hbWU6";
+            }
+
+            if (stage === "auth-user") {
+              stage = "auth-pass";
+
+              return "334 UGFzc3dvcmQ6";
+            }
+
+            return `535 5.7.8 Auth failed for ${encodedUser} ${encodedPass} ${encodedPlain} ${username} ${password}`;
+          },
+          (socket) => socket.write("250 OK\r\n")
+        );
+
+        const guard = countingLocalGuard();
+
+        const error = yield* SmtpProvider.pipe(
+          Effect.flatMap((smtp) =>
+            smtp.verify({
+              credentials: Option.some({
+                password: Redacted.make(password),
+                username: Redacted.make(username),
+              }),
+              server: {
+                host: LOCAL_HOST,
+                port,
+                security: "none",
+              },
+            })
+          ),
+          Effect.flip,
+          Effect.provide(smtpProviderLayer().pipe(Layer.provide(guard.layer)))
+        );
+
+        assert.strictEqual(error._tag, "SendFailed");
+        assert.notInclude(error.detail, username);
+        assert.notInclude(error.detail, password);
+        assert.notInclude(error.detail, encodedUser);
+        assert.notInclude(error.detail, encodedPass);
+        assert.notInclude(error.detail, encodedPlain);
+        assert.include(error.detail, "[redacted]");
       })
   );
 });

@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { Checkbox } from "@cloudflare/kumo";
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
 import * as icons from "./icons.tsx";
 
@@ -38,8 +38,6 @@ const kumoIconNames = () => {
 };
 
 describe("Dashboard icons", () => {
-  afterEach(cleanup);
-
   it("maps every icon Kumo draws, so a Kumo upgrade can't fall back to an icon we don't draw", () => {
     const needed = kumoIconNames();
 

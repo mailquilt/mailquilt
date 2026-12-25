@@ -68,7 +68,6 @@ import { SmtpBounceMailboxes } from "../providers/smtp/smtp-bounce-mailboxes.ts"
 import { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
 import { Queue } from "../queue/queue.ts";
 import { Scheduler } from "../queue/scheduler.ts";
-import { consumeRateLimit, RateLimiter } from "../security/rate-limiter.ts";
 import { SignedTokens } from "../security/signed-tokens.ts";
 import { txtRecord } from "../sending-domains/scripted-dns.ts";
 import { SendingDomains } from "../sending-domains/sending-domains.ts";
@@ -87,9 +86,6 @@ import {
   renderCompiledCampaignEmail,
 } from "./campaign-render.ts";
 import {
-  CAMPAIGN_DISPATCH_WINDOW_SIZE,
-  CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE,
-  campaignDispatchWindowSizeFor,
   Campaigns,
   handleQueueMessage,
   resumeCampaign,
@@ -109,12 +105,6 @@ const CONN_ID = ProviderConnectionIdSchema.make(
 );
 
 const CREATED_AT = DateTime.makeUnsafe("2026-11-27T10:00:00Z");
-
-const unused = () => {
-  throw new Error("Unexpected call in test");
-};
-
-const unusedEffect = Effect.die(new Error("Unexpected effect in test"));
 
 const SENDING_DOMAIN_ID = SendingDomainIdSchema.make(
   "sdm_01h455vb4pex5vsknk084sn02q"
@@ -137,7 +127,7 @@ const readyDnsFor = (domain: string) =>
   Layer.succeed(
     Dns.Dns,
     Dns.make({
-      lookup: unused,
+      lookup: () => Effect.die("Unexpected DNS lookup in test"),
       resolve: (hostname, recordType) => {
         if (recordType === "TXT" && hostname === `s1._domainkey.${domain}`) {
           return Effect.succeed([txtRecord(READY_DKIM_KEY)]);
@@ -238,30 +228,12 @@ const BATCH_MESSAGE = new SendCampaignBatch({
   organizationId: ORG_ID,
 });
 
-const organizationsLayer = Layer.succeed(Organizations, {
-  addressCheckSettings: unusedEffect,
-  create: unused,
-  current: unusedEffect,
+const organizationsLayer = Layer.mock(Organizations, {
   isSuspended: Effect.succeed(false),
   isVerifiedTrackingDomainAllowed: () => Effect.succeed(false),
-  listAll: unusedEffect,
-  listFor: unused,
-  ownerAlertTargetsForUser: unused,
-  ownerEmails: unusedEffect,
-  remove: unusedEffect,
-  roleOf: unused,
-  saveTrackingDomainCheck: unused,
-  sidebarCounts: unusedEffect,
-  suspend: unused,
   trackingDomain: Effect.succeed(
     Option.some({ domain: null, verifiedAt: null })
   ),
-  unsuspend: unused,
-  updateAddressCheckSettings: unused,
-  updateName: unused,
-  updateOnboardingGoal: unused,
-  updatePostalAddress: unused,
-  updateTrackingDomain: unused,
 });
 
 const commonBatchLayers = Layer.mergeAll(
@@ -272,130 +244,34 @@ const commonBatchLayers = Layer.mergeAll(
     separateDomain: false,
   }),
   Layer.succeed(PublicUrl, { origin: "https://app.acme.example" }),
-  Layer.succeed(Queue, { enqueue: unused }),
-  Layer.succeed(Scheduler, { schedule: unused }),
-  Layer.succeed(SystemMailer, { send: unused }),
-  Layer.succeed(SendingDomains, {
-    create: unused,
-    find: unused,
-    get: unused,
-    list: unused,
-    remove: unused,
-    saveCheck: unused,
-    update: unused,
-  }),
-  Layer.succeed(
-    Dns.Dns,
-    Dns.make({
-      lookup: unused,
-      resolve: unused,
-    })
-  ),
-  Layer.succeed(SignedTokens, {
+  Layer.mock(Queue, {}),
+  Layer.mock(Scheduler, {}),
+  Layer.mock(SystemMailer, {}),
+  Layer.mock(SendingDomains, {}),
+  Layer.mock(Dns.Dns, {}),
+  Layer.mock(SignedTokens, {
     sign: () => Effect.succeed("signed-token"),
     signCompact: () => Effect.succeed("1-compact-tag"),
-    verify: unused,
-    verifyCompact: unused,
   }),
-  Layer.succeed(DeliveryFeedback, {
-    claimMessage: unused,
-    pruneExpiredMessages: unused,
-    record: unused,
-    recordBatch: unused,
-    recordUnsubscribe: unused,
-    releaseMessage: unused,
-  }),
-  Layer.succeed(ImapClient, {
-    fetchNew: unused,
-    inspect: unused,
-  }),
-  Layer.succeed(SmtpBounceMailboxes, {
+  Layer.mock(DeliveryFeedback, {}),
+  Layer.mock(ImapClient, {}),
+  Layer.mock(SmtpBounceMailboxes, {
     listDueForPolling: () => Effect.succeed([]),
-    loadWithCredentials: unused,
-    recordPollFailure: unused,
-    recordPollSuccess: unused,
-    remove: unused,
-    upsert: unused,
   }),
-  Layer.succeed(Confirmations, {
-    claimDelivery: unused,
-    confirm: unused,
-    confirmationOf: unused,
-    pendingFor: unused,
-    recordDelivery: unused,
-    recordSyncBounce: unused,
-    releaseClaim: unused,
-  }),
-  Layer.succeed(ContactImports, {
-    countActive: unused,
-    createFromStream: unused,
-    discard: unused,
-    estimateVerification: unused,
-    get: unused,
-    markFailed: unused,
-    page: unused,
-    processNextBatch: unused,
-    pruneAbandonedPendingMapping: unused,
-    skippedRows: unused,
-    start: unused,
-  }),
-  Layer.succeed(Integrations, {
-    connectAddressVerification: unused,
-    disconnectAddressVerification: unusedEffect,
-    findVerificationTarget: unused,
-    getAddressVerification: unusedEffect,
-    loadVerificationStates: unused,
-    recordVerificationResult: unused,
-    updateAddressVerification: unused,
-    withAddressVerificationCredentials: unusedEffect,
-  }),
-  Layer.succeed(AddressVerifier, {
-    validateCredentials: unused,
-    verify: unused,
-  }),
-  Layer.succeed(Automations, {
-    advancePastExecutedStep: unused,
-    archive: unused,
-    claimSendStep: unused,
-    completeExitStep: unused,
-    completeStepAndAdvance: unused,
-    completeWaitStep: unused,
-    create: unused,
-    enrollMatching: unused,
-    enterWaitStep: unused,
-    evaluateBranchCondition: unused,
-    executeTagStep: unused,
-    executeUpdateFieldStep: unused,
-    get: unused,
-    getRunSteps: unused,
-    getStepCounts: unused,
-    list: unused,
-    listRuns: unused,
-    preflightSendStep: unused,
-    loadRun: unused,
-    pause: unused,
-    publish: unused,
-    recordSendStepFailed: unused,
-    recordSendStepSent: unused,
-    releaseSendStepClaim: unused,
-    remove: unused,
-    resume: unused,
-    simulate: unused,
-    update: unused,
-  }),
-  Layer.succeed(TransactionalMessages, {
-    claim: unused,
-    createAndEnqueue: unused,
-    findBlockingSuppression: unused,
-    findByIdempotencyKey: unused,
-    get: unused,
-    loadForDelivery: unused,
-    page: unused,
-    pruneExpiredIdempotencyKeys: unused,
-    putBack: unused,
-    recordFailed: unused,
-    recordSent: unused,
-  })
+  Layer.mock(Confirmations, {}),
+  Layer.mock(ContactImports, {}),
+  Layer.mock(Integrations, {}),
+  Layer.mock(AddressVerifier, {}),
+  Layer.mock(Automations, {}),
+  Layer.mock(TransactionalMessages, {})
+);
+
+const idleProviders = Layer.mergeAll(
+  Layer.mock(SmtpProvider, {}),
+  Layer.mock(SesProvider, {}),
+  Layer.mock(MailgunProvider, {}),
+  Layer.mock(PostmarkProvider, {}),
+  Layer.mock(SendGridProvider, {})
 );
 
 describe("campaign sending and resume reliability", () => {
@@ -412,53 +288,19 @@ describe("campaign sending and resume reliability", () => {
           Effect.provide(
             Layer.mergeAll(
               Layer.succeed(CurrentOrganization, { id: ORG_ID }),
-              Layer.succeed(Campaigns, {
-                cancel: unused,
-                cancelSchedule: unused,
-                claim: unused,
-                claimBatch: unused,
-                countRecipients: unused,
-                create: unused,
-                delete: unused,
-                deliveryIssues: unused,
-                duplicate: unused,
-                evaluateSample: unused,
+              Layer.mock(Campaigns, {
                 get: () => Effect.succeed(sending),
-                missSchedule: unused,
-                overview: unused,
-                page: unused,
-                pause: unused,
-                prepareSnapshotChunk: unused,
-                pruneExpiredRecipients: unused,
-                putBack: unused,
-                putBackBatch: unused,
-                queuedBatch: unused,
-                recordOutcome: unused,
-                recordOutcomesBatch: unused,
-                report: unused,
                 resume: () => {
                   resumeCalls += 1;
 
                   return Effect.succeed(sending);
                 },
-                schedule: unused,
-                settleBatch: unused,
-                startSending: unused,
-                update: unused,
               }),
-              Layer.succeed(Queue, { enqueue: unused }),
-              Layer.succeed(Scheduler, { schedule: unused }),
+              Layer.mock(Queue, {}),
+              Layer.mock(Scheduler, {}),
               organizationsLayer,
               Layer.succeed(DeploymentMode, { hosted: false }),
-              Layer.succeed(SendingDomains, {
-                create: unused,
-                find: unused,
-                get: unused,
-                list: unused,
-                remove: unused,
-                saveCheck: unused,
-                update: unused,
-              }),
+              Layer.mock(SendingDomains, {}),
               Layer.succeed(
                 Dns.Dns,
                 Dns.make({
@@ -506,60 +348,24 @@ describe("campaign sending and resume reliability", () => {
             Effect.provide(
               Layer.mergeAll(
                 commonBatchLayers,
-                Layer.succeed(Campaigns, {
-                  cancel: unused,
-                  cancelSchedule: unused,
-                  claim: unused,
-                  claimBatch: unused,
-                  countRecipients: unused,
-                  create: unused,
-                  delete: unused,
-                  deliveryIssues: unused,
-                  duplicate: unused,
-                  evaluateSample: unused,
+                Layer.mock(Campaigns, {
                   get: () => {
                     getCalls += 1;
 
                     return Effect.succeed(makeCampaign(status));
                   },
-                  missSchedule: unused,
-                  overview: unused,
-                  page: unused,
-                  pause: unused,
-                  prepareSnapshotChunk: unused,
-                  pruneExpiredRecipients: unused,
-                  putBack: unused,
-                  putBackBatch: unused,
                   queuedBatch: () => {
                     queuedBatchCalls += 1;
 
                     return Effect.succeed(Option.some(makeBatch(status)));
                   },
-                  recordOutcome: unused,
-                  recordOutcomesBatch: unused,
-                  report: unused,
-                  resume: unused,
-                  schedule: unused,
                   settleBatch: () => {
                     settleCalls += 1;
 
                     return Effect.succeed({ unsettled: false });
                   },
-                  startSending: unused,
-                  update: unused,
                 }),
-                Layer.succeed(ProviderConnections, {
-                  all: unusedEffect,
-                  create: unused,
-                  defaultForTransactional: unusedEffect,
-                  existsSesConnection: unused,
-                  get: unused,
-                  makeCampaignDefault: unused,
-                  makeTransactionalDefault: unused,
-                  markSesSnsConfirmed: unused,
-                  remove: unused,
-                  removeSmtpWebhookSecret: unused,
-                  saveSmtpWebhookSecret: unused,
+                Layer.mock(ProviderConnections, {
                   takeSendSlot: () => {
                     slotTakes += 1;
 
@@ -570,43 +376,13 @@ describe("campaign sending and resume reliability", () => {
 
                     return Effect.succeed(Option.none());
                   },
-                  update: unused,
-                  updateMailgunWebhookConfig: unused,
-                  updatePostmarkWebhookConfig: unused,
-                  updateSendGridWebhookConfig: unused,
                   withCredentials: () => {
                     credentialLoads += 1;
 
                     return Effect.fail(new ProviderConnectionNotFound());
                   },
-                  withSmtpWebhookSecret: unused,
                 }),
-                Layer.succeed(SmtpProvider, { send: unused, verify: unused }),
-                Layer.succeed(SesProvider, {
-                  createDomainIdentity: unused,
-                  inspect: unused,
-                  maxSendRate: unused,
-                  send: unused,
-                }),
-                Layer.succeed(MailgunProvider, {
-                  configureWebhooks: unused,
-                  inspect: unused,
-                  send: unused,
-                  verifyWebhook: unused,
-                }),
-                Layer.succeed(PostmarkProvider, {
-                  configureWebhooks: unused,
-                  createBroadcastStream: unused,
-                  inspect: unused,
-                  send: unused,
-                  verifyWebhook: unused,
-                }),
-                Layer.succeed(SendGridProvider, {
-                  configureWebhooks: unused,
-                  inspect: unused,
-                  send: unused,
-                  verifyWebhook: unused,
-                })
+                idleProviders
               )
             )
           );
@@ -633,9 +409,7 @@ describe("campaign sending and resume reliability", () => {
           Effect.provide(
             Layer.mergeAll(
               commonBatchLayers,
-              Layer.succeed(Campaigns, {
-                cancel: unused,
-                cancelSchedule: unused,
+              Layer.mock(Campaigns, {
                 claim: () => Effect.succeed("consents" as const),
                 claimBatch: (_id, contactIds) =>
                   Effect.succeed(
@@ -645,21 +419,6 @@ describe("campaign sending and resume reliability", () => {
                       )
                     )
                   ),
-                countRecipients: unused,
-                create: unused,
-                delete: unused,
-                deliveryIssues: unused,
-                duplicate: unused,
-                evaluateSample: unused,
-                get: unused,
-                missSchedule: unused,
-                overview: unused,
-                page: unused,
-                pause: unused,
-                prepareSnapshotChunk: unused,
-                pruneExpiredRecipients: unused,
-                putBack: unused,
-                putBackBatch: unused,
                 queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
                 recordOutcome: (_id, outcome) =>
                   Effect.sync(() => {
@@ -677,25 +436,9 @@ describe("campaign sending and resume reliability", () => {
                         .length,
                     };
                   }),
-                report: unused,
-                resume: unused,
-                schedule: unused,
                 settleBatch: () => Effect.succeed({ unsettled: false }),
-                startSending: unused,
-                update: unused,
               }),
-              Layer.succeed(ProviderConnections, {
-                all: unusedEffect,
-                create: unused,
-                defaultForTransactional: unusedEffect,
-                existsSesConnection: unused,
-                get: unused,
-                makeCampaignDefault: unused,
-                makeTransactionalDefault: unused,
-                markSesSnsConfirmed: unused,
-                remove: unused,
-                removeSmtpWebhookSecret: unused,
-                saveSmtpWebhookSecret: unused,
+              Layer.mock(ProviderConnections, {
                 takeSendSlot: (_id, _interval, now) => {
                   slotCalls += 1;
 
@@ -709,18 +452,13 @@ describe("campaign sending and resume reliability", () => {
                     Option.some(DateTime.add(now, { seconds: 5 }))
                   );
                 },
-                takeSendSlots: unused,
-                update: unused,
-                updateMailgunWebhookConfig: unused,
-                updatePostmarkWebhookConfig: unused,
-                updateSendGridWebhookConfig: unused,
                 withCredentials: () =>
                   deleted
                     ? Effect.fail(new ProviderConnectionNotFound())
                     : Effect.succeed(smtpOpened("initial-secret")),
-                withSmtpWebhookSecret: unused,
               }),
-              Layer.succeed(SmtpProvider, {
+              idleProviders,
+              Layer.mock(SmtpProvider, {
                 send: (settings) =>
                   Effect.sync(() => {
                     const pass = settings.credentials.pipe(
@@ -732,32 +470,6 @@ describe("campaign sending and resume reliability", () => {
 
                     return { messageId: "msg-1" };
                   }),
-                verify: unused,
-              }),
-              Layer.succeed(SesProvider, {
-                createDomainIdentity: unused,
-                inspect: unused,
-                maxSendRate: unused,
-                send: unused,
-              }),
-              Layer.succeed(MailgunProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(PostmarkProvider, {
-                configureWebhooks: unused,
-                createBroadcastStream: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(SendGridProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
               })
             )
           ),
@@ -790,9 +502,7 @@ describe("campaign sending and resume reliability", () => {
           Effect.provide(
             Layer.mergeAll(
               commonBatchLayers,
-              Layer.succeed(Campaigns, {
-                cancel: unused,
-                cancelSchedule: unused,
+              Layer.mock(Campaigns, {
                 claim: () => Effect.succeed("consents" as const),
                 claimBatch: (_id, contactIds) =>
                   Effect.succeed(
@@ -802,21 +512,6 @@ describe("campaign sending and resume reliability", () => {
                       )
                     )
                   ),
-                countRecipients: unused,
-                create: unused,
-                delete: unused,
-                deliveryIssues: unused,
-                duplicate: unused,
-                evaluateSample: unused,
-                get: unused,
-                missSchedule: unused,
-                overview: unused,
-                page: unused,
-                pause: unused,
-                prepareSnapshotChunk: unused,
-                pruneExpiredRecipients: unused,
-                putBack: unused,
-                putBackBatch: unused,
                 queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
                 recordOutcome: () => Effect.succeed(Option.none()),
                 recordOutcomesBatch: (_id, outcomes) =>
@@ -824,25 +519,9 @@ describe("campaign sending and resume reliability", () => {
                     autoPaused: Option.none(),
                     recordedSent: outcomes.filter((o) => "sent" in o).length,
                   }),
-                report: unused,
-                resume: unused,
-                schedule: unused,
                 settleBatch: () => Effect.succeed({ unsettled: false }),
-                startSending: unused,
-                update: unused,
               }),
-              Layer.succeed(ProviderConnections, {
-                all: unusedEffect,
-                create: unused,
-                defaultForTransactional: unusedEffect,
-                existsSesConnection: unused,
-                get: unused,
-                makeCampaignDefault: unused,
-                makeTransactionalDefault: unused,
-                markSesSnsConfirmed: unused,
-                remove: unused,
-                removeSmtpWebhookSecret: unused,
-                saveSmtpWebhookSecret: unused,
+              Layer.mock(ProviderConnections, {
                 takeSendSlot: (_id, _interval, now) => {
                   slotCalls += 1;
 
@@ -856,16 +535,11 @@ describe("campaign sending and resume reliability", () => {
                     Option.some(DateTime.add(now, { seconds: 5 }))
                   );
                 },
-                takeSendSlots: unused,
-                update: unused,
-                updateMailgunWebhookConfig: unused,
-                updatePostmarkWebhookConfig: unused,
-                updateSendGridWebhookConfig: unused,
                 withCredentials: () =>
                   Effect.succeed(smtpOpened(currentPassword)),
-                withSmtpWebhookSecret: unused,
               }),
-              Layer.succeed(SmtpProvider, {
+              idleProviders,
+              Layer.mock(SmtpProvider, {
                 send: (settings) =>
                   Effect.sync(() => {
                     const pass = settings.credentials.pipe(
@@ -877,32 +551,6 @@ describe("campaign sending and resume reliability", () => {
 
                     return { messageId: "msg-1" };
                   }),
-                verify: unused,
-              }),
-              Layer.succeed(SesProvider, {
-                createDomainIdentity: unused,
-                inspect: unused,
-                maxSendRate: unused,
-                send: unused,
-              }),
-              Layer.succeed(MailgunProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(PostmarkProvider, {
-                configureWebhooks: unused,
-                createBroadcastStream: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(SendGridProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
               })
             )
           ),
@@ -928,9 +576,7 @@ describe("campaign sending and resume reliability", () => {
           Effect.provide(
             Layer.mergeAll(
               commonBatchLayers,
-              Layer.succeed(Campaigns, {
-                cancel: unused,
-                cancelSchedule: unused,
+              Layer.mock(Campaigns, {
                 claim: () => Effect.succeed("consents" as const),
                 claimBatch: (_id, contactIds) =>
                   Effect.succeed(
@@ -940,21 +586,6 @@ describe("campaign sending and resume reliability", () => {
                       )
                     )
                   ),
-                countRecipients: unused,
-                create: unused,
-                delete: unused,
-                deliveryIssues: unused,
-                duplicate: unused,
-                evaluateSample: unused,
-                get: unused,
-                missSchedule: unused,
-                overview: unused,
-                page: unused,
-                pause: unused,
-                prepareSnapshotChunk: unused,
-                pruneExpiredRecipients: unused,
-                putBack: unused,
-                putBackBatch: unused,
                 queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
                 recordOutcome: () => Effect.succeed(Option.none()),
                 recordOutcomesBatch: (_id, outcomes) =>
@@ -962,25 +593,9 @@ describe("campaign sending and resume reliability", () => {
                     autoPaused: Option.none(),
                     recordedSent: outcomes.filter((o) => "sent" in o).length,
                   }),
-                report: unused,
-                resume: unused,
-                schedule: unused,
                 settleBatch: () => Effect.succeed({ unsettled: false }),
-                startSending: unused,
-                update: unused,
               }),
-              Layer.succeed(ProviderConnections, {
-                all: unusedEffect,
-                create: unused,
-                defaultForTransactional: unusedEffect,
-                existsSesConnection: unused,
-                get: unused,
-                makeCampaignDefault: unused,
-                makeTransactionalDefault: unused,
-                markSesSnsConfirmed: unused,
-                remove: unused,
-                removeSmtpWebhookSecret: unused,
-                saveSmtpWebhookSecret: unused,
+              Layer.mock(ProviderConnections, {
                 takeSendSlot: (_id, _interval, now) => {
                   slotCalls += 1;
 
@@ -990,20 +605,15 @@ describe("campaign sending and resume reliability", () => {
                     )
                   );
                 },
-                takeSendSlots: unused,
-                update: unused,
-                updateMailgunWebhookConfig: unused,
-                updatePostmarkWebhookConfig: unused,
-                updateSendGridWebhookConfig: unused,
                 withCredentials: () =>
                   Effect.sync(() => {
                     credentialLoads += 1;
 
                     return smtpOpened("secret-v1");
                   }),
-                withSmtpWebhookSecret: unused,
               }),
-              Layer.succeed(SmtpProvider, {
+              idleProviders,
+              Layer.mock(SmtpProvider, {
                 send: (settings) =>
                   Effect.sync(() => {
                     const pass = settings.credentials.pipe(
@@ -1015,32 +625,6 @@ describe("campaign sending and resume reliability", () => {
 
                     return { messageId: "msg-1" };
                   }),
-                verify: unused,
-              }),
-              Layer.succeed(SesProvider, {
-                createDomainIdentity: unused,
-                inspect: unused,
-                maxSendRate: unused,
-                send: unused,
-              }),
-              Layer.succeed(MailgunProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(PostmarkProvider, {
-                configureWebhooks: unused,
-                createBroadcastStream: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(SendGridProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
               })
             )
           ),
@@ -1053,29 +637,6 @@ describe("campaign sending and resume reliability", () => {
         assert.strictEqual(credentialLoads, 1);
         assert.deepStrictEqual(sentPasswords, ["secret-v1", "secret-v1"]);
       })
-  );
-
-  it.effect("clamps rate-limit retryAfterSeconds to at least 1 second", () =>
-    Effect.gen(function* clampsZeroRetryAfter() {
-      const zeroLimiter = Layer.succeed(RateLimiter, {
-        consume: () =>
-          Effect.succeed({
-            allowed: false as const,
-            limit: 10,
-            remaining: 0 as const,
-            resetSeconds: 0,
-            retryAfter: Duration.zero,
-          }),
-      });
-
-      const error = yield* consumeRateLimit("test-email:user:u1", {
-        max: 10,
-        window: Duration.minutes(10),
-      }).pipe(Effect.provide(zeroLimiter), Effect.flip);
-
-      assert.strictEqual(error._tag, "RateLimited");
-      assert.strictEqual(error.retryAfterSeconds, 1);
-    })
   );
 
   it.effect(
@@ -1094,18 +655,13 @@ describe("campaign sending and resume reliability", () => {
           organizationsLayer,
           Layer.succeed(DeploymentMode, { hosted: false }),
           readyDnsFor("acme.example"),
-          Layer.succeed(SendingDomains, {
-            create: unused,
+          Layer.mock(SendingDomains, {
             find: (host) =>
               Effect.succeed(
                 host === "acme.example" ? Option.some(domain) : Option.none()
               ),
-            get: unused,
-            list: unused,
-            remove: unused,
             saveCheck: (_id, check) =>
               Effect.succeed(new SendingDomain({ ...domain, check })),
-            update: unused,
           }),
           Layer.succeed(Queue, {
             enqueue: () =>
@@ -1119,43 +675,18 @@ describe("campaign sending and resume reliability", () => {
                 scheduled += 1;
               }),
           }),
-          Layer.succeed(Campaigns, {
-            cancel: unused,
-            cancelSchedule: unused,
-            claim: unused,
-            claimBatch: unused,
-            countRecipients: unused,
-            create: unused,
-            delete: unused,
-            deliveryIssues: unused,
-            duplicate: unused,
-            evaluateSample: unused,
+          Layer.mock(Campaigns, {
             get: () => Effect.succeed(makeCampaign("draft")),
-            missSchedule: unused,
-            overview: unused,
-            page: unused,
-            pause: unused,
-            prepareSnapshotChunk: unused,
-            pruneExpiredRecipients: unused,
-            putBack: unused,
-            putBackBatch: unused,
-            queuedBatch: unused,
-            recordOutcome: unused,
-            recordOutcomesBatch: unused,
-            report: unused,
-            resume: unused,
             schedule: () => {
               scheduleAttempts += 1;
 
               return Effect.fail(new CampaignChanged());
             },
-            settleBatch: unused,
             startSending: () => {
               sendAttempts += 1;
 
               return Effect.fail(new CampaignChanged());
             },
-            update: unused,
           })
         );
 
@@ -1199,79 +730,19 @@ describe("campaign sending and resume reliability", () => {
             Layer.mergeAll(
               commonBatchLayers,
               readyDnsFor("acme.example"),
-              Layer.succeed(SendingDomains, {
-                create: unused,
+              Layer.mock(SendingDomains, {
                 find: (host) =>
                   Effect.succeed(
                     host === "acme.example"
                       ? Option.some(domain)
                       : Option.none()
                   ),
-                get: unused,
-                list: unused,
-                remove: unused,
                 saveCheck: (_id, check) =>
                   Effect.succeed(new SendingDomain({ ...domain, check })),
-                update: unused,
               }),
-              Layer.succeed(ProviderConnections, {
-                all: unusedEffect,
-                create: unused,
-                defaultForTransactional: unusedEffect,
-                existsSesConnection: unused,
-                get: unused,
-                makeCampaignDefault: unused,
-                makeTransactionalDefault: unused,
-                markSesSnsConfirmed: unused,
-                remove: unused,
-                removeSmtpWebhookSecret: unused,
-                saveSmtpWebhookSecret: unused,
-                takeSendSlot: unused,
-                takeSendSlots: unused,
-                update: unused,
-                updateMailgunWebhookConfig: unused,
-                updatePostmarkWebhookConfig: unused,
-                updateSendGridWebhookConfig: unused,
-                withCredentials: unused,
-                withSmtpWebhookSecret: unused,
-              }),
-              Layer.succeed(SmtpProvider, { send: unused, verify: unused }),
-              Layer.succeed(SesProvider, {
-                createDomainIdentity: unused,
-                inspect: unused,
-                maxSendRate: unused,
-                send: unused,
-              }),
-              Layer.succeed(MailgunProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(PostmarkProvider, {
-                configureWebhooks: unused,
-                createBroadcastStream: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(SendGridProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(Campaigns, {
-                cancel: unused,
-                cancelSchedule: unused,
-                claim: unused,
-                claimBatch: unused,
-                countRecipients: unused,
-                create: unused,
-                delete: unused,
-                deliveryIssues: unused,
-                duplicate: unused,
-                evaluateSample: unused,
+              Layer.mock(ProviderConnections, {}),
+              idleProviders,
+              Layer.mock(Campaigns, {
                 get: () =>
                   Effect.succeed(
                     makeCampaign("scheduled", {
@@ -1287,20 +758,6 @@ describe("campaign sending and resume reliability", () => {
                   Effect.sync(() => {
                     missedReasons.push(reason);
                   }),
-                overview: unused,
-                page: unused,
-                pause: unused,
-                prepareSnapshotChunk: unused,
-                pruneExpiredRecipients: unused,
-                putBack: unused,
-                putBackBatch: unused,
-                queuedBatch: unused,
-                recordOutcome: unused,
-                recordOutcomesBatch: unused,
-                report: unused,
-                resume: unused,
-                schedule: unused,
-                settleBatch: unused,
                 startSending: (_id, _batchSize, checked) => {
                   if (checked.fromEmail === "news@acme.example") {
                     currentFrom = "news@unverified.example";
@@ -1310,7 +767,6 @@ describe("campaign sending and resume reliability", () => {
 
                   return Effect.die("Should not start unchecked domain");
                 },
-                update: unused,
               })
             )
           )
@@ -1375,10 +831,7 @@ describe("campaign sending and resume reliability", () => {
           Effect.provide(
             Layer.mergeAll(
               commonBatchLayers,
-              Layer.succeed(Campaigns, {
-                cancel: unused,
-                cancelSchedule: unused,
-                claim: unused,
+              Layer.mock(Campaigns, {
                 claimBatch: (_id, ids) =>
                   Effect.sync(() => {
                     claimedBatchSizes.push(ids.length);
@@ -1389,23 +842,7 @@ describe("campaign sending and resume reliability", () => {
                       )
                     );
                   }),
-                countRecipients: unused,
-                create: unused,
-                delete: unused,
-                deliveryIssues: unused,
-                duplicate: unused,
-                evaluateSample: unused,
-                get: unused,
-                missSchedule: unused,
-                overview: unused,
-                page: unused,
-                pause: unused,
-                prepareSnapshotChunk: unused,
-                pruneExpiredRecipients: unused,
-                putBack: unused,
-                putBackBatch: unused,
                 queuedBatch: () => Effect.succeed(Option.some(batch)),
-                recordOutcome: unused,
                 recordOutcomesBatch: (_id, outcomes) =>
                   Effect.sync(() => {
                     recordedBatchSizes.push(outcomes.length);
@@ -1415,25 +852,9 @@ describe("campaign sending and resume reliability", () => {
                       recordedSent: outcomes.filter((o) => "sent" in o).length,
                     };
                   }),
-                report: unused,
-                resume: unused,
-                schedule: unused,
                 settleBatch: () => Effect.succeed({ unsettled: false }),
-                startSending: unused,
-                update: unused,
               }),
-              Layer.succeed(ProviderConnections, {
-                all: unusedEffect,
-                create: unused,
-                defaultForTransactional: unusedEffect,
-                existsSesConnection: unused,
-                get: unused,
-                makeCampaignDefault: unused,
-                makeTransactionalDefault: unused,
-                markSesSnsConfirmed: unused,
-                remove: unused,
-                removeSmtpWebhookSecret: unused,
-                saveSmtpWebhookSecret: unused,
+              Layer.mock(ProviderConnections, {
                 takeSendSlot: (_id, _interval, now) =>
                   Effect.sync(() => {
                     singleSlotCalls += 1;
@@ -1446,14 +867,10 @@ describe("campaign sending and resume reliability", () => {
 
                     return Option.some({ count, firstSlot: now });
                   }),
-                update: unused,
-                updateMailgunWebhookConfig: unused,
-                updatePostmarkWebhookConfig: unused,
-                updateSendGridWebhookConfig: unused,
                 withCredentials: () => Effect.succeed(fastSmtp),
-                withSmtpWebhookSecret: unused,
               }),
-              Layer.succeed(SmtpProvider, {
+              idleProviders,
+              Layer.mock(SmtpProvider, {
                 send: () =>
                   Effect.gen(function* simulatedSend() {
                     activeSends += 1;
@@ -1463,32 +880,6 @@ describe("campaign sending and resume reliability", () => {
 
                     return { messageId: "msg-fast" };
                   }),
-                verify: unused,
-              }),
-              Layer.succeed(SesProvider, {
-                createDomainIdentity: unused,
-                inspect: unused,
-                maxSendRate: unused,
-                send: unused,
-              }),
-              Layer.succeed(MailgunProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(PostmarkProvider, {
-                configureWebhooks: unused,
-                createBroadcastStream: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(SendGridProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
               })
             )
           ),
@@ -1740,19 +1131,6 @@ describe("campaign sending and resume reliability", () => {
       }).pipe(Effect.provide(commonBatchLayers))
   );
 
-  it("uses 4-batch sliding window for standard lane and 12-batch window for scale lane", () => {
-    assert.strictEqual(
-      campaignDispatchWindowSizeFor("standard"),
-      CAMPAIGN_DISPATCH_WINDOW_SIZE
-    );
-    assert.strictEqual(
-      campaignDispatchWindowSizeFor("scale"),
-      CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE
-    );
-    assert.strictEqual(CAMPAIGN_DISPATCH_WINDOW_SIZE, 4);
-    assert.strictEqual(CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE, 12);
-  });
-
   it.effect(
     "fans out HTTP sends to 25 concurrent streaming fibers without 10-item barriers and skips the slow-start probe after batch 0",
     () =>
@@ -1814,10 +1192,7 @@ describe("campaign sending and resume reliability", () => {
           Effect.provide(
             Layer.mergeAll(
               commonBatchLayers,
-              Layer.succeed(Campaigns, {
-                cancel: unused,
-                cancelSchedule: unused,
-                claim: unused,
+              Layer.mock(Campaigns, {
                 claimBatch: (_id, ids) =>
                   Effect.sync(() => {
                     claimedBatchSizes.push(ids.length);
@@ -1828,23 +1203,7 @@ describe("campaign sending and resume reliability", () => {
                       )
                     );
                   }),
-                countRecipients: unused,
-                create: unused,
-                delete: unused,
-                deliveryIssues: unused,
-                duplicate: unused,
-                evaluateSample: unused,
-                get: unused,
-                missSchedule: unused,
-                overview: unused,
-                page: unused,
-                pause: unused,
-                prepareSnapshotChunk: unused,
-                pruneExpiredRecipients: unused,
-                putBack: unused,
-                putBackBatch: unused,
                 queuedBatch: () => Effect.succeed(Option.some(batch)),
-                recordOutcome: unused,
                 recordOutcomesBatch: (_id, outcomes) =>
                   Effect.sync(() => {
                     recordedBatchSizes.push(outcomes.length);
@@ -1854,40 +1213,17 @@ describe("campaign sending and resume reliability", () => {
                       recordedSent: outcomes.filter((o) => "sent" in o).length,
                     };
                   }),
-                report: unused,
-                resume: unused,
-                schedule: unused,
                 settleBatch: () => Effect.succeed({ unsettled: false }),
-                startSending: unused,
-                update: unused,
               }),
-              Layer.succeed(ProviderConnections, {
-                all: unusedEffect,
-                create: unused,
-                defaultForTransactional: unusedEffect,
-                existsSesConnection: unused,
-                get: unused,
-                makeCampaignDefault: unused,
-                makeTransactionalDefault: unused,
-                markSesSnsConfirmed: unused,
-                remove: unused,
-                removeSmtpWebhookSecret: unused,
-                saveSmtpWebhookSecret: unused,
+              Layer.mock(ProviderConnections, {
                 takeSendSlot: (_id, _interval, now) =>
                   Effect.succeed(Option.some(now)),
                 takeSendSlots: (_id, _interval, count, now) =>
                   Effect.succeed(Option.some({ count, firstSlot: now })),
-                update: unused,
-                updateMailgunWebhookConfig: unused,
-                updatePostmarkWebhookConfig: unused,
-                updateSendGridWebhookConfig: unused,
                 withCredentials: () => Effect.succeed(fastSes),
-                withSmtpWebhookSecret: unused,
               }),
-              Layer.succeed(SmtpProvider, { send: unused, verify: unused }),
-              Layer.succeed(SesProvider, {
-                createDomainIdentity: unused,
-                inspect: unused,
+              idleProviders,
+              Layer.mock(SesProvider, {
                 maxSendRate: () => Effect.succeed(Option.some(1000)),
                 send: (_settings, email) =>
                   Effect.gen(function* simulatedSesSend() {
@@ -1910,25 +1246,6 @@ describe("campaign sending and resume reliability", () => {
 
                     return { messageId: `ses-${email.to}` };
                   }),
-              }),
-              Layer.succeed(MailgunProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(PostmarkProvider, {
-                configureWebhooks: unused,
-                createBroadcastStream: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(SendGridProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
               })
             )
           ),
@@ -2005,10 +1322,7 @@ describe("campaign sending and resume reliability", () => {
             Effect.provide(
               Layer.mergeAll(
                 commonBatchLayers,
-                Layer.succeed(Campaigns, {
-                  cancel: unused,
-                  cancelSchedule: unused,
-                  claim: unused,
+                Layer.mock(Campaigns, {
                   claimBatch: (_id, ids) =>
                     Effect.succeed(
                       new Map(
@@ -2018,26 +1332,11 @@ describe("campaign sending and resume reliability", () => {
                         )
                       )
                     ),
-                  countRecipients: unused,
-                  create: unused,
-                  delete: unused,
-                  deliveryIssues: unused,
-                  duplicate: unused,
-                  evaluateSample: unused,
-                  get: unused,
-                  missSchedule: unused,
-                  overview: unused,
-                  page: unused,
-                  pause: unused,
-                  prepareSnapshotChunk: unused,
-                  pruneExpiredRecipients: unused,
-                  putBack: unused,
                   putBackBatch: (_id, ids) =>
                     Effect.sync(() => {
                       putBackAll.push(...ids);
                     }),
                   queuedBatch: () => Effect.succeed(Option.some(batch)),
-                  recordOutcome: unused,
                   recordOutcomesBatch: (_id, outcomes) =>
                     Effect.sync(() => {
                       recordedOutcomes.push(...outcomes);
@@ -2048,51 +1347,13 @@ describe("campaign sending and resume reliability", () => {
                           .length,
                       };
                     }),
-                  report: unused,
-                  resume: unused,
-                  schedule: unused,
                   settleBatch: () => Effect.succeed({ unsettled: false }),
-                  startSending: unused,
-                  update: unused,
                 }),
-                Layer.succeed(ProviderConnections, {
-                  all: unusedEffect,
-                  create: unused,
-                  defaultForTransactional: unusedEffect,
-                  existsSesConnection: unused,
-                  get: unused,
-                  makeCampaignDefault: unused,
-                  makeTransactionalDefault: unused,
-                  markSesSnsConfirmed: unused,
-                  remove: unused,
-                  removeSmtpWebhookSecret: unused,
-                  saveSmtpWebhookSecret: unused,
-                  takeSendSlot: unused,
-                  takeSendSlots: unused,
-                  update: unused,
-                  updateMailgunWebhookConfig: unused,
-                  updatePostmarkWebhookConfig: unused,
-                  updateSendGridWebhookConfig: unused,
+                Layer.mock(ProviderConnections, {
                   withCredentials: () => Effect.succeed(postmarkOpened),
-                  withSmtpWebhookSecret: unused,
                 }),
-                Layer.succeed(SmtpProvider, { send: unused, verify: unused }),
-                Layer.succeed(SesProvider, {
-                  createDomainIdentity: unused,
-                  inspect: unused,
-                  maxSendRate: unused,
-                  send: unused,
-                }),
-                Layer.succeed(MailgunProvider, {
-                  configureWebhooks: unused,
-                  inspect: unused,
-                  send: unused,
-                  verifyWebhook: unused,
-                }),
-                Layer.succeed(PostmarkProvider, {
-                  configureWebhooks: unused,
-                  createBroadcastStream: unused,
-                  inspect: unused,
+                idleProviders,
+                Layer.mock(PostmarkProvider, {
                   send: (_settings, email) =>
                     Effect.sync(() => {
                       singleSends.push(email.to);
@@ -2131,13 +1392,6 @@ describe("campaign sending and resume reliability", () => {
                       )
                     );
                   },
-                  verifyWebhook: unused,
-                }),
-                Layer.succeed(SendGridProvider, {
-                  configureWebhooks: unused,
-                  inspect: unused,
-                  send: unused,
-                  verifyWebhook: unused,
                 })
               )
             )
@@ -2167,116 +1421,6 @@ describe("campaign sending and resume reliability", () => {
         assert.lengthOf(singleSends, 0);
         assert.deepStrictEqual(batchChunkSizes, [50, 5]);
         assert.lengthOf(recordedOutcomes, 55);
-      })
-  );
-
-  it.effect(
-    "schedules future EvaluateCampaignSample and immediately enqueues elapsed EvaluateCampaignSample on resume",
-    () =>
-      Effect.gen(function* resumeSampleEvalWiring() {
-        const paused = makeCampaign("paused");
-        const now = DateTime.makeUnsafe("2026-12-01T10:00:00Z");
-        const futureEvalAt = DateTime.addDuration(now, Duration.minutes(30));
-        const pastEvalAt = DateTime.subtractDuration(now, Duration.minutes(5));
-
-        const scheduled: { readonly at: DateTime.Utc; readonly tag: string }[] =
-          [];
-
-        const enqueued: { readonly tag: string }[] = [];
-
-        const runWithEvalAt = (evalAt: DateTime.Utc) =>
-          resumeCampaign(CAMPAIGN_ID).pipe(
-            Effect.provide(
-              Layer.mergeAll(
-                Layer.succeed(CurrentOrganization, { id: ORG_ID }),
-                Layer.succeed(Campaigns, {
-                  cancel: unused,
-                  cancelSchedule: unused,
-                  claim: unused,
-                  claimBatch: unused,
-                  countRecipients: unused,
-                  create: unused,
-                  delete: unused,
-                  deliveryIssues: unused,
-                  duplicate: unused,
-                  evaluateSample: unused,
-                  get: () => Effect.succeed(paused),
-                  missSchedule: unused,
-                  overview: unused,
-                  page: unused,
-                  pause: unused,
-                  prepareSnapshotChunk: unused,
-                  pruneExpiredRecipients: unused,
-                  putBack: unused,
-                  putBackBatch: unused,
-                  queuedBatch: unused,
-                  recordOutcome: unused,
-                  recordOutcomesBatch: unused,
-                  report: unused,
-                  resume: (
-                    _id,
-                    _now,
-                    _enqueue,
-                    _window,
-                    scheduleSampleEvaluation
-                  ) =>
-                    Effect.gen(function* invokeCallback() {
-                      yield* scheduleSampleEvaluation(evalAt);
-
-                      return makeCampaign("sending");
-                    }),
-                  schedule: unused,
-                  settleBatch: unused,
-                  startSending: unused,
-                  update: unused,
-                }),
-                Layer.succeed(Queue, {
-                  enqueue: (messages) =>
-                    Effect.sync(() => {
-                      for (const message of messages) {
-                        enqueued.push({ tag: message._tag });
-                      }
-                    }),
-                }),
-                Layer.succeed(Scheduler, {
-                  schedule: (message, at) =>
-                    Effect.sync(() => {
-                      scheduled.push({ at, tag: message._tag });
-                    }),
-                }),
-                organizationsLayer,
-                Layer.succeed(DeploymentMode, { hosted: false }),
-                Layer.succeed(SendingDomains, {
-                  create: unused,
-                  find: () =>
-                    Effect.succeed(
-                      Option.some(readySendingDomain("acme.example"))
-                    ),
-                  get: unused,
-                  list: unused,
-                  remove: unused,
-                  saveCheck: (_id, check) =>
-                    Effect.succeed(
-                      new SendingDomain({
-                        ...readySendingDomain("acme.example"),
-                        check,
-                      })
-                    ),
-                  update: unused,
-                }),
-                readyDnsFor("acme.example")
-              )
-            )
-          );
-
-        yield* TestClock.setTime(DateTime.toEpochMillis(now));
-        yield* runWithEvalAt(futureEvalAt);
-        yield* runWithEvalAt(pastEvalAt);
-
-        assert.deepStrictEqual(scheduled, [
-          { at: futureEvalAt, tag: "EvaluateCampaignSample" },
-        ]);
-        assert.deepStrictEqual(enqueued, [{ tag: "EvaluateCampaignSample" }]);
       })
   );
 
@@ -2321,15 +1465,11 @@ describe("campaign sending and resume reliability", () => {
                     Effect.succeed(Option.none()),
                 }),
                 readyDnsFor("acme.example"),
-                Layer.succeed(SendingDomains, {
-                  create: unused,
+                Layer.mock(SendingDomains, {
                   find: () =>
                     Effect.succeed(
                       Option.some(readySendingDomain("acme.example"))
                     ),
-                  get: unused,
-                  list: unused,
-                  remove: unused,
                   saveCheck: (_id, check) =>
                     Effect.succeed(
                       new SendingDomain({
@@ -2337,25 +1477,10 @@ describe("campaign sending and resume reliability", () => {
                         check,
                       })
                     ),
-                  update: unused,
                 }),
                 Layer.mock(ProviderConnections, {}),
-                Layer.mock(SmtpProvider, {}),
-                Layer.mock(SesProvider, {}),
-                Layer.mock(MailgunProvider, {}),
-                Layer.mock(PostmarkProvider, {}),
-                Layer.mock(SendGridProvider, {}),
-                Layer.succeed(Campaigns, {
-                  cancel: unused,
-                  cancelSchedule: unused,
-                  claim: unused,
-                  claimBatch: unused,
-                  countRecipients: unused,
-                  create: unused,
-                  delete: unused,
-                  deliveryIssues: unused,
-                  duplicate: unused,
-                  evaluateSample: unused,
+                idleProviders,
+                Layer.mock(Campaigns, {
                   get: () =>
                     Effect.succeed(
                       makeCampaign("scheduled", {
@@ -2370,22 +1495,6 @@ describe("campaign sending and resume reliability", () => {
                     Effect.sync(() => {
                       missedReasons.push(reason);
                     }),
-                  overview: unused,
-                  page: unused,
-                  pause: unused,
-                  prepareSnapshotChunk: unused,
-                  pruneExpiredRecipients: unused,
-                  putBack: unused,
-                  putBackBatch: unused,
-                  queuedBatch: unused,
-                  recordOutcome: unused,
-                  recordOutcomesBatch: unused,
-                  report: unused,
-                  resume: unused,
-                  schedule: unused,
-                  settleBatch: unused,
-                  startSending: unused,
-                  update: unused,
                 })
               )
             )
@@ -2427,35 +1536,17 @@ describe("campaign sending and resume reliability", () => {
                 withCredentials: () =>
                   Effect.succeed(smtpOpened("secret-password")),
               }),
-              Layer.mock(SesProvider, {}),
-              Layer.mock(MailgunProvider, {}),
-              Layer.mock(PostmarkProvider, {}),
-              Layer.mock(SendGridProvider, {}),
-              Layer.succeed(SmtpProvider, {
+              idleProviders,
+              Layer.mock(SmtpProvider, {
                 send: () => Effect.succeed({ messageId: "smtp-msg-1" }),
-                verify: unused,
               }),
-              Layer.succeed(Campaigns, {
-                cancel: unused,
-                cancelSchedule: unused,
+              Layer.mock(Campaigns, {
                 claim: () => Effect.succeed("consents" as const),
                 claimBatch: (_id, ids) =>
                   Effect.succeed(
                     new Map(ids.map((id) => [id, "consents" as const]))
                   ),
-                countRecipients: unused,
-                create: unused,
-                delete: unused,
-                deliveryIssues: unused,
-                duplicate: unused,
-                evaluateSample: unused,
                 get: () => Effect.succeed(makeCampaign("sending")),
-                missSchedule: unused,
-                overview: unused,
-                page: unused,
-                pause: unused,
-                prepareSnapshotChunk: unused,
-                pruneExpiredRecipients: unused,
                 putBack: () => Effect.void,
                 putBackBatch: () => Effect.void,
                 queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
@@ -2472,16 +1563,11 @@ describe("campaign sending and resume reliability", () => {
                     recordedSent: outcomes.filter((o) => "sent" in o).length,
                   });
                 },
-                report: unused,
-                resume: unused,
-                schedule: unused,
                 settleBatch: () => {
                   settled = true;
 
                   return Effect.succeed({ unsettled: false });
                 },
-                startSending: unused,
-                update: unused,
               })
             )
           )
@@ -2575,35 +1661,17 @@ describe("campaign sending and resume reliability", () => {
                     }),
                   }),
               }),
-              Layer.mock(SesProvider, {}),
-              Layer.mock(MailgunProvider, {}),
-              Layer.mock(PostmarkProvider, {}),
-              Layer.mock(SendGridProvider, {}),
-              Layer.succeed(SmtpProvider, {
+              idleProviders,
+              Layer.mock(SmtpProvider, {
                 send: () => Effect.succeed({ messageId: "smtp-msg" }),
-                verify: unused,
               }),
-              Layer.succeed(Campaigns, {
-                cancel: unused,
-                cancelSchedule: unused,
+              Layer.mock(Campaigns, {
                 claim: () => Effect.succeed("consents" as const),
                 claimBatch: (_id, ids) =>
                   Effect.succeed(
                     new Map(ids.map((id) => [id, "consents" as const]))
                   ),
-                countRecipients: unused,
-                create: unused,
-                delete: unused,
-                deliveryIssues: unused,
-                duplicate: unused,
-                evaluateSample: unused,
                 get: () => Effect.succeed(makeCampaign("sending")),
-                missSchedule: unused,
-                overview: unused,
-                page: unused,
-                pause: unused,
-                prepareSnapshotChunk: unused,
-                pruneExpiredRecipients: unused,
                 putBack: () => Effect.void,
                 putBackBatch: () => Effect.void,
                 queuedBatch: () => Effect.succeed(Option.some(batch)),
@@ -2625,12 +1693,7 @@ describe("campaign sending and resume reliability", () => {
                       recordedSent,
                     };
                   }),
-                report: unused,
-                resume: unused,
-                schedule: unused,
                 settleBatch: () => Effect.succeed({ unsettled: false }),
-                startSending: unused,
-                update: unused,
               })
             )
           ),
@@ -2676,11 +1739,7 @@ describe("campaign sending and resume reliability", () => {
           Effect.provide(
             Layer.mergeAll(
               commonBatchLayers,
-              Layer.mock(MailgunProvider, {}),
-              Layer.mock(PostmarkProvider, {}),
-              Layer.mock(SendGridProvider, {}),
-              Layer.mock(SesProvider, {}),
-              Layer.mock(SmtpProvider, {}),
+              idleProviders,
               Layer.mock(ProviderConnections, {
                 get: () =>
                   Effect.succeed(

@@ -2,6 +2,19 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { cleanupMarketingPage, initMarketingPage } from "./marketing-client.ts";
 
+const setRangeInput = (
+  selector: string,
+  value: string,
+  event: "input" | "change"
+) => {
+  const input = document.querySelector<HTMLInputElement>(selector);
+
+  if (input) {
+    input.value = value;
+    input.dispatchEvent(new Event(event));
+  }
+};
+
 describe("marketing DOM widgets", () => {
   afterEach(() => {
     cleanupMarketingPage();
@@ -56,7 +69,7 @@ describe("marketing DOM widgets", () => {
     expect(document.activeElement).toBe(toggle);
   });
 
-  it("syncs restored homepage slider value on init and pageshow and hides colliding end labels", () => {
+  it("syncs restored homepage slider value on init and pageshow, hides colliding end labels, and reveals Scale threshold note past 1M emails/month", () => {
     document.body.innerHTML = `
       <section data-econ>
         <div data-e-live></div>
@@ -66,6 +79,7 @@ describe("marketing DOM widgets", () => {
         </div>
         <span data-e-total>$79</span>
         <span data-e-save>Keep ~$5,652 every year</span>
+        <p data-e-scale-note hidden>Scale note</p>
       </section>
     `;
 
@@ -79,18 +93,31 @@ describe("marketing DOM widgets", () => {
       '[data-slider-input="home-contacts"]'
     );
 
+    const scaleNote = document.querySelector<HTMLElement>(
+      "[data-e-scale-note]"
+    );
+
     expect({
       badge: document.querySelector('[data-slider-badge="home-contacts"]')
         ?.textContent,
       nearMax: sliderRoot?.dataset.nearMax,
       nearMin: sliderRoot?.dataset.nearMin,
+      scaleNoteHidden: scaleNote?.hidden,
       total: document.querySelector("[data-e-total]")?.textContent,
     }).toStrictEqual({
       badge: "20k",
       nearMax: "false",
       nearMin: "true",
+      scaleNoteHidden: true,
       total: "$47",
     });
+
+    if (slider) {
+      slider.value = "260";
+      slider.dispatchEvent(new Event("input"));
+    }
+
+    expect(scaleNote?.hidden).toBeFalsy();
 
     if (slider) {
       slider.value = "490";
@@ -102,42 +129,13 @@ describe("marketing DOM widgets", () => {
         ?.textContent,
       nearMax: sliderRoot?.dataset.nearMax,
       nearMin: sliderRoot?.dataset.nearMin,
+      scaleNoteHidden: scaleNote?.hidden,
     }).toStrictEqual({
       badge: "490k",
       nearMax: "true",
       nearMin: "false",
+      scaleNoteHidden: false,
     });
-  });
-
-  it("reveals the homepage Scale threshold note when contacts exceed 1M emails/month", () => {
-    document.body.innerHTML = `
-      <section data-econ>
-        <div data-kumo-slider="home-contacts" style="--slider-pct:0.1837">
-          <input data-slider-input="home-contacts" max="500" min="10" step="10" type="range" value="100" />
-          <span data-slider-badge="home-contacts">100k</span>
-        </div>
-        <p data-e-scale-note hidden>Scale note</p>
-      </section>
-    `;
-
-    initMarketingPage();
-
-    const slider = document.querySelector<HTMLInputElement>(
-      '[data-slider-input="home-contacts"]'
-    );
-
-    const scaleNote = document.querySelector<HTMLElement>(
-      "[data-e-scale-note]"
-    );
-
-    expect(scaleNote?.hidden).toBeTruthy();
-
-    if (slider) {
-      slider.value = "260";
-      slider.dispatchEvent(new Event("input"));
-    }
-
-    expect(scaleNote?.hidden).toBeFalsy();
   });
 
   it("updates pricing billing toggle without double-announcing receipt", () => {
@@ -255,76 +253,7 @@ describe("marketing DOM widgets", () => {
     );
   });
 
-  it("updates agency extra 10M capacity block above 10M emails and single-Org neutral note", () => {
-    document.body.innerHTML = `
-      <section data-ag-calc>
-        <div data-ag-live></div>
-        <div data-kumo-slider="ag-orgs" style="--slider-pct:0.3103">
-          <input data-slider-input="ag-orgs" max="30" min="1" step="1" type="range" value="10" />
-          <span data-slider-badge="ag-orgs">10 Orgs</span>
-        </div>
-        <div data-kumo-slider="ag-avg" style="--slider-pct:0.2105">
-          <input data-slider-input="ag-avg" max="100" min="5" step="5" type="range" value="25" />
-          <span data-slider-badge="ag-avg">25k avg</span>
-        </div>
-        <strong data-ag-fee>$174</strong>
-        <span data-ag-extra-block hidden>Extra block</span>
-        <div data-ag-save>Retain ~$21,912 every year</div>
-        <p data-ag-no-save hidden>Try Pro</p>
-      </section>
-    `;
-
-    initMarketingPage();
-
-    const orgsSlider = document.querySelector<HTMLInputElement>(
-      '[data-slider-input="ag-orgs"]'
-    );
-
-    const avgSlider = document.querySelector<HTMLInputElement>(
-      '[data-slider-input="ag-avg"]'
-    );
-
-    if (orgsSlider && avgSlider) {
-      orgsSlider.value = "30";
-      orgsSlider.dispatchEvent(new Event("input"));
-      avgSlider.value = "100";
-      avgSlider.dispatchEvent(new Event("change"));
-    }
-
-    expect({
-      badge: document.querySelector('[data-slider-badge="ag-orgs"]')
-        ?.textContent,
-      extraBlockHidden: document.querySelector<HTMLElement>(
-        "[data-ag-extra-block]"
-      )?.hidden,
-      fee: document.querySelector("[data-ag-fee]")?.textContent,
-    }).toStrictEqual({
-      badge: "30 Orgs",
-      extraBlockHidden: false,
-      fee: "$624 Agency fee ($99 base + 25 extra × $15 + 1 extra 10M block × $150)",
-    });
-
-    if (orgsSlider && avgSlider) {
-      orgsSlider.value = "1";
-      orgsSlider.dispatchEvent(new Event("input"));
-      avgSlider.value = "5";
-      avgSlider.dispatchEvent(new Event("change"));
-    }
-
-    expect({
-      noSaveHidden:
-        document.querySelector<HTMLElement>("[data-ag-no-save]")?.hidden,
-      saveHidden: document.querySelector<HTMLElement>("[data-ag-save]")?.hidden,
-    }).toStrictEqual({
-      noSaveHidden: false,
-      saveHidden: true,
-    });
-    expect(document.querySelector("[data-ag-live]")?.textContent).toContain(
-      "Mailquilt Pro"
-    );
-  });
-
-  it("shows the Pro-is-cheaper note for 1–2 Orgs even when Agency beats typical platforms, and updates per-Org cost on Annual toggle", () => {
+  it("updates agency calculator across monthly and annual billing, extra 10M capacity blocks, and the Pro-is-cheaper note for 1–2 Orgs", () => {
     document.body.innerHTML = `
       <section data-ag-calc>
         <div data-ag-live></div>
@@ -351,6 +280,38 @@ describe("marketing DOM widgets", () => {
 
     initMarketingPage();
 
+    setRangeInput('[data-slider-input="ag-orgs"]', "30", "input");
+    setRangeInput('[data-slider-input="ag-avg"]', "100", "change");
+
+    expect({
+      badge: document.querySelector('[data-slider-badge="ag-orgs"]')
+        ?.textContent,
+      extraBlockHidden: document.querySelector<HTMLElement>(
+        "[data-ag-extra-block]"
+      )?.hidden,
+      fee: document.querySelector("[data-ag-fee]")?.textContent,
+    }).toStrictEqual({
+      badge: "30 Orgs",
+      extraBlockHidden: false,
+      fee: "$624 Agency fee ($99 base + 25 extra × $15 + 1 extra 10M block × $150)",
+    });
+
+    setRangeInput('[data-slider-input="ag-orgs"]', "1", "input");
+    setRangeInput('[data-slider-input="ag-avg"]', "5", "change");
+
+    expect({
+      liveText: document.querySelector("[data-ag-live]")?.textContent,
+      noSaveHidden:
+        document.querySelector<HTMLElement>("[data-ag-no-save]")?.hidden,
+      saveHidden: document.querySelector<HTMLElement>("[data-ag-save]")?.hidden,
+    }).toStrictEqual({
+      liveText: expect.stringContaining("Mailquilt Pro"),
+      noSaveHidden: false,
+      saveHidden: true,
+    });
+
+    setRangeInput('[data-slider-input="ag-orgs"]', "10", "input");
+    setRangeInput('[data-slider-input="ag-avg"]', "25", "change");
     document.querySelector<HTMLButtonElement>('[data-cycle="annual"]')?.click();
 
     expect({
@@ -363,20 +324,8 @@ describe("marketing DOM widgets", () => {
       total: "$245",
     });
 
-    const orgsSlider = document.querySelector<HTMLInputElement>(
-      '[data-slider-input="ag-orgs"]'
-    );
-
-    const avgSlider = document.querySelector<HTMLInputElement>(
-      '[data-slider-input="ag-avg"]'
-    );
-
-    if (orgsSlider && avgSlider) {
-      orgsSlider.value = "30";
-      orgsSlider.dispatchEvent(new Event("input"));
-      avgSlider.value = "100";
-      avgSlider.dispatchEvent(new Event("change"));
-    }
+    setRangeInput('[data-slider-input="ag-orgs"]', "30", "input");
+    setRangeInput('[data-slider-input="ag-avg"]', "100", "change");
 
     expect({
       extraBlockHidden: document.querySelector<HTMLElement>(
@@ -391,12 +340,8 @@ describe("marketing DOM widgets", () => {
       liveText: expect.stringContaining("+$125/mo"),
     });
 
-    if (orgsSlider && avgSlider) {
-      orgsSlider.value = "1";
-      orgsSlider.dispatchEvent(new Event("input"));
-      avgSlider.value = "25";
-      avgSlider.dispatchEvent(new Event("change"));
-    }
+    setRangeInput('[data-slider-input="ag-orgs"]', "1", "input");
+    setRangeInput('[data-slider-input="ag-avg"]', "25", "change");
 
     expect({
       noSaveHidden:

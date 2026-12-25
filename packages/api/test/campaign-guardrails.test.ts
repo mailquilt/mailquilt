@@ -1,23 +1,19 @@
 import { assert, layer } from "@effect/vitest";
-import { MailquiltApi } from "@repo/contract";
 import { QueueInbox, SesOutbox, SystemMailerOutbox } from "@repo/core/testing";
 import {
   campaignAutoPausedEmailSubject,
-  newContactId,
-  newSubscriptionId,
   SAMPLE_FIRST_WAIT_MINUTES,
 } from "@repo/domain";
-import type { CampaignId, ListId, OrganizationId } from "@repo/domain";
+import type { CampaignId, ListId } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
 import { DateTime, Effect, Stream } from "effect";
-import { SecureRandom } from "effect/crypto";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { HttpApiClient } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
+import { clockedApiClient } from "./accounts.ts";
 import { newList } from "./campaign-emails.ts";
-import { APP_URL, AppFetchWithClock, QueueWorker, TestApp } from "./harness.ts";
+import { seedSubscribedContacts } from "./delivery-helpers.ts";
+import { QueueWorker, TestApp } from "./harness.ts";
 import {
   nextSnsMessageId,
   notification,
@@ -32,43 +28,6 @@ const SMTP_ACCOUNT = {
   provider: "smtp",
   smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
 } as const;
-
-const seedSubscribedContacts = (
-  organizationId: OrganizationId,
-  listId: ListId,
-  prefix: string,
-  count: number
-) =>
-  Effect.gen(function* seedContacts() {
-    const sql = yield* SqlClient.SqlClient;
-    const emails: string[] = [];
-
-    const contactIds = yield* Effect.all(
-      Array.from({ length: count }, () => newContactId)
-    ).pipe(Effect.provide(SecureRandom.layerWebCrypto));
-
-    const subscriptionIds = yield* Effect.all(
-      Array.from({ length: count }, () => newSubscriptionId)
-    ).pipe(Effect.provide(SecureRandom.layerWebCrypto));
-
-    for (let index = 0; index < count; index += 1) {
-      emails.push(`${prefix}-${index}@example.com`);
-    }
-
-    yield* sql`
-      insert into contacts (id, organization_id, email)
-      select id, ${organizationId}, email
-      from unnest(${contactIds}::text[], ${emails}::text[]) as t(id, email)
-    `;
-
-    yield* sql`
-      insert into subscriptions (id, organization_id, list_id, contact_id, status, consent_source, consented_at)
-      select sub_id, ${organizationId}, ${listId}, contact_id, 'subscribed', 'member', now()
-      from unnest(${subscriptionIds}::text[], ${contactIds}::text[]) as t(sub_id, contact_id)
-    `;
-
-    return emails;
-  });
 
 const sentMessageIdsFor = (subject: string) =>
   Effect.gen(function* messageIds() {
@@ -115,26 +74,6 @@ const createSesCampaign = (
 const waitForSentCount = (owner: SesOrganization, campaignId: CampaignId) =>
   owner.client.campaigns.get({
     params: { ...owner.params, campaignId },
-  });
-
-const clockedApiClient = (token: string) =>
-  Effect.gen(function* makeClockedApiClient() {
-    const fetchWithClock = yield* AppFetchWithClock;
-    const context = yield* Effect.context<never>();
-    const run = Effect.runPromiseWith(context);
-
-    const clockedFetch: typeof globalThis.fetch = (input, init) =>
-      run(fetchWithClock(input, init));
-
-    return yield* HttpApiClient.make(MailquiltApi, {
-      baseUrl: APP_URL,
-      transformClient: HttpClient.mapRequest(
-        HttpClientRequest.setHeader("authorization", `Bearer ${token}`)
-      ),
-    }).pipe(
-      Effect.provide(FetchHttpClient.layer),
-      Effect.provideService(FetchHttpClient.Fetch, clockedFetch)
-    );
   });
 
 const MINUTE_MS = 60_000;

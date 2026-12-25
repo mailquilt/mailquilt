@@ -40,6 +40,8 @@ import {
 
 import {
   boundedBodyText,
+  classifyProviderInspectStatus,
+  classifyProviderSendStatus,
   drainResponse,
   makeCachedHostCheck,
 } from "./provider-http.ts";
@@ -446,80 +448,17 @@ const buildSendFormData = (email: OutgoingEmail) => {
   return form;
 };
 
-const classifySendStatus = (status: number) => {
-  if (status === 401 || status === 403) {
-    return new SendFailed({
-      detail: "Mailgun rejected the API key or domain permissions.",
-      reason: "auth",
-    });
-  }
-
-  if (status === 429) {
-    return new SendDeferred({
-      everyEmail: true,
-      failed: new SendFailed({
-        detail: "Mailgun rate limited the send request.",
-        reason: "unavailable",
-      }),
-    });
-  }
-
-  if (status === 503) {
-    return new SendDeferred({
-      everyEmail: true,
-      failed: new SendFailed({
-        detail: "Mailgun is temporarily unavailable.",
-        reason: "unavailable",
-      }),
-    });
-  }
-
-  if (status === 500 || status === 502 || status === 504) {
-    return new SendFailed({
-      detail: `Mailgun answered with HTTP ${status}.`,
-      reason: "failed",
-    });
-  }
-
-  if (
-    status === 400 ||
-    status === 402 ||
-    status === 404 ||
-    status === 422 ||
-    (status >= 400 && status < 500)
-  ) {
-    return new SendFailed({
-      detail: `Mailgun rejected the message (HTTP ${status}).`,
-      reason: "rejected",
-    });
-  }
-
-  return new SendFailed({
-    detail: `Mailgun answered with HTTP ${status}.`,
-    reason: "failed",
+const classifySendStatus = (status: number) =>
+  classifyProviderSendStatus(status, {
+    authDetail: "Mailgun rejected the API key or domain permissions.",
+    vendorLabel: "Mailgun",
   });
-};
 
-const classifyInspectStatus = (status: number) => {
-  if (status === 401 || status === 403) {
-    return new SendFailed({
-      detail: "Mailgun rejected that API key.",
-      reason: "auth",
-    });
-  }
-
-  if (status === 429 || status === 503) {
-    return new SendFailed({
-      detail: "Mailgun is temporarily unavailable.",
-      reason: "unavailable",
-    });
-  }
-
-  return new SendFailed({
-    detail: `Mailgun answered with HTTP ${status}.`,
-    reason: "failed",
+const classifyInspectStatus = (status: number) =>
+  classifyProviderInspectStatus(status, {
+    authDetail: "Mailgun rejected that API key.",
+    vendorLabel: "Mailgun",
   });
-};
 
 /**
  * Mailgun implementation of `MailgunProvider`. Connects strictly to Mailgun's

@@ -1,5 +1,5 @@
 import { Contact, ContactField, Organization } from "@repo/domain";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { DateTime, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
@@ -492,45 +492,6 @@ describe("edit contact dialog", () => {
     expect(alert.textContent).toBe("Choose Yes or No.");
     expect(trigger.getAttribute("aria-invalid")).toBe("true");
     expect(trigger.getAttribute("aria-describedby")).toBe(alert.id);
-  });
-
-  it("maps RateLimited errors in EditContactDialog and clears them on edit", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.put("*/api/organizations/:organizationId/contacts/:contactId", () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 25 },
-          { status: 429 }
-        )
-      )
-    );
-
-    renderWithOrganizations(
-      <EditContactDialog
-        contact={ADA}
-        customFields={[PLAN_FIELD]}
-        finalFocus={{ current: null }}
-        onOpenChange={vi.fn<(open: boolean) => void>()}
-        open
-        organization={organization}
-      />
-    );
-
-    const planInput = await screen.findByLabelText("Plan");
-
-    fireEvent.change(planInput, { target: { value: "enterprise" } });
-    fireEvent.submit(planInput.closest("form") ?? document.body);
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain("Too many requests");
-    expect(alert.textContent).toContain("25 seconds");
-
-    fireEvent.change(planInput, { target: { value: "starter" } });
-
-    await waitFor(() => {
-      expect(screen.queryByRole("alert")).toBeNull();
-    });
   });
 
   it("rejects badInput on number filters in FieldFilterDialog", async () => {

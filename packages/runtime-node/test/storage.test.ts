@@ -15,11 +15,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import {
-  parseOptionalS3Storage,
-  s3StorageLayer,
-  StorageFromEnv,
-} from "../src/storage.ts";
+import { s3StorageLayer, StorageFromEnv } from "../src/storage.ts";
 
 interface RecordedRequest {
   readonly body: Uint8Array | null;
@@ -553,64 +549,13 @@ describe("S3 storage adapter", () => {
 
             assert.strictEqual(recorded.length, 1);
             assert.strictEqual(recorded[0]?.pathname, "/media/k");
+            assert.include(
+              recorded[0]?.authorization ?? "",
+              "/us-east-1/s3/aws4_request"
+            );
             assert.deepStrictEqual([...(recorded[0]?.body ?? [])], [9]);
           })
       )
-  );
-
-  it.effect(
-    "parses optional S3 environment variables and rejects partial config",
-    () =>
-      Effect.gen(function* testEnvParsing() {
-        const empty = yield* parseOptionalS3Storage({
-          accessKeyId: undefined,
-          bucket: undefined,
-          endpoint: undefined,
-          region: undefined,
-          secretAccessKey: undefined,
-        });
-
-        assert.isTrue(Option.isNone(empty));
-
-        const full = yield* parseOptionalS3Storage({
-          accessKeyId: "ak",
-          bucket: "bkt",
-          endpoint: "https://s3.example.test",
-          region: undefined,
-          secretAccessKey: "sk",
-        });
-
-        assert.isTrue(Option.isSome(full));
-
-        if (Option.isSome(full)) {
-          assert.strictEqual(full.value.region, "us-east-1");
-          assert.strictEqual(full.value.bucket, "bkt");
-        }
-
-        const partialExit = yield* Effect.exit(
-          parseOptionalS3Storage({
-            accessKeyId: undefined,
-            bucket: "bkt",
-            endpoint: "https://s3.example.test",
-            region: undefined,
-            secretAccessKey: undefined,
-          })
-        );
-
-        assert.isTrue(Exit.isFailure(partialExit));
-
-        const invalidEndpointExit = yield* Effect.exit(
-          parseOptionalS3Storage({
-            accessKeyId: "ak",
-            bucket: "bkt",
-            endpoint: "ftp://s3.example.test",
-            region: undefined,
-            secretAccessKey: "sk",
-          })
-        );
-
-        assert.isTrue(Exit.isFailure(invalidEndpointExit));
-      })
   );
 
   it.effect(

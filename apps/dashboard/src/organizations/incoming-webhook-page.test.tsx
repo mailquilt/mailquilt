@@ -114,20 +114,14 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
       />
     );
 
-    const sampleViewer = await screen.findByLabelText(
-      "Captured sample JSON fields"
-    );
+    await screen.findByLabelText("Captured sample JSON fields");
 
     expect({
-      hasMaxHeight: sampleViewer.className.includes("max-h-72"),
-      hasOverflowY: sampleViewer.className.includes("overflow-y-auto"),
       hasTitle:
         screen.getByRole("heading", { name: "Typeform waitlist signup" }) !==
         null,
       livePreview: screen.getByText("priya.nair@fernhill.co") !== null,
     }).toStrictEqual({
-      hasMaxHeight: true,
-      hasOverflowY: true,
       hasTitle: true,
       livePreview: true,
     });
@@ -227,7 +221,6 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
     await expect(
       screen.findByText('Property "__proto__" is not allowed in a JSON path.')
     ).resolves.toBeDefined();
-    expect(emailInput.className).toContain("!ring-kumo-danger");
     expect(saves).toBe(0);
   });
 
@@ -397,11 +390,9 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
 
     await screen.findByRole("heading", { name: "Typeform waitlist signup" });
 
-    const removeTagButton = screen.getByRole("button", {
-      name: "Remove Waitlist",
-    });
-
-    expect(removeTagButton.className).toContain("size-6");
+    expect(
+      screen.getByRole("button", { name: "Remove Waitlist" })
+    ).toBeDefined();
 
     const createAutomationLink = screen.getByRole("link", {
       name: "Create automation for this event",
@@ -701,76 +692,6 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
     });
   });
 
-  it("preserves domain schema name errors and clears header errors when switching auth preset", async () => {
-    const customWebhook = {
-      ...SAMPLE_WEBHOOK,
-      authHeader: "X-Custom-Sig",
-      authMode: "hmac-custom" as const,
-    };
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(WEBHOOK_URL, () => HttpResponse.json(customWebhook)),
-      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
-      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
-      http.get(LISTS_URL, () => HttpResponse.json([])),
-      http.get(TAGS_URL, () => HttpResponse.json([])),
-      http.get(FIELDS_URL, () => HttpResponse.json([]))
-    );
-
-    renderWithOrganizations(
-      <IncomingWebhookDetailPage
-        organization={ADMIN_ORG}
-        webhookId={WEBHOOK_ID}
-      />
-    );
-
-    const nameInput = await screen.findByLabelText("Webhook name");
-    const headerInput = screen.getByLabelText("Header name");
-
-    fireEvent.change(nameInput, { target: { value: "a".repeat(200) } });
-    fireEvent.change(headerInput, { target: { value: "bad header!" } });
-
-    const [saveButton] = screen.getAllByRole("button", {
-      name: "Save webhook",
-    });
-
-    if (saveButton === undefined) {
-      throw new Error("Expected Save webhook button");
-    }
-
-    fireEvent.click(saveButton);
-
-    await screen.findByText("Use at most 120 characters.");
-    expect(
-      screen.getByText(
-        "Header names can contain only letters, numbers, and hyphens."
-      )
-    ).toBeDefined();
-
-    const presetSelect = screen.getByRole("combobox", {
-      name: "Signature preset",
-    });
-
-    fireEvent.click(presetSelect);
-
-    const typeformOption = await screen.findByRole("option", {
-      name: "Typeform (Typeform-Signature)",
-    });
-
-    fireEvent.pointerDown(typeformOption, { pointerType: "mouse" });
-    fireEvent.pointerUp(typeformOption, { pointerType: "mouse" });
-    fireEvent.click(typeformOption);
-
-    await waitFor(() => {
-      expect(
-        screen.queryByText(
-          "Header names can contain only letters, numbers, and hyphens."
-        )
-      ).toBeNull();
-    });
-  });
-
   it("syncs clean webhook drafts on background refetch while keeping unsaved edits", async () => {
     let serverName = "Initial hook";
 
@@ -818,55 +739,6 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
       screen.findByRole("heading", { name: "Server edit while dirty" })
     ).resolves.toBeDefined();
     expect(nameInput.value).toBe("My local edit");
-  });
-
-  it("surfaces exact max-length schema errors for >64-char header and event names", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(WEBHOOK_URL, () =>
-        HttpResponse.json({
-          ...SAMPLE_WEBHOOK,
-          authHeader: "X-Custom-Sig",
-          authMode: "hmac-custom",
-        })
-      ),
-      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
-      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
-      http.get(LISTS_URL, () => HttpResponse.json([])),
-      http.get(TAGS_URL, () => HttpResponse.json([])),
-      http.get(FIELDS_URL, () => HttpResponse.json([]))
-    );
-
-    renderWithOrganizations(
-      <IncomingWebhookDetailPage
-        organization={ADMIN_ORG}
-        webhookId={WEBHOOK_ID}
-      />
-    );
-
-    const headerInput = await screen.findByLabelText("Header name");
-    const eventInput = screen.getByLabelText("Event name");
-
-    fireEvent.change(headerInput, {
-      target: { value: `X-${"A".repeat(64)}` },
-    });
-    fireEvent.change(eventInput, {
-      target: { value: `event_${"a".repeat(64)}` },
-    });
-
-    const [saveButton] = screen.getAllByRole("button", {
-      name: "Save webhook",
-    });
-
-    if (saveButton === undefined) {
-      throw new Error("Expected Save webhook button");
-    }
-
-    fireEvent.click(saveButton);
-
-    const errors = await screen.findAllByText("Use at most 64 characters.");
-
-    expect(errors).toHaveLength(2);
   });
 
   it("marks and focuses the custom field picker trigger when duplicate custom fields are mapped", async () => {

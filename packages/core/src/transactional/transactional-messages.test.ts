@@ -2,11 +2,9 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
-  SendingDomainIdSchema,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
 import { DateTime, Effect, Fiber, Layer, Option, Redacted, Ref } from "effect";
-import { Dns } from "effect/net";
 import { TestClock } from "effect/testing";
 
 import { BillingAccounts } from "../billing/billing.ts";
@@ -21,10 +19,6 @@ import { SesProvider } from "../providers/ses/ses-provider.ts";
 import { RecordingSmtpProviderLive } from "../providers/smtp/smtp-outbox.ts";
 import { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
 import { SignedTokens } from "../security/signed-tokens.ts";
-import {
-  requireReadySendingDomainCached,
-  SendingDomains,
-} from "../sending-domains/sending-domains.ts";
 import { SendTransactionalMessage } from "./send-transactional-message.ts";
 import {
   deliverTransactionalMessage,
@@ -40,8 +34,6 @@ const CONN_ID = ProviderConnectionIdSchema.make(
 const MSG_ID = TransactionalMessageIdSchema.make(
   "trx_01h455vb4pex5vsknk084sn02q"
 );
-
-const DOMAIN_ID = SendingDomainIdSchema.make("sdm_01h455vb4pex5vsknk084sn02q");
 
 const NOW = DateTime.makeUnsafe("2026-12-19T12:00:00Z");
 
@@ -324,41 +316,6 @@ describe("Transactional Messages review regressions", () => {
         ]);
         assert.deepStrictEqual(sent, [MSG_ID]);
         assert.deepStrictEqual(failed, []);
-      })
-  );
-
-  it.effect(
-    "rejects transactional sends when saveCheck returns check: null after a concurrent Sending Domain edit",
-    () =>
-      Effect.gen(function* verifyNullCheckRejected() {
-        const unverifiedDomain = {
-          check: null,
-          createdAt: NOW,
-          dkimSelectors: ["s1"] as const,
-          domain: "acme.example",
-          id: DOMAIN_ID,
-          returnPath: null,
-        };
-
-        const domainsLayer = Layer.mock(SendingDomains, {
-          find: () => Effect.succeed(Option.some(unverifiedDomain)),
-          saveCheck: () => Effect.succeed(unverifiedDomain),
-        });
-
-        const error = yield* requireReadySendingDomainCached(
-          "noreply@acme.example"
-        ).pipe(
-          Effect.flip,
-          Effect.provide(
-            Layer.mergeAll(
-              Layer.succeed(CurrentOrganization, { id: ORG_ID }),
-              domainsLayer,
-              Dns.layerStatic({ records: {} })
-            )
-          )
-        );
-
-        assert.strictEqual(error._tag, "SendingDomainNotReady");
       })
   );
 

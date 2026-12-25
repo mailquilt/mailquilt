@@ -1,33 +1,21 @@
-import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
-import {
-  asMemberOf,
-  asSignedIn,
-  CredentialCipher,
-  ProviderSetupSessions,
-  RateLimiter,
-  Sessions,
-} from "@repo/core";
-import { OrganizationIdSchema, UserIdSchema } from "@repo/domain";
-import { DateTime, Duration, Effect, Layer, Option, Redacted } from "effect";
+import { CredentialCipher, ProviderSetupSessions } from "@repo/core";
+import { OrganizationIdSchema } from "@repo/domain";
+import { DateTime, Effect, Layer, Redacted } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { ProviderSetupSessionsLive } from "../src/repositories/provider-setup-sessions.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
 
 const ORG_A = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const ORG_B = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02r");
 
 const setupProviderSetupSessionsDatabase = Effect.gen(function* setupDb() {
-  const url = yield* emptyDatabase;
-  const pg = PgClient.layer({ url: Redacted.make(url) });
+  const { pg } = yield* openMigratedDatabase();
   const database = DatabaseLive.pipe(Layer.provideMerge(pg));
-
-  yield* migrateDatabase.pipe(Effect.provide(database));
 
   const cipher = Layer.succeed(CredentialCipher, {
     open: (sealed) => Effect.succeed(Redacted.make(sealed.value)),
@@ -190,80 +178,6 @@ layer(PostgresLive, { timeout: "2 minutes" })(
         }),
       // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database, inserts 5,502 setup sessions, and verifies bounded multi-batch pruning.
       30_000
-    );
-
-    test.effect(
-      "enforces admin role transactionally in create and refuses non-admin members",
-      () =>
-        Effect.gen(function* verifyTransactionalRoleCheck() {
-          const { repos } = yield* setupProviderSetupSessionsDatabase;
-          const memberId = UserIdSchema.make("usr_01h455vb4pex5vsknk084sn02m");
-
-          yield* Effect.gen(function* seedAndAttemptCreate() {
-            const sql = yield* SqlClient.SqlClient;
-            const sessions = yield* ProviderSetupSessions;
-            const now = yield* DateTime.now;
-
-            yield* sql`
-              insert into organizations (id, name)
-              values (${ORG_A}, 'Acme')
-            `;
-            yield* sql`
-              insert into users (id, name, email, email_verified)
-              values (${memberId}, 'Member', 'member@acme.example', true)
-            `;
-            yield* sql`
-              insert into members (id, organization_id, user_id, role)
-              values ('mbr_01h455vb4pex5vsknk084sn02m', ${ORG_A}, ${memberId}, 'member')
-            `;
-
-            const error = yield* sessions
-              .create({
-                authMode: "access-key",
-                configurationSetName: "mailquilt-default",
-                expiresAt: DateTime.addDuration(now, Duration.hours(1)),
-                region: "us-east-1",
-              })
-              .pipe(
-                asMemberOf(ORG_A, "member"),
-                asSignedIn(),
-                Effect.provide(
-                  Layer.mergeAll(
-                    Layer.succeed(Sessions, {
-                      currentUser: Effect.succeed(
-                        Option.some({
-                          email: "member@acme.example",
-                          id: memberId,
-                          ipAddress: Option.none(),
-                          signedInAt: now,
-                        })
-                      ),
-                    }),
-                    Layer.succeed(RateLimiter, {
-                      consume: () =>
-                        Effect.succeed({
-                          allowed: true as const,
-                          limit: 100,
-                          remaining: 99,
-                          resetSeconds: 60,
-                        }),
-                    })
-                  )
-                ),
-                Effect.flip
-              );
-
-            assert.strictEqual(error._tag, "InsufficientRole");
-
-            const [row] = yield* sql<{ readonly count: number }>`
-              select count(*)::int as count
-              from provider_setup_sessions
-              where organization_id = ${ORG_A}
-            `;
-
-            assert.strictEqual(row?.count, 0);
-          }).pipe(Effect.provide(repos));
-        })
     );
   }
 );

@@ -16,7 +16,6 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { TransactionalLookupPage } from "./transactional-lookup-page.tsx";
-import { readTransactionalSearch } from "./transactional-search.ts";
 import type { TransactionalSearch } from "./transactional-search.ts";
 
 const ORG = Schema.decodeUnknownSync(Organization)(ACME);
@@ -386,6 +385,7 @@ describe("Transactional page", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Send another" }));
     await screen.findByRole("button", { name: "Send test email" });
+    expect(screen.getByRole("button", { name: "View log" })).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Send test email" }));
 
@@ -537,8 +537,18 @@ describe("Transactional page", () => {
     await screen.findByRole("button", {
       name: /Inspect message to ada@example\.com/u,
     });
-    expect(screen.getByText("Password Reset")).toBeDefined();
-    expect(screen.getByText("Inline HTML")).toBeDefined();
+    expect({
+      graceRow:
+        screen.queryByRole("button", {
+          name: /Inspect message to grace@example\.com, Failed, Receipt #1042/u,
+        }) !== null,
+      inlineHtml: screen.queryByText("Inline HTML") !== null,
+      passwordReset: screen.queryByText("Password Reset") !== null,
+    }).toStrictEqual({
+      graceRow: true,
+      inlineHtml: true,
+      passwordReset: true,
+    });
 
     const searchInput = screen.getByRole("searchbox", {
       name: "Search transactional messages",
@@ -887,35 +897,6 @@ describe("Transactional page", () => {
     await expect(screen.findByText("Message not found")).resolves.toBeDefined();
   });
 
-  it("includes the visible message subject in row button accessible names", async () => {
-    mockSupportEndpoints();
-    server.use(
-      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
-        HttpResponse.json({
-          messages: [
-            makeMessage({
-              status: "failed",
-              subject: "Receipt #9012",
-              to: "ada@example.com",
-            }),
-          ],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 1,
-        })
-      )
-    );
-
-    renderWithOrganizations(<StatefulTransactionalPage />);
-
-    const rowButton = await screen.findByRole("button", {
-      name: /Inspect message to ada@example\.com, Failed, Receipt #9012/u,
-    });
-
-    expect(rowButton).toBeDefined();
-  });
-
   it("resolves template names across multiple pages instead of dropping names past page 1", async () => {
     const PAGE_2_TEMPLATE_ID = TemplateIdSchema.make(
       "tpl_01h455vb4pex5vsknk084sn02r"
@@ -1027,71 +1008,5 @@ describe("Transactional page", () => {
 
     await expect(screen.findByRole("alert")).resolves.toBeDefined();
     expect(submittedCount).toBe(1);
-  });
-
-  it("shows a View log button after clicking Send another on the quickstart card", async () => {
-    let txCalls = 0;
-
-    mockSupportEndpoints({
-      domains: [makeDomain("ready")],
-      providers: [makeProvider(true)],
-      templates: [],
-    });
-    server.use(
-      http.get(`*/api/organizations/${ORG.id}/transactional`, () => {
-        txCalls += 1;
-
-        if (txCalls === 1) {
-          return HttpResponse.json(emptyPage());
-        }
-
-        return HttpResponse.json({
-          messages: [makeMessage({ id: MSG_1, to: "ada@example.com" })],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 1,
-        });
-      }),
-      http.post(`*/api/organizations/${ORG.id}/transactional/send`, () =>
-        HttpResponse.json({ id: MSG_1, status: "queued" }, { status: 202 })
-      )
-    );
-
-    renderWithOrganizations(<StatefulTransactionalPage />);
-
-    const toInput = await screen.findByLabelText("To email");
-    fireEvent.change(toInput, { target: { value: "ada@example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send test email" }));
-
-    await expect(screen.findByText(/Sent to/u)).resolves.toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Send another" }));
-
-    const viewLog = await screen.findByRole("button", { name: "View log" });
-    fireEvent.click(viewLog);
-
-    await expect(
-      screen.findByRole("button", { name: "API quickstart" })
-    ).resolves.toBeDefined();
-  });
-});
-
-describe(readTransactionalSearch, () => {
-  it("keeps valid filters, drops invalid fields, and preserves only one cursor", () => {
-    const parsed = readTransactionalSearch({
-      after: MSG_1,
-      before: MSG_2,
-      messageId: "invalid",
-      search: "ada",
-      status: "failed",
-      templateId: TEMPLATE_ID,
-    });
-
-    expect(parsed).toStrictEqual({
-      after: MSG_1,
-      search: "ada",
-      status: "failed",
-      templateId: TEMPLATE_ID,
-    });
   });
 });

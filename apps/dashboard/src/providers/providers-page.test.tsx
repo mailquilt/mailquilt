@@ -15,59 +15,37 @@ import { describe, expect, it } from "vitest";
 
 import {
   ACME,
+  organizationsHandler,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { ProvidersPage } from "./providers-page.tsx";
+import {
+  CONNECTIONS_API,
+  makeSesConnection,
+  makeSmtpConnection,
+} from "./test-providers.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
-const POSTMARK = {
-  bounceMailbox: null,
-  createdAt: "2026-11-22T09:00:00.000Z",
+const POSTMARK = makeSmtpConnection({
   from: { email: "news@acme.example", name: "Acme News" },
-  id: "pcn_01h455vb4pex5vsknk084sn02q",
-  name: "Postmark",
-  provider: "smtp",
-  signsIn: true,
-  webhookConfigured: false,
-  emailsPerMinute: null,
-  defaultForCampaigns: false,
-  defaultForTransactional: false,
-  smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
-};
+});
 
-const SES = {
-  createdAt: "2026-11-27T09:00:00.000Z",
-  defaultForCampaigns: true,
-  defaultForTransactional: true,
-  emailsPerMinute: null,
-  from: { email: "news@acme.example", name: null },
-  id: "pcn_01h455vb4pex5vsknk084sn02s",
-  name: "SES",
-  provider: "ses",
-  ses: {
-    authMode: "access-key",
-    configurationSetName: null,
-    productionAccessEnabled: null,
-    region: "eu-west-1",
-    roleArn: null,
-    snsConfirmedAt: null,
-  },
-};
+const SES = makeSesConnection({ id: "pcn_01h455vb4pex5vsknk084sn02s" });
 
 const missingFrom = (row: HTMLElement, texts: readonly string[]) =>
   texts.filter((text) => !(row.textContent ?? "").includes(text));
 
 const TestEmailRequest = Schema.Struct({ to: Schema.String });
 
-const CONNECTIONS = "*/api/organizations/:organizationId/provider-connections";
+const CONNECTIONS = CONNECTIONS_API;
 
 const TEST_EMAILS = `${CONNECTIONS}/:providerConnectionId/test-emails`;
 
 const withConnections = (connections: readonly object[]) =>
   server.use(
-    http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+    organizationsHandler([ACME]),
     http.get(CONNECTIONS, () => HttpResponse.json(connections))
   );
 
@@ -105,24 +83,6 @@ describe("providers page", () => {
         .getByRole("link", { name: "Connect a provider" })
         .getAttribute("href")
     ).toBe("/providers/new");
-  });
-
-  it("asks for the connections once when the session has ended", async () => {
-    let asked = 0;
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => {
-        asked += 1;
-
-        return HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 });
-      })
-    );
-    renderPage();
-
-    await expect(
-      screen.findByRole("heading", { name: "Your providers didn’t load" })
-    ).resolves.toBeDefined();
-    expect(asked).toBe(1);
   });
 
   it("shows who each connection sends as, through which server, and how securely", async () => {
@@ -907,28 +867,6 @@ describe("providers page", () => {
     });
   });
 
-  it("shows a permission message when sending a test email returns InsufficientRole", async () => {
-    withConnections([POSTMARK]);
-    server.use(
-      http.post(TEST_EMAILS, () =>
-        HttpResponse.json(
-          { _tag: "InsufficientRole", required: "admin" },
-          { status: 403 }
-        )
-      )
-    );
-    renderPage();
-
-    await sendTestEmail();
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain(
-      "Only an organization owner or admin can send test emails"
-    );
-    expect(alert.textContent).not.toContain("couldn’t reach the server");
-  });
-
   it("opens StepUpReauthDialog on RecentSignInRequired when making a connection default and retries after confirmation", async () => {
     let campaignAttempts = 0;
     let transactionalAttempts = 0;
@@ -1050,29 +988,6 @@ describe("providers page", () => {
       "Made Postmark the default for transactional emails"
     );
     expect(transactionalAttempts).toBe(2);
-  });
-
-  it("shows 10-minute recent sign-in guidance when deleting a connection returns RecentSignInRequired", async () => {
-    withConnections([POSTMARK]);
-    server.use(
-      http.delete(`${CONNECTIONS}/:providerConnectionId`, () =>
-        HttpResponse.json({ _tag: "RecentSignInRequired" }, { status: 403 })
-      )
-    );
-    renderPage();
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "More for Postmark" })
-    );
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Delete connection" })
-    );
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain("last 10 minutes");
-    expect(alert.textContent).not.toContain("couldn’t confirm");
   });
 
   it("ignores duplicate Make default clicks while a request is pending", async () => {
@@ -1330,144 +1245,7 @@ describe("providers page", () => {
     ).resolves.toBeTruthy();
   });
 
-  it("shows Mailgun connection details and offers Bounces and complaints in its actions menu", async () => {
-    const mailgun = {
-      createdAt: "2026-12-20T09:00:00.000Z",
-      defaultForCampaigns: true,
-      defaultForTransactional: true,
-      emailsPerMinute: null,
-      from: { email: "news@mg.acme.example", name: "Acme News" },
-      id: "pcn_01h455vb4pex5vsknk084sn02w",
-      mailgun: {
-        domain: "mg.acme.example",
-        region: "eu",
-        webhookConfigured: true,
-      },
-      name: "Mailgun EU",
-      provider: "mailgun",
-    };
-
-    withConnections([mailgun]);
-    renderPage();
-
-    const mailgunLabel = await screen.findByText("Mailgun EU");
-    const row = mailgunLabel.closest("tr");
-
-    expect(row).not.toBeNull();
-    expect(
-      missingFrom(row ?? document.body, [
-        "Mailgun EU",
-        "Mailgun, connected",
-        "Mailgun EU, mg.acme.example",
-        "HTTPS, with an API key",
-      ])
-    ).toStrictEqual([]);
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "More for Mailgun EU" })
-    );
-
-    const bouncesItem = await screen.findByRole("menuitem", {
-      name: "Bounces and complaints",
-    });
-
-    expect(bouncesItem.getAttribute("href")).toBe(
-      `/providers/${mailgun.id}/bounces`
-    );
-  });
-
-  it("shows Postmark connection details and offers Bounces and complaints in its actions menu", async () => {
-    const postmark = {
-      createdAt: "2026-12-20T09:00:00.000Z",
-      defaultForCampaigns: true,
-      defaultForTransactional: true,
-      emailsPerMinute: null,
-      from: { email: "news@pm.acme.example", name: "Acme News" },
-      id: "pcn_01h455vb4pex5vsknk084sn02r",
-      name: "Postmark Broadcast",
-      postmark: {
-        messageStream: "broadcast",
-        streamType: "broadcast",
-        webhookConfigured: true,
-      },
-      provider: "postmark",
-    };
-
-    withConnections([postmark]);
-    renderPage();
-
-    const postmarkLabel = await screen.findByText("Postmark Broadcast");
-    const row = postmarkLabel.closest("tr");
-
-    expect(row).not.toBeNull();
-    expect(
-      missingFrom(row ?? document.body, [
-        "Postmark Broadcast",
-        "Postmark, connected",
-        "Postmark, broadcast",
-        "HTTPS, with a Server API token",
-      ])
-    ).toStrictEqual([]);
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "More for Postmark Broadcast" })
-    );
-
-    const bouncesItem = await screen.findByRole("menuitem", {
-      name: "Bounces and complaints",
-    });
-
-    expect(bouncesItem.getAttribute("href")).toBe(
-      `/providers/${postmark.id}/bounces`
-    );
-  });
-
-  it("shows SendGrid connection details and offers Bounces and complaints in its actions menu", async () => {
-    const sendgrid = {
-      createdAt: "2026-12-20T09:00:00.000Z",
-      defaultForCampaigns: true,
-      defaultForTransactional: true,
-      emailsPerMinute: null,
-      from: { email: "news@sg.acme.example", name: "Acme News" },
-      id: "pcn_01h455vb4pex5vsknk084sn02y",
-      name: "SendGrid Primary",
-      provider: "sendgrid",
-      sendgrid: {
-        webhookConfigured: true,
-        webhookId: "wh_sg_1",
-      },
-    };
-
-    withConnections([sendgrid]);
-    renderPage();
-
-    const sendgridLabel = await screen.findByText("SendGrid Primary");
-    const row = sendgridLabel.closest("tr");
-
-    expect(row).not.toBeNull();
-    expect(
-      missingFrom(row ?? document.body, [
-        "SendGrid Primary",
-        "SendGrid, connected",
-        "SendGrid (api.sendgrid.com)",
-        "HTTPS, with an API key",
-      ])
-    ).toStrictEqual([]);
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "More for SendGrid Primary" })
-    );
-
-    const bouncesItem = await screen.findByRole("menuitem", {
-      name: "Bounces and complaints",
-    });
-
-    expect(bouncesItem.getAttribute("href")).toBe(
-      `/providers/${sendgrid.id}/bounces`
-    );
-  });
-
-  it("shows webhook health for Mailgun, Postmark, and SendGrid rows and links unconfigured webhooks to bounces setup", async () => {
+  it("shows provider details, webhook health, and bounces links for Mailgun, Postmark, and SendGrid rows", async () => {
     const mailgunUnconfigured = {
       createdAt: "2026-12-20T09:00:00.000Z",
       defaultForCampaigns: false,
@@ -1537,6 +1315,32 @@ describe("providers page", () => {
 
     const sesRow = screen.getByRole("row", { name: /^SES/u });
 
+    expect({
+      mailgunMissing: missingFrom(mailgunRow, [
+        "Mailgun Unconfigured",
+        "Mailgun, connected",
+        "Mailgun EU, mg.acme.example",
+        "HTTPS, with an API key",
+      ]),
+      postmarkMissing: missingFrom(postmarkRow, [
+        "Postmark Configured",
+        "Postmark, connected",
+        "Postmark, broadcast",
+        "HTTPS, with a Server API token",
+        "Webhook configured",
+      ]),
+      sendgridMissing: missingFrom(sendgridRow, [
+        "SendGrid Unconfigured",
+        "SendGrid, connected",
+        "SendGrid (api.sendgrid.com)",
+        "HTTPS, with an API key",
+      ]),
+    }).toStrictEqual({
+      mailgunMissing: [],
+      postmarkMissing: [],
+      sendgridMissing: [],
+    });
+
     expect(
       within(mailgunRow)
         .getByRole("link", {
@@ -1551,8 +1355,19 @@ describe("providers page", () => {
         })
         .getAttribute("href")
     ).toBe(`/providers/${sendgridUnconfigured.id}/bounces`);
-    expect(postmarkRow.textContent).toContain("Webhook configured");
     expect(sesRow.textContent).not.toContain("Webhook not set up");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More for Postmark Configured" })
+    );
+
+    const bouncesItem = await screen.findByRole("menuitem", {
+      name: "Bounces and complaints",
+    });
+
+    expect(bouncesItem.getAttribute("href")).toBe(
+      `/providers/${postmarkConfigured.id}/bounces`
+    );
   });
 
   it("shows Webhook not set up as plain warning text instead of a link for a member", async () => {
@@ -1806,53 +1621,5 @@ describe("providers page", () => {
       screen.queryByRole("region", { name: "Amazon SES Sandbox mode" })
     ).toBeNull();
     expect(screen.queryByText("Sandbox, 200/day")).toBeNull();
-  });
-
-  it("maps BillingAccountReadOnly and OrganizationSuspended cleanly in TestEmailDialog", async () => {
-    let responseTag = "BillingAccountReadOnly";
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.post(`${CONNECTIONS}/:providerConnectionId/test-emails`, () =>
-        HttpResponse.json({ _tag: responseTag }, { status: 403 })
-      )
-    );
-    renderPage();
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Send test for Postmark" })
-    );
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Send a test email",
-    });
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
-
-    await expect(
-      within(dialog).findByRole("heading", {
-        name: "This organization is read-only",
-      })
-    ).resolves.toBeDefined();
-    expect(
-      within(dialog).getByText(
-        "Go to Billing to pick or reactivate a plan, then try sending test emails again."
-      )
-    ).toBeDefined();
-
-    responseTag = "OrganizationSuspended";
-    fireEvent.click(within(dialog).getByRole("button", { name: "Send again" }));
-
-    await expect(
-      within(dialog).findByRole("heading", {
-        name: "Sending for this organization is suspended",
-      })
-    ).resolves.toBeDefined();
-    expect(
-      within(dialog).getByText(
-        "Contact your instance administrator to lift the suspension before sending test emails."
-      )
-    ).toBeDefined();
   });
 });

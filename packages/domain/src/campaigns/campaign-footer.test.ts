@@ -21,24 +21,18 @@ describe("a Campaign email's footer", () => {
     );
   });
 
-  it.each([
-    ["<", "&lt;"],
-    [">", "&gt;"],
-    ["&", "&amp;"],
-    ['"', "&quot;"],
-    ["'", "&#39;"],
-  ])(
-    "shows %s in a postal address as text, never as markup",
-    (character, escaped) => {
-      const html = withFooterHtml("<p>Hi</p>", {
-        addressLine: `Acme${character}`,
-        preferencesUrl: PREFERENCES,
-        unsubscribeUrl: URL,
-      });
+  it("escapes HTML characters in the postal address", () => {
+    const html = withFooterHtml("<p>Hi</p>", {
+      addressLine: `Acme <HQ> & "Team" '1'`,
+      preferencesUrl: PREFERENCES,
+      unsubscribeUrl: URL,
+    });
 
-      assert.include(html, `>Acme${escaped}</p>`);
-    }
-  );
+    assert.include(
+      html,
+      ">Acme &lt;HQ&gt; &amp; &quot;Team&quot; &#39;1&#39;</p>"
+    );
+  });
 
   it("ends the HTML inside its body, with the unsubscribe and preferences links and then the address", () => {
     const html = withFooterHtml("<html><body><p>Hi</p></body></html>", {
@@ -64,42 +58,26 @@ describe("a Campaign email's footer", () => {
     );
   });
 
-  it("ends the HTML inside its real body, never inside a comment that mentions one", () => {
-    const html = withFooterHtml(
+  it("places the footer before the real </body> via HTML scanning rather than inside comments or rawtext", () => {
+    const commented = withFooterHtml(
       "<html><body><p>Hi</p></body></html><!-- old template </body> -->",
       { addressLine: "Acme", preferencesUrl: PREFERENCES, unsubscribeUrl: URL }
     );
 
     assert.match(
-      html,
+      commented,
       /Acme<\/p><\/body><\/html><!-- old template <\/body> -->$/u
     );
-  });
 
-  it("handles HTML5 --!> and abrupt empty comments when placing the footer before </body>", () => {
-    for (const template of [
-      "<html><body><p>Hi</p><!-- </body> --!></body></html>",
-      "<html><body><p>Hi</p><!--></body></html>",
-      "<html><body><p>Hi</p><!---></body></html>",
-    ]) {
-      const html = withFooterHtml(template, {
-        addressLine: "Acme",
-        preferencesUrl: PREFERENCES,
-        unsubscribeUrl: URL,
-      });
-
-      assert.match(html, /Acme<\/p><\/body><\/html>$/u);
-    }
-  });
-
-  it("ignores closing body tags inside RAWTEXT and RCDATA elements when placing the footer", () => {
-    const html = withFooterHtml("<style>/* </body> */</style><p>hi</p>", {
+    const rawtext = withFooterHtml("<style>/* </body> */</style><p>hi</p>", {
       addressLine: "Acme",
       preferencesUrl: PREFERENCES,
       unsubscribeUrl: URL,
     });
 
-    assert.isTrue(html.startsWith("<style>/* </body> */</style><p>hi</p><p "));
-    assert.match(html, /Acme<\/p>$/u);
+    assert.isTrue(
+      rawtext.startsWith("<style>/* </body> */</style><p>hi</p><p ")
+    );
+    assert.match(rawtext, /Acme<\/p>$/u);
   });
 });

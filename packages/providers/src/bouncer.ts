@@ -7,7 +7,6 @@ import {
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 
 import {
-  ADDRESS_VERIFICATION_TIMEOUT,
   isHeaderSafeApiKey,
   isNonNegativeCreditCount,
   makeAddressVerifierRequester,
@@ -20,9 +19,6 @@ const BOUNCER_VERIFY_URL = `https://${BOUNCER_HOST}/v1.1/email/verify`;
 const BOUNCER_CREDITS_URL = `https://${BOUNCER_HOST}/v1.1/credits`;
 
 const SERVER_TIMEOUT_SECONDS = "8";
-
-/** Strict per-request timeout for Bouncer API calls. */
-export const BOUNCER_TIMEOUT = ADDRESS_VERIFICATION_TIMEOUT;
 
 const YesNoFlag = Schema.NullOr(Schema.Union([Schema.String, Schema.Boolean]));
 
@@ -176,7 +172,6 @@ const authHeader = (apiKey: Redacted.Redacted<string>) => {
 export const makeBouncerClient = Effect.gen(function* buildBouncerClient() {
   const requestBouncer = yield* makeAddressVerifierRequester({
     host: BOUNCER_HOST,
-    timeout: BOUNCER_TIMEOUT,
     vendorLabel: "Bouncer",
   });
 

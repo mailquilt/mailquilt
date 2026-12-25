@@ -332,13 +332,18 @@ describe("OpenAPI security metadata", () => {
     }
   });
 
-  it("documents the conditional contacts:read scope for Contact-based Campaign previews", () => {
-    const operations = collectOperations(mailquiltOpenApiDocument());
-    const previewDescription = operations.get("campaigns.preview")?.description;
+  it("exposes listId (and not list) in the OpenAPI query parameters for listing Contacts", () => {
+    const spec = mailquiltOpenApiDocument();
 
-    expect(previewDescription).toContain("`campaigns:read`");
-    expect(previewDescription).toContain("`contacts:read`");
-    expect(previewDescription).toContain("`contactId`");
+    const queryParams = (
+      spec.paths["/api/organizations/{organizationId}/contacts"]?.get
+        ?.parameters ?? []
+    )
+      .filter((parameter) => parameter.in === "query")
+      .map((parameter) => parameter.name);
+
+    expect(queryParams).toContain("listId");
+    expect(queryParams).not.toContain("list");
   });
 
   it("requires contacts:read on every API-key read endpoint whose response returns Contact email addresses", () => {

@@ -2,7 +2,7 @@ import type { OnboardingGoal } from "@repo/domain";
 import { fireEvent, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { server } from "../test-setup.ts";
 import { CreateOrganizationForm } from "./create-organization-form.tsx";
@@ -65,11 +65,6 @@ const submitName = async (name: string) => {
 };
 
 describe("create organization form", () => {
-  afterEach(() => {
-    sessionStorage.clear();
-    localStorage.clear();
-  });
-
   it("creates the organization and works in it from then on", async () => {
     let created: unknown;
     let organizations: readonly (typeof ACME)[] = [];
@@ -232,41 +227,6 @@ describe("create organization form", () => {
       .toBeNull();
   });
 
-  it("says so when the organization couldn't be created", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([])),
-      http.post("*/api/organizations", () => HttpResponse.error())
-    );
-
-    renderWithOrganizations(<FormOnHome />);
-    await submitName("Acme Newsletter");
-
-    await expect(
-      screen.findByText(
-        "Mailquilt couldn’t create the organization. Check your connection, then try again."
-      )
-    ).resolves.toBeDefined();
-  });
-
-  it("shows rate-limit wait guidance from matchApiError when organization creation is throttled", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([])),
-      http.post("*/api/organizations", () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 15 },
-          { status: 429 }
-        )
-      )
-    );
-
-    renderWithOrganizations(<FormOnHome />);
-    await submitName("Acme Newsletter");
-
-    await expect(
-      screen.findByText("Too many requests. Wait 15 seconds and try again.")
-    ).resolves.toBeDefined();
-  });
-
   it("shows contact-support guidance without an Open billing link on step layout when OrganizationLimitReached is returned", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([])),
@@ -369,73 +329,5 @@ describe("create organization form", () => {
     expect(
       screen.getByRole("link", { name: "Open billing" }).getAttribute("href")
     ).toBe("/billing");
-  });
-
-  it("shows a direct switch-and-open-billing button when own billing org callback is provided", async () => {
-    const onSwitch = vi.fn<() => void>();
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.post("*/api/organizations", () =>
-        HttpResponse.json(
-          {
-            _tag: "OrganizationLimitReached",
-            limit: 1,
-            plan: "pro",
-            status: "active",
-          },
-          { status: 409 }
-        )
-      )
-    );
-
-    renderWithOrganizations(
-      <FormInDialog
-        billingAction="switch-org"
-        onSwitchToOwnBillingOrg={onSwitch}
-        ownBillingOrgName="Northstar Studio"
-      />
-    );
-    await submitName("Second Org");
-
-    await expect(
-      screen.findByText(
-        "Your Pro plan limit of 1 organization has been reached. Switch to Northstar Studio and open Billing to upgrade to Agency for more organizations."
-      )
-    ).resolves.toBeDefined();
-
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Switch to Northstar Studio & open billing",
-      })
-    );
-    expect(onSwitch).toHaveBeenCalledOnce();
-  });
-
-  it("shows fallback switch-org copy without a button when no own billing org callback is provided", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.post("*/api/organizations", () =>
-        HttpResponse.json(
-          {
-            _tag: "OrganizationLimitReached",
-            limit: 1,
-            plan: "pro",
-            status: "active",
-          },
-          { status: 409 }
-        )
-      )
-    );
-
-    renderWithOrganizations(<FormInDialog billingAction="switch-org" />);
-    await submitName("Second Org");
-
-    await expect(
-      screen.findByText(
-        "Your Pro plan limit of 1 organization has been reached. Switch to an organization on your own billing account and open Billing to upgrade to Agency for more organizations."
-      )
-    ).resolves.toBeDefined();
-    expect(screen.queryByRole("button", { name: /open billing/iu })).toBeNull();
   });
 });

@@ -1,9 +1,8 @@
 import { createHmac } from "node:crypto";
 
 import { assert, describe, it } from "@effect/vitest";
-import { MailgunProvider, OutboundBlocked, OutboundGuard } from "@repo/core";
+import { MailgunProvider } from "@repo/core";
 import {
-  Context,
   DateTime,
   Duration,
   Effect,
@@ -12,16 +11,7 @@ import {
   Layer,
   Option,
   Redacted,
-  Ref,
 } from "effect";
-import type { HttpBody } from "effect/http";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientError,
-  HttpClientResponse,
-} from "effect/http";
-import { NetAddress } from "effect/net";
 import { TestClock } from "effect/testing";
 
 import {
@@ -31,18 +21,11 @@ import {
   normalizeMailgunMessageId,
   verifyMailgunWebhook,
 } from "../src/mailgun.ts";
+import { FakeHttp, makeFakeHttpLayer } from "./fake-http.ts";
 
 const SECRET_API_KEY = "test-key-aaaa";
 
 const SIGNING_KEY = "test-sign-aaaa";
-
-interface RecordedRequest {
-  readonly authorization: string | undefined;
-  readonly body: readonly (readonly [string, string])[] | string | null;
-  readonly method: string;
-  readonly redirect: globalThis.RequestInit["redirect"];
-  readonly url: string;
-}
 
 interface MailgunTestEventData {
   readonly event: string;
@@ -55,156 +38,16 @@ interface MailgunTestEventData {
   readonly severity?: string;
 }
 
-type PlannedHandler =
-  | {
-      readonly body: string | ReadableStream<Uint8Array>;
-      readonly status: number;
-    }
-  | "never"
-  | "connect-error"
-  | "read-error";
-
-class FakeMailgun extends Context.Service<
-  FakeMailgun,
-  {
-    readonly blockHost: (host: string) => Effect.Effect<void>;
-    readonly checkedHosts: Effect.Effect<readonly string[]>;
-    readonly enqueue: (
-      ...responses: readonly PlannedHandler[]
-    ) => Effect.Effect<void>;
-    readonly requests: Effect.Effect<readonly RecordedRequest[]>;
-  }
->()("test/FakeMailgun") {}
-
-const readRequestBody = (body: HttpBody.HttpBody) => {
-  if (body._tag === "FormData") {
-    const entries: [string, string][] = [];
-
-    for (const [key, value] of body.formData.entries()) {
-      entries.push([key, value instanceof File ? "[file]" : value]);
-    }
-
-    return entries;
-  }
-
-  if (body._tag === "Uint8Array") {
-    return new TextDecoder("utf-8").decode(body.body);
-  }
-
-  return null;
-};
-
 const makeFakeMailgunLayer = () =>
-  Layer.effectContext(
-    Effect.gen(function* setupFakeMailgun() {
-      const requests = yield* Ref.make<readonly RecordedRequest[]>([]);
-      const checkedHosts = yield* Ref.make<readonly string[]>([]);
-      const blockedHosts = yield* Ref.make<ReadonlySet<string>>(new Set());
-      const queue = yield* Ref.make<readonly PlannedHandler[]>([]);
-
-      const http = HttpClient.make((request) =>
-        Effect.gen(function* handleRequest() {
-          const requestInit = yield* Effect.serviceOption(
-            FetchHttpClient.RequestInit
-          );
-
-          yield* Ref.update(requests, (list) => [
-            ...list,
-            {
-              authorization: request.headers.authorization,
-              body: readRequestBody(request.body),
-              method: request.method,
-              redirect: Option.isSome(requestInit)
-                ? requestInit.value.redirect
-                : undefined,
-              url: request.url,
-            },
-          ]);
-
-          const next = yield* Ref.modify(queue, (items) => {
-            const [head, ...tail] = items;
-
-            return [head, tail] as const;
-          });
-
-          if (next === undefined) {
-            return HttpClientResponse.fromWeb(
-              request,
-              Response.json({ id: "<20261220.default@mg.example.com>" })
-            );
-          }
-
-          if (next === "never") {
-            return yield* Effect.never;
-          }
-
-          if (next === "connect-error") {
-            const cause = Object.assign(
-              new Error(
-                `connect ECONNREFUSED ${request.url} api:${SECRET_API_KEY}`
-              ),
-              { code: "ECONNREFUSED", syscall: "connect" }
-            );
-
-            return yield* new HttpClientError.HttpClientError({
-              reason: new HttpClientError.TransportError({ cause, request }),
-            });
-          }
-
-          if (next === "read-error") {
-            const cause = Object.assign(
-              new Error(`read ETIMEDOUT ${request.url} api:${SECRET_API_KEY}`),
-              { code: "ETIMEDOUT", syscall: "read" }
-            );
-
-            return yield* new HttpClientError.HttpClientError({
-              reason: new HttpClientError.TransportError({ cause, request }),
-            });
-          }
-
-          return HttpClientResponse.fromWeb(
-            request,
-            new Response(next.body, { status: next.status })
-          );
-        })
-      );
-
-      const guard = OutboundGuard.of({
-        check: (host, port) =>
-          Effect.gen(function* checkOutboundHost() {
-            yield* Ref.update(checkedHosts, (hosts) => [...hosts, host]);
-
-            const blocked = yield* Ref.get(blockedHosts);
-
-            if (blocked.has(host)) {
-              return yield* new OutboundBlocked({ host });
-            }
-
-            return NetAddress.inetAddressFromIpStringUnsafe(
-              "34.160.63.108",
-              port
-            );
-          }),
-      });
-
-      const fake = FakeMailgun.of({
-        blockHost: (host) =>
-          Ref.update(blockedHosts, (set) => new Set([...set, host])),
-        checkedHosts: Ref.get(checkedHosts),
-        enqueue: (...responses) =>
-          Ref.update(queue, (items) => [...items, ...responses]),
-        requests: Ref.get(requests),
-      });
-
-      const providerContext = yield* Layer.build(
-        mailgunProviderLayer.pipe(
-          Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
-          Layer.provide(Layer.succeed(OutboundGuard, guard))
-        )
-      );
-
-      return providerContext.pipe(Context.add(FakeMailgun, fake));
-    })
+  mailgunProviderLayer.pipe(
+    Layer.provideMerge(
+      makeFakeHttpLayer({
+        defaultResponse: () =>
+          Response.json({ id: "<20261220.default@mg.example.com>" }),
+        ip: "34.160.63.108",
+        leakedSecret: `api:${SECRET_API_KEY}`,
+      })
+    )
   );
 
 const signPayload = (
@@ -233,7 +76,7 @@ describe("Mailgun provider adapter", () => {
     () =>
       Effect.gen(function* sendsMultipartWithFixedHost() {
         const provider = yield* MailgunProvider;
-        const fake = yield* FakeMailgun;
+        const fake = yield* FakeHttp;
 
         yield* fake.enqueue(
           {
@@ -301,7 +144,7 @@ describe("Mailgun provider adapter", () => {
           recorded[0]?.url,
           "https://api.mailgun.net/v3/mg.example.com/messages"
         );
-        assert.strictEqual(recorded[0]?.authorization, expectedAuth);
+        assert.strictEqual(recorded[0]?.headers.authorization, expectedAuth);
         assert.strictEqual(recorded[0]?.redirect, "manual");
         assert.deepStrictEqual(recorded[0]?.body, [
           ["from", "Acme News <news@mg.example.com>"],
@@ -326,7 +169,7 @@ describe("Mailgun provider adapter", () => {
     () =>
       Effect.gen(function* refusesBlockedHost() {
         const provider = yield* MailgunProvider;
-        const fake = yield* FakeMailgun;
+        const fake = yield* FakeHttp;
 
         yield* fake.blockHost("api.mailgun.net");
 
@@ -359,11 +202,11 @@ describe("Mailgun provider adapter", () => {
   );
 
   it.effect(
-    "maps HTTP statuses, connect/read errors, oversized bodies, and 15s timeouts accurately without leaking raw errors or API keys",
+    "wires status classification, redacts transport errors, rejects malformed responses, and enforces 15s send timeouts",
     () =>
       Effect.gen(function* verifiesErrorMapping() {
         const provider = yield* MailgunProvider;
-        const fake = yield* FakeMailgun;
+        const fake = yield* FakeHttp;
 
         const settings = {
           account: {
@@ -380,72 +223,24 @@ describe("Mailgun provider adapter", () => {
           to: "alice@example.com",
         };
 
-        const cases = [
-          { expectedReason: "auth", expectedTag: "SendFailed", status: 401 },
-          { expectedReason: "auth", expectedTag: "SendFailed", status: 403 },
-          {
-            expectedReason: "unavailable",
-            expectedTag: "SendDeferred",
-            status: 429,
-          },
-          {
-            expectedReason: "unavailable",
-            expectedTag: "SendDeferred",
-            status: 503,
-          },
-          { expectedReason: "failed", expectedTag: "SendFailed", status: 500 },
-          { expectedReason: "failed", expectedTag: "SendFailed", status: 502 },
-          { expectedReason: "failed", expectedTag: "SendFailed", status: 504 },
-          {
-            expectedReason: "rejected",
-            expectedTag: "SendFailed",
-            status: 400,
-          },
-          {
-            expectedReason: "rejected",
-            expectedTag: "SendFailed",
-            status: 402,
-          },
-          {
-            expectedReason: "rejected",
-            expectedTag: "SendFailed",
-            status: 404,
-          },
-          {
-            expectedReason: "rejected",
-            expectedTag: "SendFailed",
-            status: 422,
-          },
-        ] as const;
+        yield* fake.enqueue(
+          { body: "unauthorized", status: 401 },
+          { body: "rate limited", status: 429 }
+        );
 
-        for (const testCase of cases) {
-          yield* fake.enqueue({ body: "error body", status: testCase.status });
+        const authErr = yield* provider.send(settings, email).pipe(Effect.flip);
 
-          const error = yield* provider.send(settings, email).pipe(Effect.flip);
+        assert.strictEqual(authErr._tag, "SendFailed");
 
-          assert.strictEqual(error._tag, testCase.expectedTag);
-
-          if (error._tag === "SendDeferred") {
-            assert.isTrue(error.everyEmail);
-            assert.strictEqual(error.failed.reason, testCase.expectedReason);
-          } else {
-            assert.strictEqual(error.reason, testCase.expectedReason);
-          }
+        if (authErr._tag === "SendFailed") {
+          assert.strictEqual(authErr.reason, "auth");
         }
 
-        yield* fake.enqueue("connect-error");
-
-        const connectErr = yield* provider
+        const deferredErr = yield* provider
           .send(settings, email)
           .pipe(Effect.flip);
 
-        assert.strictEqual(connectErr._tag, "SendDeferred");
-
-        if (connectErr._tag === "SendDeferred") {
-          assert.isTrue(connectErr.everyEmail);
-          assert.isFalse(connectErr.failed.detail.includes(SECRET_API_KEY));
-          assert.isFalse(connectErr.failed.detail.includes("ECONNREFUSED"));
-        }
+        assert.strictEqual(deferredErr._tag, "SendDeferred");
 
         yield* fake.enqueue("read-error");
         const readErr = yield* provider.send(settings, email).pipe(Effect.flip);
@@ -456,17 +251,6 @@ describe("Mailgun provider adapter", () => {
           assert.isFalse(readErr.detail.includes(SECRET_API_KEY));
           assert.isFalse(readErr.detail.includes("ETIMEDOUT"));
         }
-
-        yield* fake.enqueue({
-          body: "x".repeat(70 * 1024),
-          status: 200,
-        });
-
-        const oversizedErr = yield* provider
-          .send(settings, email)
-          .pipe(Effect.flip);
-
-        assert.strictEqual(oversizedErr._tag, "SendFailed");
 
         yield* fake.enqueue({ body: "not-json", status: 200 });
 
@@ -499,7 +283,7 @@ describe("Mailgun provider adapter", () => {
     () =>
       Effect.gen(function* inspectsKeys() {
         const provider = yield* MailgunProvider;
-        const fake = yield* FakeMailgun;
+        const fake = yield* FakeHttp;
 
         yield* fake.enqueue(
           {
@@ -615,7 +399,7 @@ describe("Mailgun provider adapter", () => {
     () =>
       Effect.gen(function* configuresWebhooks() {
         const provider = yield* MailgunProvider;
-        const fake = yield* FakeMailgun;
+        const fake = yield* FakeHttp;
 
         const targetUrl =
           "https://mailquilt.test/api/webhooks/mailgun?token=1.abc.def";

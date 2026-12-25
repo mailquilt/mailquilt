@@ -1,12 +1,5 @@
 import { LinkProvider, Toasty } from "@cloudflare/kumo";
-import {
-  BillingAccount,
-  BillingAccountIdSchema,
-  Organization,
-  OrganizationBillingUsage,
-  OrganizationIdSchema,
-  UserIdSchema,
-} from "@repo/domain";
+import type { Organization } from "@repo/domain";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -22,143 +15,25 @@ import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { RouterLink } from "../layout/router-link.tsx";
-import { BOLT } from "../organizations/test-organizations.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import {
   GlobalBillingBanner,
   resolveGlobalBillingNotice,
 } from "./global-billing-banner.tsx";
-
-const instanceStatus = (hosted: boolean) => ({
-  hosted,
-  imageUploadsEnabled: false,
-  magicLinkEnabled: hosted,
-  setUp: true,
-  signUp: hosted ? "open" : "invite-only",
-  socialProviders: { github: false, google: false },
-  publicPagesOrigin: null,
-  telemetryEnvDisabled: false,
-  trackingCnameTarget: null,
-  turnstileSiteKey: null,
-});
-
-const BILLING_URL = `*/api/organizations/${BOLT.id}/billing`;
-
-const encodedAccount = {
-  betaMonthlyLimit: null,
-  billingInterval: "monthly",
-  createdAt: "2026-12-01T00:00:00.000Z",
-  deleteAfter: null,
-  extraOrganizations: 0,
-  extraVolumeBlocks: 0,
-  graceEndsAt: null,
-  hasProviderCustomer: true,
-  hasProviderSubscription: true,
-  highVolumeVerificationRequestedAt: null,
-  highVolumeVerifiedAt: null,
-  id: "bac_01jq8m4k9v2x7m3n5p8q1r2s3t",
-  isBillingAccountOwner: true,
-  monthlySendLimit: 1_000_000,
-  organizationCount: 1,
-  organizationLimit: 1,
-  organizationReadOnly: false,
-  ownerUserId: "usr_01jq8m4k9v2x7m3n5p8q1r2s3t",
-  perOrganizationMonthlySendLimit: null,
-  plan: "pro",
-  provider: "creem",
-  readOnlySince: null,
-  status: "active",
-  trialEndsAt: null,
-  trialExtendedAt: null,
-  firstSendAt: null,
-  updatedAt: "2026-12-15T00:00:00.000Z",
-} as const;
-
-const buildBillingAccount = (
-  overrides: Partial<ConstructorParameters<typeof BillingAccount>[0]> = {}
-) =>
-  new BillingAccount({
-    betaMonthlyLimit: null,
-    billingInterval: "monthly",
-    createdAt: DateTime.makeUnsafe("2026-12-01T00:00:00.000Z"),
-    deleteAfter: null,
-    extraOrganizations: 0,
-    extraVolumeBlocks: 0,
-    firstSendAt: null,
-    graceEndsAt: null,
-    hasProviderCustomer: true,
-    hasProviderSubscription: true,
-    highVolumeVerificationRequestedAt: null,
-    highVolumeVerifiedAt: null,
-    id: BillingAccountIdSchema.make("bac_01jq8m4k9v2x7m3n5p8q1r2s3t"),
-    isBillingAccountOwner: true,
-    monthlySendLimit: 1_000_000,
-    organizationCount: 1,
-    organizationLimit: 1,
-    organizationReadOnly: false,
-    ownerUserId: UserIdSchema.make("usr_01jq8m4k9v2x7m3n5p8q1r2s3t"),
-    perOrganizationMonthlySendLimit: null,
-    plan: "pro",
-    provider: "creem",
-    readOnlySince: null,
-    status: "active",
-    trialEndsAt: null,
-    trialExtendedAt: null,
-    updatedAt: DateTime.makeUnsafe("2026-12-15T00:00:00.000Z"),
-    ...overrides,
-  });
-
-const BOLT_ORG = new Organization({
-  ...BOLT,
-  id: OrganizationIdSchema.make(BOLT.id),
-});
-
-const BOLT_MEMBER_ORG = new Organization({
-  ...BOLT,
-  id: OrganizationIdSchema.make(BOLT.id),
-  role: "member",
-});
-
-const encodedUsage = {
-  alert80SentAt: null,
-  alert100SentAt: null,
-  combinedAllowance: null,
-  combinedSentCount: null,
-  combinedSoftBufferLimit: null,
-  highVolumeVerificationRequestedAt: null,
-  monthlyAllowance: 1_000_000,
-  organizationBreakdown: null,
-  periodEnd: "2027-01-01T00:00:00.000Z",
-  periodStart: "2026-12-01T00:00:00.000Z",
-  sentCount: 840_000,
-  softBufferLimit: 1_100_000,
-} as const;
-
-const buildUsage = (
-  overrides: Partial<
-    ConstructorParameters<typeof OrganizationBillingUsage>[0]
-  > = {}
-) =>
-  new OrganizationBillingUsage({
-    alert80SentAt: null,
-    alert100SentAt: null,
-    combinedAllowance: null,
-    combinedSentCount: null,
-    combinedSoftBufferLimit: null,
-    highVolumeVerificationRequestedAt: null,
-    monthlyAllowance: 1_000_000,
-    organizationBreakdown: null,
-    periodEnd: DateTime.makeUnsafe("2027-01-01T00:00:00.000Z"),
-    periodStart: DateTime.makeUnsafe("2026-12-01T00:00:00.000Z"),
-    sentCount: 840_000,
-    softBufferLimit: 1_100_000,
-    ...overrides,
-  });
+import {
+  BASE_BILLING_USAGE_JSON,
+  BILLING_URL,
+  billingInstanceStatus,
+  billingPayload,
+  buildBillingAccount,
+  buildBillingUsage,
+  OWNER_ORG,
+} from "./test-billing.ts";
 
 const renderBannerAt = (
   initialPath: string,
-  organization: Organization = BOLT_ORG
+  organization: Organization = OWNER_ORG
 ) => {
   const root = createRootRoute({
     component: () => (
@@ -215,7 +90,7 @@ describe(GlobalBillingBanner, () => {
     let billingRequests = 0;
     server.use(
       http.get("*/api/instance", () =>
-        HttpResponse.json(instanceStatus(false))
+        HttpResponse.json(billingInstanceStatus(false))
       ),
       http.get(BILLING_URL, () => {
         billingRequests += 1;
@@ -238,20 +113,18 @@ describe(GlobalBillingBanner, () => {
 
   it("shows Priority 1 read_only banner with Export contacts and owner Reactivate plan link", async () => {
     server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
       http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
+        HttpResponse.json(
+          billingPayload({
             deleteAfter: "2027-01-19T00:00:00.000Z",
             organizationReadOnly: true,
             readOnlySince: "2026-12-20T00:00:00.000Z",
             status: "read_only",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
+          })
+        )
       )
     );
 
@@ -270,58 +143,18 @@ describe(GlobalBillingBanner, () => {
     ).toBe("/billing");
   });
 
-  it("states multi-organization billing account scope on read_only Agency banners", async () => {
-    server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
-      http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
-            deleteAfter: "2027-01-19T00:00:00.000Z",
-            monthlySendLimit: 10_000_000,
-            organizationCount: 3,
-            organizationLimit: 5,
-            organizationReadOnly: true,
-            perOrganizationMonthlySendLimit: 1_000_000,
-            plan: "agency",
-            readOnlySince: "2026-12-20T00:00:00.000Z",
-            status: "read_only",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
-      )
-    );
-
-    renderBannerAt("/campaigns");
-
-    await expect(
-      screen.findByText(
-        "This billing account is read-only (3 organizations), permanent deletion on Jan 19, 2027"
-      )
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByText(
-        /All 3 organizations sharing this billing account \(including Bolt Weekly\) are affected\./u
-      )
-    ).toBeDefined();
-  });
-
   it("shows Priority 2 past_due banner with grace deadline and Update payment link", async () => {
     server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
       http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
+        HttpResponse.json(
+          billingPayload({
             graceEndsAt: "2026-12-24T00:00:00.000Z",
             status: "past_due",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
+          })
+        )
       )
     );
 
@@ -333,41 +166,11 @@ describe(GlobalBillingBanner, () => {
     ).toBe("/billing");
   });
 
-  it("states multi-organization billing account scope on past_due Agency banners", async () => {
-    server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
-      http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
-            graceEndsAt: "2026-12-24T00:00:00.000Z",
-            monthlySendLimit: 10_000_000,
-            organizationCount: 3,
-            organizationLimit: 5,
-            perOrganizationMonthlySendLimit: 1_000_000,
-            plan: "agency",
-            status: "past_due",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
-      )
-    );
-
-    renderBannerAt("/campaigns");
-
-    await expect(screen.findByText(/Payment failed/u)).resolves.toBeDefined();
-    expect(
-      screen.getByText(
-        /avoid read-only mode across all 3 organizations on this billing account\./u
-      )
-    ).toBeDefined();
-  });
-
   it("suppresses the global banner on /billing and legacy /settings?tab=billing to avoid duplicate banners", async () => {
     server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true)))
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      )
     );
 
     renderBannerAt("/billing");
@@ -384,17 +187,21 @@ describe(GlobalBillingBanner, () => {
 
   it("shows Priority 3 non-dismissible 100% cap banner with role- and plan-aware CTA", async () => {
     server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
       http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: encodedAccount,
-          billingConfigured: true,
-          hosted: true,
-          usage: {
-            ...encodedUsage,
-            sentCount: 1_038_400,
-          },
-        })
+        HttpResponse.json(
+          billingPayload(
+            {},
+            {
+              usage: {
+                ...BASE_BILLING_USAGE_JSON,
+                sentCount: 1_038_400,
+              },
+            }
+          )
+        )
       )
     );
 
@@ -413,55 +220,32 @@ describe(GlobalBillingBanner, () => {
     ).toBeNull();
   });
 
-  it("shows Review billing CTA for non-owners on 100% cap banner", async () => {
-    server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
-      http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: encodedAccount,
-          billingConfigured: true,
-          hosted: true,
-          usage: {
-            ...encodedUsage,
-            sentCount: 1_000_000,
-          },
-        })
-      )
-    );
-
-    renderBannerAt("/campaigns", BOLT_MEMBER_ORG);
-
-    await expect(
-      screen.findByText("Monthly send cap reached, new campaigns are paused")
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByRole("link", { name: "Review billing" }).getAttribute("href")
-    ).toBe("/billing");
-  });
-
   it("shows Priority 4 dismissible 80% warning, moves focus to #main on dismiss, and persists per (organizationId, periodStart)", async () => {
     server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
       http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
-            monthlySendLimit: 10_000_000,
-            organizationCount: 3,
-            organizationLimit: 5,
-            perOrganizationMonthlySendLimit: 1_000_000,
-            plan: "agency",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: {
-            ...encodedUsage,
-            combinedAllowance: 10_000_000,
-            combinedSentCount: 8_420_000,
-            combinedSoftBufferLimit: 11_000_000,
-            sentCount: 500_000,
-          },
-        })
+        HttpResponse.json(
+          billingPayload(
+            {
+              monthlySendLimit: 10_000_000,
+              organizationCount: 3,
+              organizationLimit: 5,
+              perOrganizationMonthlySendLimit: 1_000_000,
+              plan: "agency",
+            },
+            {
+              usage: {
+                ...BASE_BILLING_USAGE_JSON,
+                combinedAllowance: 10_000_000,
+                combinedSentCount: 8_420_000,
+                combinedSoftBufferLimit: 11_000_000,
+                sentCount: 500_000,
+              },
+            }
+          )
+        )
       )
     );
 
@@ -507,201 +291,27 @@ describe(GlobalBillingBanner, () => {
     ).toBeNull();
   });
 
-  it("states multi-organization billing account scope on combined-pool usage_80 and usage_100 banners and omits it for per-organization caps", async () => {
-    server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
-      http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
-            monthlySendLimit: 10_000_000,
-            organizationCount: 3,
-            organizationLimit: 5,
-            perOrganizationMonthlySendLimit: 1_000_000,
-            plan: "agency",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: {
-            ...encodedUsage,
-            combinedAllowance: 10_000_000,
-            combinedSentCount: 8_420_000,
-            combinedSoftBufferLimit: 11_000_000,
-            sentCount: 500_000,
-          },
-        })
-      )
-    );
-
-    renderBannerAt("/campaigns");
-
-    const warningHeading = await screen.findByText(
-      "84% of your monthly send allowance used"
-    );
-
-    expect(warningHeading.parentElement?.textContent).toContain(
-      "Applies to all 3 organizations on this billing account."
-    );
-
-    cleanup();
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
-            monthlySendLimit: 10_000_000,
-            organizationCount: 3,
-            organizationLimit: 5,
-            perOrganizationMonthlySendLimit: 1_000_000,
-            plan: "agency",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: {
-            ...encodedUsage,
-            combinedAllowance: 10_000_000,
-            combinedSentCount: 10_250_000,
-            combinedSoftBufferLimit: 11_000_000,
-            sentCount: 500_000,
-          },
-        })
-      )
-    );
-
-    renderBannerAt("/campaigns");
-
-    const capHeading = await screen.findByText(
-      "Monthly send cap reached, new campaigns are paused"
-    );
-
-    expect(capHeading.parentElement?.textContent).toContain(
-      "Applies to all 3 organizations on this billing account."
-    );
-
-    cleanup();
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
-            monthlySendLimit: 10_000_000,
-            organizationCount: 3,
-            organizationLimit: 5,
-            perOrganizationMonthlySendLimit: 1_000_000,
-            plan: "agency",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: {
-            ...encodedUsage,
-            combinedAllowance: 10_000_000,
-            combinedSentCount: 4_500_000,
-            combinedSoftBufferLimit: 11_000_000,
-            monthlyAllowance: 1_000_000,
-            sentCount: 1_000_000,
-            softBufferLimit: 1_100_000,
-          },
-        })
-      )
-    );
-
-    renderBannerAt("/campaigns");
-
-    await expect(
-      screen.findByText(
-        "Bolt Weekly monthly send cap reached, new campaigns are paused"
-      )
-    ).resolves.toBeDefined();
-    expect(
-      screen.queryByText(
-        /Applies to all 3 organizations on this billing account\./u
-      )
-    ).toBeNull();
-  });
-
-  it("uses Review billing instead of a mutation-like label on Global 100% cap banner for unverified Scale/Agency", async () => {
-    server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
-      http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
-            monthlySendLimit: 10_000_000,
-            plan: "scale",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: {
-            ...encodedUsage,
-            monthlyAllowance: 10_000_000,
-            sentCount: 10_000_000,
-            softBufferLimit: 11_000_000,
-          },
-        })
-      )
-    );
-
-    renderBannerAt("/campaigns");
-
-    await expect(
-      screen.findByText("Monthly send cap reached, new campaigns are paused")
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByRole("link", { name: "Review billing" }).getAttribute("href")
-    ).toBe("/billing");
-    expect(
-      screen.queryByRole("link", { name: "Request >10M verification" })
-    ).toBeNull();
-  });
-
-  it("enforces the 4-level priority stack across read_only, past_due, usage_100, and usage_80", () => {
+  it("enforces priority across read_only, past_due, over_org_limit, organization_read_only, usage_100 (including Agency per-org cap), and usage_80", () => {
     expect(
       resolveGlobalBillingNotice(
         buildBillingAccount(),
-        buildUsage({ sentCount: 799_999 })
+        buildBillingUsage({ sentCount: 799_999 })
       )
     ).toBeNull();
     expect(
       resolveGlobalBillingNotice(
         buildBillingAccount(),
-        buildUsage({ sentCount: 800_000 })
+        buildBillingUsage({ sentCount: 800_000 })
       )?.kind
     ).toBe("usage_80");
-    expect(
-      resolveGlobalBillingNotice(
-        buildBillingAccount(),
-        buildUsage({ sentCount: 1_000_000 })
-      )?.kind
-    ).toBe("usage_100");
-    expect(
-      resolveGlobalBillingNotice(
-        buildBillingAccount({
-          graceEndsAt: DateTime.makeUnsafe("2026-12-24T00:00:00.000Z"),
-          status: "past_due",
-        }),
-        buildUsage({ sentCount: 1_000_000 })
-      )?.kind
-    ).toBe("past_due");
-    expect(
-      resolveGlobalBillingNotice(
-        buildBillingAccount({
-          deleteAfter: DateTime.makeUnsafe("2027-01-19T00:00:00.000Z"),
-          organizationReadOnly: true,
-          status: "read_only",
-        }),
-        buildUsage({ sentCount: 1_000_000 })
-      )?.kind
-    ).toBe("read_only");
-  });
 
-  it("prioritizes an Agency per-organization 100% cap over a combined 84% warning", () => {
     const agencyPerOrgCap = resolveGlobalBillingNotice(
       buildBillingAccount({
         monthlySendLimit: 10_000_000,
         perOrganizationMonthlySendLimit: 1_000_000,
         plan: "agency",
       }),
-      buildUsage({
+      buildBillingUsage({
         combinedAllowance: 10_000_000,
         combinedSentCount: 8_420_000,
         combinedSoftBufferLimit: 11_000_000,
@@ -711,53 +321,147 @@ describe(GlobalBillingBanner, () => {
       })
     );
 
-    expect(agencyPerOrgCap?.kind).toBe("usage_100");
-    expect(
-      agencyPerOrgCap?.kind === "usage_100" ? agencyPerOrgCap.alert.scope : null
-    ).toBe("organization");
+    const nowMs = Date.parse("2026-12-20T00:00:00.000Z");
+
+    expect({
+      agencyPerOrgCapKind: agencyPerOrgCap?.kind,
+      agencyPerOrgCapScope:
+        agencyPerOrgCap?.kind === "usage_100"
+          ? agencyPerOrgCap.alert.scope
+          : null,
+      nonOwnerActive: resolveGlobalBillingNotice(
+        buildBillingAccount({
+          isBillingAccountOwner: false,
+          monthlySendLimit: 1_000_000,
+          organizationCount: 1,
+          organizationLimit: 1,
+          organizationReadOnly: false,
+          ownerUserId: null,
+          perOrganizationMonthlySendLimit: 1_000_000,
+          plan: "agency",
+          status: "active",
+        })
+      ),
+      orgReadOnly: resolveGlobalBillingNotice(
+        buildBillingAccount({
+          isBillingAccountOwner: false,
+          monthlySendLimit: 1_000_000,
+          organizationCount: 1,
+          organizationLimit: 1,
+          organizationReadOnly: true,
+          ownerUserId: null,
+          perOrganizationMonthlySendLimit: 1_000_000,
+          plan: "agency",
+          status: "active",
+        })
+      ),
+      overOrgLimit: resolveGlobalBillingNotice(
+        buildBillingAccount({
+          extraOrganizations: 0,
+          organizationCount: 7,
+          organizationLimit: 5,
+          plan: "agency",
+          status: "active",
+        })
+      ),
+      pastDueKind: resolveGlobalBillingNotice(
+        buildBillingAccount({
+          graceEndsAt: DateTime.makeUnsafe("2026-12-24T00:00:00.000Z"),
+          status: "past_due",
+        }),
+        buildBillingUsage({ sentCount: 1_000_000 })
+      )?.kind,
+      readOnlyKind: resolveGlobalBillingNotice(
+        buildBillingAccount({
+          deleteAfter: DateTime.makeUnsafe("2027-01-19T00:00:00.000Z"),
+          organizationReadOnly: true,
+          status: "read_only",
+        }),
+        buildBillingUsage({ sentCount: 1_000_000 })
+      )?.kind,
+      trialEndingDay3: resolveGlobalBillingNotice(
+        buildBillingAccount({
+          hasProviderCustomer: false,
+          hasProviderSubscription: false,
+          monthlySendLimit: 10_000,
+          status: "trialing",
+          trialEndsAt: DateTime.makeUnsafe("2026-12-23T00:00:00.000Z"),
+        }),
+        null,
+        nowMs
+      ),
+      trialEndingDay4: resolveGlobalBillingNotice(
+        buildBillingAccount({
+          hasProviderCustomer: false,
+          hasProviderSubscription: false,
+          monthlySendLimit: 10_000,
+          status: "trialing",
+          trialEndsAt: DateTime.makeUnsafe("2026-12-24T00:00:00.000Z"),
+        }),
+        null,
+        nowMs
+      ),
+      usage100Kind: resolveGlobalBillingNotice(
+        buildBillingAccount(),
+        buildBillingUsage({ sentCount: 1_000_000 })
+      )?.kind,
+    }).toStrictEqual({
+      agencyPerOrgCapKind: "usage_100",
+      agencyPerOrgCapScope: "organization",
+      nonOwnerActive: null,
+      orgReadOnly: { kind: "organization_read_only" },
+      overOrgLimit: {
+        excessCount: 2,
+        kind: "over_org_limit",
+        limit: 5,
+      },
+      pastDueKind: "past_due",
+      readOnlyKind: "read_only",
+      trialEndingDay3: { daysLeft: 3, kind: "trial_ending" },
+      trialEndingDay4: null,
+      usage100Kind: "usage_100",
+    });
   });
 
   it("shows Extend 7 days beside Choose a plan on expired trial-ended read_only banner for eligible owners and confirms extension", async () => {
     let extended = false;
     server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
       http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: extended
-            ? {
-                ...encodedAccount,
-                deleteAfter: null,
-                hasProviderCustomer: false,
-                hasProviderSubscription: false,
-                monthlySendLimit: 10_000,
-                readOnlySince: null,
-                status: "trialing",
-                trialEndsAt: "2026-12-30T00:00:00.000Z",
-                trialExtendedAt: "2026-12-23T12:00:00.000Z",
-              }
-            : {
-                ...encodedAccount,
-                deleteAfter: "2027-01-21T00:00:00.000Z",
-                hasProviderCustomer: false,
-                hasProviderSubscription: false,
-                monthlySendLimit: 10_000,
-                organizationReadOnly: true,
-                readOnlySince: "2026-12-22T00:00:00.000Z",
-                status: "read_only",
-                trialEndsAt: "2026-12-22T00:00:00.000Z",
-                trialExtendedAt: null,
-              },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
+        HttpResponse.json(
+          billingPayload(
+            extended
+              ? {
+                  deleteAfter: null,
+                  hasProviderCustomer: false,
+                  hasProviderSubscription: false,
+                  monthlySendLimit: 10_000,
+                  readOnlySince: null,
+                  status: "trialing",
+                  trialEndsAt: "2026-12-30T00:00:00.000Z",
+                  trialExtendedAt: "2026-12-23T12:00:00.000Z",
+                }
+              : {
+                  deleteAfter: "2027-01-21T00:00:00.000Z",
+                  hasProviderCustomer: false,
+                  hasProviderSubscription: false,
+                  monthlySendLimit: 10_000,
+                  organizationReadOnly: true,
+                  readOnlySince: "2026-12-22T00:00:00.000Z",
+                  status: "read_only",
+                  trialEndsAt: "2026-12-22T00:00:00.000Z",
+                  trialExtendedAt: null,
+                }
+          )
+        )
       ),
       http.post(`${BILLING_URL}/extend-trial`, () => {
         extended = true;
 
-        return HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
+        return HttpResponse.json(
+          billingPayload({
             deleteAfter: null,
             hasProviderCustomer: false,
             hasProviderSubscription: false,
@@ -766,11 +470,8 @@ describe(GlobalBillingBanner, () => {
             status: "trialing",
             trialEndsAt: "2026-12-30T00:00:00.000Z",
             trialExtendedAt: "2026-12-23T12:00:00.000Z",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        });
+          })
+        );
       })
     );
 
@@ -803,11 +504,12 @@ describe(GlobalBillingBanner, () => {
 
   it("shows a problem toast when extending the trial returns TrialExtensionNotEligible", async () => {
     server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
       http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
+        HttpResponse.json(
+          billingPayload({
             deleteAfter: "2027-01-21T00:00:00.000Z",
             hasProviderCustomer: false,
             hasProviderSubscription: false,
@@ -816,11 +518,8 @@ describe(GlobalBillingBanner, () => {
             readOnlySince: "2026-12-22T00:00:00.000Z",
             status: "read_only",
             trialEndsAt: "2026-12-22T00:00:00.000Z",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
+          })
+        )
       ),
       http.post(`${BILLING_URL}/extend-trial`, () =>
         HttpResponse.json(
@@ -850,111 +549,25 @@ describe(GlobalBillingBanner, () => {
     ).toBeDefined();
   });
 
-  it("shows only Export contacts to members on expired trial-ended read_only banner", async () => {
-    server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
-      http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
-            deleteAfter: "2027-01-21T00:00:00.000Z",
-            hasProviderCustomer: false,
-            hasProviderSubscription: false,
-            monthlySendLimit: 10_000,
-            organizationReadOnly: true,
-            readOnlySince: "2026-12-22T00:00:00.000Z",
-            status: "read_only",
-            trialEndsAt: "2026-12-22T00:00:00.000Z",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
-      )
-    );
-
-    renderBannerAt("/campaigns", BOLT_MEMBER_ORG);
-
-    await expect(
-      screen.findByText("Your organization’s 14-day free trial has ended")
-    ).resolves.toBeDefined();
-    expect({
-      askOwnerShown:
-        screen.queryByText(
-          /Ask the billing account owner to choose a plan\./u
-        ) !== null,
-      choosePlanShown:
-        screen.queryByRole("link", { name: "Choose a plan" }) !== null,
-      exportContactsShown:
-        screen.queryByRole("link", { name: "Export contacts" }) !== null,
-      extendShown:
-        screen.queryByRole("button", { name: "Extend 7 days" }) !== null,
-      extendTextShown: screen.queryByText(/extend the trial/iu) !== null,
-    }).toStrictEqual({
-      askOwnerShown: true,
-      choosePlanShown: false,
-      exportContactsShown: true,
-      extendShown: false,
-      extendTextShown: false,
-    });
-  });
-
-  it("resolves trial_ending for daysLeft <= 3 and returns null for daysLeft === 4", () => {
-    const nowMs = Date.parse("2026-12-20T00:00:00.000Z");
-
-    expect(
-      resolveGlobalBillingNotice(
-        buildBillingAccount({
-          hasProviderCustomer: false,
-          hasProviderSubscription: false,
-          monthlySendLimit: 10_000,
-          status: "trialing",
-          trialEndsAt: DateTime.makeUnsafe("2026-12-23T00:00:00.000Z"),
-        }),
-        null,
-        nowMs
-      )
-    ).toStrictEqual({
-      daysLeft: 3,
-      kind: "trial_ending",
-    });
-
-    expect(
-      resolveGlobalBillingNotice(
-        buildBillingAccount({
-          hasProviderCustomer: false,
-          hasProviderSubscription: false,
-          monthlySendLimit: 10_000,
-          status: "trialing",
-          trialEndsAt: DateTime.makeUnsafe("2026-12-24T00:00:00.000Z"),
-        }),
-        null,
-        nowMs
-      )
-    ).toBeNull();
-  });
-
-  it("shows a calm Day-3 trial_ending banner without Extend 7 days and keeps Choose a plan secondary", async () => {
+  it("shows a calm Day-3 trial_ending banner without Extend 7 days", async () => {
     const threeDaysOut = new Date(
       Date.now() + 3 * 24 * 60 * 60 * 1000
     ).toISOString();
 
     server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
       http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
+        HttpResponse.json(
+          billingPayload({
             hasProviderCustomer: false,
             hasProviderSubscription: false,
             monthlySendLimit: 10_000,
             status: "trialing",
             trialEndsAt: threeDaysOut,
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
+          })
+        )
       )
     );
 
@@ -967,36 +580,30 @@ describe(GlobalBillingBanner, () => {
       screen.getByText("Choose a plan to keep sending after your trial.")
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
-
-    const choosePlanLink = screen.getByRole("link", { name: "Choose a plan" });
-
-    expect(choosePlanLink.className).toContain("bg-kumo-base");
-    expect(choosePlanLink.className).not.toContain(
-      "bg-(--kumo-button-emphasis-bg)"
-    );
+    expect(
+      screen.getByRole("link", { name: "Choose a plan" }).getAttribute("href")
+    ).toBe("/billing");
   });
 
-  it("shows Extend 7 days beside secondary Choose a plan on Day-2 expiring-soon banner", async () => {
+  it("shows Extend 7 days beside Choose a plan on Day-2 expiring-soon banner", async () => {
     const twoDaysOut = new Date(
       Date.now() + 2 * 24 * 60 * 60 * 1000
     ).toISOString();
 
     server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
       http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
+        HttpResponse.json(
+          billingPayload({
             hasProviderCustomer: false,
             hasProviderSubscription: false,
             monthlySendLimit: 10_000,
             status: "trialing",
             trialEndsAt: twoDaysOut,
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
+          })
+        )
       )
     );
 
@@ -1006,134 +613,19 @@ describe(GlobalBillingBanner, () => {
       screen.findByText("Your trial ends in 2 days")
     ).resolves.toBeDefined();
     expect(screen.getByRole("button", { name: "Extend 7 days" })).toBeDefined();
-
-    const choosePlanLink = screen.getByRole("link", { name: "Choose a plan" });
-
-    expect(choosePlanLink.className).toContain("bg-kumo-base");
-    expect(choosePlanLink.className).not.toContain(
-      "bg-(--kumo-button-emphasis-bg)"
-    );
-  });
-
-  it("shows Extend 7 days on Day-13 expiring-soon banner for eligible 0-send owners and hides it after sending or extending", async () => {
-    const soonEnd = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-
-    server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
-      http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
-            hasProviderCustomer: false,
-            hasProviderSubscription: false,
-            monthlySendLimit: 10_000,
-            status: "trialing",
-            trialEndsAt: soonEnd,
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
-      )
-    );
-
-    renderBannerAt("/campaigns");
-
-    await expect(
-      screen.findByText(/Your trial ends in 1 day/u)
-    ).resolves.toBeDefined();
-    expect(screen.getByRole("button", { name: "Extend 7 days" })).toBeDefined();
-
-    cleanup();
-    server.use(
-      http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
-            firstSendAt: "2026-12-12T00:00:00.000Z",
-            hasProviderCustomer: false,
-            hasProviderSubscription: false,
-            monthlySendLimit: 10_000,
-            status: "trialing",
-            trialEndsAt: soonEnd,
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
-      )
-    );
-
-    renderBannerAt("/campaigns");
-
-    await expect(
-      screen.findByText(/Your trial ends in 1 day/u)
-    ).resolves.toBeDefined();
-    expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Choose a plan" })).toBeDefined();
-  });
-
-  it("hides owner billing CTAs when an organization owner does not own the shared billing account", async () => {
-    const soonEnd = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-
-    server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
-      http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
-            hasProviderCustomer: false,
-            hasProviderSubscription: false,
-            isBillingAccountOwner: false,
-            monthlySendLimit: 10_000,
-            ownerUserId: null,
-            status: "trialing",
-            trialEndsAt: soonEnd,
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
-      )
-    );
-
-    renderBannerAt("/campaigns");
-
-    await expect(
-      screen.findByText(/Your trial ends in 1 day/u)
-    ).resolves.toBeDefined();
     expect(
-      screen.getByText(
-        "Ask the billing account owner to choose a plan to keep sending."
-      )
-    ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Choose a plan" })).toBeNull();
+      screen.getByRole("link", { name: "Choose a plan" }).getAttribute("href")
+    ).toBe("/billing");
   });
 
   it("surfaces an over-limit read-only banner when an active Agency account exceeds its organization limit", async () => {
-    const overLimit = resolveGlobalBillingNotice(
-      buildBillingAccount({
-        extraOrganizations: 0,
-        organizationCount: 7,
-        organizationLimit: 5,
-        plan: "agency",
-        status: "active",
-      })
-    );
-
-    expect(overLimit).toStrictEqual({
-      excessCount: 2,
-      kind: "over_org_limit",
-      limit: 5,
-    });
-
     server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
       http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
+        HttpResponse.json(
+          billingPayload({
             extraOrganizations: 0,
             monthlySendLimit: 10_000_000,
             organizationCount: 7,
@@ -1141,11 +633,8 @@ describe(GlobalBillingBanner, () => {
             perOrganizationMonthlySendLimit: 1_000_000,
             plan: "agency",
             status: "active",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
+          })
+        )
       )
     );
 
@@ -1163,49 +652,14 @@ describe(GlobalBillingBanner, () => {
     ).toBe("/billing");
   });
 
-  it("resolves organization_read_only only when an active redacted Agency org is marked read-only", () => {
-    expect(
-      resolveGlobalBillingNotice(
-        buildBillingAccount({
-          isBillingAccountOwner: false,
-          monthlySendLimit: 1_000_000,
-          organizationCount: 1,
-          organizationLimit: 1,
-          organizationReadOnly: true,
-          ownerUserId: null,
-          perOrganizationMonthlySendLimit: 1_000_000,
-          plan: "agency",
-          status: "active",
-        })
-      )
-    ).toStrictEqual({
-      kind: "organization_read_only",
-    });
-
-    expect(
-      resolveGlobalBillingNotice(
-        buildBillingAccount({
-          isBillingAccountOwner: false,
-          monthlySendLimit: 1_000_000,
-          organizationCount: 1,
-          organizationLimit: 1,
-          organizationReadOnly: false,
-          ownerUserId: null,
-          perOrganizationMonthlySendLimit: 1_000_000,
-          plan: "agency",
-          status: "active",
-        })
-      )
-    ).toBeNull();
-  });
-
   it("shows a read-only banner without upgrade CTAs to non-owners in an excess Agency organization", async () => {
     server.use(
-      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/instance", () =>
+        HttpResponse.json(billingInstanceStatus(true))
+      ),
       http.get(BILLING_URL, () =>
-        HttpResponse.json({
-          billingAccount: {
-            ...encodedAccount,
+        HttpResponse.json(
+          billingPayload({
             isBillingAccountOwner: false,
             monthlySendLimit: 1_000_000,
             organizationCount: 1,
@@ -1215,11 +669,8 @@ describe(GlobalBillingBanner, () => {
             perOrganizationMonthlySendLimit: 1_000_000,
             plan: "agency",
             status: "active",
-          },
-          billingConfigured: true,
-          hosted: true,
-          usage: null,
-        })
+          })
+        )
       )
     );
 

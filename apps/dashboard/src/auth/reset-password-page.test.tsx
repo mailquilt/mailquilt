@@ -296,60 +296,44 @@ describe("reset-password page", () => {
     await expect(screen.findByText(UNREACHABLE_MESSAGE)).resolves.toBeDefined();
   });
 
-  it("transitions to the expired link state and focuses status when resetPassword returns EXPIRED_TOKEN", async () => {
-    server.use(
-      http.post("*/api/auth/reset-password", () =>
-        HttpResponse.json(
-          { code: "EXPIRED_TOKEN", message: "Expired token" },
-          { status: 400 }
+  it.each([
+    {
+      code: "EXPIRED_TOKEN",
+      heading: "This link has expired",
+      statusPattern: /./u,
+    },
+    {
+      code: "INVALID_TOKEN",
+      heading: "This link doesn’t work",
+      statusPattern:
+        /This password reset link may have expired after one hour/u,
+    },
+  ] as const)(
+    "transitions to the link error state and focuses status when resetPassword returns $code",
+    async ({ code, heading, statusPattern }) => {
+      server.use(
+        http.post("*/api/auth/reset-password", () =>
+          HttpResponse.json({ code, message: code }, { status: 400 })
         )
-      )
-    );
+      );
 
-    renderResetPassword({
-      initialUrl: "/reset-password?token=tok-expired-midway",
-      magicLinkEnabled: true,
-    });
+      renderResetPassword({
+        initialUrl: `/reset-password?token=tok-${code.toLowerCase()}`,
+        magicLinkEnabled: true,
+      });
 
-    fireEvent.change(await screen.findByLabelText("New password"), {
-      target: { value: "correct horse battery staple" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
+      fireEvent.change(await screen.findByLabelText("New password"), {
+        target: { value: "correct horse battery staple" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
 
-    await expect(
-      screen.findByRole("heading", { name: "This link has expired" })
-    ).resolves.toBeDefined();
-    expect(document.activeElement).toBe(screen.getByRole("status"));
-  });
-
-  it("transitions to a self-contained invalid/expired state when resetPassword returns INVALID_TOKEN", async () => {
-    server.use(
-      http.post("*/api/auth/reset-password", () =>
-        HttpResponse.json(
-          { code: "INVALID_TOKEN", message: "Invalid token" },
-          { status: 400 }
-        )
-      )
-    );
-
-    renderResetPassword({
-      initialUrl: "/reset-password?token=tok-invalid-midway",
-      magicLinkEnabled: true,
-    });
-
-    fireEvent.change(await screen.findByLabelText("New password"), {
-      target: { value: "correct horse battery staple" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
-
-    await expect(
-      screen.findByRole("heading", { name: "This link doesn’t work" })
-    ).resolves.toBeDefined();
-    expect(screen.getByRole("status").textContent).toMatch(
-      /This password reset link may have expired after one hour/u
-    );
-    expect(document.activeElement).toBe(screen.getByRole("status"));
-  });
+      await expect(
+        screen.findByRole("heading", { name: heading })
+      ).resolves.toBeDefined();
+      expect(screen.getByRole("status").textContent).toMatch(statusPattern);
+      expect(document.activeElement).toBe(screen.getByRole("status"));
+    }
+  );
 
   it("syncs phase and token when search parameters change while mounted", async () => {
     const { router } = renderResetPassword({

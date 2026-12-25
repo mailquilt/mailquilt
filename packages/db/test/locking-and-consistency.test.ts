@@ -17,6 +17,7 @@ import {
   Organizations,
   Preferences,
   ProviderConnections,
+  ProviderSetupSessions,
   Queue,
   scheduleCampaign,
   Scheduler,
@@ -67,11 +68,12 @@ import { MembersLive } from "../src/repositories/members.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { PreferencesLive } from "../src/repositories/preferences.ts";
 import { ProviderConnectionsLive } from "../src/repositories/provider-connections.ts";
+import { ProviderSetupSessionsLive } from "../src/repositories/provider-setup-sessions.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { SendingDomainsLive } from "../src/repositories/sending-domains.ts";
 import { SignupFormsLive } from "../src/repositories/signup-forms.ts";
 import { TransactionalMessagesLive } from "../src/repositories/transactional-messages.ts";
-import { migratedDatabase, PostgresLive } from "./postgres.ts";
+import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_lock_owner");
 const MEMBER_USER_ID = UserIdSchema.make("usr_lock_member");
@@ -103,8 +105,7 @@ const assertFailureTag = <A, E extends { readonly _tag: string }, R>(
   });
 
 const setupDatabase = Effect.gen(function* setupLockingDatabase() {
-  const url = yield* migratedDatabase;
-  const pg = PgClient.layer({ url: Redacted.make(url) });
+  const { pg, url } = yield* openMigratedDatabase();
   const database = DatabaseLive.pipe(Layer.provideMerge(pg));
 
   yield* Effect.gen(function* seed() {
@@ -174,6 +175,11 @@ const setupDatabase = Effect.gen(function* setupLockingDatabase() {
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     ProviderConnectionsLive.pipe(
+      Layer.provide(database),
+      Layer.provide(cipher),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    ),
+    ProviderSetupSessionsLive.pipe(
       Layer.provide(database),
       Layer.provide(cipher),
       Layer.provide(SecureRandom.layerWebCrypto)
@@ -1072,6 +1078,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             const invitations = yield* Invitations;
             const apiKeys = yield* ApiKeys;
             const connections = yield* ProviderConnections;
+            const setupSessions = yield* ProviderSetupSessions;
             const organizations = yield* Organizations;
             const sendingDomains = yield* SendingDomains;
 
@@ -1223,6 +1230,16 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               "admin"
             );
             yield* assertFailureTag(
+              setupSessions.create({
+                authMode: "access-key",
+                configurationSetName: "mailquilt-default",
+                expiresAt,
+                region: "us-east-1",
+              }),
+              "InsufficientRole",
+              "admin"
+            );
+            yield* assertFailureTag(
               organizations.updatePostalAddress("1 Hijack Street"),
               "InsufficientRole",
               "admin"
@@ -1317,6 +1334,15 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               "OrganizationNotFound"
             );
             yield* assertFailureTag(
+              setupSessions.create({
+                authMode: "access-key",
+                configurationSetName: "mailquilt-default",
+                expiresAt,
+                region: "us-east-1",
+              }),
+              "OrganizationNotFound"
+            );
+            yield* assertFailureTag(
               organizations.updatePostalAddress("1 Removed Street"),
               "OrganizationNotFound"
             );
@@ -1354,6 +1380,12 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               where organization_id = ${ORG_ID}
             `;
 
+            const [setupSessionCount] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from provider_setup_sessions
+              where organization_id = ${ORG_ID}
+            `;
+
             const [domainCount] = yield* sql<{ readonly count: number }>`
               select count(*)::int as count
               from sending_domains
@@ -1369,6 +1401,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             assert.strictEqual(inviteCount?.count, 1);
             assert.strictEqual(keyCount?.count, 1);
             assert.strictEqual(connCount?.count, 2);
+            assert.strictEqual(setupSessionCount?.count, 0);
             assert.strictEqual(domainCount?.count, 1);
             assert.isNull(orgRow?.tracking_domain);
           }).pipe(

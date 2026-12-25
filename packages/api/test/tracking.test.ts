@@ -1,6 +1,7 @@
 import { assert, layer } from "@effect/vitest";
 import {
   DeploymentMode,
+  makeInMemoryRateLimiter,
   makeTrackingDomainCache,
   Organizations,
   PublicPagesUrl,
@@ -1200,6 +1201,275 @@ layer(makeTestApp({ trackingRecorder: "batched" }), { timeout: "2 minutes" })(
             );
             assert.strictEqual(recordedOpens, 0);
             assert.strictEqual(recordedClicks, 0);
+          } finally {
+            yield* Effect.promise(() => dispose());
+          }
+        })
+    );
+
+    test.effect(
+      "swallows TrackingRecorder defects and still returns 200 GIF and 302 redirect with security headers",
+      () =>
+        Effect.gen(function* defectingTrackingRecorder() {
+          const orgId = OrganizationIdSchema.make(
+            "org_01h455vb4pex5vsknk084sn02q"
+          );
+
+          const campaignId = CampaignIdSchema.make(
+            "cmp_01h455vb4pex5vsknk084sn02q"
+          );
+
+          const contactId = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk084sn02q"
+          );
+
+          const tokensLayer = signedTokensLayer(TEST_ENCRYPTION_KEYS);
+
+          const openToken = yield* signOpenToken({
+            campaignId,
+            contactId,
+            organizationId: orgId,
+          }).pipe(Effect.provide(tokensLayer));
+
+          const clickToken = yield* signClickToken({
+            campaignId,
+            contactId,
+            organizationId: orgId,
+            url: "https://example.com/still-redirects",
+          }).pipe(Effect.provide(tokensLayer));
+
+          const testDeps = Layer.mergeAll(
+            tokensLayer,
+            Layer.succeed(AuthConfig, {
+              appUrl: APP_URL,
+              clientIpHeader: Option.none(),
+              secret: Redacted.make("test-auth-secret-at-least-32-chars!!"),
+              socialProviders: {
+                github: Option.none(),
+                google: Option.none(),
+              },
+            }),
+            Layer.succeed(TrackingDomainCache, makeTrackingDomainCache()),
+            Layer.succeed(DeploymentMode, { hosted: false }),
+            Layer.succeed(PublicPagesUrl, {
+              origin: APP_URL,
+              separateDomain: false,
+            }),
+            Layer.mock(Organizations, {
+              trackingDomain: Effect.succeed(
+                Option.some({
+                  domain: null,
+                  verifiedAt: null,
+                })
+              ),
+            }),
+            Layer.succeed(TrackingRecorder, {
+              flush: Effect.void,
+              recordClick: () => Effect.die(new Error("click recorder failed")),
+              recordOpen: () => Effect.die(new Error("open recorder failed")),
+            })
+          );
+
+          const ctx = yield* Layer.build(testDeps);
+          const { dispose, handler } = HttpRouter.toWebHandler(TrackingRoutes);
+
+          try {
+            const openRes = yield* Effect.promise(() =>
+              handler(
+                new Request(
+                  `${APP_URL}/t/o?token=${encodeURIComponent(openToken)}`
+                ),
+                ctx
+              )
+            );
+
+            const clickRes = yield* Effect.promise(() =>
+              handler(
+                new Request(
+                  `${APP_URL}/t/c?token=${encodeURIComponent(clickToken)}`,
+                  { redirect: "manual" }
+                ),
+                ctx
+              )
+            );
+
+            assert.strictEqual(openRes.status, 200);
+            assert.strictEqual(
+              openRes.headers.get("content-type"),
+              "image/gif"
+            );
+            assert.strictEqual(
+              openRes.headers.get("content-security-policy"),
+              API_CSP
+            );
+            assert.strictEqual(clickRes.status, 302);
+            assert.strictEqual(
+              clickRes.headers.get("location"),
+              "https://example.com/still-redirects"
+            );
+            assert.strictEqual(
+              clickRes.headers.get("referrer-policy"),
+              "no-referrer"
+            );
+          } finally {
+            yield* Effect.promise(() => dispose());
+          }
+        })
+    );
+
+    test.effect(
+      "enforces per-IP 120/min tracking rate limit while still returning 200 GIF / 302 redirect and allowing other IPs",
+      () =>
+        Effect.gen(function* perIpTrackingRateLimit() {
+          let recordedOpens = 0;
+          let recordedClicks = 0;
+
+          const orgId = OrganizationIdSchema.make(
+            "org_01h455vb4pex5vsknk084sn02q"
+          );
+
+          const campaignId = CampaignIdSchema.make(
+            "cmp_01h455vb4pex5vsknk084sn02q"
+          );
+
+          const tokensLayer = signedTokensLayer(TEST_ENCRYPTION_KEYS);
+          const limiter = makeInMemoryRateLimiter();
+
+          const openTokens = yield* Effect.forEach(
+            Array.from({ length: 122 }, (_, index) => index),
+            (index) =>
+              signOpenToken({
+                campaignId,
+                contactId: ContactIdSchema.make(
+                  `cnt_01h455vb4pex5vsknk084${String(index).padStart(5, "0")}`
+                ),
+                organizationId: orgId,
+              })
+          ).pipe(Effect.provide(tokensLayer));
+
+          const clickTokens = yield* Effect.forEach(
+            Array.from({ length: 122 }, (_, index) => index),
+            (index) =>
+              signClickToken({
+                campaignId,
+                contactId: ContactIdSchema.make(
+                  `cnt_01h455vb4pex5vsknk084${String(index).padStart(5, "0")}`
+                ),
+                organizationId: orgId,
+                url: `https://example.com/p/${index}`,
+              })
+          ).pipe(Effect.provide(tokensLayer));
+
+          const testDeps = Layer.mergeAll(
+            tokensLayer,
+            Layer.succeed(AuthConfig, {
+              appUrl: APP_URL,
+              clientIpHeader: Option.some("x-forwarded-for"),
+              secret: Redacted.make("test-auth-secret-at-least-32-chars!!"),
+              socialProviders: {
+                github: Option.none(),
+                google: Option.none(),
+              },
+            }),
+            Layer.succeed(TrackingDomainCache, makeTrackingDomainCache()),
+            Layer.succeed(DeploymentMode, { hosted: false }),
+            Layer.succeed(PublicPagesUrl, {
+              origin: APP_URL,
+              separateDomain: false,
+            }),
+            Layer.mock(Organizations, {
+              trackingDomain: Effect.succeed(
+                Option.some({
+                  domain: null,
+                  verifiedAt: null,
+                })
+              ),
+            }),
+            Layer.succeed(TrackingRateLimiter, limiter),
+            Layer.succeed(TrackingRecorder, {
+              flush: Effect.void,
+              recordClick: () =>
+                Effect.sync(() => {
+                  recordedClicks += 1;
+                }),
+              recordOpen: () =>
+                Effect.sync(() => {
+                  recordedOpens += 1;
+                }),
+            })
+          );
+
+          const ctx = yield* Layer.build(testDeps);
+          const { dispose, handler } = HttpRouter.toWebHandler(TrackingRoutes);
+
+          try {
+            for (let index = 0; index < 121; index += 1) {
+              const token = openTokens[index] ?? assert.fail();
+
+              const res = yield* Effect.promise(() =>
+                handler(
+                  new Request(
+                    `${APP_URL}/t/o?token=${encodeURIComponent(token)}`,
+                    { headers: { "x-forwarded-for": "203.0.113.50" } }
+                  ),
+                  ctx
+                )
+              );
+
+              assert.strictEqual(res.status, 200);
+            }
+
+            assert.strictEqual(recordedOpens, 120);
+
+            const otherIpOpen = yield* Effect.promise(() =>
+              handler(
+                new Request(
+                  `${APP_URL}/t/o?token=${encodeURIComponent(openTokens[121] ?? assert.fail())}`,
+                  { headers: { "x-forwarded-for": "203.0.113.51" } }
+                ),
+                ctx
+              )
+            );
+
+            assert.strictEqual(otherIpOpen.status, 200);
+            assert.strictEqual(recordedOpens, 121);
+
+            for (let index = 0; index < 121; index += 1) {
+              const token = clickTokens[index] ?? assert.fail();
+
+              const res = yield* Effect.promise(() =>
+                handler(
+                  new Request(
+                    `${APP_URL}/t/c?token=${encodeURIComponent(token)}`,
+                    {
+                      headers: { "x-forwarded-for": "203.0.113.60" },
+                      redirect: "manual",
+                    }
+                  ),
+                  ctx
+                )
+              );
+
+              assert.strictEqual(res.status, 302);
+            }
+
+            assert.strictEqual(recordedClicks, 120);
+
+            const otherIpClick = yield* Effect.promise(() =>
+              handler(
+                new Request(
+                  `${APP_URL}/t/c?token=${encodeURIComponent(clickTokens[121] ?? assert.fail())}`,
+                  {
+                    headers: { "x-forwarded-for": "203.0.113.61" },
+                    redirect: "manual",
+                  }
+                ),
+                ctx
+              )
+            );
+
+            assert.strictEqual(otherIpClick.status, 302);
+            assert.strictEqual(recordedClicks, 121);
           } finally {
             yield* Effect.promise(() => dispose());
           }

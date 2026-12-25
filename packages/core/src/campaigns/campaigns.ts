@@ -156,8 +156,7 @@ export const CAMPAIGN_DISPATCH_WINDOW_SIZE = 4;
 /** Maximum number of in-flight batch jobs kept queued per hosted Scale-lane Campaign (ADR 0027). */
 export const CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE = 12;
 
-/** Returns the sliding-window dispatch size for a Campaign dispatch lane (ADR 0027). */
-export const campaignDispatchWindowSizeFor = (lane: CampaignDispatchLane) =>
+const campaignDispatchWindowSizeFor = (lane: CampaignDispatchLane) =>
   lane === "scale"
     ? CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE
     : CAMPAIGN_DISPATCH_WINDOW_SIZE;

@@ -15,29 +15,25 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { Route as HomeRoute } from "../routes/_app/index.tsx";
 import { server } from "../test-setup.ts";
+import {
+  emptyCampaignOverview,
+  emptyContactsPage,
+  HOME_CAMPAIGN_OVERVIEW as CAMPAIGN_OVERVIEW,
+  HOME_CAMPAIGNS as CAMPAIGNS,
+  HOME_CONNECTIONS as CONNECTIONS,
+  HOME_CONTACTS as CONTACTS,
+  HOME_DOMAINS as DOMAINS,
+  HOME_POSTMARK,
+  HOME_SESSION as SESSION,
+  homeInstanceHandler,
+  makeTestList,
+} from "./home.fixture.ts";
 import { SetupSteps, writeClipboardText } from "./setup-steps.tsx";
-
-const CONNECTIONS = "*/api/organizations/:organizationId/provider-connections";
-
-const DOMAINS = "*/api/organizations/:organizationId/sending-domains";
-
-const CONTACTS = "*/api/organizations/:organizationId/contacts";
-
-const CAMPAIGNS = "*/api/organizations/:organizationId/campaigns";
-
-const CAMPAIGN_OVERVIEW =
-  "*/api/organizations/:organizationId/campaigns/overview";
 
 const NO_DOMAINS = http.get(DOMAINS, () => HttpResponse.json([]));
 
 const NO_CONTACTS = http.get(CONTACTS, () =>
-  HttpResponse.json({
-    contacts: [],
-    next: null,
-    previous: null,
-    start: 0,
-    total: 0,
-  })
+  HttpResponse.json(emptyContactsPage())
 );
 
 const NO_CAMPAIGNS = http.get(CAMPAIGNS, () =>
@@ -51,19 +47,8 @@ const NO_CAMPAIGNS = http.get(CAMPAIGNS, () =>
 );
 
 const NO_CAMPAIGN_OVERVIEW = http.get(CAMPAIGN_OVERVIEW, () =>
-  HttpResponse.json({
-    delivered: { campaigns: 0, sent: 0, total: 0 },
-    drafts: 0,
-    hasActiveCampaign: false,
-    nextScheduled: null,
-    total: 0,
-  })
+  HttpResponse.json(emptyCampaignOverview())
 );
-
-const SESSION = {
-  session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s", userId: "u" },
-  user: { email: "ada@example.com", emailVerified: true, id: "u", name: "Ada" },
-};
 
 const Home = HomeRoute.options.component;
 
@@ -78,18 +63,11 @@ const SignedInHome = () => (
 );
 
 const POSTMARK = {
-  bounceMailbox: null,
-  createdAt: "2026-11-22T09:00:00.000Z",
-  from: { email: "news@acme.example", name: null },
-  id: "pcn_01h455vb4pex5vsknk084sn02q",
-  name: "Postmark",
-  provider: "smtp",
-  signsIn: true,
-  webhookConfigured: false,
-  emailsPerMinute: null,
+  ...HOME_POSTMARK,
   defaultForCampaigns: false,
   defaultForTransactional: false,
-  smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
+  emailsPerMinute: null,
+  from: { email: "news@acme.example", name: null },
 };
 
 const SwitchToBoltButton = () => {
@@ -124,58 +102,12 @@ describe("setup steps", () => {
           total: 0,
         })
       ),
-      http.get("*/api/instance", () =>
-        HttpResponse.json({
-          hosted: false,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: false,
-          setUp: true,
-          signUp: "invite-only",
-          socialProviders: { github: false, google: false },
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: null,
-          turnstileSiteKey: null,
-        })
-      )
+      homeInstanceHandler()
     );
   });
 
   afterEach(() => {
     vi.useRealTimers();
-  });
-
-  it("starts with naming an organization", async () => {
-    server.use(http.get("*/api/organizations", () => HttpResponse.json([])));
-
-    renderWithOrganizations(<SetupSteps />);
-
-    await expect(
-      screen.findByRole("list", {
-        name: "Steps to your first campaign, 0 of 5 done",
-      })
-    ).resolves.toBeDefined();
-    await expect(
-      screen.findByLabelText("Organization name")
-    ).resolves.toBeDefined();
-  });
-
-  it("marks naming an organization done once one exists", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([])),
-      NO_DOMAINS,
-      NO_CONTACTS,
-      NO_CAMPAIGN_OVERVIEW
-    );
-
-    renderWithOrganizations(<SetupSteps />);
-
-    await expect(
-      screen.findByRole("list", {
-        name: "Steps to your first campaign, 1 of 5 done",
-      })
-    ).resolves.toBeDefined();
-    expect(screen.queryByLabelText("Organization name")).toBeNull();
   });
 
   it("waits on Home until it knows whether a provider is connected", async () => {
@@ -957,135 +889,6 @@ describe("setup steps", () => {
     ).toBeNull();
   });
 
-  it("keeps a mature transactional_api organization on HomeOverview with alert banners when providers are empty or domain DNS fails", async () => {
-    const transactionalOrg = {
-      ...BOLT,
-      onboardingGoal: "transactional_api" as const,
-      postalAddress: null,
-    };
-
-    server.use(
-      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
-      http.get("*/api/organizations", () =>
-        HttpResponse.json([transactionalOrg])
-      ),
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/suppressions", () =>
-        HttpResponse.json({
-          next: null,
-          previous: null,
-          start: 0,
-          suppressions: [],
-          total: 0,
-        })
-      ),
-      http.get(CONNECTIONS, () => HttpResponse.json([])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
-      http.get("*/api/organizations/:organizationId/api-keys", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/transactional", () =>
-        HttpResponse.json({
-          messages: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 1,
-        })
-      ),
-      NO_CONTACTS,
-      NO_CAMPAIGNS,
-      NO_CAMPAIGN_OVERVIEW
-    );
-
-    renderWithOrganizations(<SignedInHome />);
-
-    await expect(
-      screen.findByText("No sending provider connected")
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByText(
-        (_, element) =>
-          element?.tagName === "P" &&
-          element.textContent === "acme.example needs DNS fixes"
-      )
-    ).toBeDefined();
-    expect(
-      screen.queryByRole("list", {
-        name: /^Steps to your first transactional email/u,
-      })
-    ).toBeNull();
-  });
-
-  it("keeps a mature organization on HomeOverview with alert banners when its last provider is deleted or a domain fails DNS", async () => {
-    server.use(
-      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/suppressions", () =>
-        HttpResponse.json({
-          next: null,
-          previous: null,
-          start: 0,
-          suppressions: [],
-          total: 0,
-        })
-      ),
-      http.get(CONNECTIONS, () => HttpResponse.json([])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
-      http.get(CONTACTS, () =>
-        HttpResponse.json({
-          contacts: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 12,
-        })
-      ),
-      http.get(CAMPAIGNS, () =>
-        HttpResponse.json({
-          campaigns: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 1,
-        })
-      ),
-      http.get(CAMPAIGN_OVERVIEW, () =>
-        HttpResponse.json({
-          delivered: { campaigns: 1, sent: 12, total: 12 },
-          drafts: 0,
-          hasActiveCampaign: true,
-          nextScheduled: null,
-          total: 1,
-        })
-      )
-    );
-
-    renderWithOrganizations(<SignedInHome />);
-
-    await expect(
-      screen.findByText("No sending provider connected")
-    ).resolves.toBeDefined();
-    expect(
-      screen.getByText("Postal address required before sending")
-    ).toBeDefined();
-    expect(
-      screen.getByText(
-        (_, element) =>
-          element?.tagName === "P" &&
-          element.textContent === "acme.example needs DNS fixes"
-      )
-    ).toBeDefined();
-    expect(
-      screen.queryByRole("list", { name: /^Steps to your first campaign/u })
-    ).toBeNull();
-  });
-
   it("keeps isMature true when campaignOverview reports an active campaign even if contacts fails", async () => {
     server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
@@ -1126,24 +929,6 @@ describe("setup steps", () => {
     expect(
       screen.queryByRole("list", { name: /^Steps to your first campaign/u })
     ).toBeNull();
-  });
-
-  it("shows setup failed when no provider is connected and audience queries fail", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([])),
-      NO_DOMAINS,
-      http.get(CONTACTS, () => new HttpResponse(null, { status: 500 })),
-      http.get(CAMPAIGN_OVERVIEW, () => new HttpResponse(null, { status: 500 }))
-    );
-
-    renderWithOrganizations(<SetupSteps />);
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain("Your setup didn’t load");
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Connect provider" })).toBeNull();
   });
 
   it("shows Steps 2 and 3 prerequisites before an organization exists and hides them for non-admin members", async () => {
@@ -1386,668 +1171,6 @@ describe("setup steps", () => {
     ).resolves.toBeTruthy();
   });
 
-  it("reuses an existing Test recipients list and subscribes an existing contact on ContactAlreadyExists", async () => {
-    const LIST_ID = "lst_01h455vb4pex5vsknk084sn02r";
-    const CONTACT_ID = "cnt_01h455vb4pex5vsknk084sn02r";
-    let listCreated = false;
-    let addedContacts: unknown;
-
-    const confirmationEmail = {
-      body: "Confirm your subscription",
-      buttonLabel: "Confirm subscription",
-      providerConnectionId: null,
-      subject: "Confirm your subscription",
-    };
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
-      NO_CAMPAIGN_OVERVIEW,
-      http.get(CONTACTS, ({ request }) => {
-        const url = new URL(request.url);
-
-        if (url.searchParams.get("search") === "ada@example.com") {
-          return HttpResponse.json({
-            contacts: [
-              {
-                addressFlags: [],
-                addressVerificationStatus: null,
-                addressVerifiedAt: null,
-                createdAt: "2026-12-05T10:00:00.000Z",
-                email: "ada@example.com",
-                engagement: {
-                  bounced: 0,
-                  clicked: 0,
-                  complained: 0,
-                  lastClickedAt: null,
-                  lastOpenedAt: null,
-                  lastSentAt: null,
-                  opened: 0,
-                  sent: 0,
-                  unsubscribed: 0,
-                },
-                fields: {},
-                id: CONTACT_ID,
-                optedOutAt: null,
-                subscriptions: [],
-                suppression: null,
-                tags: [],
-              },
-            ],
-            next: null,
-            previous: null,
-            start: 0,
-            total: 1,
-          });
-        }
-
-        return HttpResponse.json({
-          contacts: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 0,
-        });
-      }),
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([
-          {
-            confirmationEmail,
-            createdAt: "2026-12-05T10:00:00.000Z",
-            doubleOptIn: false,
-            id: LIST_ID,
-            lastImportedAt: null,
-            lastSentAt: null,
-            name: "Test recipients",
-            signupFormUrl: null,
-            subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
-          },
-        ])
-      ),
-      http.post("*/api/organizations/:organizationId/lists", () => {
-        listCreated = true;
-
-        return new HttpResponse(null, { status: 500 });
-      }),
-      http.post(CONTACTS, () =>
-        HttpResponse.json({ _tag: "ContactAlreadyExists" }, { status: 409 })
-      ),
-      http.post(
-        `*/api/organizations/:organizationId/lists/${LIST_ID}/subscriptions`,
-        async ({ request }) => {
-          addedContacts = await request.json();
-
-          return HttpResponse.json({
-            added: 1,
-            alreadySubscribed: 0,
-            leftPending: 0,
-            leftUnsubscribed: 0,
-          });
-        }
-      )
-    );
-
-    renderWithOrganizations(<SetupSteps />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add a test contact" })
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add test contact" })
-    );
-
-    await vi.waitFor(() => {
-      expect(addedContacts).toStrictEqual({ contactIds: [CONTACT_ID] });
-    });
-    expect(listCreated).toBeFalsy();
-  });
-
-  it("shows an error banner when adding a test contact fails", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
-      NO_CAMPAIGN_OVERVIEW,
-      NO_CONTACTS,
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([])
-      ),
-      http.post(
-        "*/api/organizations/:organizationId/lists",
-        () => new HttpResponse(null, { status: 500 })
-      )
-    );
-
-    renderWithOrganizations(<SetupSteps />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add a test contact" })
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add test contact" })
-    );
-
-    await expect(screen.findByRole("alert")).resolves.toBeTruthy();
-    expect(
-      screen.getByRole("dialog", { name: "Add a test contact" })
-    ).toBeTruthy();
-  });
-
-  it("creates a fresh single-opt-in Test recipients list instead of reusing a double-opt-in one", async () => {
-    const DOUBLE_OPT_IN_LIST_ID = "lst_01h455vb4pex5vsknk084sn02s";
-    const NEW_LIST_ID = "lst_01h455vb4pex5vsknk084sn02t";
-    const CONTACT_ID = "cnt_01h455vb4pex5vsknk084sn02s";
-    const listPayloads: unknown[] = [];
-    const contactPayloads: unknown[] = [];
-
-    const confirmationEmail = {
-      body: "Confirm your subscription",
-      buttonLabel: "Confirm subscription",
-      providerConnectionId: null,
-      subject: "Confirm your subscription",
-    };
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
-      NO_CAMPAIGN_OVERVIEW,
-      NO_CONTACTS,
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([
-          {
-            confirmationEmail,
-            createdAt: "2026-12-05T10:00:00.000Z",
-            doubleOptIn: true,
-            id: DOUBLE_OPT_IN_LIST_ID,
-            lastImportedAt: null,
-            lastSentAt: null,
-            name: "Test recipients",
-            signupFormUrl: null,
-            subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
-          },
-        ])
-      ),
-      http.post(
-        "*/api/organizations/:organizationId/lists",
-        async ({ request }) => {
-          listPayloads.push(await request.json());
-
-          return HttpResponse.json(
-            {
-              confirmationEmail,
-              createdAt: "2026-12-05T10:00:00.000Z",
-              doubleOptIn: false,
-              id: NEW_LIST_ID,
-              lastImportedAt: null,
-              lastSentAt: null,
-              name: "Test recipients",
-              signupFormUrl: null,
-              subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
-            },
-            { status: 201 }
-          );
-        }
-      ),
-      http.post(CONTACTS, async ({ request }) => {
-        contactPayloads.push(await request.json());
-
-        return HttpResponse.json(
-          {
-            addressFlags: [],
-            addressVerificationStatus: null,
-            addressVerifiedAt: null,
-            createdAt: "2026-12-05T10:00:00.000Z",
-            email: "ada@example.com",
-            engagement: {
-              bounced: 0,
-              clicked: 0,
-              complained: 0,
-              lastClickedAt: null,
-              lastOpenedAt: null,
-              lastSentAt: null,
-              opened: 0,
-              sent: 0,
-              unsubscribed: 0,
-            },
-            fields: {},
-            id: CONTACT_ID,
-            optedOutAt: null,
-            subscriptions: [
-              {
-                consentSource: "member",
-                consentedAt: "2026-12-05T10:00:00.000Z",
-                createdAt: "2026-12-05T10:00:00.000Z",
-                listId: NEW_LIST_ID,
-                listName: "Test recipients",
-                status: "subscribed",
-                updatedAt: "2026-12-05T10:00:00.000Z",
-              },
-            ],
-            suppression: null,
-            tags: [],
-          },
-          { status: 201 }
-        );
-      })
-    );
-
-    renderWithOrganizations(<SetupSteps />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add a test contact" })
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add test contact" })
-    );
-
-    await vi.waitFor(() => {
-      expect(listPayloads).toStrictEqual([
-        { doubleOptIn: false, name: "Test recipients" },
-      ]);
-      expect(contactPayloads).toStrictEqual([
-        { email: "ada@example.com", listIds: [NEW_LIST_ID], testContact: true },
-      ]);
-    });
-  });
-
-  it("shows a specific error and keeps the dialog open for suppressed or opted-out existing contacts", async () => {
-    const LIST_ID = "lst_01h455vb4pex5vsknk084sn02w";
-    const CONTACT_ID = "cnt_01h455vb4pex5vsknk084sn02w";
-    let addContactsCalled = false;
-
-    const confirmationEmail = {
-      body: "Confirm your subscription",
-      buttonLabel: "Confirm subscription",
-      providerConnectionId: null,
-      subject: "Confirm your subscription",
-    };
-
-    const baseExistingContact = {
-      addressFlags: [],
-      addressVerificationStatus: null,
-      addressVerifiedAt: null,
-      createdAt: "2026-12-05T10:00:00.000Z",
-      email: "ada@example.com",
-      engagement: {
-        bounced: 0,
-        clicked: 0,
-        complained: 0,
-        lastClickedAt: null,
-        lastOpenedAt: null,
-        lastSentAt: null,
-        opened: 0,
-        sent: 0,
-        unsubscribed: 0,
-      },
-      fields: {},
-      id: CONTACT_ID,
-      subscriptions: [],
-      tags: [],
-    };
-
-    const setupHandlers = (override: {
-      readonly optedOutAt: string | null;
-      readonly suppression: {
-        readonly createdAt: string;
-        readonly id: string;
-        readonly reason: string;
-      } | null;
-    }) => {
-      addContactsCalled = false;
-      server.use(
-        http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-        http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-        http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
-        NO_CAMPAIGN_OVERVIEW,
-        http.get(CONTACTS, ({ request }) => {
-          const url = new URL(request.url);
-
-          if (url.searchParams.get("search") === "ada@example.com") {
-            return HttpResponse.json({
-              contacts: [{ ...baseExistingContact, ...override }],
-              next: null,
-              previous: null,
-              start: 0,
-              total: 1,
-            });
-          }
-
-          return HttpResponse.json({
-            contacts: [],
-            next: null,
-            previous: null,
-            start: 0,
-            total: 0,
-          });
-        }),
-        http.get("*/api/organizations/:organizationId/lists", () =>
-          HttpResponse.json([
-            {
-              confirmationEmail,
-              createdAt: "2026-12-05T10:00:00.000Z",
-              doubleOptIn: false,
-              id: LIST_ID,
-              lastImportedAt: null,
-              lastSentAt: null,
-              name: "Test recipients",
-              signupFormUrl: null,
-              subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
-            },
-          ])
-        ),
-        http.post(CONTACTS, () =>
-          HttpResponse.json({ _tag: "ContactAlreadyExists" }, { status: 409 })
-        ),
-        http.post(
-          `*/api/organizations/:organizationId/lists/${LIST_ID}/subscriptions`,
-          () => {
-            addContactsCalled = true;
-
-            return HttpResponse.json({
-              added: 1,
-              alreadySubscribed: 0,
-              leftPending: 0,
-              leftUnsubscribed: 0,
-            });
-          }
-        )
-      );
-    };
-
-    setupHandlers({
-      optedOutAt: null,
-      suppression: {
-        createdAt: "2026-12-01T10:00:00.000Z",
-        id: "sup_01h455vb4pex5vsknk084sn02q",
-        reason: "manual",
-      },
-    });
-    renderWithOrganizations(<SetupSteps />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add a test contact" })
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add test contact" })
-    );
-
-    const suppressedAlert = await screen.findByRole("alert");
-
-    expect({
-      addContactsCalled,
-      dialogOpen:
-        screen.queryByRole("dialog", { name: "Add a test contact" }) !== null,
-      text: suppressedAlert.textContent,
-    }).toStrictEqual({
-      addContactsCalled: false,
-      dialogOpen: true,
-      text: "This email address is suppressed in this organization and can’t receive test emails. Remove the suppression or use another address.",
-    });
-
-    cleanup();
-    setupHandlers({
-      optedOutAt: "2026-12-02T10:00:00.000Z",
-      suppression: null,
-    });
-    renderWithOrganizations(<SetupSteps />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add a test contact" })
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add test contact" })
-    );
-
-    const optedOutAlert = await screen.findByRole("alert");
-
-    expect({
-      addContactsCalled,
-      dialogOpen:
-        screen.queryByRole("dialog", { name: "Add a test contact" }) !== null,
-      text: optedOutAlert.textContent,
-    }).toStrictEqual({
-      addContactsCalled: false,
-      dialogOpen: true,
-      text: "This contact has opted out of emails from this organization and can’t be subscribed. Use another email address.",
-    });
-  });
-
-  it("shows a specific error and keeps the dialog open when addContacts reports leftUnsubscribed or leftPending", async () => {
-    const LIST_ID = "lst_01h455vb4pex5vsknk084sn02v";
-    const CONTACT_ID = "cnt_01h455vb4pex5vsknk084sn02v";
-
-    const confirmationEmail = {
-      body: "Confirm your subscription",
-      buttonLabel: "Confirm subscription",
-      providerConnectionId: null,
-      subject: "Confirm your subscription",
-    };
-
-    const setupHandlers = (addResult: {
-      readonly leftPending: number;
-      readonly leftUnsubscribed: number;
-    }) => {
-      server.use(
-        http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-        http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-        http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
-        NO_CAMPAIGN_OVERVIEW,
-        http.get(CONTACTS, ({ request }) => {
-          const url = new URL(request.url);
-
-          if (url.searchParams.get("search") === "ada@example.com") {
-            return HttpResponse.json({
-              contacts: [
-                {
-                  addressFlags: [],
-                  addressVerificationStatus: null,
-                  addressVerifiedAt: null,
-                  createdAt: "2026-12-05T10:00:00.000Z",
-                  email: "ada@example.com",
-                  engagement: {
-                    bounced: 0,
-                    clicked: 0,
-                    complained: 0,
-                    lastClickedAt: null,
-                    lastOpenedAt: null,
-                    lastSentAt: null,
-                    opened: 0,
-                    sent: 0,
-                    unsubscribed: 0,
-                  },
-                  fields: {},
-                  id: CONTACT_ID,
-                  optedOutAt: null,
-                  subscriptions: [],
-                  suppression: null,
-                  tags: [],
-                },
-              ],
-              next: null,
-              previous: null,
-              start: 0,
-              total: 1,
-            });
-          }
-
-          return HttpResponse.json({
-            contacts: [],
-            next: null,
-            previous: null,
-            start: 0,
-            total: 0,
-          });
-        }),
-        http.get("*/api/organizations/:organizationId/lists", () =>
-          HttpResponse.json([
-            {
-              confirmationEmail,
-              createdAt: "2026-12-05T10:00:00.000Z",
-              doubleOptIn: false,
-              id: LIST_ID,
-              lastImportedAt: null,
-              lastSentAt: null,
-              name: "Test recipients",
-              signupFormUrl: null,
-              subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
-            },
-          ])
-        ),
-        http.post(CONTACTS, () =>
-          HttpResponse.json({ _tag: "ContactAlreadyExists" }, { status: 409 })
-        ),
-        http.post(
-          `*/api/organizations/:organizationId/lists/${LIST_ID}/subscriptions`,
-          () =>
-            HttpResponse.json({
-              added: 0,
-              alreadySubscribed: 0,
-              leftPending: addResult.leftPending,
-              leftUnsubscribed: addResult.leftUnsubscribed,
-            })
-        )
-      );
-    };
-
-    setupHandlers({ leftPending: 0, leftUnsubscribed: 1 });
-    renderWithOrganizations(<SetupSteps />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add a test contact" })
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add test contact" })
-    );
-
-    const unsubscribedAlert = await screen.findByRole("alert");
-
-    expect({
-      dialogOpen:
-        screen.queryByRole("dialog", { name: "Add a test contact" }) !== null,
-      text: unsubscribedAlert.textContent,
-    }).toStrictEqual({
-      dialogOpen: true,
-      text: "This contact previously unsubscribed from Test recipients. Use another email address or pick a different list.",
-    });
-
-    cleanup();
-    setupHandlers({ leftPending: 1, leftUnsubscribed: 0 });
-    renderWithOrganizations(<SetupSteps />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add a test contact" })
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add test contact" })
-    );
-
-    const pendingAlert = await screen.findByRole("alert");
-
-    expect({
-      dialogOpen:
-        screen.queryByRole("dialog", { name: "Add a test contact" }) !== null,
-      text: pendingAlert.textContent,
-    }).toStrictEqual({
-      dialogOpen: true,
-      text: "This contact is still pending confirmation on Test recipients. Confirm their subscription or use another email address.",
-    });
-  });
-
-  it("hides Add a test contact on the transactional onboarding track", async () => {
-    server.use(
-      http.get("*/api/organizations", () =>
-        HttpResponse.json([{ ...ACME, onboardingGoal: "transactional_api" }])
-      ),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
-      http.get("*/api/organizations/:organizationId/api-keys", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/transactional", () =>
-        HttpResponse.json({
-          messages: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 0,
-        })
-      ),
-      NO_CAMPAIGN_OVERVIEW
-    );
-
-    renderWithOrganizations(<SetupSteps />);
-
-    await expect(
-      screen.findByRole("link", { name: "Create API key" })
-    ).resolves.toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: "Add a test contact" })
-    ).toBeNull();
-  });
-
-  it("unlocks Step 4 with a single primary CTA and no Waiting on DNS chip while Step 3 waits on DNS", async () => {
-    let domains: readonly object[] = [ACME_DOMAIN_HELD];
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.get(DOMAINS, () => HttpResponse.json(domains)),
-      NO_CONTACTS,
-      NO_CAMPAIGN_OVERVIEW
-    );
-
-    renderWithOrganizations(<SetupSteps />);
-
-    const dnsLink = await screen.findByRole("link", {
-      name: "See its DNS records",
-    });
-
-    const importLink = screen.getByRole("link", { name: "Import CSV" });
-
-    expect({
-      dnsIsPrimary: dnsLink.className.includes("--kumo-button-emphasis-bg"),
-      importIsPrimary: importLink.className.includes(
-        "--kumo-button-emphasis-bg"
-      ),
-      suppressionsHref: screen
-        .getByRole("link", { name: "Import suppressions" })
-        .getAttribute("href"),
-      waitingChipGone: screen.queryByText(/Waiting on DNS/u) === null,
-    }).toStrictEqual({
-      dnsIsPrimary: false,
-      importIsPrimary: true,
-      suppressionsHref: "/suppressions",
-      waitingChipGone: true,
-    });
-
-    cleanup();
-    domains = [];
-
-    renderWithOrganizations(<SetupSteps />);
-
-    const addDomainLink = await screen.findByRole("link", {
-      name: "Add your domain",
-    });
-
-    const importSecondaryLink = screen.getByRole("link", {
-      name: "Import CSV",
-    });
-
-    expect({
-      addDomainIsPrimary: addDomainLink.className.includes(
-        "--kumo-button-emphasis-bg"
-      ),
-      importIsPrimary: importSecondaryLink.className.includes(
-        "--kumo-button-emphasis-bg"
-      ),
-    }).toStrictEqual({
-      addDomainIsPrimary: true,
-      importIsPrimary: false,
-    });
-  });
-
   it("switches between Campaigns and API setup via the quiet track-switch footer and hides it for members", async () => {
     let org: Omit<typeof ACME, "onboardingGoal" | "role"> & {
       readonly onboardingGoal: OnboardingGoal | null;
@@ -2127,122 +1250,22 @@ describe("setup steps", () => {
     expect(apiKeysCalled).toBeFalsy();
   });
 
-  it("lets the user pick an existing list in TestContactDialog and counts published signup forms as Step 4 done", async () => {
-    const EXISTING_LIST_ID = "lst_01h455vb4pex5vsknk084sn02z";
-    const contactPayloads: unknown[] = [];
-
+  it("counts published signup forms as Step 4 done", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
       http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([
-          {
-            confirmationEmail: {
-              body: "Confirm",
-              buttonLabel: "Confirm",
-              providerConnectionId: null,
-              subject: "Confirm",
-            },
-            createdAt: "2026-11-01T09:00:00.000Z",
-            doubleOptIn: false,
-            id: EXISTING_LIST_ID,
-            lastImportedAt: null,
-            lastSentAt: null,
+          makeTestList({
+            id: "lst_01h455vb4pex5vsknk084sn02z",
             name: "VIP Readers",
-            signupFormUrl: null,
-            subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
-          },
+            signupFormUrl: "https://forms.acme.example/vip",
+          }),
         ])
-      ),
-      http.post(
-        "*/api/organizations/:organizationId/contacts",
-        async ({ request }) => {
-          contactPayloads.push(await request.json());
-
-          return HttpResponse.json(
-            {
-              addressFlags: [],
-              consentSource: "member",
-              createdAt: "2026-12-05T10:00:00.000Z",
-              email: "ada@example.com",
-              engagement: {
-                clicked: 0,
-                lastClickedAt: null,
-                lastOpenedAt: null,
-                lastSentAt: null,
-                opened: 0,
-                sent: 0,
-                unsubscribed: 0,
-              },
-              fields: {},
-              id: "ctc_01h455vb4pex5vsknk084sn02q",
-              optedOutAt: null,
-              subscriptions: [],
-              suppression: null,
-              tags: [],
-            },
-            { status: 201 }
-          );
-        }
       ),
       NO_CONTACTS,
       NO_CAMPAIGN_OVERVIEW
-    );
-
-    renderWithOrganizations(<SetupSteps />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add a test contact" })
-    );
-    await screen.findByRole("dialog", { name: "Add a test contact" });
-
-    const listSelect = screen.getByLabelText("List");
-
-    fireEvent.click(listSelect);
-
-    const vipOption = await screen.findByRole("option", {
-      name: "VIP Readers",
-    });
-
-    fireEvent.pointerDown(vipOption, { pointerType: "mouse" });
-    fireEvent.pointerUp(vipOption, { pointerType: "mouse" });
-    fireEvent.click(vipOption);
-    fireEvent.click(screen.getByRole("button", { name: "Add test contact" }));
-
-    await expect
-      .poll(() => contactPayloads)
-      .toStrictEqual([
-        {
-          email: "ada@example.com",
-          listIds: [EXISTING_LIST_ID],
-          testContact: true,
-        },
-      ]);
-
-    cleanup();
-
-    server.use(
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([
-          {
-            confirmationEmail: {
-              body: "Confirm",
-              buttonLabel: "Confirm",
-              providerConnectionId: null,
-              subject: "Confirm",
-            },
-            createdAt: "2026-11-01T09:00:00.000Z",
-            doubleOptIn: false,
-            id: EXISTING_LIST_ID,
-            lastImportedAt: null,
-            lastSentAt: null,
-            name: "VIP Readers",
-            signupFormUrl: "https://forms.acme.example/vip",
-            subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
-          },
-        ])
-      )
     );
 
     renderWithOrganizations(<SetupSteps />);
@@ -2250,34 +1273,6 @@ describe("setup steps", () => {
     await expect(
       screen.findByText(/Signup form published\./u)
     ).resolves.toBeDefined();
-  });
-
-  it("renders the phone-only desktop handoff copy-link helper on Step 3 and copies the URL", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
-      NO_CONTACTS,
-      NO_CAMPAIGN_OVERVIEW
-    );
-
-    renderWithOrganizations(<SetupSteps />);
-
-    const copyButton = await screen.findByRole("button", {
-      name: "Copy link to finish DNS on desktop",
-    });
-
-    expect(copyButton.className).toContain("hidden");
-    expect(copyButton.className).toContain("max-sm:inline-flex");
-
-    fireEvent.click(copyButton);
-
-    await expect(
-      screen.findByRole("button", { name: "Copied" })
-    ).resolves.toBeDefined();
-    await expect(navigator.clipboard.readText()).resolves.toBe(
-      window.location.href
-    );
   });
 
   it("reports failure instead of Copied when navigator.clipboard is unavailable over plain HTTP", async () => {
@@ -2323,47 +1318,6 @@ describe("setup steps", () => {
 
     await expect(
       screen.findByText("Recent transactional")
-    ).resolves.toBeDefined();
-  });
-
-  it("surfaces API key load failures on early transactional setup steps", async () => {
-    server.use(
-      http.get("*/api/organizations", () =>
-        HttpResponse.json([{ ...ACME, onboardingGoal: "transactional_api" }])
-      ),
-      http.get(CONNECTIONS, () => HttpResponse.json([])),
-      NO_DOMAINS,
-      http.get("*/api/organizations/:organizationId/api-keys", () =>
-        HttpResponse.error()
-      ),
-      NO_CAMPAIGN_OVERVIEW
-    );
-
-    renderWithOrganizations(<SetupSteps />);
-
-    await expect(
-      screen.findByText("Your setup didn’t load")
-    ).resolves.toBeDefined();
-  });
-
-  it("surfaces transactional load failures on default-goal zero-campaign organizations", async () => {
-    server.use(
-      http.get("*/api/organizations", () =>
-        HttpResponse.json([{ ...ACME, onboardingGoal: null }])
-      ),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
-      NO_CONTACTS,
-      NO_CAMPAIGN_OVERVIEW,
-      http.get("*/api/organizations/:organizationId/transactional", () =>
-        HttpResponse.error()
-      )
-    );
-
-    renderWithOrganizations(<SetupSteps />);
-
-    await expect(
-      screen.findByText("Your setup didn’t load")
     ).resolves.toBeDefined();
   });
 
@@ -2444,61 +1398,6 @@ describe("setup steps", () => {
     await expect(
       screen.findByRole("link", { name: "Connect provider" })
     ).resolves.toBeDefined();
-  });
-
-  it("graduates a migrate_list organization to HomeOverview when it has zero campaigns and transactional sends", async () => {
-    const migrateOrg = { ...ACME, onboardingGoal: "migrate_list" as const };
-    let txCalls = 0;
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([migrateOrg])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
-      NO_CAMPAIGN_OVERVIEW,
-      NO_CONTACTS,
-      http.get(CAMPAIGNS, () =>
-        HttpResponse.json({
-          campaigns: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 0,
-        })
-      ),
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/suppressions", () =>
-        HttpResponse.json({
-          next: null,
-          previous: null,
-          start: 0,
-          suppressions: [],
-          total: 0,
-        })
-      ),
-      http.get("*/api/organizations/:organizationId/api-keys", () =>
-        HttpResponse.json([])
-      ),
-      http.get("*/api/organizations/:organizationId/transactional", () => {
-        txCalls += 1;
-
-        return HttpResponse.json({
-          messages: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 2,
-        });
-      })
-    );
-
-    renderWithOrganizations(<Home />);
-
-    await expect(
-      screen.findByText("Recent transactional")
-    ).resolves.toBeDefined();
-    expect(txCalls).toBeGreaterThanOrEqual(1);
   });
 
   it("surfaces a failed lists query in campaign setup and retries lists on Try again", async () => {

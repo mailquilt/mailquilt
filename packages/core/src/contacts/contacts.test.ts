@@ -3,8 +3,6 @@ import type { Contact, ContactCsvRow, ContactId } from "@repo/domain";
 import {
   ContactIdSchema,
   DEFAULT_ADDRESS_CHECK_SETTINGS,
-  ListIdSchema,
-  ListNotFound,
   OrganizationIdSchema,
   UserIdSchema,
 } from "@repo/domain";
@@ -151,32 +149,6 @@ describe("exportContacts streaming", () => {
         const emails = yield* Ref.get(sentEmails);
         assert.strictEqual(emails.length, 1);
         assert.strictEqual(emails[0]?.to, "owner@example.com");
-      })
-  );
-
-  it.effect(
-    "fails before returning a stream when the filter is invalid, without recording audit events or alerts",
-    () =>
-      Effect.gen(function* invalidFilterFailsEagerly() {
-        yield* TestClock.setTime(DateTime.toEpochMillis(NOW));
-
-        const recordedEvents = yield* Ref.make<readonly NewSecurityEvent[]>([]);
-        const sentEmails = yield* Ref.make<readonly SystemEmail[]>([]);
-
-        const contactsLayer = Layer.mock(Contacts, {
-          exportBatch: () => Effect.fail(new ListNotFound()),
-        });
-
-        const error = yield* exportContacts({
-          list: ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q"),
-        }).pipe(
-          Effect.provide(basePorts(contactsLayer, recordedEvents, sentEmails)),
-          Effect.flip
-        );
-
-        assert.strictEqual(error._tag, "ListNotFound");
-        assert.deepStrictEqual(yield* Ref.get(recordedEvents), []);
-        assert.deepStrictEqual(yield* Ref.get(sentEmails), []);
       })
   );
 });

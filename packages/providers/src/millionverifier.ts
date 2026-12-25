@@ -7,7 +7,6 @@ import {
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 
 import {
-  ADDRESS_VERIFICATION_TIMEOUT,
   isNonNegativeCreditCount,
   makeAddressVerifierRequester,
 } from "./address-verifier-http.ts";
@@ -19,9 +18,6 @@ const MILLIONVERIFIER_VERIFY_URL = `https://${MILLIONVERIFIER_HOST}/api/v3/`;
 const MILLIONVERIFIER_CREDITS_URL = `https://${MILLIONVERIFIER_HOST}/api/v3/credits`;
 
 const SERVER_TIMEOUT_SECONDS = "8";
-
-/** Strict per-request timeout for MillionVerifier API calls. */
-export const MILLIONVERIFIER_TIMEOUT = ADDRESS_VERIFICATION_TIMEOUT;
 
 const INVALID_KEY_PATTERN =
   /invalid[\s_]*api[\s_]*key|api[\s_]*key[\s_]*not[\s_]*found|apikey_not_found|invalid_apikey|api[\s_]*key[\s_]*(?:disabled|inactive)/iu;
@@ -183,7 +179,6 @@ export const makeMillionVerifierClient = Effect.gen(
   function* buildMillionVerifierClient() {
     const requestMillionVerifier = yield* makeAddressVerifierRequester({
       host: MILLIONVERIFIER_HOST,
-      timeout: MILLIONVERIFIER_TIMEOUT,
       vendorLabel: "MillionVerifier",
     });
 

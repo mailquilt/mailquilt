@@ -75,6 +75,29 @@ describe("rate limiter memory backend and config", () => {
       }).pipe(Effect.provide(makeRateLimiterMemoryLive()))
   );
 
+  it.effect("clamps rate-limit retryAfterSeconds to at least 1 second", () =>
+    Effect.gen(function* clampsZeroRetryAfter() {
+      const zeroLimiter = Layer.succeed(RateLimiter, {
+        consume: () =>
+          Effect.succeed({
+            allowed: false as const,
+            limit: 10,
+            remaining: 0 as const,
+            resetSeconds: 0,
+            retryAfter: Duration.zero,
+          }),
+      });
+
+      const error = yield* consumeRateLimit("test-email:user:u1", {
+        max: 10,
+        window: Duration.minutes(10),
+      }).pipe(Effect.provide(zeroLimiter), Effect.flip);
+
+      assert.strictEqual(error._tag, "RateLimited");
+      assert.strictEqual(error.retryAfterSeconds, 1);
+    })
+  );
+
   it.effect(
     "evicts expired and oldest entries under key floods and prunes expired keys on schedule",
     () =>

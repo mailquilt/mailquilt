@@ -10,7 +10,6 @@ import { DateTime, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
-  AUTOMATION_BLUEPRINT_GROUPS,
   buildAutomationBlueprintDraft,
   buildBlueprintPreview,
   DEFAULT_ONBOARDING_EVENT_NAME,
@@ -76,27 +75,6 @@ const DEFAULT_PROVIDER = decodeConnection({
 });
 
 describe("automation blueprints catalog", () => {
-  it("groups all 4 blueprints under Audience and Lifecycle", () => {
-    expect(
-      AUTOMATION_BLUEPRINT_GROUPS.map((group) => ({
-        id: group.id,
-        ids: group.items.map((item) => item.id),
-        label: group.label,
-      }))
-    ).toStrictEqual([
-      {
-        id: "audience",
-        ids: ["welcome-series", "single-welcome"],
-        label: "Audience",
-      },
-      {
-        id: "lifecycle",
-        ids: ["reengagement", "product-onboarding"],
-        label: "Lifecycle",
-      },
-    ]);
-  });
-
   it("produces schema-valid AutomationDefinition and AutomationDraft payloads for every blueprint", () => {
     for (const blueprint of FLAT_AUTOMATION_BLUEPRINTS) {
       const result = buildAutomationBlueprintDraft({

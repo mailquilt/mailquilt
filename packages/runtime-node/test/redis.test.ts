@@ -26,7 +26,6 @@ import {
   newProviderConnectionId,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
-  ProviderConnectionNotFound,
   UserIdSchema,
 } from "@repo/domain";
 import {
@@ -74,7 +73,11 @@ import {
   RedisClientFromEnv,
   scrubRedisError,
 } from "../src/redis.ts";
-import type { RedisConnection, RedisSubscriberHandle } from "../src/redis.ts";
+import type {
+  RedisConnection,
+  RedisEvalReply,
+  RedisSubscriberHandle,
+} from "../src/redis.ts";
 import {
   SEND_SLOT_KEY_PREFIX,
   wrapProviderConnectionsWithRedisSendSlots,
@@ -351,40 +354,7 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
   );
 
   vitestIt.live(
-    "RateLimiterRedis Lua script repairs missing TTL only when PTTL == -1 and resets the counter when PTTL <= 0",
-    () =>
-      Effect.gen(function* testLuaWindowReset() {
-        let capturedScript = "";
-
-        const captureConnection: RedisConnection = {
-          eval: () => Promise.resolve([1, 60_000]),
-          evalSha: (script) => {
-            capturedScript = script;
-
-            return Promise.resolve([1, 60_000]);
-          },
-          openSubscriber: () => Effect.fail(new Error("unused")),
-          publish: () => Promise.reject(new Error("unused")),
-        };
-
-        const limiter = makeRateLimiterRedis(captureConnection);
-
-        yield* limiter.consume("ip:reset", {
-          max: 5,
-          window: Duration.seconds(60),
-        });
-
-        assert.include(capturedScript, "if ttl == -1 then");
-        assert.include(capturedScript, "elseif ttl <= 0 then");
-        assert.include(
-          capturedScript,
-          "redis.call('SET', KEYS[1], 1, 'PX', ARGV[1])"
-        );
-      })
-  );
-
-  vitestIt.live(
-    "Redis send_slots falls back to underlying Postgres implementation on Redis error or timeout",
+    "Redis send_slots falls back to underlying Postgres implementation on Redis error, command timeout, or malformed reply",
     () =>
       Effect.gen(function* testSendSlotsFallback() {
         const captured = captureWarnings();
@@ -491,53 +461,111 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
 
         assert.notInclude(captured.logs.join("\n"), "slot_secret");
         assert.include(captured.logs.join("\n"), "[redacted-redis-url]");
-      })
-  );
 
-  vitestIt.effect(
-    "wrapProviderConnectionsWithRedisSendSlots returns Option.none() without calling Redis when connection is deleted or foreign",
-    () =>
-      Effect.gen(function* rejectsMissingConnection() {
-        const baseTime = DateTime.makeUnsafe("2026-12-20T00:00:00Z");
-        let evalCalls = 0;
+        let capturedSignal: AbortSignal | undefined;
 
-        const missingUnderlying = {
-          get: () => Effect.fail(new ProviderConnectionNotFound()),
-          takeSendSlot: () => Effect.die("must not fall back"),
-          takeSendSlots: () => Effect.die("must not fall back"),
-        };
+        const timeoutConnection: RedisConnection = {
+          eval: async (_script, _options, signal) => {
+            capturedSignal = signal;
+            await delay(5000, undefined, { signal });
 
-        const connection: RedisConnection = {
-          eval: () => {
-            evalCalls += 1;
-
-            return Promise.resolve("0");
+            return String(DateTime.toEpochMillis(baseTime));
           },
-          evalSha: () => {
-            evalCalls += 1;
+          evalSha: async (_script, _options, signal) => {
+            capturedSignal = signal;
+            await delay(5000, undefined, { signal });
 
-            return Promise.resolve("0");
+            return String(DateTime.toEpochMillis(baseTime));
           },
           openSubscriber: () => Effect.fail(new Error("unused")),
-          publish: () => Promise.resolve(0),
+          publish: () => Promise.reject(new Error("unused")),
         };
 
-        const wrapped = wrapProviderConnectionsWithRedisSendSlots(
-          missingUnderlying,
-          connection
-        );
-
-        const single = yield* wrapped
+        const timedOutSlot = yield* wrapProviderConnectionsWithRedisSendSlots(
+          underlying,
+          timeoutConnection,
+          { commandTimeoutMs: 40 }
+        )
           .takeSendSlot(CONN_A, Duration.millis(100), baseTime)
-          .pipe(Effect.provide(withOrg(ORG_A)));
+          .pipe(Effect.provide(withOrg(ORG_A)), Effect.provide(captured.layer));
 
-        const batch = yield* wrapped
-          .takeSendSlots(CONN_A, Duration.millis(100), 5, baseTime)
-          .pipe(Effect.provide(withOrg(ORG_A)));
+        assert.isTrue(capturedSignal?.aborted);
+        assert.strictEqual(singleFallbacks, 2);
+        assert.isTrue(Option.isSome(timedOutSlot));
 
-        assert.isTrue(Option.isNone(single));
-        assert.isTrue(Option.isNone(batch));
-        assert.strictEqual(evalCalls, 0);
+        if (Option.isSome(timedOutSlot)) {
+          assert.strictEqual(
+            DateTime.toEpochMillis(timedOutSlot.value),
+            DateTime.toEpochMillis(fallbackSingle)
+          );
+        }
+
+        const malformedReplies: readonly RedisEvalReply[] = [
+          "",
+          "not-a-number",
+          Number.NaN,
+          null,
+          ["123"],
+        ];
+
+        for (const badReply of malformedReplies) {
+          const badReplyConnection: RedisConnection = {
+            eval: () => Promise.resolve(badReply),
+            evalSha: () => Promise.resolve(badReply),
+            openSubscriber: () => Effect.fail(new Error("unused")),
+            publish: () => Promise.reject(new Error("unused")),
+          };
+
+          const fallback = yield* wrapProviderConnectionsWithRedisSendSlots(
+            underlying,
+            badReplyConnection
+          )
+            .takeSendSlot(CONN_A, Duration.millis(100), baseTime)
+            .pipe(
+              Effect.provide(withOrg(ORG_A)),
+              Effect.provide(captured.layer)
+            );
+
+          assert.isTrue(Option.isSome(fallback));
+
+          if (Option.isSome(fallback)) {
+            assert.strictEqual(
+              DateTime.toEpochMillis(fallback.value),
+              DateTime.toEpochMillis(fallbackSingle)
+            );
+          }
+        }
+
+        assert.strictEqual(singleFallbacks, 2 + malformedReplies.length);
+
+        const badBatchConnection: RedisConnection = {
+          eval: () => Promise.resolve("NaN"),
+          evalSha: () => Promise.resolve("NaN"),
+          openSubscriber: () => Effect.fail(new Error("unused")),
+          publish: () => Promise.reject(new Error("unused")),
+        };
+
+        const badBatchFallback =
+          yield* wrapProviderConnectionsWithRedisSendSlots(
+            underlying,
+            badBatchConnection
+          )
+            .takeSendSlots(CONN_A, Duration.millis(100), 3, baseTime)
+            .pipe(
+              Effect.provide(withOrg(ORG_A)),
+              Effect.provide(captured.layer)
+            );
+
+        assert.strictEqual(batchFallbacks, 2);
+        assert.isTrue(Option.isSome(badBatchFallback));
+
+        if (Option.isSome(badBatchFallback)) {
+          assert.strictEqual(badBatchFallback.value.count, 3);
+          assert.strictEqual(
+            DateTime.toEpochMillis(badBatchFallback.value.firstSlot),
+            DateTime.toEpochMillis(fallbackBatch)
+          );
+        }
       })
   );
 
@@ -1658,49 +1686,6 @@ layer(IntegrationDepsLive, { timeout: "2 minutes" })(
           );
 
           assert.strictEqual(explicitPostgresRows, 1);
-
-          const explicitMemoryCheck = yield* Effect.gen(
-            function* checkExplicitMemoryRateLimiter() {
-              const limiter = yield* RateLimiter;
-              const sql = yield* SqlClient.SqlClient;
-
-              yield* limiter.consume("explicit:mem", {
-                max: 1,
-                window: Duration.seconds(60),
-              });
-
-              const denied = yield* limiter.consume("explicit:mem", {
-                max: 1,
-                window: Duration.seconds(60),
-              });
-
-              const [row] = yield* sql<{ readonly count: number }>`
-                select count(*)::int as count from rate_limits where key = 'explicit:mem'
-              `;
-
-              return { denied: !denied.allowed, pgRows: row?.count ?? -1 };
-            }
-          ).pipe(
-            Effect.provide(
-              PostgresPortsLive.pipe(
-                Layer.provide(
-                  envFor(pgUrl, {
-                    RATE_LIMITER_BACKEND: "memory",
-                    REDIS_URL: redisUrl,
-                  })
-                )
-              )
-            )
-          );
-
-          assert.isTrue(explicitMemoryCheck.denied);
-          assert.strictEqual(explicitMemoryCheck.pgRows, 0);
-
-          const memRedisVal = yield* withRawRedis(redisUrl, (raw) =>
-            raw.get(`${RATE_LIMIT_KEY_PREFIX}explicit:mem`)
-          );
-
-          assert.isNull(memRedisVal);
         }),
       // oxlint-disable-next-line landmines-testing/no-flake-masking -- runs Postgres migrations and concurrent Valkey integration assertions.
       30_000

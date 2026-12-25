@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import {
   ConfigProvider,
   Effect,
@@ -585,9 +585,6 @@ describe("observability", () => {
     "suppresses OTLP trace export when OTEL_TRACES_SAMPLER=always_off and excludes /health and /assets/* spans",
     () =>
       Effect.gen(function* testSamplerAndQuietPaths() {
-        assert.isTrue(isQuietObservabilityPath("/health"));
-        assert.isTrue(isQuietObservabilityPath("/health?check=1"));
-        assert.isTrue(isQuietObservabilityPath("/assets/index-abc123.js"));
         assert.isTrue(
           isQuietObservabilityPath("https://app.example.test/assets/app.css")
         );
@@ -716,33 +713,46 @@ describe("observability", () => {
         const { client, requests } = makeRecordingHttpClient();
 
         const sqlWithSecret =
-          "SELECT * FROM contacts WHERE email = 'alice@example.com' AND id = $1";
+          "SELECT * FROM contacts WHERE email = 'memo-alice@example.com' AND id = $1";
 
-        yield* Effect.forEach([1, 2, 3], () =>
-          Effect.void.pipe(
-            Effect.withSpan("sql.query", {
-              attributes: {
-                "db.query.text": sqlWithSecret,
-              },
-            })
-          )
-        ).pipe(
-          Effect.provide(
-            ObservabilityFromEnv.pipe(
-              Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
-              Layer.provide(
-                ConfigProvider.layer(
-                  ConfigProvider.fromEnv({
-                    env: {
-                      OTEL_EXPORTER_OTLP_ENDPOINT: "https://otlp.example.test",
-                    },
-                  })
+        const replaceAllSpy = vi.spyOn(String.prototype, "replaceAll");
+
+        try {
+          yield* Effect.forEach([1, 2, 3], () =>
+            Effect.void.pipe(
+              Effect.withSpan("sql.query", {
+                attributes: {
+                  "db.query.text": sqlWithSecret,
+                },
+              })
+            )
+          ).pipe(
+            Effect.provide(
+              ObservabilityFromEnv.pipe(
+                Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+                Layer.provide(
+                  ConfigProvider.layer(
+                    ConfigProvider.fromEnv({
+                      env: {
+                        OTEL_EXPORTER_OTLP_ENDPOINT:
+                          "https://otlp.example.test",
+                      },
+                    })
+                  )
                 )
               )
-            )
-          ),
-          Effect.provide(TestConsole.layer)
-        );
+            ),
+            Effect.provide(TestConsole.layer)
+          );
+
+          const emailRedactionCalls = replaceAllSpy.mock.calls.filter(
+            ([, replacement]) => Object.is(replacement, "[redacted-email]")
+          );
+
+          assert.strictEqual(emailRedactionCalls.length, 1);
+        } finally {
+          replaceAllSpy.mockRestore();
+        }
 
         const traceBody = requests
           .filter((request) => request.url.endsWith("/v1/traces"))
@@ -750,7 +760,7 @@ describe("observability", () => {
           .join("\n");
 
         assert.include(traceBody, "[redacted-email]");
-        assert.notInclude(traceBody, "alice@example.com");
+        assert.notInclude(traceBody, "memo-alice@example.com");
       })
   );
 

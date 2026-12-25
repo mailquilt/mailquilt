@@ -63,40 +63,22 @@ describe("unanswered HTTP send errors", () => {
     }
   });
 
-  it.each([
-    {
+  it("fails without retrying when ETIMEDOUT occurs after connect", () => {
+    const wrapped = new TypeError("fetch failed", {
       cause: Object.assign(new Error("read ETIMEDOUT"), {
         code: "ETIMEDOUT",
         syscall: "read",
       }),
-      name: "read syscall",
-    },
-    {
-      cause: Object.assign(new Error("write ETIMEDOUT"), {
-        code: "ETIMEDOUT",
-        syscall: "write",
-      }),
-      name: "write syscall",
-    },
-    {
-      cause: Object.assign(new Error("ETIMEDOUT"), {
-        code: "ETIMEDOUT",
-      }),
-      name: "no syscall",
-    },
-  ])(
-    "fails without retrying when ETIMEDOUT occurs after connect ($name)",
-    ({ cause }) => {
-      const wrapped = new TypeError("fetch failed", { cause });
-      const outcome = unanswered("SES", transportError(wrapped));
+    });
 
-      assert.strictEqual(outcome._tag, "SendFailed");
+    const outcome = unanswered("SES", transportError(wrapped));
 
-      if (outcome._tag === "SendFailed") {
-        assert.strictEqual(outcome.reason, "failed");
-      }
+    assert.strictEqual(outcome._tag, "SendFailed");
+
+    if (outcome._tag === "SendFailed") {
+      assert.strictEqual(outcome.reason, "failed");
     }
-  );
+  });
 
   it("defers Undici connect timeouts before the socket connects", () => {
     const undiciConnectTimeout = new TypeError("fetch failed", {

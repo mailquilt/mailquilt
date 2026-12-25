@@ -1,4 +1,3 @@
-import { PgClient } from "@effect/sql-pg";
 import { assert, layer } from "@effect/vitest";
 import { credentialCipherLayer, Instance, TelemetrySnapshot } from "@repo/core";
 import { Effect, Layer, Option, Redacted } from "effect";
@@ -6,10 +5,9 @@ import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
-import { migrateDatabase } from "../src/migrate.ts";
 import { InstanceLive } from "../src/repositories/instance.ts";
 import { TelemetrySnapshotLive } from "../src/repositories/telemetry.ts";
-import { emptyDatabase, PostgresLive } from "./postgres.ts";
+import { migratedPgLayer, PostgresLive } from "./postgres.ts";
 
 const TEST_ENCRYPTION_KEYS = Redacted.make(
   "1:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
@@ -25,21 +23,7 @@ const TelemetryDbTestLive = Layer.mergeAll(
   Layer.provide(DatabaseLive),
   Layer.provide(credentialCipherLayer(TEST_ENCRYPTION_KEYS)),
   Layer.provide(SecureRandom.layerWebCrypto),
-  Layer.provideMerge(
-    Layer.unwrap(
-      Effect.gen(function* connectAndMigrate() {
-        const databaseUrl = yield* emptyDatabase;
-        const pgLayer = PgClient.layer({ url: Redacted.make(databaseUrl) });
-
-        yield* migrateDatabase.pipe(
-          Effect.provide(DatabaseLive),
-          Effect.provide(pgLayer)
-        );
-
-        return pgLayer;
-      })
-    )
-  ),
+  Layer.provideMerge(migratedPgLayer),
   Layer.provide(PostgresLive)
 );
 

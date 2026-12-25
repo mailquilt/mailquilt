@@ -1,7 +1,7 @@
 import { addressVerifierLayer } from "@repo/providers/address-verifier";
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 
+import { noRedirectFetchHttpClientLayer } from "./http-client.ts";
 import { OutboundGuardFromEnv } from "./outbound-guard.ts";
 
 /**
@@ -11,12 +11,6 @@ import { OutboundGuardFromEnv } from "./outbound-guard.ts";
  * through `OutboundGuard` before every request (ADR 0010).
  */
 export const AddressVerifierLive = addressVerifierLayer.pipe(
-  Layer.provide(
-    Layer.fresh(FetchHttpClient.layer).pipe(
-      Layer.provide(
-        Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })
-      )
-    )
-  ),
+  Layer.provide(noRedirectFetchHttpClientLayer),
   Layer.provide(OutboundGuardFromEnv)
 );

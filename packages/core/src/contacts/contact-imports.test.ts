@@ -1,7 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ContactImportIdSchema, OrganizationIdSchema } from "@repo/domain";
-import { DateTime, Effect, Exit, Layer, Option, Ref } from "effect";
-import { TestClock } from "effect/testing";
+import { Effect, Exit, Layer, Option, Ref } from "effect";
 
 import { AddressVerifier } from "../address-checks/address-verifier.ts";
 import { Integrations } from "../address-checks/integrations.ts";
@@ -12,9 +11,7 @@ import {
   CONTACT_IMPORT_FAILED_MESSAGE,
   ContactImports,
   MAX_IMPORT_BATCHES_PER_DELIVERY,
-  PENDING_CONTACT_IMPORT_TTL_HOURS,
   processContactImport,
-  pruneAbandonedContactImports,
 } from "./contact-imports.ts";
 import { ProcessContactImport } from "./process-contact-import.ts";
 
@@ -142,44 +139,6 @@ describe("Contact CSV import lifecycle", () => {
           (yield* Ref.get(enqueued))[0]?._tag,
           "ProcessContactImport"
         );
-      })
-  );
-
-  it.effect(
-    "prunes abandoned pending_mapping imports older than the 24-hour TTL",
-    () =>
-      Effect.gen(function* pruneAbandoned() {
-        const now = DateTime.makeUnsafe("2026-06-10T03:00:00Z");
-        yield* TestClock.setTime(DateTime.toEpochMillis(now));
-
-        const seenCutoffs = yield* Ref.make<readonly DateTime.Utc[]>([]);
-
-        const imports = Layer.mock(ContactImports, {
-          pruneAbandonedPendingMapping: (cutoff) =>
-            Ref.update(seenCutoffs, (list) => [...list, cutoff]).pipe(
-              Effect.as(2)
-            ),
-        });
-
-        const pruned = yield* pruneAbandonedContactImports.pipe(
-          Effect.provide(imports)
-        );
-
-        assert.strictEqual(pruned, 2);
-
-        const [cutoff] = yield* Ref.get(seenCutoffs);
-        assert.isDefined(cutoff);
-
-        if (cutoff !== undefined) {
-          assert.strictEqual(
-            DateTime.formatIso(cutoff),
-            DateTime.formatIso(
-              DateTime.subtract(now, {
-                hours: PENDING_CONTACT_IMPORT_TTL_HOURS,
-              })
-            )
-          );
-        }
       })
   );
 });

@@ -8,13 +8,14 @@ import {
   ListIdSchema,
   MailAddress,
   MAX_TEMPLATE_CONTENT_BYTES,
+  SendingDomain,
   StepIdSchema,
   TagIdSchema,
   TemplateDocument,
   validateAutomationDefinition,
 } from "@repo/domain";
 import type { Automation, AutomationDefinition } from "@repo/domain";
-import { DateTime, Schema } from "effect";
+import { DateTime, Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -29,6 +30,7 @@ import {
   hasUnpublishedVersionChanges,
   insertStepAtSlot,
   moveStepInDefinition,
+  sendingDomainStatusForEmail,
   sendStepHasCustomContent,
   validateDraftDefinition,
 } from "./automation-dag.ts";
@@ -36,11 +38,13 @@ import {
   readAutomationDetailSearch,
   readAutomationsIndexSearch,
 } from "./automation-search.ts";
+import { htmlSaveValidationError } from "./send-email-dialogs.tsx";
 import {
   isValidEventPropertyValue,
   isValidHttpUrl,
   parseTypedFieldValue,
 } from "./step-inspector/shared.tsx";
+import { DOMAIN_READY } from "./test-automations.ts";
 
 const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
 const TAG_ID = TagIdSchema.make("tag_01h455vb4pex5vsknk084sn02q");
@@ -977,5 +981,133 @@ describe("Reordering steps in an automation definition", () => {
     expect(
       invalidReplyToIssues.some((issue) => issue.stepId === sendId)
     ).toBeTruthy();
+  });
+
+  it("parses and rejects number, boolean, and ISO date contact field values", () => {
+    const baseField = {
+      createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+      id: ContactFieldIdSchema.make("fld_01h455vb4pex5vsknk084sn02q"),
+      key: "f",
+      name: "Field",
+    };
+
+    const numberField = { ...baseField, type: "number" as const };
+    const booleanField = { ...baseField, type: "boolean" as const };
+    const dateField = { ...baseField, type: "date" as const };
+
+    expect({
+      boolFalse: parseTypedFieldValue(booleanField, " false "),
+      boolInvalid: parseTypedFieldValue(booleanField, "yes").ok,
+      boolTrue: parseTypedFieldValue(booleanField, "true"),
+      dateInvalidCal: parseTypedFieldValue(dateField, "2026-02-30").ok,
+      dateInvalidFmt: parseTypedFieldValue(dateField, "not-a-date").ok,
+      dateValid: parseTypedFieldValue(dateField, "2026-06-15"),
+      numEmpty: parseTypedFieldValue(numberField, "").ok,
+      numInf: parseTypedFieldValue(numberField, "Infinity").ok,
+      numNan: parseTypedFieldValue(numberField, "not-a-num").ok,
+      numValid: parseTypedFieldValue(numberField, " 42.5 "),
+    }).toStrictEqual({
+      boolFalse: { ok: true, value: false },
+      boolInvalid: false,
+      boolTrue: { ok: true, value: true },
+      dateInvalidCal: false,
+      dateInvalidFmt: false,
+      dateValid: { ok: true, value: "2026-06-15" },
+      numEmpty: false,
+      numInf: false,
+      numNan: false,
+      numValid: { ok: true, value: 42.5 },
+    });
+  });
+
+  it("classifies sendingDomainStatusForEmail across invalid, missing, unchecked, not_ready, and ready domains", () => {
+    const decodeDomain = Schema.decodeUnknownSync(SendingDomain);
+    const createdAt = DateTime.makeUnsafe(DOMAIN_READY.createdAt);
+
+    const readyCheck = {
+      ...DOMAIN_READY.check,
+      checkedAt: DateTime.makeUnsafe(DOMAIN_READY.check.checkedAt),
+    };
+
+    const readyDomain = decodeDomain({
+      ...DOMAIN_READY,
+      check: readyCheck,
+      createdAt,
+    });
+
+    const uncheckedDomain = decodeDomain({
+      ...DOMAIN_READY,
+      check: null,
+      createdAt,
+      domain: "unchecked.example",
+      id: "sdm_01h455vb4pex5vsknk084sn02r",
+    });
+
+    const blockedDomain = decodeDomain({
+      ...DOMAIN_READY,
+      check: { ...readyCheck, status: "blocked" },
+      createdAt,
+      domain: "blocked.example",
+      id: "sdm_01h455vb4pex5vsknk084sn02s",
+    });
+
+    const domains = [readyDomain, uncheckedDomain, blockedDomain];
+
+    expect(sendingDomainStatusForEmail("not-an-email", domains)).toMatchObject({
+      ready: false,
+      status: "invalid",
+    });
+    expect(
+      sendingDomainStatusForEmail("hi@unknown.example", domains)
+    ).toMatchObject({
+      domain: "unknown.example",
+      ready: false,
+      status: "missing",
+    });
+    expect(
+      sendingDomainStatusForEmail("hi@unchecked.example", domains)
+    ).toMatchObject({
+      domain: "unchecked.example",
+      ready: false,
+      status: "unchecked",
+    });
+    expect(
+      sendingDomainStatusForEmail("hi@blocked.example", domains)
+    ).toMatchObject({
+      domain: "blocked.example",
+      ready: false,
+      status: "not_ready",
+    });
+    expect(
+      sendingDomainStatusForEmail("hi@fernhillcoffee.com", domains)
+    ).toMatchObject({
+      domain: "fernhillcoffee.com",
+      ready: true,
+      status: "ready",
+    });
+  });
+
+  it("validates HTML and plain-text NUL characters and 60 KB limits in htmlSaveValidationError", () => {
+    const base = {
+      decodedDocument: Option.none(),
+      html: "<p>Hello</p>",
+      keepingDocument: false,
+      overBudget: false,
+      text: null,
+    };
+
+    expect(htmlSaveValidationError(base)).toBeNull();
+    expect(htmlSaveValidationError({ ...base, html: "   " })).toBe(
+      "Enter email HTML content before saving."
+    );
+    expect(htmlSaveValidationError({ ...base, html: "<p>hi\0</p>" })).toBe(
+      "Email HTML cannot contain NUL characters."
+    );
+    expect(htmlSaveValidationError({ ...base, text: "Bad\0text" })).toBe(
+      "Plain text cannot contain NUL characters."
+    );
+    expect(htmlSaveValidationError({ ...base, text: "a".repeat(62_000) })).toBe(
+      "Plain text must stay under 60 KB."
+    );
   });
 });

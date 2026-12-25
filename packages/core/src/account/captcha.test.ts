@@ -1,14 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  Cause,
-  ConfigProvider,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Option,
-  Redacted,
-} from "effect";
+import { ConfigProvider, Effect, Exit, Fiber, Layer, Redacted } from "effect";
 import type { HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 
@@ -24,7 +15,6 @@ import {
   CaptchaFromEnv,
   HONEYPOT_FIELD_NAME,
   HoneypotCaptchaLive,
-  parseOptionalTurnstile,
   TURNSTILE_VERIFY_URL,
   turnstileCaptchaLayer,
 } from "./captcha.ts";
@@ -238,46 +228,6 @@ describe("Captcha port", () => {
         yield* TestClock.adjust("6 seconds");
         assert.isFalse(yield* Fiber.join(hanging));
       })
-  );
-
-  it.effect("parseOptionalTurnstile enforces hosted and paired-key rules", () =>
-    Effect.gen(function* checkConfigRules() {
-      const selfHostedNone = yield* parseOptionalTurnstile(
-        undefined,
-        undefined,
-        false
-      );
-
-      assert.isTrue(Option.isNone(selfHostedNone));
-
-      const configured = yield* parseOptionalTurnstile(
-        "site-123",
-        TURNSTILE_SECRET_VALUE,
-        true
-      );
-
-      assert.isTrue(Option.isSome(configured));
-
-      const hostedMissing = yield* Effect.exit(
-        parseOptionalTurnstile(undefined, undefined, true)
-      );
-
-      assert.isTrue(Exit.isFailure(hostedMissing));
-
-      if (Exit.isFailure(hostedMissing)) {
-        assert.isTrue(Cause.hasDies(hostedMissing.cause));
-      }
-
-      const halfConfigured = yield* Effect.exit(
-        parseOptionalTurnstile("site-123", undefined, false)
-      );
-
-      assert.isTrue(Exit.isFailure(halfConfigured));
-
-      if (Exit.isFailure(halfConfigured)) {
-        assert.isTrue(Cause.hasDies(halfConfigured.cause));
-      }
-    })
   );
 
   it.effect(

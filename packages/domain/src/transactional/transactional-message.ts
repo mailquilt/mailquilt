@@ -68,6 +68,8 @@ const TransactionalVariableKey = Schema.String.check(
   noNulCharacters
 );
 
+const isTransactionalVariableKey = Schema.is(TransactionalVariableKey);
+
 const TransactionalVariableValue = Schema.NullOr(
   Schema.Union([
     Schema.String.check(
@@ -82,9 +84,16 @@ const TransactionalVariableValue = Schema.NullOr(
 );
 
 const TransactionalVariables = Schema.Record(
-  TransactionalVariableKey,
+  Schema.String,
   TransactionalVariableValue
 ).check(
+  Schema.makeFilter(
+    (variables) =>
+      Object.keys(variables).every((key) => isTransactionalVariableKey(key)),
+    {
+      message: `Variable keys must be non-empty, at most ${MAX_TRANSACTIONAL_VARIABLE_KEY_LENGTH} characters, and contain no NUL characters.`,
+    }
+  ),
   Schema.makeFilter(
     (variables) => Object.keys(variables).length <= MAX_TRANSACTIONAL_VARIABLES,
     {

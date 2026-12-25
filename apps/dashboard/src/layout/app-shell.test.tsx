@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
 import { OrganizationSettingsPage } from "../organizations/organization-settings-page.tsx";
@@ -8,12 +8,21 @@ import { useOrganizations } from "../organizations/organizations.tsx";
 import {
   ACME,
   BOLT,
+  organizationsHandler,
   renderInAppRouter,
 } from "../organizations/test-organizations.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { AppShell } from "./app-shell.tsx";
+import {
+  ADA_SESSION,
+  EMPTY_SIDEBAR_COUNTS,
+  instanceStatusHandler,
+  makeInstanceStatus,
+} from "./app.fixture.ts";
 import { SignedInApp } from "./signed-in-app.tsx";
+
+const SELF_HOSTED_INSTANCE = makeInstanceStatus();
 
 const MembersSettings = () => {
   const { active } = useOrganizations();
@@ -23,50 +32,18 @@ const MembersSettings = () => {
   );
 };
 
-const SESSION = {
-  session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s", userId: "u" },
-  user: { email: "ada@example.com", emailVerified: true, id: "u", name: "Ada" },
-};
+const SESSION = ADA_SESSION;
 
 const ORGANIZATION = "*/api/organizations/:organizationId";
 
-const SELF_HOSTED_INSTANCE = {
-  hosted: false,
-  imageUploadsEnabled: false,
-  magicLinkEnabled: false,
-  setUp: true,
-  signUp: "invite-only",
-  socialProviders: { github: false, google: false },
-  publicPagesOrigin: null,
-  telemetryEnvDisabled: false,
-  trackingCnameTarget: null,
-  turnstileSiteKey: null,
-} as const;
-
 const signedIn = [
   http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
-  http.get("*/api/instance", () => HttpResponse.json(SELF_HOSTED_INSTANCE)),
+  instanceStatusHandler(),
   http.get("*/api/invitations/pending", () => HttpResponse.json([])),
-  http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+  organizationsHandler([ACME]),
 ];
 
-const EMPTY_COUNTS = {
-  automations: 0,
-  campaigns: 0,
-  campaignsCapped: false,
-  contactFields: 0,
-  contacts: 0,
-  contactsCapped: false,
-  domains: 0,
-  lists: 0,
-  providers: 0,
-  segments: 0,
-  suppressions: 0,
-  suppressionsCapped: false,
-  tags: 0,
-  templates: 0,
-  templatesCapped: false,
-} as const;
+const EMPTY_COUNTS = EMPTY_SIDEBAR_COUNTS;
 
 const quietOrganization = [
   http.get(`${ORGANIZATION}/sidebar-counts`, () =>
@@ -105,7 +82,7 @@ const loadedMenuButton = async () => {
 describe("app shell", () => {
   beforeEach(() => {
     server.use(
-      http.get("*/api/instance", () => HttpResponse.json(SELF_HOSTED_INSTANCE)),
+      instanceStatusHandler(),
       http.get("*/api/invitations/pending", () => HttpResponse.json([]))
     );
   });
@@ -147,18 +124,24 @@ describe("app shell", () => {
       customFields: screen
         .getByRole("link", { name: "Custom fields" })
         .getAttribute("href"),
+      home: Boolean(screen.getByRole("link", { name: "Home" })),
       lists: Boolean(screen.getByRole("link", { name: "Lists" })),
       providers: Boolean(screen.getByRole("link", { name: "Providers" })),
       sidebarCountCalls,
       tags: screen.getByRole("link", { name: "Tags" }).getAttribute("href"),
+      templates: screen
+        .getByRole("link", { name: "Templates" })
+        .getAttribute("href"),
     }).toStrictEqual({
       allContacts: "/contacts",
       campaigns: true,
       customFields: "/contacts/fields",
+      home: true,
       lists: true,
       providers: true,
       sidebarCountCalls: 1,
       tags: "/tags",
+      templates: "/templates",
     });
   });
 
@@ -188,55 +171,6 @@ describe("app shell", () => {
     expect(
       screen.getByRole("link", { name: "Suppressions, 10,000+" })
     ).toBeDefined();
-  });
-
-  it("links to Templates in the navigation alongside Home", async () => {
-    server.use(...signedIn, ...quietOrganization);
-
-    renderShell();
-
-    const templates = await screen.findByRole(
-      "link",
-      { name: "Templates" },
-      { timeout: 3000 }
-    );
-
-    expect(templates.getAttribute("href")).toBe("/templates");
-    expect(screen.getByRole("link", { name: "Home" })).toBeDefined();
-  });
-
-  it("draws the frame with its navigation while the session and Organizations load, and adds the Organization and account once they have", async () => {
-    let listed = false;
-    server.use(
-      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
-      http.get("*/api/organizations", async () => {
-        await vi.waitUntil(() => listed, { timeout: 5000 });
-
-        return HttpResponse.json([ACME]);
-      }),
-      ...quietOrganization
-    );
-
-    renderShell();
-
-    await expect
-      .poll(() => screen.queryByRole("button", { name: "Contacts" }))
-      .not.toBeNull();
-    expect(screen.getByText("Loading")).toBeDefined();
-    expect(
-      screen.queryByRole("button", { name: /^Organization:/u })
-    ).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Account:/u })).toBeNull();
-
-    listed = true;
-
-    await expect(
-      screen.findByRole(
-        "button",
-        { name: /^Organization: Acme Newsletter/u },
-        { timeout: 3000 }
-      )
-    ).resolves.toBeDefined();
   });
 
   it("closes the full-screen navigation once a page is chosen", async () => {

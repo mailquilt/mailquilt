@@ -1,12 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { CursorPager } from "./cursor-pager.tsx";
 import type { PageCursor } from "./cursor-pager.tsx";
 
 describe(CursorPager, () => {
-  afterEach(cleanup);
-
   it("renders exact range and total when total is not capped", () => {
     const onPage = vi.fn<(cursor: PageCursor<string>) => void>();
 

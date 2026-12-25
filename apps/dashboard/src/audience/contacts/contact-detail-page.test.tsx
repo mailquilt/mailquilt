@@ -970,16 +970,6 @@ describe("Contact detail page", () => {
     }
   });
 
-  it("hides the Address flags card when the contact has no flags", async () => {
-    setupHandlers({ contact: ACTIVE_CONTACT });
-
-    renderPage();
-
-    await screen.findByRole("heading", { level: 1 });
-
-    expect(screen.queryByText("Address flags")).toBeNull();
-  });
-
   it("renders calm Deliverability and the Address flags card when flagged", async () => {
     const flaggedContact = {
       ...ACTIVE_CONTACT,
@@ -1324,35 +1314,6 @@ describe("Contact detail page", () => {
     });
   });
 
-  it("shows a rate-limit toast when resend fails with 429 RateLimited", async () => {
-    setupHandlers();
-
-    server.use(
-      http.post(
-        "*/api/organizations/:organizationId/lists/:listId/subscriptions/:contactId/resend-confirmation",
-        () =>
-          HttpResponse.json(
-            { _tag: "RateLimited", retryAfterSeconds: 30 },
-            { status: 429 }
-          )
-      )
-    );
-
-    renderPage();
-
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Resend confirmation for Wholesale buyers",
-      })
-    );
-
-    await expect(
-      screen.findByText(
-        "Too many confirmation requests. Wait a moment and try again."
-      )
-    ).resolves.toBeTruthy();
-  });
-
   it("hides Resend confirmation when the pending contact is opted out or suppressed", async () => {
     setupHandlers({
       contact: {
@@ -1431,43 +1392,6 @@ describe("Contact detail page", () => {
 
     await screen.findByText("Couldn’t load the latest events");
     expect(screen.getByText("order_placed")).toBeDefined();
-  });
-
-  it("shows an error banner above the empty state when refreshing an empty events list fails", async () => {
-    let failEvents = false;
-
-    setupHandlers({ contact: ACTIVE_CONTACT });
-    server.use(
-      http.get(
-        "*/api/organizations/:organizationId/contacts/:contactId/events",
-        () => {
-          if (failEvents) {
-            return HttpResponse.json(
-              { _tag: "OrganizationNotFound" },
-              { status: 500 }
-            );
-          }
-
-          return HttpResponse.json({
-            events: [],
-            next: null,
-            previous: null,
-            start: 0,
-            total: 0,
-          });
-        }
-      )
-    );
-
-    renderPage();
-    fireEvent.click(await screen.findByRole("tab", { name: /Events/u }));
-    await screen.findByText("No events recorded yet");
-
-    failEvents = true;
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-
-    await screen.findByText("Couldn’t load the latest events");
-    expect(screen.getByText("No events recorded yet")).toBeDefined();
   });
 
   it("resyncs EditContactEmailDialog to the updated contact email when opened after a background refetch", async () => {

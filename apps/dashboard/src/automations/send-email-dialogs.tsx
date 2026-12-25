@@ -328,7 +328,8 @@ const htmlModeBudgetFor = ({
   return { overBudget, sizeKb };
 };
 
-const htmlSaveValidationError = ({
+/** Validates HTML and plain-text inputs before applying edits in the Edit email dialog. */
+export const htmlSaveValidationError = ({
   decodedDocument,
   html,
   keepingDocument,

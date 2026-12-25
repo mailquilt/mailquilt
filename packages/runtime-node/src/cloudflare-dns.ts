@@ -1,7 +1,7 @@
 import { cloudflareDnsLayer } from "@repo/providers/cloudflare-dns";
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 
+import { noRedirectFetchHttpClientLayer } from "./http-client.ts";
 import { OutboundGuardFromEnv } from "./outbound-guard.ts";
 
 /**
@@ -10,12 +10,6 @@ import { OutboundGuardFromEnv } from "./outbound-guard.ts";
  * ADR 0023).
  */
 export const CloudflareDnsLive = cloudflareDnsLayer.pipe(
-  Layer.provide(
-    Layer.fresh(FetchHttpClient.layer).pipe(
-      Layer.provide(
-        Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })
-      )
-    )
-  ),
+  Layer.provide(noRedirectFetchHttpClientLayer),
   Layer.provide(OutboundGuardFromEnv)
 );

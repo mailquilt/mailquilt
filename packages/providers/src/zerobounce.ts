@@ -7,7 +7,6 @@ import {
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 
 import {
-  ADDRESS_VERIFICATION_TIMEOUT,
   isNonNegativeCreditCount,
   makeAddressVerifierRequester,
 } from "./address-verifier-http.ts";
@@ -17,9 +16,6 @@ const ZEROBOUNCE_HOST = "api.zerobounce.net";
 const ZEROBOUNCE_VALIDATE_URL = `https://${ZEROBOUNCE_HOST}/v2/validate`;
 
 const ZEROBOUNCE_CREDITS_URL = `https://${ZEROBOUNCE_HOST}/v2/getcredits`;
-
-/** Strict per-request timeout for ZeroBounce API calls. */
-export const ZEROBOUNCE_TIMEOUT = ADDRESS_VERIFICATION_TIMEOUT;
 
 const INVALID_KEY_PATTERN = /invalid[\s_]+api[\s_]*key/iu;
 
@@ -180,7 +176,6 @@ export const makeZeroBounceClient = Effect.gen(
   function* buildZeroBounceClient() {
     const requestZeroBounce = yield* makeAddressVerifierRequester({
       host: ZEROBOUNCE_HOST,
-      timeout: ZEROBOUNCE_TIMEOUT,
       vendorLabel: "ZeroBounce",
     });
 

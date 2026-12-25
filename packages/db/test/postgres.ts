@@ -112,3 +112,32 @@ export const migratedDatabase = Effect.gen(function* migratedDatabase() {
 
   return databaseUrlFor(url, name);
 });
+
+/**
+ * Clones a migrated database and builds its `PgClient` layer so each test gets
+ * an isolated, already-migrated Postgres instance.
+ */
+export const openMigratedDatabase = (options?: {
+  readonly maxConnections?: number;
+}) =>
+  Effect.gen(function* openMigrated() {
+    const url = yield* migratedDatabase;
+
+    const pg = PgClient.layer(
+      options?.maxConnections === undefined
+        ? { url: Redacted.make(url) }
+        : { maxConnections: options.maxConnections, url: Redacted.make(url) }
+    );
+
+    return { pg, url };
+  });
+
+/**
+ * A `PgClient` layer backed by a cloned migrated database for suites that
+ * share one migrated instance across read-only or uniquely-scoped cases.
+ */
+export const migratedPgLayer = Layer.unwrap(
+  migratedDatabase.pipe(
+    Effect.map((url) => PgClient.layer({ url: Redacted.make(url) }))
+  )
+);

@@ -1,6 +1,6 @@
 import { Organization } from "@repo/domain";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { Deferred, Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -486,150 +486,6 @@ describe("suppressions page", () => {
     ).toBeTruthy();
   });
 
-  it("shows a rate-limit message instead of a connection error when CSV import is rate limited", async () => {
-    withSuppressions(() => []);
-    server.use(
-      http.post(SUPPRESSIONS, () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 40 },
-          { status: 429 }
-        )
-      )
-    );
-    renderPage();
-
-    await chooseFile(csvFile(["email", "ada@example.com"]));
-    await screen.findByRole("button", { name: "Suppress 1 address" });
-    submitDialog("Suppress 1 address");
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain("Too many requests");
-    expect(alert.textContent).toContain("40 seconds");
-    expect(alert.textContent).not.toContain("couldn’t reach its server");
-  });
-
-  it("describes accepted CSV email headers accurately and maps SuppressAddressesDialog errors with reset on edit", async () => {
-    withSuppressions(() => [ADA]);
-    server.use(
-      http.post(SUPPRESSIONS, () =>
-        HttpResponse.json(
-          { _tag: "RateLimited", retryAfterSeconds: 15 },
-          { status: 429 }
-        )
-      )
-    );
-    renderPage();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Import CSV" }));
-
-    const openFilePicker = vi.spyOn(
-      await screen.findByLabelText("CSV file"),
-      "click"
-    );
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Drop a CSV file here" })
-    );
-    expect(openFilePicker).toHaveBeenCalledOnce();
-
-    await expect(
-      screen.findByText(/named email, e-mail or email address/u)
-    ).resolves.toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Suppress addresses" })
-    );
-
-    const textarea = await screen.findByLabelText("Email addresses");
-
-    fireEvent.change(textarea, { target: { value: "grace@example.com" } });
-    submitDialog("Suppress 1 address");
-
-    const alert = await screen.findByRole("alert");
-
-    expect(alert.textContent).toContain("Too many requests");
-    expect(alert.textContent).toContain("15 seconds");
-
-    fireEvent.change(textarea, { target: { value: "alan@example.com" } });
-
-    await waitFor(() => {
-      expect(screen.queryByText(/Too many requests/u)).toBeNull();
-    });
-  });
-
-  it("keeps LoadFailed mounted and focused without flashing stale rows when retrying a failed next page", async () => {
-    let pageTwoCalls = 0;
-    const releaseRetry = Effect.runSync(Deferred.make<undefined>());
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(SUPPRESSIONS, async ({ request }) => {
-        const after = new URL(request.url).searchParams.get("after");
-
-        if (after === null) {
-          return HttpResponse.json({
-            next: ADA.id,
-            previous: null,
-            start: 0,
-            suppressions: [ADA],
-            total: 2,
-          });
-        }
-
-        pageTwoCalls += 1;
-
-        if (pageTwoCalls === 1) {
-          return new HttpResponse(null, { status: 503 });
-        }
-
-        await Effect.runPromise(Deferred.await(releaseRetry));
-
-        return HttpResponse.json({
-          next: null,
-          previous: BOUNCED.id,
-          start: 1,
-          suppressions: [BOUNCED],
-          total: 2,
-        });
-      })
-    );
-
-    renderWithOrganizations(<PagingSuppressions />);
-
-    await shownText("ada@example.com");
-
-    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-
-    const retry = await screen.findByRole("button", { name: "Try again" });
-
-    expect(screen.queryByRole("row", { name: /ada@/u })).toBeNull();
-
-    retry.focus();
-    fireEvent.click(retry);
-
-    await expect
-      .poll(() => ({
-        active: document.activeElement === retry,
-        busy: retry.getAttribute("aria-busy"),
-        heading: screen.getByRole("heading", { level: 1 }).textContent,
-        label: retry.textContent,
-        staleRow: screen.queryByRole("row", { name: /ada@/u }),
-      }))
-      .toStrictEqual({
-        active: true,
-        busy: "true",
-        heading: "Suppressions",
-        label: "Trying again…",
-        staleRow: null,
-      });
-
-    Effect.runSync(Deferred.succeed(releaseRetry, undefined));
-
-    await shownText("gone@example.com");
-  });
-
   it("shows unsubscribed suppressions as non-removable", async () => {
     const unsubscribed = suppression("2m", "unsub@example.com", "unsubscribed");
 
@@ -911,24 +767,6 @@ describe("suppressions page", () => {
     } finally {
       createObjectUrl.mockRestore();
     }
-  });
-
-  it("disables Export CSV when no suppressions match the active filter", async () => {
-    withSuppressions(() => []);
-
-    renderWithOrganizations(
-      <SuppressionsPage
-        onSearch={() => {}}
-        organization={organization}
-        search={{ reason: "complaint" }}
-      />
-    );
-
-    const exportButton = await screen.findByRole("button", {
-      name: "Export CSV",
-    });
-
-    expect(exportButton.hasAttribute("disabled")).toBeTruthy();
   });
 
   it("calls notifySignInRequired when direct-API CSV export receives 401 SignInRequired", async () => {

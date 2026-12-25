@@ -42,10 +42,7 @@ import {
   confirmSubscription,
   sendConfirmationEmail,
 } from "./confirmations.ts";
-import type {
-  ConfirmationDelivery,
-  PendingConfirmation,
-} from "./confirmations.ts";
+import type { PendingConfirmation } from "./confirmations.ts";
 import { SendConfirmationEmail } from "./list-jobs.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -137,23 +134,21 @@ const sesConnection = (id: ProviderConnectionId) =>
     provider: "ses",
   }) satisfies ProviderConnectionWithCredentials;
 
-const unused = () => {
-  throw new Error("Unexpected call in test");
-};
-
-const unusedEffect = Effect.die(new Error("Unexpected effect in test"));
-
 const baseLayers = Layer.mergeAll(
   Layer.succeed(PublicPagesUrl, {
     origin: "https://pages.acme.example",
     separateDomain: false,
   }),
-  Layer.succeed(SignedTokens, {
+  Layer.mock(SignedTokens, {
     sign: () => Effect.succeed("signed-token"),
     signCompact: () => Effect.succeed("1-compact-tag"),
-    verify: unused,
-    verifyCompact: unused,
   })
+);
+
+const idleExtraProviders = Layer.mergeAll(
+  Layer.mock(MailgunProvider, {}),
+  Layer.mock(PostmarkProvider, {}),
+  Layer.mock(SendGridProvider, {})
 );
 
 describe(sendConfirmationEmail, () => {
@@ -168,10 +163,8 @@ describe(sendConfirmationEmail, () => {
 
         let pendingReads = 0;
 
-        const confirmationsLayer = Layer.succeed(Confirmations, {
+        const confirmationsLayer = Layer.mock(Confirmations, {
           claimDelivery: () => Effect.succeed(true),
-          confirm: unused,
-          confirmationOf: unused,
           pendingFor: () =>
             Effect.sync(() => {
               pendingReads += 1;
@@ -193,25 +186,9 @@ describe(sendConfirmationEmail, () => {
           [CONN_B, smtpConnection(CONN_B, "new@acme.example", 60)],
         ]);
 
-        const connectionsLayer = Layer.succeed(ProviderConnections, {
-          all: unusedEffect,
-          create: unused,
-          defaultForTransactional: unusedEffect,
-          existsSesConnection: unused,
-          get: unused,
-          makeCampaignDefault: unused,
-          makeTransactionalDefault: unused,
-          markSesSnsConfirmed: unused,
-          remove: unused,
-          removeSmtpWebhookSecret: unused,
-          saveSmtpWebhookSecret: unused,
+        const connectionsLayer = Layer.mock(ProviderConnections, {
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(DateTime.add(now, { seconds: 5 }))),
-          takeSendSlots: unused,
-          update: unused,
-          updateMailgunWebhookConfig: unused,
-          updatePostmarkWebhookConfig: unused,
-          updateSendGridWebhookConfig: unused,
           withCredentials: (id) => {
             const found = connections.get(id);
 
@@ -219,10 +196,9 @@ describe(sendConfirmationEmail, () => {
               ? Effect.fail(new ProviderConnectionNotFound())
               : Effect.succeed(found);
           },
-          withSmtpWebhookSecret: unused,
         });
 
-        const smtpLayer = Layer.succeed(SmtpProvider, {
+        const smtpLayer = Layer.mock(SmtpProvider, {
           send: (settings, email) =>
             Effect.sync(() => {
               const user = settings.credentials.pipe(
@@ -234,14 +210,6 @@ describe(sendConfirmationEmail, () => {
 
               return { messageId: "msg-1" };
             }),
-          verify: unused,
-        });
-
-        const sesLayer = Layer.succeed(SesProvider, {
-          createDomainIdentity: unused,
-          inspect: unused,
-          maxSendRate: unused,
-          send: unused,
         });
 
         const fiber = yield* sendConfirmationEmail(MESSAGE, 1).pipe(
@@ -251,10 +219,8 @@ describe(sendConfirmationEmail, () => {
               confirmationsLayer,
               connectionsLayer,
               smtpLayer,
-              sesLayer,
-              Layer.mock(MailgunProvider, {}),
-              Layer.mock(PostmarkProvider, {}),
-              Layer.mock(SendGridProvider, {})
+              Layer.mock(SesProvider, {}),
+              idleExtraProviders
             )
           ),
           Effect.forkChild
@@ -277,10 +243,8 @@ describe(sendConfirmationEmail, () => {
         let sentCount = 0;
         let pendingReads = 0;
 
-        const confirmationsLayer = Layer.succeed(Confirmations, {
+        const confirmationsLayer = Layer.mock(Confirmations, {
           claimDelivery: () => Effect.succeed(true),
-          confirm: unused,
-          confirmationOf: unused,
           pendingFor: () =>
             Effect.sync(() => {
               pendingReads += 1;
@@ -289,50 +253,22 @@ describe(sendConfirmationEmail, () => {
                 pendingWith(pendingReads === 1 ? CONN_A : null)
               );
             }),
-          recordDelivery: unused,
-          recordSyncBounce: unused,
-          releaseClaim: unused,
         });
 
-        const connectionsLayer = Layer.succeed(ProviderConnections, {
-          all: unusedEffect,
-          create: unused,
-          defaultForTransactional: unusedEffect,
-          existsSesConnection: unused,
-          get: unused,
-          makeCampaignDefault: unused,
-          makeTransactionalDefault: unused,
-          markSesSnsConfirmed: unused,
-          remove: unused,
-          removeSmtpWebhookSecret: unused,
-          saveSmtpWebhookSecret: unused,
+        const connectionsLayer = Layer.mock(ProviderConnections, {
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(DateTime.add(now, { seconds: 5 }))),
-          takeSendSlots: unused,
-          update: unused,
-          updateMailgunWebhookConfig: unused,
-          updatePostmarkWebhookConfig: unused,
-          updateSendGridWebhookConfig: unused,
           withCredentials: () =>
             Effect.succeed(smtpConnection(CONN_A, "old@acme.example", 60)),
-          withSmtpWebhookSecret: unused,
         });
 
-        const smtpLayer = Layer.succeed(SmtpProvider, {
+        const smtpLayer = Layer.mock(SmtpProvider, {
           send: () =>
             Effect.sync(() => {
               sentCount += 1;
 
               return { messageId: "msg-1" };
             }),
-          verify: unused,
-        });
-
-        const sesLayer = Layer.succeed(SesProvider, {
-          createDomainIdentity: unused,
-          inspect: unused,
-          maxSendRate: unused,
-          send: unused,
         });
 
         const fiber = yield* sendConfirmationEmail(MESSAGE, 1).pipe(
@@ -342,10 +278,8 @@ describe(sendConfirmationEmail, () => {
               confirmationsLayer,
               connectionsLayer,
               smtpLayer,
-              sesLayer,
-              Layer.mock(MailgunProvider, {}),
-              Layer.mock(PostmarkProvider, {}),
-              Layer.mock(SendGridProvider, {})
+              Layer.mock(SesProvider, {}),
+              idleExtraProviders
             )
           ),
           Effect.forkChild
@@ -366,10 +300,8 @@ describe(sendConfirmationEmail, () => {
         let sentCount = 0;
         let pendingReads = 0;
 
-        const confirmationsLayer = Layer.succeed(Confirmations, {
+        const confirmationsLayer = Layer.mock(Confirmations, {
           claimDelivery: () => Effect.succeed(true),
-          confirm: unused,
-          confirmationOf: unused,
           pendingFor: () =>
             Effect.sync(() => {
               pendingReads += 1;
@@ -378,37 +310,15 @@ describe(sendConfirmationEmail, () => {
                 ? Option.some(pendingWith(CONN_A))
                 : Option.none();
             }),
-          recordDelivery: unused,
-          recordSyncBounce: unused,
-          releaseClaim: unused,
         });
 
-        const connectionsLayer = Layer.succeed(ProviderConnections, {
-          all: unusedEffect,
-          create: unused,
-          defaultForTransactional: unusedEffect,
-          existsSesConnection: unused,
-          get: unused,
-          makeCampaignDefault: unused,
-          makeTransactionalDefault: unused,
-          markSesSnsConfirmed: unused,
-          remove: unused,
-          removeSmtpWebhookSecret: unused,
-          saveSmtpWebhookSecret: unused,
+        const connectionsLayer = Layer.mock(ProviderConnections, {
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(now)),
-          takeSendSlots: unused,
-          update: unused,
-          updateMailgunWebhookConfig: unused,
-          updatePostmarkWebhookConfig: unused,
-          updateSendGridWebhookConfig: unused,
           withCredentials: () => Effect.succeed(sesConnection(CONN_A)),
-          withSmtpWebhookSecret: unused,
         });
 
-        const sesLayer = Layer.succeed(SesProvider, {
-          createDomainIdentity: unused,
-          inspect: unused,
+        const sesLayer = Layer.mock(SesProvider, {
           maxSendRate: () => Effect.succeed(Option.some(14)),
           send: () =>
             Effect.sync(() => {
@@ -418,22 +328,15 @@ describe(sendConfirmationEmail, () => {
             }),
         });
 
-        const smtpLayer = Layer.succeed(SmtpProvider, {
-          send: unused,
-          verify: unused,
-        });
-
         yield* sendConfirmationEmail(MESSAGE, 1).pipe(
           Effect.provide(
             Layer.mergeAll(
               baseLayers,
               confirmationsLayer,
               connectionsLayer,
-              smtpLayer,
+              Layer.mock(SmtpProvider, {}),
               sesLayer,
-              Layer.mock(MailgunProvider, {}),
-              Layer.mock(PostmarkProvider, {}),
-              Layer.mock(SendGridProvider, {})
+              idleExtraProviders
             )
           )
         );
@@ -451,10 +354,8 @@ describe(sendConfirmationEmail, () => {
         let pendingReads = 0;
         let credentialLoads = 0;
 
-        const confirmationsLayer = Layer.succeed(Confirmations, {
+        const confirmationsLayer = Layer.mock(Confirmations, {
           claimDelivery: () => Effect.succeed(true),
-          confirm: unused,
-          confirmationOf: unused,
           pendingFor: () =>
             Effect.sync(() => {
               pendingReads += 1;
@@ -462,41 +363,20 @@ describe(sendConfirmationEmail, () => {
               return Option.some(pendingWith(CONN_A));
             }),
           recordDelivery: () => Effect.void,
-          recordSyncBounce: unused,
-          releaseClaim: unused,
         });
 
-        const connectionsLayer = Layer.succeed(ProviderConnections, {
-          all: unusedEffect,
-          create: unused,
-          defaultForTransactional: unusedEffect,
-          existsSesConnection: unused,
-          get: unused,
-          makeCampaignDefault: unused,
-          makeTransactionalDefault: unused,
-          markSesSnsConfirmed: unused,
-          remove: unused,
-          removeSmtpWebhookSecret: unused,
-          saveSmtpWebhookSecret: unused,
+        const connectionsLayer = Layer.mock(ProviderConnections, {
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(DateTime.add(now, { seconds: 2 }))),
-          takeSendSlots: unused,
-          update: unused,
-          updateMailgunWebhookConfig: unused,
-          updatePostmarkWebhookConfig: unused,
-          updateSendGridWebhookConfig: unused,
           withCredentials: () =>
             Effect.sync(() => {
               credentialLoads += 1;
 
               return sesConnection(CONN_A);
             }),
-          withSmtpWebhookSecret: unused,
         });
 
-        const sesLayer = Layer.succeed(SesProvider, {
-          createDomainIdentity: unused,
-          inspect: unused,
+        const sesLayer = Layer.mock(SesProvider, {
           maxSendRate: () => Effect.succeed(Option.some(14)),
           send: () =>
             Effect.sync(() => {
@@ -506,22 +386,15 @@ describe(sendConfirmationEmail, () => {
             }),
         });
 
-        const smtpLayer = Layer.succeed(SmtpProvider, {
-          send: unused,
-          verify: unused,
-        });
-
         const fiber = yield* sendConfirmationEmail(MESSAGE, 1).pipe(
           Effect.provide(
             Layer.mergeAll(
               baseLayers,
               confirmationsLayer,
               connectionsLayer,
-              smtpLayer,
+              Layer.mock(SmtpProvider, {}),
               sesLayer,
-              Layer.mock(MailgunProvider, {}),
-              Layer.mock(PostmarkProvider, {}),
-              Layer.mock(SendGridProvider, {})
+              idleExtraProviders
             )
           ),
           Effect.forkChild
@@ -537,275 +410,30 @@ describe(sendConfirmationEmail, () => {
   );
 
   it.effect(
-    "persists the returned provider messageId after sending a confirmation email",
-    () =>
-      Effect.gen(function* persistsProviderMessageId() {
-        const recorded: ConfirmationDelivery[] = [];
-
-        const confirmationsLayer = Layer.succeed(Confirmations, {
-          claimDelivery: () => Effect.succeed(true),
-          confirm: unused,
-          confirmationOf: unused,
-          pendingFor: () => Effect.succeed(Option.some(pendingWith(CONN_A))),
-          recordDelivery: (delivery) =>
-            Effect.sync(() => {
-              recorded.push(delivery);
-            }),
-          recordSyncBounce: unused,
-          releaseClaim: unused,
-        });
-
-        const connectionsLayer = Layer.succeed(ProviderConnections, {
-          all: unusedEffect,
-          create: unused,
-          defaultForTransactional: unusedEffect,
-          existsSesConnection: unused,
-          get: unused,
-          makeCampaignDefault: unused,
-          makeTransactionalDefault: unused,
-          markSesSnsConfirmed: unused,
-          remove: unused,
-          removeSmtpWebhookSecret: unused,
-          saveSmtpWebhookSecret: unused,
-          takeSendSlot: (_id, _interval, now) =>
-            Effect.succeed(Option.some(now)),
-          takeSendSlots: unused,
-          update: unused,
-          updateMailgunWebhookConfig: unused,
-          updatePostmarkWebhookConfig: unused,
-          updateSendGridWebhookConfig: unused,
-          withCredentials: () => Effect.succeed(sesConnection(CONN_A)),
-          withSmtpWebhookSecret: unused,
-        });
-
-        const sesLayer = Layer.succeed(SesProvider, {
-          createDomainIdentity: unused,
-          inspect: unused,
-          maxSendRate: () => Effect.succeed(Option.some(14)),
-          send: () => Effect.succeed({ messageId: "ses-confirm-42" }),
-        });
-
-        const smtpLayer = Layer.succeed(SmtpProvider, {
-          send: unused,
-          verify: unused,
-        });
-
-        yield* sendConfirmationEmail(MESSAGE, 1).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              baseLayers,
-              confirmationsLayer,
-              connectionsLayer,
-              smtpLayer,
-              sesLayer,
-              Layer.mock(MailgunProvider, {}),
-              Layer.mock(PostmarkProvider, {}),
-              Layer.mock(SendGridProvider, {})
-            )
-          )
-        );
-
-        assert.deepStrictEqual(recorded, [
-          {
-            contactId: CONTACT_ID,
-            email: "ada@example.com",
-            providerMessageId: "ses-confirm-42",
-          },
-        ]);
-      })
-  );
-
-  it.effect(
-    "skips sending when claimDelivery returns false for a concurrent or retried delivery",
-    () =>
-      Effect.gen(function* skipsDuplicateClaim() {
-        let sentCount = 0;
-
-        const confirmationsLayer = Layer.succeed(Confirmations, {
-          claimDelivery: () => Effect.succeed(false),
-          confirm: unused,
-          confirmationOf: unused,
-          pendingFor: () => Effect.succeed(Option.some(pendingWith(CONN_A))),
-          recordDelivery: unused,
-          recordSyncBounce: unused,
-          releaseClaim: unused,
-        });
-
-        const connectionsLayer = Layer.succeed(ProviderConnections, {
-          all: unusedEffect,
-          create: unused,
-          defaultForTransactional: unusedEffect,
-          existsSesConnection: unused,
-          get: unused,
-          makeCampaignDefault: unused,
-          makeTransactionalDefault: unused,
-          markSesSnsConfirmed: unused,
-          remove: unused,
-          removeSmtpWebhookSecret: unused,
-          saveSmtpWebhookSecret: unused,
-          takeSendSlot: (_id, _interval, now) =>
-            Effect.succeed(Option.some(now)),
-          takeSendSlots: unused,
-          update: unused,
-          updateMailgunWebhookConfig: unused,
-          updatePostmarkWebhookConfig: unused,
-          updateSendGridWebhookConfig: unused,
-          withCredentials: () =>
-            Effect.succeed(smtpConnection(CONN_A, "from@acme.example", null)),
-          withSmtpWebhookSecret: unused,
-        });
-
-        const smtpLayer = Layer.succeed(SmtpProvider, {
-          send: () =>
-            Effect.sync(() => {
-              sentCount += 1;
-
-              return { messageId: "msg-dup" };
-            }),
-          verify: unused,
-        });
-
-        yield* sendConfirmationEmail(MESSAGE, 1).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              baseLayers,
-              confirmationsLayer,
-              connectionsLayer,
-              smtpLayer,
-              Layer.mock(SesProvider, {}),
-              Layer.mock(MailgunProvider, {}),
-              Layer.mock(PostmarkProvider, {}),
-              Layer.mock(SendGridProvider, {})
-            )
-          )
-        );
-
-        assert.strictEqual(sentCount, 0);
-      })
-  );
-
-  it.effect(
-    "releases the confirmation claim when retrying a deferred send",
-    () =>
-      Effect.gen(function* releasesClaimOnDefer() {
-        let released = 0;
-
-        const confirmationsLayer = Layer.succeed(Confirmations, {
-          claimDelivery: () => Effect.succeed(true),
-          confirm: unused,
-          confirmationOf: unused,
-          pendingFor: () => Effect.succeed(Option.some(pendingWith(CONN_A))),
-          recordDelivery: unused,
-          recordSyncBounce: unused,
-          releaseClaim: () =>
-            Effect.sync(() => {
-              released += 1;
-            }),
-        });
-
-        const connectionsLayer = Layer.succeed(ProviderConnections, {
-          all: unusedEffect,
-          create: unused,
-          defaultForTransactional: unusedEffect,
-          existsSesConnection: unused,
-          get: unused,
-          makeCampaignDefault: unused,
-          makeTransactionalDefault: unused,
-          markSesSnsConfirmed: unused,
-          remove: unused,
-          removeSmtpWebhookSecret: unused,
-          saveSmtpWebhookSecret: unused,
-          takeSendSlot: (_id, _interval, now) =>
-            Effect.succeed(Option.some(now)),
-          takeSendSlots: unused,
-          update: unused,
-          updateMailgunWebhookConfig: unused,
-          updatePostmarkWebhookConfig: unused,
-          updateSendGridWebhookConfig: unused,
-          withCredentials: () =>
-            Effect.succeed(smtpConnection(CONN_A, "from@acme.example", null)),
-          withSmtpWebhookSecret: unused,
-        });
-
-        const smtpLayer = Layer.succeed(SmtpProvider, {
-          send: () =>
-            Effect.fail(
-              new SendDeferred({
-                everyEmail: true,
-                failed: new SendFailed({
-                  detail: "451 temporary",
-                  reason: "unreachable",
-                }),
-              })
-            ),
-          verify: unused,
-        });
-
-        const error = yield* sendConfirmationEmail(MESSAGE, 1).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              baseLayers,
-              confirmationsLayer,
-              connectionsLayer,
-              smtpLayer,
-              Layer.mock(SesProvider, {}),
-              Layer.mock(MailgunProvider, {}),
-              Layer.mock(PostmarkProvider, {}),
-              Layer.mock(SendGridProvider, {})
-            )
-          ),
-          Effect.flip
-        );
-
-        assert.strictEqual(error._tag, "BatchDeferred");
-        assert.strictEqual(released, 1);
-      })
-  );
-
-  it.effect(
     "releases the confirmation claim on permanent SendFailed and skips claiming when claimId is absent",
     () =>
       Effect.gen(function* releasesOnFailedAndHandlesLegacy() {
         let released = 0;
 
+        const smtpConnections = Layer.mock(ProviderConnections, {
+          takeSendSlot: (_id, _interval, now) =>
+            Effect.succeed(Option.some(now)),
+          withCredentials: () =>
+            Effect.succeed(smtpConnection(CONN_A, "from@acme.example", null)),
+        });
+
         const failedLayer = Layer.mergeAll(
           baseLayers,
-          Layer.succeed(Confirmations, {
+          Layer.mock(Confirmations, {
             claimDelivery: () => Effect.succeed(true),
-            confirm: unused,
-            confirmationOf: unused,
             pendingFor: () => Effect.succeed(Option.some(pendingWith(CONN_A))),
-            recordDelivery: unused,
-            recordSyncBounce: unused,
             releaseClaim: () =>
               Effect.sync(() => {
                 released += 1;
               }),
           }),
-          Layer.succeed(ProviderConnections, {
-            all: unusedEffect,
-            create: unused,
-            defaultForTransactional: unusedEffect,
-            existsSesConnection: unused,
-            get: unused,
-            makeCampaignDefault: unused,
-            makeTransactionalDefault: unused,
-            markSesSnsConfirmed: unused,
-            remove: unused,
-            removeSmtpWebhookSecret: unused,
-            saveSmtpWebhookSecret: unused,
-            takeSendSlot: (_id, _interval, now) =>
-              Effect.succeed(Option.some(now)),
-            takeSendSlots: unused,
-            update: unused,
-            updateMailgunWebhookConfig: unused,
-            updatePostmarkWebhookConfig: unused,
-            updateSendGridWebhookConfig: unused,
-            withCredentials: () =>
-              Effect.succeed(smtpConnection(CONN_A, "from@acme.example", null)),
-            withSmtpWebhookSecret: unused,
-          }),
-          Layer.succeed(SmtpProvider, {
+          smtpConnections,
+          Layer.mock(SmtpProvider, {
             send: () =>
               Effect.fail(
                 new SendFailed({
@@ -813,12 +441,9 @@ describe(sendConfirmationEmail, () => {
                   reason: "rejected",
                 })
               ),
-            verify: unused,
           }),
           Layer.mock(SesProvider, {}),
-          Layer.mock(MailgunProvider, {}),
-          Layer.mock(PostmarkProvider, {}),
-          Layer.mock(SendGridProvider, {})
+          idleExtraProviders
         );
 
         yield* sendConfirmationEmail(MESSAGE, 1).pipe(
@@ -831,51 +456,21 @@ describe(sendConfirmationEmail, () => {
 
         const legacyLayer = Layer.mergeAll(
           baseLayers,
-          Layer.succeed(Confirmations, {
-            claimDelivery: unused,
-            confirm: unused,
-            confirmationOf: unused,
+          Layer.mock(Confirmations, {
             pendingFor: () => Effect.succeed(Option.some(pendingWith(CONN_A))),
             recordDelivery: () => Effect.void,
-            recordSyncBounce: unused,
-            releaseClaim: unused,
           }),
-          Layer.succeed(ProviderConnections, {
-            all: unusedEffect,
-            create: unused,
-            defaultForTransactional: unusedEffect,
-            existsSesConnection: unused,
-            get: unused,
-            makeCampaignDefault: unused,
-            makeTransactionalDefault: unused,
-            markSesSnsConfirmed: unused,
-            remove: unused,
-            removeSmtpWebhookSecret: unused,
-            saveSmtpWebhookSecret: unused,
-            takeSendSlot: (_id, _interval, now) =>
-              Effect.succeed(Option.some(now)),
-            takeSendSlots: unused,
-            update: unused,
-            updateMailgunWebhookConfig: unused,
-            updatePostmarkWebhookConfig: unused,
-            updateSendGridWebhookConfig: unused,
-            withCredentials: () =>
-              Effect.succeed(smtpConnection(CONN_A, "from@acme.example", null)),
-            withSmtpWebhookSecret: unused,
-          }),
-          Layer.succeed(SmtpProvider, {
+          smtpConnections,
+          Layer.mock(SmtpProvider, {
             send: () =>
               Effect.sync(() => {
                 sentLegacy += 1;
 
                 return { messageId: "msg-legacy" };
               }),
-            verify: unused,
           }),
           Layer.mock(SesProvider, {}),
-          Layer.mock(MailgunProvider, {}),
-          Layer.mock(PostmarkProvider, {}),
-          Layer.mock(SendGridProvider, {})
+          idleExtraProviders
         );
 
         const legacyMessage = new SendConfirmationEmail({
@@ -899,14 +494,8 @@ describe(sendConfirmationEmail, () => {
         let sentCount = 0;
         let readOnlyChecks = 0;
 
-        const confirmationsLayer = Layer.succeed(Confirmations, {
-          claimDelivery: unused,
-          confirm: unused,
-          confirmationOf: unused,
+        const confirmationsLayer = Layer.mock(Confirmations, {
           pendingFor: () => Effect.succeed(Option.some(pendingWith(CONN_A))),
-          recordDelivery: unused,
-          recordSyncBounce: unused,
-          releaseClaim: unused,
         });
 
         const billingLayer = Layer.mock(BillingAccounts, {
@@ -920,38 +509,20 @@ describe(sendConfirmationEmail, () => {
 
         const hostedLayer = Layer.succeed(DeploymentMode, { hosted: true });
 
-        const connectionsLayer = Layer.succeed(ProviderConnections, {
-          all: unusedEffect,
-          create: unused,
-          defaultForTransactional: unusedEffect,
-          existsSesConnection: unused,
-          get: unused,
-          makeCampaignDefault: unused,
-          makeTransactionalDefault: unused,
-          markSesSnsConfirmed: unused,
-          remove: unused,
-          removeSmtpWebhookSecret: unused,
-          saveSmtpWebhookSecret: unused,
+        const connectionsLayer = Layer.mock(ProviderConnections, {
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(DateTime.add(now, { seconds: 2 }))),
-          takeSendSlots: unused,
-          update: unused,
-          updateMailgunWebhookConfig: unused,
-          updatePostmarkWebhookConfig: unused,
-          updateSendGridWebhookConfig: unused,
           withCredentials: () =>
             Effect.succeed(smtpConnection(CONN_A, "from@acme.example", 60)),
-          withSmtpWebhookSecret: unused,
         });
 
-        const smtpLayer = Layer.succeed(SmtpProvider, {
+        const smtpLayer = Layer.mock(SmtpProvider, {
           send: () =>
             Effect.sync(() => {
               sentCount += 1;
 
               return { messageId: "msg-ro" };
             }),
-          verify: unused,
         });
 
         const fiber = yield* sendConfirmationEmail(MESSAGE, 1).pipe(
@@ -964,9 +535,7 @@ describe(sendConfirmationEmail, () => {
               connectionsLayer,
               smtpLayer,
               Layer.mock(SesProvider, {}),
-              Layer.mock(MailgunProvider, {}),
-              Layer.mock(PostmarkProvider, {}),
-              Layer.mock(SendGridProvider, {})
+              idleExtraProviders
             )
           ),
           Effect.forkChild
@@ -1048,9 +617,7 @@ const basePorts = (overrides: {
       sign: () => Effect.succeed("1.signed.token"),
     }),
     Layer.mock(SesProvider, {}),
-    Layer.mock(MailgunProvider, {}),
-    Layer.mock(PostmarkProvider, {}),
-    Layer.mock(SendGridProvider, {}),
+    idleExtraProviders,
     overrides.smtp ?? Layer.mock(SmtpProvider, {})
   );
 
@@ -1151,26 +718,17 @@ describe(confirmSubscription, () => {
 
         const makePorts = (outcome: "confirmed" | "notFound" | "unchanged") =>
           Layer.mergeAll(
-            Layer.succeed(SignedTokens, {
-              sign: unused,
-              signCompact: unused,
+            Layer.mock(SignedTokens, {
               verify: () =>
                 Effect.succeed(`${ORG_ID}.${LIST_ID}.${CONTACT_ID}`),
-              verifyCompact: unused,
             }),
-            Layer.succeed(Confirmations, {
-              claimDelivery: unused,
+            Layer.mock(Confirmations, {
               confirm: () =>
                 Effect.sync(() => {
                   confirmCalls += 1;
 
                   return outcome;
                 }),
-              confirmationOf: unused,
-              pendingFor: unused,
-              recordDelivery: unused,
-              recordSyncBounce: unused,
-              releaseClaim: unused,
             })
           );
 

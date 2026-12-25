@@ -3,23 +3,12 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   InvalidSendGridWebhook,
-  OutboundBlocked,
-  OutboundGuard,
   SendDeferred,
   SendGridProvider,
 } from "@repo/core";
 import type { OutgoingEmail, SendGridSettings } from "@repo/core";
 import { SendFailed } from "@repo/domain";
-import { DateTime, Effect, Exit, Fiber, Layer, Option, Redacted } from "effect";
-import type { HttpBody } from "effect/http";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientError,
-  HttpClientRequest,
-  HttpClientResponse,
-} from "effect/http";
-import { NetAddress } from "effect/net";
+import { DateTime, Effect, Exit, Fiber, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -29,6 +18,7 @@ import {
   sendGridProviderLayer,
   verifySendGridWebhook,
 } from "../src/sendgrid.ts";
+import { FakeHttp, makeFakeHttpLayer } from "./fake-http.ts";
 
 const TEST_API_KEY = "test-sg-aaaa";
 
@@ -51,62 +41,20 @@ const SAMPLE_EMAIL: OutgoingEmail = {
   to: "reader@example.com",
 };
 
-const ALLOW_ALL_GUARD = Layer.succeed(OutboundGuard, {
-  check: (_host, port) =>
-    Effect.succeed(
-      NetAddress.inetAddressFromIpStringUnsafe("198.51.100.10", port)
-    ),
-});
-
-const BLOCK_ALL_GUARD = Layer.succeed(OutboundGuard, {
-  check: (host) => Effect.fail(new OutboundBlocked({ host })),
-});
-
-interface RecordedRequest {
-  readonly authorization: string | undefined;
-  readonly body: string;
-  readonly method: string;
-  readonly redirect: globalThis.RequestInit["redirect"];
-  readonly url: string;
-}
-
-const readBodyText = (body: HttpBody.HttpBody) =>
-  body._tag === "Uint8Array" ? new TextDecoder("utf-8").decode(body.body) : "";
-
-const makeHttpClient = (
-  handler: (
-    request: RecordedRequest
-  ) => Effect.Effect<Response, HttpClientError.HttpClientError>
-) => {
-  const recorded: RecordedRequest[] = [];
-
-  const client = HttpClient.make((request) =>
-    Effect.gen(function* handleFakeRequest() {
-      const requestInit = yield* Effect.serviceOption(
-        FetchHttpClient.RequestInit
-      );
-
-      const entry: RecordedRequest = {
-        authorization: request.headers.authorization,
-        body: readBodyText(request.body),
-        method: request.method,
-        redirect: Option.getOrUndefined(requestInit)?.redirect,
-        url: request.url,
-      };
-
-      recorded.push(entry);
-
-      const response = yield* handler(entry);
-
-      return HttpClientResponse.fromWeb(request, response);
-    })
+const makeFakeSendGridLayer = () =>
+  sendGridProviderLayer.pipe(
+    Layer.provideMerge(
+      makeFakeHttpLayer({
+        defaultResponse: () =>
+          new Response(null, {
+            headers: { "x-message-id": "sg_default_id" },
+            status: 202,
+          }),
+        ip: "198.51.100.10",
+        leakedSecret: TEST_API_KEY,
+      })
+    )
   );
-
-  return {
-    layer: Layer.succeed(HttpClient.HttpClient, client),
-    recorded,
-  };
-};
 
 const generateEcdsaKeyPair = () => {
   const { privateKey, publicKey } = generateKeyPairSync("ec", {
@@ -141,37 +89,47 @@ describe("SendGrid provider adapter", () => {
     "sends Email API v3 JSON with text before html, Bearer auth, headers, and returns X-Message-Id",
     () =>
       Effect.gen(function* sendSuccess() {
-        const fake = makeHttpClient(() =>
-          Effect.succeed(
-            new Response(null, {
-              headers: { "x-message-id": "sg_msg_abc123" },
-              status: 202,
-            })
-          )
+        const provider = yield* SendGridProvider;
+        const fake = yield* FakeHttp;
+
+        yield* fake.enqueue(
+          {
+            body: null,
+            headers: { "x-message-id": "sg_msg_abc123" },
+            status: 202,
+          },
+          {
+            body: null,
+            headers: { "x-message-id": "sg_msg_html_only" },
+            status: 202,
+          }
         );
 
-        const layer = sendGridProviderLayer.pipe(
-          Layer.provide(fake.layer),
-          Layer.provide(ALLOW_ALL_GUARD)
-        );
-
-        const sent = yield* Effect.gen(function* runSend() {
-          const provider = yield* SendGridProvider;
-
-          return yield* provider.send(SETTINGS, SAMPLE_EMAIL);
-        }).pipe(Effect.provide(layer));
+        const sent = yield* provider.send(SETTINGS, SAMPLE_EMAIL);
 
         assert.deepStrictEqual(sent, { messageId: "sg_msg_abc123" });
-        assert.strictEqual(fake.recorded.length, 1);
 
-        const [req] = fake.recorded;
+        const htmlOnlySent = yield* provider.send(SETTINGS, {
+          ...SAMPLE_EMAIL,
+          text: "",
+        });
+
+        assert.deepStrictEqual(htmlOnlySent, { messageId: "sg_msg_html_only" });
+
+        const recorded = yield* fake.requests;
+        assert.strictEqual(recorded.length, 2);
+
+        const [req, htmlOnlyReq] = recorded;
 
         assert.strictEqual(req?.method, "POST");
         assert.strictEqual(req?.url, "https://api.sendgrid.com/v3/mail/send");
-        assert.strictEqual(req?.authorization, `Bearer ${TEST_API_KEY}`);
+        assert.strictEqual(
+          req?.headers.authorization,
+          `Bearer ${TEST_API_KEY}`
+        );
         assert.strictEqual(req?.redirect, "manual");
 
-        assert.deepStrictEqual(JSON.parse(req?.body ?? "{}"), {
+        assert.deepStrictEqual(JSON.parse(String(req?.body ?? "{}")), {
           content: [
             { type: "text/plain", value: "Hello world" },
             { type: "text/html", value: "<p>Hello world</p>" },
@@ -187,270 +145,182 @@ describe("SendGrid provider adapter", () => {
           subject: "HelloSendGrid",
         });
 
-        const htmlOnlyFake = makeHttpClient(() =>
-          Effect.succeed(
-            new Response(null, {
-              headers: { "x-message-id": "sg_msg_html_only" },
-              status: 202,
-            })
-          )
-        );
-
-        const htmlOnlySent = yield* Effect.gen(function* runHtmlOnly() {
-          const provider = yield* SendGridProvider;
-
-          return yield* provider.send(SETTINGS, {
-            ...SAMPLE_EMAIL,
-            text: "",
-          });
-        }).pipe(
-          Effect.provide(
-            sendGridProviderLayer.pipe(
-              Layer.provide(htmlOnlyFake.layer),
-              Layer.provide(ALLOW_ALL_GUARD)
-            )
-          )
-        );
-
-        assert.deepStrictEqual(htmlOnlySent, { messageId: "sg_msg_html_only" });
         assert.deepStrictEqual(
-          JSON.parse(htmlOnlyFake.recorded[0]?.body ?? "{}").content,
+          JSON.parse(String(htmlOnlyReq?.body ?? "{}")).content,
           [{ type: "text/html", value: "<p>Hello world</p>" }]
         );
-      })
+      }).pipe(Effect.provide(makeFakeSendGridLayer()))
   );
 
   it.effect("blocks requests when OutboundGuard refuses api.sendgrid.com", () =>
     Effect.gen(function* blockedByGuard() {
-      const fake = makeHttpClient(() =>
-        Effect.succeed(new Response(null, { status: 202 }))
-      );
+      const provider = yield* SendGridProvider;
+      const fake = yield* FakeHttp;
 
-      const layer = sendGridProviderLayer.pipe(
-        Layer.provide(fake.layer),
-        Layer.provide(BLOCK_ALL_GUARD)
-      );
+      yield* fake.blockHost("api.sendgrid.com");
 
-      const exit = yield* Effect.gen(function* runSend() {
-        const provider = yield* SendGridProvider;
+      const failure = yield* provider
+        .send(SETTINGS, SAMPLE_EMAIL)
+        .pipe(Effect.flip);
 
-        return yield* provider.send(SETTINGS, SAMPLE_EMAIL);
-      }).pipe(Effect.provide(layer), Effect.exit);
+      assert.strictEqual((yield* fake.requests).length, 0);
+      assert.instanceOf(failure, SendFailed);
 
-      assert.isTrue(Exit.isFailure(exit));
-      assert.strictEqual(fake.recorded.length, 0);
-
-      if (Exit.isFailure(exit)) {
-        const [err] = exit.cause.reasons;
-
-        assert.isTrue(
-          err?._tag === "Fail" &&
-            err.error instanceof SendFailed &&
-            err.error.reason === "blocked"
-        );
+      if (failure instanceof SendFailed) {
+        assert.strictEqual(failure.reason, "blocked");
       }
-    })
+    }).pipe(Effect.provide(makeFakeSendGridLayer()))
   );
 
   it.effect(
-    "classifies HTTP status codes into auth, deferred, failed, and rejected without leaking secrets",
+    "wires status classification, connect and non-connect transport errors, and send timeouts without leaking secrets",
     () =>
-      Effect.gen(function* classifyStatuses() {
-        const cases: readonly {
-          readonly expected: "auth" | "deferred" | "failed" | "rejected";
-          readonly status: number;
-        }[] = [
-          { expected: "auth", status: 401 },
-          { expected: "auth", status: 403 },
-          { expected: "deferred", status: 429 },
-          { expected: "deferred", status: 503 },
-          { expected: "failed", status: 500 },
-          { expected: "failed", status: 502 },
-          { expected: "failed", status: 504 },
-          { expected: "rejected", status: 400 },
-          { expected: "rejected", status: 413 },
-          { expected: "rejected", status: 422 },
-        ];
+      Effect.gen(function* sendErrorsAndTimeout() {
+        const provider = yield* SendGridProvider;
+        const fake = yield* FakeHttp;
 
-        for (const testCase of cases) {
-          const fake = makeHttpClient(() =>
-            Effect.succeed(
-              new Response(`error body containing ${TEST_API_KEY}`, {
-                status: testCase.status,
-              })
-            )
-          );
+        yield* fake.enqueue(
+          { body: `unauthorized ${TEST_API_KEY}`, status: 401 },
+          { body: `rate limited ${TEST_API_KEY}`, status: 429 },
+          { body: `bad request ${TEST_API_KEY}`, status: 400 },
+          "connect-error",
+          "read-error",
+          "never"
+        );
 
-          const layer = sendGridProviderLayer.pipe(
-            Layer.provide(fake.layer),
-            Layer.provide(ALLOW_ALL_GUARD)
-          );
+        const authErr = yield* provider
+          .send(SETTINGS, SAMPLE_EMAIL)
+          .pipe(Effect.flip);
 
-          const exit = yield* Effect.gen(function* runSend() {
-            const provider = yield* SendGridProvider;
+        assert.instanceOf(authErr, SendFailed);
 
-            return yield* provider.send(SETTINGS, SAMPLE_EMAIL);
-          }).pipe(Effect.provide(layer), Effect.exit);
-
-          assert.isTrue(Exit.isFailure(exit), `status ${testCase.status}`);
-
-          if (Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail") {
-            const failure = exit.cause.reasons[0].error;
-
-            if (testCase.expected === "deferred") {
-              assert.instanceOf(failure, SendDeferred);
-              assert.isTrue(failure.everyEmail);
-              assert.notInclude(failure.failed.detail, TEST_API_KEY);
-            } else {
-              assert.instanceOf(failure, SendFailed);
-              assert.strictEqual(failure.reason, testCase.expected);
-              assert.notInclude(failure.detail, TEST_API_KEY);
-            }
-          }
+        if (authErr instanceof SendFailed) {
+          assert.strictEqual(authErr.reason, "auth");
+          assert.notInclude(authErr.detail, TEST_API_KEY);
         }
-      })
-  );
 
-  it.effect("defers on connect errors and fails cleanly on send timeout", () =>
-    Effect.gen(function* transportAndTimeout() {
-      const connectError = new HttpClientError.HttpClientError({
-        reason: new HttpClientError.TransportError({
-          cause: Object.assign(new Error(`secret ${TEST_API_KEY}`), {
-            code: "ECONNREFUSED",
-          }),
-          request: HttpClientRequest.post(
-            "https://api.sendgrid.com/v3/mail/send"
-          ),
-        }),
-      });
+        const deferredErr = yield* provider
+          .send(SETTINGS, SAMPLE_EMAIL)
+          .pipe(Effect.flip);
 
-      const connectFake = makeHttpClient(() => Effect.fail(connectError));
+        assert.instanceOf(deferredErr, SendDeferred);
 
-      const connectExit = yield* Effect.gen(function* runSend() {
-        const provider = yield* SendGridProvider;
+        if (deferredErr instanceof SendDeferred) {
+          assert.isTrue(deferredErr.everyEmail);
+          assert.notInclude(deferredErr.failed.detail, TEST_API_KEY);
+        }
 
-        return yield* provider.send(SETTINGS, SAMPLE_EMAIL);
-      }).pipe(
-        Effect.provide(
-          sendGridProviderLayer.pipe(
-            Layer.provide(connectFake.layer),
-            Layer.provide(ALLOW_ALL_GUARD)
-          )
-        ),
-        Effect.exit
-      );
+        const rejectedErr = yield* provider
+          .send(SETTINGS, SAMPLE_EMAIL)
+          .pipe(Effect.flip);
 
-      assert.isTrue(Exit.isFailure(connectExit));
+        assert.instanceOf(rejectedErr, SendFailed);
 
-      if (
-        Exit.isFailure(connectExit) &&
-        connectExit.cause.reasons[0]?._tag === "Fail"
-      ) {
-        const failure = connectExit.cause.reasons[0].error;
+        if (rejectedErr instanceof SendFailed) {
+          assert.strictEqual(rejectedErr.reason, "rejected");
+          assert.notInclude(rejectedErr.detail, TEST_API_KEY);
+        }
 
-        assert.instanceOf(failure, SendDeferred);
-        assert.isTrue(failure.everyEmail);
-        assert.notInclude(failure.failed.detail, TEST_API_KEY);
-      }
+        const connectErr = yield* provider
+          .send(SETTINGS, SAMPLE_EMAIL)
+          .pipe(Effect.flip);
 
-      const hangingFake = makeHttpClient(() => Effect.never);
+        assert.instanceOf(connectErr, SendDeferred);
 
-      const fiber = yield* Effect.gen(function* runTimeout() {
-        const provider = yield* SendGridProvider;
+        if (connectErr instanceof SendDeferred) {
+          assert.isTrue(connectErr.everyEmail);
+          assert.notInclude(connectErr.failed.detail, TEST_API_KEY);
+        }
 
-        return yield* provider.send(SETTINGS, SAMPLE_EMAIL);
-      }).pipe(
-        Effect.provide(
-          sendGridProviderLayer.pipe(
-            Layer.provide(hangingFake.layer),
-            Layer.provide(ALLOW_ALL_GUARD)
-          )
-        ),
-        Effect.forkChild
-      );
+        const readErr = yield* provider
+          .send(SETTINGS, SAMPLE_EMAIL)
+          .pipe(Effect.flip);
 
-      yield* TestClock.adjust(SENDGRID_SEND_TIMEOUT);
-      const timeoutExit = yield* Fiber.await(fiber);
+        assert.instanceOf(readErr, SendFailed);
 
-      assert.isTrue(Exit.isFailure(timeoutExit));
+        if (readErr instanceof SendFailed) {
+          assert.strictEqual(readErr.reason, "failed");
+          assert.notInclude(readErr.detail, TEST_API_KEY);
+          assert.notInclude(readErr.detail, "ETIMEDOUT");
+        }
 
-      if (
-        Exit.isFailure(timeoutExit) &&
-        timeoutExit.cause.reasons[0]?._tag === "Fail"
-      ) {
-        const failure = timeoutExit.cause.reasons[0].error;
+        const fiber = yield* provider
+          .send(SETTINGS, SAMPLE_EMAIL)
+          .pipe(Effect.flip, Effect.forkChild);
 
-        assert.instanceOf(failure, SendFailed);
-        assert.strictEqual(failure.reason, "failed");
-      }
-    })
+        yield* TestClock.adjust(SENDGRID_SEND_TIMEOUT);
+        const timeoutErr = yield* Fiber.join(fiber);
+
+        assert.instanceOf(timeoutErr, SendFailed);
+
+        if (timeoutErr instanceof SendFailed) {
+          assert.strictEqual(timeoutErr.reason, "failed");
+        }
+      }).pipe(Effect.provide(makeFakeSendGridLayer()))
   );
 
   it.effect(
     "inspects scopes and discovers authenticated domains + DKIM selectors, degrading cleanly for narrow send-only keys",
     () =>
       Effect.gen(function* inspectScopesAndDomains() {
-        const fullFake = makeHttpClient((req) => {
-          if (req.url.endsWith("/v3/scopes")) {
-            return Effect.succeed(
-              Response.json({
-                scopes: [
-                  "mail.send",
-                  "whitelabel.read",
-                  "user.webhooks.event.settings.read",
-                  "user.webhooks.event.settings.create",
-                  "user.webhooks.event.settings.update",
-                ],
-              })
-            );
+        const provider = yield* SendGridProvider;
+        const fake = yield* FakeHttp;
+
+        yield* fake.enqueue(
+          {
+            body: JSON.stringify({
+              scopes: [
+                "mail.send",
+                "whitelabel.read",
+                "user.webhooks.event.settings.read",
+                "user.webhooks.event.settings.create",
+                "user.webhooks.event.settings.update",
+              ],
+            }),
+            status: 200,
+          },
+          {
+            body: JSON.stringify([
+              {
+                dns: {
+                  dkim1: { host: "s1._domainkey.acme.test" },
+                  dkim2: { host: "s2._domainkey" },
+                },
+                domain: "acme.test",
+                valid: true,
+              },
+              {
+                dns: {
+                  dkim: { host: "m1._domainkey.manual.test" },
+                },
+                domain: "manual.test",
+                valid: true,
+              },
+              {
+                dns: {
+                  dkim1: { host: "em1._domainkey.pending.test" },
+                },
+                domain: "pending.test",
+                valid: false,
+              },
+            ]),
+            status: 200,
+          },
+          {
+            body: JSON.stringify({
+              scopes: ["mail.send", "user.webhooks.event.settings.create"],
+            }),
+            status: 200,
+          },
+          {
+            body: JSON.stringify({ scopes: ["mail.send"] }),
+            status: 200,
           }
-
-          if (req.url.endsWith("/v3/whitelabel/domains?limit=50")) {
-            return Effect.succeed(
-              Response.json([
-                {
-                  dns: {
-                    dkim1: { host: "s1._domainkey.acme.test" },
-                    dkim2: { host: "s2._domainkey" },
-                  },
-                  domain: "acme.test",
-                  valid: true,
-                },
-                {
-                  dns: {
-                    dkim: { host: "m1._domainkey.manual.test" },
-                  },
-                  domain: "manual.test",
-                  valid: true,
-                },
-                {
-                  dns: {
-                    dkim1: { host: "em1._domainkey.pending.test" },
-                  },
-                  domain: "pending.test",
-                  valid: false,
-                },
-              ])
-            );
-          }
-
-          return Effect.succeed(new Response("not found", { status: 404 }));
-        });
-
-        const fullInspection = yield* Effect.gen(function* runInspect() {
-          const provider = yield* SendGridProvider;
-
-          return yield* provider.inspect({
-            apiKey: Redacted.make(TEST_API_KEY),
-          });
-        }).pipe(
-          Effect.provide(
-            sendGridProviderLayer.pipe(
-              Layer.provide(fullFake.layer),
-              Layer.provide(ALLOW_ALL_GUARD)
-            )
-          )
         );
+
+        const fullInspection = yield* provider.inspect({
+          apiKey: Redacted.make(TEST_API_KEY),
+        });
 
         assert.deepStrictEqual(fullInspection, {
           canConfigureWebhooks: true,
@@ -476,51 +346,15 @@ describe("SendGrid provider adapter", () => {
           provider: "sendgrid",
         });
 
-        const partialWebhookFake = makeHttpClient(() =>
-          Effect.succeed(
-            Response.json({
-              scopes: ["mail.send", "user.webhooks.event.settings.create"],
-            })
-          )
-        );
-
-        const partialWebhookInspection = yield* Effect.gen(
-          function* runPartial() {
-            const provider = yield* SendGridProvider;
-
-            return yield* provider.inspect({
-              apiKey: Redacted.make("test-sg-cccc"),
-            });
-          }
-        ).pipe(
-          Effect.provide(
-            sendGridProviderLayer.pipe(
-              Layer.provide(partialWebhookFake.layer),
-              Layer.provide(ALLOW_ALL_GUARD)
-            )
-          )
-        );
+        const partialWebhookInspection = yield* provider.inspect({
+          apiKey: Redacted.make("test-sg-cccc"),
+        });
 
         assert.isFalse(partialWebhookInspection.canConfigureWebhooks);
 
-        const narrowFake = makeHttpClient(() =>
-          Effect.succeed(Response.json({ scopes: ["mail.send"] }))
-        );
-
-        const narrowInspection = yield* Effect.gen(function* runNarrow() {
-          const provider = yield* SendGridProvider;
-
-          return yield* provider.inspect({
-            apiKey: Redacted.make("test-sg-bbbb"),
-          });
-        }).pipe(
-          Effect.provide(
-            sendGridProviderLayer.pipe(
-              Layer.provide(narrowFake.layer),
-              Layer.provide(ALLOW_ALL_GUARD)
-            )
-          )
-        );
+        const narrowInspection = yield* provider.inspect({
+          apiKey: Redacted.make("test-sg-bbbb"),
+        });
 
         assert.deepStrictEqual(narrowInspection, {
           canConfigureWebhooks: false,
@@ -529,172 +363,99 @@ describe("SendGrid provider adapter", () => {
           domains: [],
           provider: "sendgrid",
         });
-        assert.strictEqual(narrowFake.recorded.length, 1);
-      })
+
+        const requests = yield* fake.requests;
+        assert.strictEqual(requests.length, 4);
+        assert.isTrue(requests[0]?.url.endsWith("/v3/scopes"));
+        assert.isTrue(
+          requests[1]?.url.endsWith("/v3/whitelabel/domains?limit=50")
+        );
+      }).pipe(Effect.provide(makeFakeSendGridLayer()))
   );
 
   it.effect(
-    "fails inspection with auth on 401/403 and fails on inspect timeout or malformed JSON",
+    "fails inspection with auth on 401 and fails on malformed JSON, oversized >64 KiB bodies, and inspect timeout",
     () =>
       Effect.gen(function* inspectFailures() {
-        const authFake = makeHttpClient(() =>
-          Effect.succeed(new Response("unauthorized", { status: 401 }))
+        const provider = yield* SendGridProvider;
+        const fake = yield* FakeHttp;
+
+        yield* fake.enqueue(
+          { body: "unauthorized", status: 401 },
+          { body: "not-json", status: 200 },
+          { body: "x".repeat(64 * 1024 + 1), status: 200 },
+          "never"
         );
 
-        const authExit = yield* Effect.gen(function* runAuth() {
-          const provider = yield* SendGridProvider;
+        const authErr = yield* provider
+          .inspect({ apiKey: Redacted.make(TEST_API_KEY) })
+          .pipe(Effect.flip);
 
-          return yield* provider.inspect({
-            apiKey: Redacted.make(TEST_API_KEY),
-          });
-        }).pipe(
-          Effect.provide(
-            sendGridProviderLayer.pipe(
-              Layer.provide(authFake.layer),
-              Layer.provide(ALLOW_ALL_GUARD)
-            )
-          ),
-          Effect.exit
-        );
+        assert.strictEqual(authErr.reason, "auth");
 
-        assert.isTrue(
-          Exit.isFailure(authExit) &&
-            authExit.cause.reasons[0]?._tag === "Fail" &&
-            authExit.cause.reasons[0].error.reason === "auth"
-        );
+        const malformedErr = yield* provider
+          .inspect({ apiKey: Redacted.make(TEST_API_KEY) })
+          .pipe(Effect.flip);
 
-        const malformedFake = makeHttpClient(() =>
-          Effect.succeed(new Response("not-json", { status: 200 }))
-        );
+        assert.strictEqual(malformedErr.reason, "failed");
 
-        const malformedExit = yield* Effect.gen(function* runMalformed() {
-          const provider = yield* SendGridProvider;
+        const oversizedErr = yield* provider
+          .inspect({ apiKey: Redacted.make(TEST_API_KEY) })
+          .pipe(Effect.flip);
 
-          return yield* provider.inspect({
-            apiKey: Redacted.make(TEST_API_KEY),
-          });
-        }).pipe(
-          Effect.provide(
-            sendGridProviderLayer.pipe(
-              Layer.provide(malformedFake.layer),
-              Layer.provide(ALLOW_ALL_GUARD)
-            )
-          ),
-          Effect.exit
-        );
+        assert.strictEqual(oversizedErr.reason, "failed");
+        assert.include(oversizedErr.detail, "maximum allowed size");
 
-        assert.isTrue(
-          Exit.isFailure(malformedExit) &&
-            malformedExit.cause.reasons[0]?._tag === "Fail" &&
-            malformedExit.cause.reasons[0].error.reason === "failed"
-        );
-
-        const hangingFake = makeHttpClient(() => Effect.never);
-
-        const fiber = yield* Effect.gen(function* runTimeout() {
-          const provider = yield* SendGridProvider;
-
-          return yield* provider.inspect({
-            apiKey: Redacted.make(TEST_API_KEY),
-          });
-        }).pipe(
-          Effect.provide(
-            sendGridProviderLayer.pipe(
-              Layer.provide(hangingFake.layer),
-              Layer.provide(ALLOW_ALL_GUARD)
-            )
-          ),
-          Effect.forkChild
-        );
+        const fiber = yield* provider
+          .inspect({ apiKey: Redacted.make(TEST_API_KEY) })
+          .pipe(Effect.flip, Effect.forkChild);
 
         yield* TestClock.adjust(SENDGRID_INSPECT_TIMEOUT);
-        const timeoutExit = yield* Fiber.await(fiber);
+        const timeoutErr = yield* Fiber.join(fiber);
 
-        assert.isTrue(
-          Exit.isFailure(timeoutExit) &&
-            timeoutExit.cause.reasons[0]?._tag === "Fail" &&
-            timeoutExit.cause.reasons[0].error.reason === "failed"
-        );
-      })
+        assert.strictEqual(timeoutErr.reason, "failed");
+      }).pipe(Effect.provide(makeFakeSendGridLayer()))
   );
 
   it.effect(
-    "creates a dedicated Event Webhook without overwriting existing webhooks, enables ECDSA signing, and degrades gracefully on 403/409 limits",
+    "creates a dedicated Event Webhook without overwriting existing webhooks, enables ECDSA signing, and degrades gracefully on 403/409 limits or unreadable lists",
     () =>
       Effect.gen(function* configureWebhooksFlows() {
+        const provider = yield* SendGridProvider;
+        const fake = yield* FakeHttp;
         const { publicKeyBase64 } = generateEcdsaKeyPair();
 
         const targetUrl =
           "https://mailquilt.test/api/webhooks/sendgrid?token=t1";
 
-        const createFake = makeHttpClient((req) => {
-          if (
-            req.method === "GET" &&
-            req.url.endsWith("/v3/user/webhooks/event/settings/all")
-          ) {
-            return Effect.succeed(
-              Response.json({
-                webhooks: [
-                  {
-                    enabled: true,
-                    id: "wh_existing_other",
-                    url: "https://other.example/hook",
-                  },
-                ],
-              })
-            );
+        yield* fake.enqueue(
+          {
+            body: JSON.stringify({
+              webhooks: [
+                {
+                  enabled: true,
+                  id: "wh_existing_other",
+                  url: "https://other.example/hook",
+                },
+              ],
+            }),
+            status: 200,
+          },
+          {
+            body: JSON.stringify({ id: "wh_mailquilt_new" }),
+            status: 201,
+          },
+          {
+            body: JSON.stringify({ public_key: publicKeyBase64 }),
+            status: 200,
           }
-
-          if (
-            req.method === "POST" &&
-            req.url.endsWith("/v3/user/webhooks/event/settings")
-          ) {
-            assert.deepStrictEqual(JSON.parse(req.body), {
-              bounce: true,
-              dropped: true,
-              enabled: true,
-              friendly_name: "Mailquilt",
-              spam_report: true,
-              url: targetUrl,
-            });
-
-            return Effect.succeed(
-              Response.json({ id: "wh_mailquilt_new" }, { status: 201 })
-            );
-          }
-
-          if (
-            req.method === "PATCH" &&
-            req.url.endsWith(
-              "/v3/user/webhooks/event/settings/signed/wh_mailquilt_new"
-            )
-          ) {
-            assert.deepStrictEqual(JSON.parse(req.body), { enabled: true });
-
-            return Effect.succeed(
-              Response.json({ public_key: publicKeyBase64 })
-            );
-          }
-
-          return Effect.succeed(new Response("unexpected", { status: 500 }));
-        });
-
-        const created = yield* Effect.gen(function* runCreate() {
-          const provider = yield* SendGridProvider;
-
-          return yield* provider.configureWebhooks({
-            apiKey: Redacted.make(TEST_API_KEY),
-            existingWebhookId: null,
-            webhookUrl: targetUrl,
-          });
-        }).pipe(
-          Effect.provide(
-            sendGridProviderLayer.pipe(
-              Layer.provide(createFake.layer),
-              Layer.provide(ALLOW_ALL_GUARD)
-            )
-          )
         );
+
+        const created = yield* provider.configureWebhooks({
+          apiKey: Redacted.make(TEST_API_KEY),
+          existingWebhookId: null,
+          webhookUrl: targetUrl,
+        });
 
         assert.isTrue(created.webhookConfigured);
         assert.strictEqual(created.webhookId, "wh_mailquilt_new");
@@ -706,133 +467,103 @@ describe("SendGrid provider adapter", () => {
           publicKeyBase64
         );
 
-        const limitFake = makeHttpClient((req) => {
-          if (req.method === "GET") {
-            return Effect.succeed(Response.json({ webhooks: [] }));
+        const createReqs = yield* fake.requests;
+        assert.lengthOf(createReqs, 3);
+        assert.strictEqual(createReqs[1]?.method, "POST");
+        assert.isTrue(
+          createReqs[1]?.url.endsWith("/v3/user/webhooks/event/settings")
+        );
+        assert.deepStrictEqual(
+          JSON.parse(String(createReqs[1]?.body ?? "{}")),
+          {
+            bounce: true,
+            dropped: true,
+            enabled: true,
+            friendly_name: "Mailquilt",
+            spam_report: true,
+            url: targetUrl,
           }
-
-          return Effect.succeed(
-            Response.json({ errors: [{ message: "limit" }] }, { status: 409 })
-          );
-        });
-
-        const limited = yield* Effect.gen(function* runLimited() {
-          const provider = yield* SendGridProvider;
-
-          return yield* provider.configureWebhooks({
-            apiKey: Redacted.make(TEST_API_KEY),
-            existingWebhookId: null,
-            webhookUrl: targetUrl,
-          });
-        }).pipe(
-          Effect.provide(
-            sendGridProviderLayer.pipe(
-              Layer.provide(limitFake.layer),
-              Layer.provide(ALLOW_ALL_GUARD)
-            )
+        );
+        assert.strictEqual(createReqs[2]?.method, "PATCH");
+        assert.isTrue(
+          createReqs[2]?.url.endsWith(
+            "/v3/user/webhooks/event/settings/signed/wh_mailquilt_new"
           )
         );
+        assert.deepStrictEqual(
+          JSON.parse(String(createReqs[2]?.body ?? "{}")),
+          {
+            enabled: true,
+          }
+        );
+
+        yield* fake.enqueue(
+          { body: JSON.stringify({ webhooks: [] }), status: 200 },
+          {
+            body: JSON.stringify({ errors: [{ message: "limit" }] }),
+            status: 409,
+          }
+        );
+
+        const limited = yield* provider.configureWebhooks({
+          apiKey: Redacted.make(TEST_API_KEY),
+          existingWebhookId: null,
+          webhookUrl: targetUrl,
+        });
 
         assert.isFalse(limited.webhookConfigured);
         assert.isNotNull(limited.reason);
 
-        const forbiddenFake = makeHttpClient(() =>
-          Effect.succeed(new Response("forbidden", { status: 403 }))
-        );
+        yield* fake.enqueue({ body: "forbidden", status: 403 });
 
-        const forbidden = yield* Effect.gen(function* runForbidden() {
-          const provider = yield* SendGridProvider;
-
-          return yield* provider.configureWebhooks({
-            apiKey: Redacted.make("test-sg-bbbb"),
-            existingWebhookId: null,
-            webhookUrl: targetUrl,
-          });
-        }).pipe(
-          Effect.provide(
-            sendGridProviderLayer.pipe(
-              Layer.provide(forbiddenFake.layer),
-              Layer.provide(ALLOW_ALL_GUARD)
-            )
-          )
-        );
+        const forbidden = yield* provider.configureWebhooks({
+          apiKey: Redacted.make("test-sg-bbbb"),
+          existingWebhookId: null,
+          webhookUrl: targetUrl,
+        });
 
         assert.isFalse(forbidden.webhookConfigured);
         assert.isNotNull(forbidden.reason);
 
-        const badKeyFake = makeHttpClient((req) => {
-          if (req.method === "GET") {
-            return Effect.succeed(Response.json({ webhooks: [] }));
+        yield* fake.enqueue(
+          { body: JSON.stringify({ webhooks: [] }), status: 200 },
+          { body: JSON.stringify({ id: "wh_bad_key" }), status: 201 },
+          {
+            body: JSON.stringify({ public_key: "AAAAAAAAAAAAAAAA" }),
+            status: 200,
           }
-
-          if (req.method === "POST") {
-            return Effect.succeed(
-              Response.json({ id: "wh_bad_key" }, { status: 201 })
-            );
-          }
-
-          return Effect.succeed(
-            Response.json({ public_key: "AAAAAAAAAAAAAAAA" })
-          );
-        });
-
-        const badKeyResult = yield* Effect.gen(function* runBadKey() {
-          const provider = yield* SendGridProvider;
-
-          return yield* provider.configureWebhooks({
-            apiKey: Redacted.make(TEST_API_KEY),
-            existingWebhookId: null,
-            webhookUrl: targetUrl,
-          });
-        }).pipe(
-          Effect.provide(
-            sendGridProviderLayer.pipe(
-              Layer.provide(badKeyFake.layer),
-              Layer.provide(ALLOW_ALL_GUARD)
-            )
-          )
         );
+
+        const badKeyResult = yield* provider.configureWebhooks({
+          apiKey: Redacted.make(TEST_API_KEY),
+          existingWebhookId: null,
+          webhookUrl: targetUrl,
+        });
 
         assert.isFalse(badKeyResult.webhookConfigured);
         assert.isNull(badKeyResult.webhookPublicKey);
         assert.isNotNull(badKeyResult.reason);
 
-        const writeMethods: string[] = [];
+        const countBeforeUnreadable = (yield* fake.requests).length;
 
-        const unreadableListFake = makeHttpClient((req) => {
-          if (req.method !== "GET") {
-            writeMethods.push(req.method);
-          }
+        yield* fake.enqueue({ body: "not-json", status: 200 });
 
-          return Effect.succeed(new Response("not-json", { status: 200 }));
+        const unreadableListResult = yield* provider.configureWebhooks({
+          apiKey: Redacted.make(TEST_API_KEY),
+          existingWebhookId: null,
+          webhookUrl: targetUrl,
         });
-
-        const unreadableListResult = yield* Effect.gen(
-          function* runUnreadableList() {
-            const provider = yield* SendGridProvider;
-
-            return yield* provider.configureWebhooks({
-              apiKey: Redacted.make(TEST_API_KEY),
-              existingWebhookId: null,
-              webhookUrl: targetUrl,
-            });
-          }
-        ).pipe(
-          Effect.provide(
-            sendGridProviderLayer.pipe(
-              Layer.provide(unreadableListFake.layer),
-              Layer.provide(ALLOW_ALL_GUARD)
-            )
-          )
-        );
 
         assert.isFalse(unreadableListResult.webhookConfigured);
         assert.include(
           unreadableListResult.reason ?? "",
           "unreadable Event Webhook list"
         );
-        assert.deepStrictEqual(writeMethods, []);
-      })
+        assert.strictEqual(
+          (yield* fake.requests).length,
+          countBeforeUnreadable + 1
+        );
+      }).pipe(Effect.provide(makeFakeSendGridLayer()))
   );
 
   it.effect(

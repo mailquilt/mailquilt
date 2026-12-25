@@ -165,9 +165,9 @@ export const QUEUE_INSERT_CHUNK_SIZE = 500;
 
 export const BULK_CONFIRMATION_PRIORITY = -10;
 
-export const COMPLETED_JOB_DELETE_AFTER_SECONDS = 300;
+const COMPLETED_JOB_DELETE_AFTER_SECONDS = 300;
 
-export const QUEUE_MAINTENANCE_INTERVAL_SECONDS = 300;
+const QUEUE_MAINTENANCE_INTERVAL_SECONDS = 300;
 
 export const POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY = 2;
 
@@ -254,7 +254,7 @@ export const CAMPAIGN_QUEUE_OPTIONS = {
   retryLimit: QUEUE_RETRIES,
 };
 
-export const MAINTENANCE_EXPIRES_IN_SECONDS = 3600;
+const MAINTENANCE_EXPIRES_IN_SECONDS = 3600;
 
 export const MAINTENANCE_QUEUE_OPTIONS = {
   deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
@@ -651,8 +651,7 @@ export const readQueueConfig = Effect.gen(function* queueConfig() {
  */
 export const QueueConfigFromEnv = Layer.effectDiscard(readQueueConfig);
 
-/** Optional overrides for `createRuntimeBossOptions` (e.g. enqueue-only `api` mode). */
-export interface RuntimeBossOptions {
+interface RuntimeBossOptions {
   readonly maintenanceIntervalSeconds?: number;
   readonly registerInstance?: boolean;
   readonly schedule?: boolean;
@@ -671,18 +670,7 @@ interface RuntimeBossConstructorOptions {
   readonly useListenNotify: boolean;
 }
 
-/**
- * Runtime `PgBoss` constructor options for `BossLive`.
- *
- * Schema installation, upgrades, and BAM async index builds run during
- * `migrateOnBoot` (`migratePgBoss`) with `statement_timeout` cleared. The
- * runtime pool therefore sets `migrate: false` (verifying the schema version
- * without running DDL) and `reindex: false` (keeping `index_bloat` detection
- * warnings while preventing unbounded `REINDEX INDEX CONCURRENTLY` under the
- * role's 30s `statement_timeout`), and runs completed-job deletion maintenance
- * every 5 minutes (`maintenanceIntervalSeconds: 300`).
- */
-export const createRuntimeBossOptions = (
+const createRuntimeBossOptions = (
   db: BossDatabase,
   options?: RuntimeBossOptions
 ) => {
@@ -710,13 +698,7 @@ export const createRuntimeBossOptions = (
   return resolved;
 };
 
-/**
- * Constructor options for the short-lived `PgBoss` instance that installs or
- * migrates the `pgboss` schema during boot. Disables supervision, scheduling,
- * reindexing, and instance registration so only schema installation/migration
- * and BAM async index builds run on the dedicated pool.
- */
-export const createMigrationBossOptions = (connectionString: string) =>
+const createMigrationBossOptions = (connectionString: string) =>
   ({
     application_name: "mailquilt-queue-migrate",
     bamIntervalSeconds: MIGRATION_BAM_INTERVAL_SECONDS,
@@ -1000,13 +982,7 @@ export const acquireBoss = <T extends BossLifecycle>(
     return boss;
   });
 
-/**
- * Builds the `Bun.SQL` connection pool options for `BossLive`. Routes through
- * `DATABASE_DIRECT_URL` when set (keeping named prepared statements enabled on
- * direct Postgres sessions); falls back to `DATABASE_URL` and respects
- * `DATABASE_PREPARE` when unset.
- */
-export const createBossSqlOptions = (options: {
+const createBossSqlOptions = (options: {
   readonly directUrl: Option.Option<Redacted.Redacted<string>>;
   readonly poolMax: number;
   readonly prepare: boolean;

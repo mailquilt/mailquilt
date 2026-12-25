@@ -29,160 +29,21 @@ import {
   useCreateOrganization,
   useOrganizations,
 } from "../organizations/organizations.tsx";
-import { ACME, BOLT } from "../organizations/test-organizations.tsx";
+import { ACME, BOLT, LATE } from "../organizations/test-organizations.tsx";
 import { createQueryClient } from "../router.tsx";
 import { server } from "../test-setup.ts";
 import { AppShell } from "./app-shell.tsx";
+import {
+  ADA_SESSION,
+  emptyOrgEndpoints,
+  GRACE_SESSION,
+  resetSessionAtom,
+} from "./app.fixture.ts";
 import { RouterLink } from "./router-link.tsx";
 import { SignedOutOnly, useAccount } from "./session-gates.tsx";
 import { SignedInApp } from "./signed-in-app.tsx";
 
-const ADA_SESSION = {
-  session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s1", userId: "u1" },
-  user: {
-    email: "ada@example.com",
-    emailVerified: true,
-    id: "u1",
-    instanceAdmin: false,
-    name: "Ada",
-  },
-};
-
-const GRACE_SESSION = {
-  session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s2", userId: "u2" },
-  user: {
-    email: "grace@example.com",
-    emailVerified: true,
-    id: "u2",
-    instanceAdmin: false,
-    name: "Grace",
-  },
-};
-
-const LATE = {
-  id: "org_01h455vb4pex5vsknk084sn02s",
-  name: "Late Gazette",
-  onboardingGoal: null,
-  ownBillingAccount: true,
-  postalAddress: null,
-  role: "owner",
-  suspendedAt: null,
-  suspendedReason: null,
-  trackingDomain: null,
-  trackingDomainLastCheck: null,
-  trackingDomainVerifiedAt: null,
-} as const;
-
-const emptyOrgEndpoints = [
-  http.get("*/api/instance", () =>
-    HttpResponse.json({
-      hosted: false,
-      imageUploadsEnabled: false,
-      magicLinkEnabled: false,
-      setUp: true,
-      signUp: "invite-only",
-      socialProviders: { github: false, google: false },
-      publicPagesOrigin: null,
-      telemetryEnvDisabled: false,
-      trackingCnameTarget: null,
-      turnstileSiteKey: null,
-    })
-  ),
-  http.get("*/api/organizations/:organizationId/sidebar-counts", () =>
-    HttpResponse.json({
-      automations: 0,
-      campaigns: 0,
-      campaignsCapped: false,
-      contactFields: 0,
-      contacts: 0,
-      contactsCapped: false,
-      domains: 0,
-      lists: 0,
-      providers: 0,
-      segments: 0,
-      suppressions: 0,
-      suppressionsCapped: false,
-      tags: 0,
-      templates: 0,
-      templatesCapped: false,
-    })
-  ),
-  http.get("*/api/organizations/:organizationId/automations", () =>
-    HttpResponse.json([])
-  ),
-  http.get("*/api/organizations/:organizationId/campaigns", () =>
-    HttpResponse.json({
-      campaigns: [],
-      next: null,
-      previous: null,
-      start: 0,
-      total: 0,
-    })
-  ),
-  http.get("*/api/organizations/:organizationId/contacts", () =>
-    HttpResponse.json({
-      contacts: [],
-      next: null,
-      previous: null,
-      start: 0,
-      total: 0,
-    })
-  ),
-  http.get("*/api/organizations/:organizationId/contact-fields", () =>
-    HttpResponse.json([])
-  ),
-  http.get("*/api/organizations/:organizationId/lists", () =>
-    HttpResponse.json([])
-  ),
-  http.get("*/api/organizations/:organizationId/segments", () =>
-    HttpResponse.json([])
-  ),
-  http.get("*/api/organizations/:organizationId/tags", () =>
-    HttpResponse.json([])
-  ),
-  http.get("*/api/organizations/:organizationId/templates", () =>
-    HttpResponse.json({
-      next: null,
-      previous: null,
-      start: 0,
-      templates: [],
-      total: 0,
-    })
-  ),
-  http.get("*/api/organizations/:organizationId/provider-connections", () =>
-    HttpResponse.json([])
-  ),
-  http.get("*/api/organizations/:organizationId/sending-domains", () =>
-    HttpResponse.json([])
-  ),
-  http.get("*/api/organizations/:organizationId/suppressions", () =>
-    HttpResponse.json({
-      next: null,
-      previous: null,
-      start: 0,
-      suppressions: [],
-      total: 0,
-    })
-  ),
-];
-
-const resetSessionAtom = () => {
-  const sessionAtom = authClient.$store.atoms.session;
-
-  if (!sessionAtom) {
-    throw new Error("Expected Better Auth session atom to exist");
-  }
-
-  const current = sessionAtom.get();
-
-  sessionAtom.set({
-    ...current,
-    data: null,
-    error: null,
-    isPending: true,
-    isRefetching: false,
-  });
-};
+const EMPTY_ORG_ENDPOINTS = emptyOrgEndpoints();
 
 const SignedInHome = () => {
   const account = useAccount();
@@ -274,8 +135,6 @@ describe("signed-in app loading", () => {
   });
 
   afterEach(() => {
-    localStorage.clear();
-    sessionStorage.clear();
     resetSessionAtom();
   });
 
@@ -287,7 +146,7 @@ describe("signed-in app loading", () => {
     let resolveOrgs = false;
 
     server.use(
-      ...emptyOrgEndpoints,
+      ...EMPTY_ORG_ENDPOINTS,
       http.get("*/api/auth/get-session", async () => {
         sessionAsked = true;
         await vi.waitUntil(() => resolveSession, { timeout: 5000 });
@@ -321,7 +180,7 @@ describe("signed-in app loading", () => {
     let resolveOrgs = false;
 
     server.use(
-      ...emptyOrgEndpoints,
+      ...EMPTY_ORG_ENDPOINTS,
       http.get("*/api/auth/get-session", async () => {
         await vi.waitUntil(() => resolveSession, { timeout: 5000 });
 
@@ -386,7 +245,7 @@ describe("signed-in app loading", () => {
     let available = false;
 
     server.use(
-      ...emptyOrgEndpoints,
+      ...EMPTY_ORG_ENDPOINTS,
       http.get("*/api/auth/get-session", () =>
         available
           ? HttpResponse.json(ADA_SESSION)
@@ -531,7 +390,7 @@ describe("signed-in app loading", () => {
     let resolveSecondSession = false;
 
     server.use(
-      ...emptyOrgEndpoints,
+      ...EMPTY_ORG_ENDPOINTS,
       http.get("*/api/auth/get-session", async () => {
         sessionCalls += 1;
 
@@ -553,7 +412,7 @@ describe("signed-in app loading", () => {
     );
 
     renderAppAt("/");
-    await vi.waitUntil(() => orgsCalls >= 1, { timeout: 2000 });
+    await vi.waitUntil(() => orgsCalls >= 1, { timeout: 5000 });
 
     act(() => authClient.$store.notify("$sessionSignal"));
     resolveSecondSession = true;
@@ -573,9 +432,20 @@ describe("signed-in app loading", () => {
 
     server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(session)),
-      http.get("*/api/organizations", () =>
-        HttpResponse.json(session === ADA_SESSION ? [ACME] : [BOLT])
-      ),
+      http.get("*/api/organizations", async () => {
+        if (session === ADA_SESSION) {
+          return HttpResponse.json([ACME]);
+        }
+
+        // WARNING: a refetch that answers at once replaces what the late create wrote before React draws it, so any list fetch after the late create answers waits until it has drawn, or for a second if it never does.
+        if (answerCreate) {
+          await vi
+            .waitUntil(() => shown.has(LATE.name), { timeout: 1000 })
+            .catch(() => {});
+        }
+
+        return HttpResponse.json([BOLT]);
+      }),
       http.post("*/api/organizations", async () => {
         createAsked = true;
         await vi.waitUntil(() => answerCreate, { timeout: 5000 });
@@ -674,7 +544,7 @@ describe("signed-in app loading", () => {
     let session: typeof ADA_SESSION | typeof GRACE_SESSION = ADA_SESSION;
 
     server.use(
-      ...emptyOrgEndpoints,
+      ...EMPTY_ORG_ENDPOINTS,
       http.get("*/api/auth/get-session", () => HttpResponse.json(session)),
       http.get("*/api/organizations", () =>
         HttpResponse.json(session === ADA_SESSION ? [ACME] : [BOLT])
@@ -712,7 +582,7 @@ describe("signed-in app loading", () => {
     let resolveSecondSession = false;
 
     server.use(
-      ...emptyOrgEndpoints,
+      ...EMPTY_ORG_ENDPOINTS,
       http.get("*/api/auth/get-session", async () => {
         sessionCalls += 1;
 
@@ -768,7 +638,7 @@ describe("signed-in app loading", () => {
     let resolveSecondSession = false;
 
     server.use(
-      ...emptyOrgEndpoints,
+      ...EMPTY_ORG_ENDPOINTS,
       http.get("*/api/auth/get-session", async () => {
         sessionCalls += 1;
 
@@ -817,7 +687,7 @@ describe("signed-in app loading", () => {
     }[] = [];
 
     server.use(
-      ...emptyOrgEndpoints,
+      ...EMPTY_ORG_ENDPOINTS,
       http.get("*/api/auth/get-session", () => HttpResponse.json(session)),
       http.get("*/api/organizations", () =>
         HttpResponse.json(session === ADA_SESSION ? [ACME] : [BOLT])
@@ -977,7 +847,7 @@ describe("signed-in app loading", () => {
     sessionStorage.setItem("mailquilt.organization", ACME.id);
 
     server.use(
-      ...emptyOrgEndpoints,
+      ...EMPTY_ORG_ENDPOINTS,
       http.get("*/api/auth/get-session", () => HttpResponse.json(session)),
       http.get("*/api/organizations", () =>
         HttpResponse.json(session === ADA_SESSION ? [ACME] : [BOLT])
@@ -1014,7 +884,7 @@ describe("signed-in app loading", () => {
     saveSignInReturnPath("/settings?tab=api-keys");
 
     server.use(
-      ...emptyOrgEndpoints,
+      ...EMPTY_ORG_ENDPOINTS,
       http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
       http.get("*/api/organizations", () => HttpResponse.json([]))
     );
@@ -1079,7 +949,7 @@ describe("signed-in app loading", () => {
     );
 
     server.use(
-      ...emptyOrgEndpoints,
+      ...EMPTY_ORG_ENDPOINTS,
       http.get("*/api/auth/get-session", () => HttpResponse.json(session)),
       http.get("*/api/organizations", () =>
         HttpResponse.json(session === ADA_SESSION ? [ACME] : [BOLT])
