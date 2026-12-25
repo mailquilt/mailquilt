@@ -23,7 +23,7 @@ import {
   templateContentBytes,
   validateAutomationDefinition,
 } from "@repo/domain";
-import { Option, Schema } from "effect";
+import { Array as Arr, Option, Order, Predicate, Schema } from "effect";
 
 import { formatDateTime } from "../audience/format.ts";
 
@@ -1328,13 +1328,18 @@ const validateSendStep = (
       message: "Send email step: Enter a valid From email address.",
       stepId: step.id,
     });
-  } else if (forPublish && lookup.domains.length > 0) {
+  } else if (forPublish) {
     const domainCheck = sendingDomainStatusForEmail(
       step.fromEmail,
       lookup.domains
     );
 
-    if (!domainCheck.ready && domainCheck.domain !== "") {
+    if (domainCheck.status === "missing") {
+      issues.push({
+        message: `Send email step: Add and verify sending domain ${domainCheck.domain} under Domains before publishing.`,
+        stepId: step.id,
+      });
+    } else if (!domainCheck.ready && domainCheck.domain !== "") {
       issues.push({
         message: `Send email step: Sending domain ${domainCheck.domain} cannot send yet.`,
         stepId: step.id,
@@ -1512,6 +1517,38 @@ export const validateDraftDefinition = (
   return issues;
 };
 
+const compareEntryKeys = Order.mapInput(
+  Order.String,
+  (pair: readonly [string, unknown]) => pair[0]
+);
+
+const stableJsonStringify = (definition: AutomationDefinition) =>
+  JSON.stringify(definition, (_key, entry) => {
+    if (!Predicate.isObject(entry) || Array.isArray(entry)) {
+      return entry;
+    }
+
+    return Object.fromEntries(
+      Arr.sort(Object.entries(entry), compareEntryKeys)
+    );
+  });
+
+/**
+ * Compares two `AutomationDefinition` objects structurally independent of
+ * object key insertion order (handling `DateTime` values via JSON serialization
+ * and omitting `undefined` properties to match wire equality).
+ */
+export const areAutomationDefinitionsEqual = (
+  left: AutomationDefinition,
+  right: AutomationDefinition
+) => {
+  if (Object.is(left, right)) {
+    return true;
+  }
+
+  return stableJsonStringify(left) === stableJsonStringify(right);
+};
+
 /** Checks whether the editable draft differs from the latest published version. */
 export const hasUnpublishedVersionChanges = (
   automation: Automation,
@@ -1527,5 +1564,5 @@ export const hasUnpublishedVersionChanges = (
     trigger: automation.publishedVersion.trigger,
   };
 
-  return JSON.stringify(currentDraft) !== JSON.stringify(publishedDefinition);
+  return !areAutomationDefinitionsEqual(currentDraft, publishedDefinition);
 };

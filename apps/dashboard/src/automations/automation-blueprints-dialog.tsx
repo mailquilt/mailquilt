@@ -447,6 +447,7 @@ const BlueprintPickerField = ({
   empty,
   emptyLabel,
   emptyMessage,
+  error,
   itemPlural,
   itemSingular,
   label,
@@ -454,12 +455,14 @@ const BlueprintPickerField = ({
   options,
   placeholder,
   searchPlaceholder,
+  triggerRef,
   value,
 }: {
   readonly busy: boolean;
   readonly empty: boolean;
   readonly emptyLabel: string;
   readonly emptyMessage: string;
+  readonly error?: string;
   readonly itemPlural: string;
   readonly itemSingular: string;
   readonly label: string;
@@ -467,9 +470,11 @@ const BlueprintPickerField = ({
   readonly options: readonly SearchablePickerOption[];
   readonly placeholder: string;
   readonly searchPlaceholder: string;
+  readonly triggerRef?: React.RefObject<HTMLButtonElement | null>;
   readonly value: string;
 }) => {
   const labelId = useId();
+  const errorId = useId();
   const selected = options.find((item) => item.id === value);
 
   return (
@@ -478,9 +483,11 @@ const BlueprintPickerField = ({
         {label}
       </span>
       <SearchablePicker
+        aria-describedby={error === undefined ? undefined : errorId}
         aria-labelledby={labelId}
         disabled={busy || empty}
         emptyMessage={emptyMessage}
+        invalid={error !== undefined}
         itemPlural={itemPlural}
         itemSingular={itemSingular}
         label={label}
@@ -490,24 +497,56 @@ const BlueprintPickerField = ({
         searchPlaceholder={searchPlaceholder}
         triggerClassName="w-full max-sm:h-11 pointer-coarse:h-11"
         triggerDataEmpty={empty || selected === undefined}
+        triggerRef={triggerRef}
         triggerValue={
           empty ? emptyLabel : formatTriggerValue(selected, placeholder)
         }
         value={value}
       />
+      {error === undefined ? null : (
+        <p className="text-xs text-kumo-danger" id={errorId} role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 };
 
 const BlueprintMissingBanner = ({
+  listsFailed,
   missingList,
   missingTag,
   onNavigate,
+  tagsFailed,
 }: {
+  readonly listsFailed: boolean;
   readonly missingList: boolean;
   readonly missingTag: boolean;
   readonly onNavigate: (to: "/lists" | "/tags") => void;
+  readonly tagsFailed: boolean;
 }) => {
+  if (missingList && listsFailed) {
+    return (
+      <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
+        <p className="text-sm leading-snug text-pretty">
+          Lists didn’t load. Retry from the Automations page before using a
+          list-triggered blueprint.
+        </p>
+      </Banner>
+    );
+  }
+
+  if (missingTag && tagsFailed) {
+    return (
+      <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
+        <p className="text-sm leading-snug text-pretty">
+          Tags didn’t load. Retry from the Automations page before using a
+          tag-triggered blueprint.
+        </p>
+      </Banner>
+    );
+  }
+
   if (!missingList && !missingTag) {
     return null;
   }
@@ -569,6 +608,7 @@ const BlueprintSetupFields = ({
   listId,
   listOptions,
   listsEmpty,
+  listsFailed,
   name,
   nameError,
   nameInputRef,
@@ -582,7 +622,12 @@ const BlueprintSetupFields = ({
   tagId,
   tagOptions,
   tagsEmpty,
+  tagsFailed,
+  targetError,
+  targetPickerRef,
+  targetTagError,
   targetTagId,
+  targetTagPickerRef,
   triggerKind,
 }: {
   readonly apiError: string | null;
@@ -595,6 +640,7 @@ const BlueprintSetupFields = ({
   readonly listId: string;
   readonly listOptions: readonly SearchablePickerOption[];
   readonly listsEmpty: boolean;
+  readonly listsFailed: boolean;
   readonly name: string;
   readonly nameError: string | undefined;
   readonly nameInputRef: React.RefObject<HTMLInputElement | null>;
@@ -608,7 +654,12 @@ const BlueprintSetupFields = ({
   readonly tagId: string;
   readonly tagOptions: readonly SearchablePickerOption[];
   readonly tagsEmpty: boolean;
+  readonly tagsFailed: boolean;
+  readonly targetError: string | undefined;
+  readonly targetPickerRef: React.RefObject<HTMLButtonElement | null>;
+  readonly targetTagError: string | undefined;
   readonly targetTagId: string;
+  readonly targetTagPickerRef: React.RefObject<HTMLButtonElement | null>;
   readonly triggerKind: "event_recorded" | "list_joined" | "tag_added";
 }) => {
   const nameId = useId();
@@ -680,8 +731,9 @@ const BlueprintSetupFields = ({
           <BlueprintPickerField
             busy={busy}
             empty={listsEmpty}
-            emptyLabel="No lists yet"
+            emptyLabel={listsFailed ? "Lists didn’t load" : "No lists yet"}
             emptyMessage="No lists match."
+            error={targetError}
             itemPlural="lists"
             itemSingular="list"
             label="Trigger list"
@@ -689,6 +741,7 @@ const BlueprintSetupFields = ({
             options={listOptions}
             placeholder="Choose a list"
             searchPlaceholder="Filter lists…"
+            triggerRef={targetPickerRef}
             value={listId}
           />
         ) : null}
@@ -698,8 +751,9 @@ const BlueprintSetupFields = ({
             <BlueprintPickerField
               busy={busy}
               empty={tagsEmpty}
-              emptyLabel="No tags yet"
+              emptyLabel={tagsFailed ? "Tags didn’t load" : "No tags yet"}
               emptyMessage="No tags match."
+              error={targetError}
               itemPlural="tags"
               itemSingular="tag"
               label="Trigger tag"
@@ -707,13 +761,15 @@ const BlueprintSetupFields = ({
               options={tagOptions}
               placeholder="Choose a tag"
               searchPlaceholder="Filter tags…"
+              triggerRef={targetPickerRef}
               value={tagId}
             />
             <BlueprintPickerField
               busy={busy}
               empty={tagsEmpty}
-              emptyLabel="No tags yet"
+              emptyLabel={tagsFailed ? "Tags didn’t load" : "No tags yet"}
               emptyMessage="No tags match."
+              error={targetTagError}
               itemPlural="tags"
               itemSingular="tag"
               label="Tag to apply"
@@ -721,6 +777,7 @@ const BlueprintSetupFields = ({
               options={tagOptions}
               placeholder="Choose a tag"
               searchPlaceholder="Filter tags…"
+              triggerRef={targetTagPickerRef}
               value={targetTagId}
             />
           </>
@@ -813,6 +870,7 @@ interface AutomationBlueprintsDialogProps {
   readonly connections: readonly ProviderConnection[];
   readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly lists: readonly List[];
+  readonly listsFailed?: boolean;
   readonly onCreated: (automation: {
     readonly id: AutomationSummary["id"];
     readonly name: string;
@@ -822,6 +880,7 @@ interface AutomationBlueprintsDialogProps {
   readonly open: boolean;
   readonly organization: Organization;
   readonly tags: readonly Tag[];
+  readonly tagsFailed?: boolean;
 }
 
 /**
@@ -833,12 +892,14 @@ export const AutomationBlueprintsDialog = ({
   connections,
   finalFocus,
   lists,
+  listsFailed = false,
   onCreated,
   onExited,
   onOpenChange,
   open,
   organization,
   tags,
+  tagsFailed = false,
 }: AutomationBlueprintsDialogProps) => {
   const create = useCreateAutomation(organization.id);
   const navigate = useNavigate();
@@ -863,11 +924,15 @@ export const AutomationBlueprintsDialog = ({
   const [eventName, setEventName] = useState(DEFAULT_ONBOARDING_EVENT_NAME);
   const [nameError, setNameError] = useState<string | undefined>();
   const [eventError, setEventError] = useState<string | undefined>();
+  const [targetError, setTargetError] = useState<string | undefined>();
+  const [targetTagError, setTargetTagError] = useState<string | undefined>();
 
   const railFocusRef = useRef<HTMLButtonElement | null>(null);
   const selectFocusRef = useRef<HTMLSelectElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const eventInputRef = useRef<HTMLInputElement | null>(null);
+  const targetPickerRef = useRef<HTMLButtonElement | null>(null);
+  const targetTagPickerRef = useRef<HTMLButtonElement | null>(null);
 
   const listOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
@@ -960,6 +1025,8 @@ export const AutomationBlueprintsDialog = ({
     setName(next.name);
     setNameError(undefined);
     setEventError(undefined);
+    setTargetError(undefined);
+    setTargetTagError(undefined);
 
     if (create.isError) {
       create.reset();
@@ -998,10 +1065,18 @@ export const AutomationBlueprintsDialog = ({
         setNameError(result.error);
         nameInputRef.current?.focus();
         nameInputRef.current?.scrollIntoView({ block: "center" });
-      } else {
+      } else if (result.field === "targetTag") {
+        setTargetTagError(result.error);
+        targetTagPickerRef.current?.focus();
+        targetTagPickerRef.current?.scrollIntoView({ block: "center" });
+      } else if (selected.triggerKind === "event_recorded") {
         setEventError(result.error);
         eventInputRef.current?.focus();
         eventInputRef.current?.scrollIntoView({ block: "center" });
+      } else {
+        setTargetError(result.error);
+        targetPickerRef.current?.focus();
+        targetPickerRef.current?.scrollIntoView({ block: "center" });
       }
 
       return;
@@ -1009,6 +1084,8 @@ export const AutomationBlueprintsDialog = ({
 
     setNameError(undefined);
     setEventError(undefined);
+    setTargetError(undefined);
+    setTargetTagError(undefined);
 
     create.mutate(result.draft, {
       onSuccess: (created) => {
@@ -1020,9 +1097,11 @@ export const AutomationBlueprintsDialog = ({
 
   const missingBanner = (
     <BlueprintMissingBanner
+      listsFailed={listsFailed}
       missingList={missingList}
       missingTag={missingTag}
       onNavigate={handleNavigateToResource}
+      tagsFailed={tagsFailed}
     />
   );
 
@@ -1041,6 +1120,7 @@ export const AutomationBlueprintsDialog = ({
       listId={resolvedListId}
       listOptions={listOptions}
       listsEmpty={listsEmpty}
+      listsFailed={listsFailed}
       name={name}
       nameError={nameError}
       nameInputRef={nameInputRef}
@@ -1051,7 +1131,13 @@ export const AutomationBlueprintsDialog = ({
           setEventError(undefined);
         }
       }}
-      onListChange={setListId}
+      onListChange={(value) => {
+        setListId(value);
+
+        if (targetError !== undefined) {
+          setTargetError(undefined);
+        }
+      }}
       onNameChange={(value) => {
         setName(value);
 
@@ -1060,13 +1146,30 @@ export const AutomationBlueprintsDialog = ({
         }
       }}
       onSubmit={handleSubmit}
-      onTagChange={setTagId}
-      onTargetTagChange={setTargetTagId}
+      onTagChange={(value) => {
+        setTagId(value);
+
+        if (targetError !== undefined) {
+          setTargetError(undefined);
+        }
+      }}
+      onTargetTagChange={(value) => {
+        setTargetTagId(value);
+
+        if (targetTagError !== undefined) {
+          setTargetTagError(undefined);
+        }
+      }}
       showProviderSummary={showProviderSummary}
       tagId={resolvedTagId}
       tagOptions={tagOptions}
       tagsEmpty={tagsEmpty}
+      tagsFailed={tagsFailed}
+      targetError={targetError}
+      targetPickerRef={targetPickerRef}
+      targetTagError={targetTagError}
       targetTagId={resolvedTargetTagId}
+      targetTagPickerRef={targetTagPickerRef}
       triggerKind={selected.triggerKind}
     />
   );

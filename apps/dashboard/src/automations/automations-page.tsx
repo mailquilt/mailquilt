@@ -41,6 +41,7 @@ import {
   WarningIcon,
 } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
@@ -112,6 +113,18 @@ const isStatusFilter = (value: string): value is StatusFilter =>
   value === "paused" ||
   value === "draft" ||
   value === "archived";
+
+const formatFailedResources = (labels: readonly string[]) => {
+  if (labels.length === 1) {
+    return labels[0] ?? "";
+  }
+
+  if (labels.length === 2) {
+    return `${labels[0]} and ${labels[1]}`;
+  }
+
+  return `${labels.slice(0, -1).join(", ")}, and ${labels.at(-1)}`;
+};
 
 const isTriggerKind = (value: string): value is TriggerKind =>
   TRIGGER_KINDS.some((candidate) => candidate === value);
@@ -313,9 +326,11 @@ const StarterTriggerTargetField = ({
   excludeMachineOpens,
   fieldKey,
   fields,
+  fieldsFailed,
   linkUrl,
   listId,
   lists,
+  listsFailed,
   onEventNameChange,
   onExcludeMachineOpensChange,
   onFieldKeyChange,
@@ -324,6 +339,7 @@ const StarterTriggerTargetField = ({
   onTagIdChange,
   tagId,
   tags,
+  tagsFailed,
   targetError,
   targetErrorId,
   triggerKind,
@@ -332,9 +348,11 @@ const StarterTriggerTargetField = ({
   readonly excludeMachineOpens: boolean;
   readonly fieldKey: string;
   readonly fields: readonly ContactField[];
+  readonly fieldsFailed: boolean;
   readonly linkUrl: string;
   readonly listId: string;
   readonly lists: readonly List[];
+  readonly listsFailed: boolean;
   readonly onEventNameChange: (value: string) => void;
   readonly onExcludeMachineOpensChange: (value: boolean) => void;
   readonly onFieldKeyChange: (value: string) => void;
@@ -343,6 +361,7 @@ const StarterTriggerTargetField = ({
   readonly onTagIdChange: (value: string) => void;
   readonly tagId: string;
   readonly tags: readonly Tag[];
+  readonly tagsFailed: boolean;
   readonly targetError: string | undefined;
   readonly targetErrorId: string;
   readonly triggerKind: TriggerKind;
@@ -370,7 +389,11 @@ const StarterTriggerTargetField = ({
   if (triggerKind === "list_joined") {
     return (
       <StarterSearchableField
-        emptyListMessage="No lists yet. Create a list first or choose another trigger type."
+        emptyListMessage={
+          listsFailed
+            ? "Lists didn’t load. Retry from the Automations page or choose another trigger type."
+            : "No lists yet. Create a list first or choose another trigger type."
+        }
         emptySearchMessage="No lists match."
         itemPlural="lists"
         itemSingular="list"
@@ -389,7 +412,11 @@ const StarterTriggerTargetField = ({
   if (triggerKind === "tag_added" || triggerKind === "tag_removed") {
     return (
       <StarterSearchableField
-        emptyListMessage="No tags yet. Create a tag first or choose another trigger type."
+        emptyListMessage={
+          tagsFailed
+            ? "Tags didn’t load. Retry from the Automations page or choose another trigger type."
+            : "No tags yet. Create a tag first or choose another trigger type."
+        }
         emptySearchMessage="No tags match."
         itemPlural="tags"
         itemSingular="tag"
@@ -409,8 +436,9 @@ const StarterTriggerTargetField = ({
     if (fields.length === 0) {
       return (
         <p className="text-sm text-kumo-subtle">
-          No custom fields yet. Create a custom field first or choose another
-          trigger type.
+          {fieldsFailed
+            ? "Contact fields didn’t load. Retry from the Automations page or choose another trigger type."
+            : "No custom fields yet. Create a custom field first or choose another trigger type."}
         </p>
       );
     }
@@ -519,30 +547,81 @@ const StarterTriggerTargetField = ({
   );
 };
 
+const NewAutomationNameField = ({
+  name,
+  nameError,
+  nameErrorId,
+  nameId,
+  nameLabelId,
+  nameRef,
+  onChange,
+}: {
+  readonly name: string;
+  readonly nameError: string | undefined;
+  readonly nameErrorId: string;
+  readonly nameId: string;
+  readonly nameLabelId: string;
+  readonly nameRef: React.RefObject<HTMLInputElement | null>;
+  readonly onChange: (value: string) => void;
+}) => (
+  <div className="flex flex-col gap-1.5">
+    <label
+      className="text-base font-medium text-kumo-strong"
+      htmlFor={nameId}
+      id={nameLabelId}
+    >
+      Automation name
+    </label>
+    <Input
+      aria-describedby={nameError === undefined ? undefined : nameErrorId}
+      aria-invalid={nameError !== undefined || undefined}
+      aria-labelledby={nameLabelId}
+      autoComplete="off"
+      className={`${INPUT_CLASS} ${nameError === undefined ? "" : "!ring-kumo-danger"}`}
+      id={nameId}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder="New contact welcome"
+      ref={nameRef}
+      value={name}
+    />
+    {nameError === undefined ? null : (
+      <p className="text-sm text-kumo-danger" id={nameErrorId} role="alert">
+        {nameError}
+      </p>
+    )}
+  </div>
+);
+
 const NewAutomationDialog = ({
   connections,
   fields,
+  fieldsFailed = false,
   finalFocus,
   initialEventName,
   lists,
+  listsFailed = false,
   onCreated,
   onExited,
   onOpenChange,
   open,
   organization,
   tags,
+  tagsFailed = false,
 }: {
   readonly connections: readonly ProviderConnection[];
   readonly fields: readonly ContactField[];
+  readonly fieldsFailed?: boolean;
   readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly initialEventName?: string;
   readonly lists: readonly List[];
+  readonly listsFailed?: boolean;
   readonly onCreated: (automationId: AutomationSummary["id"]) => void;
   readonly onExited: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
   readonly organization: Organization;
   readonly tags: readonly Tag[];
+  readonly tagsFailed?: boolean;
 }) => {
   const create = useCreateAutomation(organization.id);
   const toasts = useConfirmationToast();
@@ -571,9 +650,79 @@ const NewAutomationDialog = ({
   const [excludeMachineOpens, setExcludeMachineOpens] = useState(true);
   const [nameError, setNameError] = useState<string | undefined>();
   const [targetError, setTargetError] = useState<string | undefined>();
+  const [prevOpen, setPrevOpen] = useState(open);
+
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+
+    if (open) {
+      setTriggerKind(defaultTriggerKind);
+      setEventName(initialEventName ?? "signed_up");
+      setNameError(undefined);
+      setTargetError(undefined);
+    }
+  }
 
   const defaultConnection =
     connections.find((item) => item.defaultForCampaigns) ?? connections.at(0);
+
+  const handleCreateSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (create.isPending) {
+      return;
+    }
+
+    const trimmedName = name.trim();
+
+    if (trimmedName === "") {
+      setNameError("Enter an automation name.");
+      nameRef.current?.focus();
+
+      return;
+    }
+
+    if (trimmedName.length > 100) {
+      setNameError("Use at most 100 characters.");
+      nameRef.current?.focus();
+
+      return;
+    }
+
+    const triggerResult = buildStarterTrigger({
+      eventName,
+      excludeMachineOpens,
+      fieldKey,
+      linkUrl,
+      listId,
+      tagId,
+      triggerKind,
+    });
+
+    if (!triggerResult.ok) {
+      setTargetError(triggerResult.error);
+
+      return;
+    }
+
+    create.mutate(
+      {
+        definition: {
+          entryStepId: null,
+          steps: [],
+          trigger: triggerResult.trigger,
+        },
+        name: trimmedName,
+        providerConnectionId: defaultConnection?.id ?? null,
+      },
+      {
+        onSuccess: (created) => {
+          toasts.add({ title: `Created ${created.name}` });
+          onCreated(created.id);
+        },
+      }
+    );
+  };
 
   return (
     <ActionDialog
@@ -592,100 +741,23 @@ const NewAutomationDialog = ({
         className="flex flex-col gap-4"
         id={formId}
         noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-
-          if (create.isPending) {
-            return;
-          }
-
-          const trimmedName = name.trim();
-
-          if (trimmedName === "") {
-            setNameError("Enter an automation name.");
-            nameRef.current?.focus();
-
-            return;
-          }
-
-          if (trimmedName.length > 100) {
-            setNameError("Use at most 100 characters.");
-            nameRef.current?.focus();
-
-            return;
-          }
-
-          const triggerResult = buildStarterTrigger({
-            eventName,
-            excludeMachineOpens,
-            fieldKey,
-            linkUrl,
-            listId,
-            tagId,
-            triggerKind,
-          });
-
-          if (!triggerResult.ok) {
-            setTargetError(triggerResult.error);
-
-            return;
-          }
-
-          create.mutate(
-            {
-              definition: {
-                entryStepId: null,
-                steps: [],
-                trigger: triggerResult.trigger,
-              },
-              name: trimmedName,
-              providerConnectionId: defaultConnection?.id ?? null,
-            },
-            {
-              onSuccess: (created) => {
-                toasts.add({ title: `Created ${created.name}` });
-                onCreated(created.id);
-              },
-            }
-          );
-        }}
+        onSubmit={handleCreateSubmit}
       >
-        <div className="flex flex-col gap-1.5">
-          <label
-            className="text-base font-medium text-kumo-strong"
-            htmlFor={nameId}
-            id={nameLabelId}
-          >
-            Automation name
-          </label>
-          <Input
-            aria-describedby={nameError === undefined ? undefined : nameErrorId}
-            aria-invalid={nameError !== undefined || undefined}
-            aria-labelledby={nameLabelId}
-            autoComplete="off"
-            className={`${INPUT_CLASS} ${nameError === undefined ? "" : "!ring-kumo-danger"}`}
-            id={nameId}
-            onChange={(event) => {
-              setName(event.target.value);
+        <NewAutomationNameField
+          name={name}
+          nameError={nameError}
+          nameErrorId={nameErrorId}
+          nameId={nameId}
+          nameLabelId={nameLabelId}
+          nameRef={nameRef}
+          onChange={(value) => {
+            setName(value);
 
-              if (nameError !== undefined) {
-                setNameError(undefined);
-              }
-            }}
-            placeholder="New contact welcome"
-            ref={nameRef}
-            value={name}
-          />
-          {nameError === undefined ? null : (
-            <p
-              className="text-sm text-kumo-danger"
-              id={nameErrorId}
-              role="alert"
-            >
-              {nameError}
-            </p>
-          )}
-        </div>
+            if (nameError !== undefined) {
+              setNameError(undefined);
+            }
+          }}
+        />
 
         <LabeledSelect
           className="w-full"
@@ -711,9 +783,11 @@ const NewAutomationDialog = ({
           excludeMachineOpens={excludeMachineOpens}
           fieldKey={fieldKey}
           fields={fields}
+          fieldsFailed={fieldsFailed}
           linkUrl={linkUrl}
           listId={listId}
           lists={lists}
+          listsFailed={listsFailed}
           onEventNameChange={(value) => {
             setEventName(value);
             setTargetError(undefined);
@@ -737,6 +811,7 @@ const NewAutomationDialog = ({
           }}
           tagId={tagId}
           tags={tags}
+          tagsFailed={tagsFailed}
           targetError={targetError}
           targetErrorId={targetErrorId}
           triggerKind={triggerKind}
@@ -912,14 +987,14 @@ const DeleteIndexDialog = ({
 
 const AutomationRow = ({
   automation,
-  busyActionId,
+  isRowBusy,
   onArchive,
   onDelete,
   onPause,
   onResume,
 }: {
   readonly automation: AutomationSummary;
-  readonly busyActionId: string | null;
+  readonly isRowBusy: boolean;
   readonly onArchive: (
     item: AutomationSummary,
     trigger: HTMLButtonElement | null
@@ -932,7 +1007,6 @@ const AutomationRow = ({
   readonly onResume: (item: AutomationSummary) => void;
 }) => {
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const isRowBusy = busyActionId === automation.id;
   const isArchived = automation.status === "archived";
   const isDraft = automation.status === "draft";
 
@@ -1035,6 +1109,7 @@ const AutomationRow = ({
 
               {automation.status === "active" ? (
                 <DropdownMenu.Item
+                  disabled={isRowBusy}
                   icon={PauseIcon}
                   onClick={() => onPause(automation)}
                 >
@@ -1044,6 +1119,7 @@ const AutomationRow = ({
 
               {automation.status === "paused" ? (
                 <DropdownMenu.Item
+                  disabled={isRowBusy}
                   icon={PlayIcon}
                   onClick={() => onResume(automation)}
                 >
@@ -1055,6 +1131,7 @@ const AutomationRow = ({
 
               {isDraft ? (
                 <DropdownMenu.Item
+                  disabled={isRowBusy}
                   icon={TrashIcon}
                   onClick={() => onDelete(automation, menuButtonRef.current)}
                   variant="danger"
@@ -1063,6 +1140,7 @@ const AutomationRow = ({
                 </DropdownMenu.Item>
               ) : (
                 <DropdownMenu.Item
+                  disabled={isRowBusy}
                   icon={ArchiveIcon}
                   onClick={() => onArchive(automation, menuButtonRef.current)}
                   variant="danger"
@@ -1076,6 +1154,33 @@ const AutomationRow = ({
       </div>
     </div>
   );
+};
+
+const runRowMutation = async ({
+  action,
+  clearBusy,
+  fallbackError,
+  onError,
+  onSuccess,
+}: {
+  readonly action: () => Promise<void>;
+  readonly clearBusy: () => void;
+  readonly fallbackError: string;
+  readonly onError: (message: string) => void;
+  readonly onSuccess: () => void;
+}) => {
+  try {
+    await action();
+    onSuccess();
+  } catch (error) {
+    onError(
+      error instanceof Error
+        ? automationErrorMessage(error, fallbackError)
+        : fallbackError
+    );
+  } finally {
+    clearBusy();
+  }
 };
 
 /**
@@ -1104,12 +1209,17 @@ export const AutomationsPage = ({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchText, setSearchText] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
-  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+
+  const [busyActionIds, setBusyActionIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+
+  const busyActionIdsRef = useRef<Set<string>>(new Set());
   const [prefillEvent, setPrefillEvent] = useState(initialEventName);
 
   const createDialog = useDialog();
   const createTriggerRef = useRef<HTMLButtonElement>(null);
-  const openedForEventRef = useRef(false);
+  const openedForEventRef = useRef<string | undefined>(undefined);
 
   const blueprintsDialog = useDialog();
   const browseBlueprintsRef = useRef<HTMLButtonElement>(null);
@@ -1160,18 +1270,32 @@ export const AutomationsPage = ({
   );
 
   const failed = failedWithoutRealData(automations);
+  const listsFailed = failedWithoutRealData(lists);
+  const tagsFailed = failedWithoutRealData(tags);
+  const fieldsFailed = failedWithoutRealData(fields);
+  const connectionsFailed = failedWithoutRealData(connections);
+
+  const failedSupporting = [
+    ...(listsFailed ? [{ label: "lists", query: lists }] : []),
+    ...(tagsFailed ? [{ label: "tags", query: tags }] : []),
+    ...(fieldsFailed ? [{ label: "contact fields", query: fields }] : []),
+    ...(connectionsFailed
+      ? [{ label: "provider connections", query: connections }]
+      : []),
+  ];
 
   useEffect(() => {
-    if (
-      loading ||
-      failed ||
-      initialEventName === undefined ||
-      openedForEventRef.current
-    ) {
+    if (initialEventName === undefined) {
+      openedForEventRef.current = undefined;
+
       return;
     }
 
-    openedForEventRef.current = true;
+    if (loading || failed || openedForEventRef.current === initialEventName) {
+      return;
+    }
+
+    openedForEventRef.current = initialEventName;
     setPrefillEvent(initialEventName);
     createDialog.setOpen(true);
   }, [createDialog, failed, initialEventName, loading]);
@@ -1182,19 +1306,35 @@ export const AutomationsPage = ({
 
   const total = failed ? 0 : (automationsData?.length ?? 0);
 
+  const markRowBusy = (id: string) => {
+    if (busyActionIdsRef.current.has(id)) {
+      return false;
+    }
+
+    busyActionIdsRef.current.add(id);
+    setBusyActionIds(new Set(busyActionIdsRef.current));
+
+    return true;
+  };
+
+  const clearRowBusy = (id: string) => {
+    busyActionIdsRef.current.delete(id);
+    setBusyActionIds(new Set(busyActionIdsRef.current));
+  };
+
   const handlePause = (item: AutomationSummary) => {
+    if (!markRowBusy(item.id)) {
+      return;
+    }
+
     setActionError(null);
-    setBusyActionId(item.id);
-    pause.mutate(item.id, {
-      onError: (error) => {
-        setActionError(
-          automationErrorMessage(
-            error,
-            `Mailquilt couldn’t pause ${item.name}. Try again.`
-          )
-        );
+    void runRowMutation({
+      action: async () => {
+        await pause.mutateAsync(item.id);
       },
-      onSettled: () => setBusyActionId(null),
+      clearBusy: () => clearRowBusy(item.id),
+      fallbackError: `Mailquilt couldn’t pause ${item.name}. Try again.`,
+      onError: setActionError,
       onSuccess: () => {
         toasts.add({ title: `Paused ${item.name}` });
       },
@@ -1202,18 +1342,18 @@ export const AutomationsPage = ({
   };
 
   const handleResume = (item: AutomationSummary) => {
+    if (!markRowBusy(item.id)) {
+      return;
+    }
+
     setActionError(null);
-    setBusyActionId(item.id);
-    resume.mutate(item.id, {
-      onError: (error) => {
-        setActionError(
-          automationErrorMessage(
-            error,
-            `Mailquilt couldn’t resume ${item.name}. Try again.`
-          )
-        );
+    void runRowMutation({
+      action: async () => {
+        await resume.mutateAsync(item.id);
       },
-      onSettled: () => setBusyActionId(null),
+      clearBusy: () => clearRowBusy(item.id),
+      fallbackError: `Mailquilt couldn’t resume ${item.name}. Try again.`,
+      onError: setActionError,
       onSuccess: () => {
         toasts.add({ title: `Resumed ${item.name}` });
       },
@@ -1248,6 +1388,37 @@ export const AutomationsPage = ({
     </Button>
   );
 
+  const supportingFailureBanner =
+    failedSupporting.length === 0 ? null : (
+      <div className="mb-3">
+        <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm">
+              Couldn’t load{" "}
+              {formatFailedResources(
+                failedSupporting.map(({ label }) => label)
+              )}
+              . Some trigger pickers and blueprints may be unavailable.
+            </p>
+            <BusyButton
+              busy={failedSupporting.some(({ query }) => query.isFetching)}
+              busyLabel="Retrying…"
+              onClick={() => {
+                for (const { query } of failedSupporting) {
+                  void query.refetch();
+                }
+              }}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Try again
+            </BusyButton>
+          </div>
+        </Banner>
+      </div>
+    );
+
   const body = () => {
     if (failed) {
       return (
@@ -1255,8 +1426,15 @@ export const AutomationsPage = ({
           <LoadFailed
             onRetry={() => {
               void automations.refetch();
+
+              for (const { query } of failedSupporting) {
+                void query.refetch();
+              }
             }}
-            retrying={automations.isFetching}
+            retrying={
+              automations.isFetching ||
+              failedSupporting.some(({ query }) => query.isFetching)
+            }
             title="Your automations didn’t load"
           />
         </TableRegion>
@@ -1265,23 +1443,27 @@ export const AutomationsPage = ({
 
     if (total === 0) {
       return (
-        <TableRegion bordered label="Automations">
-          <EmptyState
-            actions={
-              <>
-                {newAutomationButton}
-                {browseBlueprintsButton}
-              </>
-            }
-            description="Start from a tested blueprint or build a flow from scratch with triggers, emails, waits, and branches."
-            title="No automations yet"
-          />
-        </TableRegion>
+        <>
+          {supportingFailureBanner}
+          <TableRegion bordered label="Automations">
+            <EmptyState
+              actions={
+                <>
+                  {newAutomationButton}
+                  {browseBlueprintsButton}
+                </>
+              }
+              description="Start from a tested blueprint or build a flow from scratch with triggers, emails, waits, and branches."
+              title="No automations yet"
+            />
+          </TableRegion>
+        </>
       );
     }
 
     return (
       <>
+        {supportingFailureBanner}
         {actionError === null ? null : (
           <div className="mb-3">
             <Banner
@@ -1433,7 +1615,7 @@ export const AutomationsPage = ({
                 {filtered.map((item) => (
                   <AutomationRow
                     automation={item}
-                    busyActionId={busyActionId}
+                    isRowBusy={busyActionIds.has(item.id)}
                     key={item.id}
                     onArchive={(target, trigger) => {
                       archiveTriggerRef.current = trigger;
@@ -1480,6 +1662,7 @@ export const AutomationsPage = ({
         finalFocus={browseBlueprintsRef}
         key={blueprintsDialog.key}
         lists={lists.data ?? []}
+        listsFailed={listsFailed}
         onCreated={({ id }) => {
           blueprintsDialog.handleOpenChange(false);
           void navigate({
@@ -1492,15 +1675,18 @@ export const AutomationsPage = ({
         open={blueprintsDialog.open}
         organization={organization}
         tags={tags.data ?? []}
+        tagsFailed={tagsFailed}
       />
 
       <NewAutomationDialog
         connections={connections.data ?? []}
         fields={fields.data ?? []}
+        fieldsFailed={fieldsFailed}
         finalFocus={createTriggerRef}
         initialEventName={prefillEvent}
         key={createDialog.key}
         lists={lists.data ?? []}
+        listsFailed={listsFailed}
         onCreated={(automationId) => {
           createDialog.handleOpenChange(false);
           void navigate({
@@ -1522,6 +1708,7 @@ export const AutomationsPage = ({
         open={createDialog.open}
         organization={organization}
         tags={tags.data ?? []}
+        tagsFailed={tagsFailed}
       />
 
       <ArchiveIndexDialog
