@@ -449,7 +449,32 @@ export const makeCampaignDispatchMethods = (deps: {
       (outcome) => "failed" in outcome && outcome.syncBounce !== undefined
     );
 
-    // WARNING: lock order matches `DeliveryFeedbackLive.recordFor` (`campaign_recipients` -> `campaign_totals` -> `campaigns`) via CTE data dependencies (`updated_campaign` reads `totals`, which reads `recorded`), preventing AB-BA 40P01 deadlocks across concurrent batches.
+    const engagementContactIds = [
+      ...new Set(
+        sortedOutcomes
+          .filter(
+            (outcome) => "sent" in outcome || outcome.syncBounce !== undefined
+          )
+          .map((outcome) => outcome.contactId)
+      ),
+    ];
+
+    // WARNING: lock order matches `ContactsLive.remove` and `DeliveryFeedbackLive.recordBatchInTx` (`contacts` FOR KEY SHARE ascending -> `campaign_recipients` -> `campaign_totals` -> `campaigns` -> `contact_engagement`), preventing AB-BA 40P01 deadlocks across concurrent batches and deletes.
+    const lockContactsForEngagement =
+      engagementContactIds.length === 0
+        ? Effect.void
+        : db
+            .execute(sql`
+              select c.id
+              from ${contacts} as c
+              inner join jsonb_array_elements_text(${JSON.stringify(engagementContactIds)}::jsonb) as k(id)
+                on c.id = k.id
+              where c.organization_id = ${organization}
+              order by c.id asc
+              for key share of c
+            `)
+            .pipe(Effect.asVoid);
+
     const executeBulkWrite = db.execute<{
       readonly complained: number | null;
       readonly delta_sent: number;
@@ -607,52 +632,34 @@ export const makeCampaignDispatchMethods = (deps: {
     left join totals t on true
   `);
 
-    if (!hasSyncBounce) {
-      return Effect.gen(function* recordNonBounceBatch() {
-        const { rows } = yield* executeBulkWrite;
-        const [row] = rows;
-        const recordedSent = row?.delta_sent ?? 0;
-        const totals = toTotalsRow(row);
-
-        if (
-          totals === undefined ||
-          (totals.hard_bounced === 0 && totals.complained === 0)
-        ) {
-          return {
-            autoPaused: Option.none<AutoPausedCampaign>(),
-            recordedSent,
-          };
-        }
-
-        return {
-          autoPaused: yield* tryAutoPauseCampaign(organization, id, totals),
-          recordedSent,
-        };
-      });
-    }
-
     return db.transaction(() =>
-      Effect.gen(function* recordBatchWithSyncBounces() {
+      Effect.gen(function* recordBatchInTx() {
+        yield* lockContactsForEngagement;
+
         const { rows } = yield* executeBulkWrite;
         const [row] = rows;
         const recordedSent = row?.delta_sent ?? 0;
-        const syncBounces = row?.sync_bounces ?? [];
-
-        const hasHardBounce = syncBounces.some(
-          (bounce) => bounce.syncBounce === "hard-bounce"
-        );
-
-        yield* suppressAddressesForFeedbackBatch(
-          db,
-          random,
-          organization,
-          syncBounces.map((bounce) => ({
-            email: bounce.email,
-            kind: bounce.syncBounce,
-          }))
-        );
-
         const totals = toTotalsRow(row);
+
+        let hasHardBounce = false;
+
+        if (hasSyncBounce) {
+          const syncBounces = row?.sync_bounces ?? [];
+
+          hasHardBounce = syncBounces.some(
+            (bounce) => bounce.syncBounce === "hard-bounce"
+          );
+
+          yield* suppressAddressesForFeedbackBatch(
+            db,
+            random,
+            organization,
+            syncBounces.map((bounce) => ({
+              email: bounce.email,
+              kind: bounce.syncBounce,
+            }))
+          );
+        }
 
         if (
           totals === undefined ||

@@ -399,6 +399,11 @@ export const makeBillingAccountMethods = (deps: {
           const [joined] = yield* db
             .select({
               account: billingAccounts,
+              organizationCount: sql<number>`(
+                select count(*)::int
+                from organizations as sibling
+                where sibling.billing_account_id = ${billingAccounts.id}
+              )`,
               ownerEmail: users.email,
             })
             .from(organizations)
@@ -418,13 +423,11 @@ export const makeBillingAccountMethods = (deps: {
             joined.account.ownerUserId !== null &&
             joined.account.ownerUserId === actingUserId;
 
-          const count = isBillingAccountOwner
-            ? yield* shared.countOrganizations(joined.account.id)
-            : 1;
+          const actualOrgCount = toSafeCount(joined.organizationCount);
 
           const payload = yield* buildBillingAccountPayload(
             joined.account,
-            count
+            actualOrgCount
           ).pipe(Effect.orDie);
 
           const redactedPayload = redactBillingAccountPayloadForNonOwner(

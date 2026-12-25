@@ -543,6 +543,17 @@ export const makeSendMethods = (deps: {
             Effect.gen(function* recordSentTx() {
               const organization = yield* currentOrganizationId;
 
+              // WARNING: lock the Contact row FOR KEY SHARE before locking automation_runs FOR UPDATE to match ContactsLive.remove's contacts -> child-table lock order (inserting into contact_engagement acquires FOR KEY SHARE on contacts via FK).
+              yield* db
+                .execute(sql`
+                    select id
+                    from contacts
+                    where organization_id = ${organization}
+                      and id = ${input.contactId}
+                    for key share
+                  `)
+                .pipe(Effect.orDie);
+
               const { rows: runRows } = yield* db
                 .execute<{
                   readonly current_step_id: string | null;
@@ -808,6 +819,19 @@ export const makeSendMethods = (deps: {
           .transaction(() =>
             Effect.gen(function* recordFailedTx() {
               const organization = yield* currentOrganizationId;
+
+              if (input.syncBounce !== undefined) {
+                // WARNING: lock the Contact row FOR KEY SHARE before locking automation_runs FOR UPDATE to match ContactsLive.remove's contacts -> child-table lock order (inserting into contact_engagement acquires FOR KEY SHARE on contacts via FK).
+                yield* db
+                  .execute(sql`
+                    select id
+                    from contacts
+                    where organization_id = ${organization}
+                      and id = ${input.syncBounce.contactId}
+                    for key share
+                  `)
+                  .pipe(Effect.orDie);
+              }
 
               const { rows: runRows } = yield* db
                 .execute<{
