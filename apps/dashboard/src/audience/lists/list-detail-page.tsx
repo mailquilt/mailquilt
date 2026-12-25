@@ -394,11 +394,11 @@ const ScrollableStatusTabs = ({
   return (
     <div className="relative isolate max-w-full">
       <div
-        className="max-w-full [scrollbar-width:none] overflow-x-auto [&::-webkit-scrollbar]:hidden"
+        className="-m-px max-w-[calc(100%+2px)] [scrollbar-width:none] overflow-x-auto p-px [&::-webkit-scrollbar]:hidden"
         ref={scrollRef}
       >
         <Tabs
-          className="h-9 ring-inset"
+          className="h-9"
           indicatorClassName="mq-tabs-indicator"
           listClassName="h-9"
           onValueChange={onValueChange}

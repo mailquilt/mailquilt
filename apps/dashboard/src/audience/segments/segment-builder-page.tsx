@@ -554,7 +554,7 @@ const EventPropertyFilterRow = ({
   const valueControl = () => {
     if (propertyType === "null" || propertyType === "empty") {
       return (
-        <span className="inline-flex h-9 items-center rounded-md border border-kumo-hairline bg-kumo-elevated px-3 text-sm text-kumo-subtle">
+        <span className="inline-flex h-9 items-center rounded-md bg-kumo-elevated px-3 text-sm text-kumo-subtle ring ring-kumo-hairline">
           {EVENT_PROPERTY_TYPE_LABELS[propertyType]}
         </span>
       );

@@ -784,7 +784,7 @@ const ContactsTable = ({
         />
       )}
       {fieldFilterChipLabel === undefined ? null : (
-        <span className="inline-flex min-h-9 max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-kumo-line bg-kumo-elevated py-1 pr-1.5 pl-3 text-base text-kumo-strong max-sm:justify-between">
+        <span className="inline-flex min-h-9 max-w-full min-w-0 items-center gap-1.5 rounded-lg bg-kumo-elevated py-1 pr-1.5 pl-3 text-base text-kumo-strong ring ring-kumo-line max-sm:justify-between">
           <span className="min-w-0 truncate" title={fieldFilterChipLabel}>
             {fieldFilterChipLabel}
           </span>
@@ -817,7 +817,7 @@ const ContactsTable = ({
       )}
       {customFields.length === 0 ? null : (
         <button
-          className="mq-press inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-(--mq-control-border) px-3 text-base text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          className="mq-press inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-base text-kumo-subtle ring ring-(--mq-control-border) hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
           onClick={onFilterField}
           ref={filterFieldButton}
           type="button"

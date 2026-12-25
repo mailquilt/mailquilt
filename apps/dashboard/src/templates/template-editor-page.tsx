@@ -896,10 +896,10 @@ const CodeTemplatePane = ({
             </span>
             <button
               aria-pressed={showFooter}
-              className={`mq-press h-8 cursor-pointer rounded-md border px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:h-9 ${
+              className={`mq-press h-8 cursor-pointer rounded-md px-2.5 text-xs font-medium ring focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:h-9 ${
                 showFooter
-                  ? "border-(--mq-block-ink) bg-(--mq-block-ink) text-kumo-inverse"
-                  : "border-kumo-line bg-kumo-control text-kumo-subtle hover:text-kumo-strong"
+                  ? "bg-(--mq-block-ink) text-kumo-inverse ring-(--mq-block-ink)"
+                  : "bg-kumo-control text-kumo-subtle ring-kumo-line hover:text-kumo-strong"
               }`}
               onClick={() => setShowFooter((current) => !current)}
               type="button"
