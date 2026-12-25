@@ -186,158 +186,186 @@ export const makeStepCountManager = (
     };
 
     const flushPendingStepCounts = flushSemaphore.withPermits(1)(
-      Effect.gen(function* flushStepCounts() {
-        if (pendingStepCounts.size === 0) {
-          return;
-        }
+      Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* flushStepCounts() {
+          const batch = [...pendingStepCounts.values()].toSorted((a, b) => {
+            const orgCmp = compareAscii(a.organizationId, b.organizationId);
 
-        const batch = [...pendingStepCounts.values()].toSorted((a, b) => {
-          const orgCmp = compareAscii(a.organizationId, b.organizationId);
+            if (orgCmp !== 0) {
+              return orgCmp;
+            }
 
-          if (orgCmp !== 0) {
-            return orgCmp;
+            const verCmp = compareAscii(a.versionId, b.versionId);
+
+            if (verCmp !== 0) {
+              return verCmp;
+            }
+
+            return compareAscii(a.stepId, b.stepId);
+          });
+
+          pendingStepCounts.clear();
+
+          if (batch.length === 0) {
+            return;
           }
 
-          const verCmp = compareAscii(a.versionId, b.versionId);
+          const flushState = {
+            currentChunkRequeued: false,
+            nextOffset: 0,
+          };
 
-          if (verCmp !== 0) {
-            return verCmp;
-          }
+          yield* restore(
+            Effect.gen(function* flushStepCountChunks() {
+              for (
+                ;
+                flushState.nextOffset < batch.length;
+                flushState.nextOffset += STEP_COUNT_FLUSH_CHUNK_SIZE
+              ) {
+                flushState.currentChunkRequeued = false;
 
-          return compareAscii(a.stepId, b.stepId);
-        });
+                const chunk = batch.slice(
+                  flushState.nextOffset,
+                  flushState.nextOffset + STEP_COUNT_FLUSH_CHUNK_SIZE
+                );
 
-        pendingStepCounts.clear();
-
-        for (
-          let offset = 0;
-          offset < batch.length;
-          offset += STEP_COUNT_FLUSH_CHUNK_SIZE
-        ) {
-          const chunk = batch.slice(
-            offset,
-            offset + STEP_COUNT_FLUSH_CHUNK_SIZE
-          );
-
-          const payload = JSON.stringify(
-            chunk.map((entry) => ({
-              automation_id: entry.automationId,
-              entered: entry.entered,
-              exited: entry.exited,
-              failed: entry.failed,
-              organization_id: entry.organizationId,
-              sent: entry.sent,
-              step_id: entry.stepId,
-              version_id: entry.versionId,
-              waiting: entry.waiting,
-            }))
-          );
-
-          yield* db
-            .transaction(() =>
-              Effect.gen(function* flushStepCountsChunkTx() {
-                yield* db
-                  .execute(sql`
-                    insert into automation_step_counts (
-                      organization_id,
-                      automation_id,
-                      version_id,
-                      step_id,
-                      entered,
-                      waiting,
-                      sent,
-                      failed,
-                      exited,
-                      updated_at
-                    )
-                    select
-                      x.organization_id,
-                      x.automation_id,
-                      x.version_id,
-                      x.step_id,
-                      0,
-                      0,
-                      0,
-                      0,
-                      0,
-                      now()
-                    from jsonb_to_recordset(${payload}::jsonb) as x(
-                      organization_id text,
-                      automation_id text,
-                      version_id text,
-                      step_id text,
-                      entered int,
-                      waiting int,
-                      sent int,
-                      failed int,
-                      exited int
-                    )
-                    inner join automation_versions av
-                      on av.organization_id = x.organization_id
-                      and av.id = x.version_id
-                      and av.automation_id = x.automation_id
-                    order by x.organization_id asc, x.version_id asc, x.step_id asc
-                    on conflict (organization_id, version_id, step_id) do nothing
-                  `)
-                  .pipe(Effect.orDie);
+                const payload = JSON.stringify(
+                  chunk.map((entry) => ({
+                    automation_id: entry.automationId,
+                    entered: entry.entered,
+                    exited: entry.exited,
+                    failed: entry.failed,
+                    organization_id: entry.organizationId,
+                    sent: entry.sent,
+                    step_id: entry.stepId,
+                    version_id: entry.versionId,
+                    waiting: entry.waiting,
+                  }))
+                );
 
                 yield* db
-                  .execute(sql`
-                    update automation_step_counts as sc
-                    set entered = greatest(sc.entered + b.entered, 0),
-                      waiting = greatest(sc.waiting + b.waiting, 0),
-                      sent = greatest(sc.sent + b.sent, 0),
-                      failed = greatest(sc.failed + b.failed, 0),
-                      exited = greatest(sc.exited + b.exited, 0),
-                      updated_at = now()
-                    from (
-                      select
-                        x.organization_id,
-                        x.version_id,
-                        x.step_id,
-                        x.entered,
-                        x.waiting,
-                        x.sent,
-                        x.failed,
-                        x.exited
-                      from jsonb_to_recordset(${payload}::jsonb) as x(
-                        organization_id text,
-                        automation_id text,
-                        version_id text,
-                        step_id text,
-                        entered int,
-                        waiting int,
-                        sent int,
-                        failed int,
-                        exited int
-                      )
-                      order by x.organization_id asc, x.version_id asc, x.step_id asc
-                    ) as b
-                    where sc.organization_id = b.organization_id
-                      and sc.version_id = b.version_id
-                      and sc.step_id = b.step_id
-                  `)
-                  .pipe(Effect.orDie);
+                  .transaction(() =>
+                    Effect.gen(function* flushStepCountsChunkTx() {
+                      yield* db
+                        .execute(sql`
+                          insert into automation_step_counts (
+                            organization_id,
+                            automation_id,
+                            version_id,
+                            step_id,
+                            entered,
+                            waiting,
+                            sent,
+                            failed,
+                            exited,
+                            updated_at
+                          )
+                          select
+                            x.organization_id,
+                            x.automation_id,
+                            x.version_id,
+                            x.step_id,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            now()
+                          from jsonb_to_recordset(${payload}::jsonb) as x(
+                            organization_id text,
+                            automation_id text,
+                            version_id text,
+                            step_id text,
+                            entered int,
+                            waiting int,
+                            sent int,
+                            failed int,
+                            exited int
+                          )
+                          inner join automation_versions av
+                            on av.organization_id = x.organization_id
+                            and av.id = x.version_id
+                            and av.automation_id = x.automation_id
+                          order by x.organization_id asc, x.version_id asc, x.step_id asc
+                          on conflict (organization_id, version_id, step_id) do nothing
+                        `)
+                        .pipe(Effect.orDie);
+
+                      yield* db
+                        .execute(sql`
+                          update automation_step_counts as sc
+                          set entered = greatest(sc.entered + b.entered, 0),
+                            waiting = greatest(sc.waiting + b.waiting, 0),
+                            sent = greatest(sc.sent + b.sent, 0),
+                            failed = greatest(sc.failed + b.failed, 0),
+                            exited = greatest(sc.exited + b.exited, 0),
+                            updated_at = now()
+                          from (
+                            select
+                              x.organization_id,
+                              x.version_id,
+                              x.step_id,
+                              x.entered,
+                              x.waiting,
+                              x.sent,
+                              x.failed,
+                              x.exited
+                            from jsonb_to_recordset(${payload}::jsonb) as x(
+                              organization_id text,
+                              automation_id text,
+                              version_id text,
+                              step_id text,
+                              entered int,
+                              waiting int,
+                              sent int,
+                              failed int,
+                              exited int
+                            )
+                            order by x.organization_id asc, x.version_id asc, x.step_id asc
+                          ) as b
+                          where sc.organization_id = b.organization_id
+                            and sc.version_id = b.version_id
+                            and sc.step_id = b.step_id
+                        `)
+                        .pipe(Effect.orDie);
+                    })
+                  )
+                  .pipe(
+                    Effect.orDie,
+                    Effect.catchCause((cause) =>
+                      Cause.hasInterrupts(cause)
+                        ? Effect.failCause(cause)
+                        : Effect.uninterruptible(
+                            Effect.sync(() => {
+                              requeueStepCountChunk(chunk);
+                              flushState.currentChunkRequeued = true;
+                            })
+                          ).pipe(
+                            Effect.andThen(
+                              Effect.logWarning(
+                                "Failed to flush coalesced automation_step_counts updates"
+                              )
+                            )
+                          )
+                    )
+                  );
+              }
+            })
+          ).pipe(
+            Effect.onInterrupt(() =>
+              Effect.sync(() => {
+                requeueStepCountChunk(
+                  batch.slice(
+                    flushState.currentChunkRequeued
+                      ? flushState.nextOffset + STEP_COUNT_FLUSH_CHUNK_SIZE
+                      : flushState.nextOffset
+                  )
+                );
               })
             )
-            .pipe(
-              Effect.orDie,
-              Effect.catchCause((cause) =>
-                Cause.hasInterruptsOnly(cause)
-                  ? Effect.failCause(cause)
-                  : Effect.sync(() => {
-                      requeueStepCountChunk(chunk);
-                    }).pipe(
-                      Effect.andThen(
-                        Effect.logWarning(
-                          "Failed to flush coalesced automation_step_counts updates"
-                        )
-                      )
-                    )
-              )
-            );
-        }
-      }).pipe(Effect.uninterruptible)
+          );
+        })
+      )
     );
 
     const enqueueCommittedStepCounts = (deltas: readonly StepCountDelta[]) =>
@@ -400,7 +428,7 @@ export const makeStepCountManager = (
       });
 
     if (coalesceStepCounts) {
-      // WARNING: register the shutdown drain before forkScoped so LIFO scope close interrupts the periodic loop first (waiting for any in-flight uninterruptible flush) and then drains remaining deltas.
+      // WARNING: register the shutdown drain before forkScoped so LIFO scope close interrupts the periodic loop first (waiting for any in-flight flush to unwind) and then drains remaining deltas within STEP_COUNT_SHUTDOWN_FLUSH_TIMEOUT.
       yield* Effect.addFinalizer(() =>
         flushPendingStepCounts.pipe(
           Effect.timeoutOption(STEP_COUNT_SHUTDOWN_FLUSH_TIMEOUT),

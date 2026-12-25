@@ -268,6 +268,19 @@ export const makeBillingUsageFlusher = (deps: {
       }
     };
 
+    const clearEntriesInFlight = (entries: readonly PendingUsageDelta[]) => {
+      for (const entry of entries) {
+        removeInFlightUsage(
+          usageKeyOf(
+            entry.billingAccountId,
+            entry.organizationId,
+            entry.periodStart
+          ),
+          entry.delta
+        );
+      }
+    };
+
     const pendingDeltaForAccount = (
       billingAccountId: string,
       periodStart: Date
@@ -588,236 +601,276 @@ export const makeBillingUsageFlusher = (deps: {
       });
 
     const flushPendingUsage = flushSemaphore.withPermits(1)(
-      Effect.gen(function* flushCoalescedUsage() {
-        if (pendingUsage.size === 0) {
-          return;
-        }
-
-        const batch = [...pendingUsage.values()].toSorted((a, b) => {
-          const accountCmp = compareAscii(
-            a.billingAccountId,
-            b.billingAccountId
-          );
-
-          if (accountCmp !== 0) {
-            return accountCmp;
+      Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* flushCoalescedUsage() {
+          if (pendingUsage.size === 0) {
+            return;
           }
 
-          const orgCmp = compareAscii(a.organizationId, b.organizationId);
-
-          if (orgCmp !== 0) {
-            return orgCmp;
-          }
-
-          return a.periodStart.getTime() - b.periodStart.getTime();
-        });
-
-        for (const [key, entry] of pendingUsage) {
-          addInFlightUsage(key, entry);
-        }
-
-        pendingUsage.clear();
-
-        for (
-          let offset = 0;
-          offset < batch.length;
-          offset += USAGE_FLUSH_CHUNK_SIZE
-        ) {
-          const chunk = batch.slice(offset, offset + USAGE_FLUSH_CHUNK_SIZE);
-
-          const entryByKey = new Map(
-            chunk.map((entry) => [
-              usageKeyOf(
-                entry.billingAccountId,
-                entry.organizationId,
-                entry.periodStart
-              ),
-              entry,
-            ])
-          );
-
-          let cleared = false;
-
-          const clearChunkInFlight = () => {
-            if (cleared) {
-              return;
-            }
-
-            cleared = true;
-
-            for (const [key, entry] of entryByKey) {
-              removeInFlightUsage(key, entry.delta);
-            }
-          };
-
-          const payload = JSON.stringify(
-            chunk.map((entry) => ({
-              billing_account_id: entry.billingAccountId,
-              delta: entry.delta,
-              organization_id: entry.organizationId,
-              period_end: entry.periodEnd.toISOString(),
-              period_start: entry.periodStart.toISOString(),
-            }))
-          );
-
-          const flushedRows = yield* db
-            .execute<{
-              readonly alert80SentAt: Date | null;
-              readonly alert100SentAt: Date | null;
-              readonly billingAccountId: string;
-              readonly organizationId: string;
-              readonly otherSentCount: string | number;
-              readonly periodStart: Date;
-              readonly sentCount: string | number;
-            }>(sql`
-            with batch as (
-              select
-                x.billing_account_id,
-                x.organization_id,
-                x.period_start::timestamptz as period_start,
-                x.period_end::timestamptz as period_end,
-                x.delta::bigint as delta
-              from jsonb_to_recordset(${payload}::jsonb) as x(
-                billing_account_id text,
-                organization_id text,
-                period_start text,
-                period_end text,
-                delta bigint
-              )
-            ),
-            upserted as (
-              insert into billing_usage_periods (
-                billing_account_id,
-                organization_id,
-                period_start,
-                period_end,
-                sent_count
-              )
-              select
-                b.billing_account_id,
-                b.organization_id,
-                b.period_start,
-                b.period_end,
-                b.delta
-              from batch b
-              inner join billing_accounts ba
-                on ba.id = b.billing_account_id
-              order by b.billing_account_id asc, b.organization_id asc, b.period_start asc
-              on conflict (billing_account_id, organization_id, period_start)
-              do update set
-                sent_count = billing_usage_periods.sent_count + excluded.sent_count,
-                period_end = greatest(billing_usage_periods.period_end, excluded.period_end)
-              returning
-                billing_account_id as "billingAccountId",
-                organization_id as "organizationId",
-                period_start as "periodStart",
-                sent_count as "sentCount",
-                alert_80_sent_at as "alert80SentAt",
-                alert_100_sent_at as "alert100SentAt"
-            )
-            select
-              u."billingAccountId",
-              u."organizationId",
-              u."periodStart",
-              u."sentCount",
-              u."alert80SentAt",
-              u."alert100SentAt",
-              coalesce((
-                select sum(other.sent_count)::bigint
-                from billing_usage_periods other
-                where other.billing_account_id = u."billingAccountId"
-                  and other.period_start = u."periodStart"
-                  and other.organization_id <> u."organizationId"
-              ), 0)::bigint as "otherSentCount"
-            from upserted u
-          `)
-            .pipe(
-              Effect.map(({ rows }) => rows),
-              Effect.orDie,
-              Effect.catchCause((cause) => {
-                if (Cause.hasInterruptsOnly(cause)) {
-                  const dropped = requeuePendingUsageChunk(chunk);
-                  clearChunkInFlight();
-
-                  return logDroppedRequeue(dropped).pipe(
-                    Effect.andThen(Effect.failCause(cause))
-                  );
-                }
-
-                const dropped = requeuePendingUsageChunk(chunk);
-                clearChunkInFlight();
-
-                return logDroppedRequeue(dropped).pipe(
-                  Effect.andThen(
-                    Effect.logWarning(
-                      "Failed to flush coalesced billing_usage_periods updates"
-                    )
-                  ),
-                  Effect.as([])
-                );
-              })
+          const batch = [...pendingUsage.values()].toSorted((a, b) => {
+            const accountCmp = compareAscii(
+              a.billingAccountId,
+              b.billingAccountId
             );
 
-          // WARNING: sync guardCache and drop inFlightUsage in one synchronous step so concurrent under-75% checks never observe a window where deltas disappeared.
-          yield* Effect.sync(() => {
-            for (const row of flushedRows) {
-              const key = usageKeyOf(
-                row.billingAccountId,
-                row.organizationId,
-                row.periodStart
-              );
-
-              const entry = entryByKey.get(key);
-
-              if (entry !== undefined) {
-                const orgSentCount = toSafeCount(row.sentCount);
-
-                syncGuardCacheAfterSend({
-                  billingAccountId: entry.billingAccountId,
-                  combinedSentCount:
-                    orgSentCount + toSafeCount(row.otherSentCount),
-                  organizationId: entry.organizationId,
-                  orgSentCount,
-                  periodStart: entry.periodStart,
-                  recordFirstSend: false,
-                });
-              }
+            if (accountCmp !== 0) {
+              return accountCmp;
             }
 
-            clearChunkInFlight();
+            const orgCmp = compareAscii(a.organizationId, b.organizationId);
+
+            if (orgCmp !== 0) {
+              return orgCmp;
+            }
+
+            return a.periodStart.getTime() - b.periodStart.getTime();
           });
 
-          yield* Effect.forEach(
-            flushedRows,
-            (row) => {
-              const key = usageKeyOf(
-                row.billingAccountId,
-                row.organizationId,
-                row.periodStart
-              );
+          for (const [key, entry] of pendingUsage) {
+            addInFlightUsage(key, entry);
+          }
 
-              const entry = entryByKey.get(key);
+          pendingUsage.clear();
 
-              return entry === undefined
-                ? Effect.void
-                : claimAndDispatchAlertForFlushedRow(entry, row);
-            },
-            { discard: true }
-          ).pipe(
-            Effect.catchCause((cause) =>
-              Cause.hasInterruptsOnly(cause)
-                ? Effect.failCause(cause)
-                : Effect.logWarning(
-                    "Failed to evaluate billing usage alert after coalesced flush"
+          const flushState = {
+            currentChunkSettled: false,
+            nextOffset: 0,
+          };
+
+          yield* restore(
+            Effect.gen(function* flushUsageChunks() {
+              for (
+                ;
+                flushState.nextOffset < batch.length;
+                flushState.nextOffset += USAGE_FLUSH_CHUNK_SIZE
+              ) {
+                flushState.currentChunkSettled = false;
+
+                const chunk = batch.slice(
+                  flushState.nextOffset,
+                  flushState.nextOffset + USAGE_FLUSH_CHUNK_SIZE
+                );
+
+                const entryByKey = new Map(
+                  chunk.map((entry) => [
+                    usageKeyOf(
+                      entry.billingAccountId,
+                      entry.organizationId,
+                      entry.periodStart
+                    ),
+                    entry,
+                  ])
+                );
+
+                let cleared = false;
+
+                const clearChunkInFlight = () => {
+                  if (cleared) {
+                    return;
+                  }
+
+                  cleared = true;
+
+                  for (const [key, entry] of entryByKey) {
+                    removeInFlightUsage(key, entry.delta);
+                  }
+                };
+
+                const payload = JSON.stringify(
+                  chunk.map((entry) => ({
+                    billing_account_id: entry.billingAccountId,
+                    delta: entry.delta,
+                    organization_id: entry.organizationId,
+                    period_end: entry.periodEnd.toISOString(),
+                    period_start: entry.periodStart.toISOString(),
+                  }))
+                );
+
+                const flushedRows = yield* db
+                  .execute<{
+                    readonly alert80SentAt: Date | null;
+                    readonly alert100SentAt: Date | null;
+                    readonly billingAccountId: string;
+                    readonly organizationId: string;
+                    readonly otherSentCount: string | number;
+                    readonly periodStart: Date;
+                    readonly sentCount: string | number;
+                  }>(sql`
+                  with batch as (
+                    select
+                      x.billing_account_id,
+                      x.organization_id,
+                      x.period_start::timestamptz as period_start,
+                      x.period_end::timestamptz as period_end,
+                      x.delta::bigint as delta
+                    from jsonb_to_recordset(${payload}::jsonb) as x(
+                      billing_account_id text,
+                      organization_id text,
+                      period_start text,
+                      period_end text,
+                      delta bigint
+                    )
+                  ),
+                  upserted as (
+                    insert into billing_usage_periods (
+                      billing_account_id,
+                      organization_id,
+                      period_start,
+                      period_end,
+                      sent_count
+                    )
+                    select
+                      b.billing_account_id,
+                      b.organization_id,
+                      b.period_start,
+                      b.period_end,
+                      b.delta
+                    from batch b
+                    inner join billing_accounts ba
+                      on ba.id = b.billing_account_id
+                    order by b.billing_account_id asc, b.organization_id asc, b.period_start asc
+                    on conflict (billing_account_id, organization_id, period_start)
+                    do update set
+                      sent_count = billing_usage_periods.sent_count + excluded.sent_count,
+                      period_end = greatest(billing_usage_periods.period_end, excluded.period_end)
+                    returning
+                      billing_account_id as "billingAccountId",
+                      organization_id as "organizationId",
+                      period_start as "periodStart",
+                      sent_count as "sentCount",
+                      alert_80_sent_at as "alert80SentAt",
+                      alert_100_sent_at as "alert100SentAt"
                   )
+                  select
+                    u."billingAccountId",
+                    u."organizationId",
+                    u."periodStart",
+                    u."sentCount",
+                    u."alert80SentAt",
+                    u."alert100SentAt",
+                    coalesce((
+                      select sum(other.sent_count)::bigint
+                      from billing_usage_periods other
+                      where other.billing_account_id = u."billingAccountId"
+                        and other.period_start = u."periodStart"
+                        and other.organization_id <> u."organizationId"
+                    ), 0)::bigint as "otherSentCount"
+                  from upserted u
+                `)
+                  .pipe(
+                    Effect.map(({ rows }) => rows),
+                    Effect.orDie,
+                    Effect.catchCause((cause) => {
+                      if (Cause.hasInterrupts(cause)) {
+                        return Effect.failCause(cause);
+                      }
+
+                      return Effect.uninterruptible(
+                        Effect.sync(() => {
+                          const dropped = requeuePendingUsageChunk(chunk);
+                          clearChunkInFlight();
+                          flushState.currentChunkSettled = true;
+
+                          return dropped;
+                        })
+                      ).pipe(
+                        Effect.flatMap((dropped) =>
+                          logDroppedRequeue(dropped).pipe(
+                            Effect.andThen(
+                              Effect.logWarning(
+                                "Failed to flush coalesced billing_usage_periods updates"
+                              )
+                            ),
+                            Effect.as([])
+                          )
+                        )
+                      );
+                    })
+                  );
+
+                // WARNING: sync guardCache and drop inFlightUsage in one synchronous step so concurrent under-75% checks never observe a window where deltas disappeared.
+                yield* Effect.sync(() => {
+                  for (const row of flushedRows) {
+                    const key = usageKeyOf(
+                      row.billingAccountId,
+                      row.organizationId,
+                      row.periodStart
+                    );
+
+                    const entry = entryByKey.get(key);
+
+                    if (entry !== undefined) {
+                      const orgSentCount = toSafeCount(row.sentCount);
+
+                      syncGuardCacheAfterSend({
+                        billingAccountId: entry.billingAccountId,
+                        combinedSentCount:
+                          orgSentCount + toSafeCount(row.otherSentCount),
+                        organizationId: entry.organizationId,
+                        orgSentCount,
+                        periodStart: entry.periodStart,
+                        recordFirstSend: false,
+                      });
+                    }
+                  }
+
+                  clearChunkInFlight();
+                  flushState.currentChunkSettled = true;
+                });
+
+                yield* Effect.forEach(
+                  flushedRows,
+                  (row) => {
+                    const key = usageKeyOf(
+                      row.billingAccountId,
+                      row.organizationId,
+                      row.periodStart
+                    );
+
+                    const entry = entryByKey.get(key);
+
+                    return entry === undefined
+                      ? Effect.void
+                      : claimAndDispatchAlertForFlushedRow(entry, row);
+                  },
+                  { discard: true }
+                ).pipe(
+                  Effect.catchCause((cause) =>
+                    Cause.hasInterrupts(cause)
+                      ? Effect.failCause(cause)
+                      : Effect.logWarning(
+                          "Failed to evaluate billing usage alert after coalesced flush"
+                        )
+                  )
+                );
+              }
+            })
+          ).pipe(
+            Effect.onInterrupt(() =>
+              Effect.suspend(() => {
+                const remaining = batch.slice(
+                  flushState.currentChunkSettled
+                    ? flushState.nextOffset + USAGE_FLUSH_CHUNK_SIZE
+                    : flushState.nextOffset
+                );
+
+                if (remaining.length === 0) {
+                  return Effect.void;
+                }
+
+                const dropped = requeuePendingUsageChunk(remaining);
+                clearEntriesInFlight(remaining);
+
+                return logDroppedRequeue(dropped);
+              })
             )
           );
-        }
-      }).pipe(Effect.uninterruptible)
+        })
+      )
     );
 
     if (coalesceUsage) {
-      // WARNING: register the shutdown drain before forkScoped so LIFO scope close interrupts the periodic loop first (waiting for any in-flight uninterruptible flush) and then drains remaining deltas.
+      // WARNING: register the shutdown drain before forkScoped so LIFO scope close interrupts the periodic loop first (waiting for any in-flight flush to unwind) and then drains remaining deltas within USAGE_SHUTDOWN_FLUSH_TIMEOUT.
       yield* Effect.addFinalizer(() =>
         flushPendingUsage.pipe(
           Effect.timeoutOption(USAGE_SHUTDOWN_FLUSH_TIMEOUT),

@@ -46,6 +46,7 @@ import {
   TELEMETRY_REQUEST_TIMEOUT,
   TELEMETRY_SCHEMA_VERSION,
   TELEMETRY_STATE_CACHE_TTL,
+  TelemetryConfigFromEnv,
   TelemetryFromEnv,
 } from "./telemetry.ts";
 
@@ -991,6 +992,57 @@ describe("telemetry", () => {
         assert.strictEqual(hostedGoal?.properties.goal, "transactional_api");
         assert.strictEqual(hostedGoal?.properties.user_id, TEST_USER_ID);
         assert.isUndefined(hostedGoal?.properties.billing_account_id);
+      })
+  );
+
+  it.effect(
+    "TelemetryConfigFromEnv validates DISABLE_TELEMETRY and POSTHOG_HOST independently of TelemetryFromEnv",
+    () =>
+      Effect.gen(function* checkConfigLayer() {
+        const validExit = yield* Layer.build(
+          TelemetryConfigFromEnv.pipe(
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: {
+                    DISABLE_TELEMETRY: "true",
+                    POSTHOG_HOST: "https://eu.i.posthog.com",
+                  },
+                })
+              )
+            )
+          )
+        ).pipe(Effect.scoped, Effect.exit);
+
+        assert.isTrue(Exit.isSuccess(validExit));
+
+        const badFlagExit = yield* Layer.build(
+          TelemetryConfigFromEnv.pipe(
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: { DISABLE_TELEMETRY: "maybe" },
+                })
+              )
+            )
+          )
+        ).pipe(Effect.scoped, Effect.exit);
+
+        assert.isTrue(Exit.isFailure(badFlagExit));
+
+        const badHostExit = yield* Layer.build(
+          TelemetryConfigFromEnv.pipe(
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: { POSTHOG_HOST: "http://us.i.posthog.com" },
+                })
+              )
+            )
+          )
+        ).pipe(Effect.scoped, Effect.exit);
+
+        assert.isTrue(Exit.isFailure(badHostExit));
       })
   );
 });

@@ -25,6 +25,7 @@ import {
   PublicPagesUrl,
   PublicUrl,
   RateLimiterConfigFromEnv,
+  TelemetryConfigFromEnv,
 } from "@repo/core";
 import { DatabasePoolConfigFromEnv } from "@repo/runtime-node";
 import {
@@ -470,6 +471,63 @@ describe(scrubbedHttpLogger, () => {
       assert.include(lines[0] ?? "", "/health");
       assert.include(lines[1] ?? "", "/t/o");
       assert.notInclude(lines[1] ?? "", "secret");
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it("logs 4xx RouteNotFound and RequestParseError at INFO instead of ERROR", async () => {
+    const { layer: loggerLayer, lines } = recordingJsonLogger();
+
+    const app = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        HttpRouter.add(
+          "POST",
+          "/parse",
+          Effect.gen(function* parseBody() {
+            const request = yield* HttpServerRequest.HttpServerRequest;
+
+            yield* request.json;
+
+            return HttpServerResponse.empty({ status: 204 });
+          })
+        ),
+        loggerLayer
+      ).pipe(Layer.provide(HttpServer.layerServices)),
+      { disableLogger: true, middleware: scrubbedHttpLogger }
+    );
+
+    try {
+      const notFound = await app.handler(
+        new Request("https://mail.example.com/nope", { method: "POST" })
+      );
+
+      assert.strictEqual(notFound.status, 404);
+
+      const badJson = await app.handler(
+        new Request("https://mail.example.com/parse", {
+          body: "{not-json",
+          headers: { "content-type": "application/json" },
+          method: "POST",
+        })
+      );
+
+      assert.strictEqual(badJson.status, 400);
+      assert.strictEqual(lines.length, 2);
+
+      const decodeLogLine = Schema.decodeUnknownSync(
+        Schema.Struct({
+          level: Schema.optional(Schema.String),
+          message: Schema.optional(Schema.String),
+        })
+      );
+
+      for (const line of lines) {
+        const entry = decodeLogLine(JSON.parse(line));
+
+        assert.strictEqual(entry.level, "INFO");
+        assert.strictEqual(entry.message, "Sent HTTP response");
+      }
     } finally {
       await app.dispose();
     }
@@ -2072,6 +2130,54 @@ describe("runBootSequence ordering and shutdown finalization", () => {
 
         assert.isTrue(Exit.isFailure(badPrepareExit));
         assert.isFalse(migratedOnBadPrepare);
+
+        let migratedOnBadTelemetryFlag = false;
+
+        const badTelemetryFlagExit = yield* runBootSequence({
+          buildPorts: Layer.empty,
+          migrate: Effect.sync(() => {
+            migratedOnBadTelemetryFlag = true;
+          }),
+          run: Effect.void,
+          startServer: Layer.empty,
+          startWorkers: Layer.empty,
+          validateConfig: TelemetryConfigFromEnv.pipe(
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: { DISABLE_TELEMETRY: "yes" },
+                })
+              )
+            )
+          ),
+        }).pipe(Effect.exit);
+
+        assert.isTrue(Exit.isFailure(badTelemetryFlagExit));
+        assert.isFalse(migratedOnBadTelemetryFlag);
+
+        let migratedOnBadTelemetryHost = false;
+
+        const badTelemetryHostExit = yield* runBootSequence({
+          buildPorts: Layer.empty,
+          migrate: Effect.sync(() => {
+            migratedOnBadTelemetryHost = true;
+          }),
+          run: Effect.void,
+          startServer: Layer.empty,
+          startWorkers: Layer.empty,
+          validateConfig: TelemetryConfigFromEnv.pipe(
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: { POSTHOG_HOST: "http://us.i.posthog.com" },
+                })
+              )
+            )
+          ),
+        }).pipe(Effect.exit);
+
+        assert.isTrue(Exit.isFailure(badTelemetryHostExit));
+        assert.isFalse(migratedOnBadTelemetryHost);
       })
   );
 });

@@ -124,7 +124,7 @@ REDIS_URL=redis://:<password>@valkey:6379
 
 1. **Atomic rate limiting:** Setting `REDIS_URL` automatically selects `RATE_LIMITER_BACKEND=redis` (atomic fail-closed fixed-window Lua counters). You can still override `RATE_LIMITER_BACKEND=postgres` or `memory` explicitly if needed.
 2. **Provider send-slot pacing (`send_slots`):** Atomic Redis Lua pacing coordinates per-minute Provider Connection rate limits across all `worker` replicas without row-lock contention on PostgreSQL, falling back automatically to PostgreSQL if Redis is briefly unreachable.
-3. **Cross-replica cache invalidation:** `all` and `api` replicas broadcast best-effort Pub/Sub invalidations for uploaded images and verified Tracking Domains whenever a record is deleted or updated (`worker` replicas do not open a Pub/Sub subscriber socket).
+3. **Cross-replica cache invalidation:** `all` and `api` replicas broadcast best-effort Pub/Sub invalidations for uploaded images, signup pages, and verified Tracking Domains whenever a record is deleted or updated. `worker` replicas skip those HTTP cache subscribers, while still opening one Pub/Sub subscriber for Billing Account guard invalidation (`mailquilt:cache:billing-guard:evict`) whenever `REDIS_URL` is set.
 
 Run Valkey as an ephemeral cache with persistence disabled (`--save "" --appendonly no --maxmemory 256mb --maxmemory-policy volatile-lru`) because PostgreSQL remains the source of truth for all durable state.
 

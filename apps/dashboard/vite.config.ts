@@ -9,7 +9,7 @@ import { devtools } from "@tanstack/devtools-vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { build as viteBuild, defineConfig } from "vite";
-import type { Plugin } from "vite";
+import type { Connect, Plugin } from "vite";
 
 import { iconAlias } from "./icon-alias.ts";
 import { rewriteInlineScripts } from "./inline-scripts.ts";
@@ -17,6 +17,7 @@ import { rewriteInlineScripts } from "./inline-scripts.ts";
 const DEV_API_URL = "http://localhost:3000";
 
 const PUBLIC_PAGES_STYLESHEET = "public-pages.css";
+const PUBLIC_PAGES_STYLESHEET_RE = /^\/public-pages(?:\.[a-f0-9]{12})?\.css$/u;
 
 const PUBLIC_PAGES_SOURCE =
   "../../packages/api/src/public-pages/public-pages.css";
@@ -236,26 +237,38 @@ const publicPagesStylesheet = () =>
       order: "post",
     },
     configureServer: (server) => {
-      server.middlewares.use(
-        `/${PUBLIC_PAGES_STYLESHEET}`,
-        async (_, response, next) => {
-          try {
-            const sourcePath = path.resolve(
-              server.config.root,
-              PUBLIC_PAGES_SOURCE
-            );
+      const servePublicStylesheet = async (
+        response: Parameters<Connect.NextHandleFunction>[1],
+        next: Connect.NextFunction
+      ) => {
+        try {
+          const sourcePath = path.resolve(
+            server.config.root,
+            PUBLIC_PAGES_SOURCE
+          );
 
-            const result = await server.transformRequest(
-              `/@fs/${sourcePath.replace(/^\/+/u, "")}?direct`
-            );
+          const result = await server.transformRequest(
+            `/@fs/${sourcePath.replace(/^\/+/u, "")}?direct`
+          );
 
-            response.setHeader("Content-Type", "text/css");
-            response.end(result?.code ?? "");
-          } catch (error) {
-            return next(error);
-          }
+          response.setHeader("Content-Type", "text/css");
+          response.end(result?.code ?? "");
+        } catch (error) {
+          return next(error);
         }
-      );
+      };
+
+      server.middlewares.use((request, response, next) => {
+        const pathname = (request.url ?? "").split("?", 1)[0] ?? "";
+
+        if (!PUBLIC_PAGES_STYLESHEET_RE.test(pathname)) {
+          next();
+
+          return;
+        }
+
+        void servePublicStylesheet(response, next);
+      });
     },
     enforce: "post",
     name: "mailquilt-public-pages-stylesheet",

@@ -466,6 +466,26 @@ jobs:
               fi
               sleep 1
             done
+            local index_html public_css
+            index_html=$(docker exec "$aot_container" wget -qO- --header="Accept: text/html" http://127.0.0.1:3000/)
+            case "$index_html" in
+              *"<!doctype html>"*|*"<!DOCTYPE html>"*|*"<html"*) ;;
+              *)
+                echo "AOT container GET / did not return embedded HTML" >&2
+                exit 1
+                ;;
+            esac
+            public_css=$(docker exec "$aot_container" wget -qO- http://127.0.0.1:3000/public-pages.css)
+            if [ -z "$public_css" ]; then
+              echo "AOT container GET /public-pages.css returned empty body" >&2
+              exit 1
+            fi
+            case "$public_css" in
+              *"<!doctype html>"*|*"<!DOCTYPE html>"*|*"<html"*)
+                echo "AOT container GET /public-pages.css fell back to HTML" >&2
+                exit 1
+                ;;
+            esac
           )
 
           bun run --filter e2e smoke &

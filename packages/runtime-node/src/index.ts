@@ -26,12 +26,16 @@ export {
 
 export {
   BillingAccountsBatchedOverrideLive,
-  makePostgresPortsLive,
+  makePostgresDataPortsLive,
 } from "./postgres.ts";
 
 export { PostmarkProviderLive } from "./postmark.ts";
 
-export { QueueConfigFromEnv, QueueWorkersLive } from "./queue.ts";
+export {
+  makePgBossLive,
+  QueueConfigFromEnv,
+  QueueWorkersLive,
+} from "./queue.ts";
 
 export { SendGridProviderLive } from "./sendgrid.ts";
 

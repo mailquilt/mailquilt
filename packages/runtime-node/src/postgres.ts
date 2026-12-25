@@ -176,17 +176,14 @@ export const BillingAccountsBatchedOverrideLive = Layer.unwrap(
 );
 
 /**
- * Builds the Postgres ports, the Queue on pg-boss, optional Redis overrides
- * when `REDIS_URL` is configured, optional direct-connection partition
- * maintenance when `DATABASE_DIRECT_URL` is configured, and the `SqlClient`
- * sharing one connection pool for the whole process. Supports toggling
- * coalesced API-key `last_used_at` batching (`batchedApiKeys`), 500ms
- * coalesced hot-row counters (`batchedCounters` for `automation_step_counts`
- * and `batchedBillingAccounts` for `billing_usage_periods` plus bounded 20s
- * billing guard cache), and enqueue-only pg-boss (`queueEnqueueOnly`) for split
- * `api`/`worker` modes.
+ * Builds the Postgres ports, optional Redis overrides, optional direct-connection
+ * partition maintenance, and the shared `SqlClient` pool **without** starting
+ * `pg-boss`. Server entrypoints layer `SystemMailer` and
+ * `BillingAccountsBatchedOverrideLive` above this layer and `makePgBossLive`
+ * above both so `pg-boss` stops before batched flushers and the System Mailer
+ * tear down on SIGTERM.
  */
-export const makePostgresPortsLive = (options?: {
+export const makePostgresDataPortsLive = (options?: {
   readonly batchedApiKeys?: boolean;
   readonly batchedBillingAccounts?: boolean;
   readonly batchedCounters?: boolean;
@@ -215,14 +212,34 @@ export const makePostgresPortsLive = (options?: {
       )
     : portsWithRedis;
 
-  // WARNING: layer pg-boss above dataPorts, RedisOverridesLive, and BillingAccountsBatchedOverrideLive so graceful worker drain completes before batched flushers, Redis subscribers, and the direct partition pool close (SIGTERM ordering).
-  const composedPorts = makePgBossLive({ enqueueOnly: queueEnqueueOnly }).pipe(
-    Layer.provideMerge(portsWithBilling)
-  );
-
-  return composedPorts.pipe(
+  return portsWithBilling.pipe(
     Layer.provideMerge(PostgresLive),
     Layer.provide(CredentialCipherFromEnv)
+  );
+};
+
+/**
+ * Builds the Postgres ports, the Queue on pg-boss, optional Redis overrides
+ * when `REDIS_URL` is configured, optional direct-connection partition
+ * maintenance when `DATABASE_DIRECT_URL` is configured, and the `SqlClient`
+ * sharing one connection pool for the whole process. Supports toggling
+ * coalesced API-key `last_used_at` batching (`batchedApiKeys`), 500ms
+ * coalesced hot-row counters (`batchedCounters` for `automation_step_counts`
+ * and `batchedBillingAccounts` for `billing_usage_periods` plus bounded 20s
+ * billing guard cache), and enqueue-only pg-boss (`queueEnqueueOnly`) for split
+ * `api`/`worker` modes.
+ */
+export const makePostgresPortsLive = (options?: {
+  readonly batchedApiKeys?: boolean;
+  readonly batchedBillingAccounts?: boolean;
+  readonly batchedCounters?: boolean;
+  readonly queueEnqueueOnly?: boolean;
+}) => {
+  const queueEnqueueOnly = options?.queueEnqueueOnly ?? false;
+
+  // WARNING: layer pg-boss above dataPorts, RedisOverridesLive, and BillingAccountsBatchedOverrideLive so graceful worker drain completes before batched flushers, Redis subscribers, and the direct partition pool close (SIGTERM ordering).
+  return makePgBossLive({ enqueueOnly: queueEnqueueOnly }).pipe(
+    Layer.provideMerge(makePostgresDataPortsLive(options))
   );
 };
 

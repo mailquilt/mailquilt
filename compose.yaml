@@ -82,11 +82,13 @@ services:
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
-    # On stop, sequential shutdown finalizers drain HTTP (up to 10s), the System
-    # Mailer (up to 10s), telemetry (2s), in-flight pg-boss jobs (up to 20s),
-    # and the queue SQL pool (5s) — up to 47s total. Docker's default 10s would
-    # kill the process early and leave in-flight batches waiting for heartbeat expiry.
-    stop_grace_period: 60s
+    # On stop, sequential shutdown finalizers drain queue workers (up to 20s),
+    # HTTP (up to 10s), tracking events (up to 15s; telemetry 2s in parallel),
+    # the queue SQL pool (up to 5s), billing usage (up to 5s), the System
+    # Mailer (up to 10s), Redis (up to 2s), and automations/API-key flushers
+    # (up to 5s) — up to 72s total. Docker's default 10s would kill the process
+    # early and drop buffered flushes or leave in-flight jobs waiting on expiry.
+    stop_grace_period: 90s
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/health"]
       interval: 10s

@@ -35,9 +35,11 @@ import {
 
 /**
  * Maximum time the HTTP server waits for active connections to finish on
- * SIGTERM before closing them. Paired with immediate queue worker stop
- * (`offWork`), System Mailer drain (10s), and pg-boss stop (20s), total
- * shutdown stays within `compose.yaml`'s 45s `stop_grace_period`.
+ * SIGTERM before closing them. Combined with `QueueWorkersLive` drain (20s),
+ * tracking flush (15s), queue SQL close (5s), billing flush (5s), System
+ * Mailer drain (10s), Redis close (2s), and automations/API-key flush (5s),
+ * worst-case sequential shutdown is 72s, inside the Compose files' 90s
+ * `stop_grace_period`.
  */
 export const HTTP_SHUTDOWN_TIMEOUT = Duration.seconds(10);
 
@@ -184,7 +186,11 @@ export const scrubbedHttpLogger = HttpMiddleware.make((httpApp) =>
           "http.url": path,
         };
 
-        if (Option.isSome(cause) && !isClientAbortOnly(cause.value)) {
+        if (
+          Option.isSome(cause) &&
+          !isClientAbortOnly(cause.value) &&
+          (response.status >= 500 || Cause.hasInterrupts(cause.value))
+        ) {
           const scrubbed = scrubFailureOnce(response, cause.value);
 
           return Effect.logError("HTTP request failed", {

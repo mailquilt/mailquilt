@@ -137,7 +137,10 @@ services:
       - "3000"
     networks:
       - internal
-    stop_grace_period: 75s
+    # Worst-case sequential shutdown drains HTTP (10s), tracking (15s), queue
+    # SQL close (2s enqueue-only), billing (5s), System Mailer (10s), Redis
+    # (2s), and automations/API keys (5s) — 90s matches worker headroom.
+    stop_grace_period: 90s
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/health"]
       interval: 10s
@@ -163,7 +166,10 @@ services:
       - "3000"
     networks:
       - internal
-    stop_grace_period: 75s
+    # Worst-case sequential shutdown drains workers (20s), HTTP (10s), queue
+    # SQL close (5s), billing (5s), Redis (2s), and automations (5s) — 90s
+    # matches compose.yaml and leaves shutdown headroom.
+    stop_grace_period: 90s
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/health"]
       interval: 10s

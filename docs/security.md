@@ -76,8 +76,10 @@ One `RateLimiter` port is used everywhere, including by Better Auth through its 
 | Account | Email/password sign-in (`/sign-in/email`) | 20 per hour | Built |
 | IP | Password-reset request and token redemption (`/request-password-reset`, `/reset-password`) | 5 per minute | Built |
 | IP | Two-factor endpoints | 3 per 10 seconds | Built |
+| User | Password step-up confirmation (`POST /api/account/step-up`) | 10 per 15 minutes | Built |
+| IP | Password step-up confirmation (`POST /api/account/step-up`) | 20 per 15 minutes | Built |
 | User | Test emails through a Provider Connection or Campaign | 10 per 10 minutes | Built |
-| User | Pre-save Provider credential inspection (`inspect`) and IMAP bounce-mailbox verification | 20 per 10 minutes each | Built |
+| User | Pre-save Provider credential inspection (`inspect`), IMAP bounce-mailbox verification, and address-verification integration verification | 20 per 10 minutes each | Built |
 | User | Manual SMTP bounce-mailbox poll (`poll`), guided SES setup sessions, SES domain identity creation, Mailgun/SendGrid webhook setup, Postmark Broadcast stream creation, Postmark webhook setup, and ephemeral Cloudflare DNS pushes | 10 per 10 minutes each | Built |
 | User | Organization invitations (create and resend) | 10 per 10 minutes | Built |
 | IP | Invitation one-step account creation (`/api/invitations/accept-new-account`) | 5 per minute | Built |
@@ -157,7 +159,7 @@ All of these go through one outbound guard:
 - Creem billing API (`https://api.creem.io/v1/*` or `https://test-api.creem.io/v1/*`, #501), which checks the fixed Creem host through `OutboundGuard`, refuses redirects (`redirect: "manual"`), times out after 15 seconds, bounds response bodies at 128 KiB, validates HTTPS checkout/portal URLs, and never leaks `CREEM_API_KEY` or `CREEM_WEBHOOK_SECRET` in error messages (`packages/providers/src/creem.ts`, `packages/providers/test/creem.test.ts`)
 - planned, as each is built: outgoing webhooks, RSS fetches, image import from a URL (P2b+)
 
-SES requests don't need it: they go only to SES's own endpoint for the connection's Region, `https://email.<region>.amazonaws.com`, and a Region is checked to be letters, hyphens and a number before it's saved, so a member can't point one at another host (#18).
+SES requests go only to SES's own endpoint for the connection's Region, `https://email.<region>.amazonaws.com`, checked through `OutboundGuard` (`SesProviderLive`) as well as validating the Region string to letters, hyphens, and a number before it's saved (#18).
 
 The guard blocks private, link-local, loopback, cloud metadata and reserved addresses. It checks every address after DNS resolution, and outbound SMTP connects to the address it checked, so a second DNS answer can't redirect it ([ADR 0010](adr/0010-outbound-connections-go-to-the-address-the-guard-checked.md), [ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md)). It limits how long a connection may take; HTTP fetches, once there are any, also get limits on redirects and response size.
 
@@ -208,10 +210,10 @@ The server sends no CORS headers, so other origins can't read API responses.
 
 ### Supply chain and release
 
-- Exact version pins in one pnpm catalog, and a `minimumReleaseAge` of 7 days.
-- Dependencies are updated deliberately by hand. Dependabot alerts and `pnpm audit` in CI flag vulnerable versions.
-- CI runs `pnpm audit`, CodeQL and secret scanning.
-- Multi-arch (`linux/amd64`, `linux/arm64`) Docker images on a minimal Alpine base run as the non-root `node` user and are published to GHCR on each tagged release with SPDX SBOMs and keyless Cosign signatures and attestations.
+- Exact version pins in one Bun `workspaces.catalog`, and a `minimumReleaseAge` of 7 days (`bunfig.toml`).
+- Dependencies are updated deliberately by hand. Dependabot alerts and `bun audit` in CI flag vulnerable versions.
+- CI runs `bun audit`, CodeQL and secret scanning.
+- Multi-arch (`linux/amd64`, `linux/arm64`) Docker images on a minimal Alpine base run as non-root users (`bun` on JIT, `mailquilt` on AOT) and are published to GHCR on each tagged release with SPDX SBOMs and keyless Cosign signatures and attestations.
 - GitHub private vulnerability reporting is on and linked from `SECURITY.md`.
 
 ## Verification

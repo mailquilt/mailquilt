@@ -3259,10 +3259,14 @@ describe("QueueWorkersLive and maintenance", () => {
 
         const boundedScope = yield* Scope.make();
         let boundedClosed = false;
+        let workersDrainedMarked = false;
         const hangForever = yield* Deferred.make<undefined>();
 
         const hangingBoss = Layer.mock(Boss, {
           insert: () => Promise.resolve(null),
+          markWorkersDrained: () => {
+            workersDrainedMarked = true;
+          },
           offWork: () => Effect.runPromise(Deferred.await(hangForever)),
           schedule: () => Promise.resolve(),
           // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
@@ -3286,6 +3290,117 @@ describe("QueueWorkersLive and maintenance", () => {
         );
 
         assert.isTrue(boundedClosed);
+        assert.isTrue(workersDrainedMarked);
+
+        const drainedFlag = { value: true };
+        let drainedStopOptions: StopOptions | undefined;
+
+        yield* acquireBoss(
+          () => ({
+            createQueue: () => Promise.resolve(),
+            on: () => {},
+            start: () => Promise.resolve(),
+            stop: (options?: StopOptions) => {
+              drainedStopOptions = options;
+
+              return Promise.resolve();
+            },
+            updateQueue: () => Promise.resolve(),
+          }),
+          { workersDrained: drainedFlag }
+        ).pipe(Effect.scoped);
+
+        assert.deepStrictEqual(drainedStopOptions, { graceful: false });
+      })
+  );
+
+  vitestIt.effect(
+    "makeQueueWorkersLive aborts a hung in-flight maintenance worker fiber when stopTimeoutMs expires",
+    () =>
+      Effect.gen(function* verifiesScheduledWorkerAbort() {
+        const handlers = new Map<string, WorkHandler<unknown>>();
+        const jobStarted = yield* Deferred.make<undefined>();
+        const releaseOffWork = yield* Deferred.make<undefined>();
+        let jobInterrupted = false;
+
+        const fakeBoss = Layer.mock(Boss, {
+          insert: () => Promise.resolve(null),
+          markWorkersDrained: () => {},
+          offWork: async (name) => {
+            if (name === MAINTENANCE_QUEUE) {
+              await Effect.runPromise(Deferred.await(releaseOffWork));
+            }
+          },
+          schedule: () => Promise.resolve(),
+          // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
+          work: ((
+            name: string,
+            _opts: WorkOptions,
+            handler: WorkHandler<unknown>
+          ) => {
+            handlers.set(name, handler);
+
+            return Promise.resolve(`worker-${name}`);
+          }) as PgBoss["work"],
+        });
+
+        const scope = yield* Scope.make();
+
+        yield* Layer.buildWithScope(
+          makeQueueWorkersLive({ stopTimeoutMs: 25 }).pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                fakeBoss,
+                workerPorts({
+                  partitions: Layer.mock(DeliveryEventPartitions, {
+                    createAhead: () => Effect.void,
+                    dropOlderThan: () =>
+                      Effect.gen(function* hangDropPartitions() {
+                        yield* Deferred.succeed(jobStarted, undefined);
+
+                        return yield* Effect.never.pipe(
+                          Effect.onInterrupt(() =>
+                            Effect.sync(() => {
+                              jobInterrupted = true;
+                            })
+                          )
+                        );
+                      }),
+                  }),
+                })
+              )
+            )
+          ),
+          scope
+        );
+
+        const maintenanceHandler = handlers.get(MAINTENANCE_QUEUE);
+        assert.isDefined(maintenanceHandler);
+
+        if (maintenanceHandler !== undefined) {
+          const job: Job<unknown> = {
+            data: null,
+            expireInSeconds: 3600,
+            heartbeatSeconds: 30,
+            id: "job-maintenance-hang",
+            name: MAINTENANCE_QUEUE,
+            retryCount: 0,
+            signal: new AbortController().signal,
+          };
+
+          const workFiber = yield* Effect.tryPromise(() =>
+            maintenanceHandler([job])
+          ).pipe(Effect.exit, Effect.forkChild);
+
+          yield* Deferred.await(jobStarted);
+          yield* Scope.close(scope, Exit.void);
+          yield* Deferred.succeed(releaseOffWork, undefined);
+
+          const workExit = yield* Fiber.join(workFiber);
+          assert.isTrue(Exit.isFailure(workExit));
+        }
+
+        assert.isTrue(jobInterrupted);
       })
   );
 
