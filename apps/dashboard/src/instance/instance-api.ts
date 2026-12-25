@@ -28,6 +28,7 @@ import {
   refreshSession,
   turnstileFetchOptions,
 } from "../auth/auth-client.ts";
+import { invalidateAllBillingQueries } from "../billing/billing-api.ts";
 import type { ConnectionToSave } from "../providers/providers-api.ts";
 
 const STATUS_KEY = ["instance"] as const;
@@ -407,12 +408,7 @@ const useKeepInstanceBillingAccount = () => {
           account.id === updated.id ? updated : account
         )
     );
-    void queryClient.invalidateQueries({
-      predicate: (query) =>
-        query.queryKey.length === 3 &&
-        query.queryKey[0] === "organizations" &&
-        query.queryKey[2] === "billing",
-    });
+    void invalidateAllBillingQueries(queryClient);
   };
 };
 

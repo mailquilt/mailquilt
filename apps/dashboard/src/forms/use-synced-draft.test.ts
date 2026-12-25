@@ -49,6 +49,31 @@ describe(useSyncedDraft, () => {
     expect(result.current.isDirty).toBeFalsy();
   });
 
+  it("keeps draft dirty when reverting to a pre-refetch value after a dirty background refetch", () => {
+    const { rerender, result } = renderHook(
+      ({ source }) => useSyncedDraft(source),
+      { initialProps: { source: "Server v1" } }
+    );
+
+    act(() => {
+      result.current.setDraft("User edit");
+    });
+    rerender({ source: "Server v2" });
+
+    act(() => {
+      result.current.setDraft("Server v1");
+    });
+
+    expect(result.current.draft).toBe("Server v1");
+    expect(result.current.isDirty).toBeTruthy();
+
+    act(() => {
+      result.current.setDraft("Server v2");
+    });
+
+    expect(result.current.isDirty).toBeFalsy();
+  });
+
   it("clears dirty state on markSaved and accepts an explicit saved value", () => {
     const { rerender, result } = renderHook(
       ({ source }) => useSyncedDraft(source),

@@ -13,7 +13,8 @@ const defaultIsEqual = <T>(left: T, right: T) => Object.is(left, right);
  * (such as TanStack Query data). Background refetches update the draft only
  * while clean (`!isDirty`), preserving unsaved user edits until `reset()` or
  * `markSaved()` is called. Changing `resetKey` always resets both baseline and
- * draft to the new `source`.
+ * draft to the new `source`. `source` should be referentially stable (for
+ * example, TanStack Query `data` or `useMemo`) or paired with `isEqual`.
  * @public
  */
 export const useSyncedDraft = <T>(
@@ -45,10 +46,11 @@ export const useSyncedDraft = <T>(
     draft = source;
     setState({ baseline: source, draft: source, lastSource: source, resetKey });
   } else if (sourceChanged) {
+    baseline = source;
+
     if (currentDirty) {
-      setState({ ...state, lastSource: source });
+      setState({ ...state, baseline: source, lastSource: source });
     } else {
-      baseline = source;
       draft = source;
       setState({
         baseline: source,

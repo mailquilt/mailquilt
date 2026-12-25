@@ -253,6 +253,24 @@ describe("SearchablePickerList and SearchablePicker", () => {
           triggerPrefix="List"
           triggerValue="All contacts"
         />
+        <label htmlFor="empty-conn-picker" id="empty-conn-label">
+          Fallback connection
+        </label>
+        <SearchablePicker
+          aria-labelledby="empty-conn-label"
+          id="empty-conn-picker"
+          label="Fallback connection"
+          mode="single"
+          onSelect={() => {}}
+          options={FIVE_HUNDRED_OPTIONS.slice(0, 2)}
+        />
+        <SearchablePicker
+          label="Tags"
+          mode="single"
+          onSelect={() => {}}
+          options={FIVE_HUNDRED_OPTIONS.slice(0, 2)}
+          triggerValue=" tags "
+        />
       </>
     );
 
@@ -265,6 +283,10 @@ describe("SearchablePickerList and SearchablePicker", () => {
     expect(
       screen.getByRole("button", { name: "List All contacts" })
     ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Fallback connection" })
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "tags" })).toBeTruthy();
   });
 
   it("forwards aria-invalid and name so submitForm focuses an invalid SearchablePicker trigger", async () => {
@@ -316,6 +338,7 @@ describe("SearchablePickerList and SearchablePicker", () => {
 
     expect({
       ariaControlsMounted: input.getAttribute("aria-controls"),
+      ariaExpandedMounted: input.getAttribute("aria-expanded"),
       listboxInnerRole: listbox
         .querySelector(".mq-vlist-inner")
         ?.getAttribute("role"),
@@ -330,6 +353,7 @@ describe("SearchablePickerList and SearchablePicker", () => {
         ?.getAttribute("role"),
     }).toStrictEqual({
       ariaControlsMounted: listbox.id,
+      ariaExpandedMounted: "true",
       listboxInnerRole: "presentation",
       listboxRowRole: "presentation",
       rowgroupInnerRole: "presentation",
@@ -340,9 +364,11 @@ describe("SearchablePickerList and SearchablePicker", () => {
 
     expect({
       ariaControlsUnmounted: input.getAttribute("aria-controls"),
+      ariaExpandedUnmounted: input.getAttribute("aria-expanded"),
       listboxAfterFilter: screen.queryByRole("listbox", { name: "Tags" }),
     }).toStrictEqual({
       ariaControlsUnmounted: null,
+      ariaExpandedUnmounted: "false",
       listboxAfterFilter: null,
     });
   });

@@ -499,7 +499,7 @@ export const SearchablePickerList = ({
           aria-activedescendant={activeDescendant}
           aria-autocomplete="list"
           aria-controls={rows.length > 0 ? listboxId : undefined}
-          aria-expanded
+          aria-expanded={rows.length > 0}
           aria-invalid={invalid || undefined}
           aria-label={`Search ${label.toLowerCase()}`}
           autoComplete="off"
@@ -643,16 +643,23 @@ const renderDefaultTrigger = ({
     triggerPrefix !== undefined &&
     triggerPrefix.trim().toLowerCase() === label.trim().toLowerCase();
 
+  const valueMatchesLabel =
+    triggerValue !== undefined &&
+    triggerValue.trim().toLowerCase() === label.trim().toLowerCase();
+
   const needsHiddenLabel =
     ariaLabelledBy === undefined &&
     triggerValue !== undefined &&
-    triggerValue !== label &&
+    !valueMatchesLabel &&
     !prefixMatchesLabel;
 
   let resolvedLabelledBy: string | undefined;
 
   if (ariaLabelledBy !== undefined) {
-    resolvedLabelledBy = `${ariaLabelledBy} ${valueId}`;
+    resolvedLabelledBy =
+      triggerValue === undefined
+        ? ariaLabelledBy
+        : `${ariaLabelledBy} ${valueId}`;
   } else if (needsHiddenLabel) {
     resolvedLabelledBy = `${labelId} ${valueId}`;
   }
