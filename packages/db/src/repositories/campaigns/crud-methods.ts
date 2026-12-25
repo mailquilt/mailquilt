@@ -536,6 +536,7 @@ export const makeCampaignCrudMethods = (deps: {
                     fromName: source.fromName,
                     html: source.html,
                     id: copyId,
+                    optOutOnUnsubscribe: false,
                     organizationId: organization,
                     pauseDetail: null,
                     pauseReason: null,

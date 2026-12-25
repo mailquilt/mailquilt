@@ -254,11 +254,14 @@ export const UnsubscribesLive = Layer.effect(
                       )
                     )
                 )
-                and exists(
-                  select 1 from campaign_segments cs
-                  where cs.organization_id = cmp.organization_id
-                    and cs.campaign_id = cmp.id
-                    and not cs.excluded
+                and (
+                  cmp.opt_out_on_unsubscribe
+                  or exists(
+                    select 1 from campaign_segments cs
+                    where cs.organization_id = cmp.organization_id
+                      and cs.campaign_id = cmp.id
+                      and not cs.excluded
+                  )
                 )
               ) as opt_out_on_unsubscribe,
               exists(
@@ -408,11 +411,14 @@ export const UnsubscribesLive = Layer.effect(
                         )
                       )
                   )
-                  and exists(
-                    select 1 from campaign_segments cs
-                    where cs.organization_id = cmp.organization_id
-                      and cs.campaign_id = cmp.id
-                      and not cs.excluded
+                  and (
+                    cmp.opt_out_on_unsubscribe
+                    or exists(
+                      select 1 from campaign_segments cs
+                      where cs.organization_id = cmp.organization_id
+                        and cs.campaign_id = cmp.id
+                        and not cs.excluded
+                    )
                   )
                 ) as opt_out_on_unsubscribe
                 from campaigns cmp

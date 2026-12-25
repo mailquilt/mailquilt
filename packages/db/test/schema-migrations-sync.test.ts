@@ -37,6 +37,8 @@ const LIMIT_RE = /\bLIMIT\b/iu;
 
 const CONCURRENTLY_RE = /\bCONCURRENTLY\b/iu;
 
+const VALIDATE_CONSTRAINT_RE = /\bVALIDATE\s+CONSTRAINT\b/iu;
+
 const hasNoTransactionDirective = (firstSegment: string) => {
   for (const rawLine of firstSegment.split(/\r?\n/u)) {
     const line = rawLine.trim();
@@ -115,6 +117,7 @@ const collectZeroDowntimeViolations = (
   const noTransaction = hasNoTransactionDirective(firstSegment);
   const createdTables = new Set<string>();
   let usesConcurrently = false;
+  let usesValidateConstraint = false;
 
   for (const segment of segments) {
     const cleaned = stripLineComments(segment);
@@ -127,6 +130,10 @@ const collectZeroDowntimeViolations = (
       usesConcurrently = true;
     }
 
+    if (VALIDATE_CONSTRAINT_RE.test(cleaned)) {
+      usesValidateConstraint = true;
+    }
+
     violations.push(
       ...collectSegmentViolations(migrationName, cleaned, createdTables)
     );
@@ -135,6 +142,12 @@ const collectZeroDowntimeViolations = (
   if (usesConcurrently && !noTransaction) {
     violations.push(
       `${migrationName}: CONCURRENTLY requires leading ${NO_TRANSACTION_DIRECTIVE}`
+    );
+  }
+
+  if (usesValidateConstraint && !noTransaction) {
+    violations.push(
+      `${migrationName}: VALIDATE CONSTRAINT requires leading ${NO_TRANSACTION_DIRECTIVE}`
     );
   }
 

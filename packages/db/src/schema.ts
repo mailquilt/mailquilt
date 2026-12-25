@@ -1278,6 +1278,9 @@ export const campaigns = pgTable(
     sampleEvaluatedAt: timestamp("sample_evaluated_at", { withTimezone: true }),
     trackOpens: boolean("track_opens").notNull().default(false),
     trackClicks: boolean("track_clicks").notNull().default(false),
+    optOutOnUnsubscribe: boolean("opt_out_on_unsubscribe")
+      .notNull()
+      .default(false),
     feedbackTracked: boolean("feedback_tracked"),
     status: text("status").notNull().default("draft"),
     pauseReason: text("pause_reason"),

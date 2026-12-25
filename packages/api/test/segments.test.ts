@@ -675,6 +675,123 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
+      "still opts out a Contact on RFC 8058 One-Click unsubscribe after the Segment of a sent Segment-only Campaign is deleted",
+      () =>
+        Effect.gen(function* deletedSegmentOneClickOptsOut() {
+          const owner = yield* ownOrganization;
+          const { client, params } = owner;
+          const worker = yield* QueueWorker;
+          const outbox = yield* SmtpOutbox;
+          const fetch = yield* AppFetch;
+
+          yield* client.organizations.updatePostalAddress({
+            params,
+            payload: { postalAddress: "14 Mill Lane\nBristol" },
+          });
+
+          const connection = yield* client.providerConnections.create({
+            params,
+            payload: SMTP_PAYLOAD,
+          });
+
+          yield* addReadySendingDomain(owner);
+
+          const list = yield* client.lists.create({
+            params,
+            payload: { name: "All Contacts" },
+          });
+
+          const tag = yield* client.tags.create({
+            params,
+            payload: { name: "deleted-seg-tag" },
+          });
+
+          const recipient = yield* client.contacts.create({
+            params,
+            payload: { email: uniqueEmail(), listIds: [list.id] },
+          });
+
+          yield* client.contacts.addTag({
+            params: { ...params, contactId: recipient.id, tagId: tag.id },
+          });
+
+          const segment = yield* client.segments.create({
+            params,
+            payload: {
+              definition: {
+                match: "all",
+                rules: [{ kind: "tag", operator: "has", tagId: tag.id }],
+              },
+              name: "Temporary Segment",
+            },
+          });
+
+          const draft = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              excludedSegmentIds: [],
+              from: { email: "news@acme.example", name: "Acme" },
+              html: "<p>Segment-only drop</p>",
+              listIds: [],
+              providerConnectionId: connection.id,
+              segmentIds: [segment.id],
+              subject: "Deleted segment test",
+            },
+          });
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: draft.id },
+          });
+
+          const sentBefore = (yield* outbox.sent).length;
+          yield* worker.deliverAll;
+
+          const [delivered] = (yield* outbox.sent)
+            .slice(sentBefore)
+            .map((entry) => entry.email);
+
+          assert.isDefined(delivered);
+
+          yield* client.segments.remove({
+            params: { ...params, segmentId: segment.id },
+          });
+
+          const unsubscribeUrl = `${APP_URL}${unsubscribePath(delivered)}`;
+
+          const getResponse = yield* Effect.promise(() =>
+            fetch(unsubscribeUrl)
+          );
+
+          assert.strictEqual(getResponse.status, 200);
+          const getHtml = yield* Effect.promise(() => getResponse.text());
+          assert.include(getHtml, "will stop sending marketing email to ");
+
+          const oneClickResponse = yield* Effect.promise(() =>
+            fetch(unsubscribeUrl, {
+              body: "List-Unsubscribe=One-Click",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              method: "POST",
+            })
+          );
+
+          assert.strictEqual(oneClickResponse.status, 200);
+
+          const optedOutContact = yield* client.contacts.get({
+            params: { ...params, contactId: recipient.id },
+          });
+
+          assert.isNotNull(optedOutContact.optedOutAt);
+
+          const report = yield* client.campaigns.report({
+            params: { ...params, campaignId: draft.id },
+          });
+
+          assert.strictEqual(report.unsubscribed, 1);
+        })
+    );
+
+    test.effect(
       "opts out a Contact on a List+Segment Campaign via web form and RFC 8058 One-Click when they are already unsubscribed from the targeted List",
       () =>
         Effect.gen(function* listAndSegmentUnsubscribeOptsOut() {
