@@ -5,6 +5,7 @@ import {
   asSignedIn,
   credentialCipherLayer,
   IncomingWebhooks,
+  Integrations,
   Sessions,
 } from "@repo/core";
 import {
@@ -18,6 +19,7 @@ import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
 import { IncomingWebhooksLive } from "../src/repositories/incoming-webhooks.ts";
+import { IntegrationsLive } from "../src/repositories/integrations.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { migratedDatabase, PostgresLive } from "./postgres.ts";
@@ -67,6 +69,11 @@ const setupDatabase = Effect.gen(function* setupWebhookDb() {
     pg,
     sessions,
     IncomingWebhooksLive.pipe(
+      Layer.provide(database),
+      Layer.provide(cipher),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    ),
+    IntegrationsLive.pipe(
       Layer.provide(database),
       Layer.provide(cipher),
       Layer.provide(SecureRandom.layerWebCrypto)
@@ -429,6 +436,117 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
           assert.strictEqual(listed.length, 20);
           assert.strictEqual(listed[0]?.detail, "Delivery 22");
+        })
+    );
+
+    test.effect(
+      "returns only actually changed fields from applyMapping via IS DISTINCT FROM and returning",
+      () =>
+        Effect.gen(function* verifyChangedFields() {
+          const { pg, repos } = yield* setupDatabase;
+
+          yield* Effect.gen(function* seedField() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              insert into contact_fields (id, organization_id, key, label, type)
+              values ('fld_01h455vb4pex5vsknk084sn02q', ${ORG_ID}, 'plan', 'Plan', 'text')
+            `;
+          }).pipe(Effect.provide(pg));
+
+          const webhook = yield* Effect.gen(function* createWebhook() {
+            const webhooks = yield* IncomingWebhooks;
+
+            return yield* webhooks.create({
+              authHeader: null,
+              authMode: "hmac-typeform",
+              captureMode: false,
+              enabled: true,
+              mapping: EMPTY_INCOMING_WEBHOOK_MAPPING,
+              name: "Plan Updates",
+              secret: Redacted.make("tf_secret_changed"),
+            });
+          }).pipe(
+            asMemberOf(ORG_ID, "admin"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
+
+          const apply = (planValue: string) =>
+            Effect.gen(function* applyWebhook() {
+              const webhooks = yield* IncomingWebhooks;
+
+              return yield* webhooks.applyMapping({
+                customFields: { plan: planValue },
+                delivery: {
+                  detail: "ok",
+                  httpStatus: 200,
+                  outcome: "processed",
+                },
+                dynamicTagName: null,
+                email: "changed@example.com",
+                event: null,
+                listId: null,
+                onPending: () => Effect.void,
+                tagIds: [],
+                webhookId: webhook.id,
+              });
+            }).pipe(
+              asMemberOf(ORG_ID, "admin"),
+              asSignedIn(),
+              Effect.provide(repos)
+            );
+
+          const first = yield* apply("starter");
+          assert.deepStrictEqual(first?.changedFields, [
+            { key: "plan", value: "starter" },
+          ]);
+
+          const unchanged = yield* apply("starter");
+          assert.deepStrictEqual(unchanged?.changedFields, []);
+
+          const updated = yield* apply("pro");
+          assert.deepStrictEqual(updated?.changedFields, [
+            { key: "plan", value: "pro" },
+          ]);
+        })
+    );
+
+    test.effect(
+      "rejects IntegrationsLive.updateAddressVerification when expectedVendor does not match the persisted vendor",
+      () =>
+        Effect.gen(function* verifyVendorMismatchGuard() {
+          const { repos } = yield* setupDatabase;
+
+          yield* Effect.gen(function* checkVendorGuard() {
+            const integrations = yield* Integrations;
+
+            yield* integrations.connectAddressVerification({
+              apiKey: Redacted.make("zb_live_key_mismatch"),
+              enabled: true,
+              settings: {
+                actionOnCatchAll: "flag",
+                actionOnInvalid: "block",
+                onlyUnmailed: true,
+                runOnImports: true,
+                runOnSignups: true,
+              },
+              vendor: "zerobounce",
+            });
+
+            const error = yield* integrations
+              .updateAddressVerification({
+                apiKey: Redacted.make("mv_live_key_mismatch"),
+                expectedVendor: "millionverifier",
+              })
+              .pipe(Effect.flip);
+
+            assert.strictEqual(error._tag, "InvalidIntegrationApiKey");
+          }).pipe(
+            asMemberOf(ORG_ID, "admin"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
         })
     );
   }

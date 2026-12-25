@@ -38,7 +38,11 @@ import {
 import { Queue } from "../queue/queue.ts";
 import type { RateLimitRule } from "../security/rate-limiter.ts";
 import { RateLimiter } from "../security/rate-limiter.ts";
-import { SendConfirmationEmail, VerifySignupAddress } from "./list-jobs.ts";
+import {
+  newConfirmationClaimId,
+  SendConfirmationEmail,
+  VerifySignupAddress,
+} from "./list-jobs.ts";
 import {
   InvalidSignupEmail,
   SignupEmailTypo,
@@ -403,13 +407,18 @@ export const submitSignupForm = (
       email,
       addressFlags,
       (pending) =>
-        queue.enqueue([
-          new SendConfirmationEmail({
-            contactId: pending.contactId,
-            listId: pending.listId,
-            organizationId: pending.organizationId,
-          }),
-        ]),
+        Effect.gen(function* enqueueSignupConfirmation() {
+          const claimId = yield* newConfirmationClaimId;
+
+          yield* queue.enqueue([
+            new SendConfirmationEmail({
+              claimId,
+              contactId: pending.contactId,
+              listId: pending.listId,
+              organizationId: pending.organizationId,
+            }),
+          ]);
+        }),
       proof,
       (verification) =>
         queue.enqueue([

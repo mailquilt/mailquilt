@@ -25,7 +25,10 @@ import { Context, Effect, Option, Stream } from "effect";
 import { checkRecentSignIn } from "../account/recent-sign-in.ts";
 import { checkContactEmail } from "../address-checks/address-checks.ts";
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
-import { SendConfirmationEmail } from "../lists/list-jobs.ts";
+import {
+  newConfirmationClaimId,
+  SendConfirmationEmail,
+} from "../lists/list-jobs.ts";
 import { Lists } from "../lists/lists.ts";
 import {
   bucketCount,
@@ -263,18 +266,28 @@ export const createContact = (
       fields,
       addressFlags,
       (pending) =>
-        pending.length === 0
-          ? Effect.void
-          : queue.enqueue(
-              pending.map(
-                ({ contactId, listId }) =>
-                  new SendConfirmationEmail({
-                    contactId,
-                    listId,
-                    organizationId,
-                  })
-              )
-            ),
+        Effect.gen(function* enqueueContactConfirmations() {
+          if (pending.length === 0) {
+            return;
+          }
+
+          const jobs: SendConfirmationEmail[] = [];
+
+          for (const { contactId, listId } of pending) {
+            const claimId = yield* newConfirmationClaimId;
+
+            jobs.push(
+              new SendConfirmationEmail({
+                claimId,
+                contactId,
+                listId,
+                organizationId,
+              })
+            );
+          }
+
+          yield* queue.enqueue(jobs);
+        }),
       source
     );
 

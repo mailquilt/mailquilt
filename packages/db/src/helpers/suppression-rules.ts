@@ -25,9 +25,10 @@ const SUPPRESSION_REASON_RANK: Record<SuppressionReason, number> = {
  * ordered by lowercase email to prevent lock-order deadlocks on the unique
  * `(organization_id, lower(email))` index.
  *
- * - `unsubscribed` upgrades only removable `manual` Suppressions.
- * - `hard-bounce`, `soft-bounce`, and `complaint` upgrade `manual` and
- *   `unsubscribed` Suppressions.
+ * - Every reason upgrades strictly lower-ranked reasons according to
+ *   `SUPPRESSION_REASON_RANK`:
+ *   `complaint` (4) > `hard-bounce` (3) > `soft-bounce` (2) >
+ *   `unsubscribed` (1) > `manual` (0).
  *
  * Returns the IDs of rows inserted or upgraded.
  */
@@ -103,12 +104,21 @@ export const upsertSuppressionsBatch = (
       on conflict (organization_id, lower(email)) do update
         set reason = excluded.reason
         where (
-          excluded.reason = 'unsubscribed'
-          and suppressions.reason = 'manual'
-        )
-        or (
-          excluded.reason in ('hard-bounce', 'soft-bounce', 'complaint')
-          and suppressions.reason in ('manual', 'unsubscribed')
+          case excluded.reason
+            when 'complaint' then 4
+            when 'hard-bounce' then 3
+            when 'soft-bounce' then 2
+            when 'unsubscribed' then 1
+            else 0
+          end
+        ) > (
+          case suppressions.reason
+            when 'complaint' then 4
+            when 'hard-bounce' then 3
+            when 'soft-bounce' then 2
+            when 'unsubscribed' then 1
+            else 0
+          end
         )
       returning id
     `);
@@ -129,9 +139,9 @@ export const upsertSuppression = (
 
 /**
  * Applies bounce and complaint Suppression rules for an address: hard bounces
- * and complaints immediately upsert a Suppression (upgrading only `manual` or
- * `unsubscribed` rows), while soft bounces insert `soft-bounce` once the
- * address accumulates 3 soft bounces within 7 days across Campaigns,
+ * and complaints immediately upsert a Suppression (upgrading any
+ * lower-ranked reason monotonically), while soft bounces insert `soft-bounce`
+ * once the address accumulates 3 soft bounces within 7 days across Campaigns,
  * confirmations, Transactional Messages, and Automations.
  */
 export const suppressAddressForFeedback = (

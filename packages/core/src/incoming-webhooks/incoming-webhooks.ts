@@ -47,7 +47,10 @@ import type { CurrentUser } from "../account/current-user.ts";
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
 import { isOrganizationIdBillingReadOnly } from "../billing/billing.ts";
 import { PublicUrl } from "../instance/instance-config.ts";
-import { SendConfirmationEmail } from "../lists/list-jobs.ts";
+import {
+  newConfirmationClaimId,
+  SendConfirmationEmail,
+} from "../lists/list-jobs.ts";
 import {
   CurrentOrganization,
   currentOrganizationId,
@@ -730,7 +733,16 @@ export const receiveIncomingWebhook = (
         event: mapped.event,
         listId: webhook.mapping.listId,
         onPending: (pending) =>
-          queue.enqueue([new SendConfirmationEmail(pending)]),
+          Effect.gen(function* enqueueWebhookConfirmation() {
+            const claimId = yield* newConfirmationClaimId;
+
+            yield* queue.enqueue([
+              new SendConfirmationEmail({
+                ...pending,
+                claimId,
+              }),
+            ]);
+          }),
         tagIds: webhook.mapping.tagIds,
         webhookId: webhook.id,
       })

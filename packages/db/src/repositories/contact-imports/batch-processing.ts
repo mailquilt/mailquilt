@@ -82,6 +82,8 @@ import type {
   SkippedRowRecord,
 } from "./shared.ts";
 
+const CONFIRMATION_ENQUEUE_CHUNK_SIZE = 2000;
+
 export const makeBatchProcessingMethods = ({
   db,
   random,
@@ -1252,11 +1254,11 @@ export const makeBatchProcessingMethods = ({
     organization: OrganizationId,
     importId: ContactImportId,
     mapping: ContactImportMapping,
-    doubleOptInListIds: readonly string[],
+    listIds: readonly string[],
     createdSince: Date
   ) =>
     Effect.gen(function* loadSurvivingPending() {
-      if (doubleOptInListIds.length === 0) {
+      if (listIds.length === 0) {
         const emptyPending: readonly PendingSubscription[] = [];
 
         return emptyPending;
@@ -1270,12 +1272,12 @@ export const makeBatchProcessingMethods = ({
           from contact_import_rows as r
           inner join contacts as c
             on c.organization_id = ${organization}
-           and lower(c.email) = lower(trim(${EMAIL_TRIM_CHARS} from (r.values ->> ${mapping.emailColumn})))
+           and lower(c.email) = lower(trim(${EMAIL_TRIM_CHARS} from (r.values ->> (${mapping.emailColumn}::int))))
           inner join subscriptions as s
             on s.organization_id = ${organization}
            and s.contact_id = c.id
            and s.list_id in (${sql.join(
-             doubleOptInListIds.map((listId) => sql`${listId}`),
+             listIds.map((listId) => sql`${listId}`),
              sql`, `
            )})
            and s.status = 'pending'
@@ -1284,6 +1286,21 @@ export const makeBatchProcessingMethods = ({
           where r.organization_id = ${organization}
             and r.import_id = ${importId}
             and r.disposition = 'subscribed'
+            and not exists (
+              select 1 from contact_import_skipped_rows as sr
+              where sr.organization_id = ${organization}
+                and sr.import_id = ${importId}
+                and sr.row_number = r.row_number
+            )
+            and exists (
+              select 1 from contact_consent_events as e
+              where e.organization_id = s.organization_id
+                and e.contact_id = s.contact_id
+                and e.list_id = s.list_id
+                and e.action = 'subscribed'
+                and e.source = 'import'
+                and e.occurred_at >= ${createdSince.toISOString()}::timestamptz
+            )
             and c.opted_out_at is null
             and not exists (
               select 1 from suppressions as x
@@ -1304,8 +1321,8 @@ export const makeBatchProcessingMethods = ({
     readonly batchPending: number;
     readonly batchPendingToEnqueue: readonly PendingSubscription[];
     readonly createdSince: Date;
-    readonly doubleOptInListIds: readonly string[];
     readonly importId: ContactImportId;
+    readonly listIds: readonly string[];
     readonly mapping: ContactImportMapping;
     readonly onPending: (
       pending: readonly PendingSubscription[]
@@ -1317,8 +1334,11 @@ export const makeBatchProcessingMethods = ({
     Effect.gen(function* enqueueConfirmations() {
       // WARNING: defer SendConfirmationEmail until the final batch commits so a later batch in the same import marking the address unsubscribed, opted_out, hard_bounce, or complaint prevents sending a confirmation email.
       if (params.priorProcessedRows === 0) {
-        if (params.batchPendingToEnqueue.length > 0) {
-          yield* params.onPending(params.batchPendingToEnqueue);
+        for (const chunk of sliceIntoChunks(
+          params.batchPendingToEnqueue,
+          CONFIRMATION_ENQUEUE_CHUNK_SIZE
+        )) {
+          yield* params.onPending(chunk);
         }
 
         return;
@@ -1332,12 +1352,15 @@ export const makeBatchProcessingMethods = ({
         params.organization,
         params.importId,
         params.mapping,
-        params.doubleOptInListIds,
+        params.listIds,
         params.createdSince
       );
 
-      if (survivingPending.length > 0) {
-        yield* params.onPending(survivingPending);
+      for (const chunk of sliceIntoChunks(
+        survivingPending,
+        CONFIRMATION_ENQUEUE_CHUNK_SIZE
+      )) {
+        yield* params.onPending(chunk);
       }
     });
 
@@ -1357,26 +1380,12 @@ export const makeBatchProcessingMethods = ({
   }) =>
     Effect.gen(function* finalizeEmptyBatch() {
       if (params.pendingCount > 0 && params.listIds.length > 0) {
-        const doubleOptInLists = yield* db
-          .select({ id: lists.id })
-          .from(lists)
-          .where(
-            and(
-              eq(lists.organizationId, params.organization),
-              inArray(lists.id, [...params.listIds]),
-              eq(lists.doubleOptIn, true)
-            )
-          )
-          .orderBy(asc(lists.id))
-          .for("key share")
-          .pipe(Effect.orDie);
-
         yield* enqueueFinalBatchConfirmations({
           batchPending: 0,
           batchPendingToEnqueue: [],
           createdSince: params.createdSince,
-          doubleOptInListIds: doubleOptInLists.map((list) => list.id),
           importId: params.importId,
+          listIds: params.listIds,
           mapping: params.mapping,
           onPending: params.onPending,
           organization: params.organization,
@@ -1823,10 +1832,8 @@ export const makeBatchProcessingMethods = ({
                     batchPending,
                     batchPendingToEnqueue,
                     createdSince: importRow.startedAt ?? importRow.createdAt,
-                    doubleOptInListIds: targetLists
-                      .filter((list) => list.doubleOptIn)
-                      .map((list) => list.id),
                     importId: id,
+                    listIds: targetLists.map((list) => list.id),
                     mapping,
                     onPending,
                     organization,

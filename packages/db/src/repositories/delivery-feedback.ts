@@ -769,6 +769,7 @@ export const DeliveryFeedbackLive = Layer.effect(
           inner join candidates as c
             on cd.provider_message_id = c.provider_message_id
           where cd.organization_id = ${organization}
+            and cd.provider_message_id not like 'sync-bounce:%'
           union all
           select
             'transactional' as source,

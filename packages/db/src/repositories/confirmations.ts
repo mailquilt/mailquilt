@@ -34,9 +34,6 @@ interface PendingConfirmationRow {
   readonly provider_connection_id: string | null;
 }
 
-const confirmationClaimKey = (listId: string, contactId: string) =>
-  `claim:${listId}:${contactId}`;
-
 /**
  * Double opt-in confirmation reads and transitions in Postgres. Every query
  * is scoped to the token or queue message's Organization. A failed query is a
@@ -275,40 +272,33 @@ export const ConfirmationsLive = Layer.effect(
           }));
         }).pipe(Effect.orDie),
 
-      claimDelivery: ({ contactId, email, listId }) =>
+      claimDelivery: ({ claimId }) =>
         Effect.gen(function* claimConfirmationDelivery() {
           const organization = yield* currentOrganizationId;
-          const claimId = confirmationClaimKey(listId, contactId);
 
           const { rows } = yield* db.execute<{
-            readonly provider_message_id: string;
+            readonly claim_id: string;
           }>(sql`
-            insert into confirmation_deliveries (
+            insert into confirmation_delivery_claims (
               organization_id,
-              provider_message_id,
-              contact_id,
-              email
+              claim_id
             )
-            select ${organization}, ${claimId}, c.id, ${email}
-            from contacts as c
-            where c.organization_id = ${organization}
-              and c.id = ${contactId}
-            on conflict (organization_id, provider_message_id) do nothing
-            returning provider_message_id
+            values (${organization}, ${claimId})
+            on conflict (organization_id, claim_id) do nothing
+            returning claim_id
           `);
 
           return rows.length > 0;
         }).pipe(Effect.orDie),
 
-      releaseClaim: ({ contactId, listId }) =>
+      releaseClaim: ({ claimId }) =>
         Effect.gen(function* releaseConfirmationClaim() {
           const organization = yield* currentOrganizationId;
-          const claimId = confirmationClaimKey(listId, contactId);
 
           yield* db.execute(sql`
-            delete from confirmation_deliveries
+            delete from confirmation_delivery_claims
             where organization_id = ${organization}
-              and provider_message_id = ${claimId}
+              and claim_id = ${claimId}
           `);
         }).pipe(Effect.orDie),
 

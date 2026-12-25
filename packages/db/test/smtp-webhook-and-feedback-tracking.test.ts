@@ -4,6 +4,7 @@ import {
   asMemberOf,
   asSignedIn,
   Campaigns,
+  Confirmations,
   CredentialCipher,
   DeliveryFeedback,
   ProviderConnections,
@@ -14,6 +15,7 @@ import type { CampaignDraft } from "@repo/domain";
 import {
   CampaignHtml,
   CampaignSubject,
+  ContactIdSchema,
   ListIdSchema,
   MailAddress,
   OrganizationIdSchema,
@@ -27,8 +29,10 @@ import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 
-import { DatabaseLive } from "../src/database.ts";
+import { Database, DatabaseLive } from "../src/database.ts";
+import { upsertSuppressionsBatch } from "../src/helpers/suppression-rules.ts";
 import { CampaignsLive } from "../src/repositories/campaigns.ts";
+import { ConfirmationsLive } from "../src/repositories/confirmations.ts";
 import { DeliveryFeedbackLive } from "../src/repositories/delivery-feedback.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { ProviderConnectionsLive } from "../src/repositories/provider-connections.ts";
@@ -89,6 +93,7 @@ const setupLayer = () =>
       pg,
       database,
       sessions,
+      SecureRandom.layerWebCrypto,
       OrganizationsLive.pipe(
         Layer.provide(database),
         Layer.provide(SecureRandom.layerWebCrypto)
@@ -104,6 +109,10 @@ const setupLayer = () =>
         Layer.provide(cipher)
       ),
       CampaignsLive.pipe(
+        Layer.provide(database),
+        Layer.provide(SecureRandom.layerWebCrypto)
+      ),
+      ConfirmationsLive.pipe(
         Layer.provide(database),
         Layer.provide(SecureRandom.layerWebCrypto)
       ),
@@ -941,6 +950,215 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 id: "mailgun:atomic-evt-2",
               })
             );
+          }).pipe(runAsOwner, Effect.provide(repos));
+        })
+    );
+
+    test.effect(
+      "enforces full monotonic suppression rank upgrades, handles confirmation claims and deleted-contact sync bounces, and matches non-latest confirmations without matching sync-bounce rows",
+      () =>
+        Effect.gen(function* verifyRegressionInvariants() {
+          const { repos } = yield* setupLayer();
+
+          yield* Effect.gen(function* runChecks() {
+            const sql = yield* SqlClient.SqlClient;
+            const db = yield* Database;
+            const random = yield* SecureRandom.SecureRandom;
+            const confirmations = yield* Confirmations;
+            const feedback = yield* DeliveryFeedback;
+
+            yield* seedBase;
+
+            const rankedEmail = "rank-test@example.test";
+
+            const first = yield* upsertSuppressionsBatch(db, random, ORG_ID, [
+              { email: rankedEmail, reason: "manual" },
+            ]);
+
+            assert.lengthOf(first, 1);
+
+            const progression = [
+              "unsubscribed",
+              "soft-bounce",
+              "hard-bounce",
+              "complaint",
+            ] as const;
+
+            for (const reason of progression) {
+              const upgraded = yield* upsertSuppressionsBatch(
+                db,
+                random,
+                ORG_ID,
+                [{ email: rankedEmail, reason }]
+              );
+
+              assert.lengthOf(upgraded, 1);
+
+              const [row] = yield* sql<{ readonly reason: string }>`
+                select reason
+                from suppressions
+                where organization_id = ${ORG_ID}
+                  and lower(email) = ${rankedEmail}
+              `;
+
+              assert.strictEqual(row?.reason, reason);
+            }
+
+            const downgrades = [
+              "hard-bounce",
+              "soft-bounce",
+              "unsubscribed",
+              "manual",
+            ] as const;
+
+            for (const reason of downgrades) {
+              const ignored = yield* upsertSuppressionsBatch(
+                db,
+                random,
+                ORG_ID,
+                [{ email: rankedEmail, reason }]
+              );
+
+              assert.lengthOf(ignored, 0);
+            }
+
+            assert.isTrue(
+              yield* confirmations.claimDelivery({ claimId: "c1" })
+            );
+            assert.isFalse(
+              yield* confirmations.claimDelivery({ claimId: "c1" })
+            );
+            assert.isTrue(
+              yield* confirmations.claimDelivery({ claimId: "c2" })
+            );
+            yield* confirmations.releaseClaim({ claimId: "c1" });
+            assert.isTrue(
+              yield* confirmations.claimDelivery({ claimId: "c1" })
+            );
+
+            const [claimRows] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from confirmation_deliveries
+              where organization_id = ${ORG_ID}
+            `;
+
+            assert.strictEqual(claimRows?.count, 0);
+
+            const missingContactId = ContactIdSchema.make(
+              "cnt_01h455vb4pex5vsknk084sn99z"
+            );
+
+            yield* confirmations.recordSyncBounce({
+              contactId: missingContactId,
+              email: "gone-hard@example.test",
+              kind: "hard-bounce",
+            });
+
+            const [goneHardSuppression] = yield* sql<{
+              readonly reason: string;
+            }>`
+              select reason
+              from suppressions
+              where organization_id = ${ORG_ID}
+                and lower(email) = 'gone-hard@example.test'
+            `;
+
+            assert.strictEqual(goneHardSuppression?.reason, "hard-bounce");
+
+            yield* confirmations.recordSyncBounce({
+              contactId: missingContactId,
+              email: "gone-soft@example.test",
+              kind: "soft-bounce",
+            });
+
+            const [goneSoftCount] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from confirmation_deliveries
+              where organization_id = ${ORG_ID}
+            `;
+
+            assert.strictEqual(goneSoftCount?.count, 0);
+
+            const contactId = ContactIdSchema.make(
+              "cnt_01h455vb4pex5vsknk084sn02q"
+            );
+
+            yield* sql`
+              insert into contacts (id, organization_id, email)
+              values (${contactId}, ${ORG_ID}, 'confirm-multi@example.test')
+            `;
+
+            yield* sql`
+              insert into confirmation_deliveries (
+                organization_id,
+                provider_message_id,
+                contact_id,
+                email,
+                created_at
+              )
+              values
+                (${ORG_ID}, 'msg-older', ${contactId}, 'confirm-multi@example.test', '2026-12-20T10:00:00Z'),
+                (${ORG_ID}, 'msg-newer', ${contactId}, 'confirm-multi@example.test', '2026-12-20T11:00:00Z'),
+                (${ORG_ID}, 'sync-bounce:probe', ${contactId}, 'confirm-multi@example.test', '2026-12-20T12:00:00Z')
+            `;
+
+            const expiry = DateTime.add(NOW, { days: 1 });
+
+            yield* feedback.record(
+              { expiresAt: expiry, id: "smtp:confirm-1" },
+              {
+                expectedRecipient: "confirm-multi@example.test",
+                kind: "soft-bounce",
+                target: { contactId, kind: "confirmation" },
+              }
+            );
+            yield* feedback.record(
+              { expiresAt: expiry, id: "smtp:confirm-2" },
+              {
+                expectedRecipient: "confirm-multi@example.test",
+                kind: "soft-bounce",
+                target: { contactId, kind: "confirmation" },
+              }
+            );
+
+            const targeted = yield* sql<{
+              readonly provider_message_id: string;
+              readonly soft_bounced: boolean;
+            }>`
+              select
+                provider_message_id,
+                (soft_bounced_at is not null) as soft_bounced
+              from confirmation_deliveries
+              where organization_id = ${ORG_ID}
+                and provider_message_id in ('msg-older', 'msg-newer', 'sync-bounce:probe')
+              order by provider_message_id asc
+            `;
+
+            assert.deepStrictEqual(targeted, [
+              { provider_message_id: "msg-newer", soft_bounced: true },
+              { provider_message_id: "msg-older", soft_bounced: true },
+              { provider_message_id: "sync-bounce:probe", soft_bounced: false },
+            ]);
+
+            yield* feedback.record(
+              { expiresAt: expiry, id: "smtp:sync-probe" },
+              {
+                expectedRecipient: "confirm-multi@example.test",
+                kind: "hard-bounce",
+                providerMessageId: "sync-bounce:probe",
+              }
+            );
+
+            const [syncProbeRow] = yield* sql<{
+              readonly hard_bounced: boolean;
+            }>`
+              select (hard_bounced_at is not null) as hard_bounced
+              from confirmation_deliveries
+              where organization_id = ${ORG_ID}
+                and provider_message_id = 'sync-bounce:probe'
+            `;
+
+            assert.isFalse(syncProbeRow?.hard_bounced);
           }).pipe(runAsOwner, Effect.provide(repos));
         })
     );
