@@ -154,6 +154,7 @@ type TestSendPrerequisite =
 const resolveTestSendPrerequisite = (input: {
   readonly defaultProvider: ProviderConnection | undefined;
   readonly domains: readonly SendingDomain[] | undefined;
+  readonly domainsFailed: boolean;
   readonly domainsLoaded: boolean;
   readonly domainsPending: boolean;
   readonly providersFailed: boolean;
@@ -162,13 +163,14 @@ const resolveTestSendPrerequisite = (input: {
   const {
     defaultProvider,
     domains,
+    domainsFailed,
     domainsLoaded,
     domainsPending,
     providersFailed,
     providersPending,
   } = input;
 
-  if (providersFailed) {
+  if (providersFailed || domainsFailed) {
     return { kind: "error" } satisfies TestSendPrerequisite;
   }
 
@@ -405,7 +407,7 @@ const TestSendPrerequisiteStatus = ({
               Send a test email
             </h2>
             <p className="text-base text-kumo-subtle">
-              Couldn’t load your provider connection settings.
+              Couldn’t load your provider or sending domain settings.
             </p>
           </div>
           <BusyButton
@@ -486,6 +488,7 @@ const TestSendPrerequisiteStatus = ({
 const TransactionalTestSendSection = ({
   defaultProvider,
   domains,
+  domainsFailed,
   domainsLoaded,
   domainsPending,
   onClearSent,
@@ -500,6 +503,7 @@ const TransactionalTestSendSection = ({
 }: {
   readonly defaultProvider: ProviderConnection | undefined;
   readonly domains: readonly SendingDomain[] | undefined;
+  readonly domainsFailed: boolean;
   readonly domainsLoaded: boolean;
   readonly domainsPending: boolean;
   readonly onClearSent: () => void;
@@ -546,6 +550,7 @@ const TransactionalTestSendSection = ({
   const prerequisite = resolveTestSendPrerequisite({
     defaultProvider,
     domains,
+    domainsFailed,
     domainsLoaded,
     domainsPending,
     providersFailed,
@@ -848,6 +853,7 @@ const TransactionalTestSendSection = ({
 export const TransactionalQuickstartCard = ({
   defaultProvider,
   domains,
+  domainsFailed = false,
   domainsLoaded,
   domainsPending,
   onClearSent,
@@ -862,6 +868,7 @@ export const TransactionalQuickstartCard = ({
 }: {
   readonly defaultProvider: ProviderConnection | undefined;
   readonly domains: readonly SendingDomain[] | undefined;
+  readonly domainsFailed?: boolean;
   readonly domainsLoaded: boolean;
   readonly domainsPending: boolean;
   readonly onClearSent: () => void;
@@ -878,6 +885,7 @@ export const TransactionalQuickstartCard = ({
     <TransactionalTestSendSection
       defaultProvider={defaultProvider}
       domains={domains}
+      domainsFailed={domainsFailed}
       domainsLoaded={domainsLoaded}
       domainsPending={domainsPending}
       onClearSent={onClearSent}

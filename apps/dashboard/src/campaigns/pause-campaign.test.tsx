@@ -382,4 +382,106 @@ describe("pausing, resuming and cancelling a campaign", () => {
       notifications().findByText(/Too many requests.*20 seconds/u)
     ).resolves.toBeDefined();
   });
+
+  it("invalidates the report and issues queries when pausing and shows paused report copy instead of Live report", async () => {
+    let reportCalls = 0;
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, answering(PARTWAY, PAUSED)),
+      http.post(PAUSE, () => HttpResponse.json(PAUSED)),
+      http.get(`${CAMPAIGN}/report`, () => {
+        reportCalls += 1;
+
+        return HttpResponse.json({
+          bounced: reportCalls === 1 ? 0 : 1,
+          clicked: 0,
+          complained: 0,
+          delivered: reportCalls === 1 ? 40 : 39,
+          failed: 1,
+          feedbackTracked: true,
+          hardBounced: reportCalls === 1 ? 0 : 1,
+          links: [],
+          opened: 0,
+          opensInflatedByPrivacyProtection: false,
+          sent: 40,
+          softBounced: 0,
+          unsubscribed: 0,
+        });
+      }),
+      http.get(`${CAMPAIGN}/issues`, () =>
+        HttpResponse.json({
+          issues: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      )
+    );
+
+    renderPage();
+
+    await expect(
+      screen.findByText("Live report: updates as delivery feedback arrives")
+    ).resolves.toBeDefined();
+
+    const callsBeforePause = reportCalls;
+
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+
+    await expect.poll(() => reportCalls).toBeGreaterThan(callsBeforePause);
+    await expect(
+      screen.findByText("Paused report: 40 sent so far")
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText("Live report: updates as delivery feedback arrives")
+    ).toBeNull();
+  });
+
+  it("invalidates the report query when polling observes sending transition to sent", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let reportCalls = 0;
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, answering(PARTWAY, SENT)),
+      http.get(`${CAMPAIGN}/report`, () => {
+        reportCalls += 1;
+
+        return HttpResponse.json({
+          bounced: 0,
+          clicked: 0,
+          complained: 0,
+          delivered: reportCalls === 1 ? 40 : 100,
+          failed: 0,
+          feedbackTracked: true,
+          hardBounced: 0,
+          links: [],
+          opened: 0,
+          opensInflatedByPrivacyProtection: false,
+          sent: reportCalls === 1 ? 40 : 100,
+          softBounced: 0,
+          unsubscribed: 0,
+        });
+      })
+    );
+
+    renderPage();
+
+    await expect(
+      screen.findByText("Live report: updates as delivery feedback arrives")
+    ).resolves.toBeDefined();
+
+    const callsBeforeSent = reportCalls;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SENDING_POLL_MS);
+    });
+
+    await expect.poll(() => reportCalls).toBeGreaterThan(callsBeforeSent);
+    await expect(
+      screen.findByText("Totals are kept after raw events expire")
+    ).resolves.toBeDefined();
+  });
 });

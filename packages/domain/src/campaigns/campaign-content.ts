@@ -227,9 +227,9 @@ export const CampaignLists = Schema.Struct({
  * What a member writes into a Campaign: its subject, who it's from and who
  * replies go to, the Lists and Segments it goes to and leaves out
  * (`CampaignLists`), the Provider Connection it's sent through, its HTML,
- * whether sample-first sending is enabled (Amazon SES only; defaults to
- * `false`), and whether open/click tracking are enabled (both default to
- * `false`).
+ * whether sample-first sending is enabled (feedback-capable connections only;
+ * defaults to `false`), and whether open/click tracking are enabled (both
+ * default to `false`).
  */
 export const CampaignDraft = Schema.Struct({
   subject: CampaignSubject,

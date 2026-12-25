@@ -13,7 +13,7 @@ This is the design P1 builds toward. Where a part isn't built yet, it says **pla
 | Storage | Any S3-compatible store (AWS S3, Cloudflare R2, MinIO) via `S3_*` settings |
 | Queue | `pg-boss` on Postgres ([ADR 0014](adr/0014-queued-work-acts-in-the-organization-its-message-names.md)) |
 | Scheduler | `pg-boss` jobs with `startAfter` ([ADR 0017](adr/0017-a-scheduled-campaign-starts-from-a-delayed-queue-message.md)) |
-| Rate limiting | Postgres counters; a Redis adapter only if several replicas or measured load need it |
+| Rate limiting | Postgres counters by default; optional Valkey/Redis backend via `REDIS_URL` for multi-replica atomic rate limiting, send-slot pacing (with Postgres fallback), and cross-replica cache invalidation |
 | DNS for Sending Domain checks | Node's resolver using the system's name servers, or `DNS_SERVERS` ([ADR 0020](adr/0020-sending-domains-are-checked-through-effects-dns-just-before-a-send.md)) |
 | Inbound bounces | SES through SNS webhooks (#19, [ADR 0019](adr/0019-a-provider-webhook-url-carries-a-signed-token-naming-its-connection.md)); Mailgun, Postmark, and SendGrid webhooks; SMTP via sync `5xx` classification, IMAP DSN/ARF polling (`poll-smtp-bounces` / `schedule-smtp-bounce-polls`), and signed `POST /api/webhooks/smtp` ([ADR 0030](adr/0030-smtp-delivery-feedback-and-metrics.md)) |
 | Migrations | Run on boot behind a Postgres advisory lock |

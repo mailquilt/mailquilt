@@ -399,13 +399,22 @@ jobs:
           TURNSTILE_SITE_KEY: test
           TURNSTILE_SECRET_KEY: test
         run: docker compose --env-file e2e/smoke.env -f compose.yaml -f compose.hosted.yaml config --quiet
+      - if: needs.changes.outputs.smoke == 'true'
+        name: Verify compose.cloud.yaml is valid Compose YAML
+        env:
+          PUBLIC_PAGES_URL: https://pages.example.com
+          TURNSTILE_SITE_KEY: test
+          TURNSTILE_SECRET_KEY: test
+          VALKEY_PASSWORD: test
+        run: docker compose --env-file e2e/smoke.env -f compose.cloud.yaml config --quiet
       # Run Playwright smoke test and experimental AOT Docker verification in parallel
       # (reusing the cached build stage already on the local Docker daemon).
       - if: needs.changes.outputs.smoke == 'true'
         name: Run Playwright smoke test and verify experimental AOT Docker target
         run: |
           set -euo pipefail
-          verify_aot() {
+          verify_aot() (
+            set -euo pipefail
             docker build --target runtime-aot -t mailquilt-aot-check .
             local uid
             uid=$(docker run --rm --entrypoint id mailquilt-aot-check -u)
@@ -424,7 +433,40 @@ jobs:
                 exit 1
               fi
             '
-          }
+            local pg_container pg_network pg_password aot_container aot_db auth_secret encryption_keys
+            pg_container=$(docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml ps -q postgres)
+            pg_network=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{break}}{{end}}' "$pg_container")
+            pg_password=$(grep '^POSTGRES_PASSWORD=' e2e/smoke.env | cut -d= -f2-)
+            auth_secret=$(grep '^AUTH_SECRET=' e2e/smoke.env | cut -d= -f2-)
+            encryption_keys=$(grep '^ENCRYPTION_KEYS=' e2e/smoke.env | cut -d= -f2-)
+            aot_container="mailquilt-aot-smoke"
+            aot_db="mailquilt_aot"
+            cleanup_aot() {
+              docker rm -f "$aot_container" >/dev/null 2>&1 || true
+              docker exec "$pg_container" psql -U mailquilt -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS ${aot_db};" >/dev/null 2>&1 || true
+            }
+            trap cleanup_aot EXIT
+            docker rm -f "$aot_container" >/dev/null 2>&1 || true
+            docker exec "$pg_container" psql -U mailquilt -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS ${aot_db};" -c "CREATE DATABASE ${aot_db};" >/dev/null
+            docker run -d --name "$aot_container" \
+              --network "$pg_network" \
+              -e PORT=3000 \
+              -e APP_URL=http://localhost:3000 \
+              -e "AUTH_SECRET=${auth_secret}" \
+              -e "ENCRYPTION_KEYS=${encryption_keys}" \
+              -e "DATABASE_URL=postgres://mailquilt:${pg_password}@postgres:5432/${aot_db}" \
+              mailquilt-aot-check >/dev/null
+            local attempt=0
+            until docker exec "$aot_container" wget -qO /dev/null http://127.0.0.1:3000/health 2>/dev/null; do
+              attempt=$((attempt + 1))
+              if [ "$attempt" -ge 30 ]; then
+                echo "AOT container failed /health check" >&2
+                docker logs "$aot_container" >&2 || true
+                exit 1
+              fi
+              sleep 1
+            done
+          )
 
           bun run --filter e2e smoke &
           smoke_pid=$!
@@ -449,19 +491,18 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      # Reads bun.lock, so it needs no install. Reviewed test/docs-only
-      # advisories are ignored explicitly until upstream parents bump majors:
-      # - archiver (@testcontainers/postgresql, test-only): glob / minimatch
-      # - @mapbox/node-pre-gyp -> blume (apps/docs build-only): tar@7
-      # - cheerio-select / css-select / svgo (mjml-browser / docs build): css-what@6/7
-      # - cheerio (mjml-browser client-only): parse5@7 (GHSA-wp8c-jm64-5g84)
+      # Reads bun.lock, so it needs no install. All 27 active reviewed
+      # test/docs/client-only advisories are ignored explicitly until upstream
+      # parents bump majors:
+      # - glob@10 (archiver -> @testcontainers/postgresql, test-only): GHSA-3g3m-2fjr-6pw4
+      # - tar@7 (@mapbox/node-pre-gyp -> @vercel/nft -> @astrojs/vercel -> blume, apps/docs build-only): 22 advisories
+      # - css-what@6/7 (cheerio-select/css-select -> cheerio [dashboard client-only] & epub-gen-memory -> blume / svgo -> astro [apps/docs build-only]):
+      #   GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff
+      # - parse5@7 (cheerio, dashboard client-only): GHSA-wp8c-jm64-5g84
       - name: Run bun audit
         run: |
           bun audit \
             --ignore=GHSA-3g3m-2fjr-6pw4 \
-            --ignore=GHSA-c6wh-w8c3-cv3g \
-            --ignore=GHSA-c859-jr93-m5j4 \
-            --ignore=GHSA-g3hv-75wg-m249 \
             --ignore=GHSA-25mm-r35j-6hgm \
             --ignore=GHSA-343g-5v7x-x325 \
             --ignore=GHSA-3wwj-8j6r-q339 \

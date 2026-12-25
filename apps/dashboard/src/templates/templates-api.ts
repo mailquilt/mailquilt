@@ -8,6 +8,7 @@ import type {
   Template,
   TemplateDraft,
   TemplateId,
+  TemplateSummary,
 } from "@repo/domain";
 import {
   ImageIdSchema,
@@ -36,8 +37,62 @@ const templatesKey = (organizationId: OrganizationId) =>
 const pagesKey = (organizationId: OrganizationId) =>
   [...templatesKey(organizationId), "pages"] as const;
 
+export const allTemplatesKey = (organizationId: OrganizationId) =>
+  [...templatesKey(organizationId), "all-summaries"] as const;
+
 const templateKey = (organizationId: OrganizationId, templateId: TemplateId) =>
   [...templatesKey(organizationId), "one", templateId] as const;
+
+const MAX_TEMPLATE_LOOKUP_PAGES = 20;
+
+const fetchAllTemplates = async (
+  organizationId: OrganizationId,
+  signal: AbortSignal,
+  after?: TemplateId,
+  seenCursors = new Set<TemplateId>(),
+  collected: TemplateSummary[] = [],
+  pagesFetched = 0
+) => {
+  if (signal.aborted || pagesFetched >= MAX_TEMPLATE_LOOKUP_PAGES) {
+    return collected;
+  }
+
+  const query = after === undefined ? {} : { after };
+
+  const page = await callApi(
+    (client) => client.templates.list({ params: { organizationId }, query }),
+    signal
+  );
+
+  collected.push(...page.templates);
+
+  if (
+    signal.aborted ||
+    page.next === null ||
+    page.templates.length === 0 ||
+    seenCursors.has(page.next)
+  ) {
+    return collected;
+  }
+
+  seenCursors.add(page.next);
+
+  return fetchAllTemplates(
+    organizationId,
+    signal,
+    page.next,
+    seenCursors,
+    collected,
+    pagesFetched + 1
+  );
+};
+
+/** Fetches all template summaries across pages (capped for safety) for lookup maps and filters. */
+export const useAllTemplates = (organizationId: OrganizationId) =>
+  useQuery({
+    queryFn: ({ signal }) => fetchAllTemplates(organizationId, signal),
+    queryKey: allTemplatesKey(organizationId),
+  });
 
 /** One page of an Organization's Templates, newest first (ADR 0008). */
 export const useTemplatePage = (
@@ -121,6 +176,9 @@ export const useCreateTemplate = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: pagesKey(organizationId),
       });
+      void queryClient.invalidateQueries({
+        queryKey: allTemplatesKey(organizationId),
+      });
       invalidateSidebarCounts(queryClient, organizationId);
     },
   });
@@ -150,6 +208,9 @@ export const useUpdateTemplate = (
       void queryClient.invalidateQueries({
         queryKey: pagesKey(organizationId),
       });
+      void queryClient.invalidateQueries({
+        queryKey: allTemplatesKey(organizationId),
+      });
     },
   });
 };
@@ -174,6 +235,9 @@ export const useDeleteTemplate = (organizationId: OrganizationId) => {
       });
       void queryClient.invalidateQueries({
         queryKey: pagesKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: allTemplatesKey(organizationId),
       });
       invalidateSidebarCounts(queryClient, organizationId);
     },

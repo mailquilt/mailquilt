@@ -99,6 +99,7 @@ import {
 import { CampaignBlock } from "./campaign-status.tsx";
 import {
   campaignKey,
+  invalidateCampaignReportAndIssues,
   useCampaign,
   useCampaignReport,
   useCancelSchedule,
@@ -991,6 +992,7 @@ const ScheduledProblemBanner = ({
   problem,
   schedule,
   segments,
+  trialCap,
 }: {
   campaign: Campaign;
   lists: readonly List[];
@@ -998,6 +1000,7 @@ const ScheduledProblemBanner = ({
   problem: Exclude<Problem, "already">;
   schedule: Schedule;
   segments: readonly Segment[];
+  trialCap?: TrialCapInfo;
 }) => {
   const canManage = hasRole(organization.role, "admin");
 
@@ -1016,6 +1019,18 @@ const ScheduledProblemBanner = ({
       ? `Finish CNAME verification for ${unverifiedTrackingDomain} in Organization settings or cancel the schedule and turn off tracking, or it goes back to being a draft at its time.`
       : `Ask an organization admin or owner to finish CNAME verification for ${unverifiedTrackingDomain} in Organization settings, or cancel the schedule and turn off tracking, or it goes back to being a draft at its time.`;
   }
+
+  const trialCapMessage =
+    trialCap !== undefined && trialCap.remaining > 0
+      ? {
+          description: `You have ${formatCount(trialCap.remaining)} ${trialCap.remaining === 1 ? "trial send" : "trial sends"} left, which is below this campaign’s audience. It will still start at ${missedWhen(schedule)} while sends remain. Choose a plan in Billing or reduce the audience before then.`,
+          title: "Exceeds your remaining trial sends",
+        }
+      : {
+          description:
+            "You’ve used all your free trial sends. Choose a plan in Billing before then, or it goes back to being a draft at its time.",
+          title: `It won’t be sent at ${missedWhen(schedule)}`,
+        };
 
   const said = {
     address: {
@@ -1052,11 +1067,7 @@ const ScheduledProblemBanner = ({
       description: scheduledTrackingDescription,
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
-    "trial-cap": {
-      description:
-        "This campaign exceeds your free trial send limit. Choose a plan in Billing or reduce the audience before then.",
-      title: `It won’t be sent at ${missedWhen(schedule)}`,
-    },
+    "trial-cap": trialCapMessage,
   }[problem];
 
   return (
@@ -1147,6 +1158,7 @@ const PageBanner = ({
         problem={problem}
         schedule={schedule}
         segments={segments}
+        trialCap={trialCap}
       />
     );
   }
@@ -1218,12 +1230,35 @@ const EditLink = ({
   </LinkButton>
 );
 
-const canSendTest = (problem: Problem | undefined) =>
-  problem === undefined ||
-  problem === "nobody" ||
-  problem === "address" ||
-  problem === "tracking-domain" ||
-  problem === "trial-cap";
+const testSendBlockerOf = ({
+  connection,
+  domain,
+  organization,
+  refusal,
+}: {
+  readonly connection: ProviderConnection | undefined;
+  readonly domain: SendingDomain | undefined;
+  readonly organization: Organization;
+  readonly refusal: SendRefusal | undefined;
+}) => {
+  if (organization.suspendedAt !== null || refusal === "suspended") {
+    return "suspended" as const;
+  }
+
+  if (connection === undefined || refusal === "connection") {
+    return "connection" as const;
+  }
+
+  if (domain === undefined || refusal === "domain") {
+    return "domain" as const;
+  }
+
+  if (statusOf(domain) === "blocked" || refusal === "domain-held") {
+    return "domain-held" as const;
+  }
+
+  return null;
+};
 
 interface Loaded {
   readonly campaign: Campaign;
@@ -1239,6 +1274,10 @@ interface Refused extends Loaded {
 
 const stillHolds = (refused: Refused, loaded: Loaded) => {
   if (refused.reason === "already") {
+    if (loaded.campaign.status === "draft") {
+      return loaded.campaign === refused.campaign;
+    }
+
     return true;
   }
 
@@ -1486,6 +1525,7 @@ const AutoPauseBanner = ({
 };
 
 const CampaignHeaderActions = ({
+  allowSendTest,
   campaign,
   cancelCampaign,
   cancellingSchedule,
@@ -1511,6 +1551,7 @@ const CampaignHeaderActions = ({
   scheduleButton,
   sendButton,
 }: {
+  readonly allowSendTest: boolean;
   readonly campaign: Campaign;
   readonly cancelCampaign: React.ReactNode;
   readonly cancellingSchedule: boolean;
@@ -1667,7 +1708,7 @@ const CampaignHeaderActions = ({
           onDuplicate={() => onDuplicate(moreActionsButton.current)}
           triggerRef={moreActionsButton}
         >
-          {canSendTest(problem) ? (
+          {allowSendTest ? (
             <DropdownMenu.Item
               icon={PaperPlaneTiltIcon}
               onClick={() => onOpenTest(moreActionsButton.current)}
@@ -1699,31 +1740,27 @@ const CampaignHeaderActions = ({
   );
 };
 
-const canAutoOpenTest = (campaign: Campaign, problem: Problem | undefined) =>
-  campaign.status === "draft" &&
-  (problem === undefined || canSendTest(problem));
-
 const sendTestBlockedReason = (
   campaign: Campaign,
-  problem: Problem | undefined
+  blocker: "connection" | "domain" | "domain-held" | "suspended" | null
 ) => {
   if (campaign.status !== "draft") {
     return "Only draft campaigns can send a test email.";
   }
 
-  if (problem === "suspended") {
+  if (blocker === "suspended") {
     return "Sending for this organization is suspended, so test emails are disabled.";
   }
 
-  if (problem === "connection") {
+  if (blocker === "connection") {
     return "Choose a provider connection before sending a test email.";
   }
 
-  if (problem === "domain") {
+  if (blocker === "domain") {
     return `Add ${domainOf(campaign.from.email)} as a sending domain before sending a test email.`;
   }
 
-  if (problem === "domain-held") {
+  if (blocker === "domain-held") {
     return `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet, so a test email can’t be sent.`;
   }
 
@@ -1951,6 +1988,15 @@ const CampaignView = ({
     trialCap
   );
 
+  const testSendBlocker = testSendBlockerOf({
+    connection,
+    domain: sendingDomain,
+    organization,
+    refusal,
+  });
+
+  const allowSendTest = testSendBlocker === null;
+
   const unsent = isUnsent(campaign);
   const canManage = hasRole(organization.role, "admin");
   const canWrite = hasRole(organization.role, "member");
@@ -1959,7 +2005,7 @@ const CampaignView = ({
 
   const sendTestBlocked = useProblemToast(
     `send-test-blocked-${campaign.id}`,
-    `${campaign.status}:${problem ?? "ok"}`
+    `${campaign.status}:${testSendBlocker ?? "ok"}`
   );
 
   const cancelling = useCancelSchedule(organization.id, campaign.id);
@@ -2137,10 +2183,10 @@ const CampaignView = ({
   );
 
   useOpenTestOnMount({
-    canOpen: canAutoOpenTest(campaign, problem),
+    canOpen: campaign.status === "draft" && allowSendTest,
     onBlocked: () => {
       sendTestBlocked.show({
-        description: sendTestBlockedReason(campaign, problem),
+        description: sendTestBlockedReason(campaign, testSendBlocker),
         title: "Can’t send a test email",
       });
     },
@@ -2154,6 +2200,7 @@ const CampaignView = ({
 
   const actions = (
     <CampaignHeaderActions
+      allowSendTest={allowSendTest}
       campaign={campaign}
       cancelCampaign={cancelCampaign}
       cancellingSchedule={cancelling.isPending}
@@ -2648,11 +2695,26 @@ export const CampaignPage = ({
   useEffect(() => {
     const previous = seenStatus.current;
 
+    const leftSending =
+      previous !== status &&
+      (previous === "preparing" ||
+        previous === "sending" ||
+        previous === "paused") &&
+      (status === "sent" || status === "paused" || status === "cancelled");
+
     const finished =
       (previous === "preparing" || previous === "sending") && status === "sent";
 
     const movedToSending = previous === "preparing" && status === "sending";
     seenStatus.current = status;
+
+    if (leftSending) {
+      invalidateCampaignReportAndIssues(
+        queryClient,
+        organization.id,
+        campaignId
+      );
+    }
 
     if (movedToSending) {
       refreshPages();
@@ -2674,8 +2736,11 @@ export const CampaignPage = ({
     refreshPages();
   }, [
     campaign.data,
+    campaignId,
     connections.data,
     lists.data,
+    organization.id,
+    queryClient,
     refreshPages,
     segments.data,
     status,
