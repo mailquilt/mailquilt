@@ -17,6 +17,7 @@ import type {
   List,
   MissedScheduleReason,
   Organization,
+  OrganizationBilling,
   ProviderConnection,
   Segment,
   SendingDomain,
@@ -849,6 +850,28 @@ const AlreadySentBanner = ({
   );
 };
 
+const isBillingReadOnly = (billing: OrganizationBilling | undefined) =>
+  billing?.hosted === true && billing.billingAccount?.status === "read_only";
+
+const isVolumeLimitReached = (billing: OrganizationBilling | undefined) => {
+  if (billing?.hosted !== true || billing.usage === null) {
+    return false;
+  }
+
+  const { combinedAllowance, combinedSentCount, monthlyAllowance, sentCount } =
+    billing.usage;
+
+  if (sentCount >= monthlyAllowance) {
+    return true;
+  }
+
+  return (
+    combinedAllowance !== null &&
+    combinedSentCount !== null &&
+    combinedSentCount >= combinedAllowance
+  );
+};
+
 const MISSED_AS_PROBLEM = {
   "no-provider-connection": "connection",
   "no-sending-domain": "domain",
@@ -856,9 +879,17 @@ const MISSED_AS_PROBLEM = {
   "organization-suspended": "suspended",
   "sending-domain-not-ready": "domain-held",
   "tracking-domain-required": "tracking-domain",
-} as const satisfies Record<MissedScheduleReason, Problem>;
+} as const satisfies Record<
+  Exclude<
+    MissedScheduleReason,
+    "billing-read-only" | "plan-volume-limit-reached"
+  >,
+  Problem
+>;
 
 const MISSED_WHY = {
+  "billing-read-only":
+    "This billing account was read-only then, so it went back to being a draft.",
   "no-provider-connection":
     "Its provider connection was deleted before then, so it went back to being a draft.",
   "no-sending-domain":
@@ -867,11 +898,34 @@ const MISSED_WHY = {
     "No one would have got it then, so it went back to being a draft.",
   "organization-suspended":
     "Sending for this organization was suspended then, so it went back to being a draft.",
+  "plan-volume-limit-reached":
+    "This organization had reached its monthly send cap then, so it went back to being a draft.",
   "sending-domain-not-ready":
     "Its sending domain failed its DKIM or DMARC check then, so Gmail and Yahoo would have rejected it, and it went back to being a draft.",
   "tracking-domain-required":
     "This organization didn’t have a tracking domain configured then, so it went back to being a draft.",
 } as const satisfies Record<MissedScheduleReason, string>;
+
+const missedStillHoldsAction = (
+  reason: MissedScheduleReason | null,
+  organization: Organization
+) => {
+  const isOwner = hasRole(organization.role, "owner");
+
+  if (reason === "billing-read-only") {
+    return isOwner
+      ? "Reactivate your plan in Billing before scheduling it again or sending it now."
+      : "Ask an organization owner to reactivate the plan in Billing before scheduling it again or sending it now.";
+  }
+
+  if (reason === "plan-volume-limit-reached") {
+    return isOwner
+      ? "Upgrade your plan or add capacity in Billing, or wait for the next billing period, before scheduling it again or sending it now."
+      : "Ask an organization owner to upgrade the plan or add capacity in Billing, or wait for the next billing period, before scheduling it again or sending it now.";
+  }
+
+  return "Fix the item below to schedule it again or send it now.";
+};
 
 const nextAfterMissed = (schedule: Schedule, counted: number | undefined) =>
   schedule.missed === "no-subscribed-contacts" && counted !== undefined
@@ -919,7 +973,7 @@ const MissedBanner = ({
   if (stillHolds) {
     return (
       <Banner
-        description={`${why} Fix the item below to schedule it again or send it now.`}
+        description={`${why} ${missedStillHoldsAction(schedule.missed, organization)}`}
         title={title}
       />
     );
@@ -1014,10 +1068,19 @@ const missedStillHolds = (
   campaign: Campaign,
   missed: MissedScheduleReason | null,
   organization: Organization,
-  problem: Problem | undefined
+  problem: Problem | undefined,
+  billing: OrganizationBilling | undefined
 ) => {
   if (missed === null) {
     return false;
+  }
+
+  if (missed === "billing-read-only") {
+    return isBillingReadOnly(billing);
+  }
+
+  if (missed === "plan-volume-limit-reached") {
+    return isVolumeLimitReached(billing);
   }
 
   if (missed === "organization-suspended") {
@@ -1036,6 +1099,7 @@ const missedStillHolds = (
 
 // WARNING: one banner at most: a missed schedule's note takes the place of the problem that made it miss while that problem still holds, but a different problem since then is the one to show.
 const PageBanner = ({
+  billing,
   campaign,
   connection,
   connectionsCount,
@@ -1051,6 +1115,7 @@ const PageBanner = ({
   trackingDomainRequired,
   trialCap,
 }: {
+  billing?: OrganizationBilling;
   campaign: Campaign;
   connection: ProviderConnection | undefined;
   connectionsCount: number;
@@ -1097,7 +1162,14 @@ const PageBanner = ({
   }
 
   const missed = schedule?.missed ?? null;
-  const stillHolds = missedStillHolds(campaign, missed, organization, problem);
+
+  const stillHolds = missedStillHolds(
+    campaign,
+    missed,
+    organization,
+    problem,
+    billing
+  );
 
   const showMissed =
     schedule !== null &&
@@ -1784,6 +1856,7 @@ const countedOf = (count: RecipientCount) =>
   failedToCount(count) || count.isPlaceholderData ? undefined : count.data;
 
 const CampaignView = ({
+  billing,
   campaign,
   connections,
   count,
@@ -1798,6 +1871,7 @@ const CampaignView = ({
   trackingDomainRequired,
   trialCap,
 }: {
+  billing?: OrganizationBilling;
   campaign: Campaign;
   connections: readonly ProviderConnection[];
   count: RecipientCount;
@@ -2160,6 +2234,7 @@ const CampaignView = ({
           tabIndex={-1}
         >
           <PageBanner
+            billing={billing}
             campaign={campaign}
             connection={connection}
             connectionsCount={connections.length}
@@ -2654,6 +2729,7 @@ export const CampaignPage = ({
 
   return (
     <CampaignView
+      billing={billing.data}
       campaign={campaign.data}
       connections={connections.data}
       count={count}

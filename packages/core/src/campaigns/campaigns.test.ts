@@ -1190,7 +1190,7 @@ describe("campaign sending and resume reliability", () => {
                 list: unused,
                 remove: unused,
                 saveCheck: (_id, check) =>
-              Effect.succeed(new SendingDomain({ ...domain, check })),
+                  Effect.succeed(new SendingDomain({ ...domain, check })),
                 update: unused,
               }),
               Layer.succeed(ProviderConnections, {
@@ -2192,9 +2192,7 @@ describe("campaign sending and resume reliability", () => {
                     scheduleSampleEvaluation
                   ) =>
                     Effect.gen(function* invokeCallback() {
-                      if (scheduleSampleEvaluation !== undefined) {
-                        yield* scheduleSampleEvaluation(evalAt);
-                      }
+                      yield* scheduleSampleEvaluation(evalAt);
 
                       return makeCampaign("sending");
                     }),
@@ -2364,7 +2362,12 @@ describe("campaign sending and resume reliability", () => {
             )
           );
 
-          assert.deepStrictEqual(missedReasons, ["organization-suspended"]);
+          assert.deepStrictEqual(
+            missedReasons,
+            mode === "read_only"
+              ? ["billing-read-only"]
+              : ["plan-volume-limit-reached"]
+          );
         }
       })
   );

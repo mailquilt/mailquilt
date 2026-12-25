@@ -1,0 +1,30 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "3e35a04f-325c-4c8a-9dca-ff602be538d7",
+  "prevIds": ["9bd031ba-cec2-48c1-8e1f-3f7229757bef"],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": ["s|ck|public.campaigns.campaigns_schedule_missed_check"],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.schedule_missed",
+        "e|col|public.campaigns.schedule_missed"
+      ],
+      "sqlHash": "a83014bbbf66eb60"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"campaigns\",\"campaigns_schedule_missed_check\"]",
+      "set": {
+        "value": "\"schedule_missed\" in ('no-provider-connection', 'no-subscribed-contacts', 'no-sending-domain', 'sending-domain-not-ready', 'organization-suspended', 'tracking-domain-required', 'billing-read-only', 'plan-volume-limit-reached')"
+      }
+    }
+  ]
+}

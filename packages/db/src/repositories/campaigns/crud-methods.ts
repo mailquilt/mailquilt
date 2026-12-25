@@ -74,6 +74,8 @@ import {
 } from "./shared.ts";
 import type { CampaignLookups } from "./shared.ts";
 
+const MAX_DUPLICATE_ATTEMPTS = 3;
+
 const decodePage = Schema.decodeUnknownEffect(CampaignPage);
 
 const decodeOverview = Schema.decodeUnknownEffect(CampaignOverview);
@@ -446,114 +448,119 @@ export const makeCampaignCrudMethods = (deps: {
           Effect.provideService(SecureRandom.SecureRandom, random)
         );
 
-        return yield* db
-          .transaction(() =>
-            Effect.gen(function* copyCampaign() {
-              // WARNING: lock `provider_connections` before `campaigns` to match `update` and `deleteProviderConnection` lock ordering and prevent deadlocks.
-              const [hint] = yield* db
-                .select({
-                  providerConnectionId: campaigns.providerConnectionId,
-                })
-                .from(campaigns)
-                .where(inOrganization(organization, id))
-                .pipe(Effect.orDie);
+        const tryDuplicate = (hintConnectionId: string | null | undefined) =>
+          db
+            .transaction(() =>
+              Effect.gen(function* copyCampaign() {
+                // WARNING: lock `provider_connections` before `campaigns` to match `update` and `deleteProviderConnection` lock ordering and prevent deadlocks.
+                let nextHintConnectionId: string | null;
 
-              if (hint === undefined) {
-                return yield* new CampaignNotFound();
-              }
+                if (hintConnectionId === undefined) {
+                  const [hint] = yield* db
+                    .select({
+                      providerConnectionId: campaigns.providerConnectionId,
+                    })
+                    .from(campaigns)
+                    .where(inOrganization(organization, id))
+                    .pipe(Effect.orDie);
 
-              let lockedConnection: Option.Option<
-                Effect.Success<ReturnType<typeof requireConnection>>
-              > = Option.none();
+                  if (hint === undefined) {
+                    return yield* new CampaignNotFound();
+                  }
 
-              if (hint.providerConnectionId !== null) {
-                lockedConnection = yield* requireConnection(
-                  db,
-                  organization,
-                  ProviderConnectionIdSchema.make(hint.providerConnectionId)
-                ).pipe(Effect.option);
-              }
+                  nextHintConnectionId = hint.providerConnectionId;
+                } else {
+                  nextHintConnectionId = hintConnectionId;
+                }
 
-              const [source] = yield* db
-                .select({
-                  fromEmail: campaigns.fromEmail,
-                  fromName: campaigns.fromName,
-                  html: campaigns.html,
-                  providerConnectionId: campaigns.providerConnectionId,
-                  replyTo: campaigns.replyTo,
-                  sampleFirst: campaigns.sampleFirst,
-                  subject: campaigns.subject,
-                  trackClicks: campaigns.trackClicks,
-                  trackOpens: campaigns.trackOpens,
-                })
-                .from(campaigns)
-                .where(inOrganization(organization, id))
-                .for("share")
-                .pipe(Effect.orDie);
+                let lockedConnection: Option.Option<
+                  Effect.Success<ReturnType<typeof requireConnection>>
+                > = Option.none();
 
-              if (source === undefined) {
-                return yield* new CampaignNotFound();
-              }
+                if (nextHintConnectionId !== null) {
+                  lockedConnection = yield* requireConnection(
+                    db,
+                    organization,
+                    ProviderConnectionIdSchema.make(nextHintConnectionId)
+                  ).pipe(Effect.option);
+                }
 
-              let selectedConnection: Option.Option<
-                Effect.Success<ReturnType<typeof requireConnection>>
-              > = Option.none();
+                const [source] = yield* db
+                  .select({
+                    fromEmail: campaigns.fromEmail,
+                    fromName: campaigns.fromName,
+                    html: campaigns.html,
+                    providerConnectionId: campaigns.providerConnectionId,
+                    replyTo: campaigns.replyTo,
+                    sampleFirst: campaigns.sampleFirst,
+                    subject: campaigns.subject,
+                    trackClicks: campaigns.trackClicks,
+                    trackOpens: campaigns.trackOpens,
+                  })
+                  .from(campaigns)
+                  .where(inOrganization(organization, id))
+                  .for("share")
+                  .pipe(Effect.orDie);
 
-              if (source.providerConnectionId === null) {
-                selectedConnection = Option.none();
-              } else if (
-                source.providerConnectionId === hint.providerConnectionId
-              ) {
-                selectedConnection = lockedConnection;
-              } else {
-                selectedConnection = yield* requireConnection(
-                  db,
-                  organization,
-                  ProviderConnectionIdSchema.make(source.providerConnectionId)
-                ).pipe(Effect.option);
-              }
+                if (source === undefined) {
+                  return yield* new CampaignNotFound();
+                }
 
-              const resolvedConnection = Option.getOrNull(selectedConnection);
-              const providerConnectionId = resolvedConnection?.id ?? null;
+                if (
+                  source.providerConnectionId !== null &&
+                  source.providerConnectionId !== nextHintConnectionId
+                ) {
+                  return {
+                    _tag: "retry" as const,
+                    providerConnectionId: source.providerConnectionId,
+                  };
+                }
 
-              const feedbackCapable =
-                resolvedConnection !== null &&
-                connectionSupportsFeedback(resolvedConnection);
+                const resolvedConnection =
+                  source.providerConnectionId === null
+                    ? null
+                    : Option.getOrNull(lockedConnection);
 
-              yield* db
-                .insert(campaigns)
-                .values({
-                  ...NO_SCHEDULE,
-                  autoPauseOverriddenAt: null,
-                  fromEmail: source.fromEmail,
-                  fromName: source.fromName,
-                  html: source.html,
-                  id: copyId,
-                  organizationId: organization,
-                  pauseDetail: null,
-                  pauseReason: null,
-                  providerConnectionId,
-                  recipientsFailed: 0,
-                  recipientsSent: 0,
-                  recipientsTotal: 0,
-                  replyTo: source.replyTo,
-                  sampleEvaluateAt: null,
-                  sampleEvaluatedAt: null,
-                  sampleFirst: feedbackCapable ? source.sampleFirst : false,
-                  sampleSize: null,
-                  sendingStartedAt: null,
-                  sentAt: null,
-                  snapshotCursorContactId: null,
-                  snapshotNextBatch: 0,
-                  status: "draft",
-                  subject: duplicateCampaignSubject(source.subject),
-                  trackClicks: source.trackClicks,
-                  trackOpens: source.trackOpens,
-                })
-                .pipe(Effect.orDie);
+                const providerConnectionId = resolvedConnection?.id ?? null;
 
-              yield* db
-                .execute(sql`
+                const feedbackCapable =
+                  resolvedConnection !== null &&
+                  connectionSupportsFeedback(resolvedConnection);
+
+                yield* db
+                  .insert(campaigns)
+                  .values({
+                    ...NO_SCHEDULE,
+                    autoPauseOverriddenAt: null,
+                    fromEmail: source.fromEmail,
+                    fromName: source.fromName,
+                    html: source.html,
+                    id: copyId,
+                    organizationId: organization,
+                    pauseDetail: null,
+                    pauseReason: null,
+                    providerConnectionId,
+                    recipientsFailed: 0,
+                    recipientsSent: 0,
+                    recipientsTotal: 0,
+                    replyTo: source.replyTo,
+                    sampleEvaluateAt: null,
+                    sampleEvaluatedAt: null,
+                    sampleFirst: feedbackCapable ? source.sampleFirst : false,
+                    sampleSize: null,
+                    sendingStartedAt: null,
+                    sentAt: null,
+                    snapshotCursorContactId: null,
+                    snapshotNextBatch: 0,
+                    status: "draft",
+                    subject: duplicateCampaignSubject(source.subject),
+                    trackClicks: source.trackClicks,
+                    trackOpens: source.trackOpens,
+                  })
+                  .pipe(Effect.orDie);
+
+                yield* db
+                  .execute(sql`
                 insert into ${campaignLists} (organization_id, campaign_id, list_id, excluded)
                 select ${organization}, ${copyId}, list_id, excluded
                 from ${campaignLists}
@@ -561,10 +568,10 @@ export const makeCampaignCrudMethods = (deps: {
                   and campaign_id = ${id}
                 order by list_id
               `)
-                .pipe(Effect.orDie);
+                  .pipe(Effect.orDie);
 
-              yield* db
-                .execute(sql`
+                yield* db
+                  .execute(sql`
                 insert into ${campaignSegments} (organization_id, campaign_id, segment_id, excluded)
                 select ${organization}, ${copyId}, segment_id, excluded
                 from ${campaignSegments}
@@ -572,14 +579,33 @@ export const makeCampaignCrudMethods = (deps: {
                   and campaign_id = ${id}
                 order by segment_id
               `)
-                .pipe(Effect.orDie);
+                  .pipe(Effect.orDie);
 
-              return yield* lookups
-                .one(organization, copyId)
-                .pipe(Effect.orDie);
-            })
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die));
+                return {
+                  _tag: "copied" as const,
+                  campaign: yield* lookups
+                    .one(organization, copyId)
+                    .pipe(Effect.orDie),
+                };
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+
+        let hintConnectionId: string | null | undefined;
+
+        for (let attempt = 0; attempt < MAX_DUPLICATE_ATTEMPTS; attempt += 1) {
+          const outcome = yield* tryDuplicate(hintConnectionId);
+
+          if (outcome._tag === "copied") {
+            return outcome.campaign;
+          }
+
+          hintConnectionId = outcome.providerConnectionId;
+        }
+
+        return yield* Effect.die(
+          new Error("Campaign connection changed repeatedly while duplicating")
+        );
       }),
 
     countRecipients: (audience) =>
@@ -1025,6 +1051,12 @@ export const makeCampaignCrudMethods = (deps: {
 
               yield* enqueue([]);
 
+              if (locked.sampleEvaluateAt !== null) {
+                yield* scheduleSampleEvaluation(
+                  DateTime.fromDateUnsafe(locked.sampleEvaluateAt)
+                );
+              }
+
               return yield* lookups.one(organization, id).pipe(Effect.orDie);
             }
 
@@ -1042,11 +1074,9 @@ export const makeCampaignCrudMethods = (deps: {
 
               yield* enqueue([]);
 
-              if (scheduleSampleEvaluation !== undefined) {
-                yield* scheduleSampleEvaluation(
-                  DateTime.fromDateUnsafe(locked.sampleEvaluateAt)
-                );
-              }
+              yield* scheduleSampleEvaluation(
+                DateTime.fromDateUnsafe(locked.sampleEvaluateAt)
+              );
 
               return yield* lookups.one(organization, id).pipe(Effect.orDie);
             }
@@ -1102,9 +1132,7 @@ export const makeCampaignCrudMethods = (deps: {
                   .where(inOrganization(organization, id))
                   .pipe(Effect.orDie);
 
-                if (scheduleSampleEvaluation !== undefined) {
-                  yield* scheduleSampleEvaluation(evaluateAt);
-                }
+                yield* scheduleSampleEvaluation(evaluateAt);
               }
 
               yield* enqueue([]);

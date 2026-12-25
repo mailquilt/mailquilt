@@ -46,7 +46,7 @@ Automations pass synchronous bounce metadata to `recordSendStepFailed`, Transact
 
 _(Shipped in PR 3.)_
 
-- **Sample-first sending** is gated per Provider Connection (`isFeedbackCapableConnection`) rather than solely by provider name: Amazon SES qualifies unconditionally (no persisted SNS verification flag is stored on `SesAccount`), Mailgun, Postmark, and SendGrid qualify only when `webhookConfigured` is `true` (#574), and SMTP connections qualify once either an IMAP bounce mailbox or a signed feedback webhook signing secret is configured. This gate is enforced in Campaign `create`, `update`, and `startSending`.
+- **Sample-first sending** is gated per Provider Connection (`isFeedbackCapableConnection`) rather than solely by provider name: Amazon SES qualifies unconditionally (even though `SesAccount.snsConfirmedAt` tracks SNS subscription confirmation, SES remains eligible for backward compatibility with existing connections), Mailgun, Postmark, and SendGrid qualify only when `webhookConfigured` is `true` (#574), and SMTP connections qualify once either an IMAP bounce mailbox or a signed feedback webhook signing secret is configured. This gate is enforced in Campaign `create`, `update`, and `startSending`.
 - **`CampaignReport`** exposes `failed` (synchronous failure count) and `feedbackTracked` (stamped at `startSending`; stays `false` on SMTP without an IMAP bounce mailbox or signed feedback webhook and on Mailgun, Postmark, and SendGrid without `webhookConfigured`, even when synchronous 5xx failures occur, unless asynchronous feedback was configured or asynchronous bounces/complaints arrived).
 
 ## Considered Options

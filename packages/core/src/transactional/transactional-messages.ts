@@ -14,7 +14,7 @@ import type {
   TransactionalSuppressionReason,
 } from "@repo/domain";
 import { SendFailed } from "@repo/domain";
-import { Context, DateTime, Duration, Effect, Option } from "effect";
+import { Cause, Context, DateTime, Duration, Effect, Option } from "effect";
 import type { Types } from "effect";
 
 import {
@@ -26,6 +26,7 @@ import {
   BatchDeferred,
   BatchStillSending,
 } from "../campaigns/campaign-errors.ts";
+import { scrubLogText } from "../observability/log-scrub.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
@@ -43,6 +44,7 @@ import {
 } from "../providers/smtp/smtp-feedback-token.ts";
 import { buildSmtpBounceEnvelope } from "../providers/smtp/smtp-verp.ts";
 import { asQueuedFor, QUEUE_RETRIES } from "../queue/queue.ts";
+import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import type { SendTransactionalMessage } from "./send-transactional-message.ts";
 
 const MINUTE_MILLIS = 60_000;
@@ -633,7 +635,20 @@ export const deliverTransactionalMessage = (
             Effect.flatMap((at) =>
               messages.recordSent(row.id, sent.messageId, at)
             ),
-            Effect.andThen(recordHostedAcceptedSend),
+            Effect.andThen(
+              recordHostedAcceptedSend.pipe(
+                catchNonInterruptCause((cause) =>
+                  Effect.logWarning(
+                    "Failed to record hosted send usage after transactional message committed",
+                    {
+                      cause: scrubLogText(Cause.pretty(cause)),
+                      messageId: row.id,
+                      organizationId: message.organizationId,
+                    }
+                  )
+                )
+              )
+            ),
             Effect.andThen(
               captureTelemetry({
                 dedupKey: `first-transactional:${message.organizationId}`,

@@ -673,7 +673,6 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               updatedAt: "2025-05-01T00:00:00Z",
             });
 
-            const lockedContactId = `cnt_${campaignA}_0000`;
             const lockedReady = yield* Deferred.make<undefined>();
             const releaseLock = yield* Deferred.make<undefined>();
 
@@ -683,12 +682,11 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               const lockerSql = yield* SqlClient.SqlClient;
 
               yield* lockerSql.withTransaction(
-                Effect.gen(function* lockFirstRow() {
+                Effect.gen(function* lockAllCampaignARows() {
                   yield* lockerSql`
                     select 1
                     from campaign_recipients
                     where campaign_id = ${campaignA}
-                      and contact_id = ${lockedContactId}
                     for update
                   `;
                   yield* Deferred.succeed(lockedReady, undefined);
@@ -714,10 +712,10 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               );
 
             assert.deepStrictEqual(result, {
-              deleted: 3,
+              deleted: 2,
               reachedLimit: false,
             });
-            assert.strictEqual(yield* recipientCountFor(campaignA), 1);
+            assert.strictEqual(yield* recipientCountFor(campaignA), 2);
             assert.strictEqual(yield* recipientCountFor(campaignB), 0);
 
             const followUp = yield* campaigns.pruneExpiredRecipients(
@@ -726,7 +724,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             );
 
             assert.deepStrictEqual(followUp, {
-              deleted: 1,
+              deleted: 2,
               reachedLimit: false,
             });
             assert.strictEqual(yield* recipientCountFor(campaignA), 0);
