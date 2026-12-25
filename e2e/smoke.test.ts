@@ -183,11 +183,8 @@ const addSubscribedContact = async (
 
 const sendCampaign = async (page: Page) => {
   await page.goto("/campaigns/new");
-  await page.getByRole("button", { name: "Add list or segment" }).click();
-  await page
-    .getByRole("option", { name: new RegExp(`^${WEEKLY_LIST}\\b`, "u") })
-    .click();
-  await page.getByRole("button", { name: "Add list or segment" }).click();
+  // WARNING: NewCampaignPage pre-selects the organization's sole List automatically; clicking it in the picker would deselect it.
+  await expect(page.getByText(WEEKLY_LIST)).toBeVisible();
 
   await page.getByLabel("Subject", { exact: true }).fill(CAMPAIGN_SUBJECT);
   await page

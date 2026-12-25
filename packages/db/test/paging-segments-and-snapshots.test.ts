@@ -1377,6 +1377,9 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
             from generate_series(1, 10025) as n
           `;
 
+          // WARNING: Refresh planner stats after bulk seeding so stale autovacuum MCV stats from earlier single-org tests cannot trigger a 50M-row Nested Loop plan for capOrg.
+          yield* pgSql`analyze contacts, subscriptions`;
+
           yield* pgSql`
             insert into segments (id, organization_id, name, definition)
             values (
