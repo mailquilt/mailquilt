@@ -568,6 +568,11 @@ export const makeSendMethods = (deps: {
                 .pipe(Effect.orDie);
 
               const [run] = runRows;
+
+              if (run === undefined) {
+                return false;
+              }
+
               const sentAtIso = DateTime.formatIso(input.sentAt);
 
               const messageId =
@@ -575,7 +580,7 @@ export const makeSendMethods = (deps: {
                   ? input.providerMessageId
                   : null;
 
-              const enteredDelta = run?.status === "exited" ? 0 : 1;
+              const enteredDelta = run.status === "exited" ? 0 : 1;
 
               const { rows: sentResultRows } = yield* (
                 coalesceStepCounts
@@ -774,7 +779,7 @@ export const makeSendMethods = (deps: {
                 });
               }
 
-              if (run === undefined || run.current_step_id !== input.stepId) {
+              if (run.current_step_id !== input.stepId) {
                 return false;
               }
 
