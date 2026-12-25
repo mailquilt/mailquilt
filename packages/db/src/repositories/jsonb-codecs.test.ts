@@ -1,13 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
-  AutomationDefinitionSchema,
+  DEFAULT_ADDRESS_CHECK_SETTINGS,
   ListIdSchema,
-  SendingDomainCheck,
   StepIdSchema,
   TagIdSchema,
-  TrackingDomainCheck,
 } from "@repo/domain";
-import { DateTime, Effect, Schema } from "effect";
+import type { SendingDomainCheck, TrackingDomainCheck } from "@repo/domain";
+import { DateTime, Effect } from "effect";
 
 import {
   decodeAutomationDefinition,
@@ -17,31 +16,25 @@ import {
   encodeAutomationDefinitionJson,
   encodeAutomationStepsJson,
 } from "./automations/shared.ts";
-import { decodeSendingDomainCheckJson } from "./sending-domains.ts";
+import { decodeMapping } from "./incoming-webhooks.ts";
+import {
+  decodeAddressCheckSettings,
+  decodeTrackingDomainCheck,
+  encodeTrackingDomainCheck,
+} from "./organizations.ts";
+import {
+  decodeStoredSesAccountJson,
+  encodeAccount,
+} from "./provider-connections.ts";
+import { decodeDefinition } from "./segments.ts";
+import {
+  decodeSendingDomainCheckJson,
+  encodeCheck,
+} from "./sending-domains.ts";
 
 const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
 const TAG_ID = TagIdSchema.make("tag_01h455vb4pex5vsknk084sn02q");
 const TIMESTAMP = DateTime.makeUnsafe("2026-12-30T12:00:00.000Z");
-
-const encodeAutomationDefinition = Schema.encodeSync(
-  Schema.toCodecJson(AutomationDefinitionSchema)
-);
-
-const encodeAutomationSteps = Schema.encodeSync(
-  Schema.toCodecJson(AutomationDefinitionSchema.fields.steps)
-);
-
-const encodeSendingDomainCheck = Schema.encodeSync(
-  Schema.toCodecJson(SendingDomainCheck)
-);
-
-const encodeTrackingDomainCheck = Schema.encodeSync(
-  Schema.toCodecJson(TrackingDomainCheck)
-);
-
-const decodeTrackingDomainCheck = Schema.decodeUnknownSync(
-  Schema.toCodecJson(TrackingDomainCheck)
-);
 
 const parseJson = (serialized: string) => {
   const parsed: unknown = JSON.parse(serialized);
@@ -49,9 +42,9 @@ const parseJson = (serialized: string) => {
   return parsed;
 };
 
-describe("Postgres JSONB schema round-trips", () => {
+describe("Postgres JSONB repository codecs", () => {
   it.effect(
-    "round-trips Automation definitions and steps containing wait-until timestamps",
+    "round-trips Automation definitions, steps, triggers, and trigger context containing wait-until timestamps",
     () =>
       Effect.gen(function* automationJsonbRoundTrip() {
         const definition = {
@@ -89,13 +82,6 @@ describe("Postgres JSONB schema round-trips", () => {
           },
         };
 
-        const encodedDef = encodeAutomationDefinition(definition);
-        const wireDef = parseJson(JSON.stringify(encodedDef));
-
-        const wireSteps = parseJson(
-          JSON.stringify(encodeAutomationSteps(definition.steps))
-        );
-
         const repoDefJson = yield* encodeAutomationDefinitionJson(definition);
 
         const repoStepsJson = yield* encodeAutomationStepsJson(
@@ -103,14 +89,8 @@ describe("Postgres JSONB schema round-trips", () => {
         );
 
         const repoWireDef = parseJson(JSON.stringify(repoDefJson));
-
         const repoWireSteps = parseJson(JSON.stringify(repoStepsJson));
 
-        const decodedDef = yield* decodeAutomationDefinition(wireDef);
-        const decodedSteps = yield* decodeAutomationSteps(wireSteps);
-
-        assert.deepStrictEqual(decodedDef, definition);
-        assert.deepStrictEqual(decodedSteps, definition.steps);
         assert.deepStrictEqual(
           yield* decodeAutomationDefinition(repoWireDef),
           definition
@@ -128,9 +108,7 @@ describe("Postgres JSONB schema round-trips", () => {
           })
         );
 
-        const decodedTrigger = yield* decodeAutomationTrigger(triggerWire);
-
-        assert.deepStrictEqual(decodedTrigger, {
+        assert.deepStrictEqual(yield* decodeAutomationTrigger(triggerWire), {
           kind: "tag_added",
           reEntry: "when_not_active",
           tagId: TAG_ID,
@@ -144,19 +122,50 @@ describe("Postgres JSONB schema round-trips", () => {
           })
         );
 
-        const decodedContext =
-          yield* decodeAutomationTriggerContext(contextWire);
+        assert.deepStrictEqual(
+          yield* decodeAutomationTriggerContext(contextWire),
+          {
+            eventName: "signed_up",
+            eventProperties: { plan: "pro", seats: 3 },
+            kind: "event_recorded",
+          }
+        );
+      })
+  );
 
-        assert.deepStrictEqual(decodedContext, {
-          eventName: "signed_up",
-          eventProperties: { plan: "pro", seats: 3 },
-          kind: "event_recorded",
+  it.effect(
+    "round-trips StoredSesAccountJson with a non-null snsConfirmedAt timestamp",
+    () =>
+      Effect.gen(function* sesAccountJsonbRoundTrip() {
+        const account = {
+          authMode: "access-key" as const,
+          configurationSetName: "mailquilt-events",
+          region: "us-east-1",
+          roleArn: null,
+          snsConfirmedAt: TIMESTAMP,
+        };
+
+        const encoded = yield* encodeAccount(account);
+        const wire = parseJson(JSON.stringify(encoded));
+        const decoded = yield* decodeStoredSesAccountJson(wire);
+
+        assert.deepStrictEqual(decoded, account);
+
+        const legacyWire = parseJson(JSON.stringify({ region: "eu-west-1" }));
+        const decodedLegacy = yield* decodeStoredSesAccountJson(legacyWire);
+
+        assert.deepStrictEqual(decodedLegacy, {
+          authMode: "access-key",
+          configurationSetName: null,
+          region: "eu-west-1",
+          roleArn: null,
+          snsConfirmedAt: null,
         });
       })
   );
 
   it.effect(
-    "round-trips SendingDomainCheck and TrackingDomainCheck JSONB payloads",
+    "round-trips SendingDomainCheck and TrackingDomainCheck via real repository codecs",
     () =>
       Effect.gen(function* domainCheckJsonbRoundTrip() {
         const sendingCheck = {
@@ -188,10 +197,8 @@ describe("Postgres JSONB schema round-trips", () => {
           status: "ready",
         } satisfies typeof SendingDomainCheck.Type;
 
-        const sendingWire = parseJson(
-          JSON.stringify(encodeSendingDomainCheck(sendingCheck))
-        );
-
+        const encodedSending = yield* encodeCheck(sendingCheck);
+        const sendingWire = parseJson(JSON.stringify(encodedSending));
         const decodedSending = yield* decodeSendingDomainCheckJson(sendingWire);
 
         assert.deepStrictEqual(decodedSending, sendingCheck);
@@ -199,20 +206,86 @@ describe("Postgres JSONB schema round-trips", () => {
         const trackingCheck = {
           checkedAt: TIMESTAMP,
           cnameTarget: "track.mailquilt.example",
-          dnsHost: "cloudflare" as const,
+          dnsHost: "cloudflare",
           dnsZoneApex: "example.com",
           foundTargets: ["track.mailquilt.example"],
           problem: null,
-          status: "verified" as const,
-        };
+          status: "verified",
+        } satisfies typeof TrackingDomainCheck.Type;
 
-        const trackingWire = parseJson(
-          JSON.stringify(encodeTrackingDomainCheck(trackingCheck))
-        );
-
-        const decodedTracking = decodeTrackingDomainCheck(trackingWire);
+        const encodedTracking = yield* encodeTrackingDomainCheck(trackingCheck);
+        const trackingWire = parseJson(JSON.stringify(encodedTracking));
+        const decodedTracking = yield* decodeTrackingDomainCheck(trackingWire);
 
         assert.deepStrictEqual(decodedTracking, trackingCheck);
+      })
+  );
+
+  it.effect(
+    "decodes segments.definition, incoming_webhooks.mapping, and organizations.address_check_settings via real repository codecs",
+    () =>
+      Effect.gen(function* otherJsonbCodecsRoundTrip() {
+        const segmentWire = parseJson(
+          JSON.stringify({
+            match: "all",
+            rules: [
+              {
+                kind: "list_subscription",
+                listId: LIST_ID,
+                operator: "subscribed",
+              },
+            ],
+          })
+        );
+
+        const decodedSegment = yield* decodeDefinition(segmentWire);
+
+        assert.deepStrictEqual(decodedSegment, {
+          match: "all",
+          rules: [
+            {
+              kind: "list_subscription",
+              listId: LIST_ID,
+              operator: "subscribed",
+            },
+          ],
+        });
+
+        const mappingWire = parseJson(
+          JSON.stringify({
+            customFields: { plan: "data.plan" },
+            dynamicTagPath: "data.tag",
+            emailPath: "data.email",
+            event: {
+              name: "order_placed",
+              properties: { amount: "data.amount" },
+            },
+            listId: LIST_ID,
+            tagIds: [TAG_ID],
+          })
+        );
+
+        const decodedMapping = yield* decodeMapping(mappingWire);
+
+        assert.deepStrictEqual(decodedMapping, {
+          customFields: { plan: "data.plan" },
+          dynamicTagPath: "data.tag",
+          emailPath: "data.email",
+          event: {
+            name: "order_placed",
+            properties: { amount: "data.amount" },
+          },
+          listId: LIST_ID,
+          tagIds: [TAG_ID],
+        });
+
+        const settingsWire = parseJson(
+          JSON.stringify(DEFAULT_ADDRESS_CHECK_SETTINGS)
+        );
+
+        const decodedSettings = yield* decodeAddressCheckSettings(settingsWire);
+
+        assert.deepStrictEqual(decodedSettings, DEFAULT_ADDRESS_CHECK_SETTINGS);
       })
   );
 });

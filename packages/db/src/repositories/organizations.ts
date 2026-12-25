@@ -110,13 +110,16 @@ const toSidebarCountsPayload = (row: SidebarCountsRow | undefined) => {
 };
 
 const TrackingDomainCheckJson = Schema.toCodecJson(TrackingDomainCheck);
-const encodeTrackingDomainCheck = Schema.encodeEffect(TrackingDomainCheckJson);
 
-const decodeTrackingDomainCheck = Schema.decodeUnknownEffect(
+export const encodeTrackingDomainCheck = Schema.encodeEffect(
   TrackingDomainCheckJson
 );
 
-const decodeAddressCheckSettings = Schema.decodeUnknownEffect(
+export const decodeTrackingDomainCheck = Schema.decodeUnknownEffect(
+  TrackingDomainCheckJson
+);
+
+export const decodeAddressCheckSettings = Schema.decodeUnknownEffect(
   AddressCheckSettingsSchema
 );
 

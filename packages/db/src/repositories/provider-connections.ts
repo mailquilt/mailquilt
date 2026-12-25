@@ -120,10 +120,10 @@ const StoredSesAccountJson = Schema.toCodecJson(
   })
 );
 
-const decodeStoredSesAccountJson =
+export const decodeStoredSesAccountJson =
   Schema.decodeUnknownEffect(StoredSesAccountJson);
 
-const encodeAccount = Schema.encodeEffect(SesAccountSettings);
+export const encodeAccount = Schema.encodeEffect(SesAccountSettings);
 
 // WARNING: a Schema error quotes the value it failed on, here the credentials; replace it before it can reach a log.
 const withoutCredentials = maskCredentialError("Provider Connection");
