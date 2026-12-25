@@ -40,7 +40,6 @@ export const PasswordField = ({
           aria-label={`Show ${label.toLowerCase()}`}
           aria-pressed={visible}
           onClick={() => setVisible((shown) => !shown)}
-          size="sm"
           variant="ghost"
         >
           <Icon aria-hidden="true" className="size-4" />

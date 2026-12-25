@@ -8,6 +8,7 @@ import {
   SignOutIcon,
 } from "../icons/icons.tsx";
 import type { Account } from "../layout/session-gates.tsx";
+import { useProblemToast } from "../layout/toast.tsx";
 import { clearOrganizationForReauth } from "../organizations/organizations.tsx";
 import { ThemePicker } from "../theme/theme-picker.tsx";
 import { authClient, authErrorMessage } from "./auth-client.ts";
@@ -93,9 +94,11 @@ const AccountName = ({
 export const AccountMenu = ({ account }: { account: Account }) => {
   const { isMobile, state } = useSidebar();
   const besideCollapsedSidebar = !isMobile && state === "collapsed";
+  const signOutProblem = useProblemToast("account-sign-out");
 
   const signOut = useMutation({
     mutationFn: async () => {
+      signOutProblem.clear();
       clearSignInReturnPath();
       clearOrganizationForReauth();
       const { error } = await authClient.signOut();
@@ -103,6 +106,11 @@ export const AccountMenu = ({ account }: { account: Account }) => {
       if (error) {
         throw new SignOutError(error.message ?? "Sign-out failed", error);
       }
+    },
+    onError: (error) => {
+      signOutProblem.show({
+        title: signOutErrorMessage(error),
+      });
     },
   });
 
@@ -135,7 +143,10 @@ export const AccountMenu = ({ account }: { account: Account }) => {
       >
         {besideCollapsedSidebar ? (
           <>
-            <div className="flex items-center gap-2.5 px-2 pt-1.5 pb-2">
+            <div
+              className="flex items-center gap-2.5 px-2 pt-1.5 pb-2"
+              role="presentation"
+            >
               <AccountAvatar account={account} />
               <AccountName account={account} whole />
             </div>
@@ -162,14 +173,6 @@ export const AccountMenu = ({ account }: { account: Account }) => {
         >
           {signOut.isPending ? "Signing out…" : "Sign out"}
         </DropdownMenu.Item>
-        {signOut.isError ? (
-          <p
-            className="px-2 pt-1 pb-1.5 text-base text-kumo-danger"
-            role="alert"
-          >
-            {signOutErrorMessage(signOut.error)}
-          </p>
-        ) : null}
       </DropdownMenu.Content>
     </DropdownMenu>
   );

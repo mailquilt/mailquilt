@@ -6,10 +6,14 @@ import {
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 import { flow, Schema } from "effect";
 
-import { loadingFirstTime } from "../../../api.ts";
+import { failedWithoutRealData, loadingFirstTime } from "../../../api.ts";
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { useInstanceStatus } from "../../../instance/instance-api.ts";
+import { LoadFailed } from "../../../layout/empty-state.tsx";
+import { PageFrame } from "../../../layout/page-frame.tsx";
+import { PageHeader } from "../../../layout/page-header.tsx";
 import { PageAreaLoading } from "../../../layout/page-states.tsx";
+import { TableRegion } from "../../../layout/table-region.tsx";
 import { OrganizationSettingsPage } from "../../../organizations/organization-settings-page.tsx";
 import type { OrganizationSettingsTab } from "../../../organizations/organization-settings-page.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
@@ -142,6 +146,30 @@ const Settings = () => {
 
   if (loadingFirstTime(instanceStatus)) {
     return <PageAreaLoading label="Loading settings" />;
+  }
+
+  if (failedWithoutRealData(instanceStatus)) {
+    return (
+      <PageFrame>
+        <div className="mq-capped">
+          <PageHeader
+            description="Manage organization details, team access, API keys, and tracking."
+            title="Settings"
+          />
+          <div className="mt-6">
+            <TableRegion label="Settings">
+              <LoadFailed
+                onRetry={() => {
+                  void instanceStatus.refetch();
+                }}
+                retrying={instanceStatus.isFetching}
+                title="Settings didn’t load"
+              />
+            </TableRegion>
+          </div>
+        </div>
+      </PageFrame>
+    );
   }
 
   const { returnToCampaign } = search;

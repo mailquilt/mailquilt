@@ -325,17 +325,10 @@ const EnableTwoFactorSection = ({
   }, [setup, startPasswordRef]);
 
   const verify = useMutation({
-    mutationFn: async (code: string) => {
-      const result = await authClient.twoFactor.verifyTotp({
+    mutationFn: (code: string) =>
+      authClient.twoFactor.verifyTotp({
         code: code.replaceAll(/\s+/gu, ""),
-      });
-
-      if (!result.error) {
-        await refreshSession();
-      }
-
-      return result;
-    },
+      }),
     onSuccess: (result) => {
       if (result.error && isAuthSessionExpired(result.error)) {
         notifySignInRequired();
@@ -346,6 +339,7 @@ const EnableTwoFactorSection = ({
       if (!result.error && setup) {
         toasts.add({ title: "Enabled two-factor authentication" });
         onEnabled(setup.backupCodes);
+        void refreshSession();
       }
     },
   });
@@ -1246,6 +1240,30 @@ export const AccountSecurityPage = ({
 
   if (loadingFirstTime(instanceStatus)) {
     return <PageAreaLoading label="Loading account security" />;
+  }
+
+  if (failedWithoutRealData(instanceStatus)) {
+    return (
+      <PageFrame>
+        <div className="mq-capped">
+          <PageHeader
+            description="Protect your account with two-factor authentication and manage signed-in devices."
+            title="Account security"
+          />
+          <div className="mt-6">
+            <TableRegion label="Account security">
+              <LoadFailed
+                onRetry={() => {
+                  void instanceStatus.refetch();
+                }}
+                retrying={instanceStatus.isFetching}
+                title="Account security settings didn’t load"
+              />
+            </TableRegion>
+          </div>
+        </div>
+      </PageFrame>
+    );
   }
 
   const hosted = instanceStatus.data?.hosted === true;

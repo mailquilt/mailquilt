@@ -5,11 +5,12 @@ import type {
   AddressCheckSettings,
   Organization,
 } from "@repo/domain";
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
@@ -72,6 +73,22 @@ const saveErrorMessage = (error: Error) =>
     },
   });
 
+const EMPTY_ADDRESS_CHECK_SETTINGS: AddressCheckSettings = {
+  disposableImport: "off",
+  disposableSignup: "off",
+  mx: "off",
+  role: "off",
+};
+
+const areAddressCheckSettingsEqual = (
+  left: AddressCheckSettings,
+  right: AddressCheckSettings
+) =>
+  left.disposableImport === right.disposableImport &&
+  left.disposableSignup === right.disposableSignup &&
+  left.mx === right.mx &&
+  left.role === right.role;
+
 const PolicySegmentedControl = ({
   disabled,
   label,
@@ -124,9 +141,13 @@ export const AddressChecksTab = ({
   const update = useUpdateAddressCheckSettings(organization.id);
   const toasts = useConfirmationToast();
 
-  const [drafts, setDrafts] = useState<
-    Partial<Record<CheckKey, AddressCheckAction>>
-  >({});
+  const synced = useSyncedDraft<AddressCheckSettings>(
+    settingsQuery.data ?? EMPTY_ADDRESS_CHECK_SETTINGS,
+    {
+      isEqual: areAddressCheckSettingsEqual,
+      resetKey: settingsQuery.data === undefined ? "loading" : organization.id,
+    }
+  );
 
   if (loadingFirstTime(settingsQuery) || loadingFirstTime(integrationQuery)) {
     return (
@@ -156,13 +177,7 @@ export const AddressChecksTab = ({
   }
 
   const saved = settingsQuery.data;
-
-  const current: Record<CheckKey, AddressCheckAction> = {
-    disposableImport: drafts.disposableImport ?? saved.disposableImport,
-    disposableSignup: drafts.disposableSignup ?? saved.disposableSignup,
-    mx: drafts.mx ?? saved.mx,
-    role: drafts.role ?? saved.role,
-  };
+  const current = synced.draft;
 
   const isDirty = POLICY_ROWS.some(
     (row) => current[row.key] !== saved[row.key]
@@ -173,7 +188,7 @@ export const AddressChecksTab = ({
       update.reset();
     }
 
-    setDrafts((previous) => ({ ...previous, [key]: next }));
+    synced.setDraft((previous) => ({ ...previous, [key]: next }));
   };
 
   const handleSave = () => {
@@ -182,8 +197,8 @@ export const AddressChecksTab = ({
     }
 
     update.mutate(current, {
-      onSuccess: () => {
-        setDrafts({});
+      onSuccess: (nextSaved) => {
+        synced.markSaved(nextSaved);
         toasts.add({ title: "Saved address check policies" });
       },
     });

@@ -13,7 +13,11 @@ import {
 } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
-import { isTerminalClientError, loadingFirstTime } from "../api.ts";
+import {
+  failedWithoutRealData,
+  isTerminalClientError,
+  loadingFirstTime,
+} from "../api.ts";
 import {
   QuiltStatusBlock,
   StepBlock,
@@ -33,9 +37,11 @@ import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
+import { LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   useUpdateTrackingDomain,
@@ -486,10 +492,10 @@ const useTrackingDomainPolling = ({
   }, [canManage, checkNow, editing, paused, trackingDomain, unchecked]);
 
   useEffect(() => {
-    if (trackingDomain === null || !unchecked) {
+    if (trackingDomain === null || !unchecked || editing) {
       initialCheckedFor.current = null;
     }
-  }, [trackingDomain, unchecked]);
+  }, [editing, trackingDomain, unchecked]);
 
   useEffect(() => {
     if (
@@ -672,6 +678,11 @@ const MemberTrackingDomainView = ({
 
   return (
     <div className="mt-8 flex flex-col gap-5">
+      <VerifyStatusBanner
+        lastCheck={lastCheck}
+        trackingDomain={trackingDomain}
+        verifyError={null}
+      />
       <CnameRecordBlock
         cnameTarget={cnameTarget}
         firstCheckRunning={false}
@@ -1236,8 +1247,8 @@ export const TrackingDomainPage = ({
 
   const lastCheck = organization.trackingDomainLastCheck;
 
-  const waitingForInstance =
-    lastCheck === null && loadingFirstTime(instanceStatus);
+  const waitingForInstance = loadingFirstTime(instanceStatus);
+  const instanceFailed = failedWithoutRealData(instanceStatus);
 
   const focus = useTrackingDomainFocus({
     cloudflareOpen: cloudflareDialog.open,
@@ -1274,7 +1285,7 @@ export const TrackingDomainPage = ({
     checkNow,
     editing,
     error: verify.error,
-    paused: waitingForInstance,
+    paused: waitingForInstance || instanceFailed,
     trackingDomain,
     unchecked: lastCheck === null,
     verified,
@@ -1282,6 +1293,31 @@ export const TrackingDomainPage = ({
 
   if (waitingForInstance) {
     return <PageAreaLoading label="Loading tracking domain settings" />;
+  }
+
+  if (instanceFailed) {
+    return (
+      <PageFrame>
+        <div className="mq-capped">
+          <PageHeader
+            crumbs={CRUMBS}
+            description="Tracked links and open pixels use this domain instead of the app’s own address."
+            title="Tracking domain"
+          />
+          <div className="mt-6">
+            <TableRegion label="Tracking domain">
+              <LoadFailed
+                onRetry={() => {
+                  void instanceStatus.refetch();
+                }}
+                retrying={instanceStatus.isFetching}
+                title="Tracking domain settings didn’t load"
+              />
+            </TableRegion>
+          </div>
+        </div>
+      </PageFrame>
+    );
   }
 
   const handleSaveDomain = (nextDomain: string) => {

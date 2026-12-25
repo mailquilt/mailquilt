@@ -819,4 +819,128 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
     ).resolves.toBeDefined();
     expect(nameInput.value).toBe("My local edit");
   });
+
+  it("surfaces exact max-length schema errors for >64-char header and event names", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () =>
+        HttpResponse.json({
+          ...SAMPLE_WEBHOOK,
+          authHeader: "X-Custom-Sig",
+          authMode: "hmac-custom",
+        })
+      ),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () => HttpResponse.json([]))
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    const headerInput = await screen.findByLabelText("Header name");
+    const eventInput = screen.getByLabelText("Event name");
+
+    fireEvent.change(headerInput, {
+      target: { value: `X-${"A".repeat(64)}` },
+    });
+    fireEvent.change(eventInput, {
+      target: { value: `event_${"a".repeat(64)}` },
+    });
+
+    const [saveButton] = screen.getAllByRole("button", {
+      name: "Save webhook",
+    });
+
+    if (saveButton === undefined) {
+      throw new Error("Expected Save webhook button");
+    }
+
+    fireEvent.click(saveButton);
+
+    const errors = await screen.findAllByText("Use at most 64 characters.");
+
+    expect(errors).toHaveLength(2);
+  });
+
+  it("marks and focuses the custom field picker trigger when duplicate custom fields are mapped", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () =>
+        HttpResponse.json({
+          ...SAMPLE_WEBHOOK,
+          mapping: {
+            ...SAMPLE_WEBHOOK.mapping,
+            customFields: { company: "data.company" },
+          },
+        })
+      ),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-19T08:00:00.000Z",
+            id: "fld_01h455vb4pex5vsknk084sn02q",
+            key: "company",
+            name: "Company",
+            type: "text",
+          },
+          {
+            createdAt: "2026-12-19T08:00:00.000Z",
+            id: "fld_01h455vb4pex5vsknk084sn02r",
+            key: "role",
+            name: "Role",
+            type: "text",
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add custom field" })
+    );
+
+    const secondTrigger = await screen.findByRole("button", {
+      name: /Custom field 2/u,
+    });
+
+    fireEvent.click(secondTrigger);
+
+    const companyOption = await screen.findByRole("option", {
+      name: /Company/u,
+    });
+
+    fireEvent.click(companyOption);
+
+    const [saveButton] = screen.getAllByRole("button", {
+      name: "Save webhook",
+    });
+
+    if (saveButton === undefined) {
+      throw new Error("Expected Save webhook button");
+    }
+
+    fireEvent.click(saveButton);
+
+    await screen.findByText("This custom field is already mapped above.");
+    expect(secondTrigger.getAttribute("aria-invalid")).toBe("true");
+    expect(secondTrigger.getAttribute("aria-describedby")).toBeTruthy();
+    expect(document.activeElement).toBe(secondTrigger);
+  });
 });

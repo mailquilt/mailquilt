@@ -2032,7 +2032,6 @@ export const SecurityLogTab = ({
                       filterTriggerRef.current?.focus();
                       onKindChange(undefined);
                     }}
-                    size="sm"
                     type="button"
                     variant="secondary"
                   >

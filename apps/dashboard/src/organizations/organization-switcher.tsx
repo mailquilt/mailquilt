@@ -465,7 +465,7 @@ const ActiveOrganizationSwitcher = ({
                   Switch organization
                 </DropdownMenu.Label>
                 {showSearch ? (
-                  <div className="px-1.5 pt-0.5 pb-1.5">
+                  <div className="px-1.5 pt-0.5 pb-1.5" role="presentation">
                     <Input
                       aria-label="Search organizations"
                       className="w-full text-sm max-sm:text-lg pointer-coarse:text-lg"
@@ -484,6 +484,7 @@ const ActiveOrganizationSwitcher = ({
                   className={
                     showSearch ? "max-h-64 overflow-y-auto" : undefined
                   }
+                  role="presentation"
                 >
                   {showSearch && filteredOrganizations.length === 0 ? (
                     <output className="block px-2 py-3 text-center text-sm text-kumo-subtle">

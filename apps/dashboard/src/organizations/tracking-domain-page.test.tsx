@@ -1495,4 +1495,122 @@ describe(TrackingDomainPage, () => {
       }))
       .toStrictEqual({ inputDisabled: false, toggleDisabled: false });
   });
+
+  it("shows a field error for non-ASCII Cloudflare tokens instead of sending a request", async () => {
+    let requests = 0;
+
+    const unverifiedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: UNVERIFIED_CHECK,
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([unverifiedOrg])),
+      http.post(CLOUDFLARE_DNS, () => {
+        requests += 1;
+
+        return HttpResponse.json({
+          actions: [],
+          mode: "preview",
+          zoneName: "fernhillcoffee.com",
+        });
+      })
+    );
+
+    renderWithOrganizations(<Page />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add CNAME to Cloudflare" })
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.change(
+      within(dialog).getByLabelText("One-time Cloudflare API token"),
+      { target: { value: "bad-token-é" } }
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Preview changes" })
+    );
+
+    await within(dialog).findByRole("alert");
+    expect(requests).toBe(0);
+  });
+
+  it("renders VerifyStatusBanner for members viewing a wrong-target tracking domain", async () => {
+    const memberOrg = {
+      ...BOLT,
+      role: "member" as const,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: MISMATCH_CHECK,
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([memberOrg]))
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const banner = await screen.findByRole("alert");
+    const bannerText = (banner.textContent ?? "").replaceAll("\u200B", "");
+
+    expect(bannerText).toContain("old.provider.example");
+  });
+
+  it("re-runs the initial DNS check after failed check -> Change domain -> Cancel", async () => {
+    let verifyCalls = 0;
+
+    const uncheckedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([uncheckedOrg])),
+      http.post(VERIFY_TRACKING_DOMAIN, () => {
+        verifyCalls += 1;
+
+        return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+      })
+    );
+
+    renderWithOrganizations(<Page />);
+
+    await expect.poll(() => verifyCalls).toBe(1);
+    await screen.findByRole("alert");
+
+    fireEvent.click(screen.getByRole("button", { name: "Change domain" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await expect.poll(() => verifyCalls).toBe(2);
+  });
+
+  it("waits on instance status even when lastCheck exists and shows LoadFailed when instance status fails", async () => {
+    const checkedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: VERIFIED_CHECK,
+      trackingDomainVerifiedAt: "2026-12-19T12:00:00.000Z",
+    };
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      ),
+      http.get("*/api/organizations", () => HttpResponse.json([checkedOrg]))
+    );
+
+    renderWithOrganizations(<Page />);
+
+    await screen.findByText("Tracking domain settings didn’t load");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
+  });
 });

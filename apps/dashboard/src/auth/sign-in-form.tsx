@@ -288,7 +288,7 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
             }
 
             verify.reset();
-            form.setFieldValue("code", "");
+            form.reset();
             setMethod((current) => (current === "totp" ? "backup" : "totp"));
             codeInputRef.current?.focus();
           }}

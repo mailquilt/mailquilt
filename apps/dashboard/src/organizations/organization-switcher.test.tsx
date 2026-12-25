@@ -1751,4 +1751,41 @@ describe("organization switcher", () => {
       screen.findByRole("button", { name: "Organization: Bolt Weekly, Owner" })
     ).resolves.toBeDefined();
   });
+
+  it("assigns role=presentation to intermediate search and scroll wrappers inside role=menu", async () => {
+    const sixOrgs = [
+      makeTestOrg("2a", "Org 1"),
+      makeTestOrg("2b", "Org 2"),
+      makeTestOrg("2c", "Org 3"),
+      makeTestOrg("2d", "Org 4"),
+      makeTestOrg("2e", "Org 5"),
+      makeTestOrg("2f", "Org 6"),
+    ];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json(sixOrgs)),
+      http.get("*/api/invitations/pending", () => HttpResponse.json([]))
+    );
+
+    renderWithOrganizations(<OrganizationSwitcher />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Organization: Org 1/u })
+    );
+
+    const searchInput = await screen.findByRole("searchbox", {
+      name: "Search organizations",
+    });
+
+    const menu = searchInput.closest('[role="menu"]');
+
+    expect(menu).not.toBeNull();
+    expect(searchInput.parentElement?.getAttribute("role")).toBe(
+      "presentation"
+    );
+
+    const scrollWrapper = menu?.querySelector(".overflow-y-auto");
+
+    expect(scrollWrapper?.getAttribute("role")).toBe("presentation");
+  });
 });

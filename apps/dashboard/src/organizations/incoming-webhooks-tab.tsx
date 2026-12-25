@@ -8,7 +8,6 @@ import {
 } from "@cloudflare/kumo";
 import {
   INCOMING_WEBHOOK_AUTH_MODES,
-  IncomingWebhookAuthHeader,
   IncomingWebhookAuthModeSchema,
   MAX_INCOMING_WEBHOOK_SECRET_LENGTH,
   hasRole,
@@ -17,9 +16,10 @@ import type {
   IncomingWebhook,
   IncomingWebhookAuthMode,
   Organization,
+  OrganizationId,
 } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Option, Predicate, Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import { useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag } from "../api-errors.ts";
@@ -54,12 +54,12 @@ import {
   formatWebhookDateTime,
   incomingWebhookErrorMessage,
   supportsCustomAuthHeader,
+  validateIncomingWebhookAuthHeader,
   validateIncomingWebhookName,
   WEBHOOK_AUTH_MODE_SELECT_ITEMS,
   WEBHOOK_AUTH_MODE_SHORT_LABELS,
 } from "./incoming-webhooks-shared.ts";
 
-const decodeHeader = Schema.decodeUnknownOption(IncomingWebhookAuthHeader);
 const decodeAuthMode = Schema.decodeUnknownSync(IncomingWebhookAuthModeSchema);
 
 interface CreateWebhookFormErrors {
@@ -319,13 +319,12 @@ const CreateIncomingWebhookDialog = ({
           let parsedHeader: string | null = null;
 
           if (showHeaderField && authHeader.trim().length > 0) {
-            const checkedHeader = decodeHeader(authHeader);
+            const checkedHeader = validateIncomingWebhookAuthHeader(authHeader);
 
-            if (Option.isNone(checkedHeader)) {
-              nextErrors.authHeader =
-                "Header names can contain only letters, numbers, and hyphens.";
-            } else {
+            if (checkedHeader.ok) {
               parsedHeader = checkedHeader.value;
+            } else {
+              nextErrors.authHeader = checkedHeader.error;
             }
           }
 
@@ -395,6 +394,10 @@ const CreateIncomingWebhookDialog = ({
               if (errors.name !== undefined) {
                 setErrors((prev) => ({ ...prev, name: undefined }));
               }
+
+              if (create.isError) {
+                create.reset();
+              }
             }}
             placeholder="Typeform waitlist signup"
             ref={nameRef}
@@ -426,6 +429,10 @@ const CreateIncomingWebhookDialog = ({
                   errors.authHeader !== undefined
                 ) {
                   setErrors((prev) => ({ ...prev, authHeader: undefined }));
+                }
+
+                if (create.isError) {
+                  create.reset();
                 }
               }
             }}
@@ -463,6 +470,10 @@ const CreateIncomingWebhookDialog = ({
 
                 if (errors.authHeader !== undefined) {
                   setErrors((prev) => ({ ...prev, authHeader: undefined }));
+                }
+
+                if (create.isError) {
+                  create.reset();
                 }
               }}
               placeholder={defaultHeaderPlaceholder(authMode)}
@@ -507,6 +518,10 @@ const CreateIncomingWebhookDialog = ({
 
                 if (errors.secret !== undefined) {
                   setErrors((prev) => ({ ...prev, secret: undefined }));
+                }
+
+                if (create.isError) {
+                  create.reset();
                 }
               }}
               placeholder="Paste signing secret"
@@ -666,16 +681,17 @@ const WebhookStatusIndicator = ({
 };
 
 const IncomingWebhookRow = ({
-  isToggling,
   listNamesById,
+  onClearToggleError,
   onDelete,
   onEdit,
   onRotate,
-  onToggleEnabled,
+  onToggleError,
+  organizationId,
   webhook,
 }: {
-  readonly isToggling: boolean;
   readonly listNamesById: ReadonlyMap<string, string>;
+  readonly onClearToggleError: (webhookId: string) => void;
   readonly onDelete: (
     webhook: IncomingWebhook,
     trigger: HTMLButtonElement | null
@@ -685,12 +701,13 @@ const IncomingWebhookRow = ({
     webhook: IncomingWebhook,
     trigger: HTMLButtonElement | null
   ) => void;
-  readonly onToggleEnabled: (
-    webhook: IncomingWebhook,
-    checked: boolean
-  ) => void;
+  readonly onToggleError: (webhookId: string, message: string) => void;
+  readonly organizationId: OrganizationId;
   readonly webhook: IncomingWebhook;
 }) => {
+  const updateWebhook = useUpdateIncomingWebhook(organizationId);
+  const toasts = useConfirmationToast();
+  const isToggling = updateWebhook.isPending;
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const needsMapping = webhook.mapping.emailPath === null;
   const detailParams = { webhookId: webhook.id };
@@ -726,7 +743,7 @@ const IncomingWebhookRow = ({
       <div className="flex items-center justify-between sm:contents">
         <div className="flex w-11 shrink-0 items-center sm:justify-center">
           <Switch
-            aria-busy={isToggling || undefined}
+            aria-disabled={isToggling || undefined}
             aria-label={`Enable ${webhook.name}`}
             checked={webhook.enabled}
             disabled={needsMapping}
@@ -735,8 +752,30 @@ const IncomingWebhookRow = ({
                 return;
               }
 
-              onToggleEnabled(webhook, checked);
+              onClearToggleError(webhook.id);
+              updateWebhook.mutate(
+                { enabled: checked, webhookId: webhook.id },
+                {
+                  onError: (error) => {
+                    onToggleError(
+                      webhook.id,
+                      incomingWebhookErrorMessage(
+                        error,
+                        "Mailquilt couldn’t update that webhook. Try again."
+                      )
+                    );
+                  },
+                  onSuccess: (updated) => {
+                    toasts.add({
+                      title: updated.enabled
+                        ? `Enabled ${updated.name}`
+                        : `Disabled ${updated.name}`,
+                    });
+                  },
+                }
+              );
             }}
+            transitioning={isToggling}
           />
         </div>
 
@@ -805,17 +844,17 @@ export const IncomingWebhooksTab = ({
 }) => {
   const canManage = hasRole(organization.role, "admin");
   const navigate = useNavigate();
-  const toasts = useConfirmationToast();
   const webhooksQuery = useIncomingWebhooks(organization.id, canManage);
   const listsQuery = useLists(organization.id, { enabled: canManage });
-  const updateWebhook = useUpdateIncomingWebhook(organization.id);
 
   const [selectedWebhook, setSelectedWebhook] =
     useState<IncomingWebhook | null>(null);
 
   const [deletedSelected, setDeletedSelected] = useState(false);
 
-  const [toggleError, setToggleError] = useState<string | undefined>();
+  const [toggleErrors, setToggleErrors] = useState(
+    () => new Map<string, string>()
+  );
 
   const createDialog = useDialog();
   const rotateDialog = useDialog();
@@ -906,22 +945,34 @@ export const IncomingWebhooksTab = ({
           </Button>
         </div>
 
-        {toggleError ? (
+        {[...toggleErrors.entries()].map(([webhookId, message]) => (
           <Banner
             icon={<WarningCircleIcon />}
+            key={webhookId}
             role="alert"
-            title={toggleError}
+            title={message}
             variant="error"
           />
-        ) : null}
+        ))}
 
         <LayerCard className="overflow-hidden">
           <div className="divide-y divide-kumo-hairline">
             {webhooks.map((webhook) => (
               <IncomingWebhookRow
-                isToggling={updateWebhook.isPending}
                 key={webhook.id}
                 listNamesById={listNamesById}
+                onClearToggleError={(webhookId) => {
+                  setToggleErrors((current) => {
+                    if (!current.has(webhookId)) {
+                      return current;
+                    }
+
+                    const next = new Map(current);
+                    next.delete(webhookId);
+
+                    return next;
+                  });
+                }}
                 onDelete={(item, trigger) => {
                   actionTriggerRef.current = trigger;
                   setDeletedSelected(false);
@@ -939,29 +990,15 @@ export const IncomingWebhooksTab = ({
                   setSelectedWebhook(item);
                   rotateDialog.setOpen(true);
                 }}
-                onToggleEnabled={(item, checked) => {
-                  setToggleError(undefined);
-                  updateWebhook.mutate(
-                    { enabled: checked, webhookId: item.id },
-                    {
-                      onError: (error) => {
-                        setToggleError(
-                          incomingWebhookErrorMessage(
-                            error,
-                            "Mailquilt couldn’t update that webhook. Try again."
-                          )
-                        );
-                      },
-                      onSuccess: (updated) => {
-                        toasts.add({
-                          title: updated.enabled
-                            ? `Enabled ${updated.name}`
-                            : `Disabled ${updated.name}`,
-                        });
-                      },
-                    }
-                  );
+                onToggleError={(webhookId, message) => {
+                  setToggleErrors((current) => {
+                    const next = new Map(current);
+                    next.set(webhookId, message);
+
+                    return next;
+                  });
                 }}
+                organizationId={organization.id}
                 webhook={webhook}
               />
             ))}

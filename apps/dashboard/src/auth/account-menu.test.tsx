@@ -1,4 +1,4 @@
-import { LinkProvider, Sidebar } from "@cloudflare/kumo";
+import { LinkProvider, Sidebar, Toasty } from "@cloudflare/kumo";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -32,16 +32,18 @@ const renderAccountMenu = ({
     routeTree: createRootRoute({
       component: () => (
         <LinkProvider component={RouterLink}>
-          <Sidebar.Provider defaultOpen={sidebarOpen}>
-            <AccountMenu
-              account={{
-                email: "ada@example.com",
-                id: "u",
-                instanceAdmin,
-                name: "Ada",
-              }}
-            />
-          </Sidebar.Provider>
+          <Toasty>
+            <Sidebar.Provider defaultOpen={sidebarOpen}>
+              <AccountMenu
+                account={{
+                  email: "ada@example.com",
+                  id: "u",
+                  instanceAdmin,
+                  name: "Ada",
+                }}
+              />
+            </Sidebar.Provider>
+          </Toasty>
         </LinkProvider>
       ),
     }),
@@ -189,5 +191,34 @@ describe("account menu", () => {
     await expect(
       screen.findByText("Too many attempts. Try again later.")
     ).resolves.toBeDefined();
+  });
+
+  it("keeps non-menu header presentation-only and renders sign-out errors outside role=menu", async () => {
+    server.use(
+      http.post("*/api/auth/sign-out", () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      )
+    );
+
+    renderAccountMenu({ sidebarOpen: false });
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Account: Ada, ada@example.com",
+      })
+    );
+
+    const menu = await screen.findByRole("menu");
+    const emailNode = within(menu).getByText("ada@example.com");
+    const headerWrapper = emailNode.closest('[role="presentation"]');
+
+    expect(headerWrapper).not.toBeNull();
+
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
+
+    const errorNode = await screen.findByText(
+      "Couldn’t sign out. Check your connection, then try again."
+    );
+
+    expect(menu.contains(errorNode)).toBeFalsy();
   });
 });

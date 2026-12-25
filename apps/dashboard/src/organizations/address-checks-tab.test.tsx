@@ -8,6 +8,7 @@ import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { OrganizationSettingsPage } from "./organization-settings-page.tsx";
 import { ACME, renderWithOrganizations } from "./test-organizations.tsx";
@@ -655,5 +656,53 @@ describe("Organization settings: Address checks tab", () => {
     pendingConnect.resolve(HttpResponse.json(CONNECTED_BOUNCER));
 
     await screen.findByText("Connected Bouncer integration");
+  });
+
+  it("reconciles reverted clean policy drafts when a background refetch updates settings", async () => {
+    let currentSettings = {
+      ...DEFAULT_SETTINGS,
+      mx: "flag",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(currentSettings)),
+      http.get(ADDRESS_VERIFICATION_URL, () => HttpResponse.json(null))
+    );
+
+    const queryClient = createTestQueryClient();
+
+    renderWithOrganizations(
+      <OrganizationSettingsPage
+        activeTab="address-checks"
+        organization={ADMIN_ORG}
+      />,
+      { queryClient }
+    );
+
+    const mxGroup = await screen.findByRole("radiogroup", {
+      name: "Domain MX check",
+    });
+
+    fireEvent.click(within(mxGroup).getByRole("radio", { name: "Block" }));
+    fireEvent.click(within(mxGroup).getByRole("radio", { name: "Flag" }));
+
+    currentSettings = { ...DEFAULT_SETTINGS, mx: "off" };
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", ACME.id, "settings", "address-checks"],
+    });
+
+    await expect
+      .poll(() =>
+        within(mxGroup)
+          .getByRole("radio", { name: "Off" })
+          .getAttribute("aria-checked")
+      )
+      .toBe("true");
+    expect(
+      screen
+        .getByRole("button", { name: "Save changes" })
+        .hasAttribute("disabled")
+    ).toBeTruthy();
   });
 });

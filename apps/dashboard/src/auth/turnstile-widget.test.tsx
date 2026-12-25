@@ -405,4 +405,39 @@ describe("authErrorMessage and TurnstileWidget", () => {
       tokens: [null],
     });
   });
+
+  it("does not immediately reset when mounted with a non-zero resetSignal", () => {
+    const tokens: (string | null)[] = [];
+    const resetIds: string[] = [];
+
+    window.turnstile = {
+      remove: () => {},
+      render: () => "widget-nonzero",
+      reset: (widgetId) => {
+        resetIds.push(widgetId);
+      },
+    };
+
+    const { rerender } = render(
+      <TurnstileWidget
+        onToken={(token) => tokens.push(token)}
+        resetSignal={2}
+        siteKey="0x4AAAAAA_test_site_key"
+      />
+    );
+
+    expect(resetIds).toStrictEqual([]);
+    expect(tokens).toStrictEqual([]);
+
+    rerender(
+      <TurnstileWidget
+        onToken={(token) => tokens.push(token)}
+        resetSignal={3}
+        siteKey="0x4AAAAAA_test_site_key"
+      />
+    );
+
+    expect(resetIds).toStrictEqual(["widget-nonzero"]);
+    expect(tokens).toStrictEqual([null]);
+  });
 });

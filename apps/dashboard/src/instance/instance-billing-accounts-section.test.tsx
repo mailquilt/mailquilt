@@ -662,4 +662,98 @@ describe("Instance Settings Billing accounts", () => {
       )
     ).resolves.toBeDefined();
   });
+
+  it("labels expired cardless trials as Trial (expired) instead of Pro", async () => {
+    const expiredTrial = {
+      ...ACCOUNTS[0],
+      plan: "pro" as const,
+      providerSubscriptionId: null,
+      status: "read_only" as const,
+      trialEndsAt: "2026-11-10T00:00:00.000Z",
+    };
+
+    server.use(...hostedHandlers([expiredTrial]));
+
+    renderInstancePage();
+
+    const section = await screen.findByRole("region", {
+      name: "Billing accounts 1",
+    });
+
+    expect(section.textContent).toContain("Trial (expired)");
+    expect(section.textContent).not.toContain("Pro,");
+  });
+
+  it("sets aria-busy via transitioning and preserves row errors across concurrent >10M toggles", async () => {
+    const first = makeSignal<Response>();
+    const second = makeSignal<Response>();
+
+    const firstAccount = {
+      ...ACCOUNTS[0],
+      highVolumeVerifiedAt: null,
+    };
+
+    const secondAccount = {
+      ...ACCOUNTS[1],
+      highVolumeVerifiedAt: null,
+    };
+
+    server.use(
+      ...hostedHandlers([firstAccount, secondAccount]),
+      http.put(
+        "*/api/instance/billing-accounts/:billingAccountId/high-volume-verification",
+        ({ params }) =>
+          params.billingAccountId === firstAccount.id
+            ? first.promise
+            : second.promise
+      )
+    );
+
+    renderInstancePage();
+
+    const section = await screen.findByRole("region", {
+      name: "Billing accounts 2",
+    });
+
+    const firstSwitch = within(section).getByRole("switch", {
+      name: `>10M verified for ${firstAccount.ownerEmail}`,
+    });
+
+    const secondSwitch = within(section).getByRole("switch", {
+      name: `>10M verified for ${secondAccount.ownerEmail}`,
+    });
+
+    fireEvent.click(firstSwitch);
+    await expect.poll(() => firstSwitch.getAttribute("aria-busy")).toBe("true");
+    expect(secondSwitch.getAttribute("aria-busy")).toBeNull();
+
+    fireEvent.click(secondSwitch);
+    await expect
+      .poll(() => secondSwitch.getAttribute("aria-busy"))
+      .toBe("true");
+
+    first.resolve(
+      HttpResponse.json({ message: "Server unavailable" }, { status: 503 })
+    );
+
+    await screen.findByText(
+      "Mailquilt couldn’t update high-volume verification. Check your connection, then try again."
+    );
+
+    second.resolve(
+      HttpResponse.json({
+        ...secondAccount,
+        highVolumeVerifiedAt: "2026-12-01T00:00:00.000Z",
+      })
+    );
+
+    await screen.findByText(
+      `Approved >10M volume for ${secondAccount.ownerEmail}`
+    );
+    expect(
+      screen.getByText(
+        "Mailquilt couldn’t update high-volume verification. Check your connection, then try again."
+      )
+    ).toBeDefined();
+  });
 });

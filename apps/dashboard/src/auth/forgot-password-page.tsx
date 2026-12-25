@@ -352,10 +352,7 @@ const ForgotPasswordForm = ({
           setSentTo(null);
           requestReset.reset();
           setTurnstileError(null);
-
-          if (turnstileSiteKey) {
-            resetTurnstile();
-          }
+          setTurnstileToken(null);
         }}
         turnstileSiteKey={turnstileSiteKey}
       />
