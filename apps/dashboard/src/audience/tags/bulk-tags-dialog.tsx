@@ -120,14 +120,17 @@ export const BulkTagsDialog = ({
 
   const mutation = mode === "attach" ? attach : detach;
 
+  const atLimit = picked.length >= MAX_TAGS_PER_CONTACT;
+
   const options = useMemo<readonly SearchablePickerOption[]>(
     () =>
       tags.map((tag) => ({
         detail: formatCount(tag.contactCount),
+        disabled: atLimit && !picked.includes(tag.id),
         id: tag.id,
         label: tag.name,
       })),
-    [tags]
+    [atLimit, picked, tags]
   );
 
   const toggleTag = (id: string) => {
@@ -139,6 +142,14 @@ export const BulkTagsDialog = ({
 
     if (mutation.isError) {
       mutation.reset();
+    }
+
+    if (!picked.includes(matched.id) && picked.length >= MAX_TAGS_PER_CONTACT) {
+      setValidationError(
+        `You can select at most ${MAX_TAGS_PER_CONTACT} tags at a time.`
+      );
+
+      return;
     }
 
     setValidationError(undefined);
@@ -171,6 +182,14 @@ export const BulkTagsDialog = ({
 
     if (!Arr.isReadonlyArrayNonEmpty(picked)) {
       setValidationError("Select at least one tag.");
+
+      return;
+    }
+
+    if (picked.length > MAX_TAGS_PER_CONTACT) {
+      setValidationError(
+        `You can select at most ${MAX_TAGS_PER_CONTACT} tags at a time.`
+      );
 
       return;
     }
@@ -245,7 +264,8 @@ export const BulkTagsDialog = ({
         {picked.length === 0 ? null : (
           <div className="flex items-center justify-between text-xs text-kumo-subtle">
             <span className="tabular-nums">
-              {picked.length} {picked.length === 1 ? "tag" : "tags"} selected
+              {picked.length} of {MAX_TAGS_PER_CONTACT}{" "}
+              {picked.length === 1 ? "tag" : "tags"} selected
             </span>
             <button
               className="inline-flex min-h-6 cursor-pointer items-center rounded px-1.5 font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"

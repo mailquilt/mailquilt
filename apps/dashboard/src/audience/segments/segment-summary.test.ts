@@ -208,4 +208,51 @@ describe("segment-summary event predicates", () => {
       }).propertyValue
     ).toBe("Property values cannot contain null characters.");
   });
+
+  it("fails validation when a list or tag condition references a deleted item", () => {
+    const missingList = compileDraftDefinition(
+      {
+        match: "all",
+        rules: [
+          {
+            attribute: "list_subscription",
+            id: "rule_missing_list",
+            kind: "rule",
+            operator: "subscribed",
+            value: "lst_01h455vb4pex5vsknk084sn0zz",
+          },
+        ],
+      },
+      CONTEXT
+    );
+
+    const missingTag = compileDraftDefinition(
+      {
+        match: "all",
+        rules: [
+          {
+            attribute: "tag",
+            id: "rule_missing_tag",
+            kind: "rule",
+            operator: "has",
+            value: "tag_01h455vb4pex5vsknk084sn0zz",
+          },
+        ],
+      },
+      CONTEXT
+    );
+
+    expect({
+      listError: missingList.ok ? undefined : missingList.error,
+      listOk: missingList.ok,
+      tagError: missingTag.ok ? undefined : missingTag.error,
+      tagOk: missingTag.ok,
+    }).toStrictEqual({
+      listError:
+        "This list no longer exists. Replace or remove this condition.",
+      listOk: false,
+      tagError: "This tag no longer exists. Replace or remove this condition.",
+      tagOk: false,
+    });
+  });
 });

@@ -1925,7 +1925,7 @@ describe("setup steps", () => {
       text: unsubscribedAlert.textContent,
     }).toStrictEqual({
       dialogOpen: true,
-      text: "This contact previously unsubscribed from Test recipients. Resubscribe them manually or use another email address.",
+      text: "This contact previously unsubscribed from Test recipients. Use another email address or pick a different list.",
     });
 
     cleanup();

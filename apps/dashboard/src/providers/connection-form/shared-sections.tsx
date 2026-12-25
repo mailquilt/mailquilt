@@ -63,9 +63,11 @@ export const SignInChoice = ({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <fieldset
+      aria-describedby={message === undefined ? undefined : errorId}
+      className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+    >
       <Radio.Group
-        aria-describedby={message === undefined ? undefined : errorId}
         legend="Username and password"
         name={field.name}
         onValueChange={(value) =>
@@ -87,7 +89,7 @@ export const SignInChoice = ({
           {message}
         </p>
       )}
-    </div>
+    </fieldset>
   );
 };
 
@@ -102,9 +104,11 @@ export const SavedSecretChoice = ({
   const errorId = useId();
 
   return (
-    <div className="flex flex-col gap-2">
+    <fieldset
+      aria-describedby={message === undefined ? undefined : errorId}
+      className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+    >
       <Radio.Group
-        aria-describedby={message === undefined ? undefined : errorId}
         legend={legend}
         name={field.name}
         onValueChange={(value) =>
@@ -125,7 +129,7 @@ export const SavedSecretChoice = ({
           {message}
         </p>
       )}
-    </div>
+    </fieldset>
   );
 };
 

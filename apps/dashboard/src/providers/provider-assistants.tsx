@@ -17,11 +17,16 @@ import type {
 import {
   AwsRoleArn,
   DomainName,
+  MailgunCredentials,
+  PostmarkCredentials,
   SendFailed,
+  SendGridCredentials,
   SesConfigurationSetName,
+  SesCredentials,
+  SmtpCredentials,
   SmtpHost,
 } from "@repo/domain";
-import { Option, Redacted, Schema } from "effect";
+import { Option, Result, Schema } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
@@ -41,10 +46,7 @@ import type { SmtpPreset } from "./smtp-presets.ts";
 import { SMTP_PRESETS } from "./smtp-presets.ts";
 
 interface SmtpInspectPayload {
-  credentials?: {
-    readonly password: Redacted.Redacted<string>;
-    readonly username: Redacted.Redacted<string>;
-  };
+  credentials?: typeof SmtpCredentials.Type;
   readonly provider: "smtp";
   readonly smtp: {
     readonly host: string;
@@ -219,6 +221,18 @@ export const SmtpPresetStrip = ({
 
 const decodeSmtpHost = Schema.decodeUnknownOption(SmtpHost);
 const decodeAwsRoleArn = Schema.decodeUnknownOption(AwsRoleArn);
+const decodeSmtpCredentials = Schema.decodeUnknownResult(SmtpCredentials);
+const decodeSesCredentials = Schema.decodeUnknownResult(SesCredentials);
+const decodeMailgunCredentials = Schema.decodeUnknownResult(MailgunCredentials);
+
+const decodePostmarkCredentials =
+  Schema.decodeUnknownResult(PostmarkCredentials);
+
+const decodeSendGridCredentials =
+  Schema.decodeUnknownResult(SendGridCredentials);
+
+const firstSchemaError = (error: Schema.SchemaError) =>
+  error.message.split("\n")[0] ?? error.message;
 
 const decodeSesConfigurationSetName = Schema.decodeUnknownOption(
   SesConfigurationSetName
@@ -284,12 +298,29 @@ export const SmtpVerifyControl = ({
 
     const requiresCredentials = values.signIn === "new";
     const username = values.username.trim();
+    let decodedCredentials: typeof SmtpCredentials.Type | undefined;
 
-    if (requiresCredentials && (username === "" || values.password === "")) {
-      setLocalError("Enter your username and password first.");
-      setVerifiedMessage(undefined);
+    if (requiresCredentials) {
+      if (username === "" || values.password === "") {
+        setLocalError("Enter your username and password first.");
+        setVerifiedMessage(undefined);
 
-      return;
+        return;
+      }
+
+      const parsedCredentials = decodeSmtpCredentials({
+        password: values.password,
+        username,
+      });
+
+      if (Result.isFailure(parsedCredentials)) {
+        setLocalError(firstSchemaError(parsedCredentials.failure));
+        setVerifiedMessage(undefined);
+
+        return;
+      }
+
+      decodedCredentials = parsedCredentials.success;
     }
 
     setLocalError(undefined);
@@ -302,11 +333,8 @@ export const SmtpVerifyControl = ({
       smtp: { host: parsedHost.value, port, security: values.security },
     };
 
-    if (requiresCredentials) {
-      payload.credentials = {
-        password: Redacted.make(values.password),
-        username: Redacted.make(username),
-      };
+    if (decodedCredentials !== undefined) {
+      payload.credentials = decodedCredentials;
     }
 
     const successText = requiresCredentials
@@ -1057,14 +1085,22 @@ export const SesVerifyAndDiscover = ({
       return;
     }
 
+    const parsedCredentials = decodeSesCredentials({
+      accessKeyId: values.accessKeyId,
+      secretAccessKey: values.secretAccessKey,
+    });
+
+    if (Result.isFailure(parsedCredentials)) {
+      setLocalError(firstSchemaError(parsedCredentials.failure));
+
+      return;
+    }
+
     setInspectedResetKey(startedResetKey);
     onInspectStart?.();
     inspect.mutate(
       {
-        credentials: {
-          accessKeyId: Redacted.make(values.accessKeyId.trim()),
-          secretAccessKey: Redacted.make(values.secretAccessKey.trim()),
-        },
+        credentials: parsedCredentials.success,
         provider: "ses",
         ses: { authMode: "access-key", region: values.region },
       },
@@ -1299,6 +1335,16 @@ export const MailgunVerifyAndDiscover = ({
       return;
     }
 
+    const parsedCredentials = decodeMailgunCredentials({
+      apiKey: values.apiKey,
+    });
+
+    if (Result.isFailure(parsedCredentials)) {
+      setLocalError(firstSchemaError(parsedCredentials.failure));
+
+      return;
+    }
+
     const rawDomain = values.domain.trim();
     const parsedDomain = decodeOptionalDomain(rawDomain);
 
@@ -1321,7 +1367,7 @@ export const MailgunVerifyAndDiscover = ({
     setInspectedResetKey(startedResetKey);
     inspect.mutate(
       {
-        credentials: { apiKey: Redacted.make(apiKey) },
+        credentials: parsedCredentials.success,
         mailgun: Option.isSome(parsedDomain)
           ? { domain: parsedDomain.value, region: values.region }
           : { region: values.region },
@@ -1579,10 +1625,20 @@ export const PostmarkVerifyAndDiscover = ({
       return;
     }
 
-    const token = getValues().serverToken.trim();
+    const rawToken = getValues().serverToken;
 
-    if (token === "") {
+    if (rawToken.trim() === "") {
       setLocalError("Enter your Postmark Server API token first.");
+
+      return;
+    }
+
+    const parsedCredentials = decodePostmarkCredentials({
+      serverToken: rawToken,
+    });
+
+    if (Result.isFailure(parsedCredentials)) {
+      setLocalError(firstSchemaError(parsedCredentials.failure));
 
       return;
     }
@@ -1600,7 +1656,7 @@ export const PostmarkVerifyAndDiscover = ({
     setInspectedResetKey(startedResetKey);
     inspect.mutate(
       {
-        credentials: { serverToken: Redacted.make(token) },
+        credentials: parsedCredentials.success,
         provider: "postmark",
       },
       {
@@ -1641,19 +1697,30 @@ export const PostmarkVerifyAndDiscover = ({
       return;
     }
 
-    const token = getValues().serverToken.trim();
+    const rawToken = getValues().serverToken;
 
-    if (token === "") {
+    if (rawToken.trim() === "") {
       setLocalError("Enter your Postmark Server API token first.");
 
       return;
     }
 
+    const parsedCredentials = decodePostmarkCredentials({
+      serverToken: rawToken,
+    });
+
+    if (Result.isFailure(parsedCredentials)) {
+      setLocalError(firstSchemaError(parsedCredentials.failure));
+
+      return;
+    }
+
+    setLocalError(undefined);
     const startedResetKey = resetKey;
 
     createStream.mutate(
       {
-        credentials: { serverToken: Redacted.make(token) },
+        credentials: parsedCredentials.success,
       },
       {
         onSuccess: (created) => {
@@ -1953,10 +2020,19 @@ export const SendGridVerifyAndDiscover = ({
     }
 
     const values = getValues();
-    const apiKey = values.apiKey.trim();
 
-    if (apiKey === "") {
+    if (values.apiKey.trim() === "") {
       setLocalError("Enter your SendGrid API key first.");
+
+      return;
+    }
+
+    const parsedCredentials = decodeSendGridCredentials({
+      apiKey: values.apiKey,
+    });
+
+    if (Result.isFailure(parsedCredentials)) {
+      setLocalError(firstSchemaError(parsedCredentials.failure));
 
       return;
     }
@@ -1972,7 +2048,7 @@ export const SendGridVerifyAndDiscover = ({
     setInspectedResetKey(startedResetKey);
     inspect.mutate(
       {
-        credentials: { apiKey: Redacted.make(apiKey) },
+        credentials: parsedCredentials.success,
         provider: "sendgrid",
       },
       {

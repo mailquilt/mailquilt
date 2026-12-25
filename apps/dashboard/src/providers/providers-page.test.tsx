@@ -929,11 +929,69 @@ describe("providers page", () => {
     expect(alert.textContent).not.toContain("couldn’t reach the server");
   });
 
-  it("shows 10-minute recent sign-in guidance when making a connection default returns RecentSignInRequired", async () => {
+  it("opens StepUpReauthDialog on RecentSignInRequired when making a connection default and retries after confirmation", async () => {
+    let campaignAttempts = 0;
+    let transactionalAttempts = 0;
+    let stepUpConfirmed = false;
+
     withConnections([POSTMARK, SES]);
     server.use(
-      http.put(`${CONNECTIONS}/:providerConnectionId/campaign-default`, () =>
-        HttpResponse.json({ _tag: "RecentSignInRequired" }, { status: 403 })
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: {
+            createdAt: new Date().toISOString(),
+            expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+            id: "ses_01h455vb4pex5vsknk084sn02q",
+            updatedAt: new Date().toISOString(),
+            userId: "usr_01h455vb4pex5vsknk084sn02q",
+          },
+          user: {
+            email: "ada@acme.example",
+            emailVerified: true,
+            id: "usr_01h455vb4pex5vsknk084sn02q",
+            name: "Ada Lovelace",
+          },
+        })
+      ),
+      http.get("*/api/account/step-up", () =>
+        HttpResponse.json({ hasPassword: true, socialProviders: [] })
+      ),
+      http.post("*/api/account/step-up", () => {
+        stepUpConfirmed = true;
+
+        return HttpResponse.json({
+          signedInAt: new Date().toISOString(),
+        });
+      }),
+      http.put(`${CONNECTIONS}/:providerConnectionId/campaign-default`, () => {
+        campaignAttempts += 1;
+
+        if (!stepUpConfirmed) {
+          return HttpResponse.json(
+            { _tag: "RecentSignInRequired" },
+            { status: 403 }
+          );
+        }
+
+        return HttpResponse.json({ ...POSTMARK, defaultForCampaigns: true });
+      }),
+      http.put(
+        `${CONNECTIONS}/:providerConnectionId/transactional-default`,
+        () => {
+          transactionalAttempts += 1;
+
+          if (!stepUpConfirmed) {
+            return HttpResponse.json(
+              { _tag: "RecentSignInRequired" },
+              { status: 403 }
+            );
+          }
+
+          return HttpResponse.json({
+            ...POSTMARK,
+            defaultForTransactional: true,
+          });
+        }
       )
     );
     renderPage();
@@ -947,13 +1005,47 @@ describe("providers page", () => {
       })
     );
 
-    const notifications = within(
-      screen.getByRole("region", { name: "Notifications" })
+    const dialog = await screen.findByRole("dialog", {
+      name: "Confirm your password",
+    });
+
+    expect(dialog.textContent).toContain("last 10 minutes");
+
+    fireEvent.change(within(dialog).getByLabelText("Password"), {
+      target: { value: "correct-horse-battery-staple" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Confirm sign-in" })
     );
 
-    await expect(
-      notifications.findByText(/last 10 minutes/u)
-    ).resolves.toBeTruthy();
+    await screen.findByText("New Campaigns now start with Postmark");
+    expect(campaignAttempts).toBe(2);
+
+    stepUpConfirmed = false;
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for Postmark" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Make default for Transactional",
+      })
+    );
+
+    const secondDialog = await screen.findByRole("dialog", {
+      name: "Confirm your password",
+    });
+
+    fireEvent.change(within(secondDialog).getByLabelText("Password"), {
+      target: { value: "correct-horse-battery-staple" },
+    });
+    fireEvent.click(
+      within(secondDialog).getByRole("button", { name: "Confirm sign-in" })
+    );
+
+    await screen.findByText(
+      "Made Postmark the default for transactional emails"
+    );
+    expect(transactionalAttempts).toBe(2);
   });
 
   it("shows 10-minute recent sign-in guidance when deleting a connection returns RecentSignInRequired", async () => {

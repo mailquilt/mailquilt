@@ -247,4 +247,37 @@ describe(SegmentsPage, () => {
       );
     });
   });
+
+  it("shows a load error instead of labeling rules as deleted when lists or tags fail to load", async () => {
+    let failTags = true;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        failTags
+          ? HttpResponse.json({ _tag: "InternalError" }, { status: 500 })
+          : HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([ACTIVE_SEGMENT])
+      )
+    );
+
+    renderWithOrganizations(<SegmentsPage organization={organization} />);
+
+    await screen.findByText("Couldn’t load tags");
+    expect(screen.queryByText(/deleted tag/u)).toBeNull();
+    expect(screen.queryByText(/deleted list/u)).toBeNull();
+
+    failTags = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await screen.findByRole("link", { name: "Active wholesale readers" });
+  });
 });

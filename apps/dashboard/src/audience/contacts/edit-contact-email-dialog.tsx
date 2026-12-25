@@ -82,8 +82,39 @@ export const EditContactEmailDialog = ({
   const [value, setValue] = useState(contact.email);
   const [fieldError, setFieldError] = useState<string | undefined>();
   const [submissionAttempt, setSubmissionAttempt] = useState(0);
+  const [trackedContactId, setTrackedContactId] = useState(contact.id);
+  const [wasOpen, setWasOpen] = useState(open);
 
-  const { error: updateError, isError: hasUpdateError } = update;
+  const {
+    error: updateError,
+    isError: hasUpdateError,
+    isPending: updatePending,
+    reset: resetUpdate,
+  } = update;
+
+  if (trackedContactId !== contact.id || (open && !wasOpen)) {
+    setTrackedContactId(contact.id);
+    setWasOpen(open);
+    setValue(contact.email);
+    setFieldError(undefined);
+    setSubmissionAttempt(0);
+  } else if (wasOpen !== open) {
+    setWasOpen(open);
+  }
+
+  const prevOpenRef = useRef(open);
+  const prevContactIdRef = useRef(contact.id);
+
+  useEffect(() => {
+    const justOpened = open && !prevOpenRef.current;
+    const contactChanged = contact.id !== prevContactIdRef.current;
+    prevOpenRef.current = open;
+    prevContactIdRef.current = contact.id;
+
+    if ((justOpened || (open && contactChanged)) && !updatePending) {
+      resetUpdate();
+    }
+  }, [contact.id, open, resetUpdate, updatePending]);
 
   const isDuplicateError =
     hasUpdateError && isApiErrorTag(updateError, "ContactAlreadyExists");

@@ -247,7 +247,9 @@ describe("tags page", () => {
     fireEvent.click(screen.getByRole("button", { name: "More for Top buyer" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-    const deleteDialog = await screen.findByRole("alertdialog");
+    const deleteDialog = await screen.findByRole("dialog", {
+      name: "Delete “Top buyer”?",
+    });
 
     expect(deleteDialog.textContent).toContain(
       "This removes the tag from 412 contacts. Those contacts and their list subscriptions stay untouched."
@@ -297,7 +299,7 @@ describe("tags page", () => {
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Delete “VIP customer”?",
     });
 
@@ -422,7 +424,7 @@ describe("tags page", () => {
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Delete “VIP customer”?",
     });
 
@@ -473,7 +475,7 @@ describe("tags page", () => {
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Delete “VIP customer”?",
     });
 
@@ -487,5 +489,51 @@ describe("tags page", () => {
         "Incoming webhooks still attach this tag in their mapping. Update or remove those webhooks first, then try deleting this tag again."
       )
     ).toBeTruthy();
+  });
+
+  it("preserves mobile alertdialog role on DeleteTagDialog before transitioning in-place to dialog on 409 TagInUse", async () => {
+    window.happyDOM?.setViewport({ height: 844, width: 390 });
+
+    try {
+      server.use(
+        http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+        http.get("*/api/organizations/:organizationId/tags", () =>
+          HttpResponse.json([VIP])
+        ),
+        http.get("*/api/organizations/:organizationId/segments", () =>
+          HttpResponse.json([])
+        ),
+        http.delete(`*/api/organizations/:organizationId/tags/${VIP.id}`, () =>
+          HttpResponse.json(
+            {
+              _tag: "TagInUse",
+              incomingWebhooks: [],
+            },
+            { status: 409 }
+          )
+        )
+      );
+
+      renderWithOrganizations(<TagsPage organization={organization} />);
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "More for VIP customer" })
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+      const confirmDialog = await screen.findByRole("alertdialog", {
+        name: "Delete “VIP customer”?",
+      });
+
+      fireEvent.click(
+        within(confirmDialog).getByRole("button", { name: "Delete tag" })
+      );
+
+      await expect(
+        screen.findByRole("dialog", { name: "Can’t delete “VIP customer” yet" })
+      ).resolves.toBeTruthy();
+    } finally {
+      window.happyDOM?.setViewport({ height: 768, width: 1024 });
+    }
   });
 });

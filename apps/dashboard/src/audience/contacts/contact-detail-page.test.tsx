@@ -1469,4 +1469,54 @@ describe("Contact detail page", () => {
     await screen.findByText("Couldn’t load the latest events");
     expect(screen.getByText("No events recorded yet")).toBeDefined();
   });
+
+  it("resyncs EditContactEmailDialog to the updated contact email when opened after a background refetch", async () => {
+    const { createTestQueryClient } =
+      await import("../../test-query-client.ts");
+
+    const queryClient = createTestQueryClient();
+    let currentEmail = ACTIVE_CONTACT.email;
+
+    setupHandlers();
+    server.use(
+      http.get("*/api/organizations/:organizationId/contacts/:contactId", () =>
+        HttpResponse.json({ ...ACTIVE_CONTACT, email: currentEmail })
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactDetailPage
+        contactId={ContactIdSchema.make(ACTIVE_CONTACT.id)}
+        organization={organization}
+      />,
+      { queryClient }
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+        ACTIVE_CONTACT.email
+      );
+    });
+
+    currentEmail = "refetched@fernhillcoffee.com";
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", organization.id, "audience", "contacts"],
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+        "refetched@fernhillcoffee.com"
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit email" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Edit email address",
+    });
+
+    expect(
+      within(dialog).getByLabelText<HTMLInputElement>("Email address").value
+    ).toBe("refetched@fernhillcoffee.com");
+  });
 });

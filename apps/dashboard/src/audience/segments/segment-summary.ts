@@ -1244,6 +1244,13 @@ export const compileDraftRule = (
       } satisfies CompiledRule;
     }
 
+    if (!context.lists.some((list) => list.id === rule.value)) {
+      return {
+        error: "This list no longer exists. Replace or remove this condition.",
+        ok: false,
+      } satisfies CompiledRule;
+    }
+
     return parseCandidatePredicate(
       {
         kind: "list_subscription",
@@ -1258,6 +1265,13 @@ export const compileDraftRule = (
     if (rule.value === "") {
       return {
         error: "Choose a tag for the tag condition.",
+        ok: false,
+      } satisfies CompiledRule;
+    }
+
+    if (!context.tags.some((tag) => tag.id === rule.value)) {
+      return {
+        error: "This tag no longer exists. Replace or remove this condition.",
         ok: false,
       } satisfies CompiledRule;
     }

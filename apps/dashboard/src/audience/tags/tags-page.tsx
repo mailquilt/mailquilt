@@ -10,7 +10,7 @@ import type { ListInUseIncomingWebhook, Organization, Tag } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Link } from "@tanstack/react-router";
 import { Option, Predicate, Schema } from "effect";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
 import { loadingFirstTime } from "../../api.ts";
@@ -407,6 +407,34 @@ const DeleteTagDialog = ({
     readonly ListInUseIncomingWebhook[] | undefined
   >();
 
+  const tagId = tag?.id;
+  const [trackedTagId, setTrackedTagId] = useState(tagId);
+  const [wasOpen, setWasOpen] = useState(open);
+
+  const { isPending: removePending, reset: resetRemove } = remove;
+
+  if (trackedTagId !== tagId || (open && !wasOpen)) {
+    setTrackedTagId(tagId);
+    setWasOpen(open);
+    setBlockingWebhooks(undefined);
+  } else if (wasOpen !== open) {
+    setWasOpen(open);
+  }
+
+  const prevOpenRef = useRef(open);
+  const prevTagIdRef = useRef(tagId);
+
+  useEffect(() => {
+    const justOpened = open && !prevOpenRef.current;
+    const tagChanged = tagId !== prevTagIdRef.current;
+    prevOpenRef.current = open;
+    prevTagIdRef.current = tagId;
+
+    if ((justOpened || (open && tagChanged)) && !removePending) {
+      resetRemove();
+    }
+  }, [open, removePending, resetRemove, tagId]);
+
   const isBlocked = blockingWebhooks !== undefined;
 
   const description = isBlocked
@@ -469,6 +497,7 @@ const DeleteTagDialog = ({
       dismissLabel={isBlocked ? "Close" : "Cancel"}
       finalFocus={finalFocus}
       formId={isBlocked ? undefined : formId}
+      keepRootMounted
       onExited={() => {
         setBlockingWebhooks(undefined);
         onExited?.();

@@ -2106,4 +2106,132 @@ describe("Also use these credentials for Account emails", () => {
       );
     });
   });
+
+  it("associates SignInChoice and SavedSecretChoice validation errors via aria-describedby on the enclosing fieldset", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK]))
+    );
+
+    renderWithOrganizations(
+      <EditPage
+        organization={organization}
+        providerConnectionId={ProviderConnectionIdSchema.make(POSTMARK.id)}
+      />
+    );
+
+    await screen.findByDisplayValue("Postmark");
+    fireEvent.change(screen.getByLabelText("Host"), {
+      target: { value: "smtp.other.example" },
+    });
+    fireEvent.click(screen.getByRole("radio", { name: "Keep the saved ones" }));
+    fireEvent.submit(
+      screen.getByLabelText("Host").closest("form") ?? document.body
+    );
+
+    const signInError = await screen.findByText(
+      /You changed the server, so enter the username and password again/u
+    );
+
+    expect(
+      signInError.closest("fieldset")?.getAttribute("aria-describedby")
+    ).toBe(signInError.id);
+
+    cleanup();
+
+    const mailgun = {
+      bounceMailbox: null,
+      createdAt: "2026-11-01T09:00:00.000Z",
+      defaultForCampaigns: false,
+      defaultForTransactional: false,
+      emailsPerMinute: null,
+      from: { email: "news@mg.acme.example", name: null },
+      id: "pcn_01h455vb4pex5vsknk084sn077",
+      mailgun: {
+        domain: "mg.acme.example",
+        region: "us",
+        webhookConfigured: false,
+      },
+      name: "Mailgun",
+      provider: "mailgun",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([mailgun]))
+    );
+
+    renderWithOrganizations(
+      <EditPage
+        organization={organization}
+        providerConnectionId={ProviderConnectionIdSchema.make(mailgun.id)}
+      />
+    );
+
+    await screen.findByDisplayValue("Mailgun");
+    fireEvent.click(screen.getByRole("radio", { name: "EU" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Keep the saved one" }));
+    fireEvent.submit(
+      screen.getByLabelText("Name").closest("form") ?? document.body
+    );
+
+    const apiKeyError = await screen.findByText(
+      /You changed the region or sending domain, so enter the Mailgun API key again/u
+    );
+
+    expect(
+      apiKeyError.closest("fieldset")?.getAttribute("aria-describedby")
+    ).toBe(apiKeyError.id);
+  });
+
+  it("preserves saved SMTP settings when switching providers and back on an existing chooseProvider ConnectionForm", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
+
+    const { ConnectionForm } = await import("./connection-form.tsx");
+
+    renderWithOrganizations(
+      <ConnectionForm
+        busy={false}
+        busyLabel="Saving…"
+        chooseProvider
+        connection={{
+          from: { email: "alerts@acme.example", name: "Alerts" },
+          signsIn: true,
+          smtp: {
+            host: "smtp.saved.example",
+            port: 465,
+            security: "tls",
+          },
+        }}
+        failureMessage={() => ""}
+        named={false}
+        onSubmit={() => {}}
+        senderDescription={() => ""}
+        senderExample={{ email: "alerts@acme.example", name: "Alerts" }}
+        submitLabel="Save"
+      />
+    );
+
+    const initialHost = await screen.findByLabelText<HTMLInputElement>("Host");
+
+    expect(initialHost.value).toBe("smtp.saved.example");
+    expect(screen.getByLabelText<HTMLInputElement>("Port").value).toBe("465");
+
+    fireEvent.click(screen.getByRole("radio", { name: /^Mailgun/u }));
+    await screen.findByLabelText("Mailgun API key", { selector: "input" });
+
+    fireEvent.click(screen.getByRole("radio", { name: /^SMTP server/u }));
+
+    const restoredHost = await screen.findByLabelText<HTMLInputElement>("Host");
+
+    expect(restoredHost.value).toBe("smtp.saved.example");
+    expect(screen.getByLabelText<HTMLInputElement>("Port").value).toBe("465");
+    expect(
+      screen
+        .getByRole("radio", { name: "Keep the saved ones" })
+        .getAttribute("aria-checked")
+    ).toBe("true");
+  });
 });

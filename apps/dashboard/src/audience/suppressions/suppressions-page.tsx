@@ -14,8 +14,9 @@ import {
 import { DateTime } from "effect";
 import { useEffect, useRef, useState } from "react";
 
-import { matchApiError } from "../../api-errors.ts";
+import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
 import { callApi, failedWithoutRealData, loadingFirstTime } from "../../api.ts";
+import { notifySignInRequired } from "../../auth/auth-client.ts";
 import {
   DownloadSimpleIcon,
   FileArrowUpIcon,
@@ -194,6 +195,12 @@ const exportSuppressionsCsv = async ({
       controller.signal.aborted ||
       (error instanceof DOMException && error.name === "AbortError")
     ) {
+      return;
+    }
+
+    if (error instanceof Error && isApiErrorTag(error, "SignInRequired")) {
+      notifySignInRequired();
+
       return;
     }
 

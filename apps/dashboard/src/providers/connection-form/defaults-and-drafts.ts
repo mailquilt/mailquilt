@@ -514,14 +514,7 @@ export const clearUntouchedPresetValues = (
 
 const clearSmtpFields = (
   setField: (
-    name:
-      | "emailsPerMinute"
-      | "host"
-      | "password"
-      | "port"
-      | "security"
-      | "signIn"
-      | "username",
+    name: "host" | "password" | "port" | "security" | "signIn" | "username",
     value: string
   ) => void
 ) => {
@@ -531,7 +524,6 @@ const clearSmtpFields = (
   setField("password", "");
   setField("username", "");
   setField("signIn", "new");
-  setField("emailsPerMinute", "");
 };
 
 export const clearSmtpIfChoosing = (

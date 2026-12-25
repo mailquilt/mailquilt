@@ -229,8 +229,23 @@ export const ConnectionForm = ({
       if (!busy) {
         setSessionFailure(undefined);
 
+        const restrictedMailgun =
+          value.provider === "mailgun" &&
+          mailgunInspection !== undefined &&
+          !mailgunInspection.canConfigureWebhooks;
+
+        const restrictedSendGrid =
+          value.provider === "sendgrid" &&
+          sendGridInspection !== undefined &&
+          !sendGridInspection.canConfigureWebhooks;
+
+        const effectiveValue =
+          restrictedMailgun || restrictedSendGrid
+            ? { ...value, autoConfigureWebhook: false }
+            : value;
+
         const result = resultFrom(
-          Schema.decodeSync(ConnectionFormValues)(value),
+          Schema.decodeSync(ConnectionFormValues)(effectiveValue),
           setupSession,
           existingSesRole,
           named
@@ -455,8 +470,9 @@ export const ConnectionForm = ({
     clearAutoFilledConfigSet();
     clearDiscoveredDomain();
 
-    clearSmtpIfChoosing(chooseProvider, (name, nextValue) =>
-      form.setFieldValue(name, nextValue)
+    clearSmtpIfChoosing(
+      chooseProvider && connection === undefined,
+      (name, nextValue) => form.setFieldValue(name, nextValue)
     );
 
     if (field === undefined) {

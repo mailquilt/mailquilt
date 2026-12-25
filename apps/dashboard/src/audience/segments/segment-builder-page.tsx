@@ -218,17 +218,21 @@ const saveSegmentFailureMessage = (error: Error) =>
 
 const PickerRuleValueControl = ({
   context,
+  errorId,
   invalid,
   kind,
   onChange,
   value,
 }: {
   context: SegmentContextData;
+  errorId?: string;
   invalid: boolean;
   kind: "address_flag" | "list" | "tag" | "opted_out" | "boolean";
   onChange: (value: string) => void;
   value: string;
 }) => {
+  const ariaDescribedBy = invalid ? errorId : undefined;
+
   const listOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
       context.lists.map((list) => ({
@@ -254,6 +258,7 @@ const PickerRuleValueControl = ({
 
     return (
       <SearchablePicker
+        aria-describedby={ariaDescribedBy}
         emptyMessage="No matching lists"
         invalid={invalid}
         itemPlural="lists"
@@ -276,6 +281,7 @@ const PickerRuleValueControl = ({
 
     return (
       <SearchablePicker
+        aria-describedby={ariaDescribedBy}
         emptyMessage="No matching tags"
         invalid={invalid}
         itemPlural="tags"
@@ -300,6 +306,7 @@ const PickerRuleValueControl = ({
 
     return (
       <SearchablePicker
+        aria-describedby={ariaDescribedBy}
         invalid={invalid}
         label="Opt-out value"
         mode="single"
@@ -320,6 +327,7 @@ const PickerRuleValueControl = ({
 
     return (
       <SearchablePicker
+        aria-describedby={ariaDescribedBy}
         invalid={invalid}
         label="Address flag value"
         mode="single"
@@ -339,6 +347,7 @@ const PickerRuleValueControl = ({
 
   return (
     <SearchablePicker
+      aria-describedby={ariaDescribedBy}
       invalid={invalid}
       label="Boolean value"
       mode="single"
@@ -381,6 +390,7 @@ const RuleValueControl = ({
     return (
       <PickerRuleValueControl
         context={context}
+        errorId={errorId}
         invalid={invalid}
         kind={kind}
         onChange={onChange}
@@ -1168,6 +1178,7 @@ const RuleRow = ({
     <div className="relative flex flex-col gap-1.5 rounded-md bg-kumo-elevated/45 px-2.5 py-2">
       <div className="flex flex-col items-stretch gap-2 max-sm:pr-10 sm:flex-row sm:flex-wrap sm:items-center">
         <SearchablePicker
+          aria-describedby={attributeInvalid ? ruleErrorId : undefined}
           emptyMessage="No matching attributes"
           invalid={attributeInvalid}
           itemPlural="attributes"
@@ -1229,6 +1240,7 @@ const RuleRow = ({
 
 const SubGroupCard = ({
   canAddMore,
+  canRemoveGroup,
   canRemoveLeaf,
   context,
   eventNameSuggestions,
@@ -1242,6 +1254,7 @@ const SubGroupCard = ({
   showValidation,
 }: {
   canAddMore: boolean;
+  canRemoveGroup: boolean;
   canRemoveLeaf: boolean;
   context: SegmentContextData;
   eventNameSuggestions: readonly string[];
@@ -1288,7 +1301,7 @@ const SubGroupCard = ({
         <button
           aria-label="Remove group"
           className="mq-press flex size-8 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={!canRemoveLeaf}
+          disabled={!canRemoveGroup}
           onClick={onRemoveGroup}
           type="button"
         >
@@ -1346,9 +1359,26 @@ const MatchingContactsCard = ({
 
   const compiledDefinition = compiled.ok ? compiled.definition : undefined;
 
-  const [debouncedDefinition, setDebouncedDefinition] = useState<
-    SegmentDefinition | undefined
-  >(compiledDefinition);
+  const compiledDefinitionKey =
+    compiledDefinition === undefined
+      ? undefined
+      : JSON.stringify(compiledDefinition);
+
+  const latestCompiledRef = useRef(compiledDefinition);
+
+  useEffect(() => {
+    latestCompiledRef.current = compiledDefinition;
+  }, [compiledDefinition]);
+
+  const [debounced, setDebounced] = useState<{
+    readonly definition: SegmentDefinition | undefined;
+    readonly key: string | undefined;
+  }>(() => ({
+    definition: compiledDefinition,
+    key: compiledDefinitionKey,
+  }));
+
+  const debouncedDefinition = debounced.definition;
 
   const [wasCompiledInvalid, setWasCompiledInvalid] = useState(
     compiledDefinition === undefined
@@ -1356,24 +1386,30 @@ const MatchingContactsCard = ({
 
   if (compiledDefinition === undefined && !wasCompiledInvalid) {
     setWasCompiledInvalid(true);
-    setDebouncedDefinition(undefined);
+    setDebounced({ definition: undefined, key: undefined });
     setCursor({});
   } else if (compiledDefinition !== undefined && wasCompiledInvalid) {
     setWasCompiledInvalid(false);
   }
 
   useEffect(() => {
-    if (compiledDefinition === undefined) {
+    if (
+      compiledDefinitionKey === undefined ||
+      compiledDefinitionKey === debounced.key
+    ) {
       return;
     }
 
     const handle = window.setTimeout(() => {
-      setDebouncedDefinition(compiledDefinition);
+      setDebounced({
+        definition: latestCompiledRef.current,
+        key: compiledDefinitionKey,
+      });
       setCursor({});
     }, PREVIEW_DEBOUNCE_MS);
 
     return () => window.clearTimeout(handle);
-  }, [compiledDefinition]);
+  }, [compiledDefinitionKey, debounced.key]);
 
   const preview = useSegmentPreview(
     organizationId,
@@ -1635,6 +1671,12 @@ const SegmentBuilderView = ({
     isEqual: segmentBuilderDraftEqual,
     resetKey: segment?.id ?? "new",
   });
+
+  const latestDraftRef = useRef(synced.draft);
+
+  useEffect(() => {
+    latestDraftRef.current = synced.draft;
+  }, [synced.draft]);
 
   const { draft, name } = synced.draft;
 
@@ -1902,7 +1944,17 @@ const SegmentBuilderView = ({
       const submittedState = synced.draft;
       update.mutate(payload, {
         onSuccess: (updated) => {
-          synced.markSaved(submittedState);
+          const savedState: SegmentBuilderDraft = {
+            draft: definitionToDraft(updated.definition),
+            name: updated.name,
+          };
+
+          if (
+            segmentBuilderDraftEqual(latestDraftRef.current, submittedState)
+          ) {
+            synced.markSaved(savedState);
+          }
+
           toasts.add({ title: `Saved ${updated.name}` });
         },
       });
@@ -2038,6 +2090,7 @@ const SegmentBuilderView = ({
                   return (
                     <SubGroupCard
                       canAddMore={canAddMore}
+                      canRemoveGroup={totalRules - item.rules.length >= 1}
                       canRemoveLeaf={totalRules > 1}
                       context={context}
                       eventNameSuggestions={eventNameSuggestions}

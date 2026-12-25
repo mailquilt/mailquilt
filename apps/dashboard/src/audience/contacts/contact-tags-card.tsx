@@ -100,7 +100,41 @@ export const ContactTagsCard = ({
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pendingTagId, setPendingTagId] = useState<TagId | undefined>();
+  const chipsRef = useRef<HTMLDivElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
+
+  const focusNextChipOrAdd = (clicked: HTMLButtonElement) => {
+    const container = chipsRef.current;
+
+    if (container === null) {
+      addButtonRef.current?.focus();
+
+      return;
+    }
+
+    const buttons = [
+      ...container.querySelectorAll<HTMLButtonElement>(".mq-tag-chip-remove"),
+    ];
+
+    const clickedIndex = buttons.indexOf(clicked);
+    let nextEnabled: HTMLButtonElement | undefined;
+    let prevEnabled: HTMLButtonElement | undefined;
+
+    for (const [index, button] of buttons.entries()) {
+      if (button.disabled) {
+        continue;
+      }
+
+      if (index < clickedIndex) {
+        prevEnabled = button;
+      } else if (index > clickedIndex && nextEnabled === undefined) {
+        nextEnabled = button;
+      }
+    }
+
+    const target = nextEnabled ?? prevEnabled ?? addButtonRef.current;
+    target?.focus();
+  };
 
   const attachedIds = useMemo(
     () => new Set(displayedTags.map((item) => item.id)),
@@ -247,7 +281,7 @@ export const ContactTagsCard = ({
   );
 
   const chips = (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5" ref={chipsRef}>
       {displayedTags.map((tag) => (
         <span className="mq-tag-chip" key={tag.id}>
           <span className="truncate">{tag.name}</span>
@@ -255,7 +289,10 @@ export const ContactTagsCard = ({
             aria-label={`Remove ${tag.name} tag`}
             className="mq-tag-chip-remove"
             disabled={disabled || pendingTagId === tag.id}
-            onClick={() => handleDetach(tag.id, tag.name)}
+            onClick={(event) => {
+              focusNextChipOrAdd(event.currentTarget);
+              handleDetach(tag.id, tag.name);
+            }}
             type="button"
           >
             <XIcon aria-hidden="true" className="size-3" />
@@ -269,7 +306,10 @@ export const ContactTagsCard = ({
             aria-label={`Remove ${name} tag`}
             className="mq-tag-chip-remove"
             disabled={disabled}
-            onClick={() => staged?.onRemovePendingNew?.(name)}
+            onClick={(event) => {
+              focusNextChipOrAdd(event.currentTarget);
+              staged?.onRemovePendingNew?.(name);
+            }}
             type="button"
           >
             <XIcon aria-hidden="true" className="size-3" />

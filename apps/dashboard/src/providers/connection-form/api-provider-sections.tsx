@@ -431,13 +431,6 @@ export const MailgunSections = ({
                       })}
                       onInspectionChange={(inspection) => {
                         setMailgunInspection(inspection);
-
-                        if (
-                          inspection !== undefined &&
-                          !inspection.canConfigureWebhooks
-                        ) {
-                          form.setFieldValue("autoConfigureWebhook", false);
-                        }
                       }}
                       onPickDomain={(picked, discovered) => {
                         form.setFieldValue("mailgunDomain", picked.domain);
@@ -721,13 +714,6 @@ export const SendGridSections = ({
                     })}
                     onInspectionChange={(inspection) => {
                       setSendGridInspection(inspection);
-
-                      if (
-                        inspection !== undefined &&
-                        !inspection.canConfigureWebhooks
-                      ) {
-                        form.setFieldValue("autoConfigureWebhook", false);
-                      }
                     }}
                     onPickDomain={(picked, discovered) => {
                       form.setFieldValue(

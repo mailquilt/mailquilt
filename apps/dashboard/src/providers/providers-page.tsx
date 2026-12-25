@@ -14,11 +14,12 @@ import {
 } from "@tanstack/react-table";
 import { useEffect, useRef, useState } from "react";
 
-import { matchApiError, recentSignInMessage } from "../api-errors.ts";
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
 import { formatCount, formatDay } from "../audience/format.ts";
+import { StepUpReauthDialog } from "../auth/step-up-dialog.tsx";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { domainOf } from "../domains/dns-records.ts";
 import {
@@ -172,9 +173,6 @@ const makeDefaultProblem = (error: Error) =>
         "Only an organization owner or admin can change the default provider.",
       ProviderConnectionNotFound:
         "It no longer exists. Someone may have deleted it.",
-      RecentSignInRequired: recentSignInMessage(
-        "Changing the default provider"
-      ),
     },
   });
 
@@ -201,8 +199,13 @@ const ConnectionActions = ({
   organization,
 }: ConnectionRow) => {
   const deleting = useDialog();
+  const stepUp = useDialog();
   const menuButton = useRef<HTMLButtonElement>(null);
   const testButton = useRef<HTMLButtonElement>(null);
+
+  const pendingStepUpActionRef = useRef<"campaign" | "transactional" | null>(
+    null
+  );
 
   const testing = useDialog(intro !== undefined);
   const [testIntro, setTestIntro] = useState(intro);
@@ -227,11 +230,20 @@ const ConnectionActions = ({
     }
 
     makeDefault.mutate(connection.id, {
-      onError: (error) =>
+      onError: (error) => {
+        if (isApiErrorTag(error, "RecentSignInRequired")) {
+          problem.clear();
+          pendingStepUpActionRef.current = "campaign";
+          stepUp.setOpen(true);
+
+          return;
+        }
+
         problem.show({
           description: makeDefaultProblem(error),
           title: `${connection.name} isn’t the default yet`,
-        }),
+        });
+      },
       onSuccess: () => {
         problem.clear();
         confirmations.add({
@@ -247,11 +259,20 @@ const ConnectionActions = ({
     }
 
     makeTransactionalDefault.mutate(connection.id, {
-      onError: (error) =>
+      onError: (error) => {
+        if (isApiErrorTag(error, "RecentSignInRequired")) {
+          transactionalProblem.clear();
+          pendingStepUpActionRef.current = "transactional";
+          stepUp.setOpen(true);
+
+          return;
+        }
+
         transactionalProblem.show({
           description: makeDefaultProblem(error),
           title: `${connection.name} isn’t the default for transactional emails yet`,
-        }),
+        });
+      },
       onSuccess: () => {
         transactionalProblem.clear();
         confirmations.add({
@@ -358,6 +379,27 @@ const ConnectionActions = ({
         onOpenChange={deleting.handleOpenChange}
         open={deleting.open}
         organization={organization}
+      />
+      <StepUpReauthDialog
+        action="Changing the default provider"
+        finalFocus={menuButton}
+        key={stepUp.key}
+        onConfirmed={() => {
+          const action = pendingStepUpActionRef.current;
+          pendingStepUpActionRef.current = null;
+
+          if (action === "campaign") {
+            makeItDefault();
+          } else if (action === "transactional") {
+            makeItTransactionalDefault();
+          }
+        }}
+        onExited={() => {
+          pendingStepUpActionRef.current = null;
+          stepUp.handleExited();
+        }}
+        onOpenChange={stepUp.handleOpenChange}
+        open={stepUp.open}
       />
     </>
   );
