@@ -2388,4 +2388,94 @@ describe("one campaign's page", () => {
       sendDisabled: true,
     });
   });
+
+  it("renders a draft with zero targeted lists or segments and blocks sending instead of hanging", async () => {
+    const emptyTargetsDraft = {
+      ...DRAFT,
+      listIds: [],
+      segmentIds: [],
+    };
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(emptyTargetsDraft))
+    );
+    renderPage();
+
+    await expect(screen.findByText("No one now")).resolves.toBeDefined();
+    expect(
+      screen.getByText(
+        "The lists or segments this draft targeted were deleted. Edit the draft to choose an audience before sending."
+      )
+    ).toBeDefined();
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Send now" })
+        .disabled
+    ).toBeTruthy();
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Schedule" })
+        .disabled
+    ).toBeTruthy();
+  });
+
+  it("shows Sample-first as skipped on a sent campaign with fewer than 200 recipients and null sampleSize", async () => {
+    const smallSentCampaign = {
+      ...DRAFT,
+      recipients: {
+        bounced: 0,
+        clicked: 0,
+        complained: 0,
+        delivered: 50,
+        failed: 0,
+        opened: 0,
+        sent: 50,
+        total: 50,
+        unsubscribed: 0,
+      },
+      sampleEvaluatedAt: null,
+      sampleEvaluateAt: null,
+      sampleFirst: true,
+      sampleSize: null,
+      sendingStartedAt: "2026-11-26T09:00:00.000Z",
+      sentAt: "2026-11-26T09:01:00.000Z",
+      status: "sent",
+    };
+
+    server.use(
+      ...ready({ connections: [{ ...POSTMARK, webhookConfigured: true }] }),
+      http.get(CAMPAIGN, () => HttpResponse.json(smallSentCampaign)),
+      http.get(`${CAMPAIGN}/report`, () =>
+        HttpResponse.json({
+          bounced: 0,
+          clicked: 0,
+          complained: 0,
+          delivered: 50,
+          failed: 0,
+          feedbackTracked: true,
+          hardBounced: 0,
+          links: [],
+          opened: 0,
+          opensInflatedByPrivacyProtection: false,
+          sent: 50,
+          softBounced: 0,
+          unsubscribed: 0,
+        })
+      ),
+      http.get(`${CAMPAIGN}/issues`, () =>
+        HttpResponse.json({
+          issues: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      )
+    );
+    renderPage();
+
+    await expect(
+      screen.findByText("Skipped (fewer than 200 contacts)")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText(/30-minute health check/u)).toBeNull();
+  });
 });

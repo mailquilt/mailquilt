@@ -1609,6 +1609,67 @@ describe("writing and editing a campaign", () => {
     }
   });
 
+  it("keeps LoadFailed mounted and hides filter while retrying a failed template picker query", async () => {
+    let templateCalls = 0;
+    const retryGate = Promise.withResolvers<undefined>();
+
+    server.use(
+      ...ready(),
+      http.get(`${ORGANIZATION}/templates`, async () => {
+        templateCalls += 1;
+
+        if (templateCalls === 1) {
+          return new HttpResponse(null, { status: 500 });
+        }
+
+        await retryGate.promise;
+
+        return HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          templates: [
+            {
+              createdAt: "2026-11-26T09:00:00.000Z",
+              format: "html",
+              id: "tpl_01h455vb4pex5vsknk084sn02r",
+              name: "Spring Roast Template",
+              subject: "Spring Roast",
+              updatedAt: "2026-11-26T09:00:00.000Z",
+            },
+          ],
+          total: 1,
+        });
+      })
+    );
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    await screen.findByLabelText("Subject");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start from template" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Start from template",
+    });
+
+    await expect(
+      within(dialog).findByText("Templates didn’t load")
+    ).resolves.toBeDefined();
+    expect(within(dialog).queryByRole("searchbox")).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(within(dialog).getByText("Templates didn’t load")).toBeDefined();
+
+    retryGate.resolve(undefined);
+
+    await expect.poll(() => templateCalls).toBe(2);
+    await expect(
+      within(dialog).findByRole("button", { name: /Spring Roast Template/u })
+    ).resolves.toBeDefined();
+  });
+
   it("preselects segmentId on NewCampaignPage and reports missing segments", async () => {
     server.use(...ready({ recipients: 12, segments: [ACTIVE_WHOLESALE] }));
 

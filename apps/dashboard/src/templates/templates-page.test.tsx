@@ -2286,7 +2286,7 @@ describe("templates dashboard UI", () => {
     fireEvent.click(darkButton);
     expect(mobileButton.getAttribute("aria-pressed")).toBe("true");
     expect(darkButton.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("combobox", { name: "Preview as" })).toBeDefined();
+    expect(screen.getByRole("combobox", { name: /Preview as/u })).toBeDefined();
 
     cleanup();
 

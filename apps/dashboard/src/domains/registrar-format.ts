@@ -55,8 +55,6 @@ export const formatRecordNameForHost = (
   return normalizedName.endsWith(suffix) ? fqdn.slice(0, -suffix.length) : fqdn;
 };
 
-const TRAILING_DOTS = /\.+$/u;
-
 const WHITESPACE = /\s+/u;
 
 const quoteBindTxt = (value: string) =>
@@ -65,8 +63,30 @@ const quoteBindTxt = (value: string) =>
 const ensureTrailingDot = (host: string) =>
   host.endsWith(".") ? host : `${host}.`;
 
-const normalizeDnsName = (name: string) =>
-  name.trim().replace(TRAILING_DOTS, "").toLowerCase();
+const stripTrailingDots = (value: string) => {
+  let end = value.length;
+
+  while (end > 0 && value.codePointAt(end - 1) === 46) {
+    end -= 1;
+  }
+
+  return end === value.length ? value : value.slice(0, end);
+};
+
+/** Trims whitespace and trailing dots, returning a lowercase DNS hostname. */
+export const normalizeDnsName = (name: string) =>
+  stripTrailingDots(name.trim()).toLowerCase();
+
+const isRecordInZone = (
+  recordName: string,
+  domain: string,
+  zoneApex?: string | null
+) => {
+  const zone = normalizeDnsName(zoneApex ?? domain);
+  const candidate = normalizeDnsName(recordName);
+
+  return candidate === zone || candidate.endsWith(`.${zone}`);
+};
 
 const formatBindRecordLine = (record: DnsRecordRow) => {
   if (record.value === undefined) {
@@ -141,6 +161,10 @@ const exportableBindRecords = (
     }
 
     if (isApexMxRecord(domain, record, zoneApex)) {
+      return false;
+    }
+
+    if (!isRecordInZone(record.name, domain, zoneApex)) {
       return false;
     }
 

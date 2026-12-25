@@ -1,6 +1,6 @@
 import { Combobox } from "@cloudflare/kumo";
 import { MAX_CONTACT_SEARCH_LENGTH } from "@repo/domain";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { BusyButton } from "../layout/busy-button.tsx";
 import { SAMPLE_CONTACT_VALUE } from "./campaign-contact-picker.ts";
@@ -14,6 +14,69 @@ interface ContactOption {
   readonly isSample: boolean;
   readonly label: string;
 }
+
+const ContactPickerField = ({
+  ariaLabel,
+  children,
+  description,
+  descriptionId,
+  label,
+  labelId,
+  triggerId,
+}: {
+  readonly ariaLabel?: string;
+  readonly children: React.ReactNode;
+  readonly description?: string;
+  readonly descriptionId: string;
+  readonly label?: string;
+  readonly labelId: string;
+  readonly triggerId: string;
+}) => {
+  if (label === undefined && description === undefined) {
+    return (
+      <>
+        {ariaLabel === undefined ? null : (
+          <span className="sr-only" id={labelId}>
+            {ariaLabel}
+          </span>
+        )}
+        {children}
+      </>
+    );
+  }
+
+  let labelElement: React.ReactNode = null;
+
+  if (label !== undefined) {
+    labelElement = (
+      <label
+        className="m-0 text-base font-medium text-kumo-default select-none"
+        htmlFor={triggerId}
+        id={labelId}
+      >
+        {label}
+      </label>
+    );
+  } else if (ariaLabel !== undefined) {
+    labelElement = (
+      <span className="sr-only" id={labelId}>
+        {ariaLabel}
+      </span>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      {labelElement}
+      {children}
+      {description === undefined ? null : (
+        <p className="text-sm text-kumo-subtle" id={descriptionId}>
+          {description}
+        </p>
+      )}
+    </div>
+  );
+};
 
 /**
  * Searchable Contact combobox shared between Campaign preview and Send test
@@ -41,6 +104,13 @@ export const ContactPickerSelect = ({
 }) => {
   const pagerRef = useRef<HTMLDivElement>(null);
   const pressedRef = useRef(false);
+  const id = useId();
+  const labelId = `${id}-label`;
+  const valueId = `${id}-value`;
+  const descriptionId = `${id}-description`;
+  const triggerId = `${id}-trigger`;
+  const hasNameSource = label !== undefined || ariaLabel !== undefined;
+  const triggerLabelledBy = hasNameSource ? `${labelId} ${valueId}` : undefined;
 
   const [pagingDirection, setPagingDirection] = useState<
     "next" | "previous" | null
@@ -97,9 +167,8 @@ export const ContactPickerSelect = ({
           label: picker.selectedContact.email,
         });
 
-  return (
+  const combobox = (
     <Combobox
-      description={description}
       filter={null}
       inputValue={picker.search}
       isItemEqualToValue={(item: ContactOption, value: ContactOption) =>
@@ -107,7 +176,6 @@ export const ContactPickerSelect = ({
       }
       items={options}
       itemToStringLabel={(item: ContactOption) => item.label}
-      label={label}
       onInputValueChange={(next) => picker.setSearch(next)}
       onValueChange={(value: ContactOption | null) => {
         const next = value === null ? SAMPLE_CONTACT_VALUE : value.id;
@@ -117,8 +185,15 @@ export const ContactPickerSelect = ({
       }}
       value={selectedOption}
     >
-      <Combobox.TriggerValue aria-label={ariaLabel} className={className}>
-        <span className="truncate">{selectedOption.label}</span>
+      <Combobox.TriggerValue
+        aria-describedby={description === undefined ? undefined : descriptionId}
+        aria-labelledby={triggerLabelledBy}
+        className={className}
+        id={triggerId}
+      >
+        <span className="truncate" id={valueId}>
+          {selectedOption.label}
+        </span>
       </Combobox.TriggerValue>
       <Combobox.Content align="start" className="min-w-72">
         <Combobox.Input
@@ -189,6 +264,19 @@ export const ContactPickerSelect = ({
         ) : null}
       </Combobox.Content>
     </Combobox>
+  );
+
+  return (
+    <ContactPickerField
+      ariaLabel={ariaLabel}
+      description={description}
+      descriptionId={descriptionId}
+      label={label}
+      labelId={labelId}
+      triggerId={triggerId}
+    >
+      {combobox}
+    </ContactPickerField>
   );
 };
 

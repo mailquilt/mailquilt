@@ -14,6 +14,7 @@ import { CopyValue, MarkBlock } from "./domain-status.tsx";
 import {
   formatRecordNameForHost,
   isTrackingDomainInZone,
+  normalizeDnsName,
 } from "./registrar-format.ts";
 
 const BODY = "text-base text-pretty text-(--mq-body)";
@@ -31,12 +32,9 @@ const STEP_NOTE: Record<StepState, string> = {
   waiting: ", missing: ",
 };
 
-const TRAILING_DOTS = /\.+$/u;
-
 const decodeDomain = Schema.decodeUnknownOption(DomainName);
 
-const normalizeHostname = (value: string) =>
-  value.trim().replace(TRAILING_DOTS, "").toLowerCase();
+const normalizeHostname = (value: string) => normalizeDnsName(value);
 
 const updateErrorMessage = (error: Error, action: "remove" | "save") =>
   matchApiError(error, {

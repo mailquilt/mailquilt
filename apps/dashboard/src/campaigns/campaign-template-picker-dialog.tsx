@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
-import { callApi } from "../api.ts";
+import { callApi, failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatDay } from "../audience/format.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -222,13 +222,16 @@ export const CampaignTemplatePickerDialog = ({
         });
 
   const page = templates.data;
+  const templatesFailed = failedWithoutRealData(templates);
   const totalItems = page?.total ?? 0;
 
   const showPager =
-    page !== undefined && (page.next !== null || page.previous !== null);
+    !templatesFailed &&
+    page !== undefined &&
+    (page.next !== null || page.previous !== null);
 
   const filterLabel = showPager ? "Filter this page" : "Filter templates";
-  const showFilter = !templates.isError && totalItems > 0;
+  const showFilter = !templatesFailed && totalItems > 0;
 
   return (
     <ActionDialog
@@ -278,9 +281,9 @@ export const CampaignTemplatePickerDialog = ({
 
         <TemplateListBody
           filtered={filtered}
-          isError={templates.isError && templates.data === undefined}
+          isError={templatesFailed}
           isFetching={templates.isFetching}
-          isPending={templates.isPending}
+          isPending={loadingFirstTime(templates)}
           onPick={handlePickTemplate}
           onRetry={() => {
             void templates.refetch();

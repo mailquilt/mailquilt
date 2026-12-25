@@ -733,6 +733,47 @@ const computeTransactionalView = (input: {
   };
 };
 
+const TransactionalHeaderActions = ({
+  onOpenQuickstart,
+  onReturnToLog,
+  quickstartButtonRef,
+  quickstartHold,
+  sentTest,
+  showQuickstart,
+  total,
+}: {
+  readonly onOpenQuickstart: () => void;
+  readonly onReturnToLog: () => void;
+  readonly quickstartButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly quickstartHold: boolean;
+  readonly sentTest: SentTransactionalTest | null;
+  readonly showQuickstart: boolean;
+  readonly total: number;
+}) => {
+  if (showQuickstart && quickstartHold && total > 0 && sentTest === null) {
+    return (
+      <Button onClick={onReturnToLog} variant="secondary">
+        View log
+      </Button>
+    );
+  }
+
+  if (showQuickstart) {
+    return null;
+  }
+
+  return (
+    <Button
+      icon={CodeIcon}
+      onClick={onOpenQuickstart}
+      ref={quickstartButtonRef}
+      variant="secondary"
+    >
+      API quickstart
+    </Button>
+  );
+};
+
 /**
  * Activity feed and inspector for `/transactional`: search, filter, and page
  * through one-to-one API emails, inspect delivery details and failure
@@ -822,6 +863,16 @@ export const TransactionalLookupPage = ({
     });
   };
 
+  const handleReturnToLog = () => {
+    setQuickstartHold(false);
+    setSentTest(null);
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>("#main")
+        ?.focus({ preventScroll: true });
+    });
+  };
+
   return (
     <div
       className="mq-runs-workspace"
@@ -831,16 +882,15 @@ export const TransactionalLookupPage = ({
         <PageFrame>
           <PageHeader
             actions={
-              showQuickstart ? undefined : (
-                <Button
-                  icon={CodeIcon}
-                  onClick={() => quickstart.setOpen(true)}
-                  ref={quickstartButtonRef}
-                  variant="secondary"
-                >
-                  API quickstart
-                </Button>
-              )
+              <TransactionalHeaderActions
+                onOpenQuickstart={() => quickstart.setOpen(true)}
+                onReturnToLog={handleReturnToLog}
+                quickstartButtonRef={quickstartButtonRef}
+                quickstartHold={quickstartHold}
+                sentTest={sentTest}
+                showQuickstart={showQuickstart}
+                total={total}
+              />
             }
             description="Inspect one-to-one API emails, delivery status, and provider responses."
             title="Transactional"

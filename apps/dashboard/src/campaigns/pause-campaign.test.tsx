@@ -484,4 +484,45 @@ describe("pausing, resuming and cancelling a campaign", () => {
       screen.findByText("Totals are kept after raw events expire")
     ).resolves.toBeDefined();
   });
+
+  it("invalidates report and issues while suppressing duplicate Sent toast after 409 CampaignNotSending", async () => {
+    let reportCalls = 0;
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, answering(PARTWAY, SENT)),
+      http.post(PAUSE, () =>
+        HttpResponse.json({ _tag: "CampaignNotSending" }, { status: 409 })
+      ),
+      http.get(`${CAMPAIGN}/report`, () => {
+        reportCalls += 1;
+
+        return HttpResponse.json({
+          bounced: 0,
+          clicked: 0,
+          complained: 0,
+          delivered: reportCalls === 1 ? 40 : 100,
+          failed: 0,
+          feedbackTracked: true,
+          hardBounced: 0,
+          links: [],
+          opened: 0,
+          opensInflatedByPrivacyProtection: false,
+          sent: reportCalls === 1 ? 40 : 100,
+          softBounced: 0,
+          unsubscribed: 0,
+        });
+      })
+    );
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Pause" }));
+
+    await expect(
+      notifications().findByText(/already finished/u)
+    ).resolves.toBeDefined();
+    await expect.poll(() => reportCalls).toBeGreaterThanOrEqual(2);
+    expect(notifications().queryByText(/^Sent to /u)).toBeNull();
+  });
 });

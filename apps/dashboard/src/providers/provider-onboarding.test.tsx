@@ -2273,7 +2273,7 @@ describe("provider and domain onboarding assistants", () => {
   });
 
   it("stops useSesSetupSession polling after a terminal 4xx error", async () => {
-    const { renderHook } = await import("@testing-library/react");
+    const { act, renderHook } = await import("@testing-library/react");
     const { useSesSetupSession } = await import("./providers-api.ts");
     const { ProviderSetupSessionIdSchema } = await import("@repo/domain");
     const { createTestQueryClient } = await import("../test-query-client.ts");
@@ -2307,40 +2307,53 @@ describe("provider and domain onboarding assistants", () => {
       })
     );
 
-    const { result } = renderHook(
-      () => useSesSetupSession(organization.id, sessionId, { poll: true }),
-      {
-        wrapper: ({ children }: { readonly children: React.ReactNode }) => (
-          <QueryClientProvider client={queryClient}>
-            {children}
-          </QueryClientProvider>
-        ),
-      }
-    );
-
-    await waitFor(() => {
-      expect(result.current.data?.snsConfirmedAt).toBeNull();
-    });
-
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
 
     try {
-      await vi.advanceTimersByTimeAsync(3500);
-    } finally {
-      vi.useRealTimers();
-    }
+      const { result, unmount } = renderHook(
+        () => {
+          const query = useSesSetupSession(organization.id, sessionId, {
+            poll: true,
+          });
 
-    await waitFor(() => {
-      expect(result.current.isError).toBeTruthy();
-    });
+          return {
+            data: query.data,
+            error: query.error,
+            isError: query.isError,
+          };
+        },
+        {
+          wrapper: ({ children }: { readonly children: React.ReactNode }) => (
+            <QueryClientProvider client={queryClient}>
+              {children}
+            </QueryClientProvider>
+          ),
+        }
+      );
 
-    const callsAfterError = calls;
+      await waitFor(() => {
+        expect(result.current.data?.snsConfirmedAt).toBeNull();
+      });
 
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      expect(calls).toBe(1);
 
-    try {
-      await vi.advanceTimersByTimeAsync(10_000);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3500);
+      });
+
+      await waitFor(() => {
+        expect(calls).toBe(2);
+        expect(result.current.isError).toBeTruthy();
+      });
+
+      const callsAfterError = calls;
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+
       expect(calls).toBe(callsAfterError);
+      unmount();
     } finally {
       vi.useRealTimers();
     }

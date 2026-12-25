@@ -96,16 +96,19 @@ export const useContactPicker = (
 
   const contacts = useMemo(() => {
     const listed = page?.contacts ?? [];
+    const normalizedSearch = debouncedSearch.trim().toLowerCase();
 
     if (
       selectedContact === undefined ||
-      listed.some((contact) => contact.id === selectedContact.id)
+      listed.some((contact) => contact.id === selectedContact.id) ||
+      (normalizedSearch !== "" &&
+        !selectedContact.email.toLowerCase().includes(normalizedSearch))
     ) {
       return listed;
     }
 
     return [selectedContact, ...listed];
-  }, [page?.contacts, selectedContact]);
+  }, [debouncedSearch, page?.contacts, selectedContact]);
 
   const selectByValue = (value: string) => {
     if (value === SAMPLE_CONTACT_VALUE) {

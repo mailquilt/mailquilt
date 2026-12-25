@@ -219,11 +219,13 @@ const ToDo = ({
 };
 
 const DmarcPolicyPicker = ({
+  dmarcRecordName,
   domain,
   isPolicyNone,
   onChange,
   policy,
 }: {
+  dmarcRecordName: string;
   domain: string;
   isPolicyNone: boolean;
   onChange: (policy: DmarcPolicy) => void;
@@ -233,7 +235,7 @@ const DmarcPolicyPicker = ({
     {isPolicyNone ? (
       <p className="max-w-[42rem] text-sm text-pretty text-kumo-default">
         Update your existing{" "}
-        <span className="mq-inline-mono">_dmarc.{domain}</span> TXT record. Do
+        <span className="mq-inline-mono">{dmarcRecordName}</span> TXT record. Do
         not add a second one.
       </p>
     ) : null}
@@ -351,6 +353,9 @@ const Steps = ({
                 (record) => record.group === "dmarc" && record.mark !== "pass"
               ) ? (
                 <DmarcPolicyPicker
+                  dmarcRecordName={
+                    domain.check?.dmarc.name ?? `_dmarc.${domain.domain}`
+                  }
                   domain={domain.domain}
                   isPolicyNone={domain.check?.dmarc.problem === "policy-none"}
                   onChange={onDmarcPolicyChange}
@@ -452,6 +457,8 @@ const useDomainCheckPolling = ({
   checking,
   checkNow,
   error,
+  hasAttemptedCheck = false,
+  paused = false,
   ready,
   unchecked,
 }: {
@@ -459,6 +466,8 @@ const useDomainCheckPolling = ({
   checking: boolean;
   checkNow: () => void;
   error: Error | null;
+  hasAttemptedCheck?: boolean;
+  paused?: boolean;
   ready: boolean;
   unchecked: boolean;
 }) => {
@@ -471,19 +480,25 @@ const useDomainCheckPolling = ({
 
   const stopPolling = error !== null && isTerminalClientError(error);
 
-  // WARNING: a domain is checked once it's added, so its page never sits on "Not checked yet".
+  // WARNING: a domain is checked once it's added, so its page never sits on "Not checked yet". Suppressed while editing so EditDomainDialog owns its post-save recheck.
   useEffect(() => {
-    if (!canManage || !unchecked || initialCheckStarted.current) {
+    if (
+      paused ||
+      !canManage ||
+      !unchecked ||
+      hasAttemptedCheck ||
+      initialCheckStarted.current
+    ) {
       return;
     }
 
     initialCheckStarted.current = true;
     checkNow();
-  }, [canManage, checkNow, unchecked]);
+  }, [canManage, checkNow, hasAttemptedCheck, paused, unchecked]);
 
   // WARNING: check again every minute while it isn't ready and the page is in view, skipping overlapping checks and stopping on terminal client errors.
   useEffect(() => {
-    if (!canManage || ready || stopPolling) {
+    if (paused || !canManage || ready || stopPolling) {
       return;
     }
 
@@ -494,7 +509,7 @@ const useDomainCheckPolling = ({
     }, CHECK_AGAIN_MS);
 
     return () => clearInterval(timer);
-  }, [canManage, checkNow, ready, stopPolling]);
+  }, [canManage, checkNow, paused, ready, stopPolling]);
 };
 
 const DnsHelperBar = ({
@@ -818,13 +833,17 @@ const DomainView = ({
     checking,
     checkNow,
     error: check.error,
+    hasAttemptedCheck: !check.isIdle,
+    paused: editing.open,
     ready,
     unchecked,
   });
 
-  // WARNING: an unchecked domain is drawn as being checked from the first paint, as its check starts just after, and only a check that fails says it isn't checked; drawing "Not checked yet" first would flash.
+  // WARNING: an unchecked domain is drawn as being checked from the first paint, as its check starts just after, and only before a check has been attempted (check.isIdle) or while actively checking; drawing "Not checked yet" first would flash, while staying stuck after a failed edit recheck would hide DnsHelperBar.
   const firstCheckRunning =
-    canManage && unchecked && (checking || check.error === null);
+    canManage &&
+    unchecked &&
+    (checking || (check.isIdle && check.error === null));
 
   const showDnsHelperBar = shouldShowDnsHelperBar({
     canManage,
@@ -994,6 +1013,7 @@ const DomainView = ({
         key={editing.key}
         onExited={editing.handleExited}
         onOpenChange={editing.handleOpenChange}
+        onRecheck={() => check.mutateAsync()}
         open={editing.open}
         organization={organization}
       />

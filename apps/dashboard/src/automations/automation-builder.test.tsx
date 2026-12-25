@@ -2507,7 +2507,7 @@ describe("automation flowchart builder", () => {
 
     await chooseSelectOption(
       within(dialog).getByRole("combobox", {
-        name: "Contact",
+        name: /^Contact\b/u,
       }),
       contactPriya.email
     );
@@ -2635,7 +2635,7 @@ describe("automation flowchart builder", () => {
 
     await chooseSelectOption(
       within(dialog).getByRole("combobox", {
-        name: "Contact",
+        name: /^Contact\b/u,
       }),
       contactSuppressed.email
     );

@@ -378,6 +378,8 @@ const DayField = ({
           render={
             <button
               aria-describedby={error === undefined ? undefined : `${id}-error`}
+              // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- WARNING: form-bound picker triggers expose invalid validation state alongside aria-describedby so assistive tech announces field errors.
+              aria-invalid={error === undefined ? undefined : true}
               aria-labelledby={`${id}-label ${id}-value`}
               className={`${inputVariants({ variant: error === undefined ? "default" : "error" })} mq-picker-button flex w-full items-center ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
               data-empty={day === undefined ? "" : undefined}

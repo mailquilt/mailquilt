@@ -3,7 +3,7 @@ import type { Organization, SendingDomain } from "@repo/domain";
 import { DkimSelector, DomainName, MAX_DKIM_SELECTORS } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
@@ -88,6 +88,7 @@ export const EditDomainDialog = ({
   finalFocus,
   onExited,
   onOpenChange,
+  onRecheck,
   open,
   organization,
 }: {
@@ -95,11 +96,13 @@ export const EditDomainDialog = ({
   readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly onExited?: () => void;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onRecheck?: () => Promise<SendingDomain>;
   readonly open: boolean;
   readonly organization: Organization;
 }) => {
   const update = useUpdateSendingDomain(organization.id, domain.id);
   const check = useCheckSendingDomain(organization.id, domain.id);
+  const [rechecking, setRechecking] = useState(false);
   const toasts = useConfirmationToast();
   const formId = useId();
   const firstInput = useRef<HTMLInputElement>(null);
@@ -118,7 +121,7 @@ export const EditDomainDialog = ({
       selectors: [...domain.dkimSelectors],
     },
     onSubmit: async ({ value }) => {
-      if (update.isPending || check.isPending) {
+      if (update.isPending || check.isPending || rechecking) {
         return;
       }
 
@@ -141,11 +144,15 @@ export const EditDomainDialog = ({
         return;
       }
 
-      const checked = await check
-        .mutateAsync()
+      setRechecking(true);
+
+      const checked = await (
+        onRecheck === undefined ? check.mutateAsync() : onRecheck()
+      )
         .then(() => true)
         .catch(() => false);
 
+      setRechecking(false);
       onOpenChange(false);
       toasts.add(
         checked
@@ -162,7 +169,7 @@ export const EditDomainDialog = ({
     },
   });
 
-  const busy = update.isPending || check.isPending;
+  const busy = update.isPending || check.isPending || rechecking;
 
   return (
     <ActionDialog

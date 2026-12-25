@@ -395,10 +395,18 @@ type FactRows = readonly (readonly [string, React.ReactNode])[];
 type RecipientCount = UseQueryResult<number>;
 
 // WARNING: one element for every state, so focus can move to it when Try again leaves the page; a new element per state would leave with it.
-const GoesToNow = ({ count }: { count: RecipientCount }) => {
+const GoesToNow = ({
+  count,
+  hasTargets,
+}: {
+  count: RecipientCount;
+  hasTargets: boolean;
+}) => {
   let shown: React.ReactNode = contacts(count.data ?? 0);
 
-  if (failedToCount(count)) {
+  if (!hasTargets) {
+    shown = <Missing>No one now</Missing>;
+  } else if (failedToCount(count)) {
     shown = (
       <>
         <Missing>Couldn’t count them</Missing>
@@ -467,7 +475,12 @@ const audienceFacts = (
   }
 
   if (unsent) {
-    rows.push(["Goes to now", <GoesToNow count={count} key="now" />]);
+    const hasTargets = campaign.listIds.length + campaign.segmentIds.length > 0;
+
+    rows.push([
+      "Goes to now",
+      <GoesToNow count={count} hasTargets={hasTargets} key="now" />,
+    ]);
   } else if (campaign.status === "preparing") {
     rows.push([
       "Prepared so far",
@@ -655,6 +668,14 @@ const sampleFirstFact = (
     unsent &&
     counted !== undefined &&
     counted < SAMPLE_FIRST_MIN_RECIPIENTS
+  ) {
+    return `Skipped (fewer than ${contacts(SAMPLE_FIRST_MIN_RECIPIENTS)})`;
+  }
+
+  if (
+    !unsent &&
+    campaign.status !== "preparing" &&
+    campaign.recipients.total < SAMPLE_FIRST_MIN_RECIPIENTS
   ) {
     return `Skipped (fewer than ${contacts(SAMPLE_FIRST_MIN_RECIPIENTS)})`;
   }
@@ -1979,8 +2000,9 @@ const CampaignView = ({
     organization,
   };
 
-  // WARNING: a count that failed to refresh, or one kept from other Lists, is no count; going by it would block or confirm a send on a number that isn't current.
-  const counted = countedOf(count);
+  // WARNING: a count that failed to refresh, or one kept from other Lists, is no count; going by it would block or confirm a send on a number that isn't current. A draft with no targeted lists or segments reaches nobody.
+  const hasTargets = campaign.listIds.length + campaign.segmentIds.length > 0;
+  const counted = hasTargets ? countedOf(count) : 0;
 
   const refusal = stillRefused(refused, loaded);
 
@@ -2634,21 +2656,28 @@ const retryFailedQueries = (
   }
 };
 
+const hasCampaignTargets = (campaign: Campaign | null | undefined) =>
+  campaign !== undefined &&
+  campaign !== null &&
+  campaign.listIds.length + campaign.segmentIds.length > 0;
+
 const isCampaignPageWaiting = ({
   billing,
   count,
+  hasTargets,
   hostedUnsent,
   queries,
   unsent,
 }: {
   readonly billing: UseQueryResult<unknown>;
   readonly count: UseQueryResult<unknown>;
+  readonly hasTargets: boolean;
   readonly hostedUnsent: boolean;
   readonly queries: readonly UseQueryResult<unknown>[];
   readonly unsent: boolean;
 }) =>
   queries.some((query) => loadingFirstTime(query)) ||
-  (unsent && loadingFirstTime(count)) ||
+  (unsent && hasTargets && loadingFirstTime(count)) ||
   (hostedUnsent && loadingFirstTime(billing));
 
 /**
@@ -2699,6 +2728,8 @@ export const CampaignPage = ({
     enabled: hostedUnsent,
   });
 
+  const hasTargets = hasCampaignTargets(campaign.data);
+
   const count = useRecipientCount(
     organization.id,
     audienceOf(campaign.data),
@@ -2708,6 +2739,7 @@ export const CampaignPage = ({
   const toasts = useConfirmationToast();
   const refreshPages = useRefreshCampaignPages(organization.id);
   const seenStatus = useRef(campaign.data?.status);
+  const suppressFinishedToast = useRef(false);
   const status = campaign.data?.status;
   const { refetch: billingAgain } = billing;
   const { refetch: countAgain } = count;
@@ -2770,6 +2802,14 @@ export const CampaignPage = ({
       return;
     }
 
+    refreshPages();
+
+    if (suppressFinishedToast.current) {
+      suppressFinishedToast.current = false;
+
+      return;
+    }
+
     toasts.add({
       description: sentToastDescription(
         campaign.data,
@@ -2779,7 +2819,6 @@ export const CampaignPage = ({
       ),
       title: `Sent to ${sentTo(campaign.data)}`,
     });
-    refreshPages();
   }, [
     campaign.data,
     campaignId,
@@ -2803,6 +2842,7 @@ export const CampaignPage = ({
   const waiting = isCampaignPageWaiting({
     billing,
     count,
+    hasTargets,
     hostedUnsent,
     queries,
     unsent,
@@ -2862,10 +2902,14 @@ export const CampaignPage = ({
       domains={domains.data}
       lists={lists.data}
       onMovedOn={async () => {
-        // WARNING: the page says why its Pause or Cancel did nothing, so it doesn't also add its own "Sent to …" toast when asking again shows the Campaign finished.
-        seenStatus.current = undefined;
+        // WARNING: the page says why its Pause or Cancel did nothing, so it suppresses only the duplicate "Sent to …" toast while still running report/issues invalidation when status leaves sending.
+        suppressFinishedToast.current = true;
 
         const now = await campaign.refetch();
+
+        if (now.data?.status !== "sent") {
+          suppressFinishedToast.current = false;
+        }
 
         return now.data;
       }}
@@ -2875,7 +2919,10 @@ export const CampaignPage = ({
         domains.refetch();
         lists.refetch();
         segments.refetch();
-        count.refetch();
+
+        if (hasTargets) {
+          count.refetch();
+        }
 
         if (hostedUnsent) {
           billing.refetch();

@@ -199,9 +199,13 @@ export const SampleFirstCard = ({
       return;
     }
 
+    const immediate = window.setTimeout(() => setNowMs(Date.now()), 0);
     const timer = window.setInterval(() => setNowMs(Date.now()), TICK_MS);
 
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearTimeout(immediate);
+      window.clearInterval(timer);
+    };
   }, [campaign.sampleEvaluateAt]);
 
   if (
