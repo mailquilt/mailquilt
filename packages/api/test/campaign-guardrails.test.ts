@@ -530,6 +530,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             params: { ...owner.params, campaignId: smallCampaign.id },
           });
 
+          assert.isFalse(started.sampleFirst);
           assert.isNull(started.sampleSize);
           assert.isNull(started.sampleEvaluateAt);
 
@@ -539,6 +540,7 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(finished.status, "sent");
           assert.strictEqual(finished.recipients.sent, 199);
+          assert.isFalse(finished.sampleFirst);
           assert.isNull(finished.sampleSize);
           assert.isNull(finished.sampleEvaluatedAt);
         })
