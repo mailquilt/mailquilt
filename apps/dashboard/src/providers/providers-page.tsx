@@ -348,6 +348,7 @@ const ConnectionActions = ({
               >
                 Edit
               </DropdownMenu.Item>
+              <DropdownMenu.Separator />
               <DropdownMenu.Item
                 icon={TrashIcon}
                 onClick={() => deleting.setOpen(true)}

@@ -26,6 +26,8 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
 import {
   DotsThreeIcon,
+  DownloadSimpleIcon,
+  FieldEditIcon,
   FileArrowUpIcon,
   PlusIcon,
   XIcon,
@@ -1055,11 +1057,15 @@ const ContactsHeaderActions = ({
           <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
-          <DropdownMenu.Item href="/contacts/fields">
+          <DropdownMenu.Item href="/contacts/fields" icon={FieldEditIcon}>
             Custom fields
           </DropdownMenu.Item>
           {page.total > 0 ? (
-            <DropdownMenu.Item disabled={isPlaceholderData} onClick={onExport}>
+            <DropdownMenu.Item
+              disabled={isPlaceholderData}
+              icon={DownloadSimpleIcon}
+              onClick={onExport}
+            >
               Export CSV
             </DropdownMenu.Item>
           ) : null}

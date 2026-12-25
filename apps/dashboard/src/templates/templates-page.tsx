@@ -107,6 +107,7 @@ const TemplateActions = ({ onCopyId, onDelete, template }: TemplateRow) => {
           <DropdownMenu.Item icon={CopyIcon} onClick={() => onCopyId(template)}>
             Copy template ID
           </DropdownMenu.Item>
+          <DropdownMenu.Separator />
           <DropdownMenu.Item
             icon={TrashIcon}
             onClick={() => {

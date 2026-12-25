@@ -33,6 +33,7 @@ import { SquareChip } from "../../brand/quilt-block.tsx";
 import {
   CopyIcon,
   DotsThreeIcon,
+  DownloadSimpleIcon,
   FileArrowUpIcon,
   PencilSimpleIcon,
   PlusIcon,
@@ -841,7 +842,11 @@ const ListDetailHeaderActions = ({
             </DropdownMenu.Item>
           )}
           {canExport ? (
-            <DropdownMenu.Item disabled={exportDisabled} onClick={onExport}>
+            <DropdownMenu.Item
+              disabled={exportDisabled}
+              icon={DownloadSimpleIcon}
+              onClick={onExport}
+            >
               Export CSV
             </DropdownMenu.Item>
           ) : null}
