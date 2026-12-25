@@ -107,6 +107,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun run knip
+      - run: bun run check:migrations
       - name: Check for retired Workers references
         run: |
           ! git grep -nE "[C]loudflare Workers|[H]yperdrive|\.[w]rangler" -- ':!docs/adr/' ':!docs/agents/decisions.md' ':!CHANGELOG.md' ':!.agents/' ':!packages/db/migrations/' ':!ROADMAP.md'
