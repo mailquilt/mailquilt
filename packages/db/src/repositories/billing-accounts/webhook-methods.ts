@@ -47,6 +47,13 @@ type CanceledWebhookEvent = Extract<
   { readonly _tag: "subscription_canceled" }
 >;
 
+const isMismatchedSubscription = (
+  target: RawBillingAccountRow,
+  event: { readonly providerSubscriptionId: string | null }
+) =>
+  target.providerSubscriptionId !== null &&
+  event.providerSubscriptionId !== target.providerSubscriptionId;
+
 export const makeBillingWebhookMethods = (deps: {
   readonly db: EffectPgDatabase;
   readonly invalidateAccountCache: (billingAccountId: string) => void;
@@ -116,17 +123,31 @@ export const makeBillingWebhookMethods = (deps: {
     nowDate: Date
   ) =>
     Effect.gen(function* applyActivation() {
+      if (
+        event._tag === "subscription_updated" &&
+        isMismatchedSubscription(target, event)
+      ) {
+        return {
+          notification: null,
+          status: "ignored",
+        } satisfies AppliedBillingWebhookResult;
+      }
+
+      const isFreshCheckoutActivation =
+        target.providerSubscriptionId === null ||
+        target.providerSubscriptionId !== event.providerSubscriptionId;
+
+      if (event._tag === "checkout_completed" && !isFreshCheckoutActivation) {
+        return {
+          notification: null,
+          status: "ignored",
+        } satisfies AppliedBillingWebhookResult;
+      }
+
       const existingPlan = yield* decodePlan(target.plan).pipe(Effect.orDie);
 
       const nextPlan = event.plan ?? existingPlan;
       const nextInterval = event.billingInterval ?? target.billingInterval;
-
-      const isFreshCheckoutActivation =
-        event._tag === "checkout_completed" ||
-        target.providerSubscriptionId === null ||
-        target.providerSubscriptionId !== event.providerSubscriptionId ||
-        target.status === "read_only" ||
-        target.status === "trialing";
 
       const nextAddOns = isFreshCheckoutActivation
         ? { extraOrganizations: 0, extraVolumeBlocks: 0 }
@@ -227,6 +248,13 @@ export const makeBillingWebhookMethods = (deps: {
     nowDate: Date
   ) =>
     Effect.gen(function* applyPastDue() {
+      if (isMismatchedSubscription(target, event)) {
+        return {
+          notification: null,
+          status: "ignored",
+        } satisfies AppliedBillingWebhookResult;
+      }
+
       if (target.status === "beta" || target.status === "read_only") {
         return {
           notification: null,
@@ -288,6 +316,13 @@ export const makeBillingWebhookMethods = (deps: {
     nowDate: Date
   ) =>
     Effect.gen(function* applyCanceled() {
+      if (isMismatchedSubscription(target, event)) {
+        return {
+          notification: null,
+          status: "ignored",
+        } satisfies AppliedBillingWebhookResult;
+      }
+
       if (target.status === "beta") {
         return {
           notification: null,

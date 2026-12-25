@@ -215,6 +215,7 @@ const makeFakeCreemProvider = (config: CreemBillingConfig = CREEM_CONFIG) => {
 };
 
 interface CreemTestWebhookPayload {
+  readonly created_at?: number | null;
   readonly eventType: string;
   readonly id: string;
   readonly object: {
@@ -238,7 +239,25 @@ const postCreemWebhook = (
   } = {}
 ) =>
   Effect.gen(function* sendCreemWebhook() {
-    const rawBody = JSON.stringify(payload);
+    const defaultCreatedAt = options.useClock
+      ? DateTime.toEpochMillis(yield* DateTime.now)
+      : Date.now();
+
+    const envelope =
+      payload.created_at === null
+        ? {
+            eventType: payload.eventType,
+            id: payload.id,
+            object: payload.object,
+          }
+        : {
+            created_at: payload.created_at ?? defaultCreatedAt,
+            eventType: payload.eventType,
+            id: payload.id,
+            object: payload.object,
+          };
+
+    const rawBody = JSON.stringify(envelope);
     const headers = new Headers({ "content-type": "application/json" });
 
     if (options.signature === undefined) {
@@ -439,6 +458,198 @@ const assertBillingCheckoutAndConversionTelemetry = (
     plan: "pro",
   });
 };
+
+const supersededWebhookPayloads = (billingAccountId: string) =>
+  [
+    {
+      eventType: "subscription.canceled",
+      id: "evt_superseded_canceled",
+      object: {
+        customer: "cust_pin_1",
+        id: "sub_old_1",
+        metadata: { billingAccountId },
+      },
+    },
+    {
+      eventType: "subscription.expired",
+      id: "evt_superseded_expired",
+      object: {
+        customer: "cust_pin_1",
+        id: "sub_old_1",
+      },
+    },
+    {
+      eventType: "subscription.unpaid",
+      id: "evt_superseded_unpaid",
+      object: {
+        customer: "cust_pin_1",
+        id: "sub_old_1",
+        metadata: { billingAccountId },
+      },
+    },
+    {
+      eventType: "subscription.past_due",
+      id: "evt_superseded_past_due",
+      object: {
+        customer: "cust_pin_1",
+        id: "sub_old_1",
+        metadata: { billingAccountId },
+      },
+    },
+    {
+      eventType: "subscription.payment_failed",
+      id: "evt_superseded_payment_failed",
+      object: {
+        customer: "cust_pin_1",
+        id: "sub_old_1",
+      },
+    },
+    {
+      eventType: "subscription.update",
+      id: "evt_superseded_update",
+      object: {
+        customer: "cust_pin_1",
+        id: "sub_old_1",
+        metadata: {
+          billingAccountId,
+          extraOrganizations: 99,
+          extraVolumeBlocks: 99,
+        },
+        product: { id: "prod_pro_mo" },
+      },
+    },
+    {
+      eventType: "subscription.canceled",
+      id: "evt_missing_sub_canceled",
+      object: {
+        customer: "cust_pin_1",
+        metadata: { billingAccountId },
+      },
+    },
+  ] satisfies readonly CreemTestWebhookPayload[];
+
+const staleWebhookPayloads = (startMs: number) =>
+  [
+    {
+      created_at: startMs - Duration.toMillis(Duration.days(8)),
+      eventType: "subscription.canceled",
+      id: "evt_stale_8d",
+      object: { customer: "cust_pin_1", id: "sub_active_1" },
+    },
+    {
+      created_at: startMs - Duration.toMillis(Duration.days(31)),
+      eventType: "subscription.canceled",
+      id: "evt_stale_31d",
+      object: { customer: "cust_pin_1", id: "sub_active_1" },
+    },
+    {
+      created_at: startMs + Duration.toMillis(Duration.minutes(20)),
+      eventType: "subscription.canceled",
+      id: "evt_future_20m",
+      object: { customer: "cust_pin_1", id: "sub_active_1" },
+    },
+    {
+      created_at: null,
+      eventType: "subscription.canceled",
+      id: "evt_missing_ts",
+      object: { customer: "cust_pin_1", id: "sub_active_1" },
+    },
+  ] satisfies readonly CreemTestWebhookPayload[];
+
+const assertPostCreemStatus = (
+  payload: CreemTestWebhookPayload,
+  expectedStatus: "ignored" | "processed"
+) =>
+  Effect.gen(function* verifyWebhookStatus() {
+    const res = yield* postCreemWebhook(payload, { useClock: true });
+    assert.strictEqual(res.status, 200);
+    assert.deepStrictEqual(yield* Effect.promise(() => res.json()), {
+      status: expectedStatus,
+    });
+  });
+
+const createPinnedAgencyBilling = (
+  owner: Client,
+  admin: Client,
+  params: { readonly organizationId: OrganizationId }
+) =>
+  Effect.gen(function* setupPinnedAgency() {
+    const initial = yield* owner.billing.get({ params });
+    const billingAccountId = initial.billingAccount?.id;
+
+    if (billingAccountId === undefined) {
+      return yield* Effect.die(new Error("Expected Billing Account ID"));
+    }
+
+    const activateRes = yield* postCreemWebhook(
+      {
+        eventType: "checkout.completed",
+        id: "evt_pin_activate",
+        object: {
+          customer: { id: "cust_pin_1" },
+          metadata: { billingAccountId },
+          product: { id: "prod_agency_mo" },
+          subscription: { id: "sub_active_1" },
+        },
+      },
+      { useClock: true }
+    );
+
+    assert.strictEqual(activateRes.status, 200);
+
+    yield* admin.instance.setBillingAccountHighVolumeVerification({
+      params: { billingAccountId },
+      payload: { verified: true },
+    });
+
+    const upgraded = yield* owner.billing.updatePlan({
+      params,
+      payload: {
+        billingInterval: "monthly",
+        extraOrganizations: 2,
+        extraVolumeBlocks: 1,
+        plan: "agency",
+      },
+    });
+
+    assert.strictEqual(upgraded.billingAccount?.extraOrganizations, 2);
+    assert.strictEqual(upgraded.billingAccount?.extraVolumeBlocks, 1);
+    assert.strictEqual(upgraded.billingAccount?.organizationLimit, 7);
+
+    let seventhOrgId: OrganizationId | null = null;
+
+    for (let index = 2; index <= 7; index += 1) {
+      const extra = yield* owner.organizations.create({
+        payload: { name: `Pinned Agency Org ${index}` },
+      });
+
+      if (index === 7) {
+        seventhOrgId = extra.id;
+      }
+    }
+
+    if (seventhOrgId === null) {
+      return yield* Effect.die(new Error("Expected 7th Organization"));
+    }
+
+    return { billingAccountId, seventhOrgId };
+  });
+
+const assertAgencyActiveWithAddOns = (
+  owner: Client,
+  params: { readonly organizationId: OrganizationId }
+) =>
+  Effect.gen(function* verifyAgencyAddOns() {
+    const billing = yield* owner.billing.get({ params });
+    assert.strictEqual(billing.billingAccount?.status, "active");
+    assert.strictEqual(billing.billingAccount?.plan, "agency");
+    assert.strictEqual(billing.billingAccount?.extraOrganizations, 2);
+    assert.strictEqual(billing.billingAccount?.extraVolumeBlocks, 1);
+    assert.strictEqual(billing.billingAccount?.organizationLimit, 7);
+    assert.isNull(billing.billingAccount?.graceEndsAt);
+    assert.isNull(billing.billingAccount?.readOnlySince);
+    assert.isNull(billing.billingAccount?.deleteAfter);
+  });
 
 layer(
   makeTestApp({
@@ -2228,6 +2439,217 @@ layer(
 
         assert.strictEqual(preserved.length, 1);
         assert.strictEqual(Number(preserved[0]?.sent_count), 42);
+      }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+  test.effect(
+    "pins lifecycle webhooks to the active providerSubscriptionId, preserves paid add-ons on same-subscription read_only recovery and delayed checkout.completed, and rejects stale webhooks",
+    () =>
+      Effect.gen(function* testPinningAddOnPreservationAndReplayWindow() {
+        const startMs = yield* TestClock.withLive(Clock.currentTimeMillis);
+        yield* TestClock.setTime(startMs);
+
+        const ownerEmail = uniqueEmail();
+        yield* signUp(ownerEmail);
+        const link = yield* verificationLinkFor(ownerEmail);
+
+        if (link === undefined) {
+          return yield* Effect.die(new Error("Missing verification email"));
+        }
+
+        yield* send("GET", link.slice(APP_URL.length));
+        const signInResponse = yield* signIn(ownerEmail, PASSWORD, uniqueIp());
+        const owner = yield* clientWithCookie(sessionCookie(signInResponse));
+        const admin = yield* adminClient;
+        const sql = yield* SqlClient.SqlClient;
+        const outbox = yield* SystemMailerOutbox;
+
+        const setup = yield* setUpSendingOrganization(
+          owner,
+          "Pinned Agency Primary",
+          "pinned-agency.example"
+        );
+
+        const { campaign, connection, domain, list, org, params } = setup;
+
+        const { billingAccountId, seventhOrgId } =
+          yield* createPinnedAgencyBilling(owner, admin, params);
+
+        yield* owner.campaigns.send({
+          params: { campaignId: campaign.id, organizationId: org.id },
+        });
+
+        const automation = yield* owner.automations.create({
+          params,
+          payload: {
+            definition: {
+              entryStepId: "send_step",
+              steps: [
+                {
+                  fromEmail: `news@${domain}`,
+                  fromName: "Pinned Agency",
+                  html: "<p>Welcome</p>",
+                  id: "send_step",
+                  kind: "send",
+                  nextStepId: null,
+                  providerConnectionId: connection.id,
+                  replyTo: null,
+                  subject: "Welcome",
+                  text: null,
+                  trackClicks: false,
+                  trackOpens: false,
+                },
+              ],
+              trigger: {
+                kind: "list_joined",
+                listId: list.id,
+                reEntry: "once",
+              },
+            },
+            name: "Pinned Active Automation",
+          },
+        });
+
+        yield* owner.automations.publish({
+          params: { automationId: automation.id, organizationId: org.id },
+        });
+
+        const emailsBeforeSuperseded = (yield* outbox.sent).filter(
+          (mail) => mail.to === ownerEmail
+        ).length;
+
+        for (const superseded of supersededWebhookPayloads(billingAccountId)) {
+          yield* assertPostCreemStatus(superseded, "ignored");
+        }
+
+        const emailsAfterSuperseded = (yield* outbox.sent).filter(
+          (mail) => mail.to === ownerEmail
+        ).length;
+
+        assert.strictEqual(emailsAfterSuperseded, emailsBeforeSuperseded);
+        yield* assertAgencyActiveWithAddOns(owner, params);
+
+        const [pinnedRow] = yield* sql<{
+          readonly provider_subscription_id: string | null;
+        }>`
+          select provider_subscription_id
+          from billing_accounts
+          where id = ${billingAccountId}
+        `;
+
+        assert.strictEqual(pinnedRow?.provider_subscription_id, "sub_active_1");
+
+        const liveCampaign = yield* owner.campaigns.get({
+          params: { campaignId: campaign.id, organizationId: org.id },
+        });
+
+        assert.strictEqual(liveCampaign.status, "sending");
+
+        const liveAutomation = yield* owner.automations.get({
+          params: { automationId: automation.id, organizationId: org.id },
+        });
+
+        assert.strictEqual(liveAutomation.status, "active");
+
+        yield* assertPostCreemStatus(
+          {
+            eventType: "checkout.completed",
+            id: "evt_delayed_checkout_active",
+            object: {
+              customer: { id: "cust_pin_1" },
+              metadata: {
+                billingAccountId,
+                extraOrganizations: 50,
+                extraVolumeBlocks: 50,
+              },
+              product: { id: "prod_pro_mo" },
+              subscription: { id: "sub_active_1" },
+            },
+          },
+          "ignored"
+        );
+
+        yield* assertAgencyActiveWithAddOns(owner, params);
+
+        yield* assertPostCreemStatus(
+          {
+            eventType: "subscription.past_due",
+            id: "evt_pin_past_due",
+            object: { customer: "cust_pin_1", id: "sub_active_1" },
+          },
+          "processed"
+        );
+
+        yield* assertPostCreemStatus(
+          {
+            eventType: "checkout.completed",
+            id: "evt_delayed_checkout_past_due",
+            object: {
+              customer: { id: "cust_pin_1" },
+              metadata: { billingAccountId },
+              product: { id: "prod_agency_mo" },
+              subscription: { id: "sub_active_1" },
+            },
+          },
+          "ignored"
+        );
+
+        const stillPastDue = yield* owner.billing.get({ params });
+        assert.strictEqual(stillPastDue.billingAccount?.status, "past_due");
+        assert.isNotNull(stillPastDue.billingAccount?.graceEndsAt);
+
+        for (const stale of staleWebhookPayloads(startMs)) {
+          const res = yield* postCreemWebhook(stale, { useClock: true });
+          assert.strictEqual(res.status, 400);
+        }
+
+        const staleRows = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count
+          from billing_webhook_events
+          where event_id in (
+            'evt_stale_8d',
+            'evt_stale_31d',
+            'evt_future_20m',
+            'evt_missing_ts'
+          )
+        `;
+
+        assert.strictEqual(staleRows[0]?.count, 0);
+
+        yield* assertPostCreemStatus(
+          {
+            eventType: "subscription.canceled",
+            id: "evt_pin_cancel",
+            object: { customer: "cust_pin_1", id: "sub_active_1" },
+          },
+          "processed"
+        );
+
+        const readOnlyBilling = yield* owner.billing.get({ params });
+        assert.strictEqual(readOnlyBilling.billingAccount?.status, "read_only");
+        assert.isNotNull(readOnlyBilling.billingAccount?.deleteAfter);
+
+        yield* assertPostCreemStatus(
+          {
+            eventType: "subscription.paid",
+            id: "evt_pin_recover_paid",
+            object: {
+              customer: { id: "cust_pin_1" },
+              id: "sub_active_1",
+              product: { id: "prod_agency_mo" },
+            },
+          },
+          "processed"
+        );
+
+        yield* assertAgencyActiveWithAddOns(owner, params);
+
+        const seventhOrgList = yield* owner.lists.create({
+          params: { organizationId: seventhOrgId },
+          payload: { name: "Still Unlocked Org 7 List" },
+        });
+
+        assert.strictEqual(seventhOrgList.name, "Still Unlocked Org 7 List");
       }).pipe(Effect.provide(TestClock.layer()))
   );
 });

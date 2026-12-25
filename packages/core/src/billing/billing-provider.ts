@@ -8,6 +8,7 @@ import type {
   Plan,
 } from "@repo/domain";
 import { BillingNotConfigured } from "@repo/domain";
+import type { DateTime } from "effect";
 import { Context, Effect, Layer } from "effect";
 
 import type {
@@ -43,6 +44,7 @@ export type BillingWebhookEvent =
       readonly eventId: string;
       readonly extraOrganizations: number | null;
       readonly extraVolumeBlocks: number | null;
+      readonly occurredAt: DateTime.Utc;
       readonly plan: Plan | null;
       readonly provider: BillingProviderKind;
       readonly providerCustomerId: string;
@@ -55,6 +57,7 @@ export type BillingWebhookEvent =
       readonly eventId: string;
       readonly extraOrganizations: number | null;
       readonly extraVolumeBlocks: number | null;
+      readonly occurredAt: DateTime.Utc;
       readonly plan: Plan | null;
       readonly provider: BillingProviderKind;
       readonly providerCustomerId: string;
@@ -67,6 +70,7 @@ export type BillingWebhookEvent =
       readonly eventId: string;
       readonly extraOrganizations: number | null;
       readonly extraVolumeBlocks: number | null;
+      readonly occurredAt: DateTime.Utc;
       readonly plan: Plan | null;
       readonly provider: BillingProviderKind;
       readonly providerCustomerId: string;
@@ -76,6 +80,7 @@ export type BillingWebhookEvent =
       readonly _tag: "subscription_past_due";
       readonly billingAccountId: BillingAccountId | null;
       readonly eventId: string;
+      readonly occurredAt: DateTime.Utc;
       readonly provider: BillingProviderKind;
       readonly providerCustomerId: string | null;
       readonly providerSubscriptionId: string | null;
@@ -84,6 +89,7 @@ export type BillingWebhookEvent =
       readonly _tag: "subscription_canceled";
       readonly billingAccountId: BillingAccountId | null;
       readonly eventId: string;
+      readonly occurredAt: DateTime.Utc;
       readonly provider: BillingProviderKind;
       readonly providerCustomerId: string | null;
       readonly providerSubscriptionId: string | null;
@@ -92,6 +98,7 @@ export type BillingWebhookEvent =
       readonly _tag: "ignored";
       readonly eventId: string;
       readonly eventType: string;
+      readonly occurredAt: DateTime.Utc;
       readonly provider: BillingProviderKind;
     };
 

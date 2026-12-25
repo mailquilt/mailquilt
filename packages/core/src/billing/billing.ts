@@ -28,7 +28,7 @@ import {
   organizationLimitFor,
   OrganizationNotFound,
 } from "@repo/domain";
-import { Cause, Context, DateTime, Effect, Option } from "effect";
+import { Cause, Context, DateTime, Duration, Effect, Option } from "effect";
 
 import { CurrentUser } from "../account/current-user.ts";
 import { TrackingDomainCache } from "../delivery/tracking-domain-cache.ts";
@@ -47,8 +47,23 @@ import { SignupPageCache } from "../lists/signup-page-cache.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
+import { InvalidBillingWebhookPayload } from "./billing-errors.ts";
 import type { BillingWebhookEvent } from "./billing-provider.ts";
 import { BillingProvider } from "./billing-provider.ts";
+
+/** Maximum age accepted for incoming billing webhook timestamps (strictly shorter than `billing_webhook_events` retention). */
+export const BILLING_WEBHOOK_MAX_AGE_DAYS = 7;
+
+/** Maximum allowed future clock skew for incoming billing webhook timestamps. */
+export const BILLING_WEBHOOK_MAX_FUTURE_SKEW_MINUTES = 15;
+
+const BILLING_WEBHOOK_MAX_AGE_MS = Duration.toMillis(
+  Duration.days(BILLING_WEBHOOK_MAX_AGE_DAYS)
+);
+
+const BILLING_WEBHOOK_MAX_FUTURE_SKEW_MS = Duration.toMillis(
+  Duration.minutes(BILLING_WEBHOOK_MAX_FUTURE_SKEW_MINUTES)
+);
 
 /** Lightweight Plan + status projection for dispatch-lane and guardrail lookups. */
 export interface BillingPlanStatus {
@@ -908,8 +923,21 @@ export const receiveBillingWebhook = (
 
     yield* provider.verifyWebhookSignature(rawBody, signatureHeader);
     const event = yield* provider.parseWebhookEvent(rawBody);
-    const billingAccounts = yield* BillingAccounts;
     const now = yield* DateTime.now;
+    const nowMs = DateTime.toEpochMillis(now);
+    const occurredAtMs = DateTime.toEpochMillis(event.occurredAt);
+
+    if (
+      nowMs - occurredAtMs > BILLING_WEBHOOK_MAX_AGE_MS ||
+      occurredAtMs - nowMs > BILLING_WEBHOOK_MAX_FUTURE_SKEW_MS
+    ) {
+      return yield* new InvalidBillingWebhookPayload({
+        detail:
+          "Billing webhook event timestamp is outside the accepted freshness window.",
+      });
+    }
+
+    const billingAccounts = yield* BillingAccounts;
 
     const applied = yield* billingAccounts.applyWebhookEvent(event, now);
 

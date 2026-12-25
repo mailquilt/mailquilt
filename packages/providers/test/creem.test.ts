@@ -5,6 +5,7 @@ import { BillingProvider, OutboundBlocked, OutboundGuard } from "@repo/core";
 import { BillingAccountIdSchema } from "@repo/domain";
 import {
   Context,
+  DateTime,
   Duration,
   Effect,
   Exit,
@@ -523,8 +524,14 @@ describe("Creem BillingProvider adapter", () => {
     () =>
       Effect.gen(function* verifyAndParseWebhooks() {
         const billing = yield* BillingProvider;
+        const createdAtMs = 1_765_000_000_000;
+
+        const expectedOccurredAt = DateTime.fromDateUnsafe(
+          new Date(createdAtMs)
+        );
 
         const checkoutPayload = JSON.stringify({
+          created_at: createdAtMs,
           eventType: "checkout.completed",
           id: "evt_creem_1",
           object: {
@@ -581,10 +588,15 @@ describe("Creem BillingProvider adapter", () => {
           assert.strictEqual(parsedCheckout.billingInterval, "annual");
           assert.strictEqual(parsedCheckout.extraOrganizations, 0);
           assert.strictEqual(parsedCheckout.extraVolumeBlocks, 0);
+          assert.strictEqual(
+            DateTime.toEpochMillis(parsedCheckout.occurredAt),
+            DateTime.toEpochMillis(expectedOccurredAt)
+          );
         }
 
         const parsedSubUpdate = yield* billing.parseWebhookEvent(
           JSON.stringify({
+            created_at: createdAtMs,
             eventType: "subscription.update",
             id: "evt_creem_sub_update",
             object: {
@@ -605,10 +617,15 @@ describe("Creem BillingProvider adapter", () => {
         if (parsedSubUpdate._tag === "subscription_updated") {
           assert.isNull(parsedSubUpdate.extraOrganizations);
           assert.isNull(parsedSubUpdate.extraVolumeBlocks);
+          assert.strictEqual(
+            DateTime.toEpochMillis(parsedSubUpdate.occurredAt),
+            createdAtMs
+          );
         }
 
         const pastDue = yield* billing.parseWebhookEvent(
           JSON.stringify({
+            created_at: createdAtMs,
             eventType: "subscription.payment_failed",
             id: "evt_creem_2",
             object: {
@@ -623,10 +640,15 @@ describe("Creem BillingProvider adapter", () => {
         if (pastDue._tag === "subscription_past_due") {
           assert.strictEqual(pastDue.providerCustomerId, "cust_1");
           assert.strictEqual(pastDue.providerSubscriptionId, "sub_1");
+          assert.strictEqual(
+            DateTime.toEpochMillis(pastDue.occurredAt),
+            createdAtMs
+          );
         }
 
         const canceled = yield* billing.parseWebhookEvent(
           JSON.stringify({
+            created_at: createdAtMs,
             eventType: "subscription.canceled",
             id: "evt_creem_3",
             object: {
@@ -637,9 +659,14 @@ describe("Creem BillingProvider adapter", () => {
         );
 
         assert.strictEqual(canceled._tag, "subscription_canceled");
+        assert.strictEqual(
+          DateTime.toEpochMillis(canceled.occurredAt),
+          createdAtMs
+        );
 
         const ignored = yield* billing.parseWebhookEvent(
           JSON.stringify({
+            created_at: createdAtMs,
             eventType: "refund.created",
             id: "evt_creem_4",
             object: { id: "ref_1" },
@@ -647,19 +674,54 @@ describe("Creem BillingProvider adapter", () => {
         );
 
         assert.strictEqual(ignored._tag, "ignored");
+        assert.strictEqual(
+          DateTime.toEpochMillis(ignored.occurredAt),
+          createdAtMs
+        );
 
         const malformedPayloads = [
           "{not json",
           JSON.stringify({ id: "evt_only" }),
           JSON.stringify({
+            created_at: createdAtMs,
             eventType: "checkout.completed",
             id: "",
             object: {},
           }),
           JSON.stringify({
+            created_at: createdAtMs,
             eventType: "checkout.completed",
             id: "evt_missing_ids",
             object: {},
+          }),
+          JSON.stringify({
+            eventType: "subscription.canceled",
+            id: "evt_missing_created_at",
+            object: { customer: "cust_1", id: "sub_1" },
+          }),
+          JSON.stringify({
+            created_at: "2026-12-01T00:00:00Z",
+            eventType: "subscription.canceled",
+            id: "evt_string_created_at",
+            object: { customer: "cust_1", id: "sub_1" },
+          }),
+          JSON.stringify({
+            created_at: 0,
+            eventType: "subscription.canceled",
+            id: "evt_zero_created_at",
+            object: { customer: "cust_1", id: "sub_1" },
+          }),
+          JSON.stringify({
+            created_at: -1000,
+            eventType: "subscription.canceled",
+            id: "evt_negative_created_at",
+            object: { customer: "cust_1", id: "sub_1" },
+          }),
+          JSON.stringify({
+            created_at: 1_765_000_000_000.5,
+            eventType: "subscription.canceled",
+            id: "evt_float_created_at",
+            object: { customer: "cust_1", id: "sub_1" },
           }),
         ];
 
