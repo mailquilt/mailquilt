@@ -1399,19 +1399,16 @@ layer(
         const billingAccountId = initialBilling.billingAccount?.id;
         assert.isDefined(billingAccountId);
 
-        const agencyRes = yield* postCreemWebhook(
-          {
-            eventType: "checkout.completed",
-            id: "evt_agency_activate",
-            object: {
-              customer: { id: "cust_agency_1" },
-              metadata: { billingAccountId },
-              product: { id: "prod_agency_mo" },
-              subscription: { id: "sub_agency_1" },
-            },
+        const agencyRes = yield* postCreemWebhook({
+          eventType: "checkout.completed",
+          id: "evt_agency_activate",
+          object: {
+            customer: { id: "cust_agency_1" },
+            metadata: { billingAccountId },
+            product: { id: "prod_agency_mo" },
+            subscription: { id: "sub_agency_1" },
           },
-          { useClock: true }
-        );
+        });
 
         assert.strictEqual(agencyRes.status, 200);
 
@@ -1575,17 +1572,14 @@ layer(
           "OrganizationNotFound"
         );
 
-        const cancelRes = yield* postCreemWebhook(
-          {
-            eventType: "subscription.canceled",
-            id: "evt_agency_cancel",
-            object: {
-              customer: "cust_agency_1",
-              id: "sub_agency_1",
-            },
+        const cancelRes = yield* postCreemWebhook({
+          eventType: "subscription.canceled",
+          id: "evt_agency_cancel",
+          object: {
+            customer: "cust_agency_1",
+            id: "sub_agency_1",
           },
-          { useClock: true }
-        );
+        });
 
         assert.strictEqual(cancelRes.status, 200);
 
