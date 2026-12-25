@@ -1035,7 +1035,7 @@ export const FlowchartCanvas = ({
 
       if (event.key === "Tab") {
         if (
-          window.matchMedia("(max-width: 639px)").matches &&
+          window.matchMedia(MAX_BELOW_SM_QUERY).matches &&
           mobileSheetRef.current !== null
         ) {
           const focusable = [

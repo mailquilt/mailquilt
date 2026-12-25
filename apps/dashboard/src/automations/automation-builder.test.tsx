@@ -3616,4 +3616,66 @@ describe("automation flowchart builder", () => {
       matchMediaSpy.mockRestore();
     }
   });
+
+  it("cycles Tab inside the mobile Add-Step sheet when (max-width: 39.999rem) matches without (max-width: 639px)", async () => {
+    const originalFontSize = document.documentElement.style.fontSize;
+    document.documentElement.style.fontSize = "20px";
+    window.happyDOM?.setViewport({ height: 844, width: 640 });
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(DRAFT_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    try {
+      renderWithOrganizations(
+        <AutomationDetailPage
+          automationId={AUT_ID}
+          onSearchChange={() => {}}
+          organization={organization}
+          search={{}}
+        />
+      );
+
+      fireEvent.click(await screen.findByRole("button", { name: "Add step" }));
+
+      const sheet = await screen.findByRole("dialog", { name: "Add step" });
+      const closeButton = within(sheet).getByRole("button", { name: "Close" });
+
+      const cancelButton = within(sheet).getByRole("button", {
+        name: "Cancel",
+      });
+
+      closeButton.focus();
+      fireEvent.keyDown(closeButton, { key: "Tab", shiftKey: true });
+
+      expect({
+        active: document.activeElement,
+        legacyMatches: window.matchMedia("(max-width: 639px)").matches,
+        remMatches: window.matchMedia("(max-width: 39.999rem)").matches,
+        sheetOpen: screen.queryByRole("dialog", { name: "Add step" }) !== null,
+      }).toStrictEqual({
+        active: cancelButton,
+        legacyMatches: false,
+        remMatches: true,
+        sheetOpen: true,
+      });
+
+      fireEvent.keyDown(cancelButton, { key: "Tab" });
+
+      expect({
+        active: document.activeElement,
+        sheetOpen: screen.queryByRole("dialog", { name: "Add step" }) !== null,
+      }).toStrictEqual({
+        active: closeButton,
+        sheetOpen: true,
+      });
+    } finally {
+      document.documentElement.style.fontSize = originalFontSize;
+      window.happyDOM?.setViewport({ height: 768, width: 1024 });
+    }
+  });
 });

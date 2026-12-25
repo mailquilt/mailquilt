@@ -930,6 +930,7 @@ export const CampaignForm = ({
   failureMessage,
   initialSegmentId,
   lists,
+  onDirtyChange,
   onSaveAndTest,
   onSubmit,
   organization,
@@ -951,6 +952,7 @@ export const CampaignForm = ({
   /** Optional Segment preselected for a new draft Campaign. */
   initialSegmentId?: SegmentId;
   lists: readonly List[];
+  onDirtyChange?: (dirty: boolean) => void;
   onSaveAndTest?: (
     draft: typeof CampaignDraft.Type,
     helpers: CampaignFormSubmitHelpers
@@ -1089,6 +1091,10 @@ export const CampaignForm = ({
   const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
   const isDirty = currentSnapshot !== savedSnapshot;
   const guard = useUnsavedChangesGuard(isDirty);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
 
   const handleSyncCampaignDraft = useCallback(
     (nextValues: typeof CampaignFormValues.Encoded, nextSnapshot: string) => {

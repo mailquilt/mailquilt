@@ -1,3 +1,5 @@
+import { MAX_BELOW_XL_QUERY } from "./virtual-list.tsx";
+
 /** Selector for keyboard-focusable controls inside dialogs and mobile drawers. */
 export const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -10,7 +12,7 @@ export const trapMobileInspectorTab = (
   if (
     event.key !== "Tab" ||
     container === null ||
-    !window.matchMedia("(max-width: 1279px)").matches
+    !window.matchMedia(MAX_BELOW_XL_QUERY).matches
   ) {
     return;
   }

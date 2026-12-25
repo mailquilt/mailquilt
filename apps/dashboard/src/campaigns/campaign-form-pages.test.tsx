@@ -2147,4 +2147,138 @@ describe("writing and editing a campaign", () => {
       );
     });
   });
+
+  it("keeps a dirty draft mounted when background refetches return non-draft or null", async () => {
+    const queryClient = createTestQueryClient();
+
+    const key = [
+      "organizations",
+      organization.id,
+      "campaigns",
+      "one",
+      DRAFT.id,
+    ];
+
+    let response:
+      | { readonly kind: "draft" }
+      | { readonly kind: "scheduled" }
+      | { readonly kind: "missing" } = { kind: "draft" };
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => {
+        if (response.kind === "missing") {
+          return HttpResponse.json(
+            { _tag: "CampaignNotFound" },
+            { status: 404 }
+          );
+        }
+
+        return HttpResponse.json(
+          response.kind === "scheduled" ? SCHEDULED : DRAFT
+        );
+      })
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />,
+      { queryClient }
+    );
+
+    await screen.findByDisplayValue(DRAFT.subject);
+
+    type("Subject", "Unsaved draft subject");
+
+    response = { kind: "scheduled" };
+    await queryClient.invalidateQueries({ queryKey: key });
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryData<{ readonly status: string }>(key)?.status
+      ).toBe("scheduled");
+    });
+
+    expect({
+      scheduledHeading: screen.queryByRole("heading", {
+        name: "This campaign is scheduled",
+      }),
+      subject: screen.getByLabelText<HTMLInputElement>("Subject").value,
+    }).toStrictEqual({
+      scheduledHeading: null,
+      subject: "Unsaved draft subject",
+    });
+
+    response = { kind: "missing" };
+    await queryClient.invalidateQueries({ queryKey: key });
+    await waitFor(() => {
+      expect(queryClient.getQueryData(key)).toBeNull();
+    });
+
+    expect({
+      missingHeading: screen.queryByRole("heading", {
+        name: "This campaign isn’t here",
+      }),
+      subject: screen.getByLabelText<HTMLInputElement>("Subject").value,
+    }).toStrictEqual({
+      missingHeading: null,
+      subject: "Unsaved draft subject",
+    });
+  });
+
+  it("transitions a clean draft when background refetches return non-draft or null", async () => {
+    const queryClient = createTestQueryClient();
+
+    const key = [
+      "organizations",
+      organization.id,
+      "campaigns",
+      "one",
+      DRAFT.id,
+    ];
+
+    let response:
+      | { readonly kind: "draft" }
+      | { readonly kind: "scheduled" }
+      | { readonly kind: "missing" } = { kind: "draft" };
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => {
+        if (response.kind === "missing") {
+          return HttpResponse.json(
+            { _tag: "CampaignNotFound" },
+            { status: 404 }
+          );
+        }
+
+        return HttpResponse.json(
+          response.kind === "scheduled" ? SCHEDULED : DRAFT
+        );
+      })
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />,
+      { queryClient }
+    );
+
+    await screen.findByDisplayValue(DRAFT.subject);
+
+    response = { kind: "scheduled" };
+    await queryClient.invalidateQueries({ queryKey: key });
+    await expect(
+      screen.findByRole("heading", { name: "This campaign is scheduled" })
+    ).resolves.toBeDefined();
+
+    response = { kind: "missing" };
+    await queryClient.invalidateQueries({ queryKey: key });
+    await expect(
+      screen.findByRole("heading", { name: "This campaign isn’t here" })
+    ).resolves.toBeDefined();
+  });
 });

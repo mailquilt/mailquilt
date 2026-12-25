@@ -2824,4 +2824,99 @@ describe("templates dashboard UI", () => {
     expect(htmlAlert.textContent).toContain("NUL");
     expect(htmlAlert.textContent).not.toContain("Check your connection");
   });
+
+  it("preserves edits typed while Save template is in flight and keeps the editor dirty", async () => {
+    const queryClient = createTestQueryClient();
+    const releaseFirstSave = Deferred.makeUnsafe<undefined>();
+    const savedNames: string[] = [];
+
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`${TEMPLATES_URL}/${HTML_TEMPLATE.id}`, () =>
+        HttpResponse.json(HTML_TEMPLATE)
+      ),
+      http.put(`${TEMPLATES_URL}/${HTML_TEMPLATE.id}`, async ({ request }) => {
+        const body = Schema.decodeUnknownSync(
+          Schema.Struct({ name: Schema.String })
+        )(await request.json());
+
+        savedNames.push(body.name);
+
+        if (savedNames.length === 1) {
+          await Effect.runPromise(Deferred.await(releaseFirstSave));
+        }
+
+        return HttpResponse.json({
+          ...HTML_TEMPLATE,
+          name: body.name,
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <EditTemplatePage
+        organization={organization}
+        templateId={TemplateIdSchema.make(HTML_TEMPLATE.id)}
+      />,
+      { queryClient }
+    );
+
+    const nameInput = await screen.findByDisplayValue(HTML_TEMPLATE.name);
+
+    fireEvent.change(nameInput, { target: { value: "Saved v1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+    await vi.waitUntil(() => savedNames.length === 1);
+
+    fireEvent.change(screen.getByLabelText("Template name"), {
+      target: { value: "In-flight edit v2" },
+    });
+
+    Deferred.doneUnsafe(releaseFirstSave, Effect.succeed(undefined));
+
+    await expect(screen.findByText("Saved “Saved v1”.")).resolves.toBeDefined();
+
+    const [templatesLink] = screen.getAllByRole("link", { name: "Templates" });
+
+    if (templatesLink === undefined) {
+      throw new Error("Expected Templates breadcrumb link to be rendered");
+    }
+
+    fireEvent.click(templatesLink);
+
+    const leaveDialog = await screen.findByRole("alertdialog", {
+      name: "Leave without saving?",
+    });
+
+    expect({
+      cacheName: queryClient.getQueryData<{ readonly name: string }>([
+        "organizations",
+        ACME.id,
+        "templates",
+        "one",
+        HTML_TEMPLATE.id,
+      ])?.name,
+      inputValue:
+        screen.getByLabelText<HTMLInputElement>("Template name").value,
+      leaveDialogShown: leaveDialog.isConnected,
+    }).toStrictEqual({
+      cacheName: "Saved v1",
+      inputValue: "In-flight edit v2",
+      leaveDialogShown: true,
+    });
+
+    fireEvent.click(within(leaveDialog).getByRole("button", { name: "Stay" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save template" })
+    );
+
+    await expect(
+      screen.findByText("Saved “In-flight edit v2”.")
+    ).resolves.toBeDefined();
+    expect(savedNames).toStrictEqual(["Saved v1", "In-flight edit v2"]);
+  });
 });

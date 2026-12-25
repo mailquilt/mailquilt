@@ -1720,6 +1720,12 @@ const TemplateStudio = ({
     resetKey: initialValues.id ?? "new",
   });
 
+  const latestDraftRef = useRef(synced.draft);
+
+  useLayoutEffect(() => {
+    latestDraftRef.current = synced.draft;
+  }, [synced.draft]);
+
   const { documentValue, format, htmlSource, mjmlSource, name, subject } =
     synced.draft;
 
@@ -1835,6 +1841,8 @@ const TemplateStudio = ({
     setExporting(true);
 
     try {
+      const submittedDraft = synced.draft;
+
       const built = await buildTemplatePayload({
         documentValue,
         editorElement: editorRef.current,
@@ -1875,9 +1883,12 @@ const TemplateStudio = ({
           to: "/templates/$templateId",
         });
       } else {
-        const submittedDraft = synced.draft;
         const updated = await updateTemplate.mutateAsync(built.payload);
-        synced.markSaved(submittedDraft);
+
+        if (sameTemplateStudioDraft(latestDraftRef.current, submittedDraft)) {
+          synced.markSaved(submittedDraft);
+        }
+
         setExporting(false);
         toast.add({ title: `Saved “${updated.name}”.` });
       }

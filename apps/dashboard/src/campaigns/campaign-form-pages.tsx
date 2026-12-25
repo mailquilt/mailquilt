@@ -8,6 +8,7 @@ import {
   TrackingDomainRequired,
 } from "@repo/domain";
 import type {
+  Campaign,
   CampaignId,
   Organization,
   Segment,
@@ -17,7 +18,7 @@ import type {
 } from "@repo/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import {
@@ -468,6 +469,28 @@ export const NewCampaignPage = ({
   );
 };
 
+const resolveEditDraft = (
+  data: Campaign | null | undefined,
+  currentLastKnown: Campaign | null,
+  isDirty: boolean
+) => {
+  const shouldKeepLastKnown =
+    isDirty &&
+    currentLastKnown !== null &&
+    (data === null || data === undefined || data.status !== "draft");
+
+  return shouldKeepLastKnown ? currentLastKnown : data;
+};
+
+const shouldClearLastKnown = (
+  data: Campaign | null | undefined,
+  currentLastKnown: Campaign | null,
+  isDirty: boolean
+) =>
+  !isDirty &&
+  currentLastKnown !== null &&
+  (data === null || (data !== undefined && data.status !== "draft"));
+
 /** Changes a draft, then goes back to its page. */
 export const EditCampaignPage = ({
   campaignId,
@@ -487,6 +510,43 @@ export const EditCampaignPage = ({
   const testing = useDialog();
   const saveAndTestButton = useRef<HTMLButtonElement>(null);
   const staleDraft = useRef(false);
+  const targetKey = `${organization.id}:${campaignId}`;
+  const [dirtyKey, setDirtyKey] = useState<string | null>(null);
+  const isDirty = dirtyKey === targetKey;
+
+  const [lastKnown, setLastKnown] = useState<{
+    readonly campaign: Campaign;
+    readonly key: string;
+  } | null>(null);
+
+  const handleDirtyChange = useCallback(
+    (dirty: boolean) => {
+      setDirtyKey((current) => {
+        if (dirty) {
+          return targetKey;
+        }
+
+        return current === targetKey ? null : current;
+      });
+    },
+    [targetKey]
+  );
+
+  const currentLastKnown =
+    lastKnown?.key === targetKey ? lastKnown.campaign : null;
+
+  if (
+    campaign.data !== undefined &&
+    campaign.data !== null &&
+    campaign.data.status === "draft" &&
+    currentLastKnown !== campaign.data
+  ) {
+    setLastKnown({ campaign: campaign.data, key: targetKey });
+  } else if (shouldClearLastKnown(campaign.data, currentLastKnown, isDirty)) {
+    setLastKnown(null);
+  }
+
+  const draft = resolveEditDraft(campaign.data, currentLastKnown, isDirty);
 
   useEffect(
     () => () => {
@@ -502,12 +562,11 @@ export const EditCampaignPage = ({
   if (
     choices.loading ||
     loadingFirstTime(instanceStatus) ||
-    loadingFirstTime(campaign)
+    (draft === undefined && loadingFirstTime(campaign))
   ) {
     return <PageAreaLoading label="Loading the draft" />;
   }
 
-  const draft = campaign.data;
   const ownPage = `/campaigns/${campaignId}`;
 
   const crumbs =
@@ -588,7 +647,9 @@ export const EditCampaignPage = ({
           cancelHref={ownPage}
           connections={choices.connections}
           failureMessage={saveFailureMessage(update.error, "your changes")}
+          key={targetKey}
           lists={choices.lists}
+          onDirtyChange={handleDirtyChange}
           onSaveAndTest={
             choices.connections.length === 0
               ? undefined
@@ -606,12 +667,12 @@ export const EditCampaignPage = ({
                       }
                     },
                     onSuccess: async (saved) => {
-                      markSaved();
                       await updateQueryData(
                         queryClient,
                         campaignKey(organization.id, campaignId),
                         () => saved
                       );
+                      markSaved();
                       toasts.add({ title: "Changes saved" });
                       testing.setOpen(true);
                     },
