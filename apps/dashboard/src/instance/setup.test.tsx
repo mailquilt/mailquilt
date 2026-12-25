@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import { authClient } from "../auth/auth-client.ts";
 import { SignInPage } from "../auth/sign-in-page.tsx";
 import { SignUpPage } from "../auth/sign-up-page.tsx";
+import { installMockTurnstile } from "../auth/test-turnstile.ts";
 import { RouterLink } from "../layout/router-link.tsx";
 import { SignedInApp } from "../layout/signed-in-app.tsx";
 import { SignedOutPages } from "../layout/signed-out-pages.tsx";
@@ -445,17 +446,7 @@ describe("first-run setup", () => {
     let setupCalls = 0;
     let capturedSignInToken: string | null = null;
     let signedIn = false;
-    let widgetCallback: ((token: string) => void) | undefined;
-
-    window.turnstile = {
-      remove: () => {},
-      render: (_container, options) => {
-        widgetCallback = options.callback;
-
-        return "setup-widget-1";
-      },
-      reset: () => {},
-    };
+    const turnstile = installMockTurnstile("setup-widget");
 
     server.use(
       http.get("*/api/instance", () =>
@@ -499,7 +490,7 @@ describe("first-run setup", () => {
       ).resolves.toBeDefined();
       expect(setupCalls).toBe(0);
 
-      widgetCallback?.("hosted-setup-turnstile-token");
+      turnstile.complete("hosted-setup-turnstile-token");
       fireEvent.click(
         screen.getByRole("button", { name: "Create admin account" })
       );
@@ -510,7 +501,7 @@ describe("first-run setup", () => {
       expect(setupCalls).toBe(1);
       expect(capturedSignInToken).toBe("hosted-setup-turnstile-token");
     } finally {
-      delete window.turnstile;
+      turnstile.restore();
     }
   });
 

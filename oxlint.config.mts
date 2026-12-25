@@ -31,6 +31,26 @@ const RESTRICT_SET_QUERY_DATA = {
   property: "setQueryData",
 } as const;
 
+const RESTRICT_TEST_CLASSNAME = {
+  message:
+    "Do not assert CSS classes in dashboard tests (docs/agents/testing.md). Assert accessible roles, text, state, or attributes instead, or add a static invariant in design-system.test.ts.",
+  property: "className",
+} as const;
+
+const RESTRICT_RAW_TURNSTILE_MOCK = {
+  message:
+    "Use installMockTurnstile from src/auth/test-turnstile.ts instead of mocking window.turnstile directly.",
+  object: "window",
+  property: "turnstile",
+} as const;
+
+const RESTRICT_MAILQUILT_API_GROUPS = {
+  message:
+    "Reflect MailquiltApi endpoints through packages/api/test/endpoint-matrix.ts instead of reading MailquiltApi.groups directly.",
+  object: "MailquiltApi",
+  property: "groups",
+} as const;
+
 const RESTRICT_DASHBOARD_UI_IMPORTS = [
   {
     importNames: ["Badge"],
@@ -199,17 +219,40 @@ export default {
       },
     },
     {
-      files: [
-        "apps/dashboard/src/api.ts",
-        "apps/dashboard/src/**/*.test.{ts,tsx}",
-      ],
+      files: ["apps/dashboard/src/api.ts"],
       rules: {
         "no-restricted-properties": ["error", RESTRICT_PREDICATE_IS_TAGGED],
       },
     },
     {
+      excludeFiles: [
+        "apps/dashboard/src/design-system.test.ts",
+        "apps/dashboard/src/auth/turnstile-widget.test.tsx",
+      ],
+      files: ["apps/dashboard/src/**/*.test.{ts,tsx}"],
+      rules: {
+        "no-restricted-properties": [
+          "error",
+          RESTRICT_PREDICATE_IS_TAGGED,
+          RESTRICT_TEST_CLASSNAME,
+          RESTRICT_RAW_TURNSTILE_MOCK,
+        ],
+      },
+    },
+    {
+      files: ["apps/dashboard/src/auth/turnstile-widget.test.tsx"],
+      rules: {
+        "no-restricted-properties": [
+          "error",
+          RESTRICT_PREDICATE_IS_TAGGED,
+          RESTRICT_TEST_CLASSNAME,
+        ],
+      },
+    },
+    {
       files: ["packages/api/test/**/*.test.ts"],
       rules: {
+        "no-restricted-properties": ["error", RESTRICT_MAILQUILT_API_GROUPS],
         "no-restricted-globals": [
           "error",
           {

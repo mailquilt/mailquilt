@@ -99,7 +99,6 @@ describe(ImportSuppressionsDialog, () => {
       const dropzone = dropButton.closest(".mq-dropzone");
 
       expect(dropzone).not.toBeNull();
-      expect(dropzone?.className).not.toContain("max-sm:hidden");
       expect(screen.getByText("Tap to choose a CSV file")).toBeTruthy();
       expect(screen.queryByText("Drop a CSV file here")).toBeNull();
     } finally {

@@ -10,7 +10,9 @@ Mailquilt has three test seams. Use the highest one that can see the rule.
 2. **The Provider port.** One shared contract suite runs against every Provider adapter: recorded HTTP responses and webhook payloads, and Mailpit for SMTP.
 3. **The deployment.** One Playwright smoke test against the Docker image signs in, sends a Campaign and checks it arrives in Mailpit. It proves the pieces are wired together. Don't add rules to it.
 
-Dashboard tests render a component in happy-dom with Testing Library. They keep the typed client real and answer its requests with MSW, so they show how the UI handles each result the API can return, not the rules behind it.
+Dashboard tests render a component in happy-dom with Testing Library. They keep the typed client real and answer its requests with MSW, so they show how the UI handles each result the API can return, not the rules behind it. Export pure view, formatting, and validation helpers and unit-test their branch tables directly; mount a full page only once for wiring, roles, error states, and focus.
+
+Reach for existing shared test harnesses before writing inline stubs or MSW preambles: `packages/api/test/endpoint-matrix.ts` (all 4 `MailquiltApi` auth/scope/role/isolation matrices), `apps/dashboard/src/auth/test-turnstile.ts` (`installMockTurnstile`), `apps/dashboard/src/billing/test-billing.ts`, `apps/dashboard/src/automations/test-automations.ts`, `apps/dashboard/src/providers/test-providers.ts`, and `*.fixture.ts` under `audience/`, `home/`, and `layout/`.
 
 Small direct unit tests are only for pure rules with many cases, such as how DNS results are classified, how tokens are signed and checked, CSV formula escaping, and merge-tag rendering and escaping.
 
@@ -41,7 +43,7 @@ Testcontainers needs a running Docker. If the API tests fail with "Could not fin
 - **Accessibility checks,** and the only test of an edge case or a past bug.
 - **Startup env layers and outbound clients:** every `*FromEnv` layer has a startup-validation test, and every fake `HttpClient` test asserts the serialized request body plus timeout (`TestClock`) and malformed-response handling.
 - **Non-vacuous assertions:** assert array length before `.every()`, and assert HTTP status and required security headers on every public-page or webhook helper call.
-- **API key scope matrix:** every endpoint declares its required scope or session-only rule in `packages/api/test/api-keys.test.ts`, reflected against `MailquiltApi` like `organization-isolation.test.ts`.
+- **API key scope matrix:** every endpoint declares its required scope or session-only rule in `packages/api/test/endpoint-matrix.ts` (consumed by `api-keys.test.ts`, `endpoint-auth-matrix.test.ts`, `members-and-invitations.test.ts`, and `organization-isolation.test.ts`), reflected against `MailquiltApi`.
 - **Active matrix & cleanup guards:** execute every entry in `API_ENDPOINT_AUTH` and `TENANT_ENDPOINT_ROLES` (positive and negative cases), never wrap `SignedInApp` in `TestOrganizationsProvider` when testing loading gates (L-28), and wrap every `mkdtempSync` or spawned helper process in `try/finally` (L-46).
 
 ## See it fail first

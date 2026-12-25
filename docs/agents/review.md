@@ -34,6 +34,7 @@ A broad review of the whole codebase runs only at the checkpoints in `ROADMAP.md
   - **Zero-downtime migration safety (`L-10`):** avoid non-concurrent hot-table index DDL, live `SET UNLOGGED` rewrites, and unbounded single-transaction backfills; scope `lock_timeout = '0'` strictly around `CONCURRENTLY` index statements.
 - For a change to the dashboard, also run the checklist in `docs/agents/design.md` and verify any newly settled visual or UX pattern is recorded in `docs/agents/design-decisions.md` in the same pull request.
 - Check for CodeQL's two recurring hits before pushing: polynomial trailing-quantifier regexes (e.g., `/\.+$/`) and substring `.includes()` URL checks in tests (parse URLs with `new URL(...)` or assert exact `href` attributes instead).
+- Check new tests against `docs/agents/testing.md`: extend an existing test or add a pure unit case instead of duplicating full-page mounts, reuse shared fixtures (`endpoint-matrix.ts`, `test-turnstile.ts`, `test-*.ts`, `*.fixture.ts`), and never assert CSS classes or grow `e2e/smoke.test.ts` with feature rules.
 - A change to the public API contract, a stored format, or a migration that isn't expand-then-contract is a breaking change, and the pull request says "Breaking".
 - Wait for every check to pass before merging. Nobody merges around a failed or unfinished check, admins included.
 

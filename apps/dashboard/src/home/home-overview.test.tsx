@@ -814,9 +814,7 @@ describe(HomeOverview, () => {
       apiKeysHref: screen
         .getByRole("link", { name: "API keys" })
         .getAttribute("href"),
-      bouncedDanger: screen
-        .getByText("Bounced")
-        .className.includes("text-kumo-danger"),
+      bouncedVisible: screen.queryByText("Bounced") !== null,
       deliveredVisible: screen.queryByText("Delivered") !== null,
       deliveryRateVisible: screen.queryByText("50.0%") !== null,
       failedLabelVisible: screen.queryByText("Failed") !== null,
@@ -829,7 +827,7 @@ describe(HomeOverview, () => {
     }).toStrictEqual({
       apiAccessHeading: true,
       apiKeysHref: "/settings?tab=api-keys",
-      bouncedDanger: true,
+      bouncedVisible: true,
       deliveredVisible: true,
       deliveryRateVisible: true,
       failedLabelVisible: true,
