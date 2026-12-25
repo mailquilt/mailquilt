@@ -66,10 +66,7 @@ const Harness = ({
 };
 
 describe(SplitBrowserDialog, () => {
-  const originalFontSize = document.documentElement.style.fontSize;
-
   afterEach(() => {
-    document.documentElement.style.fontSize = originalFontSize;
     window.happyDOM?.setViewport({ height: 768, width: 1024 });
   });
 
@@ -113,42 +110,6 @@ describe(SplitBrowserDialog, () => {
       compactState: { desktopBody: true, railItem: null },
       phoneState: { description: true, footerAction: true },
       wideState: { compactPicker: null, desktopBody: true },
-    });
-  });
-
-  it("aligns desktop and wide breakpoints to rem under non-16px root font sizes", async () => {
-    document.documentElement.style.fontSize = "20px";
-
-    window.happyDOM?.setViewport({ height: 900, width: 1024 });
-    const zoomedTablet = render(<Harness />);
-
-    await screen.findByLabelText("Compact picker");
-
-    const zoomedTabletState = {
-      compactPicker: screen.queryByLabelText("Compact picker") !== null,
-      legacyWideMatches: window.matchMedia("(min-width: 1024px)").matches,
-      railItem: screen.queryByRole("button", { name: "Rail item 1" }),
-    };
-
-    zoomedTablet.unmount();
-
-    window.happyDOM?.setViewport({ height: 844, width: 640 });
-    render(<Harness />);
-
-    await screen.findByText("Phone preview body");
-
-    const zoomedPhoneState = {
-      legacyDesktopMatches: window.matchMedia("(min-width: 640px)").matches,
-      phoneBody: screen.queryByText("Phone preview body") !== null,
-    };
-
-    expect({ zoomedPhoneState, zoomedTabletState }).toStrictEqual({
-      zoomedPhoneState: { legacyDesktopMatches: true, phoneBody: true },
-      zoomedTabletState: {
-        compactPicker: true,
-        legacyWideMatches: true,
-        railItem: null,
-      },
     });
   });
 

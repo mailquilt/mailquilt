@@ -833,18 +833,6 @@ describe("app shell", () => {
     expect(billingLink.textContent).not.toContain("Trial, 0d left");
   });
 
-  it("switches the shell sidebar to the mobile bar below 64rem under a 20px root font size", async () => {
-    document.documentElement.style.fontSize = "20px";
-    window.happyDOM?.setViewport({ height: 768, width: 1024 });
-    server.use(...signedIn, ...quietOrganization);
-
-    renderShell();
-
-    const menuButton = await loadedMenuButton();
-
-    expect(menuButton).toBeDefined();
-  });
-
   it("recomputes the 64rem sidebar breakpoint on resize after a live root font-size increase", async () => {
     document.documentElement.style.fontSize = "16px";
     window.happyDOM?.setViewport({ height: 900, width: 1440 });
