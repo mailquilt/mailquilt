@@ -1,3 +1,5 @@
+export { EMAIL_LOGO_PATH } from "@repo/domain";
+
 export {
   AccountSessions,
   confirmAccountStepUp,
@@ -655,6 +657,7 @@ export {
 export type { StoredSetupSession } from "./providers/ses/ses-setup-sessions.ts";
 
 export {
+  consumeRateLimit,
   makeRateLimiterPrunerLive,
   pruneExpiredRateLimits,
   RateLimiter,

@@ -1,5 +1,6 @@
 import { MailquiltApi } from "@repo/contract";
 import {
+  consumeRateLimit,
   discardContactImport,
   estimateContactImportVerification,
   getContactImport,
@@ -8,7 +9,7 @@ import {
   startContactImport,
   uploadContactImport,
 } from "@repo/core";
-import { Stream } from "effect";
+import { Duration, Effect, Semaphore, Stream } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import {
@@ -16,6 +17,14 @@ import {
   authorizeOrganizationWrite,
   requireListScopes,
 } from "./auth/authorize.ts";
+import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
+
+const CONTACT_IMPORT_UPLOAD_LIMIT = {
+  max: 10,
+  window: Duration.minutes(10),
+} as const;
+
+const CONTACT_IMPORT_UPLOAD_SEMAPHORE = Semaphore.makeUnsafe(4);
 
 /** An Organization's Contact CSV imports, for its members or scoped API keys (ADR 0007). */
 export const ContactImportsHandlers = HttpApiBuilder.group(
@@ -32,11 +41,27 @@ export const ContactImportsHandlers = HttpApiBuilder.group(
         )
       )
       .handle("upload", ({ params, payload, query }) =>
-        uploadContactImport(
-          query.filename ?? null,
-          Stream.orDie(payload),
-          query.sourcePlatform ?? "csv"
+        consumeRateLimit(
+          `contact-import-upload:org:${params.organizationId}`,
+          CONTACT_IMPORT_UPLOAD_LIMIT
         ).pipe(
+          Effect.andThen(
+            CONTACT_IMPORT_UPLOAD_SEMAPHORE.withPermits(1)(
+              uploadContactImport(
+                query.filename ?? null,
+                Stream.orDie(payload),
+                query.sourcePlatform ?? "csv"
+              )
+            )
+          ),
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: CONTACT_IMPORT_UPLOAD_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "contacts:write",

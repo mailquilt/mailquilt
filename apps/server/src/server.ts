@@ -16,6 +16,7 @@ import {
   TOKEN_SAFE_NOT_FOUND_HEADERS,
 } from "@repo/api";
 import {
+  EMAIL_LOGO_PATH,
   isQuietObservabilityPath,
   JsonLoggingLive,
   scrubErrorOnce,
@@ -612,8 +613,8 @@ const SHARED_PUBLIC_STATIC_ASSETS = [
     cacheControl: SHARED_BRAND_ASSET_CACHE_CONTROL,
     compressible: false,
     contentType: "image/png",
-    fileName: "mailquilt-logo-dark.png",
-    routePath: "/mailquilt-logo-dark.png",
+    fileName: EMAIL_LOGO_PATH.slice(1),
+    routePath: EMAIL_LOGO_PATH,
   },
 ] as const;
 

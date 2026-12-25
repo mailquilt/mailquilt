@@ -1,6 +1,7 @@
 import {
   CredentialCipher,
   currentOrganizationId,
+  currentUserId,
   ProviderSetupSessions,
 } from "@repo/core";
 import type { StoredSetupSession } from "@repo/core";
@@ -20,6 +21,7 @@ import { SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 
 import { Database } from "../database.ts";
+import { requireActingRole } from "../helpers/require-acting-role.ts";
 import { providerSetupSessions } from "../schema.ts";
 
 const EXTERNAL_ID_BYTES = 24;
@@ -136,6 +138,7 @@ export const ProviderSetupSessionsLive = Layer.effect(
       create: (session) =>
         Effect.gen(function* createSession() {
           const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
 
           const id = yield* newProviderSetupSessionId.pipe(
             Effect.provideService(SecureRandom.SecureRandom, random)
@@ -158,22 +161,38 @@ export const ProviderSetupSessionsLive = Layer.effect(
             ? yield* cipher.seal(externalId.value, sealedFor(organization, id))
             : null;
 
-          const [created] = yield* db
-            .insert(providerSetupSessions)
-            .values({
-              authMode: session.authMode,
-              configurationSetName: session.configurationSetName,
-              expiresAt: DateTime.toDateUtc(session.expiresAt),
-              externalIdKeyVersion: sealed?.keyVersion ?? null,
-              externalIdSealed: sealed?.value ?? null,
-              id,
-              organizationId: organization,
-              provider: "ses",
-              providerConnectionId,
-              region: session.region,
-            })
-            .returning()
-            .pipe(Effect.orDie);
+          const created = yield* db
+            .transaction(() =>
+              Effect.gen(function* insertSessionInTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "share"
+                );
+
+                const [inserted] = yield* db
+                  .insert(providerSetupSessions)
+                  .values({
+                    authMode: session.authMode,
+                    configurationSetName: session.configurationSetName,
+                    expiresAt: DateTime.toDateUtc(session.expiresAt),
+                    externalIdKeyVersion: sealed?.keyVersion ?? null,
+                    externalIdSealed: sealed?.value ?? null,
+                    id,
+                    organizationId: organization,
+                    provider: "ses",
+                    providerConnectionId,
+                    region: session.region,
+                  })
+                  .returning()
+                  .pipe(Effect.orDie);
+
+                return inserted;
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
 
           if (created === undefined) {
             return yield* Effect.die(

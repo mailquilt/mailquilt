@@ -167,5 +167,47 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.isNotNull(limitedResponse.headers.get("retry-after"));
         })
     );
+
+    test.effect(
+      "refuses password-only step-up with 403 TwoFactorSignInRequired for 2FA-enabled accounts without refreshing session recency",
+      () =>
+        Effect.gen(function* rejectTwoFactorPasswordOnlyStepUp() {
+          const email = uniqueEmail();
+          const { client } = yield* signUpAndSignIn(email);
+          const sql = yield* SqlClient.SqlClient;
+
+          const org = yield* client.organizations.create({
+            payload: { name: "Two Factor Step Up Org" },
+          });
+
+          yield* sql`
+            update users
+            set two_factor_enabled = true
+            where lower(email) = lower(${email})
+          `;
+
+          yield* ageSessionsForEmail(email, 15);
+
+          const status = yield* client.account.stepUpStatus();
+          assert.strictEqual(status.twoFactorEnabled, true);
+
+          const error = yield* client.account
+            .confirmStepUp({
+              payload: { password: Redacted.make(PASSWORD) },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(error._tag, "TwoFactorSignInRequired");
+
+          const stillStale = yield* client.apiKeys
+            .create({
+              params: { organizationId: org.id },
+              payload: { name: "Blocked", scopes: ["contacts:read"] },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(stillStale._tag, "RecentSignInRequired");
+        })
+    );
   }
 );

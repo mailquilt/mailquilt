@@ -1,18 +1,8 @@
-const AFTER_AT_OR_DOT = /(?<=[@.])/u;
+import { emailBreakPoints } from "@repo/domain";
 
 const LONGEST_WHOLE_PART = 20;
 
 const KEPT_TOGETHER = 2;
-
-const breakPoints = (value: string) => {
-  const parts = value.split(AFTER_AT_OR_DOT);
-
-  if (parts.length > 1 && parts.at(-2)?.endsWith(".")) {
-    parts.splice(-2, 2, `${parts.at(-2)}${parts.at(-1)}`);
-  }
-
-  return parts;
-};
 
 /**
  * An email address or host that wraps only after "@" or a dot, not at a
@@ -24,7 +14,7 @@ const breakPoints = (value: string) => {
  */
 export const Breakable = ({ value }: { value: string }) => (
   <>
-    {breakPoints(value).map((part, index) =>
+    {emailBreakPoints(value).map((part, index) =>
       part.length > LONGEST_WHOLE_PART ? (
         <span className="wrap-anywhere" key={`${index}-${part}`}>
           {part.slice(0, -KEPT_TOGETHER)}

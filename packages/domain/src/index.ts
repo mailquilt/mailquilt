@@ -23,6 +23,7 @@ export {
   PasswordNotSet,
   RecentSignInRequired,
   SignInRequired,
+  TwoFactorSignInRequired,
 } from "./account/account-errors.ts";
 
 export {
@@ -227,6 +228,8 @@ export type { CampaignDeliveryIssueType } from "./campaigns/campaign-report.ts";
  *
  * @public
  */
+export { emailBreakPoints } from "./shared/email-break-points.ts";
+
 export { noNulCharacters } from "./shared/no-nul-characters.ts";
 
 export {

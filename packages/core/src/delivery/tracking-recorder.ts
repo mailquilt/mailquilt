@@ -54,6 +54,9 @@ export interface TrackingRecorderBatchOptions {
   readonly drainTimeout?: Duration.Input;
   readonly flushInterval?: Duration.Input;
   readonly maxBufferSize?: number;
+  readonly maxOrgBufferSize?: number;
+  readonly maxOrgTriggerQueueSize?: number;
+  readonly maxTriggerQueueSize?: number;
 }
 
 /**
@@ -98,20 +101,20 @@ const makeBoundedFifoQueue = <A>(maxSize: number) => {
   };
 
   const push = (item: A) => {
-    let dropped = false;
+    let evicted: A | undefined;
 
     if (count >= maxSize && count > 0) {
+      evicted = items[head];
       items[head] = undefined;
       head += 1;
       count -= 1;
-      dropped = true;
     }
 
     items.push(item);
     count += 1;
     compactIfNeeded();
 
-    return { dropped, size: count };
+    return { dropped: evicted !== undefined, evicted, size: count };
   };
 
   const takeBatch = (limit: number) => {
@@ -159,6 +162,26 @@ const groupByOrganization = (events: readonly TrackingEventInput[]) => {
   return grouped;
 };
 
+const incrementOrgCount = (
+  counts: Map<OrganizationId, number>,
+  organizationId: OrganizationId
+) => {
+  counts.set(organizationId, (counts.get(organizationId) ?? 0) + 1);
+};
+
+const decrementOrgCount = (
+  counts: Map<OrganizationId, number>,
+  organizationId: OrganizationId
+) => {
+  const next = (counts.get(organizationId) ?? 0) - 1;
+
+  if (next <= 0) {
+    counts.delete(organizationId);
+  } else {
+    counts.set(organizationId, next);
+  }
+};
+
 /**
  * Synchronous `TrackingRecorder` implementation that writes each verified
  * tracking event and evaluates matching Automation Triggers immediately.
@@ -203,6 +226,19 @@ export const TrackingRecorderImmediateLive = Layer.effect(
   })
 );
 
+const resolveOrgBound = (
+  globalMax: number,
+  explicitGlobal: number | undefined,
+  explicitPerOrg: number | undefined
+) => {
+  const defaultPerOrg =
+    explicitGlobal === undefined && globalMax >= 4
+      ? Math.floor(globalMax / 4)
+      : globalMax;
+
+  return Math.max(1, Math.min(globalMax, explicitPerOrg ?? defaultPerOrg));
+};
+
 /**
  * Builds a scoped, micro-batched `TrackingRecorder` layer.
  *
@@ -234,6 +270,23 @@ export const makeTrackingRecorderBatchedLayer = (
         options?.maxBufferSize ?? DEFAULT_TRACKING_BUFFER_MAX
       );
 
+      const maxOrgBufferSize = resolveOrgBound(
+        maxBufferSize,
+        options?.maxBufferSize,
+        options?.maxOrgBufferSize
+      );
+
+      const maxTriggerQueueSize = Math.max(
+        1,
+        options?.maxTriggerQueueSize ?? DEFAULT_TRIGGER_QUEUE_MAX
+      );
+
+      const maxOrgTriggerQueueSize = resolveOrgBound(
+        maxTriggerQueueSize,
+        options?.maxTriggerQueueSize,
+        options?.maxOrgTriggerQueueSize
+      );
+
       const batchSize = Math.max(
         1,
         options?.batchSize ?? DEFAULT_TRACKING_BATCH_SIZE
@@ -248,11 +301,22 @@ export const makeTrackingRecorderBatchedLayer = (
       );
 
       const buffer = makeBoundedFifoQueue<TrackingEventInput>(maxBufferSize);
+      const orgBufferCounts = new Map<OrganizationId, number>();
       const flushLock = Semaphore.makeUnsafe(1);
       let closed = false;
       let wakeDeferred = Deferred.makeUnsafe<undefined>();
       let droppedSinceLastLog = 0;
       let lastDropLogAtMs: number | null = null;
+
+      const takeEventBatch = (limit: number) => {
+        const batch = buffer.takeBatch(limit);
+
+        for (const event of batch) {
+          decrementOrgCount(orgBufferCounts, event.target.organizationId);
+        }
+
+        return batch;
+      };
 
       interface TriggerTask {
         readonly organizationId: OrganizationId;
@@ -267,9 +331,10 @@ export const makeTrackingRecorderBatchedLayer = (
         }
       >();
 
-      const triggerQueue = makeBoundedFifoQueue<TriggerTask>(
-        DEFAULT_TRIGGER_QUEUE_MAX
-      );
+      const triggerQueue =
+        makeBoundedFifoQueue<TriggerTask>(maxTriggerQueueSize);
+
+      const orgTriggerCounts = new Map<OrganizationId, number>();
 
       let triggersClosed = false;
       let activeTriggerWorkers = 0;
@@ -559,11 +624,27 @@ export const makeTrackingRecorderBatchedLayer = (
             }
           }
 
+          if (
+            maxOrgTriggerQueueSize < maxTriggerQueueSize &&
+            (orgTriggerCounts.get(organizationId) ?? 0) >=
+              maxOrgTriggerQueueSize
+          ) {
+            droppedTriggersSinceLastLog += 1;
+            yield* maybeLogDroppedTriggers;
+
+            return;
+          }
+
           if (triggerQueue.size() === 0 && activeTriggerWorkers === 0) {
             triggerIdleDeferred = Deferred.makeUnsafe<undefined>();
           }
 
           const pushed = triggerQueue.push({ organizationId, recorded });
+          incrementOrgCount(orgTriggerCounts, organizationId);
+
+          if (pushed.evicted !== undefined) {
+            decrementOrgCount(orgTriggerCounts, pushed.evicted.organizationId);
+          }
 
           if (pushed.dropped) {
             droppedTriggersSinceLastLog += 1;
@@ -586,6 +667,7 @@ export const makeTrackingRecorderBatchedLayer = (
           const [task] = triggerQueue.takeBatch(1);
 
           if (task !== undefined) {
+            decrementOrgCount(orgTriggerCounts, task.organizationId);
             activeTriggerWorkers += 1;
 
             yield* emitTriggersForOrganization(
@@ -644,7 +726,7 @@ export const makeTrackingRecorderBatchedLayer = (
       const drainFullBatches = flushLock.withPermits(1)(
         Effect.gen(function* drainFullChunks() {
           while (buffer.size() >= batchSize) {
-            const batch = buffer.takeBatch(batchSize);
+            const batch = takeEventBatch(batchSize);
 
             if (batch.length === 0) {
               break;
@@ -660,7 +742,7 @@ export const makeTrackingRecorderBatchedLayer = (
           let remaining = buffer.size();
 
           while (remaining > 0 && buffer.size() > 0) {
-            const batch = buffer.takeBatch(Math.min(batchSize, remaining));
+            const batch = takeEventBatch(Math.min(batchSize, remaining));
 
             if (batch.length === 0) {
               break;
@@ -671,7 +753,7 @@ export const makeTrackingRecorderBatchedLayer = (
           }
 
           while (buffer.size() >= batchSize) {
-            const batch = buffer.takeBatch(batchSize);
+            const batch = takeEventBatch(batchSize);
 
             if (batch.length === 0) {
               break;
@@ -685,7 +767,7 @@ export const makeTrackingRecorderBatchedLayer = (
       const drainAll = flushLock.withPermits(1)(
         Effect.gen(function* drainBufferedBatches() {
           while (buffer.size() > 0) {
-            const batch = buffer.takeBatch(batchSize);
+            const batch = takeEventBatch(batchSize);
 
             if (batch.length === 0) {
               break;
@@ -813,7 +895,27 @@ export const makeTrackingRecorderBatchedLayer = (
 
       const enqueue = (event: TrackingEventInput) =>
         Effect.gen(function* enqueueTrackingEvent() {
+          const { organizationId } = event.target;
+
+          if (
+            maxOrgBufferSize < maxBufferSize &&
+            (orgBufferCounts.get(organizationId) ?? 0) >= maxOrgBufferSize
+          ) {
+            droppedSinceLastLog += 1;
+            yield* maybeLogDropped;
+
+            return;
+          }
+
           const result = buffer.push(event);
+          incrementOrgCount(orgBufferCounts, organizationId);
+
+          if (result.evicted !== undefined) {
+            decrementOrgCount(
+              orgBufferCounts,
+              result.evicted.target.organizationId
+            );
+          }
 
           if (result.dropped) {
             droppedSinceLastLog += 1;

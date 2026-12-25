@@ -328,3 +328,15 @@ export const failedPreferencesPage = (
     footer,
     title: FAILED_TITLES[step],
   });
+
+/** Shown when too many preference changes are submitted in a short window. */
+export const rateLimitedPreferencesPage = (footer?: PublicPageFooter) =>
+  page({
+    body: h(
+      "p",
+      null,
+      "Too many changes were submitted. Wait a moment, then try again."
+    ),
+    footer,
+    title: "Slow down for a moment",
+  });

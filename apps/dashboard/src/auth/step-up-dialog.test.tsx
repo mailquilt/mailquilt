@@ -615,4 +615,62 @@ describe("step-up re-authentication dialog", () => {
     ).resolves.toBeDefined();
     expect(outerSubmitPasswordless).not.toHaveBeenCalled();
   });
+
+  it("shows sign-out-and-return-here flow when two-factor authentication is enabled", async () => {
+    server.use(
+      http.get("*/api/account/step-up", () =>
+        HttpResponse.json({
+          hasPassword: true,
+          socialProviders: [],
+          twoFactorEnabled: true,
+        })
+      )
+    );
+
+    renderStepUpDialog();
+
+    await expect(
+      screen.findByText(
+        `Your account uses two-factor authentication. Sign out and sign back in with your authenticator app to return straight to ${BOLT_ORG.name}.`
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("heading", { name: "Confirm your sign-in" })
+    ).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Sign out & return here" })
+    ).toBeDefined();
+    expect(screen.queryByLabelText(/Password/u)).toBeNull();
+  });
+
+  it("switches to the 2FA fallback if confirm returns TwoFactorSignInRequired (403)", async () => {
+    server.use(
+      http.get("*/api/account/step-up", () =>
+        HttpResponse.json({
+          hasPassword: true,
+          socialProviders: [],
+          twoFactorEnabled: false,
+        })
+      ),
+      http.post("*/api/account/step-up", () =>
+        HttpResponse.json({ _tag: "TwoFactorSignInRequired" }, { status: 403 })
+      )
+    );
+
+    renderStepUpDialog();
+
+    fireEvent.change(await screen.findByLabelText(/Password/u), {
+      target: { value: "correct-password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm sign-in" }));
+
+    await expect(
+      screen.findByText(
+        `Your account uses two-factor authentication. Sign out and sign back in with your authenticator app to return straight to ${BOLT_ORG.name}.`
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("heading", { name: "Confirm your sign-in" })
+    ).toBeDefined();
+  });
 });

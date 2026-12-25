@@ -1,4 +1,6 @@
 import type {
+  InsufficientRole,
+  OrganizationNotFound,
   ProviderConnectionId,
   ProviderSetupSessionId,
   SesAuthMode,
@@ -53,7 +55,11 @@ export class ProviderSetupSessions extends Context.Service<
   {
     readonly create: (
       session: NewProviderSetupSession
-    ) => Effect.Effect<StoredSetupSession, never, CurrentOrganization>;
+    ) => Effect.Effect<
+      StoredSetupSession,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
     readonly get: (
       id: ProviderSetupSessionId
     ) => Effect.Effect<

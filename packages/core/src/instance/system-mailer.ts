@@ -35,7 +35,6 @@ import {
   Option,
 } from "effect";
 
-import { CurrentUser } from "../account/current-user.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
@@ -46,6 +45,7 @@ import { SesProvider } from "../providers/ses/ses-provider.ts";
 import { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
 import { consumeRateLimit } from "../security/rate-limiter.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
+import { InstanceAdmin } from "./instance-admin.ts";
 import { PublicUrl } from "./instance-config.ts";
 import { Instance } from "./instance.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
@@ -489,10 +489,10 @@ const systemMailerDetailOf = (target: SystemMailerTarget) => {
  */
 export const sendSystemMailerTestEmail = (to: string) =>
   Effect.gen(function* sendAccountEmailTest() {
-    const user = yield* CurrentUser;
+    const admin = yield* InstanceAdmin;
 
     yield* consumeRateLimit(
-      `test-email:user:${user.id}`,
+      `test-email:user:${admin.id}`,
       SYSTEM_MAILER_TEST_EMAIL_RULE
     );
 

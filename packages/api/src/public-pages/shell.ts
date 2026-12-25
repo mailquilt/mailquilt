@@ -1,4 +1,5 @@
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
+import { emailBreakPoints } from "@repo/domain";
 import { Context } from "effect";
 import { createElement as h } from "react";
 import type { ReactNode } from "react";
@@ -240,24 +241,11 @@ export const page = ({
     "</html>",
   ].join("");
 
-const AFTER_AT_OR_DOT = /(?<=[@.])/u;
-
-// WARNING: an address may wrap only after "@" or a dot, never before its ending, as the dashboard's `Breakable` does; keep the two alike.
-const breakPoints = (address: string) => {
-  const parts = address.split(AFTER_AT_OR_DOT);
-
-  if (parts.length > 1 && parts.at(-2)?.endsWith(".")) {
-    parts.splice(-2, 2, `${parts.at(-2)}${parts.at(-1)}`);
-  }
-
-  return parts;
-};
-
 export const Email = ({ address }: { readonly address: string }) =>
   h(
     "span",
     { className: "mq-public-email" },
-    ...breakPoints(address).flatMap((part, index) =>
+    ...emailBreakPoints(address).flatMap((part, index) =>
       index === 0 ? [part] : [h("wbr", { key: `break-${index}` }), part]
     )
   );

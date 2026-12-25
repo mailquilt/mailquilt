@@ -98,6 +98,7 @@ import {
   TrackingDomainUnavailable,
   TransactionalMessageNotFound,
   TrialExtensionNotEligible,
+  TwoFactorSignInRequired,
 } from "@repo/domain";
 import { HttpApiSchema } from "effect/http-api";
 
@@ -148,6 +149,11 @@ export const InvalidPasswordError = InvalidPassword.pipe(
 /** Password step-up cannot be used because this account has no password set. */
 export const PasswordNotSetError = PasswordNotSet.pipe(
   HttpApiSchema.status(400)
+);
+
+/** Password-only step-up is refused when two-factor authentication is enabled on the account. */
+export const TwoFactorSignInRequiredError = TwoFactorSignInRequired.pipe(
+  HttpApiSchema.status(403)
 );
 
 export const MemberNotFoundError = MemberNotFound.pipe(

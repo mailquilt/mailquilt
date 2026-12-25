@@ -12,6 +12,7 @@ import {
   PasswordNotSetError,
   RateLimitedError,
   SignInRequiredError,
+  TwoFactorSignInRequiredError,
 } from "./errors.ts";
 
 /**
@@ -31,6 +32,7 @@ export class AccountApi extends HttpApiGroup.make("account")
         SignInRequiredError,
         InvalidPasswordError,
         PasswordNotSetError,
+        TwoFactorSignInRequiredError,
         RateLimitedError,
       ],
       payload: ConfirmStepUpInput,

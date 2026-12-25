@@ -150,7 +150,7 @@ const isHostAllowedForRequest = (
     pathname === "/api/internal/tls-allow" ||
     pathname === "/api/internal/metrics"
   ) {
-    return requestHostname !== publicPagesHostname;
+    return requestHostname !== null && requestHostname !== publicPagesHostname;
   }
 
   if (isSharedPublicStaticPath(pathname)) {

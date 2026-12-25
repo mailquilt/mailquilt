@@ -1,3 +1,4 @@
+import { LinkButton } from "@cloudflare/kumo/components/button";
 import { createElement as h, Fragment } from "react";
 
 import { page, PostButton } from "../public-pages/shell.ts";
@@ -56,8 +57,9 @@ export const onboardingBrokenLinkPage = (footer?: PublicPageFooter) =>
     title: "This unsubscribe link doesn’t work",
   });
 
-/** Shown if saving the opt-out failed unexpectedly. */
+/** Shown if loading the confirmation page or saving the opt-out failed unexpectedly. */
 export const onboardingFailedPage = (
+  step: "load" | "unsubscribe",
   action: string,
   footer?: PublicPageFooter
 ) =>
@@ -66,8 +68,19 @@ export const onboardingFailedPage = (
       Fragment,
       null,
       h("p", null, "Nothing changed. Try again in a moment."),
-      h(PostButton, { action, label: "Try again", variant: "primary" })
+      step === "load"
+        ? h(
+            LinkButton,
+            {
+              className: "mq-public-action",
+              href: action,
+              variant: "primary",
+            },
+            "Try again"
+          )
+        : h(PostButton, { action, label: "Try again", variant: "primary" })
     ),
     footer,
-    title: "Unsubscribing didn’t work",
+    title:
+      step === "load" ? "This page didn’t load" : "Unsubscribing didn’t work",
   });

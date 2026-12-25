@@ -1,5 +1,6 @@
 import { MailquiltApi } from "@repo/contract";
 import {
+  consumeRateLimit,
   deleteImage,
   getCachedPublicImage,
   getPublicImage,
@@ -11,7 +12,15 @@ import {
   uploadImage,
 } from "@repo/core";
 import { ImageIdSchema, OrganizationIdSchema } from "@repo/domain";
-import { Effect, Layer, Option, Schema, Stream } from "effect";
+import {
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Schema,
+  Semaphore,
+  Stream,
+} from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
@@ -19,7 +28,15 @@ import {
   authorizeOrganization,
   authorizeOrganizationWrite,
 } from "./auth/authorize.ts";
+import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { matchesIfNoneMatch } from "./http-cache.ts";
+
+const IMAGE_UPLOAD_LIMIT = {
+  max: 30,
+  window: Duration.minutes(10),
+} as const;
+
+const IMAGE_UPLOAD_SEMAPHORE = Semaphore.makeUnsafe(4);
 
 const decodeOrganizationId = Schema.decodeUnknownOption(OrganizationIdSchema);
 const decodeImageId = Schema.decodeUnknownOption(ImageIdSchema);
@@ -42,7 +59,23 @@ export const ImagesHandlers = HttpApiBuilder.group(
         )
       )
       .handle("upload", ({ params, payload, query }) =>
-        uploadImage(query.filename ?? null, Stream.orDie(payload)).pipe(
+        consumeRateLimit(
+          `image-upload:org:${params.organizationId}`,
+          IMAGE_UPLOAD_LIMIT
+        ).pipe(
+          Effect.andThen(
+            IMAGE_UPLOAD_SEMAPHORE.withPermits(1)(
+              uploadImage(query.filename ?? null, Stream.orDie(payload))
+            )
+          ),
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: IMAGE_UPLOAD_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",

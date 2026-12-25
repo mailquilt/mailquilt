@@ -24,6 +24,7 @@ import { SendGridProvider } from "../providers/sendgrid/sendgrid-provider.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
 import { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
 import { RateLimiter } from "../security/rate-limiter.ts";
+import { InstanceAdmin } from "./instance-admin.ts";
 import { PublicUrl } from "./instance-config.ts";
 import { Instance } from "./instance.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
@@ -350,6 +351,9 @@ describe("SystemMailerLive warning logs", () => {
         const sendgridCalls: string[] = [];
 
         const testDeps = Layer.mergeAll(
+          Layer.succeed(InstanceAdmin, {
+            id: UserIdSchema.make("usr_system_mailer_test"),
+          }),
           Layer.succeed(CurrentUser, {
             email: "admin@example.com",
             id: UserIdSchema.make("usr_system_mailer_test"),

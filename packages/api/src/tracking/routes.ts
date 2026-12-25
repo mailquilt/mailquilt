@@ -1,4 +1,7 @@
+import { createHash } from "node:crypto";
+
 import {
+  consumeRateLimit,
   isTrackingHostAllowed,
   makeTrackingDomainCache,
   scrubLogText,
@@ -7,12 +10,102 @@ import {
   verifyClickToken,
   verifyOpenToken,
 } from "@repo/core";
-import { Cause, DateTime, Effect, Layer, Option } from "effect";
+import { Cause, DateTime, Duration, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
+import { AuthConfig } from "../auth/config.ts";
+import { clientIpFromHeaderOrPeer } from "../client-ip.ts";
 import { tokenParam } from "../public-pages/responses.ts";
 import { extractRequestHostname } from "../request-host.ts";
 import { API_CSP } from "../security-headers.ts";
+
+const TRACK_OPEN_IP_LIMIT = {
+  max: 120,
+  window: Duration.minutes(1),
+} as const;
+
+const TRACK_OPEN_TARGET_LIMIT = {
+  max: 10,
+  window: Duration.minutes(1),
+} as const;
+
+const TRACK_CLICK_IP_LIMIT = {
+  max: 120,
+  window: Duration.minutes(1),
+} as const;
+
+const TRACK_CLICK_TARGET_LIMIT = {
+  max: 10,
+  window: Duration.minutes(1),
+} as const;
+
+const trackingTargetKey = (
+  kind: "open" | "click",
+  target:
+    | {
+        readonly organizationId: string;
+        readonly campaignId: string;
+        readonly contactId: string;
+        readonly url?: string;
+      }
+    | {
+        readonly organizationId: string;
+        readonly automationRunId: string;
+        readonly automationStepId: string;
+        readonly contactId: string;
+        readonly url?: string;
+      }
+) => {
+  const identity =
+    "campaignId" in target
+      ? `${target.organizationId}:c:${target.campaignId}:${target.contactId}:${target.url ?? ""}`
+      : `${target.organizationId}:a:${target.automationRunId}:${target.automationStepId}:${target.contactId}:${target.url ?? ""}`;
+
+  const digest = createHash("sha256")
+    .update(identity)
+    .digest("hex")
+    .slice(0, 24);
+
+  return `track-${kind}:target:${digest}`;
+};
+
+const shouldRecordTrackingEvent = (
+  kind: "open" | "click",
+  request: HttpServerRequest.HttpServerRequest,
+  targetKey: string
+) =>
+  Effect.gen(function* checkTrackingRateLimits() {
+    const authConfig = yield* AuthConfig;
+
+    const ip = Option.getOrNull(
+      clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader)
+    );
+
+    const targetLimit =
+      kind === "open" ? TRACK_OPEN_TARGET_LIMIT : TRACK_CLICK_TARGET_LIMIT;
+
+    const ipLimit =
+      kind === "open" ? TRACK_OPEN_IP_LIMIT : TRACK_CLICK_IP_LIMIT;
+
+    if (ip !== null) {
+      const ipAllowed = yield* consumeRateLimit(
+        `track-${kind}:ip:${ip}`,
+        ipLimit
+      ).pipe(
+        Effect.as(true),
+        Effect.catchTag("RateLimited", () => Effect.succeed(false))
+      );
+
+      if (!ipAllowed) {
+        return false;
+      }
+    }
+
+    return yield* consumeRateLimit(targetKey, targetLimit).pipe(
+      Effect.as(true),
+      Effect.catchTag("RateLimited", () => Effect.succeed(false))
+    );
+  });
 
 const TRANSPARENT_GIF = new Uint8Array([
   0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00,
@@ -81,17 +174,25 @@ const trackOpen = Effect.gen(function* handleTrackOpen() {
           }
 
           return Effect.gen(function* recordOpenEvent() {
-            const recorder = yield* TrackingRecorder;
-            const receivedAt = yield* DateTime.now;
-            const userAgent = request.headers["user-agent"] ?? null;
+            const shouldRecord = yield* shouldRecordTrackingEvent(
+              "open",
+              request,
+              trackingTargetKey("open", target)
+            );
 
-            yield* recorder
-              .recordOpen(target, { receivedAt, userAgent })
-              .pipe(
-                Effect.catchDefect((defect) =>
-                  logTrackingFailure("open", Cause.die(defect))
-                )
-              );
+            if (shouldRecord) {
+              const recorder = yield* TrackingRecorder;
+              const receivedAt = yield* DateTime.now;
+              const userAgent = request.headers["user-agent"] ?? null;
+
+              yield* recorder
+                .recordOpen(target, { receivedAt, userAgent })
+                .pipe(
+                  Effect.catchDefect((defect) =>
+                    logTrackingFailure("open", Cause.die(defect))
+                  )
+                );
+            }
 
             return HttpServerResponse.uint8Array(TRANSPARENT_GIF, {
               contentType: "image/gif",
@@ -120,16 +221,24 @@ const trackClick = Effect.gen(function* handleTrackClick() {
           }
 
           return Effect.gen(function* recordClickEvent() {
-            const recorder = yield* TrackingRecorder;
-            const receivedAt = yield* DateTime.now;
+            const shouldRecord = yield* shouldRecordTrackingEvent(
+              "click",
+              request,
+              trackingTargetKey("click", target)
+            );
 
-            yield* recorder
-              .recordClick(target, { receivedAt })
-              .pipe(
-                Effect.catchDefect((defect) =>
-                  logTrackingFailure("click", Cause.die(defect))
-                )
-              );
+            if (shouldRecord) {
+              const recorder = yield* TrackingRecorder;
+              const receivedAt = yield* DateTime.now;
+
+              yield* recorder
+                .recordClick(target, { receivedAt })
+                .pipe(
+                  Effect.catchDefect((defect) =>
+                    logTrackingFailure("click", Cause.die(defect))
+                  )
+                );
+            }
 
             return HttpServerResponse.redirect(target.url, {
               headers: REDIRECT_HEADERS,

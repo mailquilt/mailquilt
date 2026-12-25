@@ -88,6 +88,7 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       .handle("issues", ({ params, query }) =>
         getCampaignDeliveryIssues(params.campaignId, query).pipe(
           authorizeOrganization(params.organizationId, {
+            extraScopes: ["contacts:read"],
             role: "member",
             scope: "campaigns:read",
           })
