@@ -295,7 +295,11 @@ const buildSendBody = (messageStream: string, email: OutgoingEmail) => {
 };
 
 const classifySendError = (status: number, errorCode?: number) => {
-  if (status === 401 || errorCode === POSTMARK_AUTH_ERROR_CODE) {
+  if (
+    status === 401 ||
+    status === 403 ||
+    errorCode === POSTMARK_AUTH_ERROR_CODE
+  ) {
     return new SendFailed({
       detail: "Postmark rejected the Server API token.",
       reason: "auth",
@@ -380,7 +384,7 @@ const classifyBatchItemError = (errorCode: number) => {
 };
 
 const classifyInspectStatus = (status: number) => {
-  if (status === 401) {
+  if (status === 401 || status === 403) {
     return new SendFailed({
       detail: "Postmark rejected that Server API token.",
       reason: "auth",
@@ -595,7 +599,11 @@ export const postmarkProviderLayer = Layer.effect(
           );
 
           if (response.status < 200 || response.status >= 300) {
-            if (response.status === 401 || response.status === 422) {
+            if (
+              response.status === 401 ||
+              response.status === 403 ||
+              response.status === 422
+            ) {
               const errorText = yield* boundedErrorBodyText(response);
               const decodedError = decodeSendResponse(errorText);
 
@@ -715,7 +723,11 @@ export const postmarkProviderLayer = Layer.effect(
                 );
 
                 if (response.status < 200 || response.status >= 300) {
-                  if (response.status === 401 || response.status === 422) {
+                  if (
+                    response.status === 401 ||
+                    response.status === 403 ||
+                    response.status === 422
+                  ) {
                     const errorText = yield* boundedErrorBodyText(response);
                     const decodedError = decodeSendResponse(errorText);
 
@@ -899,7 +911,7 @@ export const postmarkProviderLayer = Layer.effect(
               )
           );
 
-          if (response.status === 401) {
+          if (response.status === 401 || response.status === 403) {
             return yield* new SendFailed({
               detail: "Postmark rejected that Server API token.",
               reason: "auth",

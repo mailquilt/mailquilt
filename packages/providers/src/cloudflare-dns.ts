@@ -5,17 +5,26 @@ import type {
 } from "@repo/core";
 import { SendFailed } from "@repo/domain";
 import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
 
 import { formatFailureDetail } from "./failure-detail.ts";
+import {
+  boundedBodyText,
+  drainResponse,
+  makeCachedHostCheck,
+} from "./provider-http.ts";
 import { unanswered } from "./unanswered.ts";
 
 const REQUEST_TIMEOUT = Duration.seconds(30);
 
 const PROVIDER = "Cloudflare DNS";
 
-const BASE_URL = "https://api.cloudflare.com/client/v4";
+const CLOUDFLARE_HOST = "api.cloudflare.com";
+
+const HTTPS_PORT = 443;
+
+const BASE_URL = `https://${CLOUDFLARE_HOST}/client/v4`;
 
 const HEADER_SAFE_TOKEN = /^[\u0020-\u007E]+$/u;
 
@@ -60,13 +69,19 @@ const decodeRefusal = Schema.decodeUnknownOption(
   Schema.fromJsonString(Refusal)
 );
 
-const decodeZones = Schema.decodeUnknownOption(ZonesResponse);
+const decodeZones = Schema.decodeUnknownOption(
+  Schema.fromJsonString(ZonesResponse)
+);
 
-const decodeDnsRecords = Schema.decodeUnknownOption(DnsRecordsResponse);
+const decodeDnsRecords = Schema.decodeUnknownOption(
+  Schema.fromJsonString(DnsRecordsResponse)
+);
 
 const refusal = (response: HttpClientResponse.HttpClientResponse) =>
   Effect.gen(function* readRefusal() {
-    const text = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
+    const text = yield* boundedBodyText(response, PROVIDER).pipe(
+      Effect.orElseSucceed(() => "")
+    );
 
     const errors = Option.match(decodeRefusal(text), {
       onNone: () => [],
@@ -126,6 +141,7 @@ export const cloudflareDnsLayer = Layer.effect(
   CloudflareDns,
   Effect.gen(function* cloudflareDns() {
     const http = yield* HttpClient.HttpClient;
+    const checkCachedHost = yield* makeCachedHostCheck(PROVIDER);
 
     const execute = (
       token: Redacted.Redacted<string>,
@@ -138,9 +154,14 @@ export const cloudflareDnsLayer = Layer.effect(
           return yield* INVALID_TOKEN;
         }
 
+        yield* checkCachedHost(CLOUDFLARE_HOST, HTTPS_PORT);
+
         const response = yield* http
           .execute(HttpClientRequest.bearerToken(request, apiToken))
           .pipe(
+            Effect.provideService(FetchHttpClient.RequestInit, {
+              redirect: "manual",
+            }),
             Effect.catchTag("HttpClientError", (error) =>
               Effect.fail(toSendFailedOnly(unanswered(PROVIDER, error)))
             )
@@ -171,7 +192,7 @@ export const cloudflareDnsLayer = Layer.effect(
             payload.priority = record.priority ?? 10;
           }
 
-          yield* execute(
+          const response = yield* execute(
             apiToken,
             HttpClientRequest.post(
               `${BASE_URL}/zones/${encodeURIComponent(zoneId)}/dns_records`
@@ -182,6 +203,8 @@ export const cloudflareDnsLayer = Layer.effect(
               )
             )
           );
+
+          yield* drainResponse(response);
         }),
 
       findZone: (apiToken, domain) =>
@@ -194,7 +217,7 @@ export const cloudflareDnsLayer = Layer.effect(
               )
             );
 
-            const parsed = yield* response.json.pipe(
+            const parsed = yield* boundedBodyText(response, PROVIDER).pipe(
               Effect.map(decodeZones),
               Effect.orElseSucceed(() => Option.none())
             );
@@ -226,7 +249,7 @@ export const cloudflareDnsLayer = Layer.effect(
             )
           );
 
-          const parsed = yield* response.json.pipe(
+          const parsed = yield* boundedBodyText(response, PROVIDER).pipe(
             Effect.map(decodeDnsRecords),
             Effect.orElseSucceed(() => Option.none())
           );

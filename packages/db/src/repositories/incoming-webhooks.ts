@@ -79,6 +79,8 @@ import {
 
 const PRUNE_BATCH_SIZE = 5000;
 
+const MAX_PRUNE_CHUNKS_PER_RUN = 200;
+
 const LAST_RECEIVED_THROTTLE_SECONDS = 60;
 
 const SECRET_CACHE_TTL_MS = 15_000;
@@ -1169,7 +1171,7 @@ export const IncomingWebhooksLive = Layer.effect(
           const cutoffDate = DateTime.toDateUtc(now);
           let totalDeleted = 0;
 
-          for (;;) {
+          for (let chunk = 0; chunk < MAX_PRUNE_CHUNKS_PER_RUN; chunk += 1) {
             const { rows } = yield* db
               .execute<{ readonly deleted: number }>(sql`
                 with doomed as (
@@ -1194,15 +1196,17 @@ export const IncomingWebhooksLive = Layer.effect(
             totalDeleted += deleted;
 
             if (deleted < PRUNE_BATCH_SIZE) {
-              return totalDeleted;
+              break;
             }
           }
+
+          return totalDeleted;
         }),
 
       pruneOverflowDeliveries: Effect.gen(function* pruneDeliveries() {
         let totalDeleted = 0;
 
-        for (;;) {
+        for (let chunk = 0; chunk < MAX_PRUNE_CHUNKS_PER_RUN; chunk += 1) {
           const { rows } = yield* db
             .execute<{ readonly deleted: number }>(sql`
               with overflowing_webhooks as (
@@ -1243,9 +1247,11 @@ export const IncomingWebhooksLive = Layer.effect(
           totalDeleted += deleted;
 
           if (deleted < PRUNE_BATCH_SIZE) {
-            return totalDeleted;
+            break;
           }
         }
+
+        return totalDeleted;
       }),
 
       recordDelivery: (input) =>

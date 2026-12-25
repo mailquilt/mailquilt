@@ -24,6 +24,7 @@ import {
   newProviderConnectionId,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
+  ProviderConnectionNotFound,
   UserIdSchema,
 } from "@repo/domain";
 import {
@@ -47,6 +48,7 @@ import { GenericContainer, Wait } from "testcontainers";
 import {
   IMAGE_CACHE_EVICT_CHANNEL,
   makeRedisCacheInvalidationLayer,
+  RedisCacheInvalidationPublisherLive,
   SIGNUP_PAGE_CACHE_EVICT_CHANNEL,
   TRACKING_CACHE_EVICT_CHANNEL,
 } from "../src/cache-invalidation-redis.ts";
@@ -347,8 +349,31 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
         let singleFallbacks = 0;
         let batchFallbacks = 0;
 
+        const dummyConnection = {
+          bounceMailbox: null,
+          createdAt: baseTime,
+          defaultForCampaigns: false,
+          defaultForTransactional: false,
+          emailsPerMinute: 60,
+          from: { email: "news@example.com", name: null },
+          id: CONN_A,
+          name: "Test",
+          organizationId: ORG_A,
+          provider: "smtp" as const,
+          ratePerMinute: 60,
+          signsIn: false,
+          smtp: {
+            host: "smtp.example.com",
+            port: 587,
+            security: "starttls" as const,
+          },
+          updatedAt: baseTime,
+          webhookConfigured: false,
+        };
+
         const underlying = {
           extraMethod: () => "preserved",
+          get: () => Effect.succeed(dummyConnection),
           takeSendSlot: () => {
             singleFallbacks += 1;
 
@@ -421,6 +446,111 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
 
         assert.notInclude(captured.logs.join("\n"), "slot_secret");
         assert.include(captured.logs.join("\n"), "[redacted-redis-url]");
+      })
+  );
+
+  vitestIt.effect(
+    "wrapProviderConnectionsWithRedisSendSlots returns Option.none() without calling Redis when connection is deleted or foreign",
+    () =>
+      Effect.gen(function* rejectsMissingConnection() {
+        const baseTime = DateTime.makeUnsafe("2026-12-20T00:00:00Z");
+        let evalCalls = 0;
+
+        const missingUnderlying = {
+          get: () => Effect.fail(new ProviderConnectionNotFound()),
+          takeSendSlot: () => Effect.die("must not fall back"),
+          takeSendSlots: () => Effect.die("must not fall back"),
+        };
+
+        const connection: RedisConnection = {
+          eval: () => {
+            evalCalls += 1;
+
+            return Promise.resolve("0");
+          },
+          evalSha: () => {
+            evalCalls += 1;
+
+            return Promise.resolve("0");
+          },
+          openSubscriber: () => Effect.fail(new Error("unused")),
+          publish: () => Promise.resolve(0),
+        };
+
+        const wrapped = wrapProviderConnectionsWithRedisSendSlots(
+          missingUnderlying,
+          connection
+        );
+
+        const single = yield* wrapped
+          .takeSendSlot(CONN_A, Duration.millis(100), baseTime)
+          .pipe(Effect.provide(withOrg(ORG_A)));
+
+        const batch = yield* wrapped
+          .takeSendSlots(CONN_A, Duration.millis(100), 5, baseTime)
+          .pipe(Effect.provide(withOrg(ORG_A)));
+
+        assert.isTrue(Option.isNone(single));
+        assert.isTrue(Option.isNone(batch));
+        assert.strictEqual(evalCalls, 0);
+      })
+  );
+
+  vitestIt.effect(
+    "RedisCacheInvalidationPublisherLive publishes invalidations without opening a subscriber socket",
+    () =>
+      Effect.gen(function* verifiesPublishOnlyMode() {
+        let subscriberOpened = false;
+
+        const published: { readonly channel: string; readonly body: string }[] =
+          [];
+
+        const redisConn: RedisConnection = {
+          eval: () => Promise.resolve("0"),
+          evalSha: () => Promise.resolve("0"),
+          openSubscriber: () => {
+            subscriberOpened = true;
+
+            return Effect.fail(new Error("must not subscribe"));
+          },
+          publish: (channel, body) => {
+            published.push({ body, channel });
+
+            return Promise.resolve(1);
+          },
+        };
+
+        yield* Effect.scoped(
+          Effect.gen(function* runPublisher() {
+            const images = yield* ImageCache;
+            const tracking = yield* TrackingDomainCache;
+            const signup = yield* SignupPageCache;
+
+            images.evictOrganization(ORG_A);
+            tracking.invalidateOrganization(ORG_A);
+            signup.invalidateOrganization(ORG_A);
+
+            yield* Effect.promise(() => delay(15));
+          }).pipe(
+            Effect.provide(
+              RedisCacheInvalidationPublisherLive.pipe(
+                Layer.provide(
+                  Layer.succeed(OptionalRedisClient, Option.some(redisConn))
+                )
+              )
+            )
+          )
+        );
+
+        assert.isFalse(subscriberOpened);
+        assert.deepStrictEqual(
+          published.map((item) => item.channel).toSorted(),
+          [
+            IMAGE_CACHE_EVICT_CHANNEL,
+            SIGNUP_PAGE_CACHE_EVICT_CHANNEL,
+            TRACKING_CACHE_EVICT_CHANNEL,
+          ].toSorted()
+        );
       })
   );
 
@@ -762,7 +892,12 @@ layer(IntegrationDepsLive, { timeout: "2 minutes" })(
           const seeded = yield* Effect.gen(function* seedOrgAndConnection() {
             const sql = yield* SqlClient.SqlClient;
             const orgId = yield* newOrganizationId;
+            const otherOrgId = yield* newOrganizationId;
             const connId = yield* newProviderConnectionId;
+            const connBatchId = yield* newProviderConnectionId;
+            const fractionalConnId = yield* newProviderConnectionId;
+            const foreignConnId = yield* newProviderConnectionId;
+            const unseededConnId = yield* newProviderConnectionId;
             const userId = UserIdSchema.make("usr_redis_send_slots_test");
 
             yield* sql`
@@ -771,20 +906,43 @@ layer(IntegrationDepsLive, { timeout: "2 minutes" })(
             `;
             yield* sql`
               insert into organizations (id, name)
-              values (${orgId}, 'Acme')
+              values (${orgId}, 'Acme'), (${otherOrgId}, 'Other Org')
             `;
             yield* sql`
               insert into provider_connections (
                 id, organization_id, name, provider, from_email, settings, emails_per_minute
               )
-              values (
-                ${connId}, ${orgId}, 'SMTP', 'smtp', 'news@example.com',
-                '{"host":"smtp.example.com","port":587,"security":"starttls"}'::jsonb,
-                600
-              )
+              values
+                (
+                  ${connId}, ${orgId}, 'SMTP', 'smtp', 'news@example.com',
+                  '{"host":"smtp.example.com","port":587,"security":"starttls"}'::jsonb,
+                  600
+                ),
+                (
+                  ${connBatchId}, ${orgId}, 'SMTP Batch', 'smtp', 'batch@example.com',
+                  '{"host":"smtp.example.com","port":587,"security":"starttls"}'::jsonb,
+                  600
+                ),
+                (
+                  ${fractionalConnId}, ${orgId}, 'SMTP Fractional', 'smtp', 'frac@example.com',
+                  '{"host":"smtp.example.com","port":587,"security":"starttls"}'::jsonb,
+                  700
+                ),
+                (
+                  ${foreignConnId}, ${otherOrgId}, 'Foreign SMTP', 'smtp', 'foreign@example.com',
+                  '{"host":"smtp.example.com","port":587,"security":"starttls"}'::jsonb,
+                  600
+                )
             `;
 
-            return { connId, orgId };
+            return {
+              connBatchId,
+              connId,
+              foreignConnId,
+              fractionalConnId,
+              orgId,
+              unseededConnId,
+            };
           }).pipe(
             Effect.provide(
               Layer.mergeAll(
@@ -823,28 +981,34 @@ layer(IntegrationDepsLive, { timeout: "2 minutes" })(
                 { concurrency: "unbounded" }
               ).pipe(Effect.provide(withOrg(seeded.orgId)));
 
-              const connBatchId = yield* newProviderConnectionId.pipe(
-                Effect.provide(SecureRandom.layerWebCrypto)
-              );
-
               const lease1 = yield* connections
-                .takeSendSlots(connBatchId, Duration.millis(100), 4, baseTime)
+                .takeSendSlots(
+                  seeded.connBatchId,
+                  Duration.millis(100),
+                  4,
+                  baseTime
+                )
                 .pipe(Effect.provide(withOrg(seeded.orgId)));
 
               const lease2 = yield* connections
-                .takeSendSlots(connBatchId, Duration.millis(100), 3, baseTime)
+                .takeSendSlots(
+                  seeded.connBatchId,
+                  Duration.millis(100),
+                  3,
+                  baseTime
+                )
                 .pipe(Effect.provide(withOrg(seeded.orgId)));
-
-              const fractionalConnId = yield* newProviderConnectionId.pipe(
-                Effect.provide(SecureRandom.layerWebCrypto)
-              );
 
               const fractionalStep = Duration.millis(60_000 / 700);
               const fractionalSlots: number[] = [];
 
               for (let idx = 0; idx < 7; idx += 1) {
                 const slot = yield* connections
-                  .takeSendSlot(fractionalConnId, fractionalStep, baseTime)
+                  .takeSendSlot(
+                    seeded.fractionalConnId,
+                    fractionalStep,
+                    baseTime
+                  )
                   .pipe(Effect.provide(withOrg(seeded.orgId)));
 
                 if (Option.isSome(slot)) {
@@ -855,6 +1019,40 @@ layer(IntegrationDepsLive, { timeout: "2 minutes" })(
                 }
               }
 
+              const missingSingle = yield* connections
+                .takeSendSlot(
+                  seeded.unseededConnId,
+                  Duration.millis(100),
+                  baseTime
+                )
+                .pipe(Effect.provide(withOrg(seeded.orgId)));
+
+              const missingBatch = yield* connections
+                .takeSendSlots(
+                  seeded.unseededConnId,
+                  Duration.millis(100),
+                  2,
+                  baseTime
+                )
+                .pipe(Effect.provide(withOrg(seeded.orgId)));
+
+              const foreignSingle = yield* connections
+                .takeSendSlot(
+                  seeded.foreignConnId,
+                  Duration.millis(100),
+                  baseTime
+                )
+                .pipe(Effect.provide(withOrg(seeded.orgId)));
+
+              const foreignBatch = yield* connections
+                .takeSendSlots(
+                  seeded.foreignConnId,
+                  Duration.millis(100),
+                  2,
+                  baseTime
+                )
+                .pipe(Effect.provide(withOrg(seeded.orgId)));
+
               const [rlRow] = yield* sql<{ readonly count: number }>`
                 select count(*)::int as count from rate_limits
               `;
@@ -864,15 +1062,21 @@ layer(IntegrationDepsLive, { timeout: "2 minutes" })(
               `;
 
               return {
-                connBatchId,
+                connBatchId: seeded.connBatchId,
                 concurrentSlots,
+                foreignBatch,
+                foreignConnId: seeded.foreignConnId,
+                foreignSingle,
                 fractionalSlots,
                 lease1,
                 lease2,
+                missingBatch,
+                missingSingle,
                 pgRateLimitRows: rlRow?.count ?? -1,
                 pgSendSlotRows: slotRow?.count ?? -1,
                 rl1Allowed: rl1.allowed,
                 rl2Allowed: rl2.allowed,
+                unseededConnId: seeded.unseededConnId,
               };
             }
           ).pipe(
@@ -887,6 +1091,21 @@ layer(IntegrationDepsLive, { timeout: "2 minutes" })(
           assert.isFalse(autoRedisResult.rl2Allowed);
           assert.strictEqual(autoRedisResult.pgRateLimitRows, 0);
           assert.strictEqual(autoRedisResult.pgSendSlotRows, 0);
+          assert.isTrue(Option.isNone(autoRedisResult.missingSingle));
+          assert.isTrue(Option.isNone(autoRedisResult.missingBatch));
+          assert.isTrue(Option.isNone(autoRedisResult.foreignSingle));
+          assert.isTrue(Option.isNone(autoRedisResult.foreignBatch));
+
+          const rejectedKeys = yield* withRawRedis(redisUrl, async (raw) => [
+            await raw.get(
+              `${SEND_SLOT_KEY_PREFIX}${autoRedisResult.unseededConnId}`
+            ),
+            await raw.get(
+              `${SEND_SLOT_KEY_PREFIX}${autoRedisResult.foreignConnId}`
+            ),
+          ]);
+
+          assert.deepStrictEqual(rejectedKeys, [null, null]);
 
           const sortedOffsets = autoRedisResult.concurrentSlots
             .flatMap((slot) =>

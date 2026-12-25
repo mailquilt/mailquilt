@@ -23,6 +23,8 @@ import { contactEventIdempotency, contactEvents, contacts } from "../schema.ts";
 
 const PRUNE_BATCH_SIZE = 5000;
 
+const MAX_PRUNE_CHUNKS_PER_RUN = 200;
+
 const MAX_EVENT_NAMES = 200;
 
 const MAX_PROPERTY_KEYS_PER_EVENT = 25;
@@ -467,7 +469,7 @@ export const ContactEventsLive = Layer.effect(
           const cutoffDate = DateTime.toDateUtc(now);
           let totalDeleted = 0;
 
-          for (;;) {
+          for (let chunk = 0; chunk < MAX_PRUNE_CHUNKS_PER_RUN; chunk += 1) {
             const { rows } = yield* db
               .execute<{ readonly deleted: number }>(sql`
                 with doomed as (
@@ -493,9 +495,11 @@ export const ContactEventsLive = Layer.effect(
             totalDeleted += deleted;
 
             if (deleted < PRUNE_BATCH_SIZE) {
-              return totalDeleted;
+              break;
             }
           }
+
+          return totalDeleted;
         }),
 
       record: (input) =>

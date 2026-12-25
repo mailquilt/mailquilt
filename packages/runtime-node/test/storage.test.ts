@@ -114,8 +114,8 @@ describe("S3 storage adapter", () => {
           return new Response(null, { status: 200 });
         }
 
-        if (request.method === "GET") {
-          return new Response(body, {
+        if (request.method === "GET" || request.method === "HEAD") {
+          return new Response(request.method === "HEAD" ? null : body, {
             headers: { "content-type": "image/png" },
             status: 200,
           });
@@ -137,10 +137,10 @@ describe("S3 storage adapter", () => {
 
           if (Option.isSome(got)) {
             assert.deepStrictEqual([...got.value.body], [...body]);
-            assert.isAbove(got.value.contentType.length, 0);
+            assert.strictEqual(got.value.contentType, "image/png");
           }
 
-          assert.strictEqual(recorded.length, 3);
+          assert.strictEqual(recorded.length, 4);
 
           for (const req of recorded) {
             assert.strictEqual(
@@ -157,7 +157,8 @@ describe("S3 storage adapter", () => {
           assert.strictEqual(recorded[0]?.contentType, "image/png");
           assert.deepStrictEqual([...(recorded[0]?.body ?? [])], [...body]);
           assert.strictEqual(recorded[1]?.method, "GET");
-          assert.strictEqual(recorded[2]?.method, "DELETE");
+          assert.strictEqual(recorded[2]?.method, "HEAD");
+          assert.strictEqual(recorded[3]?.method, "DELETE");
         }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
     );
   });
@@ -256,6 +257,92 @@ describe("S3 storage adapter", () => {
           }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
       );
     }
+  );
+
+  it.effect(
+    "getStream resolves real content-type via stat on extensionless keys and times out on stalled subsequent chunks",
+    () =>
+      Effect.gen(function* testStreamMimeAndChunkTimeout() {
+        const partA = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+
+        yield* withS3Server(
+          (request) =>
+            new Response(request.method === "HEAD" ? null : partA, {
+              headers: { "content-type": "image/webp" },
+              status: 200,
+            }),
+          (endpoint) =>
+            Effect.gen(function* checkStreamMime() {
+              const storage = yield* Storage;
+
+              if (storage.getStream === undefined) {
+                return assert.fail("Expected getStream");
+              }
+
+              const result = yield* storage.getStream(
+                "organizations/org_1/images/img_no_ext"
+              );
+
+              assert.isTrue(Option.isSome(result));
+
+              if (Option.isSome(result)) {
+                assert.strictEqual(result.value.contentType, "image/webp");
+                yield* Stream.runDrain(result.value.body);
+              }
+            }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
+        );
+
+        const chunkTimeoutError = yield* withS3Server(
+          (request) => {
+            if (request.method === "HEAD") {
+              return new Response(null, {
+                headers: { "content-type": "image/png" },
+                status: 200,
+              });
+            }
+
+            return new Response(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(partA);
+                },
+              }),
+              {
+                headers: { "content-type": "image/png" },
+                status: 200,
+              }
+            );
+          },
+          (endpoint) =>
+            Effect.gen(function* stallSecondChunk() {
+              const storage = yield* Storage;
+
+              if (storage.getStream === undefined) {
+                return assert.fail("Expected getStream");
+              }
+
+              const result = yield* storage.getStream("stream-stall-chunk-2");
+
+              assert.isTrue(Option.isSome(result));
+
+              if (Option.isNone(result)) {
+                return assert.fail("Expected Some stream");
+              }
+
+              const fiber = yield* Effect.flip(
+                Stream.runDrain(result.value.body)
+              ).pipe(Effect.forkChild);
+
+              yield* TestClock.adjust("31 seconds");
+
+              return yield* Fiber.join(fiber);
+            }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
+        );
+
+        assert.strictEqual(chunkTimeoutError._tag, "StorageError");
+        assert.strictEqual(chunkTimeoutError.reason, "unavailable");
+        assert.include(chunkTimeoutError.detail, "timed out");
+      })
   );
 
   it.effect("maps 5xx and 403 responses to StorageError", () =>

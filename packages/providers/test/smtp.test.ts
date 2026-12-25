@@ -1924,4 +1924,85 @@ describe("SMTP connection pooling", () => {
         assert.strictEqual(server.openSockets(), 0);
       })
   );
+
+  it.effect(
+    "redacts SMTP username and password from SendFailed.detail when echoed by the server",
+    () =>
+      Effect.gen(function* redactsCredentialsFromError() {
+        const secretUser = "user-aaaaaaaa";
+        const secretPass = "pass-aaaaaaaa";
+
+        const port = yield* scriptedServer(
+          (command) => {
+            if (command === "EHLO") {
+              return "250-local.test\r\n250 AUTH PLAIN";
+            }
+
+            if (command === "AUTH") {
+              return `535 Authentication failed for ${secretUser} using ${secretPass}`;
+            }
+
+            return everythingOk(command);
+          },
+          (socket) => socket.write("250 OK\r\n")
+        );
+
+        const guard = countingLocalGuard();
+
+        const smtp: SmtpSettings = {
+          credentials: Option.some({
+            password: Redacted.make(secretPass),
+            username: Redacted.make(secretUser),
+          }),
+          server: { host: LOCAL_HOST, port, security: "none" },
+        };
+
+        const error = yield* Effect.gen(function* sendWithEchoedCreds() {
+          const provider = yield* SmtpProvider;
+
+          return yield* provider.send(smtp, emailTo("alice@example.com"));
+        }).pipe(
+          Effect.provide(smtpProviderLayer().pipe(Layer.provide(guard.layer))),
+          Effect.flip
+        );
+
+        assert.strictEqual(error._tag, "SendFailed");
+
+        if (error._tag === "SendFailed") {
+          assert.notInclude(error.detail, secretUser);
+          assert.notInclude(error.detail, secretPass);
+        }
+      })
+  );
+
+  it.effect(
+    "closes the underlying SMTPConnection socket when verify() is cancelled mid-handshake",
+    () =>
+      Effect.gen(function* verifyClosesSocketOnCancel() {
+        const connected = yield* Latch.make();
+        const closed = yield* Latch.make();
+
+        const port = yield* localServer((socket) => {
+          socket.once("close", () => {
+            Effect.runSync(closed.open);
+          });
+          Effect.runSync(connected.open);
+        });
+
+        const guard = countingLocalGuard();
+
+        const fiber = yield* Effect.gen(function* runVerify() {
+          const provider = yield* SmtpProvider;
+
+          return yield* provider.verify(toLocal(port));
+        }).pipe(
+          Effect.provide(smtpProviderLayer().pipe(Layer.provide(guard.layer))),
+          Effect.forkChild
+        );
+
+        yield* connected.await;
+        yield* Fiber.interrupt(fiber);
+        yield* closed.await;
+      })
+  );
 });

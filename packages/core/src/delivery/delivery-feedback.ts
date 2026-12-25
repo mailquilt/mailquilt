@@ -97,12 +97,16 @@ export class DeliveryFeedback extends Context.Service<
      * changes nothing. Feedback about an email this Organization sent
      * records its delivery event, updates Campaign totals, Suppresses the
      * address by the Suppression rules, and evaluates automatic Campaign pause
-     * once `sent >= 100`. Returns `Some` only on the single atomic transition
-     * that pauses the Campaign.
+     * once `sent >= 100`. Optional `additionalClaims` (such as a Mailgun
+     * signature token replay ID) are claimed atomically inside the same
+     * transaction, returning `None` without recording if any claim already
+     * exists. Returns `Some` only on the single atomic transition that pauses
+     * the Campaign.
      */
     readonly record: (
       message: ReceivedWebhookEvent,
-      feedback: ProviderFeedback
+      feedback: ProviderFeedback,
+      additionalClaims?: readonly ReceivedWebhookEvent[]
     ) => Effect.Effect<
       Option.Option<AutoPausedCampaign>,
       never,
@@ -120,6 +124,20 @@ export class DeliveryFeedback extends Context.Service<
       items: readonly DeliveryFeedbackBatchItem[]
     ) => Effect.Effect<
       readonly AutoPausedCampaign[],
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Same as `recordBatch`, also returning how many items were newly matched
+     * and recorded (excluding deduplicated or unmatched items).
+     */
+    readonly recordBatchWithCount?: (
+      items: readonly DeliveryFeedbackBatchItem[]
+    ) => Effect.Effect<
+      {
+        readonly autoPaused: readonly AutoPausedCampaign[];
+        readonly recordedCount: number;
+      },
       never,
       CurrentOrganization
     >;

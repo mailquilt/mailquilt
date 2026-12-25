@@ -101,6 +101,7 @@ const decodeSignupPageEvictMessage = Schema.decodeUnknownOption(
 export interface RedisCacheInvalidationOptions {
   readonly commandTimeoutMs?: number;
   readonly originId?: string;
+  readonly publishOnly?: boolean;
 }
 
 /**
@@ -216,71 +217,79 @@ export const makeRedisCacheInvalidationLayer = (
         localSignupPageCache.value.clear();
       };
 
-      yield* Effect.acquireRelease(
-        connection.openSubscriber().pipe(
-          Effect.flatMap((subscriber) =>
-            Effect.tryPromise({
-              catch: (cause) => cause,
-              try: async () => {
-                await subscriber.subscribe(
-                  IMAGE_CACHE_EVICT_CHANNEL,
-                  (message) => {
-                    handleImageMessage(message);
-                  }
-                );
+      const publishOnly = options?.publishOnly ?? false;
 
-                await subscriber.subscribe(
-                  TRACKING_CACHE_EVICT_CHANNEL,
-                  (message) => {
-                    handleTrackingMessage(message);
-                  }
-                );
-
-                if (Option.isSome(localSignupPageCache)) {
-                  await subscriber.subscribe(
-                    SIGNUP_PAGE_CACHE_EVICT_CHANNEL,
-                    (message) => {
-                      handleSignupPageMessage(message);
-                    }
-                  );
-                }
-
-                return subscriber;
-              },
-            }).pipe(
-              Effect.timeoutOrElse({
-                duration: Duration.millis(REDIS_COMMAND_TIMEOUT_MS),
-                orElse: () =>
-                  Effect.fail(
-                    new Error(
-                      `Redis Pub/Sub subscribe timed out after ${REDIS_COMMAND_TIMEOUT_MS}ms`
-                    )
-                  ),
-              }),
-              Effect.onError(() =>
-                Effect.promise(() => subscriber.close().catch(Fn.constVoid))
-              )
-            )
-          ),
-          Effect.map(Option.some),
-          Effect.catch((error) =>
-            Effect.logWarning(
-              "Redis Pub/Sub cache invalidation subscriber failed to start; falling back to local cache TTLs"
-            ).pipe(
-              Effect.annotateLogs({ reason: scrubRedisError(error) }),
-              Effect.as(Option.none())
-            )
+      yield* publishOnly
+        ? Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              closing = true;
+            })
           )
-        ),
-        (maybeSubscriber) =>
-          Effect.promise(async () => {
-            closing = true;
+        : Effect.acquireRelease(
+            connection.openSubscriber().pipe(
+              Effect.flatMap((subscriber) =>
+                Effect.tryPromise({
+                  catch: (cause) => cause,
+                  try: async () => {
+                    await subscriber.subscribe(
+                      IMAGE_CACHE_EVICT_CHANNEL,
+                      (message) => {
+                        handleImageMessage(message);
+                      }
+                    );
 
-            if (Option.isSome(maybeSubscriber)) {
-              await maybeSubscriber.value.close();
-            }
-          }).pipe(Effect.ignore)
-      );
+                    await subscriber.subscribe(
+                      TRACKING_CACHE_EVICT_CHANNEL,
+                      (message) => {
+                        handleTrackingMessage(message);
+                      }
+                    );
+
+                    if (Option.isSome(localSignupPageCache)) {
+                      await subscriber.subscribe(
+                        SIGNUP_PAGE_CACHE_EVICT_CHANNEL,
+                        (message) => {
+                          handleSignupPageMessage(message);
+                        }
+                      );
+                    }
+
+                    return subscriber;
+                  },
+                }).pipe(
+                  Effect.timeoutOrElse({
+                    duration: Duration.millis(REDIS_COMMAND_TIMEOUT_MS),
+                    orElse: () =>
+                      Effect.fail(
+                        new Error(
+                          `Redis Pub/Sub subscribe timed out after ${REDIS_COMMAND_TIMEOUT_MS}ms`
+                        )
+                      ),
+                  }),
+                  Effect.onError(() =>
+                    Effect.promise(() => subscriber.close().catch(Fn.constVoid))
+                  )
+                )
+              ),
+              Effect.map(Option.some),
+              Effect.catch((error) =>
+                Effect.logWarning(
+                  "Redis Pub/Sub cache invalidation subscriber failed to start; falling back to local cache TTLs"
+                ).pipe(
+                  Effect.annotateLogs({ reason: scrubRedisError(error) }),
+                  Effect.as(Option.none())
+                )
+              )
+            ),
+            (maybeSubscriber) =>
+              Effect.promise(async () => {
+                closing = true;
+
+                if (Option.isSome(maybeSubscriber)) {
+                  await maybeSubscriber.value.close();
+                }
+              }).pipe(Effect.ignore)
+          );
 
       const publishBestEffort = (
         channel: string,
@@ -419,9 +428,74 @@ export const makeRedisCacheInvalidationLayer = (
     })
   );
 
+const noOpImageCache: ImageCacheService = {
+  evict: Fn.constVoid,
+  evictOrganization: Fn.constVoid,
+  get: () => Effect.succeed(undefined),
+  getOrLoad: (_orgId, _imageId, load) => load(),
+  getOrLoadMeta: (_orgId, _imageId, load) => load(),
+  maxBytes: 0,
+  maxItemBytes: 0,
+  ttlMs: 0,
+};
+
+const noOpTrackingDomainCache: TrackingDomainCacheService = {
+  clear: Fn.constVoid,
+  getOrLoadOrgTrackingDomain: (_orgId, load) => load(),
+  getOrLoadTlsAllowed: (_host, load) => load(),
+  getOrLoadTlsAllowedSnapshot: (load) => load(),
+  invalidateHost: Fn.constVoid,
+  invalidateOrganization: Fn.constVoid,
+};
+
+const noOpSignupPageCache: SignupPageCacheService = {
+  clear: Fn.constVoid,
+  getOrLoad: (_slug, load) => load(),
+  invalidateOrganization: Fn.constVoid,
+  invalidateSlug: Fn.constVoid,
+};
+
 /**
  * Default Redis Pub/Sub cache invalidation layer for `all` and `api` replicas.
- * Mount only in HTTP-serving modes; `worker` mode does not run caches or open
- * a Pub/Sub subscriber socket.
  */
 export const RedisCacheInvalidationLive = makeRedisCacheInvalidationLayer();
+
+const makePublishOnlyInvalidationLayer = () =>
+  Layer.effectContext(
+    Effect.gen(function* buildPublishOnly() {
+      const base = yield* Layer.build(
+        makeRedisCacheInvalidationLayer({ publishOnly: true }).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(ImageCache, noOpImageCache),
+              Layer.succeed(TrackingDomainCache, noOpTrackingDomainCache),
+              Layer.succeed(SignupPageCache, noOpSignupPageCache)
+            )
+          )
+        )
+      );
+
+      return Context.make(ImageCache, Context.get(base, ImageCache)).pipe(
+        Context.add(
+          TrackingDomainCache,
+          Context.get(base, TrackingDomainCache)
+        ),
+        Context.add(
+          SignupPageCache,
+          Option.getOrElse(
+            Context.getOption(base, SignupPageCache),
+            () => noOpSignupPageCache
+          )
+        )
+      );
+    })
+  );
+
+/**
+ * Publish-only Redis Pub/Sub cache invalidation layer for `worker` replicas.
+ * Never opens a Pub/Sub subscriber socket or caches entries in memory, while
+ * letting background maintenance jobs (`maintainBillingLifecycle`) broadcast
+ * `read_only` and purge invalidations to all HTTP-serving replicas.
+ */
+export const RedisCacheInvalidationPublisherLive =
+  makePublishOnlyInvalidationLayer();

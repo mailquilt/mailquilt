@@ -33,6 +33,7 @@ import type { Deferred, Exit } from "effect";
 import { NetAddress } from "effect/net";
 import { createTransport } from "nodemailer";
 import type { SMTPPoolOptions, SMTPTransportOptions } from "nodemailer";
+import SMTPConnection from "nodemailer/lib/smtp-connection";
 
 import { formatFailureDetail } from "./failure-detail.ts";
 import { singleFlight } from "./provider-http.ts";
@@ -228,7 +229,10 @@ const showsNotTaken = ({
   syscall === "connect" ||
   (code === "ETIMEDOUT" && BEFORE_GREETING_TIMEOUTS.has(timeoutType));
 
-const toSendFailed = (error: typeof NodemailerError.Type) => {
+const toSendFailed = (
+  error: typeof NodemailerError.Type,
+  secrets: readonly string[] = []
+) => {
   const {
     code = "",
     command,
@@ -264,16 +268,20 @@ const toSendFailed = (error: typeof NodemailerError.Type) => {
   return new SendFailed({
     detail: formatFailureDetail(
       message,
-      "The SMTP server didn't accept the email."
+      "The SMTP server didn't accept the email.",
+      secrets
     ),
     reason,
   });
 };
 
-const toSendFailure = (parsed: Option.Option<typeof NodemailerError.Type>) => {
+const toSendFailure = (
+  parsed: Option.Option<typeof NodemailerError.Type>,
+  secrets: readonly string[] = []
+) => {
   const error = Option.getOrElse(parsed, () => UNKNOWN_ERROR);
 
-  const failed = toSendFailed(error);
+  const failed = toSendFailed(error, secrets);
 
   if (showsNotTaken(error)) {
     return error.responseCode === SERVICE_NOT_AVAILABLE
@@ -436,11 +444,119 @@ const baseTransportOptions = (
   return transportOptions;
 };
 
-const oneShotTransportFor = (
+const credentialsSecretsOf = (settings: SmtpSettings) =>
+  Option.match(settings.credentials, {
+    onNone: () => [] as const,
+    onSome: ({ password, username }) => [
+      Redacted.value(username),
+      Redacted.value(password),
+    ],
+  });
+
+const verifyWithConnection = (
   settings: SmtpSettings,
   address: NetAddress.InetAddress,
-  options: SmtpProviderOptions
-) => createTransport(baseTransportOptions(settings, address, options));
+  options: SmtpProviderOptions,
+  signal: AbortSignal
+) =>
+  // oxlint-disable-next-line promise/avoid-new -- SMTPConnection uses event/callback APIs; wrapping it lets verify() close the socket deterministically on timeout or abort.
+  new Promise<void>((resolve, reject) => {
+    const transportOptions = baseTransportOptions(settings, address, options);
+    const connection = new SMTPConnection(transportOptions);
+    let settled = false;
+
+    const cleanup = () => {
+      signal.removeEventListener("abort", onAbort);
+    };
+
+    const fail = (error: Error) => {
+      if (settled) {
+        return;
+      }
+
+      settled = true;
+      cleanup();
+      connection.close();
+      reject(error);
+    };
+
+    const succeed = () => {
+      if (settled) {
+        return;
+      }
+
+      settled = true;
+      cleanup();
+      connection.quit();
+      resolve();
+    };
+
+    const onAbort = () => {
+      fail(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new Error("SMTP verify aborted")
+      );
+    };
+
+    if (signal.aborted) {
+      onAbort();
+
+      return;
+    }
+
+    signal.addEventListener("abort", onAbort, { once: true });
+
+    connection.on("error", fail);
+    connection.once("end", () => {
+      fail(new Error("Connection closed"));
+    });
+
+    connection.connect((connectError) => {
+      if (settled) {
+        return;
+      }
+
+      if (connectError) {
+        fail(connectError);
+
+        return;
+      }
+
+      const { auth } = transportOptions;
+
+      if (auth && (connection.allowsAuth || transportOptions.forceAuth)) {
+        connection.login(auth, (loginError) => {
+          if (settled) {
+            return;
+          }
+
+          if (loginError) {
+            fail(loginError);
+
+            return;
+          }
+
+          succeed();
+        });
+
+        return;
+      }
+
+      if (!auth && connection.allowsAuth && transportOptions.forceAuth) {
+        const missingAuthError = Object.assign(
+          new Error("Authentication info was not provided"),
+          { code: "ENOAUTH" }
+        );
+
+        fail(missingAuthError);
+
+        return;
+      }
+
+      succeed();
+    });
+  });
 
 const pooledTransportFor = (
   settings: SmtpSettings,
@@ -782,6 +898,7 @@ export const smtpProviderLayer = (options: SmtpProviderOptions = {}) =>
       return {
         send: (settings, email) => {
           const key = poolKeyFor(settings);
+          const secrets = credentialsSecretsOf(settings);
 
           return withPoolEntry(settings, key, (entry) =>
             Effect.gen(function* dispatchMail() {
@@ -794,7 +911,7 @@ export const smtpProviderLayer = (options: SmtpProviderOptions = {}) =>
                     () => UNKNOWN_ERROR
                   );
 
-                  const failure = toSendFailure(parsed);
+                  const failure = toSendFailure(parsed, secrets);
 
                   if (!isRecipientOrMessageRejection(failure, rawError)) {
                     retirePool(key, entry);
@@ -830,6 +947,8 @@ export const smtpProviderLayer = (options: SmtpProviderOptions = {}) =>
 
         verify: (settings) =>
           Effect.gen(function* verify() {
+            const secrets = credentialsSecretsOf(settings);
+
             const address = yield* guard
               .check(settings.server.host, settings.server.port)
               .pipe(
@@ -842,18 +961,18 @@ export const smtpProviderLayer = (options: SmtpProviderOptions = {}) =>
                 })
               );
 
-            const transport = oneShotTransportFor(settings, address, options);
-
             yield* Effect.tryPromise({
               catch: (error) =>
                 toSendFailed(
                   Option.getOrElse(
                     parseNodemailerError(error),
                     () => UNKNOWN_ERROR
-                  )
+                  ),
+                  secrets
                 ),
-              try: () => transport.verify(),
-            }).pipe(Effect.ensuring(Effect.sync(() => transport.close())));
+              try: (signal) =>
+                verifyWithConnection(settings, address, options, signal),
+            });
           }).pipe(
             Effect.timeoutOrElse({
               duration: Duration.seconds(SEND_TIMEOUT_SECONDS),

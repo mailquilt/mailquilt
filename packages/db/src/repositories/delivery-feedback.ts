@@ -25,6 +25,8 @@ import { contactConsentEvents } from "../schema.ts";
 
 const SNS_EXPIRY_DELETE_BATCH_SIZE = 5000;
 
+const MAX_PRUNE_CHUNKS_PER_RUN = 200;
+
 const POSTMARK_TEST_PROBE_MESSAGE_ID = "00000000-0000-0000-0000-000000000000";
 
 const matchesExpectedRecipient = (
@@ -447,6 +449,7 @@ interface BatchEffectAccumulator {
   }[];
   readonly campaignTotalsDeltas: Map<string, CampaignTotalsDelta>;
   readonly contactEngagementDeltas: Map<string, ContactEngagementDelta>;
+  recordedCount: number;
   readonly suppressionEntries: {
     readonly email: string;
     readonly kind: ProviderFeedbackKind;
@@ -467,6 +470,8 @@ const applyCampaignItem = (
   ) {
     return;
   }
+
+  acc.recordedCount += 1;
 
   const alreadyBounced = state.hardBounced || state.softBounced;
   const bouncedDelta = item.kind !== "complaint" && !alreadyBounced ? 1 : 0;
@@ -515,6 +520,8 @@ const applyConfirmationItem = (
     return;
   }
 
+  acc.recordedCount += 1;
+
   applyFlag(state, item.kind);
   acc.suppressionEntries.push({ email: state.email, kind: item.kind });
 };
@@ -533,6 +540,8 @@ const applyTransactionalItem = (
   ) {
     return;
   }
+
+  acc.recordedCount += 1;
 
   applyFlag(state, item.kind);
   acc.suppressionEntries.push({ email: state.toEmail, kind: item.kind });
@@ -554,6 +563,8 @@ const applyAutomationItem = (
   ) {
     return;
   }
+
+  acc.recordedCount += 1;
 
   const alreadyBounced = state.hardBounced || state.softBounced;
   const bouncedDelta = item.kind !== "complaint" && !alreadyBounced ? 1 : 0;
@@ -590,6 +601,7 @@ const computeBatchEffects = (
     campaignEvents: [],
     campaignTotalsDeltas: new Map(),
     contactEngagementDeltas: new Map(),
+    recordedCount: 0,
     suppressionEntries: [],
   };
 
@@ -1462,7 +1474,7 @@ export const DeliveryFeedbackLive = Layer.effect(
         const uniqueItems = deduplicateBatchByMessageId(items);
 
         if (uniqueItems.length === 0) {
-          return [];
+          return { autoPaused: [], recordedCount: 0 };
         }
 
         const claimedIds = yield* claimSnsMessagesBatch(
@@ -1475,7 +1487,7 @@ export const DeliveryFeedbackLive = Layer.effect(
         );
 
         if (freshItems.length === 0) {
-          return [];
+          return { autoPaused: [], recordedCount: 0 };
         }
 
         const candidateSet = new Set<string>();
@@ -1523,7 +1535,7 @@ export const DeliveryFeedbackLive = Layer.effect(
         );
 
         if (resolved.length === 0) {
-          return [];
+          return { autoPaused: [], recordedCount: 0 };
         }
 
         const locked = yield* lockMatchedRows(organization, resolved);
@@ -1536,12 +1548,14 @@ export const DeliveryFeedbackLive = Layer.effect(
           effects.automationEvents
         );
 
-        return yield* persistAggregatesAndAutoPause(
+        const autoPaused = yield* persistAggregatesAndAutoPause(
           organization,
           effects.campaignTotalsDeltas,
           effects.contactEngagementDeltas,
           effects.suppressionEntries
         );
+
+        return { autoPaused, recordedCount: effects.recordedCount };
       });
 
     const lockContactForUpdate = (
@@ -1723,7 +1737,7 @@ export const DeliveryFeedbackLive = Layer.effect(
           const cutoff = DateTime.formatIso(now);
           let totalDeleted = 0;
 
-          for (;;) {
+          for (let chunk = 0; chunk < MAX_PRUNE_CHUNKS_PER_RUN; chunk += 1) {
             const { rows } = yield* db
               .execute<{ readonly deleted: number }>(sql`
                 with doomed as (
@@ -1749,22 +1763,44 @@ export const DeliveryFeedbackLive = Layer.effect(
             totalDeleted += deleted;
 
             if (deleted < SNS_EXPIRY_DELETE_BATCH_SIZE) {
-              return totalDeleted;
+              break;
             }
           }
+
+          return totalDeleted;
         }),
 
-      record: (message, feedback) =>
+      record: (message, feedback, additionalClaims) =>
         db
           .transaction(() =>
             Effect.gen(function* recordSingleFeedback() {
               const organization = yield* currentOrganizationId;
 
-              const paused = yield* recordBatchInTx(organization, [
+              if (
+                additionalClaims !== undefined &&
+                additionalClaims.length > 0
+              ) {
+                const uniqueClaims = [
+                  ...new Map(
+                    additionalClaims.map((claim) => [claim.id, claim])
+                  ).values(),
+                ];
+
+                const claimedIds = yield* claimSnsMessagesBatch(
+                  organization,
+                  uniqueClaims
+                );
+
+                if (uniqueClaims.some((claim) => !claimedIds.has(claim.id))) {
+                  return Option.none<AutoPausedCampaign>();
+                }
+              }
+
+              const { autoPaused } = yield* recordBatchInTx(organization, [
                 { feedback, message },
               ]);
 
-              return Option.fromUndefinedOr(paused[0]);
+              return Option.fromUndefinedOr(autoPaused[0]);
             })
           )
           .pipe(Effect.orDie),
@@ -1775,6 +1811,24 @@ export const DeliveryFeedbackLive = Layer.effect(
           : db
               .transaction(() =>
                 Effect.gen(function* recordBatchFeedback() {
+                  const organization = yield* currentOrganizationId;
+
+                  const { autoPaused } = yield* recordBatchInTx(
+                    organization,
+                    items
+                  );
+
+                  return autoPaused;
+                })
+              )
+              .pipe(Effect.orDie),
+
+      recordBatchWithCount: (items) =>
+        items.length === 0
+          ? Effect.succeed({ autoPaused: [], recordedCount: 0 })
+          : db
+              .transaction(() =>
+                Effect.gen(function* recordBatchFeedbackWithCount() {
                   const organization = yield* currentOrganizationId;
 
                   return yield* recordBatchInTx(organization, items);

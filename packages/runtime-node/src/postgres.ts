@@ -173,13 +173,17 @@ export const makePostgresPortsLive = (options?: {
 
   const queueEnqueueOnly = options?.queueEnqueueOnly ?? false;
 
-  const basePorts = Layer.mergeAll(
+  const dataPorts = Layer.mergeAll(
     DatabasePortsLive,
     batchedApiKeys ? BatchedApiKeysOverrideLive : Layer.empty,
     batchedCounters ? BatchedAutomationsOverrideLive : Layer.empty,
     batchedBillingAccounts ? BillingAccountsBatchedOverrideLive : Layer.empty,
-    makeDirectPartitionsOverrideLive(queueEnqueueOnly),
-    makePgBossLive({ enqueueOnly: queueEnqueueOnly })
+    makeDirectPartitionsOverrideLive(queueEnqueueOnly)
+  );
+
+  // WARNING: layer pg-boss above dataPorts so graceful worker drain completes before batched flushers and the direct partition pool close (SIGTERM ordering).
+  const basePorts = makePgBossLive({ enqueueOnly: queueEnqueueOnly }).pipe(
+    Layer.provideMerge(dataPorts)
   );
 
   return RedisOverridesLive.pipe(
