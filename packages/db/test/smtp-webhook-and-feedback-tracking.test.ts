@@ -960,14 +960,14 @@ layer(PostgresLive, { timeout: "2 minutes" })(
         Effect.gen(function* verifyRegressionInvariants() {
           const { repos } = yield* setupLayer();
 
+          yield* seedBase.pipe(Effect.provide(repos));
+
           yield* Effect.gen(function* runChecks() {
             const sql = yield* SqlClient.SqlClient;
             const db = yield* Database;
             const random = yield* SecureRandom.SecureRandom;
             const confirmations = yield* Confirmations;
             const feedback = yield* DeliveryFeedback;
-
-            yield* seedBase;
 
             const rankedEmail = "rank-test@example.test";
 
