@@ -25,7 +25,7 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import type { SecureRandom } from "effect/crypto";
 
 import { groupContactFieldValuesByContact } from "../../helpers/contact-field-values.ts";
-import { suppressAddressForFeedback } from "../../helpers/suppression-rules.ts";
+import { suppressAddressesForFeedbackBatch } from "../../helpers/suppression-rules.ts";
 import {
   campaignRecipients,
   campaignTotals,
@@ -35,6 +35,7 @@ import {
   contactFieldValues,
   contacts,
   organizations,
+  suppressions,
 } from "../../schema.ts";
 import { inOrganization, loadCampaignRecipientsConfig } from "./shared.ts";
 import type { CampaignLookups } from "./shared.ts";
@@ -358,7 +359,7 @@ export const makeCampaignDispatchMethods = (deps: {
           and cr.campaign_id = ${id}
           and cr.contact_id = lo.contact_id
           and cr.status = 'queued'
-        returning cr.contact_id
+        returning cr.contact_id, cr.email
       ),
       consenting as (
         select r.id as contact_id
@@ -369,7 +370,18 @@ export const makeCampaignDispatchMethods = (deps: {
         req.contact_id as "contactId",
         (select sending from campaign) as sending,
         exists (select 1 from claimed c where c.contact_id = req.contact_id) as claimed,
-        exists (select 1 from consenting cn where cn.contact_id = req.contact_id) as consents
+        (
+          exists (select 1 from consenting cn where cn.contact_id = req.contact_id)
+          and not exists (
+            select 1
+            from claimed c
+            join ${suppressions} s
+              on s.organization_id = ${organization}
+              and lower(s.email) = lower(c.email)
+            where c.contact_id = req.contact_id
+              and c.email is not null
+          )
+        ) as consents
       from requested req
     `);
 
@@ -592,21 +604,20 @@ export const makeCampaignDispatchMethods = (deps: {
         const { rows } = yield* executeBulkWrite;
         const [row] = rows;
         const syncBounces = row?.sync_bounces ?? [];
-        let hasHardBounce = false;
 
-        for (const bounce of syncBounces) {
-          if (bounce.syncBounce === "hard-bounce") {
-            hasHardBounce = true;
-          }
+        const hasHardBounce = syncBounces.some(
+          (bounce) => bounce.syncBounce === "hard-bounce"
+        );
 
-          yield* suppressAddressForFeedback(
-            db,
-            random,
-            organization,
-            bounce.email,
-            bounce.syncBounce
-          );
-        }
+        yield* suppressAddressesForFeedbackBatch(
+          db,
+          random,
+          organization,
+          syncBounces.map((bounce) => ({
+            email: bounce.email,
+            kind: bounce.syncBounce,
+          }))
+        );
 
         const totals = toTotalsRow(row);
 

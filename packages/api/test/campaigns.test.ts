@@ -2039,6 +2039,43 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
   );
 
   test.effect(
+    "leaves out a Contact whose snapshotted address is Suppressed even if their email changes before batch claim",
+    () =>
+      Effect.gen(function* suppressedSnapshottedAddressMidSend() {
+        const owner = yield* draftCampaign;
+        const { campaign, campaignParams, client, list, params } = owner;
+
+        const [, grace] = yield* addContacts(
+          owner,
+          ["ada@example.com", "grace-old@example.com"],
+          [list.id]
+        );
+
+        yield* client.campaigns.send({ params: campaignParams });
+        yield* client.suppressions.add({
+          params,
+          payload: { emails: ["grace-old@example.com"] },
+        });
+        yield* client.contacts.update({
+          params: { ...params, contactId: grace?.id ?? assert.fail() },
+          payload: { email: "grace-new@example.com" },
+        });
+        yield* (yield* QueueWorker).deliverAll;
+
+        const sent = yield* client.campaigns.get({ params: campaignParams });
+
+        assert.deepStrictEqual(yield* sentTo(campaign.subject), [
+          "ada@example.com",
+        ]);
+        assert.strictEqual(sent.status, "sent");
+        assert.deepStrictEqual(
+          { ...sent.recipients },
+          { failed: 1, sent: 1, total: 2 }
+        );
+      })
+  );
+
+  test.effect(
     "leaves out a Contact who unsubscribes from the Campaign's targeted List mid-send without opting out or being Suppressed",
     () =>
       Effect.gen(function* unsubscribedFromListMidSend() {

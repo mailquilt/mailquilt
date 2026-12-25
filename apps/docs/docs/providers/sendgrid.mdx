@@ -61,9 +61,9 @@ SendGrid's `sg_message_id` is normalized to its base prefix (before `.`) to matc
 | SendGrid event | Mailquilt action |
 | --- | --- |
 | `bounce` (permanent / `5xx`) or `dropped` | Hard bounce — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
-| `bounce` (`type: "blocked"` or `4xx`) or `deferred` | Soft bounce — Suppresses the address after 3 soft bounces within 7 days |
+| `bounce` (`type: "blocked"` or `4xx`) | Soft bounce — Suppresses the address after 3 soft bounces within 7 days |
 | `spamreport` | Complaint — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
-| `delivered`, `processed`, `open`, `click`, etc. | Ignored cleanly (`200 OK`) |
+| `deferred`, `delivered`, `processed`, `open`, `click`, etc. | Ignored cleanly (`200 OK`) |
 
 ## Unsubscribe tracking and billing
 
