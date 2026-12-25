@@ -79,17 +79,22 @@ const HARD_BOUNCE_TYPES = new Set(["BadEmailAddress", "HardBounce"]);
 const HARD_BOUNCE_TYPE_CODES = new Set([1, 100_000]);
 
 const SOFT_BOUNCE_TYPES = new Set([
+  "Blocked",
+  "DMARCPolicy",
   "DnsError",
   "SoftBounce",
+  "SpamNotification",
   "Transient",
   "Unknown",
 ]);
 
-const SOFT_BOUNCE_TYPE_CODES = new Set([2, 256, 2048, 4096]);
+const SOFT_BOUNCE_TYPE_CODES = new Set([
+  2, 256, 512, 2048, 4096, 100_006, 100_009,
+]);
 
-const COMPLAINT_BOUNCE_TYPES = new Set(["SpamComplaint", "SpamNotification"]);
+const COMPLAINT_BOUNCE_TYPES = new Set(["SpamComplaint"]);
 
-const COMPLAINT_BOUNCE_TYPE_CODES = new Set([512, 100_001]);
+const COMPLAINT_BOUNCE_TYPE_CODES = new Set([100_001]);
 
 const PostmarkWebhookBodySchema = Schema.fromJsonString(
   Schema.Struct({

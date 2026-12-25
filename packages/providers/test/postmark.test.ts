@@ -813,8 +813,68 @@ describe("Postmark provider adapter", () => {
         assert.deepStrictEqual(
           spamBounce.feedback,
           Option.some({
-            kind: "complaint",
+            kind: "soft-bounce",
             providerMessageId: "pm-spam-bounce",
+          })
+        );
+
+        const blockedBounce = yield* verifyPostmarkWebhook({
+          expectedSecret,
+          rawBody: JSON.stringify({
+            ID: 102,
+            MessageID: "pm-blocked-bounce",
+            RecordType: "Bounce",
+            Type: "Blocked",
+            TypeCode: 100_006,
+          }),
+          secretHeader: WEBHOOK_SECRET,
+        });
+
+        assert.deepStrictEqual(
+          blockedBounce.feedback,
+          Option.some({
+            kind: "soft-bounce",
+            providerMessageId: "pm-blocked-bounce",
+          })
+        );
+
+        const dmarcBounce = yield* verifyPostmarkWebhook({
+          expectedSecret,
+          rawBody: JSON.stringify({
+            ID: 103,
+            MessageID: "pm-dmarc-bounce",
+            RecordType: "Bounce",
+            Type: "DMARCPolicy",
+            TypeCode: 100_009,
+          }),
+          secretHeader: WEBHOOK_SECRET,
+        });
+
+        assert.deepStrictEqual(
+          dmarcBounce.feedback,
+          Option.some({
+            kind: "soft-bounce",
+            providerMessageId: "pm-dmarc-bounce",
+          })
+        );
+
+        const complaintBounce = yield* verifyPostmarkWebhook({
+          expectedSecret,
+          rawBody: JSON.stringify({
+            ID: 104,
+            MessageID: "pm-complaint-bounce",
+            RecordType: "Bounce",
+            Type: "SpamComplaint",
+            TypeCode: 100_001,
+          }),
+          secretHeader: WEBHOOK_SECRET,
+        });
+
+        assert.deepStrictEqual(
+          complaintBounce.feedback,
+          Option.some({
+            kind: "complaint",
+            providerMessageId: "pm-complaint-bounce",
           })
         );
 

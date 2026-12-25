@@ -167,7 +167,7 @@ const decodeWebhookEntry = Schema.decodeUnknownOption(WebhookEntrySchema);
 
 const DomainWebhooksResponseSchema = Schema.fromJsonString(
   Schema.Struct({
-    webhooks: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+    webhooks: Schema.Record(Schema.String, Schema.Unknown),
   })
 );
 
@@ -1089,7 +1089,7 @@ export const mailgunProviderLayer = Layer.effect(
             } satisfies MailgunConfiguredWebhooks;
           }
 
-          const existingWebhooks = decodedExisting.value.webhooks ?? {};
+          const existingWebhooks = decodedExisting.value.webhooks;
 
           const eventsConfigured: string[] = [];
 

@@ -629,7 +629,7 @@ const createImapConnection = (
           );
         }
 
-        if (tracker.bytes + bufferedBytes > budget.maxCommandBytes) {
+        if (tracker.bytes + bufferedBytes >= budget.maxCommandBytes) {
           return yield* failAndDestroy(oversizedResponseError());
         }
 
