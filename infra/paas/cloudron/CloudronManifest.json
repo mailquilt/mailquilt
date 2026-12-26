@@ -1,0 +1,23 @@
+{
+  "addons": {
+    "localstorage": {},
+    "postgresql": {}
+  },
+  "author": "Mailquilt <hello@mailquilt.com>",
+  "contactEmail": "hello@mailquilt.com",
+  "description": "Open-source email platform for newsletters, automations, and transactional email on your own Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider.",
+  "documentationUrl": "https://mailquilt.com/docs/self-hosting/cloudron",
+  "healthCheckPath": "/health",
+  "httpPort": 3000,
+  "id": "com.mailquilt.cloudronapp",
+  "manifestVersion": 2,
+  "memoryLimit": 1073741824,
+  "minBoxVersion": "8.0.0",
+  "packageUrl": "https://github.com/mailquilt/mailquilt",
+  "tagline": "Flat-price open-source email marketing and transactional email",
+  "tags": ["email", "newsletter", "marketing", "transactional", "smtp", "ses"],
+  "title": "Mailquilt",
+  "upstreamVersion": "0.9.0",
+  "version": "0.9.0",
+  "website": "https://mailquilt.com"
+}

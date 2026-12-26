@@ -1,0 +1,85 @@
+---
+title: Deploy on Dokploy
+description: Deploy Mailquilt and PostgreSQL 18 on Dokploy with automatic secret generation, Traefik HTTPS routing, persistent image storage, and /health checks.
+---
+
+Mailquilt ships an official [Dokploy](https://dokploy.com) Compose template under [`infra/paas/dokploy/`](https://github.com/mailquilt/mailquilt/tree/main/infra/paas/dokploy) (`docker-compose.yml`, `template.toml`, and `meta.json`). Dokploy generates `AUTH_SECRET`, `ENCRYPTION_KEYS`, and `POSTGRES_PASSWORD` on first deploy, wires Traefik HTTPS routing to port `3000`, and mounts persistent volumes for PostgreSQL 18 and local disk image storage.
+
+## Deploy with Dokploy
+
+<Steps>
+  <Step title="Create a Compose service from the template">
+    In your Dokploy project, choose **+ Create Service → Compose** (or select **Mailquilt** from the template catalog).
+
+    If deploying directly from the repository, connect `mailquilt/mailquilt` and set the Compose path to `infra/paas/dokploy/docker-compose.yml`, or copy [`docker-compose.yml`](https://github.com/mailquilt/mailquilt/blob/main/infra/paas/dokploy/docker-compose.yml) and [`template.toml`](https://github.com/mailquilt/mailquilt/blob/main/infra/paas/dokploy/template.toml) into your Compose resource.
+
+  </Step>
+
+  <Step title="Assign an HTTPS domain">
+    Under the **Domains** tab for the **`mailquilt`** service, attach your custom domain (for example `mail.example.com`) targeting container port **`3000`** with **HTTPS** enabled (Let's Encrypt via Dokploy's Traefik proxy).
+
+    Set `APP_URL=https://mail.example.com` in the Compose **Environment** tab so `APP_URL` matches the exact HTTPS origin.
+
+    <Callout type="warning" title="Use HTTPS off localhost">
+      Browsers drop Mailquilt's `Secure` sign-in cookie over plain HTTP on any non-localhost hostname. Always enable TLS on your Dokploy domain and use an `https://` `APP_URL` before running first-run setup.
+    </Callout>
+
+  </Step>
+
+  <Step title="Review generated environment variables">
+    When deployed through `template.toml`, Dokploy evaluates its built-in helpers once:
+
+    - `${base64:32}` → `AUTH_SECRET` (44-character base64 secret for Better Auth)
+    - `1:${base64:32}` → `ENCRYPTION_KEYS` (versioned 32-byte base64 key sealing Provider credentials and signed email links)
+    - `${hash:32}` → `POSTGRES_PASSWORD` (URL-safe hex password interpolated into `DATABASE_URL`)
+    - `CLIENT_IP_HEADER=X-Real-IP` (matching Dokploy's default Traefik proxy; switch to `CF-Connecting-IP` if Cloudflare proxies in front)
+
+    If you paste `docker-compose.yml` manually without `template.toml`, generate those three secrets with `openssl rand -base64 32` and `openssl rand -hex 32` and paste them into the **Environment** tab.
+
+    You can also pin `MAILQUILT_VERSION` (for example `0.9.0`, or `0.9.0-aot` for the experimental low-RAM AOT image) and configure optional variables such as `S3_*`, Google/GitHub OAuth, `TURNSTILE_*`, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, or `DISABLE_TELEMETRY`.
+
+  </Step>
+
+  <Step title="Deploy and complete setup">
+    Click **Deploy**. Mailquilt waits for `postgres` to report healthy, runs Drizzle and `pg-boss` migrations automatically on boot behind an advisory lock, and serves `GET /health` on port `3000`.
+
+    Once healthy, open your `https://` domain to create the Instance admin account.
+
+  </Step>
+</Steps>
+
+## Operational notes
+
+- **Back up `ENCRYPTION_KEYS` and both volumes.** Copy the evaluated `ENCRYPTION_KEYS` into your password manager. Back up both the `postgres` volume (`/var/lib/postgresql`) and the `storage` volume (`/var/lib/mailquilt/storage`) unless you configure `S3_*`.
+- **Migrating local uploads to S3/R2.** After adding `S3_*` variables and redeploying, run `sync-local-to-s3` inside the `mailquilt` container:
+
+  ```bash
+  # Default Bun JIT image:
+  docker compose exec mailquilt bun apps/server/dist/main.mjs sync-local-to-s3
+
+  # Bun AOT image (-aot tags):
+  docker compose exec mailquilt ./mailquilt-server sync-local-to-s3
+  ```
+
+- **Graceful stops.** `stop_grace_period: 90s` gives queue workers and buffered flushers time to drain cleanly during redeployments.
+- **Block internal routes at Traefik.** Keep `/api/internal/*` off the public internet (see [Operations & Troubleshooting](/self-hosting/operations-and-troubleshooting)).
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Configuration Reference"
+    href="/self-hosting/configuration"
+    icon="sliders-horizontal"
+  >
+    Configure S3 image storage, System Mailer, OAuth sign-in, Turnstile,
+    retention, and telemetry.
+  </Card>
+  <Card
+    title="Operations & Troubleshooting"
+    href="/self-hosting/operations-and-troubleshooting"
+    icon="wrench"
+  >
+    Backups, upgrades, key rotation, Prometheus metrics, and common fixes.
+  </Card>
+</CardGroup>

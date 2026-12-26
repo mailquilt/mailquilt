@@ -1,0 +1,110 @@
+---
+title: Deploy on Railway
+description: Deploy Mailquilt and PostgreSQL 18 on Railway with automatic secret generation, persistent image volume, /health checks, and 90-second graceful draining.
+---
+
+Mailquilt ships [Railway](https://railway.com) configuration files under [`infra/paas/railway/`](https://github.com/mailquilt/mailquilt/tree/main/infra/paas/railway) (`railway.toml` and `template.json`). The template deploys two services from official images—`mailquilt` (`ghcr.io/mailquilt/mailquilt`) and `postgres` (`postgres:18.7-alpine`)—with auto-generated secrets, `/health` probes, a 90-second drain window, and a persistent volume mounted at `/var/lib/mailquilt/storage`.
+
+## Deploy on Railway
+
+<Steps>
+  <Step title="Provision PostgreSQL 18 and Mailquilt">
+    In your Railway project, create two services matching [`infra/paas/railway/template.json`](https://github.com/mailquilt/mailquilt/blob/main/infra/paas/railway/template.json):
+
+    1. **`postgres`** from Docker image `postgres:18.7-alpine` with a persistent volume mounted at **`/var/lib/postgresql`**, `POSTGRES_USER=mailquilt`, `POSTGRES_DB=mailquilt`, a generated hex `POSTGRES_PASSWORD`, and start command `docker-entrypoint.sh postgres -c max_connections=200 -c work_mem=16MB`.
+    2. **`mailquilt`** from Docker image `ghcr.io/mailquilt/mailquilt:0.9.0` (or `0.9.0-aot` for the experimental low-RAM AOT build), public networking enabled on port **`3000`**, and a persistent volume mounted at **`/var/lib/mailquilt/storage`**.
+
+  </Step>
+
+  <Step title="Wire environment variables and secrets">
+    Configure the `mailquilt` service variables as defined in `template.json`:
+
+    | Variable | Value |
+    | --- | --- |
+    | `APP_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` (or your custom `https://` domain) |
+    | `DATABASE_URL` | `postgres://mailquilt:${{postgres.POSTGRES_PASSWORD}}@${{postgres.RAILWAY_PRIVATE_DOMAIN}}:5432/mailquilt` |
+    | `AUTH_SECRET` | `${{secret(64)}}` |
+    | `ENCRYPTION_KEYS` | `1:${{secret(42, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")}}${{secret(1, "AEIMQUYcgkosw048")}}=` |
+    | `CLIENT_IP_HEADER` | `X-Real-IP` |
+    | `PORT` | `3000` |
+    | `RAILWAY_RUN_UID` | `0` (required only when using a Railway Volume for local disk uploads; see note below) |
+
+    <Callout type="info" title="Why the ENCRYPTION_KEYS expression has two secret() calls">
+      Mailquilt requires each `ENCRYPTION_KEYS` entry to decode to exactly 32
+      bytes of standard RFC 4648 base64 (`256` bits). Splitting the 44-character
+      key into 42 full base64 characters (`252` bits), 1 character from the 16
+      4-bit-aligned base64 characters (`AEIMQUYcgkosw048`), and `=` produces a
+      canonical 256-bit key on every deploy with no manual `openssl` step.
+    </Callout>
+
+  </Step>
+
+  <Step title="Apply health check and drain settings">
+    Point Railway's Config-as-Code path at `infra/paas/railway/railway.toml` (or mirror its `[deploy]` values in service settings):
+
+    ```toml
+    [deploy]
+    healthcheckPath = "/health"
+    healthcheckTimeout = 100
+    restartPolicyType = "ON_FAILURE"
+    restartPolicyMaxRetries = 5
+    overlapSeconds = 0
+    drainingSeconds = 90
+    ```
+
+    - `overlapSeconds = 0` prevents two deployments from attaching to the same `/var/lib/mailquilt/storage` volume concurrently.
+    - `drainingSeconds = 90` gives Mailquilt's sequential shutdown finalizers (up to 72s worst case) time to drain queue workers and buffered flushers before `SIGKILL`.
+
+  </Step>
+
+  <Step title="Deploy and run first-run setup">
+    Deploy both services. Mailquilt runs Drizzle and `pg-boss` migrations automatically on boot behind an advisory lock. Once `/health` returns `200`, open your `https://` domain to create the Instance admin account.
+  </Step>
+</Steps>
+
+## Volume permissions vs. S3/R2 storage
+
+<Callout type="warning" title="RAILWAY_RUN_UID=0 runs the container as root">
+  `infra/paas/railway/template.json` sets `RAILWAY_RUN_UID=0` so 1-click deploys
+  can write to Railway's `root:root`-owned volume mounted at
+  `/var/lib/mailquilt/storage`. That setting overrides the Mailquilt image's
+  non-root `bun` user (uid `1000`) and weakens container isolation. For strict
+  non-root execution (or multi-replica deploys), configure `S3_ENDPOINT`,
+  `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY` (for
+  example with Cloudflare R2 or AWS S3), migrate any existing uploads with
+  `sync-local-to-s3`, detach the Railway Volume, and delete `RAILWAY_RUN_UID`
+  from your service variables so Mailquilt runs as non-root uid `1000`.
+</Callout>
+
+Railway mounts persistent volumes owned by `root:root` (`0:0`), whereas `ghcr.io/mailquilt/mailquilt` runs as non-root uid `1000` (`bun`). Mailquilt runs a startup writability probe on `/var/lib/mailquilt/storage` and exits if the volume is not writable.
+
+You have two options:
+
+- **Use the attached Railway Volume (zero external dependencies):** Keep `RAILWAY_RUN_UID=0` as configured in `template.json` so the container can write to `/var/lib/mailquilt/storage`.
+- **Keep non-root uid `1000` with S3/R2 (recommended for multi-replica or strict non-root installs):** Configure `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY`, remove the Railway Volume, and remove `RAILWAY_RUN_UID` so the container runs as uid `1000`.
+
+## Operational notes
+
+- **Back up `ENCRYPTION_KEYS`.** Copy the evaluated `ENCRYPTION_KEYS` value from Railway's Variables tab into your password manager before connecting Providers.
+- **Custom domains.** When you attach a custom domain in Railway, `RAILWAY_PUBLIC_DOMAIN` updates automatically—verify `APP_URL` resolves to your custom `https://` domain and redeploy so Better Auth's `trustedOrigins` and signed email links match.
+- **Private networking.** `DATABASE_URL` uses `${{postgres.RAILWAY_PRIVATE_DOMAIN}}`, keeping Postgres traffic on Railway's internal private network with zero public exposure.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Configuration Reference"
+    href="/self-hosting/configuration"
+    icon="sliders-horizontal"
+  >
+    Configure S3/R2 storage, System Mailer, OAuth sign-in, Turnstile, retention,
+    and OpenTelemetry.
+  </Card>
+  <Card
+    title="Operations & Troubleshooting"
+    href="/self-hosting/operations-and-troubleshooting"
+    icon="wrench"
+  >
+    PostgreSQL backups, upgrades, key rotation, and common fixes.
+  </Card>
+</CardGroup>

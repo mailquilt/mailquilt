@@ -221,6 +221,7 @@ The server sends no CORS headers on API or authenticated routes, so other origin
 - Dependencies are updated deliberately by hand. Dependabot alerts and `bun audit` in CI flag vulnerable versions.
 - CI runs `bun audit`, CodeQL and secret scanning.
 - Multi-arch (`linux/amd64`, `linux/arm64`) Docker images on a minimal Alpine base run as non-root users (`bun` on JIT, `mailquilt` on AOT) and are published to GHCR on each tagged release with SPDX SBOMs and keyless Cosign signatures and attestations.
+- **Documented Railway template exception (`infra/paas/railway/template.json`):** Sets `RAILWAY_RUN_UID=0` so single-node 1-click deploys with an attached Railway Volume at `/var/lib/mailquilt/storage` (mounted `root:root` by Railway) pass the startup writability probe out of the box. This overrides the image's non-root uid `1000` user and weakens container isolation; operators wanting strict non-root execution or multi-replica deploys should configure `S3_*` object storage and remove both the Railway Volume and `RAILWAY_RUN_UID` (documented in `apps/docs/docs/self-hosting/railway.mdx`).
 - GitHub private vulnerability reporting is on and linked from `SECURITY.md`.
 
 ## Verification

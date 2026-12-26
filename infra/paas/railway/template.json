@@ -1,0 +1,81 @@
+{
+  "description": "Open-source email platform for newsletters, automations, and transactional email on your own Provider.",
+  "documentation": "https://mailquilt.com/docs/self-hosting/railway",
+  "name": "Mailquilt",
+  "services": {
+    "mailquilt": {
+      "deploy": {
+        "drainingSeconds": 90,
+        "healthcheckPath": "/health",
+        "healthcheckTimeout": 100,
+        "overlapSeconds": 0,
+        "restartPolicyMaxRetries": 5,
+        "restartPolicyType": "ON_FAILURE"
+      },
+      "networking": {
+        "serviceDomains": {
+          "enabled": true,
+          "targetPort": 3000
+        }
+      },
+      "source": {
+        "image": "ghcr.io/mailquilt/mailquilt:0.9.0"
+      },
+      "variables": {
+        "APP_URL": "https://${{RAILWAY_PUBLIC_DOMAIN}}",
+        "AUTH_SECRET": "${{secret(64)}}",
+        "BLOCK_PRIVATE_NETWORKS": "",
+        "CLIENT_IP_HEADER": "X-Real-IP",
+        "DATABASE_URL": "postgres://mailquilt:${{postgres.POSTGRES_PASSWORD}}@${{postgres.RAILWAY_PRIVATE_DOMAIN}}:5432/mailquilt",
+        "DISABLE_TELEMETRY": "",
+        "DISABLE_UPDATE_CHECK": "",
+        "DNS_SERVERS": "",
+        "ENCRYPTION_KEYS": "1:${{secret(42, \"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/\")}}${{secret(1, \"AEIMQUYcgkosw048\")}}=",
+        "EVENT_RETENTION_MONTHS": "",
+        "GITHUB_CLIENT_ID": "",
+        "GITHUB_CLIENT_SECRET": "",
+        "GOOGLE_CLIENT_ID": "",
+        "GOOGLE_CLIENT_SECRET": "",
+        "PORT": "3000",
+        "RAILWAY_RUN_UID": "0",
+        "S3_ACCESS_KEY_ID": "",
+        "S3_BUCKET": "",
+        "S3_ENDPOINT": "",
+        "S3_REGION": "",
+        "S3_SECRET_ACCESS_KEY": "",
+        "TURNSTILE_SECRET_KEY": "",
+        "TURNSTILE_SITE_KEY": ""
+      },
+      "volumes": [
+        {
+          "mountPath": "/var/lib/mailquilt/storage",
+          "name": "mailquilt-storage"
+        }
+      ]
+    },
+    "postgres": {
+      "deploy": {
+        "overlapSeconds": 0,
+        "restartPolicyMaxRetries": 5,
+        "restartPolicyType": "ON_FAILURE",
+        "startCommand": "docker-entrypoint.sh postgres -c max_connections=200 -c work_mem=16MB"
+      },
+      "source": {
+        "image": "postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff"
+      },
+      "variables": {
+        "POSTGRES_DB": "mailquilt",
+        "POSTGRES_PASSWORD": "${{secret(32, \"0123456789abcdef\")}}",
+        "POSTGRES_USER": "mailquilt"
+      },
+      "volumes": [
+        {
+          "mountPath": "/var/lib/postgresql",
+          "name": "mailquilt-postgres"
+        }
+      ]
+    }
+  },
+  "source": "https://github.com/mailquilt/mailquilt",
+  "version": "0.9.0"
+}

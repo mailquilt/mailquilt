@@ -1,6 +1,6 @@
 ---
 title: Self-Hosting Mailquilt
-description: Choose between single-VPS Docker Compose, Coolify, or multi-replica scaling, and manage configuration, backups, upgrades, and troubleshooting.
+description: Choose between single-VPS Docker Compose, 1-click PaaS templates (Coolify, Dokploy, Cloudron, Railway, PikaPods), or multi-replica scaling, and manage configuration, backups, upgrades, and troubleshooting.
 sidebar:
   label: Overview
 ---
@@ -12,7 +12,11 @@ Mailquilt's AGPL-3.0 core runs on your own infrastructure with no license keys, 
 | Deployment path | Best for | Moving parts | Guide |
 | --- | --- | --- | --- |
 | **Single-VPS Docker Compose** | Most self-hosters (`≥ 512 MB` RAM with AOT or `≥ 1 GB` with default JIT) | `app` + `postgres` + your reverse proxy (Caddy, Nginx, or Traefik) | [Self-Host with Docker Compose](/self-hosting/docker) |
-| **Coolify** | Managed VPS deployments with automatic secrets and Traefik HTTPS | `compose.coolify.yaml` (`mailquilt` + `postgres`) | [Deploy on Coolify](/self-hosting/coolify) |
+| **Coolify** | Self-hosted PaaS with automatic magic secrets and Traefik HTTPS | `compose.coolify.yaml` (`mailquilt` + `postgres`) | [Deploy on Coolify](/self-hosting/coolify) |
+| **Dokploy** | Self-hosted PaaS with `template.toml` secret helpers and Traefik HTTPS | `infra/paas/dokploy/` (`mailquilt` + `postgres`) | [Deploy on Dokploy](/self-hosting/dokploy) |
+| **Cloudron** | Managed self-hosted server with built-in PostgreSQL, backups, and TLS | `infra/paas/cloudron/` (`postgresql` + `localstorage` addons) | [Deploy on Cloudron](/self-hosting/cloudron) |
+| **Railway** | Managed cloud PaaS with auto-generated secrets and private Postgres | `infra/paas/railway/` (`railway.toml` + `template.json`) | [Deploy on Railway](/self-hosting/railway) |
+| **PikaPods** | Managed single-container pods with built-in PostgreSQL | `infra/paas/pikapods/` (`manifest.json` + `docker-compose.yml`) | [Deploy on PikaPods](/self-hosting/pikapods) |
 | **Multi-replica horizontal scaling** | High send volume, zero-downtime rolling deploys, or multi-tenant hosting | `compose.cloud.yaml` (`api`, `worker`, PgBouncer, Valkey, PostgreSQL, S3/R2) | [Scaling & Multi-Replica Architecture](/self-hosting/scaling) |
 
 ## Self-hosting guides
@@ -29,6 +33,22 @@ Mailquilt's AGPL-3.0 core runs on your own infrastructure with no license keys, 
   <Card title="Deploy on Coolify" href="/self-hosting/coolify" icon="layers">
     One-stack deployment using `compose.coolify.yaml` with automatic secret
     generation, HTTPS routing, and volume backups.
+  </Card>
+  <Card title="Deploy on Dokploy" href="/self-hosting/dokploy" icon="layers">
+    Official Dokploy `docker-compose.yml` and `template.toml` with automatic
+    secret generation, Traefik HTTPS, and persistent storage.
+  </Card>
+  <Card title="Deploy on Cloudron" href="/self-hosting/cloudron" icon="shield">
+    Cloudron package using `postgresql` and `localstorage` addons with a
+    read-only root filesystem and automatic first-boot secrets.
+  </Card>
+  <Card title="Deploy on Railway" href="/self-hosting/railway" icon="rocket">
+    Railway `railway.toml` and `template.json` with PostgreSQL 18, persistent
+    volume, `/health` checks, and 90-second draining.
+  </Card>
+  <Card title="Deploy on PikaPods" href="/self-hosting/pikapods" icon="box">
+    Single-container PikaPods pod specification (`manifest.json`) with managed
+    PostgreSQL 18 and `/var/lib/mailquilt/storage`.
   </Card>
   <Card
     title="Configuration Reference"

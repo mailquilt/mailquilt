@@ -1,0 +1,79 @@
+# PikaPods-compatible single-node reference Compose stack for Mailquilt.
+#
+# PikaPods runs Mailquilt as a single HTTP container (`ghcr.io/mailquilt/mailquilt`)
+# paired with a PikaPods-managed PostgreSQL instance and a persistent volume
+# mounted at /var/lib/mailquilt/storage. Use this file to test the exact pod
+# contract locally or deploy on any single-node container host.
+#
+# Required environment variables (injected by PikaPods in production, or via
+# .env when testing locally):
+#   APP_URL            exact https:// origin for your pod
+#   AUTH_SECRET        at least 32 random characters: openssl rand -base64 32
+#   ENCRYPTION_KEYS    1:<32 random bytes, base64>: echo "1:$(openssl rand -base64 32)"
+#   POSTGRES_PASSWORD  alphanumeric only: openssl rand -hex 32 (for local postgres)
+
+services:
+  mailquilt:
+    image: ghcr.io/mailquilt/mailquilt:${MAILQUILT_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      APP_URL: ${APP_URL:?Set APP_URL to your https:// pod origin}
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET to at least 32 random characters}
+      ENCRYPTION_KEYS: ${ENCRYPTION_KEYS:?Set ENCRYPTION_KEYS, such as 1:<32 random bytes in base64>}
+      DATABASE_URL: ${DATABASE_URL:-postgres://mailquilt:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/mailquilt}
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
+      BLOCK_PRIVATE_NETWORKS: ${BLOCK_PRIVATE_NETWORKS:-}
+      DNS_SERVERS: ${DNS_SERVERS:-}
+      EVENT_RETENTION_MONTHS: ${EVENT_RETENTION_MONTHS:-}
+      DISABLE_UPDATE_CHECK: ${DISABLE_UPDATE_CHECK:-}
+      DISABLE_TELEMETRY: ${DISABLE_TELEMETRY:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    volumes:
+      - storage:/var/lib/mailquilt/storage
+    stop_grace_period: 90s
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - work_mem=16MB
+    environment:
+      POSTGRES_USER: mailquilt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: mailquilt
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mailquilt", "-d", "mailquilt"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres:
+  storage:

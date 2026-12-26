@@ -1,0 +1,87 @@
+---
+title: Deploy on PikaPods
+description: Run Mailquilt with PikaPods' single-container architecture, managed PostgreSQL 18, persistent /var/lib/mailquilt/storage volume, and /health probes.
+---
+
+[PikaPods](https://www.pikapods.com) hosts open-source web apps as a single container paired with a managed PostgreSQL database and persistent pod storage. Mailquilt's single-process Bun 1.5 image (`ghcr.io/mailquilt/mailquilt`) fits PikaPods' requirements directly: AGPL-3.0 licensed, single HTTP port (`3000`), authentication enforced on first boot, automatic PostgreSQL migrations, and local disk uploads inside one persistent directory (`/var/lib/mailquilt/storage`).
+
+Mailquilt maintains the PikaPods pod descriptor and local parity Compose file under [`infra/paas/pikapods/`](https://github.com/mailquilt/mailquilt/tree/main/infra/paas/pikapods) (`manifest.json`, `docker-compose.yml`, and `README.md`).
+
+## Pod contract (`manifest.json`)
+
+| Setting | Value |
+| --- | --- |
+| Container image | `ghcr.io/mailquilt/mailquilt:0.9.0` (or `0.9.0-aot` for 512 MB pods) |
+| HTTP port | `3000` |
+| Health check | `GET /health` (10s interval, 5s timeout, 30s start period) |
+| Runtime user | Non-root uid `1000` / gid `1000` |
+| Database | Managed PostgreSQL 18 (`DATABASE_URL`, automatic boot migrations) |
+| Persistent volume | `/var/lib/mailquilt/storage` (writable by uid `1000`) |
+| Memory sizing | `512 MB` minimum (`-aot` image) / `1 GB` recommended (default JIT image) |
+| Shutdown grace period | `90s` |
+
+## Required pod environment variables
+
+| Variable | Description |
+| --- | --- |
+| `APP_URL` | Exact `https://` origin assigned to your pod (for example `https://mail.example.com`). |
+| `AUTH_SECRET` | At least 32 random characters (`openssl rand -base64 32`) used by Better Auth to sign sessions and encrypt 2FA secrets. |
+| `ENCRYPTION_KEYS` | Versioned 32-byte base64 key (`1:<32-byte-base64>`, generated with `echo "1:$(openssl rand -base64 32)"`) sealing Provider credentials and signed links. |
+| `DATABASE_URL` | PostgreSQL 18 connection URI injected from the pod's managed database. |
+
+Optional variables (`CLIENT_IP_HEADER`, `S3_*`, Google/GitHub OAuth, `TURNSTILE_*`, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, `DISABLE_UPDATE_CHECK`, `DISABLE_TELEMETRY`) are declared in [`infra/paas/pikapods/manifest.json`](https://github.com/mailquilt/mailquilt/blob/main/infra/paas/pikapods/manifest.json) and can be added in your pod's environment settings at any time.
+
+## Verify the pod layout locally
+
+You can run the exact PikaPods container contract—single Mailquilt container, PostgreSQL 18, `/var/lib/mailquilt/storage` volume, and `/health` checks—locally with [`infra/paas/pikapods/docker-compose.yml`](https://github.com/mailquilt/mailquilt/blob/main/infra/paas/pikapods/docker-compose.yml):
+
+<Steps>
+  <Step title="Generate a local .env file">
+    ```bash
+    cat <<EOF > .env
+    MAILQUILT_VERSION=0.9.0
+    APP_URL=http://localhost:3000
+    AUTH_SECRET=$(openssl rand -base64 32)
+    ENCRYPTION_KEYS=1:$(openssl rand -base64 32)
+    POSTGRES_PASSWORD=$(openssl rand -hex 32)
+    EOF
+    chmod 600 .env
+    ```
+  </Step>
+
+  <Step title="Boot the reference pod stack">
+    ```bash
+    docker compose --env-file .env -f infra/paas/pikapods/docker-compose.yml up -d
+    docker compose --env-file .env -f infra/paas/pikapods/docker-compose.yml ps
+    ```
+
+    Wait until both `postgres` and `mailquilt` report `healthy`, then open `http://localhost:3000` (or your `https://` pod domain in production) to complete first-run setup.
+
+  </Step>
+</Steps>
+
+## Operational notes
+
+- **Keep `ENCRYPTION_KEYS` backed up.** Save the evaluated `ENCRYPTION_KEYS` value in your password manager so you can always decrypt Provider credentials and verify signed email links after a pod migration or restore.
+- **Persistent image uploads.** Mounting a persistent volume at `/var/lib/mailquilt/storage` enables local disk image storage automatically (no `STORAGE_LOCAL_DIR` override needed). If you later add `S3_*` variables to move images to Cloudflare R2 or AWS S3, run `sync-local-to-s3` inside the container to copy existing uploads.
+- **Real visitor IP header.** Set `CLIENT_IP_HEADER=X-Real-IP` (or `CF-Connecting-IP` behind Cloudflare) so rate limits and security logs track individual clients rather than the pod reverse proxy.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Configuration Reference"
+    href="/self-hosting/configuration"
+    icon="sliders-horizontal"
+  >
+    Full list of Mailquilt environment variables, System Mailer setup, and S3
+    storage options.
+  </Card>
+  <Card
+    title="Operations & Troubleshooting"
+    href="/self-hosting/operations-and-troubleshooting"
+    icon="wrench"
+  >
+    Backups, upgrades, key rotation, and troubleshooting.
+  </Card>
+</CardGroup>
