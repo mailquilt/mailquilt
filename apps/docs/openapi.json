@@ -23392,7 +23392,7 @@
           }
         },
         "summary": "Get Campaign report",
-        "description": "Returns delivery and engagement totals for a Campaign (`sent`, `failed`, `delivered`, `bounced`, `hardBounced`, `softBounced`, `complained`, `unsubscribed`, `opened`, `clicked`, `feedbackTracked`, and `opensInflatedByPrivacyProtection`), per-mailbox-provider breakdown (`ispBreakdown`), and per-link click aggregates (`links`, ordered by `uniqueClicks` descending, then `totalClicks` descending, then `url` ascending).\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
+        "description": "Returns delivery and engagement totals for a Campaign (`sent`, `failed`, `delivered`, `bounced`, `hardBounced`, `softBounced`, `complained`, `unsubscribed`, `opened`, `clicked`, `humanClicked`, `botClicks`, `reviewClicks`, `feedbackTracked`, and `opensInflatedByPrivacyProtection`), per-mailbox-provider breakdown (`ispBreakdown`), and per-link click aggregates (`links`, ordered by `uniqueHumanClicks` descending, then `uniqueClicks` descending, then `totalClicks` descending, then `url` ascending).\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/{campaignId}/issues": {
@@ -35153,6 +35153,21 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "humanClicked": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "botClicks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "reviewClicks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "feedbackTracked": {
             "type": "boolean"
           },
@@ -35183,6 +35198,9 @@
           "unsubscribed",
           "opened",
           "clicked",
+          "humanClicked",
+          "botClicks",
+          "reviewClicks",
           "feedbackTracked",
           "opensInflatedByPrivacyProtection",
           "links",
@@ -35260,12 +35278,40 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "humanClicks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "uniqueHumanClicks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "botClicks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "reviewClicks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "url": {
             "type": "string",
             "minLength": 1
           }
         },
-        "required": ["totalClicks", "uniqueClicks", "url"],
+        "required": [
+          "totalClicks",
+          "uniqueClicks",
+          "humanClicks",
+          "uniqueHumanClicks",
+          "botClicks",
+          "reviewClicks",
+          "url"
+        ],
         "additionalProperties": false,
         "description": "Campaign Link Click schema."
       },

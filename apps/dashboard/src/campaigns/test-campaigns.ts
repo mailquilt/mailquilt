@@ -146,6 +146,27 @@ export const ready = ({
   http.get(RECIPIENT_COUNT, () => HttpResponse.json({ recipients })),
 ];
 
+/** Empty CampaignReport payload with all counters zeroed. */
+export const EMPTY_CAMPAIGN_REPORT = {
+  botClicks: 0,
+  bounced: 0,
+  clicked: 0,
+  complained: 0,
+  delivered: 0,
+  failed: 0,
+  feedbackTracked: true,
+  hardBounced: 0,
+  humanClicked: 0,
+  ispBreakdown: [],
+  links: [],
+  opened: 0,
+  opensInflatedByPrivacyProtection: true,
+  reviewClicks: 0,
+  sent: 0,
+  softBounced: 0,
+  unsubscribed: 0,
+};
+
 export const campaignPageDefaults = [
   http.get(`${ORGANIZATION}/contacts`, () =>
     HttpResponse.json({
@@ -169,22 +190,7 @@ export const campaignPageDefaults = [
     })
   ),
   http.get(`${ORGANIZATION}/campaigns/:campaignId/report`, () =>
-    HttpResponse.json({
-      bounced: 0,
-      clicked: 0,
-      complained: 0,
-      delivered: 0,
-      failed: 0,
-      feedbackTracked: true,
-      hardBounced: 0,
-      ispBreakdown: [],
-      links: [],
-      opened: 0,
-      opensInflatedByPrivacyProtection: true,
-      sent: 0,
-      softBounced: 0,
-      unsubscribed: 0,
-    })
+    HttpResponse.json(EMPTY_CAMPAIGN_REPORT)
   ),
   http.get(`${ORGANIZATION}/campaigns/:campaignId/issues`, () =>
     HttpResponse.json({

@@ -818,6 +818,7 @@ export const makeCampaignCrudMethods = (deps: {
 
         const [row] = yield* db
           .select({
+            botClicks: campaignTotals.botClicks,
             bounced: campaignTotals.bounced,
             clicked: campaignTotals.clicked,
             complained: campaignTotals.complained,
@@ -825,9 +826,11 @@ export const makeCampaignCrudMethods = (deps: {
             feedbackTracked: campaigns.feedbackTracked,
             hardBounced: campaignTotals.hardBounced,
             hasBounceMailbox: sql<boolean>`${smtpBounceMailboxes.providerConnectionId} is not null`,
+            humanClicked: campaignTotals.humanClicked,
             opened: campaignTotals.opened,
             providerWebhookConfigured: sql<boolean>`coalesce(${providerConnections.settings}->>'webhookConfigured' = 'true', false)`,
             recipientsFailed: campaigns.recipientsFailed,
+            reviewClicks: campaignTotals.reviewClicks,
             sent: campaignTotals.sent,
             smtpWebhookConfigured: sql<boolean>`coalesce(${providerConnections.smtpWebhookSecret} is not null, false)`,
             softBounced: campaignTotals.softBounced,
@@ -868,8 +871,12 @@ export const makeCampaignCrudMethods = (deps: {
 
         const links = yield* db
           .select({
+            botClicks: campaignLinkClicks.botClicks,
+            humanClicks: campaignLinkClicks.humanClicks,
+            reviewClicks: campaignLinkClicks.reviewClicks,
             totalClicks: campaignLinkClicks.totalClicks,
             uniqueClicks: campaignLinkClicks.uniqueClicks,
+            uniqueHumanClicks: campaignLinkClicks.uniqueHumanClicks,
             url: campaignLinkClicks.url,
           })
           .from(campaignLinkClicks)
@@ -880,6 +887,7 @@ export const makeCampaignCrudMethods = (deps: {
             )
           )
           .orderBy(
+            desc(campaignLinkClicks.uniqueHumanClicks),
             desc(campaignLinkClicks.uniqueClicks),
             desc(campaignLinkClicks.totalClicks),
             asc(campaignLinkClicks.url)
@@ -946,6 +954,7 @@ export const makeCampaignCrudMethods = (deps: {
           complained > 0;
 
         return yield* decodeReport({
+          botClicks: row.botClicks ?? 0,
           bounced,
           clicked: row.clicked ?? 0,
           complained,
@@ -953,10 +962,12 @@ export const makeCampaignCrudMethods = (deps: {
           failed: row.recipientsFailed,
           feedbackTracked,
           hardBounced: row.hardBounced ?? 0,
+          humanClicked: row.humanClicked ?? 0,
           ispBreakdown,
           links,
           opened: row.opened ?? 0,
           opensInflatedByPrivacyProtection: true,
+          reviewClicks: row.reviewClicks ?? 0,
           sent,
           softBounced: row.softBounced ?? 0,
           unsubscribed: row.unsubscribed ?? 0,

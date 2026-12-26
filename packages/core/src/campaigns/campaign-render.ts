@@ -807,9 +807,14 @@ export const compileAutomationStepTemplate = (input: {
     explicitText: input.text,
   });
 
-const clickTargetFor = (target: OpenTrackingTarget, url: string) =>
+const clickTargetFor = (
+  target: OpenTrackingTarget,
+  url: string,
+  linkIndex: number
+) =>
   ({
     ...target,
+    linkIndex,
     url,
   }) satisfies ClickTrackingTarget;
 
@@ -949,7 +954,7 @@ const renderSinglePassHtml = (
         }
 
         const trackedUrl = yield* clickTrackingUrl(
-          clickTargetFor(trackingTarget, nextLink.url),
+          clickTargetFor(trackingTarget, nextLink.url, linkIndex - 1),
           compiled.trackingDomain
         ).pipe(Effect.orDie);
 

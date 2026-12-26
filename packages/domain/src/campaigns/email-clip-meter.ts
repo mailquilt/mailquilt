@@ -265,7 +265,11 @@ const estimateClickTrackingDelta = (
 
     const encodedUrlBytes = utf8ByteLength(JSON.stringify(parsed.href));
 
-    const tokenLength = signedTokenLength(clickJsonBaseBytes + encodedUrlBytes);
+    const encodedMetaBytes = utf8ByteLength(`,{"i":${trackedLinkCount - 1}}`);
+
+    const tokenLength = signedTokenLength(
+      clickJsonBaseBytes + encodedUrlBytes + encodedMetaBytes
+    );
 
     const rewrittenAttrBytes =
       HREF_ATTR_STATIC_BYTES +

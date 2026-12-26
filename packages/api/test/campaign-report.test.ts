@@ -85,6 +85,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.deepStrictEqual(
             { ...report },
             {
+              botClicks: 0,
               bounced: 0,
               clicked: 0,
               complained: 0,
@@ -92,10 +93,12 @@ layer(TestApp, { timeout: "2 minutes" })(
               failed: 0,
               feedbackTracked: true,
               hardBounced: 0,
+              humanClicked: 0,
               ispBreakdown: [],
               links: [],
               opened: 0,
               opensInflatedByPrivacyProtection: true,
+              reviewClicks: 0,
               sent: 0,
               softBounced: 0,
               unsubscribed: 0,
@@ -220,6 +223,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual((yield* post(optOutPath, ONE_CLICK)).status, 200);
 
           const expectedReport = {
+            botClicks: 0,
             bounced: 3,
             clicked: 0,
             complained: 1,
@@ -227,6 +231,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             failed: 0,
             feedbackTracked: true,
             hardBounced: 2,
+            humanClicked: 0,
             ispBreakdown: [
               new CampaignIspBreakdown({
                 bounced: 3,
@@ -242,6 +247,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             links: [],
             opened: 0,
             opensInflatedByPrivacyProtection: true,
+            reviewClicks: 0,
             sent: 6,
             softBounced: 2,
             unsubscribed: 1,
@@ -530,6 +536,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.deepStrictEqual(
             { ...report },
             {
+              botClicks: 0,
               bounced: 1,
               clicked: 0,
               complained: 1,
@@ -537,6 +544,7 @@ layer(TestApp, { timeout: "2 minutes" })(
               failed: 0,
               feedbackTracked: true,
               hardBounced: 1,
+              humanClicked: 0,
               ispBreakdown: [
                 new CampaignIspBreakdown({
                   bounced: 1,
@@ -552,6 +560,7 @@ layer(TestApp, { timeout: "2 minutes" })(
               links: [],
               opened: 0,
               opensInflatedByPrivacyProtection: true,
+              reviewClicks: 0,
               sent: 3,
               softBounced: 0,
               unsubscribed: 1,
@@ -713,7 +722,11 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(beforeDrop.clicked, 3);
           assert.deepStrictEqual(
-            beforeDrop.links.map((link) => ({ ...link })),
+            beforeDrop.links.map((link) => ({
+              totalClicks: link.totalClicks,
+              uniqueClicks: link.uniqueClicks,
+              url: link.url,
+            })),
             expectedLinks
           );
 
@@ -757,7 +770,11 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           assert.deepStrictEqual(
-            afterDrop.links.map((link) => ({ ...link })),
+            afterDrop.links.map((link) => ({
+              totalClicks: link.totalClicks,
+              uniqueClicks: link.uniqueClicks,
+              url: link.url,
+            })),
             expectedLinks
           );
 
@@ -770,7 +787,11 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           assert.deepStrictEqual(
-            afterRepeatClick.links.map((link) => ({ ...link })),
+            afterRepeatClick.links.map((link) => ({
+              totalClicks: link.totalClicks,
+              uniqueClicks: link.uniqueClicks,
+              url: link.url,
+            })),
             [
               { totalClicks: 5, uniqueClicks: 2, url: urlBeta },
               { totalClicks: 3, uniqueClicks: 2, url: urlAlpha },

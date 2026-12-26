@@ -25,15 +25,21 @@ export class CampaignIspBreakdown extends Schema.Class<CampaignIspBreakdown>(
 
 /**
  * Click counts for one destination URL inside a Campaign, stored separately
- * from raw delivery events so they survive event retention. `totalClicks`
- * counts every click on the link, while `uniqueClicks` counts distinct
- * recipients who clicked it at least once.
+ * from raw delivery events so they survive event retention. `totalClicks` and
+ * `uniqueClicks` report raw clicks across all classifications, while
+ * `humanClicks` and `uniqueHumanClicks` count verified human clicks only
+ * (ADR 0034). `botClicks` and `reviewClicks` count non-human and review-tier
+ * click events on this link.
  */
 export class CampaignLinkClick extends Schema.Class<CampaignLinkClick>(
   "CampaignLinkClick"
 )({
   totalClicks: Count,
   uniqueClicks: Count,
+  humanClicks: Count,
+  uniqueHumanClicks: Count,
+  botClicks: Count,
+  reviewClicks: Count,
   url: Schema.NonEmptyString,
 }) {}
 
@@ -91,16 +97,19 @@ export class CampaignDeliveryIssuePage extends Schema.Class<CampaignDeliveryIssu
  * complaints (Amazon SES unconditionally, even though
  * `SesAccount.snsConfirmedAt` tracks SNS subscription confirmation; Mailgun,
  * Postmark, and SendGrid only when `webhookConfigured` is `true`; or SMTP with
- * an IMAP bounce mailbox or signed feedback webhook). `opened` and `clicked` count distinct recipients
- * who loaded the tracking pixel or clicked a tracked link.
+ * `opened` and `clicked` count distinct recipients
+ * who loaded the tracking pixel or clicked a tracked link (raw).
+ * `humanClicked` counts distinct recipients with at least one verified human
+ * click (ADR 0034), while `botClicks` and `reviewClicks` count total
+ * non-human and review-tier click events across the Campaign.
  * `opensInflatedByPrivacyProtection` is true because Apple Mail Privacy
  * Protection and similar email proxies pre-fetch tracking pixels, inflating
  * reported opens beyond confirmed human opens. `links` lists per-link click
- * counts ordered by `uniqueClicks` descending, then `totalClicks` descending,
- * then `url` ascending. `ispBreakdown` lists per-mailbox-provider (`gmail`,
- * `outlook`, `yahoo`, `apple`, `other`) delivery, bounce, complaint, and click
- * counts ordered by `sent` descending so single-ISP deliverability spikes stay
- * visible.
+ * counts ordered by `uniqueHumanClicks` descending, then `uniqueClicks`
+ * descending, then `totalClicks` descending, then `url` ascending.
+ * `ispBreakdown` lists per-mailbox-provider (`gmail`, `outlook`, `yahoo`,
+ * `apple`, `other`) delivery, bounce, complaint, and click counts ordered by
+ * `sent` descending so single-ISP deliverability spikes stay visible.
  */
 export class CampaignReport extends Schema.Class<CampaignReport>(
   "CampaignReport"
@@ -115,6 +124,9 @@ export class CampaignReport extends Schema.Class<CampaignReport>(
   unsubscribed: Count,
   opened: Count,
   clicked: Count,
+  humanClicked: Count,
+  botClicks: Count,
+  reviewClicks: Count,
   feedbackTracked: Schema.Boolean,
   opensInflatedByPrivacyProtection: Schema.Boolean,
   links: Schema.Array(CampaignLinkClick),

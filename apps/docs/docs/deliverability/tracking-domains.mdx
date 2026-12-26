@@ -168,6 +168,25 @@ curl -i "http://127.0.0.1:9001/api/internal/tls-allow?domain=track.customer.exam
 curl -i "http://127.0.0.1:9001/api/internal/tls-allow?domain=unverified.example"
 ```
 
+## Bot-click classification and passive edge headers
+
+Mailquilt always returns a normal `302` redirect on `GET /t/c` (and `200` on `GET /t/o`) to email security gateways and crawlers—never `403`, `429`, or CAPTCHAs—so corporate buyers behind security proxies are never blocked. Each click event is classified independently (`human`, `review`, or `bot`) using delivery latency, rapid multi-link burst and DOM-order detection, prefetch/prerender HTTP headers, and known scanner or AI User-Agents, surfacing **Verified Human CTR** alongside **Raw CTR** in Campaign reports and gating `link_clicked` Automations to verified human clicks.
+
+If your reverse proxy or edge CDN (such as Cloudflare or Caddy with a TLS/ASN module) can forward passive client metadata on `/t/c`, Mailquilt optionally reads two non-PII headers as corroborating signals without ever failing when absent:
+
+- `X-Mailquilt-Asn`: client autonomous system number (for example `AS8075` or `8075`), used only as a moderate corroborating signal so real humans behind corporate proxies are never suppressed on ASN alone.
+- `X-Mailquilt-Ja4`: passive JA4 TLS client fingerprint, flagging scripted non-browser TLS traits (missing SNI, missing ALPN `00`, or legacy TLS 1.0/1.1).
+
+<Callout
+  type="warning"
+  title="Strip or overwrite edge headers at your reverse proxy"
+>
+  Always strip (`header_up -X-Mailquilt-Asn` and `header_up -X-Mailquilt-Ja4` in
+  Caddy) or unconditionally overwrite any incoming client-supplied
+  `X-Mailquilt-Asn` and `X-Mailquilt-Ja4` headers at your edge reverse proxy so
+  untrusted external requests cannot spoof them to skew click classification.
+</Callout>
+
 ## Next steps
 
 <CardGroup cols={3}>

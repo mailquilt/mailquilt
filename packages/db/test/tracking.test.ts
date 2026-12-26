@@ -192,12 +192,37 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
             assert.strictEqual(report.opened, 1);
             assert.strictEqual(report.clicked, 3);
+            assert.strictEqual(report.humanClicked, 3);
             assert.deepStrictEqual(
               report.links.map((link) => ({ ...link })),
               [
-                { totalClicks: 8, uniqueClicks: 2, url: linkA },
-                { totalClicks: 2, uniqueClicks: 2, url: linkB },
-                { totalClicks: 2, uniqueClicks: 1, url: linkLong },
+                {
+                  botClicks: 0,
+                  humanClicks: 8,
+                  reviewClicks: 0,
+                  totalClicks: 8,
+                  uniqueClicks: 2,
+                  uniqueHumanClicks: 2,
+                  url: linkA,
+                },
+                {
+                  botClicks: 0,
+                  humanClicks: 2,
+                  reviewClicks: 0,
+                  totalClicks: 2,
+                  uniqueClicks: 2,
+                  uniqueHumanClicks: 2,
+                  url: linkB,
+                },
+                {
+                  botClicks: 0,
+                  humanClicks: 2,
+                  reviewClicks: 0,
+                  totalClicks: 2,
+                  uniqueClicks: 1,
+                  uniqueHumanClicks: 1,
+                  url: linkLong,
+                },
               ]
             );
 
@@ -282,9 +307,20 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             const report = yield* readReport(ORG_ID, CAMPAIGN_ID);
 
             assert.strictEqual(report.clicked, 1);
+            assert.strictEqual(report.humanClicked, 1);
             assert.deepStrictEqual(
               report.links.map((item) => ({ ...item })),
-              [{ totalClicks: 2, uniqueClicks: 1, url: link }]
+              [
+                {
+                  botClicks: 0,
+                  humanClicks: 2,
+                  reviewClicks: 0,
+                  totalClicks: 2,
+                  uniqueClicks: 1,
+                  uniqueHumanClicks: 1,
+                  url: link,
+                },
+              ]
             );
           }).pipe(Effect.provide(env));
         })
@@ -417,11 +453,28 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
             assert.strictEqual(report.opened, 2);
             assert.strictEqual(report.clicked, 3);
+            assert.strictEqual(report.humanClicked, 3);
             assert.deepStrictEqual(
               report.links.map((link) => ({ ...link })),
               [
-                { totalClicks: 3, uniqueClicks: 2, url: linkA },
-                { totalClicks: 1, uniqueClicks: 1, url: linkB },
+                {
+                  botClicks: 0,
+                  humanClicks: 3,
+                  reviewClicks: 0,
+                  totalClicks: 3,
+                  uniqueClicks: 2,
+                  uniqueHumanClicks: 2,
+                  url: linkA,
+                },
+                {
+                  botClicks: 0,
+                  humanClicks: 1,
+                  reviewClicks: 0,
+                  totalClicks: 1,
+                  uniqueClicks: 1,
+                  uniqueHumanClicks: 1,
+                  url: linkB,
+                },
               ]
             );
 

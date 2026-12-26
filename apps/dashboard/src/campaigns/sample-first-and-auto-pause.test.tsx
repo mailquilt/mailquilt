@@ -110,6 +110,7 @@ const answerWith = (campaign: typeof DRAFT, status: number) => {
 const makeReport = (
   overrides: Partial<typeof CampaignReport.Encoded> = {}
 ) => ({
+  botClicks: 0,
   bounced: 0,
   clicked: 0,
   complained: 0,
@@ -117,10 +118,12 @@ const makeReport = (
   failed: 0,
   feedbackTracked: true,
   hardBounced: 0,
+  humanClicked: 0,
   ispBreakdown: [],
   links: [],
   opened: 0,
   opensInflatedByPrivacyProtection: true,
+  reviewClicks: 0,
   sent: 0,
   softBounced: 0,
   unsubscribed: 0,
@@ -553,6 +556,7 @@ describe("sample-first sending and auto-pause UI", () => {
       http.get(CAMPAIGN, () => HttpResponse.json(cancelledWithSends)),
       http.get(REPORT_URL, () =>
         HttpResponse.json({
+          botClicks: 0,
           bounced: 3,
           clicked: 14,
           complained: 1,
@@ -560,10 +564,12 @@ describe("sample-first sending and auto-pause UI", () => {
           failed: 2,
           feedbackTracked: true,
           hardBounced: 2,
+          humanClicked: 14,
           ispBreakdown: [],
           links: [],
           opened: 45,
           opensInflatedByPrivacyProtection: true,
+          reviewClicks: 0,
           sent: 120,
           softBounced: 1,
           syncBounced: 0,
@@ -603,6 +609,7 @@ describe("sample-first sending and auto-pause UI", () => {
       http.get(CAMPAIGN, () => HttpResponse.json(sampleFailedZeroDelivered)),
       http.get(REPORT_URL, () =>
         HttpResponse.json({
+          botClicks: 0,
           bounced: 4,
           clicked: 0,
           complained: 0,
@@ -610,10 +617,12 @@ describe("sample-first sending and auto-pause UI", () => {
           failed: 100,
           feedbackTracked: true,
           hardBounced: 0,
+          humanClicked: 0,
           ispBreakdown: [],
           links: [],
           opened: 0,
           opensInflatedByPrivacyProtection: true,
+          reviewClicks: 0,
           sent: 0,
           softBounced: 4,
           syncBounced: 4,
@@ -673,6 +682,7 @@ describe("sample-first sending and auto-pause UI", () => {
         ),
         http.get(REPORT_URL, () =>
           HttpResponse.json({
+            botClicks: 0,
             bounced: 0,
             clicked: 0,
             complained: 0,
@@ -680,10 +690,12 @@ describe("sample-first sending and auto-pause UI", () => {
             failed: 0,
             feedbackTracked: true,
             hardBounced: 0,
+            humanClicked: 0,
             ispBreakdown: [],
             links: [],
             opened: 0,
             opensInflatedByPrivacyProtection: false,
+            reviewClicks: 0,
             sent: 100,
             softBounced: 0,
             unsubscribed: 0,

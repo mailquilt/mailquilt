@@ -761,10 +761,10 @@ const verifyCampaignSurface = (
     assert.strictEqual(report.clicked, 1);
     assert.strictEqual(report.unsubscribed, 1);
     assert.isTrue(report.feedbackTracked);
-    assert.deepStrictEqual(
-      report.links.map((link) => ({ ...link })),
-      [{ totalClicks: 1, uniqueClicks: 1, url: targetUrl }]
-    );
+    assert.strictEqual(report.links.length, 1);
+    assert.strictEqual(report.links[0]?.url, targetUrl);
+    assert.strictEqual(report.links[0]?.totalClicks, 1);
+    assert.strictEqual(report.links[0]?.uniqueClicks, 1);
 
     yield* assertBounceAndComplaintSuppressions(params.organizationId, {
       complaint: complaintEmail,
@@ -1547,10 +1547,10 @@ layer(TestApp, { timeout: Duration.minutes(3) })(
           assert.strictEqual(report.clicked, 1);
           assert.strictEqual(report.unsubscribed, 1);
           assert.isFalse(report.feedbackTracked);
-          assert.deepStrictEqual(
-            report.links.map((link) => ({ ...link })),
-            [{ totalClicks: 1, uniqueClicks: 1, url: targetUrl }]
-          );
+          assert.strictEqual(report.links.length, 1);
+          assert.strictEqual(report.links[0]?.url, targetUrl);
+          assert.strictEqual(report.links[0]?.totalClicks, 1);
+          assert.strictEqual(report.links[0]?.uniqueClicks, 1);
 
           assert.strictEqual(
             yield* suppressionReasonFor(

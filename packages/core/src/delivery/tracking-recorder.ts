@@ -1,3 +1,7 @@
+import {
+  CLICK_BURST_MIN_DISTINCT_LINKS,
+  classifyClickEvent,
+} from "@repo/domain";
 import type { OrganizationId } from "@repo/domain";
 import {
   Cause,
@@ -21,14 +25,22 @@ import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Queue } from "../queue/queue.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import {
+  clickBurstBucketKey,
+  makeClickBurstTracker,
+  summarizeClickBurst,
+} from "./tracking-burst.ts";
+import type { ClickBurstEntry } from "./tracking-burst.ts";
+import {
   recordVerifiedClick,
   recordVerifiedOpen,
   TrackingEvents,
 } from "./tracking.ts";
 import type {
+  ClickTrackingContext,
   ClickTrackingTarget,
   OpenTrackingContext,
   OpenTrackingTarget,
+  RecordedClickResult,
   RecordedTrackingEvent,
   TrackingEventInput,
 } from "./tracking.ts";
@@ -36,6 +48,8 @@ import type {
 const DEFAULT_TRACKING_BUFFER_MAX = 100_000;
 const DEFAULT_TRACKING_BATCH_SIZE = 1000;
 const DEFAULT_TRACKING_FLUSH_INTERVAL = Duration.millis(250);
+const DEFAULT_CLICK_SETTLE_WINDOW_MS = 3000;
+const CLOCK_ROLLBACK_SETTLE_THRESHOLD_MS = 1000;
 const TRACKING_RECORDER_DRAIN_TIMEOUT = Duration.seconds(15);
 
 const ACTIVE_TRIGGER_KINDS_CACHE_TTL_MS = 15_000;
@@ -51,6 +65,7 @@ const TRACKING_TRIGGER_KINDS = ["email_opened", "link_clicked"] as const;
 /** Optional tuning parameters for `makeTrackingRecorderBatchedLayer`. */
 export interface TrackingRecorderBatchOptions {
   readonly batchSize?: number;
+  readonly clickSettleWindowMs?: number;
   readonly drainTimeout?: Duration.Input;
   readonly flushInterval?: Duration.Input;
   readonly maxBufferSize?: number;
@@ -74,7 +89,7 @@ export class TrackingRecorder extends Context.Service<
     ) => Effect.Effect<void>;
     readonly recordClick: (
       target: ClickTrackingTarget,
-      context?: { readonly receivedAt?: DateTime.Utc }
+      context?: ClickTrackingContext
     ) => Effect.Effect<void>;
     /** Drains all currently buffered events to Postgres. No-op for immediate recorders. */
     readonly flush: Effect.Effect<void>;
@@ -182,6 +197,253 @@ const decrementOrgCount = (
   }
 };
 
+type ClickTrackingEventInput = Extract<
+  TrackingEventInput,
+  { readonly kind: "click" }
+>;
+
+interface PendingClickEntry {
+  readonly bucketKey: string;
+  readonly enqueuedAtMs: number;
+  readonly event: ClickTrackingEventInput;
+  readonly receivedAtMs: number;
+}
+
+const isImmediateBotClick = (event: ClickTrackingEventInput) =>
+  classifyClickEvent({
+    canaryCorrelated: event.canaryCorrelated,
+    clickedAt: event.receivedAt,
+    isCanaryLink: event.target.canary === true,
+    recentDistinctLinkCount: event.recentDistinctLinkCount,
+    sentAt: null,
+    sequentialDomOrder: event.sequentialDomOrder,
+    signals: event.signals,
+  }).classification === "bot";
+
+const clickEventToBurstEntry = (event: ClickTrackingEventInput) =>
+  ({
+    canary: event.target.canary === true,
+    linkIndex: event.target.linkIndex,
+    receivedAtMs: DateTime.toEpochMillis(event.receivedAt),
+    url: event.target.url,
+  }) satisfies ClickBurstEntry;
+
+const annotateClickWithSnapshot = (
+  event: ClickTrackingEventInput,
+  snapshot: readonly ClickBurstEntry[]
+) => {
+  const summary = summarizeClickBurst(
+    snapshot,
+    DateTime.toEpochMillis(event.receivedAt),
+    event.target.canary === true
+  );
+
+  return {
+    ...event,
+    canaryCorrelated:
+      event.canaryCorrelated === true || summary.canaryCorrelated,
+    recentDistinctLinkCount: Math.max(
+      event.recentDistinctLinkCount ?? 1,
+      summary.recentDistinctLinkCount
+    ),
+    sequentialDomOrder:
+      event.sequentialDomOrder === true || summary.sequentialDomOrder,
+  } satisfies ClickTrackingEventInput;
+};
+
+const bucketHasDetectedBurst = (
+  pendingEntries: readonly PendingClickEntry[],
+  snapshot: readonly ClickBurstEntry[]
+) => {
+  for (const entry of pendingEntries) {
+    const summary = summarizeClickBurst(
+      snapshot,
+      entry.receivedAtMs,
+      entry.event.target.canary === true
+    );
+
+    if (
+      summary.recentDistinctLinkCount >= CLICK_BURST_MIN_DISTINCT_LINKS ||
+      summary.canaryCorrelated
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const isPendingClickSettled = (
+  entry: PendingClickEntry,
+  nowMs: number,
+  clickSettleWindowMs: number
+) =>
+  nowMs - entry.receivedAtMs >= clickSettleWindowMs ||
+  nowMs - entry.enqueuedAtMs >= clickSettleWindowMs ||
+  nowMs < entry.enqueuedAtMs - CLOCK_ROLLBACK_SETTLE_THRESHOLD_MS;
+
+const EMPTY_PENDING_CLICKS: readonly ClickTrackingEventInput[] = [];
+
+const makePendingClickHold = (
+  burstTracker: ReturnType<typeof makeClickBurstTracker>,
+  clickSettleWindowMs: number
+) => {
+  const byBucket = new Map<string, PendingClickEntry[]>();
+  let count = 0;
+
+  const combinedSnapshotFor = (
+    bucketKey: string,
+    pending: readonly PendingClickEntry[],
+    extra?: ClickTrackingEventInput
+  ) => {
+    const snapshot: ClickBurstEntry[] = [
+      ...burstTracker.getBucketEntries(bucketKey),
+    ];
+
+    for (const entry of pending) {
+      snapshot.push(clickEventToBurstEntry(entry.event));
+    }
+
+    if (extra !== undefined) {
+      snapshot.push(clickEventToBurstEntry(extra));
+    }
+
+    return snapshot;
+  };
+
+  const popBucketAnnotated = (
+    bucketKey: string,
+    extra?: ClickTrackingEventInput
+  ) => {
+    const pending = byBucket.get(bucketKey);
+
+    if (pending === undefined || pending.length === 0) {
+      return EMPTY_PENDING_CLICKS;
+    }
+
+    const snapshot = combinedSnapshotFor(bucketKey, pending, extra);
+
+    byBucket.delete(bucketKey);
+    count -= pending.length;
+
+    return pending.map((entry) =>
+      annotateClickWithSnapshot(entry.event, snapshot)
+    );
+  };
+
+  const add = (entry: PendingClickEntry) => {
+    const existing = byBucket.get(entry.bucketKey);
+    const bucket = existing === undefined ? [entry] : [...existing, entry];
+
+    byBucket.set(entry.bucketKey, bucket);
+    count += 1;
+
+    const snapshot = combinedSnapshotFor(entry.bucketKey, bucket);
+
+    if (bucketHasDetectedBurst(bucket, snapshot)) {
+      return popBucketAnnotated(entry.bucketKey);
+    }
+
+    return EMPTY_PENDING_CLICKS;
+  };
+
+  const releaseBurstForIncomingClick = (event: ClickTrackingEventInput) => {
+    const bucketKey = clickBurstBucketKey(event.target);
+    const pending = byBucket.get(bucketKey);
+
+    if (pending === undefined || pending.length === 0) {
+      return EMPTY_PENDING_CLICKS;
+    }
+
+    const snapshot = combinedSnapshotFor(bucketKey, pending, event);
+
+    if (
+      event.target.canary === true ||
+      bucketHasDetectedBurst(pending, snapshot)
+    ) {
+      return popBucketAnnotated(bucketKey, event);
+    }
+
+    return EMPTY_PENDING_CLICKS;
+  };
+
+  const takeSettled = (nowMs: number) => {
+    const ready: ClickTrackingEventInput[] = [];
+
+    for (const [bucketKey, entries] of byBucket) {
+      const snapshot = combinedSnapshotFor(bucketKey, entries);
+
+      if (bucketHasDetectedBurst(entries, snapshot)) {
+        ready.push(...popBucketAnnotated(bucketKey));
+        continue;
+      }
+
+      const stillPending: PendingClickEntry[] = [];
+
+      for (const entry of entries) {
+        if (isPendingClickSettled(entry, nowMs, clickSettleWindowMs)) {
+          ready.push(entry.event);
+          count -= 1;
+        } else {
+          stillPending.push(entry);
+        }
+      }
+
+      if (stillPending.length === 0) {
+        byBucket.delete(bucketKey);
+      } else if (stillPending.length !== entries.length) {
+        byBucket.set(bucketKey, stillPending);
+      }
+    }
+
+    return ready;
+  };
+
+  const drainAll = () => {
+    const ready: ClickTrackingEventInput[] = [];
+
+    for (const bucketKey of byBucket.keys()) {
+      ready.push(...popBucketAnnotated(bucketKey));
+    }
+
+    return ready;
+  };
+
+  const evictOldest = () => {
+    const first = byBucket.entries().next();
+
+    if (first.done) {
+      return;
+    }
+
+    const [bucketKey, entries] = first.value;
+    const evicted = entries.shift();
+
+    if (evicted === undefined) {
+      byBucket.delete(bucketKey);
+
+      return;
+    }
+
+    count -= 1;
+
+    if (entries.length === 0) {
+      byBucket.delete(bucketKey);
+    }
+
+    return evicted.event;
+  };
+
+  return {
+    add,
+    drainAll,
+    evictOldest,
+    releaseBurstForIncomingClick,
+    size: () => count,
+    takeSettled,
+  };
+};
+
 /**
  * Synchronous `TrackingRecorder` implementation that writes each verified
  * tracking event and evaluates matching Automation Triggers immediately.
@@ -193,6 +455,7 @@ export const TrackingRecorderImmediateLive = Layer.effect(
     const tracking = yield* TrackingEvents;
     const automations = yield* Effect.serviceOption(Automations);
     const queue = yield* Effect.serviceOption(Queue);
+    const burstTracker = makeClickBurstTracker();
 
     const provideDeps = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
       let provided = effect.pipe(
@@ -219,7 +482,27 @@ export const TrackingRecorderImmediateLive = Layer.effect(
 
     return {
       flush: Effect.void,
-      recordClick: (target) => provideDeps(recordVerifiedClick(target)),
+      recordClick: (target, context) =>
+        Effect.gen(function* recordClickImmediate() {
+          const receivedAt = context?.receivedAt ?? (yield* DateTime.now);
+          const burst = burstTracker.record(target, receivedAt);
+
+          yield* provideDeps(
+            recordVerifiedClick(target, {
+              ...context,
+              canaryCorrelated:
+                context?.canaryCorrelated === true || burst.canaryCorrelated,
+              receivedAt,
+              recentDistinctLinkCount: Math.max(
+                context?.recentDistinctLinkCount ?? 1,
+                burst.recentDistinctLinkCount
+              ),
+              sequentialDomOrder:
+                context?.sequentialDomOrder === true ||
+                burst.sequentialDomOrder,
+            })
+          );
+        }),
       recordOpen: (target, context) =>
         provideDeps(recordVerifiedOpen(target, context)),
     };
@@ -243,17 +526,17 @@ const resolveOrgBound = (
  * Builds a scoped, micro-batched `TrackingRecorder` layer.
  *
  * `recordOpen` and `recordClick` enqueue events synchronously into a bounded
- * in-memory FIFO buffer (default 100,000 max) and return immediately so HTTP
- * pixel/redirect handlers never wait on Postgres. A single background flusher
- * drains full `batchSize` chunks (default 1,000) immediately when accumulated
- * and flushes partial tails only on `flushInterval` (default 250ms), explicit
- * `flush()`, or graceful shutdown, persisting each Organization group under
- * `CurrentOrganization` via set-based `recordBatch`. Automation Trigger
- * checks (`activeTriggerKinds`) are cached per Organization for 15s in a
- * bounded LRU and executed off the pixel-persistence lock by a bounded worker
- * pool so one tenant's Automations never head-of-line block other tenants'
- * opens/clicks. On scope close (`SIGTERM`), all remaining buffered events and
- * pending trigger tasks are drained cleanly up to `drainTimeout` (default 15s).
+ * in-memory buffer (default 100,000 max) and return immediately so HTTP
+ * pixel/redirect handlers never wait on Postgres. Opens and clicks already
+ * classified as `bot` from immediate request signals flush on the normal
+ * `flushInterval` (default 250ms), while other clicks wait up to
+ * `clickSettleWindowMs` (default 3,000ms) — or release immediately once a
+ * `>= 3`-link burst or canary correlation is detected — so multi-link scanner
+ * bursts crossing multiple 250ms ticks are scored together before persisting
+ * or firing `link_clicked` Automations. Full `batchSize` chunks (default 1,000)
+ * flush immediately when ready, and explicit `flush()` or graceful shutdown
+ * (`SIGTERM`) drains all remaining ready and pending events cleanly up to
+ * `drainTimeout` (default 15s).
  */
 export const makeTrackingRecorderBatchedLayer = (
   options?: TrackingRecorderBatchOptions
@@ -296,17 +579,107 @@ export const makeTrackingRecorderBatchedLayer = (
         options?.flushInterval ?? DEFAULT_TRACKING_FLUSH_INTERVAL
       );
 
+      const flushIntervalMs = Math.max(0, Duration.toMillis(flushInterval));
+
+      const clickSettleWindowMs = Math.max(
+        0,
+        options?.clickSettleWindowMs ?? DEFAULT_CLICK_SETTLE_WINDOW_MS
+      );
+
       const drainTimeout = Duration.fromInputUnsafe(
         options?.drainTimeout ?? TRACKING_RECORDER_DRAIN_TIMEOUT
       );
 
       const buffer = makeBoundedFifoQueue<TrackingEventInput>(maxBufferSize);
       const orgBufferCounts = new Map<OrganizationId, number>();
+      const burstTracker = makeClickBurstTracker();
+
+      const pendingClicks = makePendingClickHold(
+        burstTracker,
+        clickSettleWindowMs
+      );
+
       const flushLock = Semaphore.makeUnsafe(1);
       let closed = false;
       let wakeDeferred = Deferred.makeUnsafe<undefined>();
       let droppedSinceLastLog = 0;
       let lastDropLogAtMs: number | null = null;
+      let lastSettleCheckMs: number | null = null;
+
+      const totalBufferedSize = () => buffer.size() + pendingClicks.size();
+
+      const maybeLogDropped = (reason: "org-cap" | "buffer-full") =>
+        Effect.gen(function* logBufferDrop() {
+          const now = yield* Clock.currentTimeMillis;
+
+          if (
+            lastDropLogAtMs !== null &&
+            now - lastDropLogAtMs < DROP_LOG_COOLDOWN_MS
+          ) {
+            return;
+          }
+
+          const dropped = droppedSinceLastLog;
+
+          droppedSinceLastLog = 0;
+          lastDropLogAtMs = now;
+
+          const message =
+            reason === "org-cap"
+              ? "Tracking event buffer reached per-Organization capacity; dropped incoming events"
+              : "Tracking event buffer reached capacity; dropped oldest events";
+
+          yield* Effect.logWarning(message, {
+            dropped,
+            maxBufferSize,
+            maxOrgBufferSize,
+          });
+        });
+
+      const pushReadyEvent = (readyEvent: TrackingEventInput) => {
+        const pushed = buffer.push(readyEvent);
+
+        if (pushed.evicted !== undefined) {
+          decrementOrgCount(
+            orgBufferCounts,
+            pushed.evicted.target.organizationId
+          );
+          droppedSinceLastLog += 1;
+
+          return true;
+        }
+
+        return false;
+      };
+
+      const pushReadyEvents = (events: readonly TrackingEventInput[]) => {
+        let evictedAny = false;
+
+        for (const readyEvent of events) {
+          if (pushReadyEvent(readyEvent)) {
+            evictedAny = true;
+          }
+        }
+
+        return evictedAny;
+      };
+
+      const isSettleCheckDue = (nowMs: number) =>
+        lastSettleCheckMs === null ||
+        nowMs - lastSettleCheckMs >= flushIntervalMs ||
+        nowMs < lastSettleCheckMs;
+
+      const settlePendingClicks = (nowMs: number) =>
+        Effect.gen(function* flushSettledPendingClicks() {
+          lastSettleCheckMs = nowMs;
+          const settled = pendingClicks.takeSettled(nowMs);
+
+          if (settled.length > 0 && pushReadyEvents(settled)) {
+            yield* maybeLogDropped("buffer-full");
+          }
+
+          return settled.length;
+        });
 
       const takeEventBatch = (limit: number) => {
         const batch = buffer.takeBatch(limit);
@@ -446,25 +819,45 @@ export const makeTrackingRecorderBatchedLayer = (
                 });
               }
             } else {
-              let wasRecorded = false;
+              let result: RecordedClickResult = {
+                botReasons: [],
+                botScore: 0,
+                classification: "human",
+                recorded: false,
+              };
+
+              const clickContext: ClickTrackingContext = {
+                canary: event.target.canary,
+                canaryCorrelated: event.canaryCorrelated,
+                linkIndex: event.target.linkIndex,
+                receivedAt: event.receivedAt,
+                recentDistinctLinkCount: event.recentDistinctLinkCount,
+                sequentialDomOrder: event.sequentialDomOrder,
+                signals: event.signals,
+              };
 
               if ("campaignId" in event.target) {
-                wasRecorded = yield* tracking.recordClick(
+                result = yield* tracking.recordClick(
                   event.target.campaignId,
                   event.target.contactId,
-                  event.target.url
+                  event.target.url,
+                  clickContext
                 );
               } else if (tracking.recordAutomationClick !== undefined) {
-                wasRecorded = yield* tracking.recordAutomationClick(
+                result = yield* tracking.recordAutomationClick(
                   event.target.automationRunId,
                   event.target.automationStepId,
                   event.target.contactId,
-                  event.target.url
+                  event.target.url,
+                  clickContext
                 );
               }
 
-              if (wasRecorded) {
+              if (result.recorded) {
                 recorded.push({
+                  botReasons: result.botReasons,
+                  botScore: result.botScore,
+                  classification: result.classification,
                   contactId: event.target.contactId,
                   kind: "click",
                   url: event.target.url,
@@ -541,7 +934,10 @@ export const makeTrackingRecorderBatchedLayer = (
                 Effect.provideService(Queue, queue.value)
               );
             } else {
-              if (activeKinds !== null && !activeKinds.has("link_clicked")) {
+              if (
+                event.classification !== "human" ||
+                (activeKinds !== null && !activeKinds.has("link_clicked"))
+              ) {
                 continue;
               }
 
@@ -615,7 +1011,8 @@ export const makeTrackingRecorderBatchedLayer = (
               const hasMatching = recorded.some((event) =>
                 event.kind === "open"
                   ? cached.has("email_opened")
-                  : cached.has("link_clicked")
+                  : event.classification === "human" &&
+                    cached.has("link_clicked")
               );
 
               if (!hasMatching) {
@@ -695,10 +1092,12 @@ export const makeTrackingRecorderBatchedLayer = (
         events: readonly TrackingEventInput[]
       ) =>
         Effect.gen(function* persistOrgGroup() {
+          const annotatedEvents = burstTracker.annotateBatch(events);
+
           const recorded =
             tracking.recordBatch === undefined
-              ? yield* persistSingleFallback(organizationId, events)
-              : yield* tracking.recordBatch(events).pipe(
+              ? yield* persistSingleFallback(organizationId, annotatedEvents)
+              : yield* tracking.recordBatch(annotatedEvents).pipe(
                   Effect.provideService(CurrentOrganization, {
                     id: organizationId,
                   })
@@ -723,49 +1122,79 @@ export const makeTrackingRecorderBatchedLayer = (
           }
         });
 
+      const drainReadySnapshot = Effect.gen(function* drainCurrentBuffer() {
+        let remaining = buffer.size();
+
+        while (remaining > 0 && buffer.size() > 0) {
+          const batch = takeEventBatch(Math.min(batchSize, remaining));
+
+          if (batch.length === 0) {
+            break;
+          }
+
+          remaining -= batch.length;
+          yield* persistBatchChunk(batch);
+        }
+      });
+
+      const drainFullBatchesUnlocked = Effect.gen(function* drainFullChunks() {
+        let settledAny = false;
+
+        while (true) {
+          if (pendingClicks.size() > 0) {
+            const nowMs = yield* Clock.currentTimeMillis;
+
+            if (isSettleCheckDue(nowMs)) {
+              const settledCount = yield* settlePendingClicks(nowMs);
+
+              if (settledCount > 0) {
+                settledAny = true;
+              }
+            }
+          }
+
+          if (buffer.size() < batchSize) {
+            break;
+          }
+
+          const batch = takeEventBatch(batchSize);
+
+          if (batch.length === 0) {
+            break;
+          }
+
+          yield* persistBatchChunk(batch);
+        }
+
+        if (settledAny && buffer.size() > 0) {
+          yield* drainReadySnapshot;
+        }
+      });
+
       const drainFullBatches = flushLock.withPermits(1)(
-        Effect.gen(function* drainFullChunks() {
-          while (buffer.size() >= batchSize) {
-            const batch = takeEventBatch(batchSize);
-
-            if (batch.length === 0) {
-              break;
-            }
-
-            yield* persistBatchChunk(batch);
-          }
-        })
+        drainFullBatchesUnlocked
       );
 
-      const drainTickSnapshot = flushLock.withPermits(1)(
-        Effect.gen(function* drainIntervalSnapshot() {
-          let remaining = buffer.size();
-
-          while (remaining > 0 && buffer.size() > 0) {
-            const batch = takeEventBatch(Math.min(batchSize, remaining));
-
-            if (batch.length === 0) {
-              break;
-            }
-
-            remaining -= batch.length;
-            yield* persistBatchChunk(batch);
-          }
-
-          while (buffer.size() >= batchSize) {
-            const batch = takeEventBatch(batchSize);
-
-            if (batch.length === 0) {
-              break;
-            }
-
-            yield* persistBatchChunk(batch);
-          }
-        })
-      );
+      const drainTickSnapshot = (nowMs: number) =>
+        flushLock.withPermits(1)(
+          Effect.gen(function* drainIntervalSnapshot() {
+            yield* settlePendingClicks(nowMs);
+            yield* drainReadySnapshot;
+            yield* drainFullBatchesUnlocked;
+          })
+        );
 
       const drainAll = flushLock.withPermits(1)(
         Effect.gen(function* drainBufferedBatches() {
+          const remainingPending = pendingClicks.drainAll();
+
+          if (
+            remainingPending.length > 0 &&
+            pushReadyEvents(remainingPending)
+          ) {
+            yield* maybeLogDropped("buffer-full");
+          }
+
           while (buffer.size() > 0) {
             const batch = takeEventBatch(batchSize);
 
@@ -795,7 +1224,7 @@ export const makeTrackingRecorderBatchedLayer = (
           wakeDeferred = Deferred.makeUnsafe<undefined>();
 
           if (closed) {
-            if (buffer.size() > 0) {
+            if (totalBufferedSize() > 0) {
               yield* drainAll;
             }
 
@@ -803,15 +1232,19 @@ export const makeTrackingRecorderBatchedLayer = (
           }
 
           if (Option.isNone(woken)) {
-            if (buffer.size() > 0) {
-              yield* drainTickSnapshot;
+            if (totalBufferedSize() > 0) {
+              yield* drainTickSnapshot(yield* Clock.currentTimeMillis);
             }
-          } else if (buffer.size() >= batchSize) {
+          } else if (
+            buffer.size() >= batchSize ||
+            (pendingClicks.size() > 0 &&
+              isSettleCheckDue(yield* Clock.currentTimeMillis))
+          ) {
             yield* drainFullBatches;
           }
 
           if (closed) {
-            if (buffer.size() > 0) {
+            if (totalBufferedSize() > 0) {
               yield* drainAll;
             }
 
@@ -872,36 +1305,9 @@ export const makeTrackingRecorderBatchedLayer = (
           })
       );
 
-      const maybeLogDropped = (reason: "org-cap" | "buffer-full") =>
-        Effect.gen(function* logBufferDrop() {
-          const now = yield* Clock.currentTimeMillis;
-
-          if (
-            lastDropLogAtMs !== null &&
-            now - lastDropLogAtMs < DROP_LOG_COOLDOWN_MS
-          ) {
-            return;
-          }
-
-          const dropped = droppedSinceLastLog;
-
-          droppedSinceLastLog = 0;
-          lastDropLogAtMs = now;
-
-          const message =
-            reason === "org-cap"
-              ? "Tracking event buffer reached per-Organization capacity; dropped incoming events"
-              : "Tracking event buffer reached capacity; dropped oldest events";
-
-          yield* Effect.logWarning(message, {
-            dropped,
-            maxBufferSize,
-            maxOrgBufferSize,
-          });
-        });
-
       const enqueue = (event: TrackingEventInput) =>
         Effect.gen(function* enqueueTrackingEvent() {
+          const enqueuedAtMs = yield* Clock.currentTimeMillis;
           const { organizationId } = event.target;
 
           if (
@@ -914,23 +1320,68 @@ export const makeTrackingRecorderBatchedLayer = (
             return;
           }
 
-          const result = buffer.push(event);
+          let dropped = false;
+
+          if (totalBufferedSize() >= maxBufferSize) {
+            if (buffer.size() > 0) {
+              const [evicted] = takeEventBatch(1);
+
+              if (evicted !== undefined) {
+                droppedSinceLastLog += 1;
+                dropped = true;
+              }
+            } else {
+              const evicted = pendingClicks.evictOldest();
+
+              if (evicted !== undefined) {
+                decrementOrgCount(
+                  orgBufferCounts,
+                  evicted.target.organizationId
+                );
+                droppedSinceLastLog += 1;
+                dropped = true;
+              }
+            }
+          }
+
           incrementOrgCount(orgBufferCounts, organizationId);
 
-          if (result.evicted !== undefined) {
-            decrementOrgCount(
-              orgBufferCounts,
-              result.evicted.target.organizationId
-            );
+          if (
+            event.kind === "open" ||
+            clickSettleWindowMs === 0 ||
+            isImmediateBotClick(event)
+          ) {
+            if (event.kind === "click") {
+              const promoted =
+                pendingClicks.releaseBurstForIncomingClick(event);
+
+              if (promoted.length > 0 && pushReadyEvents(promoted)) {
+                dropped = true;
+              }
+            }
+
+            if (pushReadyEvent(event)) {
+              dropped = true;
+            }
+          } else {
+            const promoted = pendingClicks.add({
+              bucketKey: clickBurstBucketKey(event.target),
+              enqueuedAtMs,
+              event,
+              receivedAtMs: DateTime.toEpochMillis(event.receivedAt),
+            });
+
+            if (promoted.length > 0 && pushReadyEvents(promoted)) {
+              dropped = true;
+            }
           }
 
-          if (result.dropped) {
-            droppedSinceLastLog += 1;
-            yield* maybeLogDropped("buffer-full");
-          }
-
-          if (result.size >= batchSize) {
+          if (buffer.size() >= batchSize) {
             wake();
+          }
+
+          if (dropped) {
+            yield* maybeLogDropped("buffer-full");
           }
         });
 
@@ -940,7 +1391,15 @@ export const makeTrackingRecorderBatchedLayer = (
           Effect.gen(function* enqueueClick() {
             const receivedAt = context?.receivedAt ?? (yield* DateTime.now);
 
-            yield* enqueue({ kind: "click", receivedAt, target });
+            yield* enqueue({
+              canaryCorrelated: context?.canaryCorrelated,
+              kind: "click",
+              receivedAt,
+              recentDistinctLinkCount: context?.recentDistinctLinkCount,
+              sequentialDomOrder: context?.sequentialDomOrder,
+              signals: context?.signals,
+              target,
+            });
           }),
         recordOpen: (target, context) =>
           Effect.gen(function* enqueueOpen() {

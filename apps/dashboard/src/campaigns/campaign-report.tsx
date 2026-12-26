@@ -307,16 +307,71 @@ const TrackedLinkDestination = ({ url }: { readonly url: string }) => {
   );
 };
 
+/**
+ * Whether a Campaign report carries pre-NHI legacy click totals where raw
+ * `clicked` is populated but per-event human, bot, and review counters are all
+ * zero.
+ */
+export const isLegacyClickReport = (report: CampaignReport) =>
+  report.clicked > 0 &&
+  report.humanClicked === 0 &&
+  report.botClicks === 0 &&
+  report.reviewClicks === 0;
+
+const filteredClickCountsDetail = (botClicks: number, reviewClicks: number) => {
+  if (botClicks > 0 && reviewClicks > 0) {
+    return `${formatCount(botClicks)} ${botClicks === 1 ? "bot click" : "bot clicks"} and ${formatCount(reviewClicks)} flagged for review`;
+  }
+
+  if (botClicks > 0) {
+    return `${formatCount(botClicks)} automated ${botClicks === 1 ? "bot click" : "bot clicks"} filtered`;
+  }
+
+  if (reviewClicks > 0) {
+    return `${formatCount(reviewClicks)} ${reviewClicks === 1 ? "click" : "clicks"} flagged for review`;
+  }
+
+  return "Includes all recorded clicks";
+};
+
+const linkRowDetail = (link: CampaignLinkClick) => {
+  const parts: string[] = [];
+
+  if (link.humanClicks > link.uniqueHumanClicks) {
+    parts.push(`${formatCount(link.humanClicks)} human total`);
+  }
+
+  if (link.botClicks > 0) {
+    parts.push(
+      `${formatCount(link.botClicks)} ${link.botClicks === 1 ? "bot click" : "bot clicks"} filtered`
+    );
+  }
+
+  if (link.reviewClicks > 0) {
+    parts.push(`${formatCount(link.reviewClicks)} flagged for review`);
+  }
+
+  return parts.length > 0 ? parts.join(", ") : null;
+};
+
 const LinkClicksLedger = ({
+  legacy,
   links,
 }: {
+  readonly legacy: boolean;
   readonly links: readonly CampaignLinkClick[];
 }) => {
   const hasLinks = links.length > 0;
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between pb-1.5 sm:grid sm:grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] sm:gap-4">
+      <div
+        className={
+          legacy
+            ? "flex items-baseline justify-between pb-1.5 sm:grid sm:grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] sm:gap-4"
+            : "flex items-baseline justify-between pb-1.5 sm:grid sm:grid-cols-[minmax(0,1fr)_6.25rem_5.5rem_5.25rem] sm:gap-4"
+        }
+      >
         <div className="inline-flex items-baseline gap-2">
           <h2 className="text-base font-semibold text-kumo-strong">
             Link clicks
@@ -327,7 +382,7 @@ const LinkClicksLedger = ({
             </span>
           ) : null}
         </div>
-        {hasLinks ? (
+        {hasLinks && legacy ? (
           <>
             <span
               aria-hidden="true"
@@ -343,6 +398,28 @@ const LinkClicksLedger = ({
             </span>
           </>
         ) : null}
+        {hasLinks && !legacy ? (
+          <>
+            <span
+              aria-hidden="true"
+              className="hidden text-right text-xs font-medium whitespace-nowrap text-kumo-subtle sm:block"
+            >
+              Human unique
+            </span>
+            <span
+              aria-hidden="true"
+              className="hidden text-right text-xs font-medium whitespace-nowrap text-kumo-subtle sm:block"
+            >
+              Raw unique
+            </span>
+            <span
+              aria-hidden="true"
+              className="hidden text-right text-xs font-medium whitespace-nowrap text-kumo-subtle sm:block"
+            >
+              Raw total
+            </span>
+          </>
+        ) : null}
       </div>
 
       {hasLinks ? (
@@ -350,46 +427,115 @@ const LinkClicksLedger = ({
           <div className="sr-only" role="rowgroup">
             <div role="row">
               <div role="columnheader">Link</div>
-              <div role="columnheader">Unique</div>
-              <div role="columnheader">Total</div>
+              {legacy ? (
+                <>
+                  <div role="columnheader">Unique</div>
+                  <div role="columnheader">Total</div>
+                </>
+              ) : (
+                <>
+                  <div role="columnheader">Human unique</div>
+                  <div role="columnheader">Raw unique</div>
+                  <div role="columnheader">Raw total</div>
+                </>
+              )}
             </div>
           </div>
           <div className="border-t border-kumo-hairline" role="rowgroup">
-            {links.map((link) => (
-              <div
-                className="grid grid-cols-2 items-baseline gap-x-3 gap-y-1.5 border-b border-kumo-hairline py-3 text-sm leading-5.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] sm:gap-4 sm:py-2.5"
-                key={link.url}
-                role="row"
-              >
-                <div className="min-w-0 max-sm:col-span-full" role="cell">
-                  <TrackedLinkDestination url={link.url} />
-                </div>
+            {links.map((link) => {
+              const subline = legacy ? null : linkRowDetail(link);
+
+              return (
                 <div
-                  className="font-medium whitespace-nowrap text-kumo-strong tabular-nums max-sm:flex max-sm:items-baseline max-sm:gap-2 max-sm:text-left sm:text-right"
-                  role="cell"
+                  className={
+                    legacy
+                      ? "grid grid-cols-2 items-baseline gap-x-3 gap-y-1.5 border-b border-kumo-hairline py-3 text-sm leading-5.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] sm:gap-4 sm:py-2.5"
+                      : "grid grid-cols-3 items-baseline gap-x-3 gap-y-2 border-b border-kumo-hairline py-3 text-sm leading-5.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_6.25rem_5.5rem_5.25rem] sm:gap-4 sm:py-2.5"
+                  }
+                  key={link.url}
+                  role="row"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="text-xs font-normal text-kumo-subtle sm:hidden"
+                  <div
+                    className="flex min-w-0 flex-col gap-0.5 max-sm:col-span-full"
+                    role="cell"
                   >
-                    Unique
-                  </span>
-                  <span>{formatCount(link.uniqueClicks)}</span>
+                    <TrackedLinkDestination url={link.url} />
+                    {subline === null ? null : (
+                      <span className="text-xs text-kumo-subtle tabular-nums">
+                        {subline}
+                      </span>
+                    )}
+                  </div>
+                  {legacy ? (
+                    <>
+                      <div
+                        className="font-medium whitespace-nowrap text-kumo-strong tabular-nums max-sm:flex max-sm:items-baseline max-sm:gap-2 max-sm:text-left sm:text-right"
+                        role="cell"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="text-xs font-normal text-kumo-subtle sm:hidden"
+                        >
+                          Unique
+                        </span>
+                        <span>{formatCount(link.uniqueClicks)}</span>
+                      </div>
+                      <div
+                        className="whitespace-nowrap text-kumo-subtle tabular-nums max-sm:flex max-sm:items-baseline max-sm:gap-2 max-sm:text-left sm:text-right"
+                        role="cell"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="text-xs font-normal text-kumo-subtle sm:hidden"
+                        >
+                          Total
+                        </span>
+                        <span>{formatCount(link.totalClicks)}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div
+                        className="font-medium whitespace-nowrap text-kumo-strong tabular-nums max-sm:flex max-sm:flex-col max-sm:gap-0.5 max-sm:text-left sm:text-right"
+                        role="cell"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="text-xs font-normal text-kumo-subtle sm:hidden"
+                        >
+                          Human unique
+                        </span>
+                        <span>{formatCount(link.uniqueHumanClicks)}</span>
+                      </div>
+                      <div
+                        className="whitespace-nowrap text-kumo-subtle tabular-nums max-sm:flex max-sm:flex-col max-sm:gap-0.5 max-sm:text-left sm:text-right"
+                        role="cell"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="text-xs font-normal text-kumo-subtle sm:hidden"
+                        >
+                          Raw unique
+                        </span>
+                        <span>{formatCount(link.uniqueClicks)}</span>
+                      </div>
+                      <div
+                        className="whitespace-nowrap text-kumo-subtle tabular-nums max-sm:flex max-sm:flex-col max-sm:gap-0.5 max-sm:text-left sm:text-right"
+                        role="cell"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="text-xs font-normal text-kumo-subtle sm:hidden"
+                        >
+                          Raw total
+                        </span>
+                        <span>{formatCount(link.totalClicks)}</span>
+                      </div>
+                    </>
+                  )}
                 </div>
-                <div
-                  className="whitespace-nowrap text-kumo-subtle tabular-nums max-sm:flex max-sm:items-baseline max-sm:gap-2 max-sm:text-left sm:text-right"
-                  role="cell"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="text-xs font-normal text-kumo-subtle sm:hidden"
-                  >
-                    Total
-                  </span>
-                  <span>{formatCount(link.totalClicks)}</span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       ) : (
@@ -844,6 +990,68 @@ export const shouldShowCampaignReport = (campaign: Campaign) => {
   );
 };
 
+const EngagementClickMetrics = ({
+  legacyClicks,
+  report,
+  trackClicks,
+}: {
+  readonly legacyClicks: boolean;
+  readonly report: CampaignReport;
+  readonly trackClicks: boolean;
+}) => {
+  if (!trackClicks) {
+    return (
+      <p className="py-2.5 text-sm text-kumo-subtle">
+        Click tracking was off for this campaign.
+      </p>
+    );
+  }
+
+  if (legacyClicks) {
+    return (
+      <LedgerRow
+        detail="Recorded before bot-click filtering"
+        label="Clicked"
+        rate={pct(report.clicked, report.delivered)}
+        tone="ink"
+        value={report.clicked}
+      />
+    );
+  }
+
+  const hasNonHumanClicks = report.botClicks > 0 || report.reviewClicks > 0;
+  const showRawClicksRow = report.clicked > 0 || hasNonHumanClicks;
+
+  const verifiedHumanDetail =
+    hasNonHumanClicks || report.clicked === 0
+      ? "Excludes automated scanner and prefetch clicks"
+      : "No automated bot clicks detected";
+
+  return (
+    <>
+      <LedgerRow
+        detail={verifiedHumanDetail}
+        label="Verified human clicks"
+        rate={pct(report.humanClicked, report.delivered)}
+        tone="ink"
+        value={report.humanClicked}
+      />
+      {showRawClicksRow ? (
+        <LedgerRow
+          detail={filteredClickCountsDetail(
+            report.botClicks,
+            report.reviewClicks
+          )}
+          label="Raw clicks"
+          rate={pct(report.clicked, report.delivered)}
+          tone="grey"
+          value={report.clicked}
+        />
+      ) : null}
+    </>
+  );
+};
+
 const ReportLedger = ({
   campaign,
   canManage,
@@ -870,6 +1078,7 @@ const ReportLedger = ({
 
   const isSmtp = connection?.provider === "smtp";
   const acceptedBy = isSmtp ? "SMTP" : "provider";
+  const legacyClicks = isLegacyClickReport(report);
 
   let heroValue = pct(report.delivered, report.sent);
 
@@ -994,18 +1203,11 @@ const ReportLedger = ({
                   Open tracking was off for this campaign.
                 </p>
               )}
-              {campaign.trackClicks ? (
-                <LedgerRow
-                  label="Clicked"
-                  rate={pct(report.clicked, report.delivered)}
-                  tone="ink"
-                  value={report.clicked}
-                />
-              ) : (
-                <p className="py-2.5 text-sm text-kumo-subtle">
-                  Click tracking was off for this campaign.
-                </p>
-              )}
+              <EngagementClickMetrics
+                legacyClicks={legacyClicks}
+                report={report}
+                trackClicks={campaign.trackClicks}
+              />
             </>
           ) : (
             <div className="flex flex-col gap-1.5 rounded-xl border border-dashed border-(--mq-logo-slot) px-4 py-3">
@@ -1034,7 +1236,9 @@ const ReportLedger = ({
         trackClicks={campaign.trackClicks}
       />
 
-      {campaign.trackClicks ? <LinkClicksLedger links={report.links} /> : null}
+      {campaign.trackClicks ? (
+        <LinkClicksLedger legacy={legacyClicks} links={report.links} />
+      ) : null}
     </div>
   );
 };

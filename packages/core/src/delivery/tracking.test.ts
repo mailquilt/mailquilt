@@ -67,6 +67,22 @@ import {
 } from "./tracking.ts";
 import type { RecordedTrackingEvent, TrackingEventInput } from "./tracking.ts";
 
+const fakeRecordedEvent = (event: TrackingEventInput) =>
+  event.kind === "open"
+    ? ({
+        contactId: event.target.contactId,
+        kind: "open",
+        likelyMachineOpen: false,
+      } satisfies RecordedTrackingEvent)
+    : ({
+        botReasons: [],
+        botScore: 0,
+        classification: "human",
+        contactId: event.target.contactId,
+        kind: "click",
+        url: event.target.url,
+      } satisfies RecordedTrackingEvent);
+
 const TEST_KEYS = Redacted.make(
   "1:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
 );
@@ -810,19 +826,7 @@ describe("TrackingRecorderBatchedLive", () => {
 
               flushedBatches.push({ events: [...events], organizationId });
 
-              return events.map((event) =>
-                event.kind === "open"
-                  ? ({
-                      contactId: event.target.contactId,
-                      kind: "open",
-                      likelyMachineOpen: false,
-                    } satisfies RecordedTrackingEvent)
-                  : ({
-                      contactId: event.target.contactId,
-                      kind: "click",
-                      url: event.target.url,
-                    } satisfies RecordedTrackingEvent)
-              );
+              return events.map(fakeRecordedEvent);
             }),
         });
 
@@ -849,6 +853,7 @@ describe("TrackingRecorderBatchedLive", () => {
 
         const recorderLayer = makeTrackingRecorderBatchedLayer({
           batchSize: 3,
+          clickSettleWindowMs: 0,
           flushInterval: "250 millis",
           maxBufferSize: 4,
         }).pipe(
@@ -936,6 +941,7 @@ describe("TrackingRecorderBatchedLive", () => {
 
         const boundedLayer = makeTrackingRecorderBatchedLayer({
           batchSize: 1,
+          clickSettleWindowMs: 0,
           flushInterval: "10 seconds",
           maxBufferSize: 2,
         }).pipe(Layer.provide(slowTracking));
@@ -1015,19 +1021,7 @@ describe("TrackingRecorderBatchedLive", () => {
                 yield* Deferred.await(releaseFirstFlush);
               }
 
-              return events.map((event) =>
-                event.kind === "open"
-                  ? ({
-                      contactId: event.target.contactId,
-                      kind: "open",
-                      likelyMachineOpen: false,
-                    } satisfies RecordedTrackingEvent)
-                  : ({
-                      contactId: event.target.contactId,
-                      kind: "click",
-                      url: event.target.url,
-                    } satisfies RecordedTrackingEvent)
-              );
+              return events.map(fakeRecordedEvent);
             }),
         });
 
