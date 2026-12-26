@@ -1,11 +1,11 @@
 ---
 title: Migrating to Mailquilt
-description: Switch from Mailchimp, Dittofeed, AWS Pinpoint, Kit, Substack, Sendy, or listmonk while preserving Subscriptions, Tags, custom fields, Opt-outs, and Suppressions.
+description: Switch from Mailchimp, Klaviyo, Beehiiv, Brevo, Dittofeed, AWS Pinpoint, Kit, Substack, Sendy, or listmonk while preserving Subscriptions, Tags, custom fields, Opt-outs, and Suppressions.
 sidebar:
   label: Overview
 ---
 
-Mailquilt includes dedicated file-export importers for **Mailchimp**, **Kit**, **Substack**, **Sendy**, and **listmonk** (plus standard CSV), available in the dashboard under **Audience → Contacts → Import CSV** and through the HTTP API (`POST /api/organizations/:organizationId/contact-imports`), alongside step-by-step migration guides for **Dittofeed Cloud** and **AWS Pinpoint**.
+Mailquilt includes dedicated file-export importers for **Mailchimp**, **Klaviyo**, **Beehiiv**, **Brevo**, **Kit**, **Substack**, **Sendy**, and **listmonk** (plus standard CSV), available in the dashboard under **Audience → Contacts → Import CSV** and through the HTTP API (`POST /api/organizations/:organizationId/contact-imports`), alongside step-by-step migration guides for **Dittofeed Cloud** and **AWS Pinpoint**.
 
 Unlike generic CSV uploads, platform importers preserve your audience’s consent and deliverability history—so unsubscribed Contacts, Opt-outs, hard bounces, and spam complaints are never accidentally re-emailed after you switch.
 
@@ -13,6 +13,18 @@ Unlike generic CSV uploads, platform importers preserve your audience’s consen
   <Card title="Switch from Mailchimp" href="/migrating/mailchimp" icon="mail">
     Post-Bending Spoons migration guide: upload a full Mailchimp audience ZIP
     (or CSV) preserving unsubscribes, cleaned bounces, merge fields, and Tags.
+  </Card>
+  <Card title="Switch from Klaviyo" href="/migrating/klaviyo" icon="shield">
+    Import Klaviyo profile and suppression CSVs with fail-closed consent,
+    never-subscribed, bounce, spam report, custom property, and Tag mapping.
+  </Card>
+  <Card title="Switch from Beehiiv" href="/migrating/beehiiv" icon="book-open">
+    Import Beehiiv subscriber CSVs preserving active, inactive, validating,
+    invalid, pending, and unsubscribed statuses, UTMs, tier, and Tags.
+  </Card>
+  <Card title="Switch from Brevo" href="/migrating/brevo" icon="send">
+    Import Brevo (Sendinblue) contact and blocklist CSVs preserving opt-in,
+    email blocklists, hard bounces, spam complaints, unsubscribes, and lists.
   </Card>
   <Card
     title="Switch from Dittofeed"
@@ -74,8 +86,9 @@ complaint > hard_bounce > opted_out > unsubscribed > non_subscribed > subscribed
 <Callout type="warning" title="HTTP API default for optOutUnsubscribed">
   In the dashboard, Mailquilt automatically turns **Also mark unsubscribed rows
   as organization-wide opt-out** on when an import has unsubscribed rows and
-  either comes from Mailchimp or has no target Lists selected. In the HTTP API,
-  `optOutUnsubscribed` defaults to `false`. If you start an import via `POST
+  either comes from Mailchimp, Klaviyo, Beehiiv, or Brevo, or has no target
+  Lists selected. In the HTTP API, `optOutUnsubscribed` defaults to `false`. If
+  you start an import via `POST
   /api/organizations/:organizationId/contact-imports/:importId/start` without
   target `listIds`, you **must** pass `"optOutUnsubscribed": true` or
   unsubscribed rows will not be recorded as Opt-outs.

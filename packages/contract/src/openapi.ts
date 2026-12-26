@@ -754,7 +754,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contactImports.upload",
     {
       description:
-        "Streams a CSV file or Mailchimp export ZIP archive (up to 10 MiB, 100 columns, 100,000 rows) with optional `sourcePlatform` (`csv`, `mailchimp`, `kit`, `substack`, `sendy`, or `listmonk`) to stage a Contact import and inspect detected files, consent breakdown, and sample rows.",
+        "Streams a CSV file or Mailchimp export ZIP archive (up to 10 MiB, 100 columns, 100,000 rows) with optional `sourcePlatform` (`csv`, `mailchimp`, `klaviyo`, `beehiiv`, `brevo`, `kit`, `substack`, `sendy`, or `listmonk`) to stage a Contact import and inspect detected files, consent breakdown, and sample rows.",
       summary: "Upload a Contact import file",
     },
   ],
@@ -2041,7 +2041,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "contactImports",
-    "Two-step background Contact imports from CSV files, Mailchimp export ZIP archives, and switcher exports (Kit, Substack, Sendy, listmonk; up to 10 MiB and 100,000 rows) with column mapping, consent previews, and skipped-row reports.",
+    "Two-step background Contact imports from CSV files, Mailchimp export ZIP archives, and switcher exports (Klaviyo, Beehiiv, Brevo, Kit, Substack, Sendy, listmonk; up to 10 MiB and 100,000 rows) with column mapping, consent previews, and skipped-row reports.",
   ],
   [
     "contacts",
@@ -2425,7 +2425,7 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     "query:sourcePlatform",
     {
       description:
-        "Optional source platform hint (`csv`, `mailchimp`, `kit`, `substack`, `sendy`, or `listmonk`) for preset column and consent detection.",
+        "Optional source platform hint (`csv`, `mailchimp`, `klaviyo`, `beehiiv`, `brevo`, `kit`, `substack`, `sendy`, or `listmonk`) for preset column and consent detection.",
       example: "mailchimp",
     },
   ],

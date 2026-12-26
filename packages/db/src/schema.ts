@@ -2209,7 +2209,7 @@ export const contactImports = pgTable(
     ),
     check(
       "contact_imports_source_platform_check",
-      sql`${table.sourcePlatform} in ('csv', 'mailchimp', 'kit', 'substack', 'sendy', 'listmonk')`
+      sql`${table.sourcePlatform} in ('csv', 'mailchimp', 'klaviyo', 'beehiiv', 'brevo', 'kit', 'substack', 'sendy', 'listmonk')`
     ),
     check(
       "contact_imports_counts_check",

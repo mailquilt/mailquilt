@@ -295,6 +295,27 @@ export const PLATFORMS: readonly PlatformOption[] = [
   },
   {
     acceptsZip: false,
+    ext: "Profiles .csv",
+    hint: "Export profiles or suppressions as CSV from Lists & Segments or Profiles > Suppressed Profiles. Preserves consent, never-subscribed, unsubscribes, bounces, and spam complaints.",
+    id: "klaviyo",
+    name: "Klaviyo",
+  },
+  {
+    acceptsZip: false,
+    ext: "Subscribers .csv",
+    hint: "Export subscribers as CSV from Audience > Subscribers > Export. Preserves active, inactive, validating, invalid, pending, and unsubscribed statuses plus tags.",
+    id: "beehiiv",
+    name: "Beehiiv",
+  },
+  {
+    acceptsZip: false,
+    ext: "Contacts .csv",
+    hint: "Export contacts or blocklisted contacts as comma-separated CSV from CRM > Contacts > Export. Preserves opt-in, blocklist, hard bounces, complaints, and lists.",
+    id: "brevo",
+    name: "Brevo",
+  },
+  {
+    acceptsZip: false,
     ext: "Subscribers .csv",
     hint: "Export from Grow > Subscribers > Bulk Actions > Export. Preserves active, cancelled, bounced, complained statuses and tags.",
     id: "kit",
@@ -683,6 +704,20 @@ const dispositionChipFor = (disposition: ContactImportRowDisposition) => {
   return { label: "Non-subscribed", tone: "muted" } satisfies StatusChipSpec;
 };
 
+const hasAnyColumn = (groups: readonly (readonly number[])[]) =>
+  groups.some((group) => group.length > 0);
+
+const addColumnGroups = (
+  target: Set<number>,
+  groups: readonly (readonly number[])[]
+) => {
+  for (const group of groups) {
+    for (const column of group) {
+      target.add(column);
+    }
+  }
+};
+
 export const statusColumnIndicesFor = (job: ContactImport) => {
   const result = new Set<number>();
 
@@ -696,43 +731,94 @@ export const statusColumnIndicesFor = (job: ContactImport) => {
     if (
       job.sourceFiles.length === 0 &&
       (job.filename === null ||
-        classifyMailchimpFileName(job.filename) === null) &&
-      index.statusCol >= 0
+        classifyMailchimpFileName(job.filename) === null)
     ) {
-      result.add(index.statusCol);
+      addColumnGroups(result, [index.statusCols]);
     }
+
+    return result;
+  }
+
+  if (job.sourcePlatform === "klaviyo") {
+    const explicitGroups = [
+      index.consentCols,
+      index.neverSubscribedCols,
+      index.suppressionsCols,
+      index.listSuppressionsCols,
+      index.statusCols,
+      index.complainedCols,
+      index.bouncedCols,
+      index.unsubscribedCols,
+    ];
+
+    const hasExplicitCols = hasAnyColumn(explicitGroups);
+
+    addColumnGroups(result, [
+      ...explicitGroups,
+      index.suppressionReasonCols,
+      index.unsubscribeReasonCols,
+      ...(hasExplicitCols ? [] : [index.genericReasonCols]),
+    ]);
+
+    return result;
+  }
+
+  if (job.sourcePlatform === "beehiiv") {
+    addColumnGroups(result, [
+      index.statusCols,
+      index.unsubscribeReasonCols,
+      index.complainedCols,
+      index.bouncedCols,
+      index.unsubscribedCols,
+    ]);
+
+    return result;
+  }
+
+  if (job.sourcePlatform === "brevo") {
+    const explicitGroups = [
+      index.blacklistedCols,
+      index.optInCols,
+      index.doubleOptInCols,
+      index.complainedCols,
+      index.bouncedCols,
+      index.unsubscribedCols,
+      index.statusCols,
+    ];
+
+    const hasExplicitCols = hasAnyColumn(explicitGroups);
+
+    addColumnGroups(result, [
+      ...explicitGroups,
+      index.suppressionReasonCols,
+      ...(hasExplicitCols ? [] : [index.genericReasonCols]),
+    ]);
 
     return result;
   }
 
   if (job.sourcePlatform === "substack") {
-    if (index.emailDisabledCol >= 0) {
-      result.add(index.emailDisabledCol);
-    } else if (index.activeSubscriptionCol >= 0) {
-      result.add(index.activeSubscriptionCol);
-    }
+    addColumnGroups(result, [
+      index.emailDisabledCols.length > 0
+        ? index.emailDisabledCols
+        : index.activeSubscriptionCols,
+    ]);
 
     return result;
   }
 
   if (job.sourcePlatform === "sendy") {
-    for (const column of [
-      index.statusCol,
-      index.complainedCol,
-      index.bouncedCol,
-      index.unsubscribedCol,
-    ]) {
-      if (column >= 0) {
-        result.add(column);
-      }
-    }
+    addColumnGroups(result, [
+      index.statusCols,
+      index.complainedCols,
+      index.bouncedCols,
+      index.unsubscribedCols,
+    ]);
 
     return result;
   }
 
-  if (index.statusCol >= 0) {
-    result.add(index.statusCol);
-  }
+  addColumnGroups(result, [index.statusCols]);
 
   return result;
 };

@@ -16,7 +16,7 @@ description: Honest side-by-side comparison of Mailquilt v0.9.0 and useSend cove
 | **Audience & Segmentation** | Lists (single/double opt-in), typed custom fields, Tags, live SQL-evaluated Segments (25 predicates across fields, Tags, Lists, Campaign activity, Contact dates, engagement, address flags, Events), Signup Form v2 with self-hosted ALTCHA | Contact books, lists, unsubscribes, and suppressions |
 | **Transactional API, SDKs & SMTP relay** | Transactional Messages API (`202 Accepted`, 24h `Idempotency-Key`, dedicated priority queue, OpenAPI 3.1 spec). **Note:** binary attachments, CC/BCC, scheduled transactional sends, `@mailquilt/sdk`, and a drop-in SMTP relay are planned in **Phase 2b Wave 2** | Ships REST API, **drop-in SMTP relay**, and official SDKs (Node/TypeScript, Python, Go) today |
 | **Deliverability guardrails** | Live pre-send DKIM/DMARC gate, Sample-first sending, `2.0%`/`0.08%` Auto-pause, per-ISP breakdown, Verified Human CTR, SES `EnforcementStatus` polling & bounce-loop preflight | SES domain verification, bounce/complaint tracking, and suppression lists |
-| **Migration importers** | Dedicated file-export importers for Mailchimp (ZIP/CSV), Kit, Substack, Sendy, and listmonk preserving Opt-outs and Suppressions | Standard CSV contact imports |
+| **Migration importers** | Dedicated file-export importers for Mailchimp (ZIP/CSV), Klaviyo, Beehiiv, Brevo, Kit, Substack, Sendy, and listmonk preserving Opt-outs and Suppressions | Standard CSV contact imports |
 | **Cloud pricing model** | Flat send-volume tiers on your own Provider ($19/mo 100k, $49/mo 1M, $149/mo Agency 5M pool, $249/mo Scale 10M) | Managed Cloud tiers (limited free tier, paid plans starting ~$10/mo scaling by monthly email volume) |
 
 ## Where Mailquilt is stronger
@@ -24,7 +24,7 @@ description: Honest side-by-side comparison of Mailquilt v0.9.0 and useSend cove
 - **Zero Amazon SES lock-in:** Connect Amazon SES, Mailgun, Postmark, SendGrid, or any SMTP relay—and switch or split Campaigns vs. Transactional defaults per Organization without changing your application architecture.
 - **Full marketing & lifecycle automation engine:** If you need drip sequences, event-driven onboarding (`wait_for_event`, Exit-on-Event Goals, `event.*` merge tags), A/B splits, and dynamic 25-predicate SQL Segments alongside transactional sends, Mailquilt ships all of that in `v0.9.0`.
 - **Deliverability safety nets for marketing sends:** Live DKIM/DMARC blocking, Sample-first sampling, `2.0%`/`0.08%` Auto-pause, per-ISP reporting, and Verified Human CTR protect your domain reputation when sending Campaigns.
-- **Multi-Organization agencies and platform importers:** Strict per-Organization tenant isolation under one login and dedicated importers for Mailchimp, Kit, Substack, Sendy, and listmonk.
+- **Multi-Organization agencies and platform importers:** Strict per-Organization tenant isolation under one login and dedicated importers for Mailchimp, Klaviyo, Beehiiv, Brevo, Kit, Substack, Sendy, and listmonk.
 
 ## Where useSend is stronger
 

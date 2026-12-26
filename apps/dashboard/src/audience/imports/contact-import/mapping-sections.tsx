@@ -319,7 +319,10 @@ export const PlatformFidelityCard = ({
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
             <div className="min-w-48 flex-1">
               <p className="text-sm font-semibold text-kumo-strong">
-                Blocklisted rows
+                {job.sourcePlatform === "listmonk" ||
+                job.sourcePlatform === "brevo"
+                  ? "Blocklisted rows"
+                  : "Suppressed or opted-out rows"}
               </p>
               <p className="mt-0.5 text-sm text-kumo-subtle">
                 {formatRows(summary.optedOut)} will be recorded with an

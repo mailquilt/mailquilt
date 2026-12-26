@@ -725,7 +725,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
       {
         heading: "Migration & Deliverability",
         items: [
-          "Importers from Mailchimp, Kit, Substack, Sendy & listmonk",
+          "Importers from Mailchimp, Klaviyo, Beehiiv, Brevo, Kit, Substack, Sendy & listmonk",
           "Built-in + BYO ZeroBounce, MillionVerifier & Bouncer checks",
           "2.0% / 0.08% auto-pause, per-ISP reports, List-Id & SPF bulk checks",
           "Fast-ack webhooks, SES health polling & bounce-loop preflight",

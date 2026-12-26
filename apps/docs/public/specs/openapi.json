@@ -5940,6 +5940,9 @@
               "enum": [
                 "csv",
                 "mailchimp",
+                "klaviyo",
+                "beehiiv",
+                "brevo",
                 "kit",
                 "substack",
                 "sendy",
@@ -5947,7 +5950,7 @@
               ]
             },
             "required": false,
-            "description": "Optional source platform hint (`csv`, `mailchimp`, `kit`, `substack`, `sendy`, or `listmonk`) for preset column and consent detection.",
+            "description": "Optional source platform hint (`csv`, `mailchimp`, `klaviyo`, `beehiiv`, `brevo`, `kit`, `substack`, `sendy`, or `listmonk`) for preset column and consent detection.",
             "example": "mailchimp"
           }
         ],
@@ -6106,7 +6109,7 @@
           "required": true
         },
         "summary": "Upload a Contact import file",
-        "description": "Streams a CSV file or Mailchimp export ZIP archive (up to 10 MiB, 100 columns, 100,000 rows) with optional `sourcePlatform` (`csv`, `mailchimp`, `kit`, `substack`, `sendy`, or `listmonk`) to stage a Contact import and inspect detected files, consent breakdown, and sample rows.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
+        "description": "Streams a CSV file or Mailchimp export ZIP archive (up to 10 MiB, 100 columns, 100,000 rows) with optional `sourcePlatform` (`csv`, `mailchimp`, `klaviyo`, `beehiiv`, `brevo`, `kit`, `substack`, `sendy`, or `listmonk`) to stage a Contact import and inspect detected files, consent breakdown, and sample rows.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
       }
     },
     "/api/organizations/{organizationId}/contact-imports/live/lists": {
@@ -45652,7 +45655,17 @@
           },
           "sourcePlatform": {
             "type": "string",
-            "enum": ["csv", "mailchimp", "kit", "substack", "sendy", "listmonk"]
+            "enum": [
+              "csv",
+              "mailchimp",
+              "klaviyo",
+              "beehiiv",
+              "brevo",
+              "kit",
+              "substack",
+              "sendy",
+              "listmonk"
+            ]
           },
           "sourceFiles": {
             "type": "array",
@@ -46151,7 +46164,17 @@
           },
           "sourcePlatform": {
             "type": "string",
-            "enum": ["csv", "mailchimp", "kit", "substack", "sendy", "listmonk"]
+            "enum": [
+              "csv",
+              "mailchimp",
+              "klaviyo",
+              "beehiiv",
+              "brevo",
+              "kit",
+              "substack",
+              "sendy",
+              "listmonk"
+            ]
           },
           "optOutUnsubscribed": {
             "type": "boolean"
@@ -47761,7 +47784,7 @@
     },
     {
       "name": "contactImports",
-      "description": "Two-step background Contact imports from CSV files, Mailchimp export ZIP archives, and switcher exports (Kit, Substack, Sendy, listmonk; up to 10 MiB and 100,000 rows) with column mapping, consent previews, and skipped-row reports."
+      "description": "Two-step background Contact imports from CSV files, Mailchimp export ZIP archives, and switcher exports (Klaviyo, Beehiiv, Brevo, Kit, Substack, Sendy, listmonk; up to 10 MiB and 100,000 rows) with column mapping, consent previews, and skipped-row reports."
     },
     {
       "name": "contacts",
