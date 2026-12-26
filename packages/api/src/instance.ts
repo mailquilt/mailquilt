@@ -23,6 +23,7 @@ import {
 } from "@repo/core";
 import {
   InstanceStatus,
+  normalizeLettermintTarget,
   normalizeSender,
   PasswordCompromised,
   SetupClosed,
@@ -139,6 +140,15 @@ export const InstanceHandlers = HttpApiBuilder.group(
             credentials: payload.credentials ?? "keep",
             from,
             provider: "sendgrid",
+          }).pipe(asInstanceAdmin, signedIn);
+        }
+
+        if (payload.provider === "lettermint") {
+          return updateSystemMailer({
+            credentials: payload.credentials ?? "keep",
+            from,
+            lettermint: normalizeLettermintTarget(payload.lettermint),
+            provider: "lettermint",
           }).pipe(asInstanceAdmin, signedIn);
         }
 

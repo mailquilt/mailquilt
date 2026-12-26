@@ -2,6 +2,7 @@ import { createServer } from "node:net";
 
 import { assert, describe, it } from "@effect/vitest";
 import {
+  LettermintProvider,
   MailgunProvider,
   OutboundGuard,
   PostmarkProvider,
@@ -14,6 +15,7 @@ import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { NetAddress } from "effect/net";
 
+import { lettermintProviderLayer } from "../src/lettermint.ts";
 import { mailgunProviderLayer } from "../src/mailgun.ts";
 import { postmarkProviderLayer } from "../src/postmark.ts";
 import { sendGridProviderLayer } from "../src/sendgrid.ts";
@@ -643,6 +645,119 @@ describe("OutgoingEmail parity across all 5 provider adapters", () => {
             type: "image/png",
           },
         ]);
+      })
+  );
+
+  it.effect(
+    "Lettermint encodes route, cc/bcc, reply_to, attachments with content_id, headers, tags, and metadata",
+    () =>
+      Effect.gen(function* testLettermintParity() {
+        let capturedBody = "";
+
+        const http = HttpClient.make((request) =>
+          Effect.sync(() => {
+            if (request.body._tag === "Uint8Array") {
+              capturedBody = new TextDecoder("utf-8").decode(request.body.body);
+            }
+
+            return HttpClientResponse.fromWeb(
+              request,
+              Response.json(
+                { message_id: "lm-msg-1", status: "pending" },
+                { status: 202 }
+              )
+            );
+          })
+        );
+
+        const layer = lettermintProviderLayer.pipe(
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+          Layer.provide(AllowLocalGuard)
+        );
+
+        const LettermintPayloadSchema = Schema.fromJsonString(
+          Schema.Struct({
+            attachments: Schema.Array(
+              Schema.Struct({
+                content: Schema.String,
+                content_id: Schema.optionalKey(Schema.String),
+                content_type: Schema.String,
+                filename: Schema.String,
+              })
+            ),
+            bcc: Schema.Array(Schema.String),
+            cc: Schema.Array(Schema.String),
+            from: Schema.String,
+            headers: Schema.Record(Schema.String, Schema.String),
+            metadata: Schema.Record(Schema.String, Schema.String),
+            reply_to: Schema.Array(Schema.String),
+            route: Schema.String,
+            subject: Schema.String,
+            tags: Schema.Array(
+              Schema.Struct({ name: Schema.String, value: Schema.String })
+            ),
+            to: Schema.Array(Schema.String),
+          })
+        );
+
+        yield* Effect.gen(function* sendViaLettermint() {
+          const lettermint = yield* LettermintProvider;
+
+          yield* lettermint.send(
+            {
+              account: {
+                broadcastRoute: "broadcast",
+                sandboxRoute: null,
+                transactionalRoute: "default",
+              },
+              credentials: {
+                apiToken: Redacted.make("lm_aaaa_aaaa_aaaa_1111"),
+              },
+            },
+            {
+              ...RICH_EMAIL,
+              metadata: { order_id: "ord_1111" },
+              stream: "transactional",
+              tags: [{ name: "kind", value: "invoice" }],
+            }
+          );
+        }).pipe(Effect.provide(layer));
+
+        const parsed = Schema.decodeUnknownSync(LettermintPayloadSchema)(
+          capturedBody
+        );
+
+        assert.strictEqual(parsed.route, "default");
+        assert.deepStrictEqual(parsed.to, ["customer@example.com"]);
+        assert.deepStrictEqual(parsed.cc, [
+          "billing@example.com",
+          "finance@example.com",
+        ]);
+        assert.deepStrictEqual(parsed.bcc, ["audit@example.com"]);
+        assert.deepStrictEqual(parsed.reply_to, ["support@mailquilt.example"]);
+        assert.deepStrictEqual(parsed.headers, {
+          "In-Reply-To": "<thread-1@mailquilt.example>",
+          References:
+            "<thread-0@mailquilt.example> <thread-1@mailquilt.example>",
+          "X-Entity-Ref-ID": "order-42",
+        });
+        assert.deepStrictEqual(parsed.attachments, [
+          {
+            content: PDF_BASE64,
+            content_type: "application/pdf",
+            filename: "receipt.pdf",
+          },
+          {
+            content: PNG_BASE64,
+            content_id: "logo@mailquilt.example",
+            content_type: "image/png",
+            filename: "logo.png",
+          },
+        ]);
+        assert.deepStrictEqual(parsed.tags, [
+          { name: "kind", value: "invoice" },
+        ]);
+        assert.deepStrictEqual(parsed.metadata, { order_id: "ord_1111" });
       })
   );
 });

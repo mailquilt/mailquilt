@@ -2,6 +2,11 @@ import {
   AwsRoleArn,
   DomainName,
   EmailsPerMinute,
+  LettermintConnection,
+  LettermintCredentials,
+  LettermintNotificationsUrl,
+  LettermintTargetInput,
+  LettermintWebhookSecretInput,
   MailAddress,
   MailgunConnection,
   MailgunCredentials,
@@ -226,6 +231,28 @@ const InspectSendGridConnection = Schema.Struct({
   provider: Schema.Literal("sendgrid"),
 });
 
+const NewLettermintConnection = Schema.Struct({
+  credentials: LettermintCredentials,
+  ...connectionBasics,
+  lettermint: LettermintTargetInput,
+  provider: Schema.Literal("lettermint"),
+  webhookSecret: Schema.optionalKey(
+    LettermintWebhookSecretInput.fields.webhookSecret
+  ),
+});
+
+const LettermintConnectionChanges = Schema.Struct({
+  credentials: Schema.optionalKey(LettermintCredentials),
+  ...connectionBasics,
+  lettermint: LettermintTargetInput,
+  provider: Schema.Literal("lettermint"),
+});
+
+const InspectLettermintConnection = Schema.Struct({
+  credentials: LettermintCredentials,
+  provider: Schema.Literal("lettermint"),
+});
+
 const InspectSmtpConnection = Schema.Struct({
   credentials: Schema.optionalKey(SmtpCredentials),
   provider: Schema.Literal("smtp"),
@@ -238,6 +265,7 @@ export const CreateProviderConnectionPayload = Schema.Union([
   NewMailgunConnection,
   NewPostmarkConnection,
   NewSendGridConnection,
+  NewLettermintConnection,
 ]);
 
 export const UpdateProviderConnectionPayload = Schema.Union([
@@ -246,6 +274,7 @@ export const UpdateProviderConnectionPayload = Schema.Union([
   MailgunConnectionChanges,
   PostmarkConnectionChanges,
   SendGridConnectionChanges,
+  LettermintConnectionChanges,
 ]);
 
 export const InspectProviderConnectionPayload = Schema.Union([
@@ -253,6 +282,7 @@ export const InspectProviderConnectionPayload = Schema.Union([
   InspectMailgunConnection,
   InspectPostmarkConnection,
   InspectSendGridConnection,
+  InspectLettermintConnection,
   InspectSmtpConnection,
 ]);
 
@@ -648,6 +678,64 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         params: connectionParams,
         payload: SendGridWebhookPublicKeyInput,
         success: SendGridConnection,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "lettermintNotificationsUrl",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/lettermint-notifications-url",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          ProviderConnectionNotFoundError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: LettermintNotificationsUrl,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "saveLettermintWebhookSecret",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/lettermint-webhooks/secret",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RecentSignInRequiredError,
+          ProviderConnectionNotFoundError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        payload: LettermintWebhookSecretInput,
+        success: LettermintConnection,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "removeLettermintWebhookSecret",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/lettermint-webhooks/secret",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RecentSignInRequiredError,
+          ProviderConnectionNotFoundError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: LettermintConnection,
       }
     )
   )

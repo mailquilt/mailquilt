@@ -11,14 +11,17 @@ import {
   deleteProviderConnection,
   getSesSetupSession,
   inspectProviderConnection,
+  lettermintNotificationsUrl,
   listProviderConnections,
   mailgunNotificationsUrl,
   makeCampaignDefault,
   makeTransactionalDefault,
   postmarkNotificationsUrl,
+  removeLettermintWebhookSecret,
   removeSmtpBounceMailbox,
   removeSmtpWebhookSigningSecret,
   runSesBouncePreflight,
+  saveLettermintWebhookSecret,
   saveMailgunWebhookSigningKey,
   savePostmarkWebhookSecret,
   saveSendGridWebhookPublicKey,
@@ -34,8 +37,10 @@ import {
 } from "@repo/core";
 import type { SesAccountInput } from "@repo/core";
 import {
+  LettermintNotificationsUrl,
   MAILGUN_WEBHOOK_SETUP_LIMIT,
   MailgunNotificationsUrl,
+  normalizeLettermintTarget,
   normalizeSender,
   POSTMARK_STREAM_CREATE_LIMIT,
   POSTMARK_WEBHOOK_SETUP_LIMIT,
@@ -139,6 +144,16 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
+        if (payload.provider === "lettermint") {
+          return createProviderConnection({
+            ...basics,
+            credentials: payload.credentials,
+            lettermint: normalizeLettermintTarget(payload.lettermint),
+            provider: "lettermint",
+            webhookSecret: payload.webhookSecret,
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
+        }
+
         return createProviderConnection({
           ...basics,
           credentials: Option.fromUndefinedOr(payload.credentials),
@@ -188,6 +203,15 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             ...basics,
             credentials: payload.credentials ?? "keep",
             provider: "sendgrid",
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
+        }
+
+        if (payload.provider === "lettermint") {
+          return updateProviderConnection(params.providerConnectionId, {
+            ...basics,
+            credentials: payload.credentials ?? "keep",
+            lettermint: normalizeLettermintTarget(payload.lettermint),
+            provider: "lettermint",
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -341,6 +365,25 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           payload.webhookPublicKey
         ).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn)
       )
+      .handle("lettermintNotificationsUrl", ({ params }) =>
+        lettermintNotificationsUrl(params.providerConnectionId).pipe(
+          Effect.map((url) => new LettermintNotificationsUrl({ url })),
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("saveLettermintWebhookSecret", ({ params, payload }) =>
+        saveLettermintWebhookSecret(
+          params.providerConnectionId,
+          payload.webhookSecret
+        ).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn)
+      )
+      .handle("removeLettermintWebhookSecret", ({ params }) =>
+        removeLettermintWebhookSecret(params.providerConnectionId).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
       .handle("createSesSetupSession", ({ params, payload }) =>
         createSesSetupSession(payload).pipe(
           Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
@@ -390,6 +433,13 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             return inspectProviderConnection({
               credentials: payload.credentials,
               provider: "sendgrid",
+            });
+          }
+
+          if (payload.provider === "lettermint") {
+            return inspectProviderConnection({
+              credentials: payload.credentials,
+              provider: "lettermint",
             });
           }
 

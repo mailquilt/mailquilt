@@ -1,0 +1,110 @@
+---
+title: Connect Lettermint (EU)
+description: Connect Lettermint (100% EU / Dutch B.V., ISO 27001, zero US cloud) with isolated Broadcast and Transactional routes, domain DNS discovery, native batch sending, and HMAC-SHA256 webhooks.
+---
+
+Lettermint is an EU-sovereign native Provider Connection in Mailquilt (Dutch B.V., ISO 27001, zero US cloud). Mailquilt connects directly to Lettermint's REST API (`https://api.lettermint.co/v1`) with zero vendor SDKs, discovers your project's **Transactional**, **Broadcast**, and **Sandbox** routes alongside your Sending Domains' DNS status (DKIM, SPF, DMARC), routes Campaigns and Automations through your Broadcast route while routing Transactional Messages through your Transactional route, sends Campaign batches natively via `/v1/send/batch` (up to 50 independent emails per API call), and verifies bounce and spam complaint webhooks with HMAC-SHA256 (`X-Lettermint-Signature`).
+
+## Prerequisites
+
+- A [Lettermint](https://dash.lettermint.co) project with a verified sending domain
+- A Lettermint **API token** (`x-lettermint-token`)
+- At least one **Transactional** route slug (default: `default`), plus a **Broadcast** route slug if you plan to send marketing Campaigns or Automations through this connection
+- Organization **admin** or **owner** role (and a sign-in within the last 10 minutes to save the connection)
+
+## Connect Lettermint
+
+<Steps>
+  <Step title="Choose Lettermint (EU) and paste your API token">
+    Open **Deliverability → Providers → Connect a provider** and choose **Lettermint (EU)**.
+
+    Paste your **Lettermint API token** and click **Check token and discover routes**. Mailquilt verifies the token (`GET /v1/routes`) and lists your Transactional, Broadcast, and Sandbox routes along with any sending domains visible to the token (`GET /v1/domains`).
+
+  </Step>
+
+  <Step title="Select your Transactional and Broadcast routes">
+    Pick your discovered routes (or enter route slugs directly):
+
+    - **Transactional route** (required, defaults to `default`) — used for 1:1 Transactional Messages, test emails, and double opt-in confirmations.
+    - **Broadcast route (optional)** — required for marketing Campaigns and Automations. Leaving it empty restricts the connection to transactional email; any Campaign or Automation routed through a connection without a Broadcast route fails cleanly with a clear configuration message.
+    - **Sandbox route (optional)** — optional Lettermint sandbox/test route slug for staging checks.
+
+    If Lettermint returned verified sending domains, click one to pre-fill your sender domain and register its DKIM selectors (`lm1`, `lm2`, etc.) automatically.
+
+  </Step>
+
+<Step title="Connect and send a test email">
+  Enter **Name**, **From email**, and an optional sending rate limit
+  (`10`–`60,000` emails/minute), then click **Connect**. From **Deliverability →
+  Providers**, click **Send test** to confirm end-to-end delivery.
+</Step>
+
+  <Step title="Configure bounce and spam complaint webhooks">
+    Open **Deliverability → Providers → More (`…`) → Bounces and complaints** on your Lettermint connection:
+
+    1. Copy the connection's permanent signed webhook URL (`POST /api/webhooks/lettermint?token=…`).
+    2. In your Lettermint dashboard, create a webhook pointing to that URL and subscribe to **`message.hard_bounced`**, **`message.soft_bounced`**, and **`message.spam_complaint`**.
+    3. Copy the webhook signing secret Lettermint generates, paste it into **Lettermint webhook signing secret** in Mailquilt, and click **Save signing secret**.
+
+    Saving the signing secret enables HMAC-SHA256 verification and unlocks **Sample-first sending** and live async **Auto-pause** for Campaigns on this connection.
+
+  </Step>
+</Steps>
+
+## Dual-stream routing and batch sending
+
+A single Lettermint connection keeps marketing and transactional reputation isolated across Lettermint routes:
+
+- **Campaigns and Automations** send through your configured **Broadcast route**, packing up to **50 independent emails per API call** via `POST /v1/send/batch` with per-Contact personalization, `List-Id`, `List-Unsubscribe`, and `List-Unsubscribe-Post` headers intact.
+- **Transactional Messages** and double opt-in confirmations send through your **Transactional route** via `POST /v1/send`, with full support for `cc`, `bcc`, `replyTo`, file attachments, inline CID images, safe custom headers (`In-Reply-To`, `References`, `X-Entity-Ref-ID`), tags, and metadata.
+
+## How bounces and spam complaints work
+
+Every incoming Lettermint webhook (capped at **256 KiB**, returning `413` if exceeded, and rejecting non-identity `Content-Encoding` headers with `415 Unsupported Media Type`) is verified synchronously in two layers before fast-acking `200 OK` onto Mailquilt's durable `webhook-feedback` queue:
+
+1. **Signed URL token** (`lettermint-notifications` purpose, HKDF-derived from `ENCRYPTION_KEYS`) binding the request to its Organization and Lettermint Provider Connection (`404` if invalid).
+2. **HMAC-SHA256 signature verification** checking `X-Lettermint-Signature` (`t=<unix_timestamp>,v1=<hex_hmac_sha256>`) over `${timestamp}.${rawBody}` using `crypto.timingSafeEqual` within a **±5 minute** replay window. Missing, malformed, expired, or forged signatures return **`401 Unauthorized`**.
+
+Verified events map cleanly into Mailquilt's deliverability guardrails and pass the bounced/complaining recipient address (`expectedRecipient`) so multi-recipient `cc`/`bcc` transactional sends suppress only the affected address:
+
+| Lettermint webhook event | Mailquilt action |
+| --- | --- |
+| `message.hard_bounced` | Hard bounce — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
+| `message.soft_bounced` | Soft bounce — Suppresses the address after 3 soft bounces within 7 days |
+| `message.spam_complaint` | Complaint — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
+
+## Credential rotation and security
+
+- Both your **API token** and **webhook signing secret** are stored write-only under row-bound AES-256-GCM encryption and are never returned in API responses or logs.
+- Editing a Lettermint connection's **name**, **sender**, or **sending rate**—or rotating the **API token** without changing routes—preserves your sealed webhook signing secret automatically.
+- Changing **Transactional**, **Broadcast**, or **Sandbox** routes requires re-entering the API token (`422 CredentialsRequired`) so a saved token cannot be redirected to another route without explicit re-authorization.
+- Lettermint is also supported on the self-hosted Instance **System Mailer** (under **Instance settings → Account emails** or `SYSTEM_MAILER_LETTERMINT_API_TOKEN` / `SYSTEM_MAILER_LETTERMINT_TRANSACTIONAL_ROUTE` / `SYSTEM_MAILER_LETTERMINT_BROADCAST_ROUTE`).
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Sending Domain DNS Setup"
+    href="/deliverability/sending-domains"
+    icon="shield-check"
+  >
+    Verify your Lettermint DKIM selectors and DMARC policy before sending
+    Campaigns.
+  </Card>
+  <Card
+    title="Consent & Suppressions"
+    href="/deliverability/consent-and-suppressions"
+    icon="shield-alert"
+  >
+    Understand how hard bounces, soft bounces, complaints, and Opt-outs protect
+    your sender reputation.
+  </Card>
+  <Card
+    title="Transactional Messages"
+    href="/guides/transactional-messages"
+    icon="send"
+  >
+    Send single-recipient app emails through your Lettermint Transactional route
+    with attachments, inline CIDs, and idempotency.
+  </Card>
+</CardGroup>

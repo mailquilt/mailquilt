@@ -31,6 +31,7 @@ import {
 } from "../instance/instance-config.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";
+import { LettermintProvider } from "../providers/lettermint/lettermint-provider.ts";
 import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
@@ -121,6 +122,7 @@ const baseLayers = (
     }),
     Layer.mock(Dns.Dns, {}),
     Layer.mock(MailgunProvider, {}),
+    Layer.mock(LettermintProvider, {}),
     Layer.mock(PostmarkProvider, {}),
     Layer.mock(SendGridProvider, {}),
     Layer.mock(SmtpProvider, {}),

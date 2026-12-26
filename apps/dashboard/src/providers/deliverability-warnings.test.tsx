@@ -13,8 +13,11 @@ import { server } from "../test-setup.ts";
 import { ConnectionForm } from "./connection-form.tsx";
 import { ProvidersPage } from "./providers-page.tsx";
 import {
+  BREVO_SMTP_HOST,
   CLOUDFLARE_EMAIL_SMTP_HOST,
   isCloudflareEmailSmtpConnection,
+  isTransactionalOnlySmtpConnection,
+  RESEND_SMTP_HOST,
   SMTP_PRESETS,
 } from "./smtp-presets.ts";
 import {
@@ -32,14 +35,31 @@ const withConnections = (connections: readonly object[]) =>
   );
 
 describe("deliverability provider warnings", () => {
-  it("tags the Cloudflare Email SMTP preset as transactional-only and warns when selected", async () => {
+  it("tags Cloudflare Email, Resend, and Brevo SMTP presets as transactional-only and warns when selected", async () => {
     const cloudflarePreset = SMTP_PRESETS.find(
       (preset) => preset.id === "cloudflare-email"
     );
 
-    expect(cloudflarePreset).toMatchObject({
-      host: CLOUDFLARE_EMAIL_SMTP_HOST,
-      transactionalOnly: true,
+    const resendPreset = SMTP_PRESETS.find((preset) => preset.id === "resend");
+    const brevoPreset = SMTP_PRESETS.find((preset) => preset.id === "brevo");
+
+    expect({
+      brevoPreset,
+      cloudflarePreset,
+      resendPreset,
+    }).toMatchObject({
+      brevoPreset: {
+        host: BREVO_SMTP_HOST,
+        transactionalOnly: true,
+      },
+      cloudflarePreset: {
+        host: CLOUDFLARE_EMAIL_SMTP_HOST,
+        transactionalOnly: true,
+      },
+      resendPreset: {
+        host: RESEND_SMTP_HOST,
+        transactionalOnly: true,
+      },
     });
 
     server.use(organizationsHandler([ACME]));
@@ -64,16 +84,98 @@ describe("deliverability provider warnings", () => {
     );
 
     fireEvent.click(await screen.findByRole("radio", { name: /SMTP server/u }));
-    fireEvent.click(screen.getByRole("button", { name: "Cloudflare Email" }));
+    fireEvent.click(screen.getByRole("button", { name: /Cloudflare Email/u }));
 
-    const notice = await screen.findByRole("note");
+    const cloudflareNote = await screen.findByRole("note");
+    const cloudflareNotice = cloudflareNote.textContent ?? "";
 
-    expect(notice.textContent).toContain(
-      "Transactional email only (not for campaigns)"
+    fireEvent.click(screen.getByRole("button", { name: /Resend/u }));
+    const resendNote = await screen.findByRole("note");
+    const resendNotice = resendNote.textContent ?? "";
+
+    fireEvent.click(screen.getByRole("button", { name: /Brevo/u }));
+    const brevoNote = await screen.findByRole("note");
+    const brevoNotice = brevoNote.textContent ?? "";
+
+    expect({
+      brevoNotice,
+      cloudflareNotice,
+      resendNotice,
+    }).toMatchObject({
+      brevoNotice: expect.stringContaining(
+        "SMTP relay is designed for transactional email"
+      ),
+      cloudflareNotice: expect.stringContaining(
+        "prohibits bulk and marketing email and has no open or click tracking"
+      ),
+      resendNotice: expect.stringContaining(
+        "not built for Mailquilt bulk Campaigns"
+      ),
+    });
+  });
+
+  it("warns on ProvidersPage when Resend or Brevo SMTP is set as Campaigns default", async () => {
+    const resendCampaignDefault = makeSmtpConnection({
+      defaultForCampaigns: true,
+      defaultForTransactional: false,
+      from: { email: "news@acme.example", name: "Acme News" },
+      id: "pcn_01h455vb4pex5vsknk084sn055",
+      name: "Resend SMTP",
+      smtp: {
+        host: RESEND_SMTP_HOST,
+        port: 465,
+        security: "tls",
+      },
+    });
+
+    const brevoSmtp = makeSmtpConnection({
+      defaultForCampaigns: false,
+      defaultForTransactional: true,
+      from: { email: "receipts@tx.acme.example", name: "Acme Receipts" },
+      id: "pcn_01h455vb4pex5vsknk084sn056",
+      name: "Brevo SMTP",
+      smtp: {
+        host: BREVO_SMTP_HOST,
+        port: 587,
+        security: "starttls",
+      },
+    });
+
+    withConnections([resendCampaignDefault, brevoSmtp]);
+
+    renderWithOrganizations(
+      <ProvidersPage
+        organization={organization}
+        testEmailTo="ada@acme.example"
+      />
     );
-    expect(notice.textContent).toContain(
-      "prohibits bulk and marketing email and has no open or click tracking"
-    );
+
+    const resendRow = await screen.findByRole("row", {
+      name: /^Resend SMTP/u,
+    });
+
+    const brevoRow = screen.getByRole("row", {
+      name: /^Brevo SMTP/u,
+    });
+
+    const resendAlert = screen.getByRole("alert", {
+      name: "Resend is transactional only",
+    });
+
+    expect({
+      brevoRow: brevoRow.textContent ?? "",
+      isTransactionalOnlyUndefined:
+        isTransactionalOnlySmtpConnection(undefined),
+      resendAlert: resendAlert.textContent ?? "",
+      resendRow: resendRow.textContent ?? "",
+    }).toMatchObject({
+      brevoRow: expect.stringContaining("Transactional only"),
+      isTransactionalOnlyUndefined: false,
+      resendAlert: expect.stringContaining(
+        "Resend SMTP is set as Campaigns default, but Resend is transactional only"
+      ),
+      resendRow: expect.stringContaining("Transactional only"),
+    });
   });
 
   it("shows Cloudflare Email transactional-only and shared-domain warnings on ProvidersPage and clears shared-domain when separated onto a subdomain", async () => {

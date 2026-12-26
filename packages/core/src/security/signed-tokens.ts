@@ -39,6 +39,7 @@ export type TokenPurpose =
   | "mailgun-notifications"
   | "postmark-notifications"
   | "sendgrid-notifications"
+  | "lettermint-notifications"
   | "incoming-webhook"
   | "smtp-bounce"
   | "smtp-notifications"

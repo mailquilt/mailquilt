@@ -10,6 +10,7 @@ import { TestClock } from "effect/testing";
 import { BillingAccounts } from "../billing/billing.ts";
 import { DeploymentMode } from "../instance/instance-config.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
+import { RecordingLettermintProviderLive } from "../providers/lettermint/lettermint-outbox.ts";
 import { RecordingMailgunProviderLive } from "../providers/mailgun/mailgun-outbox.ts";
 import { RecordingPostmarkProviderLive } from "../providers/postmark/postmark-outbox.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
@@ -190,6 +191,7 @@ const runTransactionalWithWait = (
           smtpLayer,
           sesLayer,
           RecordingMailgunProviderLive,
+          RecordingLettermintProviderLive,
           RecordingPostmarkProviderLive,
           RecordingSendGridProviderLive
         )
@@ -310,6 +312,7 @@ describe("Transactional Messages review regressions", () => {
           RecordingSmtpProviderLive,
           RecordingSesProviderLive,
           RecordingMailgunProviderLive,
+          RecordingLettermintProviderLive,
           RecordingPostmarkProviderLive,
           RecordingSendGridProviderLive
         );
@@ -410,6 +413,7 @@ describe("Transactional Messages review regressions", () => {
           RecordingSmtpProviderLive,
           RecordingSesProviderLive,
           RecordingMailgunProviderLive,
+          RecordingLettermintProviderLive,
           RecordingPostmarkProviderLive,
           RecordingSendGridProviderLive
         );
@@ -511,6 +515,7 @@ describe("Transactional Messages review regressions", () => {
           RecordingSmtpProviderLive,
           RecordingSesProviderLive,
           RecordingMailgunProviderLive,
+          RecordingLettermintProviderLive,
           RecordingPostmarkProviderLive,
           RecordingSendGridProviderLive
         );

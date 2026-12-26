@@ -109,6 +109,42 @@ export const makeSesConnection = (
   },
 });
 
+/** Builds a Lettermint `ProviderConnection` JSON fixture with sensible defaults. */
+export const makeLettermintConnection = (
+  overrides: {
+    readonly createdAt?: string;
+    readonly defaultForCampaigns?: boolean;
+    readonly defaultForTransactional?: boolean;
+    readonly emailsPerMinute?: number | null;
+    readonly from?: { readonly email: string; readonly name: string | null };
+    readonly id?: string;
+    readonly lettermint?: Partial<{
+      readonly broadcastRoute: string | null;
+      readonly sandboxRoute: string | null;
+      readonly transactionalRoute: string;
+      readonly webhookConfigured: boolean;
+    }>;
+    readonly name?: string;
+  } = {}
+) => ({
+  createdAt: "2026-11-28T09:00:00.000Z",
+  defaultForCampaigns: false,
+  defaultForTransactional: true,
+  emailsPerMinute: null,
+  from: { email: "news@acme.example", name: "Acme EU" },
+  id: "pcn_01h455vb4pex5vsknk084sn02s",
+  name: "Lettermint EU",
+  provider: "lettermint" as const,
+  ...overrides,
+  lettermint: {
+    broadcastRoute: "broadcast",
+    sandboxRoute: null,
+    transactionalRoute: "transactional",
+    webhookConfigured: false,
+    ...overrides.lettermint,
+  },
+});
+
 const END_ANCHOR = /\$$/u;
 
 /** Picks a provider option in the connection radio group. */

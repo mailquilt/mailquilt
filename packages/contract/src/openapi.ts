@@ -262,15 +262,18 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "providerConnections.delete",
   "providerConnections.getSesSetupSession",
   "providerConnections.inspect",
+  "providerConnections.lettermintNotificationsUrl",
   "providerConnections.list",
   "providerConnections.mailgunNotificationsUrl",
   "providerConnections.makeCampaignDefault",
   "providerConnections.makeTransactionalDefault",
   "providerConnections.pollSmtpBounceMailbox",
   "providerConnections.postmarkNotificationsUrl",
+  "providerConnections.removeLettermintWebhookSecret",
   "providerConnections.removeSmtpBounceMailbox",
   "providerConnections.removeSmtpWebhookSecret",
   "providerConnections.runSesBouncePreflight",
+  "providerConnections.saveLettermintWebhookSecret",
   "providerConnections.saveMailgunSigningKey",
   "providerConnections.savePostmarkWebhookSecret",
   "providerConnections.saveSendGridPublicKey",
@@ -1440,6 +1443,30 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Saves a SendGrid Event Webhook ECDSA verification key manually for a SendGrid Provider Connection (used with narrow send-only API keys or single-webhook SendGrid plans). Requires admin or owner role and a sign-in within the last 10 minutes.",
       summary: "Save SendGrid webhook verification key",
+    },
+  ],
+  [
+    "providerConnections.lettermintNotificationsUrl",
+    {
+      description:
+        "Returns the signed Lettermint webhook URL for a Lettermint Provider Connection's bounce and spam complaint notifications. Requires admin or owner role.",
+      summary: "Get Lettermint notifications URL",
+    },
+  ],
+  [
+    "providerConnections.saveLettermintWebhookSecret",
+    {
+      description:
+        "Saves or rotates the HMAC-SHA256 webhook signing secret (X-Lettermint-Signature) for a Lettermint Provider Connection and unlocks Sample-first sending. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Save Lettermint webhook signing secret",
+    },
+  ],
+  [
+    "providerConnections.removeLettermintWebhookSecret",
+    {
+      description:
+        "Removes the sealed HMAC-SHA256 webhook signing secret from a Lettermint Provider Connection. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Remove Lettermint webhook signing secret",
     },
   ],
   [

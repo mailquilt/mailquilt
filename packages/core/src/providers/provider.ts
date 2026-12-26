@@ -1,4 +1,7 @@
 import type {
+  LettermintConnection,
+  LettermintCredentials,
+  LettermintTarget,
   MailgunConnection,
   MailgunCredentials,
   MailgunTarget,
@@ -13,6 +16,7 @@ import type {
   SmtpConnection,
   SmtpCredentials,
   SmtpServer,
+  StoredLettermintCredentials,
   StoredMailgunCredentials,
   StoredPostmarkCredentials,
   StoredSendGridCredentials,
@@ -29,6 +33,7 @@ import {
 } from "effect";
 
 import { recordEmailSendMetrics } from "../observability/metrics.ts";
+import { LettermintProvider } from "./lettermint/lettermint-provider.ts";
 import { MailgunProvider } from "./mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "./postmark/postmark-provider.ts";
 import type { BatchSendItemResult, OutgoingEmail } from "./provider-port.ts";
@@ -68,6 +73,11 @@ export type ProviderConnectionWithCredentials =
       readonly provider: "sendgrid";
       readonly connection: SendGridConnection;
       readonly credentials: typeof StoredSendGridCredentials.Type;
+    }
+  | {
+      readonly provider: "lettermint";
+      readonly connection: LettermintConnection;
+      readonly credentials: typeof StoredLettermintCredentials.Type;
     };
 
 /**
@@ -98,6 +108,11 @@ export type ProviderSendTarget =
   | {
       readonly provider: "sendgrid";
       readonly credentials: typeof SendGridCredentials.Type;
+    }
+  | {
+      readonly provider: "lettermint";
+      readonly lettermint: typeof LettermintTarget.Type;
+      readonly credentials: typeof LettermintCredentials.Type;
     };
 
 const dispatchSendThrough = (
@@ -149,6 +164,21 @@ const dispatchSendThrough = (
       const sendgrid = yield* SendGridProvider;
 
       return yield* sendgrid.send({ credentials: opened.credentials }, email);
+    }
+
+    if (opened.provider === "lettermint") {
+      const lettermint = yield* LettermintProvider;
+
+      return yield* lettermint.send(
+        {
+          account:
+            "connection" in opened
+              ? opened.connection.lettermint
+              : opened.lettermint,
+          credentials: opened.credentials,
+        },
+        email
+      );
     }
 
     const smtp = yield* SmtpProvider;
@@ -234,13 +264,19 @@ export const supportsBatchSend = (
   opened: ProviderConnectionWithCredentials | ProviderSendTarget
 ) =>
   Effect.gen(function* checkBatchSendSupport() {
-    if (opened.provider !== "postmark") {
-      return false;
+    if (opened.provider === "postmark") {
+      const postmark = yield* PostmarkProvider;
+
+      return postmark.sendBatch !== undefined;
     }
 
-    const postmark = yield* PostmarkProvider;
+    if (opened.provider === "lettermint") {
+      const lettermint = yield* LettermintProvider;
 
-    return postmark.sendBatch !== undefined;
+      return lettermint.sendBatch !== undefined;
+    }
+
+    return false;
   });
 
 /**
@@ -272,6 +308,66 @@ export const sendBatchThrough = (
                 "connection" in opened
                   ? opened.connection.postmark
                   : opened.postmark,
+              credentials: opened.credentials,
+            },
+            emails
+          )
+        );
+
+        const endedAt = yield* clock.monotonicTimeNanos;
+
+        const durationMs = Math.max(
+          0,
+          Number(endedAt - startedAt) / NANOS_PER_MS
+        );
+
+        const perEmailDurationMs = durationMs / emails.length;
+
+        if (Exit.isSuccess(exit)) {
+          for (const item of exit.value) {
+            yield* recordEmailSendMetrics({
+              durationMs: perEmailDurationMs,
+              outcome:
+                item._tag === "sent"
+                  ? "sent"
+                  : classifyTypedSendError(item.error),
+              provider: opened.provider,
+            });
+          }
+
+          return exit.value satisfies readonly BatchSendItemResult<SendBounced>[];
+        }
+
+        const batchOutcome = classifySendOutcome(exit);
+
+        if (batchOutcome !== null) {
+          for (const _email of emails) {
+            yield* recordEmailSendMetrics({
+              durationMs: perEmailDurationMs,
+              outcome: batchOutcome,
+              provider: opened.provider,
+            });
+          }
+        }
+
+        return yield* exit;
+      }
+    }
+
+    if (opened.provider === "lettermint") {
+      const lettermint = yield* LettermintProvider;
+
+      if (lettermint.sendBatch !== undefined) {
+        const clock = yield* Clock.Clock;
+        const startedAt = yield* clock.monotonicTimeNanos;
+
+        const exit = yield* Effect.exit(
+          lettermint.sendBatch(
+            {
+              account:
+                "connection" in opened
+                  ? opened.connection.lettermint
+                  : opened.lettermint,
               credentials: opened.credentials,
             },
             emails

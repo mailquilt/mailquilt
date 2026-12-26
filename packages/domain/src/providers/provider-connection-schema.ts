@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { LettermintConnection } from "./lettermint-connection.ts";
 import { MailgunConnection } from "./mailgun-connection.ts";
 import { PostmarkConnection } from "./postmark-connection.ts";
 import { SendGridConnection } from "./sendgrid-connection.ts";
@@ -13,6 +14,7 @@ export const ProviderKindSchema = Schema.Literals([
   "mailgun",
   "postmark",
   "sendgrid",
+  "lettermint",
 ]);
 
 export type ProviderKind = typeof ProviderKindSchema.Type;
@@ -24,6 +26,7 @@ export const ProviderConnectionSchema = Schema.Union([
   MailgunConnection,
   PostmarkConnection,
   SendGridConnection,
+  LettermintConnection,
 ]);
 
 export type ProviderConnection = typeof ProviderConnectionSchema.Type;

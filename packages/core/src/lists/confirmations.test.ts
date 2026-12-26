@@ -25,6 +25,7 @@ import { TestClock } from "effect/testing";
 import { BillingAccounts } from "../billing/billing.ts";
 import { DeploymentMode, PublicPagesUrl } from "../instance/instance-config.ts";
 import { Organizations } from "../organizations/organizations.ts";
+import { LettermintProvider } from "../providers/lettermint/lettermint-provider.ts";
 import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
@@ -151,6 +152,7 @@ const baseLayers = Layer.mergeAll(
 
 const idleExtraProviders = Layer.mergeAll(
   Layer.mock(MailgunProvider, {}),
+  Layer.mock(LettermintProvider, {}),
   Layer.mock(PostmarkProvider, {}),
   Layer.mock(SendGridProvider, {})
 );

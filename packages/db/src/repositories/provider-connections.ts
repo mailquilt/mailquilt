@@ -14,6 +14,7 @@ import type {
 import type {
   OrganizationId,
   SmtpCredentials,
+  StoredLettermintCredentials,
   StoredMailgunCredentials,
   StoredPostmarkCredentials,
   StoredSendGridCredentials,
@@ -21,6 +22,7 @@ import type {
 } from "@repo/domain";
 import {
   CredentialsRequired,
+  LettermintAccount,
   MailgunAccount,
   newProviderConnectionId,
   normalizeSenderName,
@@ -50,11 +52,13 @@ import { SecureRandom } from "effect/crypto";
 import { Database } from "../database.ts";
 import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
 import {
+  decodeStoredLettermintCredentials as decodeLettermintCredentials,
   decodeStoredMailgunCredentials as decodeMailgunCredentials,
   decodeStoredPostmarkCredentials as decodePostmarkCredentials,
   decodeStoredSendGridCredentials as decodeSendGridCredentials,
   decodeStoredSesCredentials as decodeSesCredentials,
   decodeSmtpCredentials,
+  encodeStoredLettermintCredentials as encodeLettermintCredentials,
   encodeStoredMailgunCredentials as encodeMailgunCredentials,
   encodeStoredPostmarkCredentials as encodePostmarkCredentials,
   encodeStoredSendGridCredentials as encodeSendGridCredentials,
@@ -91,6 +95,13 @@ const StoredSendGridAccountJson = makeJsonbCodec(SendGridAccount);
 export const decodeStoredSendGridAccountJson = StoredSendGridAccountJson.decode;
 
 export const encodeSendGridAccount = StoredSendGridAccountJson.encode;
+
+const StoredLettermintAccountJson = makeJsonbCodec(LettermintAccount);
+
+export const decodeStoredLettermintAccountJson =
+  StoredLettermintAccountJson.decode;
+
+export const encodeLettermintAccount = StoredLettermintAccountJson.encode;
 
 const SesAccountSettings = Schema.Struct({
   authMode: SesAccount.fields.authMode,
@@ -149,6 +160,10 @@ type NewCredentials =
   | {
       readonly provider: "sendgrid";
       readonly credentials: typeof StoredSendGridCredentials.Type;
+    }
+  | {
+      readonly provider: "lettermint";
+      readonly credentials: typeof StoredLettermintCredentials.Type;
     };
 
 const enteredCredentials = (changes: ProviderConnectionChanges) => {
@@ -185,6 +200,15 @@ const enteredCredentials = (changes: ProviderConnectionChanges) => {
       : Option.some<NewCredentials>({
           credentials: changes.credentials,
           provider: "sendgrid",
+        });
+  }
+
+  if (changes.provider === "lettermint") {
+    return changes.credentials === "keep"
+      ? Option.none<NewCredentials>()
+      : Option.some<NewCredentials>({
+          credentials: changes.credentials,
+          provider: "lettermint",
         });
   }
 
@@ -231,6 +255,15 @@ const settingsOf = (target: Target) =>
       });
     }
 
+    if (target.provider === "lettermint") {
+      return yield* encodeLettermintAccount({
+        broadcastRoute: target.lettermint.broadcastRoute,
+        sandboxRoute: target.lettermint.sandboxRoute,
+        transactionalRoute: target.lettermint.transactionalRoute,
+        webhookConfigured: target.lettermint.webhookConfigured ?? false,
+      });
+    }
+
     return yield* encodeServer(target.smtp);
   }).pipe(Effect.orDie);
 
@@ -255,6 +288,12 @@ const credentialsJsonOf = (target: NewCredentials) =>
       if (target.provider === "sendgrid") {
         return Option.some(
           yield* encodeSendGridCredentials(target.credentials)
+        );
+      }
+
+      if (target.provider === "lettermint") {
+        return Option.some(
+          yield* encodeLettermintCredentials(target.credentials)
         );
       }
 
@@ -529,6 +568,13 @@ export const toConnection = (
       return yield* decodeConnection({
         ...basics,
         sendgrid: yield* decodeStoredSendGridAccountJson(row.settings),
+      });
+    }
+
+    if (row.provider === "lettermint") {
+      return yield* decodeConnection({
+        ...basics,
+        lettermint: yield* decodeStoredLettermintAccountJson(row.settings),
       });
     }
 
@@ -979,6 +1025,105 @@ export const ProviderConnectionsLive = Layer.effect(
         return { entered, settings };
       });
 
+    const preserveLettermintWebhookOnUpdate = (
+      organization: OrganizationId,
+      id: string,
+      changes: Extract<
+        ProviderConnectionChanges,
+        { readonly provider: "lettermint" }
+      >,
+      initialSettings: Schema.Json,
+      initialEntered: Option.Option<NewCredentials>
+    ) =>
+      Effect.gen(function* preserveLettermintState() {
+        const [existing] = yield* db
+          .select({
+            credentials: providerConnections.credentials,
+            credentialsKeyVersion: providerConnections.credentialsKeyVersion,
+            provider: providerConnections.provider,
+            settings: providerConnections.settings,
+          })
+          .from(providerConnections)
+          .where(inOrganization(organization, id))
+          .for("update")
+          .pipe(Effect.orDie);
+
+        if (existing === undefined || existing.provider !== "lettermint") {
+          return { entered: initialEntered, settings: initialSettings };
+        }
+
+        const existingAccount = yield* decodeStoredLettermintAccountJson(
+          existing.settings
+        ).pipe(Effect.orDie);
+
+        const sameTarget =
+          existingAccount.transactionalRoute ===
+            changes.lettermint.transactionalRoute &&
+          (existingAccount.broadcastRoute ?? "") ===
+            (changes.lettermint.broadcastRoute ?? "") &&
+          (existingAccount.sandboxRoute ?? "") ===
+            (changes.lettermint.sandboxRoute ?? "");
+
+        if (!sameTarget) {
+          return { entered: initialEntered, settings: initialSettings };
+        }
+
+        let entered = initialEntered;
+
+        let webhookConfigured =
+          changes.lettermint.webhookConfigured ??
+          existingAccount.webhookConfigured;
+
+        if (
+          changes.credentials !== "keep" &&
+          changes.credentials.webhookSecret === undefined &&
+          existing.credentials !== null &&
+          existing.credentialsKeyVersion !== null
+        ) {
+          const openedExisting = yield* cipher
+            .open(
+              {
+                keyVersion: existing.credentialsKeyVersion,
+                value: existing.credentials,
+              },
+              sealedFor(organization, id)
+            )
+            .pipe(
+              Effect.flatMap((json) =>
+                withoutCredentials(
+                  decodeLettermintCredentials(Redacted.value(json))
+                )
+              ),
+              Effect.asSome,
+              Effect.catchTag("CredentialsUnreadable", () => Effect.succeedNone)
+            );
+
+          if (
+            Option.isSome(openedExisting) &&
+            openedExisting.value.webhookSecret !== undefined
+          ) {
+            entered = Option.some<NewCredentials>({
+              credentials: {
+                apiToken: changes.credentials.apiToken,
+                webhookSecret: openedExisting.value.webhookSecret,
+              },
+              provider: "lettermint",
+            });
+          } else if (Option.isNone(openedExisting)) {
+            webhookConfigured = changes.lettermint.webhookConfigured ?? false;
+          }
+        }
+
+        const settings = yield* encodeLettermintAccount({
+          broadcastRoute: changes.lettermint.broadcastRoute,
+          sandboxRoute: changes.lettermint.sandboxRoute,
+          transactionalRoute: changes.lettermint.transactionalRoute,
+          webhookConfigured,
+        }).pipe(Effect.orDie);
+
+        return { entered, settings };
+      });
+
     const preserveSendGridWebhookOnUpdate = (
       organization: OrganizationId,
       id: string,
@@ -1162,7 +1307,8 @@ export const ProviderConnectionsLive = Layer.effect(
                   (connection.provider === "ses" ||
                     connection.provider === "mailgun" ||
                     connection.provider === "postmark" ||
-                    connection.provider === "sendgrid") &&
+                    connection.provider === "sendgrid" ||
+                    connection.provider === "lettermint") &&
                   connection.reservedId !== undefined
                     ? connection.reservedId
                     : yield* newProviderConnectionId.pipe(
@@ -1835,6 +1981,32 @@ export const ProviderConnectionsLive = Layer.effect(
                     );
                   }
 
+                  if (changes.provider === "lettermint") {
+                    return Effect.flatMap(
+                      encodeLettermintAccount({
+                        broadcastRoute: changes.lettermint.broadcastRoute,
+                        sandboxRoute: changes.lettermint.sandboxRoute,
+                        transactionalRoute:
+                          changes.lettermint.transactionalRoute,
+                        webhookConfigured:
+                          changes.lettermint.webhookConfigured ?? false,
+                      }).pipe(Effect.orDie),
+                      (encoded) =>
+                        preserveLettermintWebhookOnUpdate(
+                          organization,
+                          id,
+                          changes,
+                          encoded,
+                          initialEntered
+                        ).pipe(
+                          Effect.map((result) => ({
+                            ...result,
+                            sesColumns: clearedSesColumns,
+                          }))
+                        )
+                    );
+                  }
+
                   return Effect.map(settingsOf(changes), (resolved) => ({
                     entered: initialEntered,
                     sesColumns: clearedSesColumns,
@@ -1876,6 +2048,14 @@ export const ProviderConnectionsLive = Layer.effect(
 
                   if (changes.provider === "postmark") {
                     return sql`${providerConnections.settings}->>'messageStream' = ${changes.postmark.messageStream}`;
+                  }
+
+                  if (changes.provider === "lettermint") {
+                    return and(
+                      sql`${providerConnections.settings}->>'transactionalRoute' = ${changes.lettermint.transactionalRoute}`,
+                      sql`coalesce(${providerConnections.settings}->>'broadcastRoute', '') = ${changes.lettermint.broadcastRoute ?? ""}`,
+                      sql`coalesce(${providerConnections.settings}->>'sandboxRoute', '') = ${changes.lettermint.sandboxRoute ?? ""}`
+                    );
                   }
 
                   if (changes.provider === "sendgrid") {
@@ -2191,6 +2371,115 @@ export const ProviderConnectionsLive = Layer.effect(
                   return yield* Effect.die(
                     new Error(
                       "Updated Postmark connection decoded as another provider"
+                    )
+                  );
+                }
+
+                return decoded;
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+
+          invalidateWebhookAuthDecode(organization, id);
+
+          return result;
+        }),
+
+      updateLettermintWebhookConfig: (id, config) =>
+        Effect.gen(function* updateLettermintWebhook() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          const result = yield* db
+            .transaction(() =>
+              Effect.gen(function* updateWebhookInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [row] = yield* db
+                  .select({
+                    ...connectionColumns,
+                    credentials: providerConnections.credentials,
+                    credentialsKeyVersion:
+                      providerConnections.credentialsKeyVersion,
+                  })
+                  .from(providerConnections)
+                  .where(inOrganization(organization, id))
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (
+                  row === undefined ||
+                  row.provider !== "lettermint" ||
+                  row.credentials === null ||
+                  row.credentialsKeyVersion === null
+                ) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const existingJson = Redacted.value(
+                  yield* cipher.open(
+                    {
+                      keyVersion: row.credentialsKeyVersion,
+                      value: row.credentials,
+                    },
+                    sealedFor(organization, id)
+                  )
+                );
+
+                const existingCredentials = yield* withoutCredentials(
+                  decodeLettermintCredentials(existingJson)
+                );
+
+                const existingAccount =
+                  yield* decodeStoredLettermintAccountJson(row.settings).pipe(
+                    Effect.orDie
+                  );
+
+                const nextCredentials =
+                  config.webhookSecret === undefined
+                    ? { apiToken: existingCredentials.apiToken }
+                    : {
+                        apiToken: existingCredentials.apiToken,
+                        webhookSecret: config.webhookSecret,
+                      };
+
+                const sealed = yield* sealedColumns(organization, id, {
+                  credentials: nextCredentials,
+                  provider: "lettermint",
+                });
+
+                const updatedSettings = yield* encodeLettermintAccount({
+                  ...existingAccount,
+                  webhookConfigured: config.webhookConfigured,
+                }).pipe(Effect.orDie);
+
+                const [updated] = yield* db
+                  .update(providerConnections)
+                  .set({
+                    ...sealed,
+                    settings: updatedSettings,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id))
+                  .returning(connectionColumns)
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const decoded = yield* toConnection(updated);
+
+                if (decoded.provider !== "lettermint") {
+                  return yield* Effect.die(
+                    new Error(
+                      "Updated Lettermint connection decoded as another provider"
                     )
                   );
                 }
@@ -2699,6 +2988,15 @@ export const ProviderConnectionsLive = Layer.effect(
               provider: "sendgrid",
               webhookPublicKey: credentials.webhookPublicKey,
             };
+          } else if (row.provider === "lettermint") {
+            const credentials = yield* withoutCredentials(
+              decodeLettermintCredentials(json)
+            );
+
+            auth = {
+              provider: "lettermint",
+              webhookSecret: credentials.webhookSecret,
+            };
           } else {
             return yield* new ProviderConnectionNotFound();
           }
@@ -2794,6 +3092,21 @@ export const ProviderConnectionsLive = Layer.effect(
               connection,
               credentials,
               provider: "sendgrid",
+            } satisfies ProviderConnectionWithCredentials;
+          }
+
+          if (connection.provider === "lettermint") {
+            const credentials = yield* withoutCredentials(
+              Effect.flatMap(
+                Effect.fromOption(json),
+                decodeLettermintCredentials
+              )
+            );
+
+            return {
+              connection,
+              credentials,
+              provider: "lettermint",
             } satisfies ProviderConnectionWithCredentials;
           }
 

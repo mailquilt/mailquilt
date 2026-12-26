@@ -251,6 +251,15 @@ export const ENDPOINT_MATRIX = {
           params: { organizationId, providerConnectionId },
         }),
     },
+  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/lettermint-webhooks/secret":
+    {
+      access: "session-only",
+      role: "admin",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.removeLettermintWebhookSecret({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
   "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox":
     {
       access: "session-only",
@@ -640,6 +649,15 @@ export const ENDPOINT_MATRIX = {
     call: (client, { organizationId }) =>
       client.providerConnections.list({ params: { organizationId } }),
   },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/lettermint-notifications-url":
+    {
+      access: "session-only",
+      role: "admin",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.lettermintNotificationsUrl({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-notifications-url":
     {
       access: "session-only",
@@ -1663,6 +1681,18 @@ export const ENDPOINT_MATRIX = {
       call: (client, { organizationId, providerConnectionId }) =>
         client.providerConnections.makeCampaignDefault({
           params: { organizationId, providerConnectionId },
+        }),
+    },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/lettermint-webhooks/secret":
+    {
+      access: "session-only",
+      role: "admin",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.saveLettermintWebhookSecret({
+          params: { organizationId, providerConnectionId },
+          payload: {
+            webhookSecret: Redacted.make("lm_whsec_aaaa_aaaa_aaaa"),
+          },
         }),
     },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/signing-key":

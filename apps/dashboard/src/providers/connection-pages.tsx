@@ -47,6 +47,8 @@ interface AutoAddDomainPayload {
 }
 
 const SENDER_DESCRIPTION = {
+  lettermint:
+    "Who email sent through this connection is from. It must use a sending domain verified in Lettermint.",
   mailgun:
     "Who email sent through this connection is from. It must use your Mailgun sending domain.",
   postmark:
@@ -125,6 +127,10 @@ const hasMissingApiWebhook = (connection: ProviderConnection) => {
     return !connection.sendgrid.webhookConfigured;
   }
 
+  if (connection.provider === "lettermint") {
+    return !connection.lettermint.webhookConfigured;
+  }
+
   return false;
 };
 
@@ -141,6 +147,17 @@ const didWebhookTargetChange = (
 
   if (previous.provider === "postmark" && changes.provider === "postmark") {
     return changes.postmark.messageStream !== previous.postmark.messageStream;
+  }
+
+  if (previous.provider === "lettermint" && changes.provider === "lettermint") {
+    return (
+      changes.lettermint.transactionalRoute !==
+        previous.lettermint.transactionalRoute ||
+      (changes.lettermint.broadcastRoute ?? "") !==
+        (previous.lettermint.broadcastRoute ?? "") ||
+      (changes.lettermint.sandboxRoute ?? "") !==
+        (previous.lettermint.sandboxRoute ?? "")
+    );
   }
 
   return false;
@@ -454,6 +471,10 @@ const editDescription = (connection: ProviderConnection | undefined) => {
 
   if (connection?.provider === "sendgrid") {
     return "Change this connection’s display name, sender, sending rate, or rotate its SendGrid API key.";
+  }
+
+  if (connection?.provider === "lettermint") {
+    return "Changing the Transactional, Broadcast, or Sandbox route asks for the Lettermint API token again and resets webhook registration.";
   }
 
   return connection?.signsIn === true

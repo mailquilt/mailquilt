@@ -16,6 +16,7 @@ import { Organizations } from "../organizations/organizations.ts";
 import { SecurityEvents } from "../organizations/security-events.ts";
 import { RateLimiter } from "../security/rate-limiter.ts";
 import { SignedTokens } from "../security/signed-tokens.ts";
+import { LettermintProvider } from "./lettermint/lettermint-provider.ts";
 import { MailgunProvider } from "./mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "./postmark/postmark-provider.ts";
 import {
@@ -165,6 +166,7 @@ const makeCorePorts = (
       send: () => Effect.die("unused"),
       verifyWebhook: () => Effect.die("unused"),
     }),
+    Layer.mock(LettermintProvider, {}),
     Layer.succeed(PostmarkProvider, {
       configureWebhooks: () => Effect.die("unused"),
       createBroadcastStream: () => Effect.die("unused"),

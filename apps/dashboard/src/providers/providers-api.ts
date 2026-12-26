@@ -1,4 +1,5 @@
 import type {
+  LettermintCredentials,
   MailgunCredentials,
   MailgunRegion,
   OrganizationId,
@@ -49,6 +50,12 @@ interface PostmarkAccountPayload {
   readonly streamType: PostmarkStreamType;
 }
 
+interface LettermintAccountPayload {
+  readonly broadcastRoute: string | null;
+  readonly sandboxRoute: string | null;
+  readonly transactionalRoute: string;
+}
+
 interface ConnectionBasics {
   readonly name: string;
   readonly from: typeof Sender.Type;
@@ -92,6 +99,12 @@ export type ConnectionToSave =
       readonly provider: "sendgrid";
       readonly credentials?: typeof SendGridCredentials.Type;
       readonly autoConfigureWebhook?: boolean;
+    })
+  | (ConnectionBasics & {
+      readonly provider: "lettermint";
+      readonly lettermint: LettermintAccountPayload;
+      readonly credentials?: typeof LettermintCredentials.Type;
+      readonly webhookSecret?: Redacted.Redacted<string>;
     });
 
 /**
@@ -289,6 +302,25 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
       : { ...base, autoConfigureWebhook: connection.autoConfigureWebhook };
   }
 
+  if (connection.provider === "lettermint") {
+    if (connection.credentials === undefined) {
+      return;
+    }
+
+    const base = {
+      credentials: connection.credentials,
+      emailsPerMinute: connection.emailsPerMinute,
+      from: connection.from,
+      lettermint: connection.lettermint,
+      name: connection.name,
+      provider: "lettermint" as const,
+    };
+
+    return connection.webhookSecret === undefined
+      ? base
+      : { ...base, webhookSecret: connection.webhookSecret };
+  }
+
   const { credentials, ...settings } = connection;
 
   return credentials === undefined || credentials === null
@@ -331,6 +363,20 @@ const updateConnectionPayload = (connection: ConnectionToSave) => {
       from: connection.from,
       name: connection.name,
       provider: "sendgrid" as const,
+    };
+
+    return connection.credentials === undefined
+      ? base
+      : { ...base, credentials: connection.credentials };
+  }
+
+  if (connection.provider === "lettermint") {
+    const base = {
+      emailsPerMinute: connection.emailsPerMinute,
+      from: connection.from,
+      lettermint: connection.lettermint,
+      name: connection.name,
+      provider: "lettermint" as const,
     };
 
     return connection.credentials === undefined
@@ -517,6 +563,10 @@ export type InspectConnectionInput =
   | {
       readonly credentials: typeof SendGridCredentials.Type;
       readonly provider: "sendgrid";
+    }
+  | {
+      readonly credentials: typeof LettermintCredentials.Type;
+      readonly provider: "lettermint";
     }
   | {
       readonly credentials?: typeof SmtpCredentials.Type;
@@ -888,6 +938,78 @@ export const useSaveSendGridPublicKey = (
         client.providerConnections.saveSendGridPublicKey({
           params: { organizationId, providerConnectionId },
           payload: { webhookPublicKey },
+        })
+      ),
+    onSuccess: (saved) =>
+      changeConnections((connections) =>
+        connections.map((connection) =>
+          connection.id === saved.id ? saved : connection
+        )
+      ),
+  });
+};
+
+/** The permanent signed webhook URL for a Lettermint Provider Connection. */
+export const useLettermintNotificationsUrl = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId,
+  { enabled = true }: { readonly enabled?: boolean } = {}
+) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.providerConnections.lettermintNotificationsUrl({
+            params: { organizationId, providerConnectionId },
+          }),
+        signal
+      ),
+    queryKey: [
+      ...connectionsKey(organizationId),
+      providerConnectionId,
+      "lettermint-notifications-url",
+    ],
+    retry: retryUnlessSignedOut,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** Saves or rotates the HMAC-SHA256 webhook signing secret for a Lettermint connection. */
+export const useSaveLettermintWebhookSecret = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const changeConnections = useChangeConnections(organizationId);
+
+  return useMutation({
+    mutationFn: (webhookSecret: Redacted.Redacted<string>) =>
+      callApi((client) =>
+        client.providerConnections.saveLettermintWebhookSecret({
+          params: { organizationId, providerConnectionId },
+          payload: { webhookSecret },
+        })
+      ),
+    onSuccess: (saved) =>
+      changeConnections((connections) =>
+        connections.map((connection) =>
+          connection.id === saved.id ? saved : connection
+        )
+      ),
+  });
+};
+
+/** Removes the sealed webhook signing secret from a Lettermint connection. */
+export const useRemoveLettermintWebhookSecret = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const changeConnections = useChangeConnections(organizationId);
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.providerConnections.removeLettermintWebhookSecret({
+          params: { organizationId, providerConnectionId },
         })
       ),
     onSuccess: (saved) =>

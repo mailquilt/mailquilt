@@ -610,6 +610,23 @@ export type {
 } from "./providers/cloudflare-dns.ts";
 
 export {
+  InvalidLettermintWebhook,
+  LETTERMINT_WEBHOOK_SIGNATURE_HEADER,
+  LETTERMINT_WEBHOOK_TOLERANCE_SECONDS,
+  LettermintProvider,
+  parseLettermintSignatureHeader,
+  parseLettermintWebhookPayload,
+  resolveLettermintRoute,
+} from "./providers/lettermint/lettermint-provider.ts";
+
+export type {
+  LettermintInspectInput,
+  LettermintSettings,
+  LettermintVerifyWebhookInput,
+  VerifiedLettermintWebhook,
+} from "./providers/lettermint/lettermint-provider.ts";
+
+export {
   InvalidMailgunWebhook,
   MailgunProvider,
 } from "./providers/mailgun/mailgun-provider.ts";
@@ -685,8 +702,10 @@ export {
   makeCampaignDefault,
   makeTransactionalDefault,
   ProviderConnections,
+  removeLettermintWebhookSecret,
   removeSmtpWebhookSigningSecret,
   runSesBouncePreflight,
+  saveLettermintWebhookSecret,
   saveMailgunWebhookSigningKey,
   savePostmarkWebhookSecret,
   saveSendGridWebhookPublicKey,
@@ -796,6 +815,12 @@ export type {
 } from "./instance/instance.ts";
 
 export type { InstanceAdmin } from "./instance/instance-admin.ts";
+
+export {
+  lettermintNotificationsUrl,
+  receiveLettermintNotification,
+  verifyLettermintNotificationsToken,
+} from "./providers/lettermint/lettermint-notifications.ts";
 
 export {
   mailgunNotificationsUrl,

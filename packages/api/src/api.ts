@@ -70,6 +70,7 @@ import { TransactionalHandlers } from "./transactional.ts";
 import { UnsubscribeRoutes } from "./unsubscribe/routes.ts";
 import { CreemWebhookRoutes } from "./webhooks/creem.ts";
 import { IncomingWebhookIngestionRoutes } from "./webhooks/incoming.ts";
+import { LettermintWebhookRoutes } from "./webhooks/lettermint.ts";
 import { MailgunWebhookRoutes } from "./webhooks/mailgun.ts";
 import { PostmarkWebhookRoutes } from "./webhooks/postmark.ts";
 import { SendGridWebhookRoutes } from "./webhooks/sendgrid.ts";
@@ -466,6 +467,7 @@ export const ApiLive = Layer.mergeAll(
     PreferencesRoutes,
     CreemWebhookRoutes,
     IncomingWebhookIngestionRoutes,
+    LettermintWebhookRoutes,
     MailgunWebhookRoutes,
     PostmarkWebhookRoutes,
     SendGridWebhookRoutes,

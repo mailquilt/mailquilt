@@ -1006,4 +1006,53 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       "Outlook / Hotmail hard-bounce rate reached 5.6% (limit: 2.0%)"
     );
   });
+
+  it("marks a broadcast-less Lettermint connection as a blocking failure in CampaignPreflight", async () => {
+    const lettermintTrxOnly = {
+      ...POSTMARK,
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      from: { email: "news@acme.example", name: "Acme News" },
+      lettermint: {
+        broadcastRoute: null,
+        sandboxRoute: null,
+        transactionalRoute: "default",
+        webhookConfigured: true,
+      },
+      name: "Lettermint Transactional",
+      provider: "lettermint" as const,
+    };
+
+    server.use(
+      ...ready({
+        connections: [lettermintTrxOnly],
+        recipients: 120,
+      }),
+      http.get(CONTACTS, () => HttpResponse.json(CONTACT_PAGE)),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.post(PREVIEW, () =>
+        HttpResponse.json({
+          html: DRAFT.html,
+          preheader: null,
+          subject: DRAFT.subject,
+          text: "Hello",
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const preflight = await screen.findByRole("region", {
+      name: "Before you send",
+    });
+
+    expect(preflight.textContent).toContain(
+      "Action required: Lettermint Broadcast route missing"
+    );
+    expect(
+      within(preflight).getByRole("link", {
+        name: "Configure Broadcast route",
+      })
+    ).toBeTruthy();
+  });
 });

@@ -880,6 +880,21 @@ export {
 } from "./providers/provider-setup-session.ts";
 
 export {
+  LettermintAccount,
+  LettermintConnection,
+  LettermintCredentials,
+  LettermintNotificationsUrl,
+  LettermintRouteId,
+  LettermintTarget,
+  LettermintTargetInput,
+  LettermintWebhookSecretInput,
+  normalizeLettermintTarget,
+  StoredLettermintCredentials,
+} from "./providers/lettermint-connection.ts";
+
+export type { LettermintRouteType } from "./providers/lettermint-connection.ts";
+
+export {
   MAILGUN_WEBHOOK_SETUP_LIMIT,
   MailgunAccount,
   MailgunConnection,
@@ -947,6 +962,9 @@ export type {
 } from "./providers/provider-connection-schema.ts";
 
 export {
+  LettermintAccountInspection,
+  LettermintDiscoveredDomain,
+  LettermintDiscoveredRoute,
   MailgunAccountInspection,
   MailgunDiscoveredDomain,
   PostmarkAccountInspection,

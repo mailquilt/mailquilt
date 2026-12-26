@@ -14,11 +14,18 @@ export interface OutgoingAttachment {
   readonly filename: string;
 }
 
+interface OutgoingTag {
+  readonly name: string;
+  readonly value: string;
+}
+
 /**
  * One email to hand to a Provider: its plain text, its HTML, or both, optional
  * `cc`/`bcc` recipients and file/inline attachments, where replies go when that
- * isn't the sender, an optional envelope sender (`MAIL FROM`), and any headers
- * of its own, such as `List-Unsubscribe` or `In-Reply-To`.
+ * isn't the sender, an optional envelope sender (`MAIL FROM`), optional
+ * delivery stream classification (`"broadcast"` vs. `"transactional"` for
+ * dual-route providers such as Lettermint), optional tags/metadata, and any
+ * headers of its own, such as `List-Unsubscribe` or `In-Reply-To`.
  */
 export interface OutgoingEmail {
   readonly attachments?: readonly OutgoingAttachment[];
@@ -28,10 +35,13 @@ export interface OutgoingEmail {
   readonly to: string;
   readonly envelopeFrom?: string;
   readonly replyTo?: string;
+  readonly stream?: "broadcast" | "transactional";
   readonly subject: string;
   readonly text?: string;
   readonly html?: string;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly metadata?: Readonly<Record<string, string>>;
+  readonly tags?: readonly OutgoingTag[];
 }
 
 /** An email the Provider accepted, with the ID it gave the message. */

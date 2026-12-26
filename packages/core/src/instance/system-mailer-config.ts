@@ -1,5 +1,7 @@
 import {
   DomainName,
+  LettermintCredentials,
+  LettermintRouteId,
   MailAddress,
   MailgunCredentials,
   MailgunRegionSchema,
@@ -18,6 +20,7 @@ import {
   SmtpSecuritySchema,
 } from "@repo/domain";
 import type {
+  LettermintTarget,
   MailgunTarget,
   PostmarkTarget,
   ProviderKind,
@@ -65,6 +68,12 @@ export type SystemMailerTarget =
       readonly provider: "sendgrid";
       readonly from: typeof Sender.Type;
       readonly credentials: typeof SendGridCredentials.Type;
+    }
+  | {
+      readonly provider: "lettermint";
+      readonly from: typeof Sender.Type;
+      readonly lettermint: typeof LettermintTarget.Type;
+      readonly credentials: typeof LettermintCredentials.Type;
     };
 
 /**
@@ -80,6 +89,9 @@ const VARIABLES = {
   fromEmail: "SYSTEM_MAILER_FROM_EMAIL",
   fromName: "SYSTEM_MAILER_FROM_NAME",
   host: "SYSTEM_MAILER_SMTP_HOST",
+  lettermintApiToken: "SYSTEM_MAILER_LETTERMINT_API_TOKEN",
+  lettermintBroadcastRoute: "SYSTEM_MAILER_LETTERMINT_BROADCAST_ROUTE",
+  lettermintTransactionalRoute: "SYSTEM_MAILER_LETTERMINT_TRANSACTIONAL_ROUTE",
   mailgunApiKey: "SYSTEM_MAILER_MAILGUN_API_KEY",
   mailgunDomain: "SYSTEM_MAILER_MAILGUN_DOMAIN",
   mailgunRegion: "SYSTEM_MAILER_MAILGUN_REGION",
@@ -108,10 +120,14 @@ const decodePostmarkCredentials =
 const decodeSendGridCredentials =
   Schema.decodeUnknownOption(SendGridCredentials);
 
+const decodeLettermintCredentials = Schema.decodeUnknownOption(
+  LettermintCredentials
+);
+
 const misconfigured = (problem: string) =>
   Effect.die(
     new Error(
-      `${problem}. Set ${VARIABLES.fromEmail} (and optionally ${VARIABLES.fromName}) plus one provider: SMTP (${VARIABLES.host}, ${VARIABLES.port}, ${VARIABLES.security}), Amazon SES (${VARIABLES.sesRegion}, ${VARIABLES.sesAccessKeyId}, ${VARIABLES.sesSecretAccessKey}), Mailgun (${VARIABLES.mailgunRegion}, ${VARIABLES.mailgunDomain}, ${VARIABLES.mailgunApiKey}), Postmark (${VARIABLES.postmarkServerToken}, ${VARIABLES.postmarkMessageStream}, optional ${VARIABLES.postmarkStreamType}), or SendGrid (${VARIABLES.sendgridApiKey}). Leave them all unset to set the System Mailer on the instance settings page.`
+      `${problem}. Set ${VARIABLES.fromEmail} (and optionally ${VARIABLES.fromName}) plus one provider: SMTP (${VARIABLES.host}, ${VARIABLES.port}, ${VARIABLES.security}), Amazon SES (${VARIABLES.sesRegion}, ${VARIABLES.sesAccessKeyId}, ${VARIABLES.sesSecretAccessKey}), Mailgun (${VARIABLES.mailgunRegion}, ${VARIABLES.mailgunDomain}, ${VARIABLES.mailgunApiKey}), Postmark (${VARIABLES.postmarkServerToken}, ${VARIABLES.postmarkMessageStream}, optional ${VARIABLES.postmarkStreamType}), SendGrid (${VARIABLES.sendgridApiKey}), or Lettermint (${VARIABLES.lettermintApiToken}, ${VARIABLES.lettermintTransactionalRoute}, optional ${VARIABLES.lettermintBroadcastRoute}). Leave them all unset to set the System Mailer on the instance settings page.`
     )
   );
 
@@ -134,6 +150,15 @@ const envConfig = Config.all({
   fromEmail: Config.option(Config.schema(MailAddress, VARIABLES.fromEmail)),
   fromName: Config.option(Config.schema(SenderNameInput, VARIABLES.fromName)),
   host: Config.option(Config.schema(SmtpHost, VARIABLES.host)),
+  lettermintApiToken: Config.option(
+    Config.Redacted(VARIABLES.lettermintApiToken)
+  ),
+  lettermintBroadcastRoute: Config.option(
+    Config.schema(LettermintRouteId, VARIABLES.lettermintBroadcastRoute)
+  ),
+  lettermintTransactionalRoute: Config.option(
+    Config.schema(LettermintRouteId, VARIABLES.lettermintTransactionalRoute)
+  ),
   mailgunApiKey: Config.option(Config.Redacted(VARIABLES.mailgunApiKey)),
   mailgunDomain: Config.option(
     Config.schema(DomainName, VARIABLES.mailgunDomain)
@@ -334,7 +359,44 @@ const buildSmtpTarget = (from: typeof Sender.Type, values: RawEnvValues) => {
   });
 };
 
+const buildLettermintTarget = (
+  from: typeof Sender.Type,
+  values: RawEnvValues
+) => {
+  if (
+    Option.isNone(values.lettermintApiToken) ||
+    Option.isNone(values.lettermintTransactionalRoute)
+  ) {
+    return misconfigured(
+      "Some SYSTEM_MAILER_LETTERMINT_ variables are missing"
+    );
+  }
+
+  // WARNING: a Schema error quotes the value it failed on, so credentials are checked here, where the error is replaced.
+  const credentials = decodeLettermintCredentials({
+    apiToken: Redacted.value(values.lettermintApiToken.value),
+  });
+
+  if (Option.isNone(credentials)) {
+    return misconfigured(
+      `${VARIABLES.lettermintApiToken} must be 1 to ${MAX_CREDENTIAL_LENGTH} printable ASCII characters`
+    );
+  }
+
+  return Effect.succeed<SystemMailerTarget>({
+    credentials: credentials.value,
+    from,
+    lettermint: {
+      broadcastRoute: Option.getOrNull(values.lettermintBroadcastRoute),
+      sandboxRoute: null,
+      transactionalRoute: values.lettermintTransactionalRoute.value,
+    },
+    provider: "lettermint",
+  });
+};
+
 const TARGET_BUILDERS = {
+  lettermint: buildLettermintTarget,
   mailgun: buildMailgunTarget,
   postmark: buildPostmarkTarget,
   sendgrid: buildSendGridTarget,
@@ -365,6 +427,11 @@ export const SystemMailerConfigFromEnv = Layer.effect(
     }
 
     const provider = yield* resolveProvider({
+      lettermint: anySome([
+        values.lettermintApiToken,
+        values.lettermintTransactionalRoute,
+        values.lettermintBroadcastRoute,
+      ]),
       mailgun: anySome([
         values.mailgunRegion,
         values.mailgunDomain,

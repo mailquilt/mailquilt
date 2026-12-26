@@ -208,7 +208,7 @@ export const instance = pgTable(
     ),
     check(
       "instance_system_mailer_provider_check",
-      sql`${table.systemMailerProvider} is null or ${table.systemMailerProvider} in ('smtp', 'ses', 'mailgun', 'postmark', 'sendgrid')`
+      sql`${table.systemMailerProvider} is null or ${table.systemMailerProvider} in ('smtp', 'ses', 'mailgun', 'postmark', 'sendgrid', 'lettermint')`
     ),
     check(
       "instance_system_mailer_credentials_check",
@@ -1260,7 +1260,7 @@ export const providerConnections = pgTable(
     ),
     check(
       "provider_connections_provider_check",
-      sql`${table.provider} in ('smtp', 'ses', 'mailgun', 'postmark', 'sendgrid')`
+      sql`${table.provider} in ('smtp', 'ses', 'mailgun', 'postmark', 'sendgrid', 'lettermint')`
     ),
     check(
       "provider_connections_credentials_check",

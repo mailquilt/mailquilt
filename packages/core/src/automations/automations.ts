@@ -676,6 +676,7 @@ export const sendAutomationStepTest = (
         withFooterHtml(renderedBody, footer),
         renderedPreheader
       ),
+      stream: "broadcast",
       subject,
       text: withFooterText(plainBody, footer),
       to: recipient,
@@ -893,6 +894,7 @@ const buildAutomationStepEmail = (
       },
       headers,
       html: rendered.html,
+      stream: "broadcast",
       subject: rendered.subject,
       text: rendered.text,
       to: claim.contactEmail,

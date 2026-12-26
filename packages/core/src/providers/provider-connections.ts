@@ -2,6 +2,10 @@ import type {
   CredentialsRequired,
   DomainName,
   InsufficientRole,
+  LettermintAccount,
+  LettermintConnection,
+  LettermintCredentials,
+  LettermintTarget,
   MailgunAccount,
   MailgunConnection,
   MailgunCredentials,
@@ -29,6 +33,7 @@ import type {
   SmtpConnection,
   SmtpCredentials,
   SmtpServer,
+  StoredLettermintCredentials,
   StoredMailgunCredentials,
   StoredPostmarkCredentials,
   StoredSendGridCredentials,
@@ -83,6 +88,7 @@ import {
 } from "../organizations/security-events.ts";
 import type { CredentialsUnreadable } from "../security/credential-cipher.ts";
 import { consumeRateLimit } from "../security/rate-limiter.ts";
+import { LettermintProvider } from "./lettermint/lettermint-provider.ts";
 import { buildMailgunNotificationsUrl } from "./mailgun/mailgun-notifications-url.ts";
 import { MailgunProvider } from "./mailgun/mailgun-provider.ts";
 import { buildPostmarkNotificationsUrl } from "./postmark/postmark-notifications-url.ts";
@@ -124,6 +130,10 @@ export type ProviderWebhookAuth =
   | {
       readonly provider: "sendgrid";
       readonly webhookPublicKey: Redacted.Redacted<string> | undefined;
+    }
+  | {
+      readonly provider: "lettermint";
+      readonly webhookSecret: Redacted.Redacted<string> | undefined;
     }
   | {
       readonly provider: "smtp";
@@ -213,6 +223,14 @@ interface NewSendGridTarget {
   readonly autoConfigureWebhook?: boolean | undefined;
 }
 
+/** Which Lettermint project routes a new Lettermint Provider Connection sends through, and its credentials. */
+interface NewLettermintTarget {
+  readonly provider: "lettermint";
+  readonly lettermint: typeof LettermintTarget.Type;
+  readonly credentials: typeof LettermintCredentials.Type;
+  readonly webhookSecret?: Redacted.Redacted<string> | undefined;
+}
+
 /** What a new Provider Connection is stored from inside `ProviderConnections.create`. */
 export type StoredNewProviderConnection = (
   | NewSmtpTarget
@@ -240,6 +258,12 @@ export type StoredNewProviderConnection = (
       readonly credentials: typeof StoredSendGridCredentials.Type;
       readonly reservedId?: ProviderConnectionId;
     }
+  | {
+      readonly provider: "lettermint";
+      readonly lettermint: typeof LettermintAccount.Type;
+      readonly credentials: typeof StoredLettermintCredentials.Type;
+      readonly reservedId?: ProviderConnectionId;
+    }
 ) & {
   readonly name: string;
   readonly from: typeof Sender.Type;
@@ -254,6 +278,7 @@ export type NewProviderConnection = (
   | NewMailgunTarget
   | NewPostmarkTarget
   | NewSendGridTarget
+  | NewLettermintTarget
 ) & {
   readonly name: string;
   readonly from: typeof Sender.Type;
@@ -302,6 +327,16 @@ export type ProviderConnectionChanges = (
         readonly webhookId?: string | null | undefined;
       };
       readonly credentials: "keep" | typeof StoredSendGridCredentials.Type;
+    }
+  | {
+      readonly provider: "lettermint";
+      readonly lettermint: {
+        readonly broadcastRoute: string | null;
+        readonly sandboxRoute: string | null;
+        readonly transactionalRoute: string;
+        readonly webhookConfigured?: boolean | undefined;
+      };
+      readonly credentials: "keep" | typeof StoredLettermintCredentials.Type;
     }
 ) & {
   readonly name: string;
@@ -420,6 +455,25 @@ export class ProviderConnections extends Context.Service<
       }
     ) => Effect.Effect<
       SendGridConnection,
+      | ProviderConnectionNotFound
+      | CredentialsUnreadable
+      | OrganizationNotFound
+      | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /**
+     * Updates a Lettermint connection's sealed `webhookSecret` (or clears it
+     * when `undefined`) and `webhookConfigured` flag under lock while
+     * preserving its sealed `apiToken`.
+     */
+    readonly updateLettermintWebhookConfig?: (
+      id: ProviderConnectionId,
+      config: {
+        readonly webhookConfigured: boolean;
+        readonly webhookSecret: Redacted.Redacted<string> | undefined;
+      }
+    ) => Effect.Effect<
+      LettermintConnection,
       | ProviderConnectionNotFound
       | CredentialsUnreadable
       | OrganizationNotFound
@@ -697,6 +751,10 @@ export type ProviderInspectionInput =
   | {
       readonly provider: "sendgrid";
       readonly credentials: typeof SendGridCredentials.Type;
+    }
+  | {
+      readonly provider: "lettermint";
+      readonly credentials: typeof LettermintCredentials.Type;
     }
   | {
       readonly provider: "smtp";
@@ -1054,6 +1112,30 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
         organizationId,
         connection
       );
+    }
+
+    if (connection.provider === "lettermint") {
+      const hasSecret = connection.webhookSecret !== undefined;
+
+      preparedWebhookProvider = {
+        credentials:
+          connection.webhookSecret === undefined
+            ? { apiToken: connection.credentials.apiToken }
+            : {
+                apiToken: connection.credentials.apiToken,
+                webhookSecret: connection.webhookSecret,
+              },
+        emailsPerMinute: connection.emailsPerMinute,
+        from: connection.from,
+        lettermint: {
+          broadcastRoute: connection.lettermint.broadcastRoute,
+          sandboxRoute: connection.lettermint.sandboxRoute,
+          transactionalRoute: connection.lettermint.transactionalRoute,
+          webhookConfigured: hasSecret,
+        },
+        name: connection.name,
+        provider: "lettermint",
+      };
     }
 
     // WARNING: probe SES account health before the transaction so no database lock is held across an outbound AWS HTTP request.
@@ -1476,6 +1558,16 @@ const sendsThrough = (opened: ProviderConnectionWithCredentials) => {
     return "SendGrid (api.sendgrid.com)";
   }
 
+  if (opened.provider === "lettermint") {
+    const routes = [opened.connection.lettermint.transactionalRoute];
+
+    if (opened.connection.lettermint.broadcastRoute !== null) {
+      routes.push(opened.connection.lettermint.broadcastRoute);
+    }
+
+    return `Lettermint EU (${routes.join(", ")})`;
+  }
+
   return `${opened.connection.smtp.host}:${opened.connection.smtp.port}`;
 };
 
@@ -1678,6 +1770,14 @@ export const inspectProviderConnection = (input: ProviderInspectionInput) =>
 
         return yield* sendgrid.inspect({
           apiKey: input.credentials.apiKey,
+        });
+      }
+
+      if (input.provider === "lettermint") {
+        const lettermint = yield* LettermintProvider;
+
+        return yield* lettermint.inspect({
+          apiToken: input.credentials.apiToken,
         });
       }
 
@@ -2234,6 +2334,112 @@ export const saveSendGridWebhookPublicKey = (
           );
 
         const summary = `Saved SendGrid Event Webhook verification key for "${saved.name}".`;
+        yield* recordSecurityEvent("provider_connection_updated", summary);
+
+        return { detail: summary, updated: saved };
+      })
+    );
+
+    yield* notifyOrganizationOwners({
+      action: "Provider connection updated",
+      detail,
+    });
+
+    return updated;
+  });
+
+/**
+ * Saves (or rotates) a Lettermint Provider Connection's HMAC-SHA256 webhook
+ * signing secret and marks its bounce and spam complaint webhook as
+ * configured.
+ */
+export const saveLettermintWebhookSecret = (
+  id: ProviderConnectionId,
+  webhookSecret: Redacted.Redacted<string>
+) =>
+  Effect.gen(function* saveLettermintSecret() {
+    yield* checkRecentSignIn;
+    const connections = yield* ProviderConnections;
+
+    if (connections.updateLettermintWebhookConfig === undefined) {
+      return yield* Effect.die(
+        new Error(
+          "ProviderConnections.updateLettermintWebhookConfig is not implemented"
+        )
+      );
+    }
+
+    const updateConfig = connections.updateLettermintWebhookConfig;
+
+    const { detail, updated } = yield* withSecurityEventTransaction(
+      Effect.gen(function* saveSecretAndRecord() {
+        const saved = yield* updateConfig(id, {
+          webhookConfigured: true,
+          webhookSecret,
+        }).pipe(
+          Effect.catchTag("CredentialsUnreadable", () =>
+            Effect.fail(
+              new SendFailed({
+                detail:
+                  "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+                reason: "failed",
+              })
+            )
+          )
+        );
+
+        const summary = `Saved Lettermint webhook signing secret for "${saved.name}".`;
+        yield* recordSecurityEvent("provider_connection_updated", summary);
+
+        return { detail: summary, updated: saved };
+      })
+    );
+
+    yield* notifyOrganizationOwners({
+      action: "Provider connection updated",
+      detail,
+    });
+
+    return updated;
+  });
+
+/**
+ * Removes a Lettermint Provider Connection's sealed webhook signing secret and
+ * marks its bounce and spam complaint webhook as unconfigured.
+ */
+export const removeLettermintWebhookSecret = (id: ProviderConnectionId) =>
+  Effect.gen(function* removeLettermintSecret() {
+    yield* checkRecentSignIn;
+    const connections = yield* ProviderConnections;
+
+    if (connections.updateLettermintWebhookConfig === undefined) {
+      return yield* Effect.die(
+        new Error(
+          "ProviderConnections.updateLettermintWebhookConfig is not implemented"
+        )
+      );
+    }
+
+    const updateConfig = connections.updateLettermintWebhookConfig;
+
+    const { detail, updated } = yield* withSecurityEventTransaction(
+      Effect.gen(function* removeSecretAndRecord() {
+        const saved = yield* updateConfig(id, {
+          webhookConfigured: false,
+          webhookSecret: undefined,
+        }).pipe(
+          Effect.catchTag("CredentialsUnreadable", () =>
+            Effect.fail(
+              new SendFailed({
+                detail:
+                  "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+                reason: "failed",
+              })
+            )
+          )
+        );
+
+        const summary = `Removed Lettermint webhook signing secret for "${saved.name}".`;
         yield* recordSecurityEvent("provider_connection_updated", summary);
 
         return { detail: summary, updated: saved };

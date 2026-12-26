@@ -4,6 +4,8 @@ import {
   InstanceOrganization,
   InstanceSettings,
   InstanceStatus,
+  LettermintCredentials,
+  LettermintTargetInput,
   MailAddress,
   MailgunCredentials,
   MailgunTarget,
@@ -76,6 +78,13 @@ const SendGridSystemMailerChanges = Schema.Struct({
   credentials: Schema.optionalKey(SendGridCredentials),
 });
 
+const LettermintSystemMailerChanges = Schema.Struct({
+  provider: Schema.Literal("lettermint"),
+  from: SenderInput,
+  lettermint: LettermintTargetInput,
+  credentials: Schema.optionalKey(LettermintCredentials),
+});
+
 /**
  * The install itself. `status` is public, so the dashboard knows whether to
  * show first-run setup and whether sign-up is open. `setUp` makes the
@@ -146,6 +155,7 @@ export class InstanceApi extends HttpApiGroup.make("instance")
           MailgunSystemMailerChanges,
           PostmarkSystemMailerChanges,
           SendGridSystemMailerChanges,
+          LettermintSystemMailerChanges,
         ]),
         success: InstanceSettings,
       }

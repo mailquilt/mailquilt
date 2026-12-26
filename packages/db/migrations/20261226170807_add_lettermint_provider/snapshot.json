@@ -1,0 +1,51 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e9b30674-7e30-4e15-b13f-f1db0f428aeb",
+  "prevIds": ["654aa176-eb66-4fa5-9cd3-137f934da0b4"],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_provider_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.provider",
+        "e|col|public.provider_connections.provider"
+      ],
+      "sqlHash": "067bf0aba7a6f745"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "instance"],
+      "writes": ["s|ck|public.instance.instance_system_mailer_provider_check"],
+      "reads": [
+        "n|tbl|public.instance",
+        "n|sch|public",
+        "n|col|public.instance.system_mailer_provider",
+        "e|col|public.instance.system_mailer_provider"
+      ],
+      "sqlHash": "b21a243baa4b0462"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"provider_connections\",\"provider_connections_provider_check\"]",
+      "set": {
+        "value": "\"provider\" in ('smtp', 'ses', 'mailgun', 'postmark', 'sendgrid', 'lettermint')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"instance\",\"instance_system_mailer_provider_check\"]",
+      "set": {
+        "value": "\"system_mailer_provider\" is null or \"system_mailer_provider\" in ('smtp', 'ses', 'mailgun', 'postmark', 'sendgrid', 'lettermint')"
+      }
+    }
+  ]
+}

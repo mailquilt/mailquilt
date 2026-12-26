@@ -57,7 +57,8 @@ export type TelemetryProvider =
   | "ses"
   | "mailgun"
   | "postmark"
-  | "sendgrid";
+  | "sendgrid"
+  | "lettermint";
 
 type ProviderErrorCategory =
   | "auth"

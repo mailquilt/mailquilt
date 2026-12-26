@@ -78,6 +78,13 @@ const whereItSends = (connection: ProviderConnection) => {
     };
   }
 
+  if (connection.provider === "lettermint") {
+    return {
+      host: "api.lettermint.co",
+      server: `Lettermint EU (${connection.lettermint.transactionalRoute})`,
+    };
+  }
+
   return {
     host: connection.smtp.host,
     server: `${connection.smtp.host}:${connection.smtp.port}`,
@@ -243,6 +250,51 @@ const sendFailure = (
     };
 
     return { ...postmarkByReason[reason], detail } satisfies Failure;
+  }
+
+  if (connection.provider === "lettermint") {
+    const lettermintByReason: typeof byReason = {
+      ...byReason,
+      auth: {
+        ...byReason.auth,
+        fix: "Check the Lettermint API token and verify it belongs to the project that owns this route.",
+        title: "Lettermint refused the API token",
+      },
+      blocked: {
+        ...byReason.blocked,
+        canEdit: false,
+        fix: `Mailquilt doesn’t connect to internal addresses. Check your server’s DNS resolver for ${host}.`,
+      },
+      failed: {
+        ...byReason.failed,
+        detailLabel: "What went wrong",
+        fix: "It may still arrive. Check the inbox before you send again.",
+        title: "Lettermint didn’t confirm it sent the email",
+      },
+      "host-not-found": {
+        ...byReason["host-not-found"],
+        canEdit: false,
+        fix: `Check your server’s DNS resolver and that it can reach ${host}.`,
+      },
+      rejected: {
+        ...byReason.rejected,
+        fix: "Check that your sending domain is verified in Lettermint and that the configured route slug exists in your project.",
+        title: "Lettermint refused the email",
+      },
+      tls: tlsFailureFor("Lettermint"),
+      unavailable: {
+        canEdit: false,
+        detailLabel: "What went wrong",
+        fix: "Lettermint is temporarily unavailable or rate limiting requests. Try again shortly.",
+        title: "Lettermint couldn’t accept the email right now",
+      },
+      unreachable: {
+        ...byReason.unreachable,
+        fix: "Check that this Mailquilt server can reach api.lettermint.co.",
+      },
+    };
+
+    return { ...lettermintByReason[reason], detail } satisfies Failure;
   }
 
   if (connection.provider === "sendgrid") {

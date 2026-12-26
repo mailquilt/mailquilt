@@ -571,6 +571,7 @@ export const sendConfirmationEmail = (
     const email: Types.Mutable<OutgoingEmail> = {
       from: active.connection.from,
       html: confirmationEmailHtml(content),
+      stream: "transactional",
       subject: localizedCopy.subject,
       text: confirmationEmailText(content),
       to: current.email,
