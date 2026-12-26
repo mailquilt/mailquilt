@@ -127,7 +127,8 @@ export const EMPTY_CONSENT_PROOF: ConsentProof = {
   userAgent: null,
 };
 
-const ConsentEventActionSchema = Schema.Literals([
+/** Consent event action literal schema. */
+export const ConsentEventActionSchema = Schema.Literals([
   "subscribed",
   "confirmed",
   "unsubscribed",
@@ -137,7 +138,8 @@ const ConsentEventActionSchema = Schema.Literals([
 
 export type ConsentEventAction = typeof ConsentEventActionSchema.Type;
 
-const ConsentEventSourceSchema = Schema.Literals([
+/** Consent event origin literal schema. */
+export const ConsentEventSourceSchema = Schema.Literals([
   "signup-form",
   "double-opt-in",
   "import",

@@ -12,14 +12,21 @@ import type {
   ContactId,
   ContactNotFound,
   ContactPage,
+  ContactTimelineCategory,
+  ContactTimelinePage,
   InvalidContactFieldValue,
+  JsonValue,
   ListId,
   ListNotFound,
   SubscriptionStatus,
   TagId,
   TagNotFound,
 } from "@repo/domain";
-import { formatContactCsvHeader, formatContactCsvRows } from "@repo/domain";
+import {
+  formatContactCsvHeader,
+  formatContactCsvRows,
+  resolveSegmentIdentifyTarget,
+} from "@repo/domain";
 import { Context, Effect, Option, Stream } from "effect";
 
 import { checkRecentSignIn } from "../account/recent-sign-in.ts";
@@ -97,6 +104,41 @@ export interface PendingSubscription {
   readonly listId: ListId;
 }
 
+/** Cursor-paged category filter for one Contact's chronological Activity Timeline. */
+export interface ContactTimelineFilter {
+  readonly cursor?: string | undefined;
+  readonly kind?: ContactTimelineCategory | undefined;
+  readonly limit?: number | undefined;
+}
+
+type IdentifyContactTarget =
+  | { readonly email: string; readonly kind: "email" }
+  | { readonly contactId: ContactId; readonly kind: "contactId" }
+  | { readonly kind: "userId"; readonly userId: string };
+
+/** Repository input for Segment-compatible Contact upsert (`/identify`). */
+export interface IdentifyContactInput {
+  readonly addressFlags?: readonly AddressFlag[] | undefined;
+  readonly listIds: readonly ListId[];
+  readonly onPending: (
+    pending: readonly PendingSubscription[]
+  ) => Effect.Effect<void>;
+  readonly source?: MembershipActor | undefined;
+  readonly target: IdentifyContactTarget;
+  readonly traits: Readonly<Record<string, JsonValue>>;
+  readonly userId?: string | undefined;
+}
+
+/** Outcome of `Contacts.identify`, returning the upserted Contact plus newly applied triggers. */
+export interface IdentifyContactOutcome {
+  readonly changedFields: readonly {
+    readonly key: string;
+    readonly value: ContactFieldValue | null;
+  }[];
+  readonly contact: Contact;
+  readonly joinedListIds: readonly ListId[];
+}
+
 /** Port: the Contacts of the Organization a request acts in. */
 export class Contacts extends Context.Service<
   Contacts,
@@ -128,6 +170,41 @@ export class Contacts extends Context.Service<
     readonly get: (
       id: ContactId
     ) => Effect.Effect<Contact, ContactNotFound, CurrentOrganization>;
+    /**
+     * Returns one cursor-paged page of a Contact's chronological Activity
+     * Timeline across sends, opens, clicks, bounces, complaints, consent
+     * changes, and Contact Events, newest first.
+     */
+    readonly timeline: (
+      id: ContactId,
+      filter: ContactTimelineFilter
+    ) => Effect.Effect<
+      ContactTimelinePage,
+      ContactNotFound,
+      CurrentOrganization
+    >;
+    /**
+     * Upserts a Contact from a Segment-compatible `/identify` payload: creates
+     * or updates custom fields matching defined Organization fields, optionally
+     * subscribes to Lists without ever lifting Opt-out or re-subscribing
+     * unsubscribed Contacts, and enqueues double opt-in confirmations inside
+     * the same transaction.
+     */
+    readonly identify: (
+      input: IdentifyContactInput
+    ) => Effect.Effect<
+      IdentifyContactOutcome,
+      ContactNotFound | ListNotFound,
+      CurrentOrganization
+    >;
+    /**
+     * Looks up a Contact ID by its Organization's `user_id` text custom field
+     * (case-insensitive), or `null` if no `user_id` field or matching Contact
+     * exists.
+     */
+    readonly findIdByUserId: (
+      userId: string
+    ) => Effect.Effect<ContactId | null, never, CurrentOrganization>;
     /**
      * Returns the append-only consent audit log for one Contact, newest first.
      */
@@ -337,6 +414,107 @@ export const listContactConsentEvents = (id: ContactId) =>
     const contacts = yield* Contacts;
 
     return yield* contacts.consentEvents(id);
+  });
+
+/**
+ * Returns one cursor-paged page of a Contact's chronological Activity Timeline
+ * in the Organization this request acts in.
+ */
+export const getContactTimeline = (
+  id: ContactId,
+  filter: ContactTimelineFilter = {}
+) =>
+  Effect.gen(function* readContactTimeline() {
+    const contacts = yield* Contacts;
+
+    return yield* contacts.timeline(id, filter);
+  });
+
+/**
+ * Segment-compatible `/identify` upsert: creates or updates a Contact in the
+ * current Organization, maps matching `traits` (and optional `userId` when a
+ * `user_id` custom field is defined) onto Organization custom fields, and
+ * optionally subscribes the Contact to `listIds` without ever lifting an
+ * Opt-out or re-subscribing an unsubscribed Contact.
+ */
+export const identifyContact = (input: {
+  readonly email?: string | undefined;
+  readonly listIds?: readonly ListId[] | undefined;
+  readonly traits?: Readonly<Record<string, JsonValue>> | undefined;
+  readonly userId?: string | undefined;
+}) =>
+  Effect.gen(function* identifyOrganizationContact() {
+    const target = resolveSegmentIdentifyTarget(input);
+
+    if (target === null) {
+      return yield* Effect.die(
+        new Error("Expected validated Segment identify target")
+      );
+    }
+
+    const contacts = yield* Contacts;
+    const organizations = yield* Organizations;
+    const queue = yield* Queue;
+    const organizationId = yield* currentOrganizationId;
+    const source = yield* currentConsentActor;
+
+    let addressFlags: readonly AddressFlag[] | undefined;
+
+    if (target.kind === "email") {
+      const settings = yield* organizations.addressCheckSettings;
+      addressFlags = yield* checkContactEmail(target.email, settings, "api");
+    }
+
+    const outcome = yield* contacts.identify({
+      addressFlags,
+      listIds: input.listIds ?? [],
+      onPending: (pending) =>
+        Effect.gen(function* enqueueIdentifyConfirmations() {
+          if (pending.length === 0) {
+            return;
+          }
+
+          const jobs: SendConfirmationEmail[] = [];
+
+          for (const { contactId, listId } of pending) {
+            const claimId = yield* newConfirmationClaimId;
+
+            jobs.push(
+              new SendConfirmationEmail({
+                claimId,
+                contactId,
+                listId,
+                organizationId,
+              })
+            );
+          }
+
+          yield* queue.enqueue(jobs);
+        }),
+      source,
+      target,
+      traits: input.traits ?? {},
+      userId: input.userId,
+    });
+
+    for (const listId of outcome.joinedListIds) {
+      yield* emitAutomationTrigger({
+        contactId: outcome.contact.id,
+        kind: "list_joined",
+        listId,
+      });
+    }
+
+    for (const field of outcome.changedFields) {
+      yield* emitAutomationTrigger({
+        contactId: outcome.contact.id,
+        fieldKey: field.key,
+        kind: "field_changed",
+        value: field.value,
+      });
+    }
+
+    return outcome.contact;
   });
 
 /**

@@ -1,4 +1,9 @@
-import { ContactEmail, MAX_CSV_IMPORT_ROWS, PAGE_SIZE } from "@repo/domain";
+import {
+  ContactEmail,
+  ContactTimelinePage,
+  MAX_CSV_IMPORT_ROWS,
+  PAGE_SIZE,
+} from "@repo/domain";
 import type {
   ConfirmationEmailInput,
   Contact,
@@ -12,6 +17,7 @@ import type {
   ContactImportSkippedRow,
   ContactImportSourcePlatform,
   ContactPage,
+  ContactTimelineCategory,
   EventId,
   List,
   ListId,
@@ -28,6 +34,7 @@ import type {
 import {
   keepPreviousData,
   queryOptions,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -58,6 +65,11 @@ const contactEventsKey = (
   organizationId: OrganizationId,
   contactId: ContactId
 ) => [...contactKey(organizationId, contactId), "events"] as const;
+
+const contactTimelineKey = (
+  organizationId: OrganizationId,
+  contactId: ContactId
+) => [...contactKey(organizationId, contactId), "timeline"] as const;
 
 const contactFieldsKey = (organizationId: OrganizationId) =>
   [...audienceKey(organizationId), "contact-fields"] as const;
@@ -285,6 +297,52 @@ export const useContactEvents = (
         signal
       ),
     queryKey: [...contactEventsKey(organizationId, contactId), query],
+  });
+
+const INITIAL_TIMELINE_CURSOR: string | undefined = undefined;
+
+const nextTimelineCursor = (lastPage: ContactTimelinePage) =>
+  lastPage.nextCursor ?? undefined;
+
+/**
+ * Cursor-paged chronological Activity Timeline for one Contact, uniting
+ * Campaign, Automation, and Transactional sends, opens, verified clicks,
+ * bounces, complaints, consent changes, and Contact Events.
+ */
+export const useContactTimeline = (
+  organizationId: OrganizationId,
+  contactId: ContactId,
+  kind: ContactTimelineCategory = "all",
+  enabled = true
+) =>
+  useInfiniteQuery({
+    enabled,
+    getNextPageParam: nextTimelineCursor,
+    initialPageParam: INITIAL_TIMELINE_CURSOR,
+    queryFn: ({ pageParam, signal }) =>
+      callApi(
+        (client) =>
+          client.contacts
+            .timeline({
+              params: { contactId, organizationId },
+              query:
+                pageParam === undefined
+                  ? { kind }
+                  : { cursor: pageParam, kind },
+            })
+            .pipe(
+              Effect.catchTag("ContactNotFound", () =>
+                Effect.succeed(
+                  new ContactTimelinePage({
+                    items: [],
+                    nextCursor: null,
+                  })
+                )
+              )
+            ),
+        signal
+      ),
+    queryKey: [...contactTimelineKey(organizationId, contactId), kind],
   });
 
 /** Every List in the Organization, oldest first, with its counts. */

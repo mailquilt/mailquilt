@@ -1,6 +1,11 @@
 import { DateTime, Schema } from "effect";
 
-const ClickClassificationSchema = Schema.Literals(["human", "review", "bot"]);
+/** Per-event Non-Human Interaction (NHI) click classification schema (ADR 0034). */
+export const ClickClassificationSchema = Schema.Literals([
+  "human",
+  "review",
+  "bot",
+]);
 
 /** Per-event Non-Human Interaction (NHI) click classification (ADR 0034). */
 export type ClickClassification = typeof ClickClassificationSchema.Type;

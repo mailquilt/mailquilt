@@ -3,6 +3,7 @@ import {
   listContactEvents,
   listEventNames,
   recordContactEvent,
+  trackSegmentEvent,
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
@@ -36,6 +37,21 @@ export const EventsHandlers = HttpApiBuilder.group(
           })
         );
       })
+      .handle("track", ({ params, payload }) =>
+        trackSegmentEvent({
+          contactId: payload.contactId,
+          email: payload.email,
+          event: payload.event,
+          messageId: payload.messageId,
+          properties: payload.properties,
+          userId: payload.userId,
+        }).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "events:write",
+          })
+        )
+      )
       .handle("listNames", ({ params }) =>
         listEventNames.pipe(
           authorizeOrganization(params.organizationId, {

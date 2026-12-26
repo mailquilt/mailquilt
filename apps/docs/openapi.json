@@ -7985,6 +7985,309 @@
         "description": "Returns the append-only consent audit log for a single Contact, newest first, including action, source, List reference, and recorded proof (trusted client IP and scrubbed User-Agent on public recipient actions).\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
       }
     },
+    "/api/organizations/{organizationId}/contacts/{contactId}/timeline": {
+      "get": {
+        "tags": ["contacts"],
+        "operationId": "contacts.timeline",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "contactId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Contact identifier (`cnt_…`).",
+            "example": "cnt_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "required": false,
+            "description": "Opaque composite cursor returned in `nextCursor` from the previous timeline page.",
+            "example": "2026-12-14T09:18:00.123456Z~de:4096"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["all", "sends", "engagement", "consent", "events"]
+            },
+            "required": false,
+            "description": "Optional activity category filter (`all`, `sends`, `engagement`, `consent`, or `events`). Defaults to `all`.",
+            "example": "engagement"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "description": "Maximum number of timeline items to return on this page (1–50, default 25).",
+            "example": "25"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ContactTimelinePage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactTimelinePageEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Contact activity timeline",
+        "description": "Returns a cursor-paged chronological Activity Timeline for a single Contact uniting Campaign, Automation, and Transactional sends, opens, classified link clicks, bounces, complaints, consent changes, and Contact Events, newest first.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/identify": {
+      "post": {
+        "tags": ["contacts"],
+        "operationId": "contacts.identify",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contact",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound | ListNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "AddressBlocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressBlockedEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SegmentIdentifyPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Identify (upsert) a Contact (Segment-compatible)",
+        "description": "Segment-compatible `/identify` upsert: creates or updates a Contact by `email`, `traits.email`, or `userId`, maps matching `traits` onto Organization custom fields (ignoring unknown traits), and optionally subscribes to `listIds` without ever lifting an Opt-out or re-subscribing an unsubscribed Contact.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope. Also requires the `lists:write` scope when `listIds` is non-empty."
+      }
+    },
     "/api/organizations/{organizationId}/contacts/{contactId}/export": {
       "get": {
         "tags": ["contacts"],
@@ -9052,6 +9355,138 @@
         },
         "summary": "Record a Contact Event",
         "description": "Records a named Contact Event (`evt_…`) with optional shallow JSON properties (up to 32 keys, primitive values, max 4 KiB). Identifies the Contact by `contactId` or `email` (atomically auto-creating an unknown `email` with zero List Subscriptions), and deduplicates replays for 24 hours per Organization when `idempotencyKey` is provided.\n\nRequires a signed-in session or an Organization API key with the `events:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/track": {
+      "post": {
+        "tags": ["events"],
+        "operationId": "events.track",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "ContactEvent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactEventEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SegmentTrackPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Track a Contact Event (Segment-compatible)",
+        "description": "Segment-compatible `/track` event ingestion alias: normalizes Segment `event` names (e.g. `Order Completed` → `order_completed`), resolves the Contact by `contactId`, `email`, `properties.email`, or `userId` (including `user_id` custom field lookup), accepts optional `timestamp` for Segment wire compatibility while recording server receipt time, deduplicates `messageId` for 24 hours, and triggers matching Automations and Segments.\n\nRequires a signed-in session or an Organization API key with the `events:write` scope."
       }
     },
     "/api/organizations/{organizationId}/events/names": {
@@ -41091,6 +41526,36 @@
         "additionalProperties": false,
         "description": "Event Name Summary schema."
       },
+      "SegmentTrackPayload": {
+        "type": "object",
+        "properties": {
+          "contactId": {
+            "type": "string",
+            "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "email": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "properties": {
+            "type": "object"
+          },
+          "timestamp": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        },
+        "required": ["event"],
+        "additionalProperties": false,
+        "description": "Segment-compatible HTTP API `/track` payload mapping `event`, `email`/`userId`, `properties`, and `messageId` onto a Mailquilt Contact Event (`timestamp` is accepted for Segment wire compatibility while server receipt time is stored)."
+      },
       "RecordEventPayload": {
         "type": "object",
         "properties": {
@@ -41721,6 +42186,1109 @@
         "required": ["createdAt", "id", "kind", "payload", "sha256"],
         "additionalProperties": false,
         "description": "Consent Artifact schema."
+      },
+      "SegmentIdentifyPayload": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "listIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "maxItems": 100
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string"
+          },
+          "traits": {
+            "type": "object"
+          },
+          "userId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Segment-compatible HTTP API `/identify` payload mapping `email`, `userId`, `traits`, and optional `listIds` onto a Mailquilt Contact."
+      },
+      "ContactTimelinePageEncoded": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96
+                    },
+                    "occurredAt": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "campaignId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "campaignSubject": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["campaign_sent"]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "occurredAt",
+                    "summary",
+                    "title",
+                    "campaignId",
+                    "campaignSubject",
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96
+                    },
+                    "occurredAt": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "automationId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationName": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationRunId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^aur_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationStepId": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/StepId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["automation_sent"]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "occurredAt",
+                    "summary",
+                    "title",
+                    "automationId",
+                    "automationName",
+                    "automationRunId",
+                    "automationStepId",
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96
+                    },
+                    "occurredAt": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["transactional_sent"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["queued", "sending", "sent", "failed"]
+                    },
+                    "subject": {
+                      "type": "string"
+                    },
+                    "templateId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "transactionalMessageId": {
+                      "type": "string",
+                      "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "occurredAt",
+                    "summary",
+                    "title",
+                    "kind",
+                    "status",
+                    "subject",
+                    "templateId",
+                    "transactionalMessageId"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96
+                    },
+                    "occurredAt": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "automationId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationName": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationRunId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^aur_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationStepId": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/StepId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "campaignId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "campaignSubject": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["email_opened"]
+                    },
+                    "likelyMachineOpen": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "occurredAt",
+                    "summary",
+                    "title",
+                    "automationId",
+                    "automationName",
+                    "automationRunId",
+                    "automationStepId",
+                    "campaignId",
+                    "campaignSubject",
+                    "kind",
+                    "likelyMachineOpen"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96
+                    },
+                    "occurredAt": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "automationId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationName": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationRunId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^aur_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationStepId": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/StepId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "campaignId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "campaignSubject": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "botScore": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "clickClassification": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["human", "review", "bot"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["link_clicked"]
+                    },
+                    "url": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "occurredAt",
+                    "summary",
+                    "title",
+                    "automationId",
+                    "automationName",
+                    "automationRunId",
+                    "automationStepId",
+                    "campaignId",
+                    "campaignSubject",
+                    "botScore",
+                    "clickClassification",
+                    "kind",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96
+                    },
+                    "occurredAt": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "automationId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationName": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationRunId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^aur_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationStepId": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/StepId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "campaignId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "campaignSubject": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "bounceType": {
+                      "type": "string",
+                      "enum": ["hard", "soft"]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["bounced"]
+                    },
+                    "transactionalMessageId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "transactionalSubject": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "occurredAt",
+                    "summary",
+                    "title",
+                    "automationId",
+                    "automationName",
+                    "automationRunId",
+                    "automationStepId",
+                    "campaignId",
+                    "campaignSubject",
+                    "bounceType",
+                    "kind",
+                    "transactionalMessageId",
+                    "transactionalSubject"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96
+                    },
+                    "occurredAt": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "automationId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationName": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationRunId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^aur_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationStepId": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/StepId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "campaignId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "campaignSubject": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["complained"]
+                    },
+                    "transactionalMessageId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "transactionalSubject": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "occurredAt",
+                    "summary",
+                    "title",
+                    "automationId",
+                    "automationName",
+                    "automationRunId",
+                    "automationStepId",
+                    "campaignId",
+                    "campaignSubject",
+                    "kind",
+                    "transactionalMessageId",
+                    "transactionalSubject"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96
+                    },
+                    "occurredAt": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "automationId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationName": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationRunId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^aur_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationStepId": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/StepId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "campaignId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "campaignSubject": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["unsubscribed"]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "occurredAt",
+                    "summary",
+                    "title",
+                    "automationId",
+                    "automationName",
+                    "automationRunId",
+                    "automationStepId",
+                    "campaignId",
+                    "campaignSubject",
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96
+                    },
+                    "occurredAt": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "subscribed",
+                        "confirmed",
+                        "unsubscribed",
+                        "opted_out",
+                        "opt_out_lifted"
+                      ]
+                    },
+                    "consentArtifactId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^art_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["consent_event"]
+                    },
+                    "listId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "listName": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "signup-form",
+                        "double-opt-in",
+                        "import",
+                        "member",
+                        "preferences",
+                        "unsubscribe-link",
+                        "one-click",
+                        "api",
+                        "incoming-webhook",
+                        "automation"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "occurredAt",
+                    "summary",
+                    "title",
+                    "action",
+                    "consentArtifactId",
+                    "kind",
+                    "listId",
+                    "listName",
+                    "source"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96
+                    },
+                    "occurredAt": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "eventId": {
+                      "type": "string",
+                      "pattern": "^evt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "eventName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[a-z0-9._-]{1,64}$"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["contact_event"]
+                    },
+                    "properties": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": ["api", "incoming-webhook"]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "occurredAt",
+                    "summary",
+                    "title",
+                    "eventId",
+                    "eventName",
+                    "kind",
+                    "properties",
+                    "source"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["items", "nextCursor"],
+        "additionalProperties": false,
+        "description": "Cursor-paged chronological slice of a Contact's Activity Timeline across sends, opens, clicks, bounces, complaints, consent changes, and Contact Events."
       },
       "ContactPageEncoded": {
         "type": "object",

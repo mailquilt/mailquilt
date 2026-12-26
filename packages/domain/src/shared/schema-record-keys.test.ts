@@ -62,6 +62,10 @@ const REGISTERED_SCHEMA_RECORDS = {
     expectedCount: 2,
     expectedKeyArg: "Schema.String",
   },
+  "contacts/segment-compat.ts": {
+    expectedCount: 1,
+    expectedKeyArg: "Schema.String",
+  },
   "imports/platform-import.ts": {
     expectedCount: 1,
     expectedKeyArg: "Schema.String",

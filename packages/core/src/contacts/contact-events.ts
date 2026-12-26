@@ -1,17 +1,24 @@
+import {
+  ContactNotFound,
+  normalizeSegmentEventName,
+  resolveSegmentTrackTarget,
+  sanitizeSegmentTrackProperties,
+} from "@repo/domain";
 import type {
   ContactEvent,
   ContactEventPage,
   ContactEventSource,
   ContactId,
-  ContactNotFound,
   EventId,
   EventNameSummary,
   EventPropertiesRecord,
+  JsonValue,
 } from "@repo/domain";
 import { Context, DateTime, Effect } from "effect";
 
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
+import { Contacts } from "./contacts.ts";
 
 /** Identifies the Contact a new Event belongs to: by ID or by email (auto-creating if unknown). */
 export type RecordContactEventTarget =
@@ -93,6 +100,57 @@ export const recordContactEvent = (input: RecordContactEventInput) =>
     }
 
     return event;
+  });
+
+/**
+ * Segment-compatible `/track` ingestion alias: normalizes the Segment event
+ * name, sanitizes shallow primitive properties, resolves the Contact by
+ * `contactId`, `email`, `properties.email`, or `userId` (including `user_id`
+ * custom field lookup), and delegates to `recordContactEvent` with 24-hour
+ * `messageId` deduplication and Automation trigger emission.
+ */
+export const trackSegmentEvent = (input: {
+  readonly contactId?: ContactId | undefined;
+  readonly email?: string | undefined;
+  readonly event: string;
+  readonly messageId?: string | undefined;
+  readonly properties?: Readonly<Record<string, JsonValue>> | undefined;
+  readonly userId?: string | undefined;
+}) =>
+  Effect.gen(function* trackOrganizationSegmentEvent() {
+    const eventName = normalizeSegmentEventName(input.event);
+    const resolvedTarget = resolveSegmentTrackTarget(input);
+
+    if (eventName === null || resolvedTarget === null) {
+      return yield* Effect.die(
+        new Error("Expected validated Segment track payload")
+      );
+    }
+
+    let target: RecordContactEventTarget;
+
+    if (resolvedTarget.kind === "contactId") {
+      target = { contactId: resolvedTarget.contactId };
+    } else if (resolvedTarget.kind === "email") {
+      target = { email: resolvedTarget.email };
+    } else {
+      const contacts = yield* Contacts;
+      const contactId = yield* contacts.findIdByUserId(resolvedTarget.userId);
+
+      if (contactId === null) {
+        return yield* new ContactNotFound();
+      }
+
+      target = { contactId };
+    }
+
+    return yield* recordContactEvent({
+      idempotencyKey: input.messageId,
+      name: eventName,
+      properties: sanitizeSegmentTrackProperties(input.properties),
+      source: "api",
+      target,
+    });
   });
 
 /** Lists one cursor-paged page of retained Events for a Contact, newest first. */

@@ -9,6 +9,8 @@ import {
   exportContactData,
   exportContacts,
   getContact,
+  getContactTimeline,
+  identifyContact,
   listContactConsentEvents,
   listContacts,
   removeContact,
@@ -90,6 +92,28 @@ export const ContactsHandlers = HttpApiBuilder.group(
           authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "contacts:read",
+          })
+        )
+      )
+      .handle("timeline", ({ params, query }) =>
+        getContactTimeline(params.contactId, query).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "contacts:read",
+          })
+        )
+      )
+      .handle("identify", ({ params, payload }) =>
+        identifyContact({
+          email: payload.email,
+          listIds: payload.listIds,
+          traits: payload.traits,
+          userId: payload.userId,
+        }).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            extraScopes: requireListScopes("write", payload),
+            role: "member",
+            scope: "contacts:write",
           })
         )
       )
