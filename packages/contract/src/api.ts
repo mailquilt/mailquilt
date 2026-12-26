@@ -18,6 +18,7 @@ import { InstanceApi } from "./instance.ts";
 import { IntegrationsApi } from "./integrations.ts";
 import { InvitationsApi } from "./invitations.ts";
 import { ListsApi } from "./lists.ts";
+import { McpApi } from "./mcp.ts";
 import { MembersApi } from "./members.ts";
 import { OperationsApi } from "./operations.ts";
 import { OrganizationsApi } from "./organizations.ts";
@@ -46,6 +47,7 @@ type ApiGroupUnderPrefix =
   | typeof EventsApi
   | typeof SuppressionsApi
   | typeof ListsApi
+  | typeof McpApi
   | typeof SegmentsApi
   | typeof TagsApi
   | typeof ProviderConnectionsApi
@@ -87,6 +89,7 @@ export const MailquiltApi: HttpApi.HttpApi<"mailquilt", MailquiltApiGroups> =
     .add(EventsApi)
     .add(SuppressionsApi)
     .add(ListsApi)
+    .add(McpApi)
     .add(SegmentsApi)
     .add(TagsApi)
     .add(ProviderConnectionsApi)

@@ -60,6 +60,15 @@ import {
   ListInUse,
   ListNotFound,
   LiveImportFailed,
+  McpApprovalAlreadyDecided,
+  McpApprovalExpired,
+  McpApprovalNotFound,
+  McpApprovalTargetModified,
+  McpGrantNotFound,
+  McpHumanApprovalRequired,
+  McpOAuthInvalidClient,
+  McpOAuthInvalidRequest,
+  McpOAuthInvalidScope,
   MemberAlreadyExists,
   MemberNotFound,
   NoSubscribedContacts,
@@ -663,4 +672,49 @@ export const HighVolumeVerificationRequiredError =
 /** The hosted Billing Account (or Agency Organization) has reached its monthly send-volume ceiling. */
 export const PlanVolumeLimitReachedError = PlanVolumeLimitReached.pipe(
   HttpApiSchema.status(409)
+);
+
+/** No active MCP OAuth grant with this ID exists in the Organization. */
+export const McpGrantNotFoundError = McpGrantNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** No MCP approval request with this ID exists in the Organization. */
+export const McpApprovalNotFoundError = McpApprovalNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** The MCP approval request has already been decided. */
+export const McpApprovalAlreadyDecidedError = McpApprovalAlreadyDecided.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** The MCP approval request expired before a human acted on it. */
+export const McpApprovalExpiredError = McpApprovalExpired.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** The Campaign or Automation was modified after the MCP approval request was created. */
+export const McpApprovalTargetModifiedError = McpApprovalTargetModified.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** Only a signed-in human member can approve or reject MCP approval requests. */
+export const McpHumanApprovalRequiredError = McpHumanApprovalRequired.pipe(
+  HttpApiSchema.status(403)
+);
+
+/** The OAuth authorization request is malformed or missing PKCE S256. */
+export const McpOAuthInvalidRequestError = McpOAuthInvalidRequest.pipe(
+  HttpApiSchema.status(400)
+);
+
+/** The CIMD client_id URL, metadata document, or redirect_uri is invalid. */
+export const McpOAuthInvalidClientError = McpOAuthInvalidClient.pipe(
+  HttpApiSchema.status(400)
+);
+
+/** One or more requested OAuth scopes are unknown or disallowed. */
+export const McpOAuthInvalidScopeError = McpOAuthInvalidScope.pipe(
+  HttpApiSchema.status(400)
 );

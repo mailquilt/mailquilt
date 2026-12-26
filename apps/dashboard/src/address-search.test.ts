@@ -461,6 +461,20 @@ const SEARCH_CASES = [
     "/growth?days=90&listId=lst_01h455vb4pex5vsknk084sn02q",
     { days: "90", listId: "lst_01h455vb4pex5vsknk084sn02q" },
   ],
+  [
+    "valid MCP OAuth authorize parameters with an unknown extra key",
+    "/oauth/authorize?client_id=https%3A%2F%2Fagent.example%2Fclient.json&redirect_uri=https%3A%2F%2Fagent.example%2Fcb&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&response_type=code&scope=mcp%3Aread&state=st-1&extra=drop",
+    "/oauth/authorize?client_id=https%3A%2F%2Fagent.example%2Fclient.json&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fagent.example%2Fcb&response_type=code&scope=mcp%3Aread&state=st-1",
+    {
+      client_id: "https://agent.example/client.json",
+      code_challenge: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      code_challenge_method: "S256",
+      redirect_uri: "https://agent.example/cb",
+      response_type: "code",
+      scope: "mcp:read",
+      state: "st-1",
+    },
+  ],
 ] as const;
 
 describe("the address of a page that keeps its search in it", () => {

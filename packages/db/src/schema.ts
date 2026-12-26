@@ -2441,7 +2441,7 @@ export const securityEvents = pgTable(
     index("security_events_actor_user_id_idx").on(table.actorUserId),
     check(
       "security_events_kind_check",
-      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'incoming_webhook_created', 'incoming_webhook_secret_rotated', 'incoming_webhook_deleted', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended')`
+      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'mcp_grant_created', 'mcp_grant_revoked', 'mcp_approval_approved', 'mcp_approval_rejected', 'incoming_webhook_created', 'incoming_webhook_secret_rotated', 'incoming_webhook_deleted', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended')`
     ),
   ]
 );
@@ -3954,6 +3954,159 @@ export const providerWebhookDeliveries = pgTable(
     check(
       "provider_webhook_deliveries_event_count_check",
       sql`${table.eventCount} >= 0`
+    ),
+  ]
+);
+
+/**
+ * Short-lived single-use OAuth 2.1 + PKCE S256 authorization codes (`mpc_…`)
+ * issued by `/oauth/authorize` for remote MCP CIMD clients (ADR 0044).
+ * Only the SHA-256 hex digest of the `mqa_…` code is stored at rest.
+ */
+export const mcpOAuthCodes = pgTable(
+  "mcp_oauth_codes",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    codeHash: text("code_hash").notNull().unique(),
+    clientId: text("client_id").notNull(),
+    clientName: text("client_name").notNull(),
+    clientHost: text("client_host").notNull(),
+    redirectUri: text("redirect_uri").notNull(),
+    codeChallenge: text("code_challenge").notNull(),
+    scopes: text("scopes").array().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("mcp_oauth_codes_organization_id_idx").on(table.organizationId),
+    index("mcp_oauth_codes_user_id_idx").on(table.userId),
+    index("mcp_oauth_codes_expires_at_idx").on(table.expiresAt),
+    check(
+      "mcp_oauth_codes_scopes_non_empty_check",
+      sql`cardinality(${table.scopes}) > 0`
+    ),
+    check(
+      "mcp_oauth_codes_scopes_valid_check",
+      sql`${table.scopes} <@ array['mcp:read', 'mcp:write']::text[]`
+    ),
+  ]
+);
+
+/**
+ * OAuth 2.1 token grants (`mpg_…`) for remote MCP CIMD clients (ADR 0044).
+ * Only SHA-256 hex digests of access (`mqt_…`) and rotating refresh (`mqr_…`)
+ * tokens are persisted; plaintext tokens are never stored.
+ */
+export const mcpOAuthTokens = pgTable(
+  "mcp_oauth_tokens",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull(),
+    clientName: text("client_name").notNull(),
+    clientHost: text("client_host").notNull(),
+    scopes: text("scopes").array().notNull(),
+    accessTokenHash: text("access_token_hash").notNull().unique(),
+    refreshTokenHash: text("refresh_token_hash").notNull().unique(),
+    previousRefreshTokenHash: text("previous_refresh_token_hash"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", {
+      withTimezone: true,
+    }).notNull(),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", {
+      withTimezone: true,
+    }).notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("mcp_oauth_tokens_organization_id_id_idx").on(
+      table.organizationId,
+      table.id
+    ),
+    index("mcp_oauth_tokens_user_id_idx").on(table.userId),
+    index("mcp_oauth_tokens_refresh_expires_at_idx").on(
+      table.refreshTokenExpiresAt
+    ),
+    index("mcp_oauth_tokens_previous_refresh_token_hash_idx").on(
+      table.previousRefreshTokenHash
+    ),
+    check(
+      "mcp_oauth_tokens_scopes_non_empty_check",
+      sql`cardinality(${table.scopes}) > 0`
+    ),
+    check(
+      "mcp_oauth_tokens_scopes_valid_check",
+      sql`${table.scopes} <@ array['mcp:read', 'mcp:write']::text[]`
+    ),
+  ]
+);
+
+/**
+ * Human-gated approval requests (`mpa_…`) created by MCP write tools before
+ * starting/scheduling a bulk Campaign or activating a live Automation
+ * (ADR 0044). Only a signed-in human session in the dashboard may approve or
+ * reject a row; OAuth tokens and API keys are always refused.
+ */
+export const mcpApprovalRequests = pgTable(
+  "mcp_approval_requests",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    requestedByClientId: text("requested_by_client_id").notNull(),
+    requestedByClientName: text("requested_by_client_name").notNull(),
+    requestedByUserId: text("requested_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    actionType: text("action_type").notNull(),
+    targetId: text("target_id").notNull(),
+    payloadJson: jsonb("payload_json").notNull(),
+    status: text("status").notNull().default("pending"),
+    decidedByUserId: text("decided_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNote: text("decision_note"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("mcp_approval_requests_organization_id_id_idx").on(
+      table.organizationId,
+      table.id
+    ),
+    index("mcp_approval_requests_requested_by_user_id_idx").on(
+      table.requestedByUserId
+    ),
+    index("mcp_approval_requests_decided_by_user_id_idx").on(
+      table.decidedByUserId
+    ),
+    index("mcp_approval_requests_expires_at_idx").on(table.expiresAt),
+    check(
+      "mcp_approval_requests_action_type_check",
+      sql`${table.actionType} in ('campaign_start', 'campaign_schedule', 'automation_activate')`
+    ),
+    check(
+      "mcp_approval_requests_status_check",
+      sql`${table.status} in ('pending', 'approved', 'rejected', 'expired')`
+    ),
+    check(
+      "mcp_approval_requests_decision_consistency_check",
+      sql`(${table.status} in ('approved', 'rejected') and ${table.decidedAt} is not null) or (${table.status} in ('pending', 'expired') and ${table.decidedAt} is null and ${table.decidedByUserId} is null)`
     ),
   ]
 );

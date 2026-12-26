@@ -1,0 +1,1644 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "1ecbb4c0-cfbe-4d09-ad40-03c59c7ce04e",
+  "prevIds": ["bd3e6073-5027-4229-8030-f07e211bf0c5"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mcp_approval_requests"],
+      "writes": [
+        "s|tbl|public.mcp_approval_requests",
+        "n|tbl|public.mcp_approval_requests",
+        "e|tbl|public.mcp_approval_requests",
+        "n|rel|public.mcp_approval_requests",
+        "n|type|public.mcp_approval_requests",
+        "n|rel|public.mcp_approval_requests_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mcp_oauth_codes"],
+      "writes": [
+        "s|tbl|public.mcp_oauth_codes",
+        "n|tbl|public.mcp_oauth_codes",
+        "e|tbl|public.mcp_oauth_codes",
+        "n|rel|public.mcp_oauth_codes",
+        "n|type|public.mcp_oauth_codes",
+        "n|rel|public.mcp_oauth_codes_pkey",
+        "n|rel|public.mcp_oauth_codes_code_hash_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mcp_oauth_tokens"],
+      "writes": [
+        "s|tbl|public.mcp_oauth_tokens",
+        "n|tbl|public.mcp_oauth_tokens",
+        "e|tbl|public.mcp_oauth_tokens",
+        "n|rel|public.mcp_oauth_tokens",
+        "n|type|public.mcp_oauth_tokens",
+        "n|rel|public.mcp_oauth_tokens_pkey",
+        "n|rel|public.mcp_oauth_tokens_access_token_hash_key",
+        "n|rel|public.mcp_oauth_tokens_refresh_token_hash_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_approval_requests",
+        "mcp_approval_requests_organization_id_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_approval_requests_organization_id_id_idx",
+        "n|idx|public.mcp_approval_requests_organization_id_id_idx",
+        "e|idx|public.mcp_approval_requests_organization_id_id_idx",
+        "n|rel|public.mcp_approval_requests_organization_id_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_approval_requests",
+        "n|sch|public",
+        "n|col|public.mcp_approval_requests.organization_id",
+        "n|col|public.mcp_approval_requests.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_approval_requests",
+        "mcp_approval_requests_requested_by_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_approval_requests_requested_by_user_id_idx",
+        "n|idx|public.mcp_approval_requests_requested_by_user_id_idx",
+        "e|idx|public.mcp_approval_requests_requested_by_user_id_idx",
+        "n|rel|public.mcp_approval_requests_requested_by_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_approval_requests",
+        "n|sch|public",
+        "n|col|public.mcp_approval_requests.requested_by_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_approval_requests",
+        "mcp_approval_requests_decided_by_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_approval_requests_decided_by_user_id_idx",
+        "n|idx|public.mcp_approval_requests_decided_by_user_id_idx",
+        "e|idx|public.mcp_approval_requests_decided_by_user_id_idx",
+        "n|rel|public.mcp_approval_requests_decided_by_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_approval_requests",
+        "n|sch|public",
+        "n|col|public.mcp_approval_requests.decided_by_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_approval_requests",
+        "mcp_approval_requests_expires_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_approval_requests_expires_at_idx",
+        "n|idx|public.mcp_approval_requests_expires_at_idx",
+        "e|idx|public.mcp_approval_requests_expires_at_idx",
+        "n|rel|public.mcp_approval_requests_expires_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_approval_requests",
+        "n|sch|public",
+        "n|col|public.mcp_approval_requests.expires_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_oauth_codes",
+        "mcp_oauth_codes_organization_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_oauth_codes_organization_id_idx",
+        "n|idx|public.mcp_oauth_codes_organization_id_idx",
+        "e|idx|public.mcp_oauth_codes_organization_id_idx",
+        "n|rel|public.mcp_oauth_codes_organization_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_codes",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_codes.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_oauth_codes",
+        "mcp_oauth_codes_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_oauth_codes_user_id_idx",
+        "n|idx|public.mcp_oauth_codes_user_id_idx",
+        "e|idx|public.mcp_oauth_codes_user_id_idx",
+        "n|rel|public.mcp_oauth_codes_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_codes",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_codes.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_oauth_codes",
+        "mcp_oauth_codes_expires_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_oauth_codes_expires_at_idx",
+        "n|idx|public.mcp_oauth_codes_expires_at_idx",
+        "e|idx|public.mcp_oauth_codes_expires_at_idx",
+        "n|rel|public.mcp_oauth_codes_expires_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_codes",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_codes.expires_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_oauth_tokens",
+        "mcp_oauth_tokens_organization_id_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_oauth_tokens_organization_id_id_idx",
+        "n|idx|public.mcp_oauth_tokens_organization_id_id_idx",
+        "e|idx|public.mcp_oauth_tokens_organization_id_id_idx",
+        "n|rel|public.mcp_oauth_tokens_organization_id_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_tokens",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_tokens.organization_id",
+        "n|col|public.mcp_oauth_tokens.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_oauth_tokens",
+        "mcp_oauth_tokens_user_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_oauth_tokens_user_id_idx",
+        "n|idx|public.mcp_oauth_tokens_user_id_idx",
+        "e|idx|public.mcp_oauth_tokens_user_id_idx",
+        "n|rel|public.mcp_oauth_tokens_user_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_tokens",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_tokens.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_oauth_tokens",
+        "mcp_oauth_tokens_refresh_expires_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_oauth_tokens_refresh_expires_at_idx",
+        "n|idx|public.mcp_oauth_tokens_refresh_expires_at_idx",
+        "e|idx|public.mcp_oauth_tokens_refresh_expires_at_idx",
+        "n|rel|public.mcp_oauth_tokens_refresh_expires_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_tokens",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_tokens.refresh_token_expires_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_oauth_tokens",
+        "mcp_oauth_tokens_previous_refresh_token_hash_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_oauth_tokens_previous_refresh_token_hash_idx",
+        "n|idx|public.mcp_oauth_tokens_previous_refresh_token_hash_idx",
+        "e|idx|public.mcp_oauth_tokens_previous_refresh_token_hash_idx",
+        "n|rel|public.mcp_oauth_tokens_previous_refresh_token_hash_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_tokens",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_tokens.previous_refresh_token_hash"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcp_approval_requests"],
+      "writes": [
+        "s|fk|public.mcp_approval_requests.mcp_approval_requests_organization_id_organizations_id_fkey",
+        "n|fk|public.mcp_approval_requests.mcp_approval_requests_organization_id_organizations_id_fkey",
+        "e|fk|public.mcp_approval_requests.mcp_approval_requests_organization_id_organizations_id_fkey",
+        "n|con|public.mcp_approval_requests.mcp_approval_requests_organization_id_organizations_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_approval_requests",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.mcp_approval_requests.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcp_approval_requests"],
+      "writes": [
+        "s|fk|public.mcp_approval_requests.mcp_approval_requests_requested_by_user_id_users_id_fkey",
+        "n|fk|public.mcp_approval_requests.mcp_approval_requests_requested_by_user_id_users_id_fkey",
+        "e|fk|public.mcp_approval_requests.mcp_approval_requests_requested_by_user_id_users_id_fkey",
+        "n|con|public.mcp_approval_requests.mcp_approval_requests_requested_by_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_approval_requests",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.mcp_approval_requests.requested_by_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcp_approval_requests"],
+      "writes": [
+        "s|fk|public.mcp_approval_requests.mcp_approval_requests_decided_by_user_id_users_id_fkey",
+        "n|fk|public.mcp_approval_requests.mcp_approval_requests_decided_by_user_id_users_id_fkey",
+        "e|fk|public.mcp_approval_requests.mcp_approval_requests_decided_by_user_id_users_id_fkey",
+        "n|con|public.mcp_approval_requests.mcp_approval_requests_decided_by_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_approval_requests",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.mcp_approval_requests.decided_by_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcp_oauth_codes"],
+      "writes": [
+        "s|fk|public.mcp_oauth_codes.mcp_oauth_codes_organization_id_organizations_id_fkey",
+        "n|fk|public.mcp_oauth_codes.mcp_oauth_codes_organization_id_organizations_id_fkey",
+        "e|fk|public.mcp_oauth_codes.mcp_oauth_codes_organization_id_organizations_id_fkey",
+        "n|con|public.mcp_oauth_codes.mcp_oauth_codes_organization_id_organizations_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_codes",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_codes.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcp_oauth_codes"],
+      "writes": [
+        "s|fk|public.mcp_oauth_codes.mcp_oauth_codes_user_id_users_id_fkey",
+        "n|fk|public.mcp_oauth_codes.mcp_oauth_codes_user_id_users_id_fkey",
+        "e|fk|public.mcp_oauth_codes.mcp_oauth_codes_user_id_users_id_fkey",
+        "n|con|public.mcp_oauth_codes.mcp_oauth_codes_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_codes",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_codes.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcp_oauth_tokens"],
+      "writes": [
+        "s|fk|public.mcp_oauth_tokens.mcp_oauth_tokens_organization_id_organizations_id_fkey",
+        "n|fk|public.mcp_oauth_tokens.mcp_oauth_tokens_organization_id_organizations_id_fkey",
+        "e|fk|public.mcp_oauth_tokens.mcp_oauth_tokens_organization_id_organizations_id_fkey",
+        "n|con|public.mcp_oauth_tokens.mcp_oauth_tokens_organization_id_organizations_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_tokens",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_tokens.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mcp_oauth_tokens"],
+      "writes": [
+        "s|fk|public.mcp_oauth_tokens.mcp_oauth_tokens_user_id_users_id_fkey",
+        "n|fk|public.mcp_oauth_tokens.mcp_oauth_tokens_user_id_users_id_fkey",
+        "e|fk|public.mcp_oauth_tokens.mcp_oauth_tokens_user_id_users_id_fkey",
+        "n|con|public.mcp_oauth_tokens.mcp_oauth_tokens_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_oauth_tokens",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.mcp_oauth_tokens.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "security_events"],
+      "writes": ["s|ck|public.security_events.security_events_kind_check"],
+      "reads": [
+        "n|tbl|public.security_events",
+        "n|sch|public",
+        "n|col|public.security_events.kind",
+        "e|col|public.security_events.kind"
+      ],
+      "sqlHash": "11ebc848a16b7956"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mcp_approval_requests",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mcp_oauth_codes",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mcp_oauth_tokens",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "requested_by_client_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "requested_by_client_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "requested_by_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "action_type",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "target_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "payload_json",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'pending'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "decided_by_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "decided_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "decision_note",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "code_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "client_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "client_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "client_host",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "redirect_uri",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "code_challenge",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "scopes",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "used_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "client_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "client_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "client_host",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "scopes",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "access_token_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "refresh_token_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "previous_refresh_token_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "access_token_expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "refresh_token_expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "last_used_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "revoked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "mcp_approval_requests_organization_id_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "mcp_approval_requests_requested_by_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "requested_by_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "mcp_approval_requests_decided_by_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "decided_by_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "mcp_approval_requests_expires_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "mcp_oauth_codes_organization_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "mcp_oauth_codes_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "mcp_oauth_codes_expires_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "mcp_oauth_tokens_organization_id_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "mcp_oauth_tokens_user_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "mcp_oauth_tokens_refresh_expires_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "refresh_token_expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "mcp_oauth_tokens_previous_refresh_token_hash_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "previous_refresh_token_hash",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "mcp_approval_requests_organization_id_organizations_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "mcp_approval_requests_requested_by_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": ["requested_by_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "mcp_approval_requests_decided_by_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": ["decided_by_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "mcp_oauth_codes_organization_id_organizations_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "mcp_oauth_codes_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": ["user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "mcp_oauth_tokens_organization_id_organizations_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "mcp_oauth_tokens_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": ["user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "mcp_approval_requests_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "mcp_oauth_codes_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "mcp_oauth_tokens_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "mcp_oauth_codes_code_hash_key",
+        "nameExplicit": false,
+        "columns": ["code_hash"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "mcp_oauth_tokens_access_token_hash_key",
+        "nameExplicit": false,
+        "columns": ["access_token_hash"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "mcp_oauth_tokens_refresh_token_hash_key",
+        "nameExplicit": false,
+        "columns": ["refresh_token_hash"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "mcp_approval_requests_action_type_check",
+        "value": "\"action_type\" in ('campaign_start', 'campaign_schedule', 'automation_activate')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "mcp_approval_requests_status_check",
+        "value": "\"status\" in ('pending', 'approved', 'rejected', 'expired')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_approval_requests",
+        "name": "mcp_approval_requests_decision_consistency_check",
+        "value": "(\"status\" in ('approved', 'rejected') and \"decided_at\" is not null) or (\"status\" in ('pending', 'expired') and \"decided_at\" is null and \"decided_by_user_id\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "mcp_oauth_codes_scopes_non_empty_check",
+        "value": "cardinality(\"scopes\") > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_codes",
+        "name": "mcp_oauth_codes_scopes_valid_check",
+        "value": "\"scopes\" <@ array['mcp:read', 'mcp:write']::text[]",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "mcp_oauth_tokens_scopes_non_empty_check",
+        "value": "cardinality(\"scopes\") > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_oauth_tokens",
+        "name": "mcp_oauth_tokens_scopes_valid_check",
+        "value": "\"scopes\" <@ array['mcp:read', 'mcp:write']::text[]",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"security_events\",\"security_events_kind_check\"]",
+      "set": {
+        "value": "\"kind\" in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'mcp_grant_created', 'mcp_grant_revoked', 'mcp_approval_approved', 'mcp_approval_rejected', 'incoming_webhook_created', 'incoming_webhook_secret_rotated', 'incoming_webhook_deleted', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended')"
+      }
+    }
+  ]
+}

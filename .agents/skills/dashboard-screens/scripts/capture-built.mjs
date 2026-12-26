@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
@@ -1229,6 +1230,98 @@ export const createDefaultCaptureFixtures = ({
     windowDays: 30,
   };
 
+  const mcpApprovals = [
+    {
+      actionType: "campaign_start",
+      clientId: "https://claude.ai/oauth/mcp-client.json",
+      clientName: "Claude Desktop",
+      createdAt: nowIso,
+      decidedAt: null,
+      decidedByUserId: null,
+      decisionNote: null,
+      expiresAt: "2026-04-02T12:00:00.000Z",
+      id: "mpa_01h455vb4pex5vsknk084sn02q",
+      payload: {
+        campaignName: "Spring Espresso Release",
+        fromEmail: "roastery@fernhillcoffee.com",
+        kind: "campaign_start",
+        preflightSummary:
+          "Ready: 1,240 recipients, DKIM and DMARC verified, 18.4 KiB estimated HTML.",
+        recipientCount: 1240,
+        snapshotDigest:
+          "0000000000000000000000000000000000000000000000000000000000000000",
+        subject: "Spring Espresso Release",
+      },
+      requestedByUserId: DEFAULT_USER_ID,
+      status: "pending",
+      targetId: DEFAULT_CAMPAIGN_ID,
+    },
+    {
+      actionType: "automation_activate",
+      clientId: "https://cursor.sh/oauth/mcp-client.json",
+      clientName: "Cursor",
+      createdAt: "2026-03-31T09:15:00.000Z",
+      decidedAt: "2026-03-31T09:20:00.000Z",
+      decidedByUserId: DEFAULT_USER_ID,
+      decisionNote: "Reviewed welcome sequence steps",
+      expiresAt: "2026-04-01T09:15:00.000Z",
+      id: "mpa_01h455vb4pex5vsknk084sn02r",
+      payload: {
+        automationName: "Welcome sequence",
+        kind: "automation_activate",
+        preflightSummary: "Draft validated with 6 step(s).",
+        snapshotDigest:
+          "0000000000000000000000000000000000000000000000000000000000000000",
+        stepCount: 6,
+        triggerSummary: "Trigger: list_joined",
+      },
+      requestedByUserId: DEFAULT_USER_ID,
+      status: "approved",
+      targetId: DEFAULT_AUTOMATION_ID,
+    },
+  ];
+
+  const mcpGrants = [
+    {
+      accessTokenExpiresAt: "2026-04-01T13:00:00.000Z",
+      clientHost: "claude.ai",
+      clientId: "https://claude.ai/oauth/mcp-client.json",
+      clientName: "Claude Desktop",
+      createdAt: "2026-03-28T10:00:00.000Z",
+      id: "mpg_01h455vb4pex5vsknk084sn02q",
+      lastUsedAt: nowIso,
+      refreshTokenExpiresAt: periodEndIso,
+      revokedAt: null,
+      scopes: ["mcp:read", "mcp:write"],
+      userEmail: "owner@fernhillcoffee.com",
+      userId: DEFAULT_USER_ID,
+    },
+    {
+      accessTokenExpiresAt: "2026-04-01T13:00:00.000Z",
+      clientHost: "cursor.sh",
+      clientId: "https://cursor.sh/oauth/mcp-client.json",
+      clientName: "Cursor",
+      createdAt: "2026-03-20T14:30:00.000Z",
+      id: "mpg_01h455vb4pex5vsknk084sn02r",
+      lastUsedAt: "2026-03-31T16:45:00.000Z",
+      refreshTokenExpiresAt: periodEndIso,
+      revokedAt: null,
+      scopes: ["mcp:read"],
+      userEmail: "owner@fernhillcoffee.com",
+      userId: DEFAULT_USER_ID,
+    },
+  ];
+
+  const mcpAuthorizePreview = {
+    clientHost: "claude.ai",
+    clientId: "https://claude.ai/oauth/mcp-client.json",
+    clientName: "Claude Desktop",
+    clientUri: "https://claude.ai",
+    redirectUri: "https://claude.ai/api/mcp/auth_callback",
+    scopes: ["mcp:read", "mcp:write"],
+    state: "capture-state-1",
+  };
+
   return {
     automation,
     automationRuns,
@@ -1271,6 +1364,9 @@ export const createDefaultCaptureFixtures = ({
       updateAvailable: false,
     },
     lists,
+    mcpApprovals,
+    mcpAuthorizePreview,
+    mcpGrants,
     organizations,
     providerConnections,
     securityEvents: {
@@ -1696,7 +1792,17 @@ const routeToId = (routePath) => {
     .replaceAll(/^-|-$/gu, "")
     .toLowerCase();
 
-  return cleaned || "home";
+  if (cleaned === "") {
+    return "home";
+  }
+
+  if (cleaned.length <= 64) {
+    return cleaned;
+  }
+
+  const suffix = createHash("sha256").update(routePath).digest("hex").slice(0, 8);
+
+  return `${cleaned.slice(0, 55).replace(/-+$/u, "")}-${suffix}`;
 };
 
 const startStaticServer = (distDir) =>
@@ -2231,6 +2337,18 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (p.endsWith("/operations/failed-jobs")) {
       return json(route, fixtures.failedJobs);
+    }
+
+    if (p === "/api/oauth/authorize/preview") {
+      return json(route, fixtures.mcpAuthorizePreview);
+    }
+
+    if (p.endsWith("/mcp/approvals")) {
+      return json(route, fixtures.mcpApprovals);
+    }
+
+    if (p.endsWith("/mcp/grants")) {
+      return json(route, fixtures.mcpGrants);
     }
 
     if (

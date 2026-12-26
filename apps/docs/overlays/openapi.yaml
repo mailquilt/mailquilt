@@ -23,6 +23,9 @@ actions:
   - target: $.tags[?@.name=='apiKeys']
     update:
       x-displayName: API Keys
+  - target: $.tags[?@.name=='mcp']
+    update:
+      x-displayName: MCP & OAuth
   - target: $.tags[?@.name=='members']
     update:
       x-displayName: Members

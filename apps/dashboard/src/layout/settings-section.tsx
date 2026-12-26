@@ -10,11 +10,13 @@ export const SettingsSection = ({
   about,
   children,
   footer,
+  headingRef,
   title,
 }: {
   about: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  headingRef?: React.RefObject<HTMLHeadingElement | null> | undefined;
   title: React.ReactNode;
 }) => {
   const headingId = useId();
@@ -23,8 +25,10 @@ export const SettingsSection = ({
     <section aria-labelledby={headingId} className="mq-section">
       <div>
         <h2
-          className="font-display text-display-xs font-semibold text-kumo-strong"
+          className="font-display text-display-xs font-semibold text-kumo-strong outline-none"
           id={headingId}
+          ref={headingRef}
+          tabIndex={headingRef === undefined ? undefined : -1}
         >
           {title}
         </h2>

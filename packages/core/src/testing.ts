@@ -123,3 +123,8 @@ export {
   OutboundWebhookSenderOutbox,
   RecordingOutboundWebhookSenderLive,
 } from "./outbound-webhooks/outbound-webhook-sender-outbox.ts";
+
+export {
+  McpCimdFixtureStore,
+  RecordingMcpCimdFetcherLive,
+} from "./mcp/mcp-cimd-outbox.ts";

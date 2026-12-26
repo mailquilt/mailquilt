@@ -1,0 +1,98 @@
+---
+title: Remote MCP Server (OAuth CIMD)
+description: Connect Claude, Cursor, and VS Code to Mailquilt over stateless Streamable HTTP MCP with OAuth 2.1 CIMD, composite deliverability diagnostics, read-only default scopes, and human approval gates.
+sidebar:
+  label: Remote MCP Server
+---
+
+Mailquilt includes a built-in stateless Streamable HTTP **Model Context Protocol (MCP)** server at `/mcp`. Instead of wrapping hundreds of raw CRUD endpoints, Mailquilt exposes 9 compact composite tools for progressive discovery, delivery root-cause diagnosis, campaign preflighting, draft authoring, and human-gated approvals.
+
+## Discovery and Endpoints
+
+Replace `https://mailquilt.example.com` with your Mailquilt Cloud or self-hosted `APP_URL`:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /mcp` | Stateless Streamable HTTP JSON-RPC 2.0 MCP endpoint (`256 KiB` body cap) |
+| `GET /.well-known/oauth-protected-resource` | RFC 9728 Protected Resource Metadata advertising `${APP_URL}/mcp` |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414 Authorization Server Metadata with `client_id_metadata_document_supported: true` |
+| `GET /oauth/authorize` | Interactive dashboard OAuth 2.1 consent screen (PKCE `S256` required) |
+| `POST /api/oauth/token` | Authorization code exchange (`mqa_…`) and rotating refresh token exchange (`mqr_…`) |
+| `POST /api/oauth/revoke` | RFC 7009 token revocation |
+
+## Connecting Clients
+
+### Claude (Connector Directory & Custom Connectors)
+
+Add `https://mailquilt.example.com/mcp` as a remote MCP server in Claude. Claude automatically discovers `/.well-known/oauth-protected-resource`, authenticates with its CIMD `client_id` URL and PKCE `S256`, and opens `/oauth/authorize` in your browser so you can pick the target Organization and review requested scopes.
+
+A connector directory manifest is included in `docs/mcp/claude-connector.json`.
+
+### Cursor
+
+Add Mailquilt to `.cursor/mcp.json` (also available in `docs/mcp/cursor-mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "mailquilt": {
+      "url": "https://mailquilt.example.com/mcp",
+      "transport": "streamable-http",
+      "auth": {
+        "type": "oauth",
+        "scope": "mcp:read"
+      }
+    }
+  }
+}
+```
+
+### VS Code
+
+Add Mailquilt to `.vscode/mcp.json` (also available in `docs/mcp/vscode-mcp.json`):
+
+```json
+{
+  "servers": {
+    "mailquilt": {
+      "type": "http",
+      "url": "https://mailquilt.example.com/mcp",
+      "headers": {
+        "MCP-Protocol-Version": "2025-11-25"
+      }
+    }
+  }
+}
+```
+
+### Headless CLI & CI Workflows (API Key Fallback)
+
+For non-interactive scripts and CI agents, `/mcp` also accepts a scoped Organization API key via `Authorization: Bearer mq_…`. Read-only API keys receive `mcp:read`, keys with draft write scopes (`campaigns:write`, `templates:write`, `automations:write`) also receive `mcp:write`, and human approval gates apply identically.
+
+## OAuth Scopes and Read-Only Default
+
+- **`mcp:read` (default):** Granted automatically when a client omits `scope`. Permits read-only diagnostics, campaign preflight checks, automation inspection, and checking approval status.
+- **`mcp:write` (explicit opt-in):** Permits creating or editing draft Templates and Campaigns (`draft_campaign_or_template`) and submitting pending human approval requests (`request_campaign_start_approval`, `request_automation_activation_approval`).
+- **No self-approval (`mcp:approve` refused):** `mcp:approve` is never granted to OAuth tokens or API keys. Any token attempting to call `/api/organizations/:organizationId/mcp/approvals/:approvalId/approve` or `/reject` is rejected with `403 McpHumanApprovalRequired`.
+
+## Composite Tools Reference
+
+| Tool | Scope | What it does |
+| --- | --- | --- |
+| `discover_capabilities` | `mcp:read` | Returns connected providers, sending domains, available composite tools, and OpenAPI/CLI pointers. |
+| `diagnose_delivery` | `mcp:read` | Cross-correlates Contact status, Suppression records, recent Transactional sends, Campaign delivery issues, and domain/provider health. |
+| `preflight_campaign` | `mcp:read` | Validates DKIM/DMARC/SPF domain readiness, provider feedback/Broadcast readiness, postal address, recipient count, Liquid syntax, Gmail 102 KiB clip size, and Apple Mail opening lint. |
+| `inspect_automation_run` | `mcp:read` | Inspects an Automation's step graph, recent runs, failure details, wake timers, and optional Contact eligibility. |
+| `inspect_workspace_health` | `mcp:read` | Summarizes Sending Domains, Provider Connections, active/paused Campaigns, recent failed Transactional sends, and Suppressions. |
+| `draft_campaign_or_template` | `mcp:write` | Creates or updates a **draft** Template or Campaign. Never sends bulk email or publishes live versions. |
+| `request_campaign_start_approval` | `mcp:write` | Runs Campaign preflight and creates a 24-hour pending approval request (`mpa_…`) with a Dashboard review link. |
+| `request_automation_activation_approval` | `mcp:write` | Validates an Automation draft and creates a 24-hour pending approval request (`mpa_…`) with a Dashboard review link. |
+| `get_approval_status` | `mcp:read` | Checks whether an approval request is `pending`, `approved`, `rejected`, or `expired`. |
+
+## Human Approval Gates
+
+Whenever an agent calls `request_campaign_start_approval` or `request_automation_activation_approval`, Mailquilt stores a 24-hour approval record (`mpa_…`) and returns the exact review link:
+
+`/settings?tab=mcp-approvals&approvalId=mpa_…`
+
+An Organization **Owner** or **Admin** opens **Settings → MCP & agents**, reviews the requesting client, target Campaign or Automation, recipient count, and preflight summary, and chooses **Approve & execute** or **Reject**. Connected OAuth clients can also be inspected and revoked at any time from the same tab.

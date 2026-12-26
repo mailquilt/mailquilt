@@ -1,5 +1,6 @@
 import {
   CampaignIdSchema,
+  McpApprovalRequestIdSchema,
   SecurityEventIdSchema,
   SecurityEventKindSchema,
 } from "@repo/domain";
@@ -25,6 +26,7 @@ const SettingsTabSchema = Schema.Literals([
   "brand-kit",
   "members",
   "api-keys",
+  "mcp-approvals",
   "incoming-webhooks",
   "outbound-webhooks",
   "address-checks",
@@ -43,6 +45,7 @@ const CheckoutStatusSchema = Schema.Literals(["success"]);
 
 const SettingsSearch = Schema.Struct({
   after: Schema.optionalKey(droppedIfInvalid(SecurityEventIdSchema)),
+  approvalId: Schema.optionalKey(droppedIfInvalid(McpApprovalRequestIdSchema)),
   before: Schema.optionalKey(droppedIfInvalid(SecurityEventIdSchema)),
   checkout: Schema.optionalKey(droppedIfInvalid(CheckoutStatusSchema)),
   kind: Schema.optionalKey(droppedIfInvalid(SecurityEventKindSchema)),
@@ -97,6 +100,11 @@ const normalizeSettingsSearch = (decoded: SettingsSearchValue) => {
       decoded.checkout === "success"
         ? { checkout: "success", tab: "billing" }
         : { tab: "billing" };
+  } else if (decoded.tab === "mcp-approvals") {
+    normalized =
+      decoded.approvalId === undefined
+        ? { tab: "mcp-approvals" }
+        : { approvalId: decoded.approvalId, tab: "mcp-approvals" };
   } else if (decoded.tab === "security") {
     normalized = securitySearch(decoded.kind, oneCursor(decoded));
   } else if (decoded.tab === undefined) {
@@ -192,6 +200,9 @@ const Settings = () => {
   return (
     <OrganizationSettingsPage
       activeTab={activeTab}
+      highlightedApprovalId={
+        search.tab === "mcp-approvals" ? search.approvalId : undefined
+      }
       hosted={hosted}
       key={active.id}
       onDeleted={() => {

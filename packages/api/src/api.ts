@@ -36,6 +36,8 @@ import { IntegrationsHandlers } from "./integrations.ts";
 import { InvitationsHandlers } from "./invitations.ts";
 import { LegalRoutes } from "./legal/routes.ts";
 import { ListsHandlers } from "./lists.ts";
+import { McpHandlers } from "./mcp/handlers.ts";
+import { McpRoutes } from "./mcp/routes.ts";
 import { MembersHandlers } from "./members.ts";
 import { HttpMetricsMiddleware, MetricsRoutes } from "./metrics.ts";
 import { OnboardingUnsubscribeRoutes } from "./onboarding-unsubscribe/routes.ts";
@@ -457,6 +459,7 @@ export const ApiLive = Layer.mergeAll(
           IntegrationsHandlers,
           InvitationsHandlers,
           ListsHandlers,
+          McpHandlers,
           MembersHandlers,
           OperationsHandlers,
           OrganizationsHandlers,
@@ -479,6 +482,7 @@ export const ApiLive = Layer.mergeAll(
     ConfirmRoutes,
     ImageServeRoutes,
     LegalRoutes,
+    McpRoutes,
     MetricsRoutes,
     OnboardingUnsubscribeRoutes,
     OpenApiRoutes,

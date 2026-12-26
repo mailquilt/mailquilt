@@ -266,6 +266,13 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "invitations.listPending",
   "invitations.resend",
   "invitations.revoke",
+  "mcp.approveApproval",
+  "mcp.decideAuthorize",
+  "mcp.listApprovals",
+  "mcp.listGrants",
+  "mcp.previewAuthorize",
+  "mcp.rejectApproval",
+  "mcp.revokeGrant",
   "members.list",
   "members.remove",
   "members.updateRole",
@@ -345,6 +352,62 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Returns which re-authentication methods (`hasPassword` and linked `socialProviders`) the signed-in user can use to refresh their recent sign-in window.",
       summary: "Get step-up re-authentication methods",
+    },
+  ],
+  [
+    "mcp.previewAuthorize",
+    {
+      description:
+        "Validates a remote MCP OAuth 2.1 + PKCE S256 authorization request by fetching and verifying the client's CIMD metadata document over IP-pinned HTTPS.",
+      summary: "Preview MCP OAuth consent details",
+    },
+  ],
+  [
+    "mcp.decideAuthorize",
+    {
+      description:
+        "Records a signed-in user's Approve or Deny decision on `/oauth/authorize`, issuing a single-use 5-minute `mqa_…` authorization code on approval.",
+      summary: "Approve or deny MCP OAuth authorization",
+    },
+  ],
+  [
+    "mcp.listGrants",
+    {
+      description:
+        "Lists active and revoked MCP OAuth token grants for an Organization.",
+      summary: "List MCP OAuth grants",
+    },
+  ],
+  [
+    "mcp.revokeGrant",
+    {
+      description:
+        "Immediately revokes an MCP OAuth grant (`mpg_…`) and records an `mcp_grant_revoked` security event.",
+      summary: "Revoke an MCP OAuth grant",
+    },
+  ],
+  [
+    "mcp.listApprovals",
+    {
+      description:
+        "Lists pending, approved, rejected, and expired human-gated MCP approval requests (`mpa_…`) for an Organization.",
+      summary: "List MCP human approval requests",
+    },
+  ],
+  [
+    "mcp.approveApproval",
+    {
+      description:
+        "Approves a pending MCP approval request as a signed-in human owner or admin and immediately executes the requested Campaign start/schedule or Automation activation. OAuth tokens and API keys are always refused with 403 McpHumanApprovalRequired.",
+      summary: "Approve and execute an MCP request",
+    },
+  ],
+  [
+    "mcp.rejectApproval",
+    {
+      description:
+        "Rejects a pending MCP approval request as a signed-in human owner or admin. OAuth tokens and API keys are always refused with 403 McpHumanApprovalRequired.",
+      summary: "Reject an MCP approval request",
     },
   ],
   [
@@ -2276,6 +2339,10 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
     "Scoped server-to-server Bearer tokens (`mq_...`) managed by Organization admins and owners.",
   ],
   [
+    "mcp",
+    "Remote OAuth 2.1 (CIMD) MCP client consent, Organization token grants, and mandatory human approval gates for high-impact Campaign and Automation actions.",
+  ],
+  [
     "members",
     "Organization team Members and their roles (`owner`, `admin`, `member`).",
   ],
@@ -2409,6 +2476,20 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     {
       description: "Organization API key identifier (`key_…`).",
       example: `key_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:approvalId",
+    {
+      description: "MCP human approval request identifier (`mpa_…`).",
+      example: `mpa_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:grantId",
+    {
+      description: "MCP OAuth grant identifier (`mpg_…`).",
+      example: `mpg_${SAMPLE_ULID}`,
     },
   ],
   [
@@ -2789,6 +2870,68 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     {
       description: "Signed invitation token from the invitation email link.",
       example: "inv_tok_example",
+    },
+  ],
+  [
+    "query:client_id",
+    {
+      description:
+        "HTTPS URL of the MCP client’s Client ID Metadata Document (CIMD).",
+      example: "https://claude.ai/oauth/mcp-client.json",
+    },
+  ],
+  [
+    "query:code_challenge",
+    {
+      description:
+        "Base64url-encoded SHA-256 PKCE code challenge (43–128 characters).",
+      example: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    },
+  ],
+  [
+    "query:code_challenge_method",
+    {
+      description: "PKCE challenge method; only `S256` is accepted.",
+      example: "S256",
+    },
+  ],
+  [
+    "query:redirect_uri",
+    {
+      description:
+        "Exact redirect URI listed in the client’s verified CIMD `redirect_uris` array.",
+      example: "https://claude.ai/api/mcp/auth_callback",
+    },
+  ],
+  [
+    "query:resource",
+    {
+      description:
+        "Optional RFC 8707 resource indicator; when provided, must match this Mailquilt instance’s `/mcp` endpoint URL.",
+      example: "https://mailquilt.example.com/mcp",
+    },
+  ],
+  [
+    "query:response_type",
+    {
+      description: "OAuth 2.1 authorization response type; must be `code`.",
+      example: "code",
+    },
+  ],
+  [
+    "query:scope",
+    {
+      description:
+        "Optional space-separated OAuth scopes (`mcp:read`, `mcp:write`); defaults to `mcp:read`.",
+      example: "mcp:read",
+    },
+  ],
+  [
+    "query:state",
+    {
+      description:
+        "Optional opaque CSRF state string echoed back to the client’s redirect URI.",
+      example: "state-1234",
     },
   ],
   [

@@ -837,6 +837,60 @@ export const deleteOrganizationRows = (
       `)
     );
 
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select id
+          from mcp_approval_requests
+          where organization_id = ${organizationId}
+          order by id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from mcp_approval_requests
+          where id in (select id from doomed)
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select id
+          from mcp_oauth_tokens
+          where organization_id = ${organizationId}
+          order by id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from mcp_oauth_tokens
+          where id in (select id from doomed)
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select id
+          from mcp_oauth_codes
+          where organization_id = ${organizationId}
+          order by id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from mcp_oauth_codes
+          where id in (select id from doomed)
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
     const imageKeys: string[] = [];
 
     for (;;) {

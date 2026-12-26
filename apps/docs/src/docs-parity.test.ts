@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { MailquiltApi } from "@repo/contract";
-import { API_KEY_SCOPES } from "@repo/domain";
+import { API_KEY_SCOPES, MCP_OAUTH_SCOPES } from "@repo/domain";
 import { Predicate, Schema } from "effect";
 import type { SchemaAST } from "effect";
 import { describe, expect, it } from "vitest";
@@ -143,6 +143,18 @@ const DPA_RETENTION_TABLE_SPECS = {
   contact_import_skipped_rows: {
     legalPageLabel: "Contact import skipped rows",
     tier: "90 days",
+  },
+  mcp_approval_requests: {
+    legalPageLabel: "expired MCP human approval requests",
+    tier: "Until expiration",
+  },
+  mcp_oauth_codes: {
+    legalPageLabel: "MCP OAuth authorization codes",
+    tier: "Until expiration",
+  },
+  mcp_oauth_tokens: {
+    legalPageLabel: "expired or revoked MCP OAuth tokens",
+    tier: "Until expiration",
   },
   outbound_webhook_deliveries: {
     legalPageLabel: "outbound webhook delivery logs",
@@ -821,7 +833,12 @@ describe("docs and contract parity", () => {
 
   it("keeps every documented API key scope and 4xx error tag in parity with @repo/contract", () => {
     const mdxFiles = walkMdxFiles(DOCS_CONTENT_DIR);
-    const validScopes = new Set<string>(API_KEY_SCOPES);
+
+    const validScopes = new Set<string>([
+      ...API_KEY_SCOPES,
+      ...MCP_OAUTH_SCOPES,
+    ]);
+
     const apiRefContent = readFileSync(API_REFERENCE_MDX_PATH, "utf-8");
     const contractErrorStatuses = collectContractErrorStatuses();
 
@@ -844,7 +861,9 @@ describe("docs and contract parity", () => {
     expect(contractErrorStatuses.size).toBe(exportedErrorTags.size);
     expect(scopeScan.scopeFailures).toStrictEqual([]);
     expect(errorTagScan.errorTagFailures).toStrictEqual([]);
-    expect(scopeScan.documentedScopes.size).toBe(API_KEY_SCOPES.length);
+    expect(scopeScan.documentedScopes.size).toBe(
+      API_KEY_SCOPES.length + MCP_OAUTH_SCOPES.length
+    );
     expect(errorTagScan.checkedErrorTags).toBeGreaterThan(0);
   });
 

@@ -477,3 +477,39 @@ export type ProviderWebhookDeliveryId =
 export const newProviderWebhookDeliveryId = newId("pwd").pipe(
   Effect.map((id) => ProviderWebhookDeliveryIdSchema.make(id))
 );
+
+/** An MCP OAuth authorization code record's ID, `mpc_…` (ADR 0044). */
+export const McpOAuthCodeIdSchema = Schema.String.check(hasPrefix("mpc")).pipe(
+  Schema.brand("McpOAuthCodeId")
+);
+
+export type McpOAuthCodeId = typeof McpOAuthCodeIdSchema.Type;
+
+/** A new MCP OAuth code ID. IDs made later sort after earlier ones. */
+export const newMcpOAuthCodeId = newId("mpc").pipe(
+  Effect.map((id) => McpOAuthCodeIdSchema.make(id))
+);
+
+/** An MCP OAuth token grant's ID, `mpg_…` (ADR 0044). */
+export const McpOAuthGrantIdSchema = Schema.String.check(hasPrefix("mpg")).pipe(
+  Schema.brand("McpOAuthGrantId")
+);
+
+export type McpOAuthGrantId = typeof McpOAuthGrantIdSchema.Type;
+
+/** A new MCP OAuth grant ID. IDs made later sort after earlier ones. */
+export const newMcpOAuthGrantId = newId("mpg").pipe(
+  Effect.map((id) => McpOAuthGrantIdSchema.make(id))
+);
+
+/** A human-gated MCP approval request's ID, `mpa_…` (ADR 0044). */
+export const McpApprovalRequestIdSchema = Schema.String.check(
+  hasPrefix("mpa")
+).pipe(Schema.brand("McpApprovalRequestId"));
+
+export type McpApprovalRequestId = typeof McpApprovalRequestIdSchema.Type;
+
+/** A new MCP Approval Request ID. IDs made later sort after earlier ones. */
+export const newMcpApprovalRequestId = newId("mpa").pipe(
+  Effect.map((id) => McpApprovalRequestIdSchema.make(id))
+);

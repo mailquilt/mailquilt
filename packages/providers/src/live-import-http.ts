@@ -51,6 +51,7 @@ export interface PinnedHttpsRequestInput {
 /** Response returned by a pinned HTTPS GET call. */
 export interface PinnedHttpsResponse {
   readonly body: string;
+  readonly contentType?: string | undefined;
   readonly status: number;
 }
 
@@ -350,11 +351,30 @@ export const nodePinnedHttpsRequest: PinnedHttpsRequest = (input) =>
         });
 
         res.on("end", () => {
+          if (!res.complete) {
+            finish(
+              Effect.fail(
+                new LiveImportFailed({
+                  detail: `${input.vendorLabel} response stream ended unexpectedly.`,
+                  reason: "unreachable",
+                })
+              )
+            );
+
+            return;
+          }
+
           const body = new TextDecoder("utf-8").decode(
             concatChunks(chunks, totalBytes)
           );
 
-          finish(Effect.succeed({ body, status }));
+          const rawContentType = res.headers["content-type"];
+
+          const contentType = Array.isArray(rawContentType)
+            ? rawContentType[0]
+            : rawContentType;
+
+          finish(Effect.succeed({ body, contentType, status }));
         });
 
         res.on("error", () => {
@@ -384,7 +404,6 @@ export const nodePinnedHttpsRequest: PinnedHttpsRequest = (input) =>
     );
 
     req.on("timeout", () => {
-      req.destroy();
       finish(
         Effect.fail(
           new LiveImportFailed({
@@ -393,6 +412,7 @@ export const nodePinnedHttpsRequest: PinnedHttpsRequest = (input) =>
           })
         )
       );
+      req.destroy();
     });
 
     req.on("error", () => {

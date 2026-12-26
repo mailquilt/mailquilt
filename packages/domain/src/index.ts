@@ -1675,3 +1675,70 @@ export type {
   TemplateImportFormat,
   TemplateImportPlatform,
 } from "./templates/template-importer.ts";
+
+export {
+  McpApprovalRequestIdSchema,
+  McpOAuthCodeIdSchema,
+  McpOAuthGrantIdSchema,
+  newMcpApprovalRequestId,
+  newMcpOAuthCodeId,
+  newMcpOAuthGrantId,
+} from "./ids.ts";
+
+export type {
+  McpApprovalRequestId,
+  McpOAuthCodeId,
+  McpOAuthGrantId,
+} from "./ids.ts";
+
+export {
+  CimdMetadataDocument,
+  isValidPkceCodeChallenge,
+  isValidPkceCodeVerifier,
+  mapApiKeyScopesToMcpScopes,
+  MCP_APPROVAL_TTL_HOURS,
+  MCP_CIMD_MAX_DOCUMENT_BYTES,
+  MCP_MAX_REQUEST_BODY_BYTES,
+  MCP_OAUTH_ACCESS_TOKEN_PREFIX,
+  MCP_OAUTH_ACCESS_TOKEN_TTL_SECONDS,
+  MCP_OAUTH_CODE_PREFIX,
+  MCP_OAUTH_CODE_TTL_MINUTES,
+  MCP_OAUTH_REFRESH_TOKEN_PREFIX,
+  MCP_OAUTH_REFRESH_TOKEN_TTL_DAYS,
+  MCP_OAUTH_SCOPES,
+  MCP_PROTOCOL_VERSION,
+  MCP_SUPPORTED_PROTOCOL_VERSIONS,
+  McpApprovalDecisionInput,
+  McpApprovalPayloadSchema,
+  McpApprovalRequest,
+  McpApprovalStatusSchema,
+  McpOAuthAuthorizeDecisionInput,
+  McpOAuthAuthorizeDecisionResult,
+  McpOAuthAuthorizePreview,
+  McpOAuthGrant,
+  McpOAuthScopes,
+  parseRequestedMcpScopes,
+  validateCimdClientId,
+  validateCimdMetadataDocument,
+  validateMcpResourceUri,
+  validateOAuthRedirectUri,
+} from "./mcp/mcp.ts";
+
+export type {
+  McpApprovalActionType,
+  McpApprovalPayload,
+  McpOAuthScope,
+} from "./mcp/mcp.ts";
+
+export {
+  McpApprovalAlreadyDecided,
+  McpApprovalExpired,
+  McpApprovalNotFound,
+  McpApprovalTargetModified,
+  McpGrantNotFound,
+  McpHumanApprovalRequired,
+  McpOAuthInvalidClient,
+  McpOAuthInvalidGrant,
+  McpOAuthInvalidRequest,
+  McpOAuthInvalidScope,
+} from "./mcp/mcp-errors.ts";
