@@ -135,6 +135,7 @@ export const createDefaultCaptureFixtures = ({
     captureUtm: true,
     consentText:
       "I agree to receive Weekly Dispatch emails and understand I can unsubscribe at any time.",
+    defaultCaptchaMode: hosted ? "turnstile" : "honeypot",
     description: "Roast notes, brewing guides, and seasonal drops.",
     embedHtml:
       '<form action="https://mail.mailquilt.app/subscribe/weekly-dispatch" method="post">\n  <label for="mailquilt-email">Email address</label>\n  <input id="mailquilt-email" type="email" name="email" autocomplete="email" required placeholder="you@example.com">\n  <div class="mq-altcha" data-challenge-url="https://mail.mailquilt.app/subscribe/weekly-dispatch/challenge" data-field-name="altcha"></div>\n  <button type="submit">Subscribe</button>\n</form>',

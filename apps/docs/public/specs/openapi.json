@@ -38614,6 +38614,10 @@
               }
             ]
           },
+          "defaultCaptchaMode": {
+            "type": "string",
+            "enum": ["turnstile", "honeypot"]
+          },
           "description": {
             "anyOf": [
               {
@@ -38730,6 +38734,7 @@
           "captchaMode",
           "captureUtm",
           "consentText",
+          "defaultCaptchaMode",
           "description",
           "embedHtml",
           "enabled",

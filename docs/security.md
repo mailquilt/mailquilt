@@ -104,7 +104,7 @@ Backends are listed in [architecture.md](architecture.md#deployment).
 - **Unsubscribe (`/unsubscribe` and `/onboarding-unsubscribe`), preferences and confirmation pages** send `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex` and a Content Security Policy that loads nothing from elsewhere, because the token is in the address. They escape every value they show.
 - **Public signup pages (`/subscribe/:slug`)** (#30, #811, [ADR 0033](adr/0033-signup-form-v2-self-hosted-altcha-and-consent-artifacts.md)):
   - Act only on Lists whose signup form a member explicitly enabled; unpublished slugs return 404.
-  - Protected by either per-List self-hosted zero-cookie ALTCHA proof-of-work (`spamProtection: "altcha"`, served from Mailquilt at `/public-signup-altcha.<hash>.js` with `GET /subscribe/:slug/challenge` rate-limited to 30/min/IP, 5-minute expiry, HKDF `altcha-challenge` HMAC signatures, and atomic single-use replay prevention in `altcha_consumed_challenges`, zero third-party network requests) or the `Captcha` port: Cloudflare Turnstile when configured (`TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`, required when `MAILQUILT_HOSTED=true`), and a hidden honeypot field otherwise.
+  - Protected by either per-List self-hosted zero-cookie ALTCHA proof-of-work (`spamProtection: "altcha"`, served from Mailquilt at `/public-signup-altcha.<hash>.js` with `GET /subscribe/:slug/challenge` rate-limited to 30/min/IP, `Cache-Control: no-store`, intentional `Access-Control-Allow-Origin: *` so embedded forms on customer websites can fetch cookieless challenges cross-origin, 5-minute expiry, HKDF `altcha-challenge` HMAC signatures, and atomic single-use replay prevention in `altcha_consumed_challenges`, zero third-party network requests) or the `Captcha` port: Cloudflare Turnstile when configured (`TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`, required when `MAILQUILT_HOSTED=true`), and a hidden honeypot field otherwise.
   - Rate-limited to 10 submissions per minute per client IP (read from the configured trusted proxy header or peer address).
   - Double opt-in is on by default for new Lists on hosted installs (`MAILQUILT_HOSTED=true`); members can turn it off per List.
   - Optional post-signup `redirectUrl` strictly requires `https://` with no embedded credentials, whitespace, control characters, or backslashes, re-validated before emitting `303 See Other`. Query-prefilled `GET /subscribe/:slug` responses disable shared caching (`Cache-Control: no-store`) so visitor inputs are never cached across requests.
@@ -200,7 +200,7 @@ Outgoing webhooks, once built, are HMAC-signed with a timestamp.
 - `X-Content-Type-Options: nosniff`
 - `Referrer-Policy: strict-origin-when-cross-origin` (overridden to `no-referrer` on token-bearing public pages)
 
-The server sends no CORS headers, so other origins can't read API responses.
+The server sends no CORS headers on API or authenticated routes, so other origins can't read API responses. The sole intentional exception is the public, unauthenticated, cookieless `GET /subscribe/:slug/challenge` endpoint, which sends `Access-Control-Allow-Origin: *` with `Cache-Control: no-store` so embedded ALTCHA signup forms on external customer sites can fetch fresh proof-of-work challenges.
 
 ### Resource limits
 

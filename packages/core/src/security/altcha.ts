@@ -33,7 +33,7 @@ const ALTCHA_MAX_ALLOWED_NUMBER = 1_000_000;
 const ALTCHA_MAX_PAYLOAD_LENGTH = 4096;
 const SALT_RANDOM_BYTES = 12;
 const CHALLENGE_HEX_PATTERN = /^[a-f0-9]{64}$/u;
-const SALT_EXPIRES_PATTERN = /(?:^|[?&])expires=(?<expires>\d+)(?:&|$)/u;
+const SALT_FORMAT_PATTERN = /^[a-f0-9]{12,64}\?expires=(?<expires>\d{1,12})&$/u;
 
 const SHA256_K = new Uint32Array([
   0x42_8a_2f_98, 0x71_37_44_91, 0xb5_c0_fb_cf, 0xe9_b5_db_a5, 0x39_56_c2_5b,
@@ -274,7 +274,7 @@ export const createAltchaChallenge = (options?: {
 
     const random = getSecureRandomService();
     const saltBytes = yield* random.randomBytes(SALT_RANDOM_BYTES);
-    const salt = `${Hex.encode(saltBytes)}?expires=${expiresSeconds}`;
+    const salt = `${Hex.encode(saltBytes)}?expires=${expiresSeconds}&`;
     const secretNumber = yield* randomNonNegativeInt(maxNumber);
     const challenge = sha256HexSync(`${salt}${secretNumber}`);
 
@@ -308,7 +308,7 @@ const decodeBase64Payload = (raw: string) => {
 };
 
 const parseSaltExpiryMillis = (salt: string) => {
-  const match = SALT_EXPIRES_PATTERN.exec(salt);
+  const match = SALT_FORMAT_PATTERN.exec(salt);
   const rawExpires = match?.groups?.expires;
 
   if (rawExpires === undefined) {
@@ -363,9 +363,15 @@ export const verifyAltchaPayload = (
       return false;
     }
 
+    const saltExpiresAt = DateTime.make(saltExpiresMs);
+
+    if (Option.isNone(saltExpiresAt)) {
+      return false;
+    }
+
     const now = yield* DateTime.now;
 
-    if (DateTime.toEpochMillis(now) >= saltExpiresMs) {
+    if (!DateTime.isLessThan(now, saltExpiresAt.value)) {
       return false;
     }
 
@@ -391,9 +397,18 @@ export const verifyAltchaPayload = (
       return false;
     }
 
+    const maxExpiresAt = DateTime.addDuration(now, ALTCHA_CHALLENGE_TTL);
+
+    const consumeExpiresAt = DateTime.isLessThan(
+      saltExpiresAt.value,
+      maxExpiresAt
+    )
+      ? saltExpiresAt.value
+      : maxExpiresAt;
+
     const consumed = yield* consumeChallenge(
       solution.challenge,
-      DateTime.makeUnsafe(saltExpiresMs)
+      consumeExpiresAt
     );
 
     return consumed;
@@ -427,7 +442,7 @@ export const solveAltchaChallenge = (challenge: AltchaChallenge) => {
  * zero third-party network requests, works under strict `'self'` CSP without
  * `'unsafe-inline'`, and works on both HTTPS and plain-HTTP self-hosted LANs.
  */
-export const SIGNUP_ALTCHA_SCRIPT = `{const K=[1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298];const te=new TextEncoder();const rotr=(x,n)=>(x>>>n)|(x<<(32-n));const sha256=(s)=>{const b=te.encode(s);const bl=b.length*8;const pl=Math.ceil((b.length+9)/64)*64;const p=new Uint8Array(pl);p.set(b,0);p[b.length]=128;const dv=new DataView(p.buffer);dv.setUint32(pl-8,Math.floor(bl/4294967296),false);dv.setUint32(pl-4,bl>>>0,false);const H=[1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225];const W=new Uint32Array(64);for(let o=0;o<pl;o+=64){for(let i=0;i<16;i++)W[i]=dv.getUint32(o+i*4,false);for(let i=16;i<64;i++){const x=W[i-15],y=W[i-2];W[i]=(W[i-16]+(rotr(x,7)^rotr(x,18)^(x>>>3))+W[i-7]+(rotr(y,17)^rotr(y,19)^(y>>>10)))>>>0}let a=H[0],c0=H[1],c1=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];for(let i=0;i<64;i++){const t1=(h+(rotr(e,6)^rotr(e,11)^rotr(e,25))+((e&f)^(~e&g))+K[i]+W[i])>>>0;const t2=((rotr(a,2)^rotr(a,13)^rotr(a,22))+((a&c0)^(a&c1)^(c0&c1)))>>>0;h=g;g=f;f=e;e=(d+t1)>>>0;d=c1;c1=c0;c0=a;a=(t1+t2)>>>0}H[0]=(H[0]+a)>>>0;H[1]=(H[1]+c0)>>>0;H[2]=(H[2]+c1)>>>0;H[3]=(H[3]+d)>>>0;H[4]=(H[4]+e)>>>0;H[5]=(H[5]+f)>>>0;H[6]=(H[6]+g)>>>0;H[7]=(H[7]+h)>>>0}let out="";for(let i=0;i<8;i++)out+=H[i].toString(16).padStart(8,"0");return out};const solveChunked=(ch)=>new Promise((resolve)=>{let n=0;const max=Math.min(Number(ch.maxnumber)||50000,1000000);const step=()=>{const end=Math.min(n+2000,max);for(;n<=end;n++){if(sha256(ch.salt+String(n))===ch.challenge){resolve(n);return}}if(n>max){resolve(null);return}setTimeout(step,0)};step()});const mount=(el)=>{if(el.getAttribute("data-altcha-ready")==="1")return;el.setAttribute("data-altcha-ready","1");const url=el.getAttribute("data-challenge-url");if(!url)return;const fieldName=el.getAttribute("data-field-name")||"altcha";const labelTxt=el.getAttribute("data-label")||"I’m not a robot";const verifyingTxt=el.getAttribute("data-verifying")||"Verifying…";const verifiedTxt=el.getAttribute("data-verified")||"Verified";const errorTxt=el.getAttribute("data-error")||"Verification failed. Try again.";const checkId="mq-altcha-check-"+Math.random().toString(36).slice(2,8);el.replaceChildren();const hidden=document.createElement("input");hidden.type="hidden";hidden.name=fieldName;hidden.value="";const row=document.createElement("label");row.className="mq-altcha-row";row.setAttribute("for",checkId);const cb=document.createElement("input");cb.type="checkbox";cb.id=checkId;cb.className="mq-altcha-check";const labelSpan=document.createElement("span");labelSpan.className="mq-altcha-label";labelSpan.textContent=labelTxt;const status=document.createElement("span");status.className="mq-altcha-status";status.setAttribute("role","status");status.setAttribute("aria-live","polite");row.append(cb,labelSpan,status);el.append(hidden,row);let solving=false;let pendingSubmit=false;const setState=(st,msg)=>{el.setAttribute("data-state",st);status.textContent=msg};const run=async()=>{if(solving||hidden.value)return true;solving=true;cb.disabled=true;setState("verifying",verifyingTxt);try{const res=await fetch(url,{credentials:"omit",headers:{Accept:"application/json"}});if(!res.ok)throw new Error("HTTP "+res.status);const ch=await res.json();if(!ch||ch.algorithm!=="SHA-256"||typeof ch.challenge!=="string"||typeof ch.salt!=="string"||typeof ch.signature!=="string")throw new Error("Invalid challenge");const num=await solveChunked(ch);if(num===null)throw new Error("Unsolved");hidden.value=btoa(JSON.stringify({algorithm:ch.algorithm,challenge:ch.challenge,number:num,salt:ch.salt,signature:ch.signature}));cb.checked=true;cb.disabled=false;setState("verified",verifiedTxt);solving=false;return true}catch{hidden.value="";cb.checked=false;cb.disabled=false;setState("error",errorTxt);solving=false;return false}};cb.addEventListener("change",()=>{if(cb.checked&&!hidden.value){void run()}else if(!cb.checked&&hidden.value){cb.checked=true}});const form=el.closest("form");if(form){form.addEventListener("submit",(ev)=>{if(hidden.value||pendingSubmit)return;ev.preventDefault();void run().then((ok)=>{if(ok){pendingSubmit=true;if(typeof form.requestSubmit==="function"){form.requestSubmit()}else{form.submit()}}else{cb.focus()}})})}};const init=()=>{const nodes=document.querySelectorAll(".mq-altcha[data-challenge-url]");for(const node of nodes)mount(node)};if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",init)}else{init()}}`;
+export const SIGNUP_ALTCHA_SCRIPT = `{const K=[1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298];const te=new TextEncoder();const rotr=(x,n)=>(x>>>n)|(x<<(32-n));const sha256=(s)=>{const b=te.encode(s);const bl=b.length*8;const pl=Math.ceil((b.length+9)/64)*64;const p=new Uint8Array(pl);p.set(b,0);p[b.length]=128;const dv=new DataView(p.buffer);dv.setUint32(pl-8,Math.floor(bl/4294967296),false);dv.setUint32(pl-4,bl>>>0,false);const H=[1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225];const W=new Uint32Array(64);for(let o=0;o<pl;o+=64){for(let i=0;i<16;i++)W[i]=dv.getUint32(o+i*4,false);for(let i=16;i<64;i++){const x=W[i-15],y=W[i-2];W[i]=(W[i-16]+(rotr(x,7)^rotr(x,18)^(x>>>3))+W[i-7]+(rotr(y,17)^rotr(y,19)^(y>>>10)))>>>0}let a=H[0],c0=H[1],c1=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];for(let i=0;i<64;i++){const t1=(h+(rotr(e,6)^rotr(e,11)^rotr(e,25))+((e&f)^(~e&g))+K[i]+W[i])>>>0;const t2=((rotr(a,2)^rotr(a,13)^rotr(a,22))+((a&c0)^(a&c1)^(c0&c1)))>>>0;h=g;g=f;f=e;e=(d+t1)>>>0;d=c1;c1=c0;c0=a;a=(t1+t2)>>>0}H[0]=(H[0]+a)>>>0;H[1]=(H[1]+c0)>>>0;H[2]=(H[2]+c1)>>>0;H[3]=(H[3]+d)>>>0;H[4]=(H[4]+e)>>>0;H[5]=(H[5]+f)>>>0;H[6]=(H[6]+g)>>>0;H[7]=(H[7]+h)>>>0}let out="";for(let i=0;i<8;i++)out+=H[i].toString(16).padStart(8,"0");return out};const solveChunked=(ch)=>new Promise((resolve)=>{let n=0;const max=Math.min(Number(ch.maxnumber)||50000,1000000);const step=()=>{const end=Math.min(n+2000,max);for(;n<=end;n++){if(sha256(ch.salt+String(n))===ch.challenge){resolve(n);return}}if(n>max){resolve(null);return}setTimeout(step,0)};step()});const mount=(el)=>{if(el.getAttribute("data-altcha-ready")==="1")return;el.setAttribute("data-altcha-ready","1");const url=el.getAttribute("data-challenge-url");if(!url)return;const fieldName=el.getAttribute("data-field-name")||"altcha";const labelTxt=el.getAttribute("data-label")||"I’m not a robot";const verifyingTxt=el.getAttribute("data-verifying")||"Verifying…";const verifiedTxt=el.getAttribute("data-verified")||"Verified";const errorTxt=el.getAttribute("data-error")||"Verification failed. Try again.";const checkId="mq-altcha-check-"+Math.random().toString(36).slice(2,8);el.replaceChildren();const hidden=document.createElement("input");hidden.type="hidden";hidden.name=fieldName;hidden.value="";const row=document.createElement("label");row.className="mq-altcha-row";row.setAttribute("for",checkId);const cb=document.createElement("input");cb.type="checkbox";cb.id=checkId;cb.className="mq-altcha-check";const labelSpan=document.createElement("span");labelSpan.className="mq-altcha-label";labelSpan.textContent=labelTxt;const status=document.createElement("span");status.className="mq-altcha-status";status.setAttribute("role","status");status.setAttribute("aria-live","polite");row.append(cb,labelSpan);el.append(hidden,row,status);let solving=false;let solvePromise=null;let pendingSubmit=false;let submitQueued=false;const setState=(st,msg)=>{el.setAttribute("data-state",st);status.textContent=msg};const run=()=>{if(hidden.value)return Promise.resolve(true);if(solving&&solvePromise)return solvePromise;solving=true;cb.setAttribute("aria-disabled","true");cb.checked=true;setState("verifying",verifyingTxt);solvePromise=(async()=>{try{const res=await fetch(url,{credentials:"omit",headers:{Accept:"application/json"}});if(!res.ok)throw new Error("HTTP "+res.status);const ch=await res.json();if(!ch||ch.algorithm!=="SHA-256"||typeof ch.challenge!=="string"||typeof ch.salt!=="string"||typeof ch.signature!=="string")throw new Error("Invalid challenge");const num=await solveChunked(ch);if(num===null)throw new Error("Unsolved");hidden.value=btoa(JSON.stringify({algorithm:ch.algorithm,challenge:ch.challenge,number:num,salt:ch.salt,signature:ch.signature}));cb.checked=true;cb.removeAttribute("aria-disabled");setState("verified",verifiedTxt);return true}catch{hidden.value="";cb.checked=false;cb.removeAttribute("aria-disabled");setState("error",errorTxt);return false}finally{solving=false;solvePromise=null}})();return solvePromise};cb.addEventListener("click",(ev)=>{if(solving||hidden.value)ev.preventDefault()});cb.addEventListener("change",()=>{if(solving){cb.checked=true;return}if(cb.checked&&!hidden.value){void run()}else if(!cb.checked&&hidden.value){cb.checked=true}});const form=el.closest("form");if(form){form.addEventListener("submit",(ev)=>{if(hidden.value||pendingSubmit)return;ev.preventDefault();if(submitQueued)return;submitQueued=true;void run().then((ok)=>{submitQueued=false;if(ok){pendingSubmit=true;if(typeof form.requestSubmit==="function"){form.requestSubmit()}else{form.submit()}}else{cb.focus()}})})}};const init=()=>{const nodes=document.querySelectorAll(".mq-altcha[data-challenge-url]");for(const node of nodes)mount(node)};if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",init)}else{init()}}`;
 
 /** Content-hashed immutable path serving `SIGNUP_ALTCHA_SCRIPT`. */
 export const SIGNUP_ALTCHA_SCRIPT_PATH: `/public-signup-altcha.${string}.js` = `/public-signup-altcha.${sha256HexSync(SIGNUP_ALTCHA_SCRIPT).slice(0, 12)}.js`;

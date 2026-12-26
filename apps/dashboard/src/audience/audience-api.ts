@@ -504,12 +504,13 @@ export const useContactFields = (
   options?: {
     readonly enabled?: boolean;
     readonly refetchOnWindowFocus?: boolean;
+    readonly retryWhenFailed?: boolean;
     readonly staleTime?: number;
   }
-) =>
-  useQuery({
+) => {
+  const baseOptions = {
     enabled: options?.enabled ?? true,
-    queryFn: ({ signal }) =>
+    queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
       callApi(
         (client) => client.contactFields.list({ params: { organizationId } }),
         signal
@@ -517,7 +518,14 @@ export const useContactFields = (
     queryKey: contactFieldsKey(organizationId),
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
     staleTime: options?.staleTime,
-  });
+  };
+
+  return useQuery(
+    options?.retryWhenFailed === false
+      ? { ...baseOptions, retry: false }
+      : baseOptions
+  );
+};
 
 const useRefreshContactFields = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();

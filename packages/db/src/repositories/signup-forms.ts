@@ -258,14 +258,14 @@ const toSavedSignupForm = (
     successMessage: row.successMessage,
   }) satisfies SavedSignupForm;
 
-const upsertSubmittedContactFields = (
+const insertMissingSubmittedContactFields = (
   db: EffectPgDatabase,
   organizationId: OrganizationId,
   contactId: string,
   submittedFields: Readonly<Record<string, TypedContactFieldValue>>,
   fieldByKey: ReadonlyMap<string, { readonly id: string }>
 ) =>
-  Effect.gen(function* saveSubmittedFields() {
+  Effect.gen(function* saveMissingSubmittedFields() {
     for (const [fieldKey, typedValue] of Object.entries(submittedFields)) {
       const definition = fieldByKey.get(fieldKey);
 
@@ -283,14 +283,7 @@ const upsertSubmittedContactFields = (
       yield* db
         .insert(contactFieldValues)
         .values(valueRow)
-        .onConflictDoUpdate({
-          set: {
-            updatedAt: sql`now()`,
-            valueBoolean: valueRow.valueBoolean,
-            valueDate: valueRow.valueDate,
-            valueNumber: valueRow.valueNumber,
-            valueText: valueRow.valueText,
-          },
+        .onConflictDoNothing({
           target: [contactFieldValues.contactId, contactFieldValues.fieldId],
         })
         .pipe(Effect.orDie);
@@ -834,7 +827,7 @@ export const SignupFormsLive = Layer.effect(
 
               const candidateContactId = yield* withRandom(newContactId);
 
-              yield* db
+              const [insertedContact] = yield* db
                 .insert(contacts)
                 .values({
                   addressFlags: [...addressFlags],
@@ -843,7 +836,10 @@ export const SignupFormsLive = Layer.effect(
                   organizationId,
                 })
                 .onConflictDoNothing()
+                .returning({ id: contacts.id })
                 .pipe(Effect.orDie);
+
+              const isNewContact = insertedContact !== undefined;
 
               const [contact] = yield* db
                 .select({
@@ -881,16 +877,6 @@ export const SignupFormsLive = Layer.effect(
                   () => EMPTY_LIST_IDS
                 )
               );
-
-              if (extras?.customFields !== undefined) {
-                yield* upsertSubmittedContactFields(
-                  db,
-                  organizationId,
-                  contact.id,
-                  extras.customFields,
-                  resolved.fieldByKey
-                );
-              }
 
               const artifactPayload = buildSignupArtifactPayload({
                 confirmationBody: list.confirmationBody,
@@ -931,6 +917,19 @@ export const SignupFormsLive = Layer.effect(
                 resolvedProof,
                 targetLists,
               });
+
+              if (
+                (isNewContact || insertedAny) &&
+                extras?.customFields !== undefined
+              ) {
+                yield* insertMissingSubmittedContactFields(
+                  db,
+                  organizationId,
+                  contact.id,
+                  extras.customFields,
+                  resolved.fieldByKey
+                );
+              }
 
               if (insertedAny && onVerifyAddress !== undefined) {
                 yield* enqueueActiveAddressVerifier(

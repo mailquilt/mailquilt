@@ -181,7 +181,7 @@ export const publicPageFooter = Effect.gen(function* readPublicPageFooter() {
   } satisfies PublicPageFooter;
 });
 
-/** A posted form's fields, read up to 4 KiB; none when it can't be read. */
+/** A posted form's fields, read up to 16 KiB; none when it can't be read. */
 export const formFields = HttpServerRequest.HttpServerRequest.pipe(
   Effect.flatMap((request) => request.urlParamsBody),
   Effect.orElseSucceed(() => UrlParams.empty),

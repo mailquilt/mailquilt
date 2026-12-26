@@ -307,14 +307,18 @@ const toSignupForm = (
       ? `${hostedUrl}/challenge`
       : null;
 
+  const defaultCaptchaMode =
+    fallbackChallenge.kind === "turnstile" ? "turnstile" : "honeypot";
+
   return new SignupForm({
     additionalListIds: saved.additionalListIds,
     altchaChallengeUrl,
     buttonLabel: saved.buttonLabel,
     captchaMode:
-      saved.spamProtection === "altcha" ? "altcha" : fallbackChallenge.kind,
+      saved.spamProtection === "altcha" ? "altcha" : defaultCaptchaMode,
     captureUtm: saved.captureUtm,
     consentText: saved.consentText,
+    defaultCaptchaMode,
     description: saved.description,
     embedHtml:
       hostedUrl === null

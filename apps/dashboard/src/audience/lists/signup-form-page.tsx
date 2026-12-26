@@ -3,6 +3,8 @@ import {
   SignupFormButtonLabel,
   SignupFormConsentText,
   SignupFormDescription,
+  SignupFormFieldLabel,
+  SignupFormFieldsSchema,
   SignupFormHeading,
   SignupFormRedirectUrl,
   SignupFormSlug,
@@ -18,7 +20,7 @@ import type {
   SignupFormSpamProtection,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import { Schema, SchemaTransformation } from "effect";
+import { Result, Schema, SchemaTransformation } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
@@ -50,6 +52,35 @@ import {
   SignupFormCustomFieldsSection,
   SignupFormSpamProtectionField,
 } from "./signup-form-v2-fields.tsx";
+import type { SectionLoadError } from "./signup-form-v2-fields.tsx";
+
+const decodeSignupFormFields = Schema.decodeUnknownResult(
+  SignupFormFieldsSchema
+);
+
+const decodeSignupFormFieldLabel =
+  Schema.decodeUnknownResult(SignupFormFieldLabel);
+
+const schemaErrorMessage = (error: Schema.SchemaError) =>
+  error.message.split("\n")[0] ?? error.message;
+
+const contactFieldsFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback: "Custom fields didn’t load.",
+    overrides: {
+      InsufficientScope: "You don’t have permission to view custom fields.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
+
+const listsFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback: "Additional lists didn’t load.",
+    overrides: {
+      InsufficientScope: "You don’t have permission to view lists.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
 
 const trimmedOptional = <S extends Schema.Codec<string, string>>(schema: S) =>
   Schema.String.pipe(
@@ -208,6 +239,9 @@ const submitSignupFormValues = (
   callbacks: {
     readonly onAdditionalListError: (message: string) => void;
     readonly onFieldError: (message: string) => void;
+    readonly onFieldLabelErrors: (
+      errors: Readonly<Record<string, string>>
+    ) => void;
     readonly onSaved: (saved: SignupFormDraft) => void;
     readonly onSlugRequired: () => void;
     readonly onSlugTaken: () => void;
@@ -227,6 +261,33 @@ const submitSignupFormValues = (
     return;
   }
 
+  const normalizedFields = normalizeDraftFields(draft.fields);
+  const labelErrors: Record<string, string> = {};
+
+  for (const field of normalizedFields) {
+    if (field.label === null) {
+      continue;
+    }
+
+    const decodedLabel = decodeSignupFormFieldLabel(field.label);
+
+    if (Result.isFailure(decodedLabel)) {
+      labelErrors[field.fieldKey] = schemaErrorMessage(decodedLabel.failure);
+    }
+  }
+
+  const decodedFields = decodeSignupFormFields(normalizedFields);
+
+  if (Result.isFailure(decodedFields)) {
+    if (Object.keys(labelErrors).length > 0) {
+      callbacks.onFieldLabelErrors(labelErrors);
+    } else {
+      callbacks.onFieldError(schemaErrorMessage(decodedFields.failure));
+    }
+
+    return;
+  }
+
   update.mutate(
     {
       additionalListIds: [...draft.additionalListIds],
@@ -235,7 +296,7 @@ const submitSignupFormValues = (
       consentText: decoded.consentText === "" ? null : decoded.consentText,
       description: decoded.description === "" ? null : decoded.description,
       enabled: draft.enabled,
-      fields: normalizeDraftFields(draft.fields),
+      fields: decodedFields.success,
       heading: decoded.heading === "" ? null : decoded.heading,
       redirectUrl: decoded.redirectUrl === "" ? null : decoded.redirectUrl,
       slug: decoded.slug === "" ? null : decoded.slug,
@@ -430,13 +491,17 @@ const botProtectionNoteFor = (captchaMode: SignupForm["captchaMode"]) => {
 const SignupFormEditor = ({
   availableFields,
   availableLists,
+  fieldsLoadError,
   list,
+  listsLoadError,
   organization,
   signupForm,
 }: {
-  availableFields: readonly ContactField[];
-  availableLists: readonly List[];
+  availableFields: readonly ContactField[] | undefined;
+  availableLists: readonly List[] | undefined;
+  fieldsLoadError?: SectionLoadError | undefined;
   list: List;
+  listsLoadError?: SectionLoadError | undefined;
   organization: Organization;
   signupForm: SignupForm;
 }) => {
@@ -451,6 +516,10 @@ const SignupFormEditor = ({
   const utmSwitchLabelId = useId();
   const utmSwitchDescId = useId();
   const [fieldError, setFieldError] = useState<string | undefined>();
+
+  const [fieldLabelErrors, setFieldLabelErrors] = useState<
+    Readonly<Record<string, string>>
+  >({});
 
   const [additionalListError, setAdditionalListError] = useState<
     string | undefined
@@ -506,6 +575,7 @@ const SignupFormEditor = ({
     }
 
     setFieldError(undefined);
+    setFieldLabelErrors({});
     setAdditionalListError(undefined);
   };
 
@@ -547,6 +617,7 @@ const SignupFormEditor = ({
         {
           onAdditionalListError: setAdditionalListError,
           onFieldError: setFieldError,
+          onFieldLabelErrors: setFieldLabelErrors,
           onSaved: (savedDraft) => {
             synced.markSaved(savedDraft);
             form.reset({
@@ -650,6 +721,7 @@ const SignupFormEditor = ({
           onSubmit={(event) => {
             clearSlugSubmitError();
             setFieldError(undefined);
+            setFieldLabelErrors({});
             setAdditionalListError(undefined);
             submitForm(event, form);
           }}
@@ -819,7 +891,9 @@ const SignupFormEditor = ({
           <SignupFormCustomFieldsSection
             availableFields={availableFields}
             error={fieldError}
+            fieldLabelErrors={fieldLabelErrors}
             fields={selectedFields}
+            loadError={fieldsLoadError}
             onChange={(next) => {
               synced.setDraft((current) => ({ ...current, fields: next }));
               clearUpdateError();
@@ -830,6 +904,7 @@ const SignupFormEditor = ({
             availableLists={availableLists}
             currentListId={list.id}
             error={additionalListError}
+            loadError={listsLoadError}
             onChange={(next) => {
               synced.setDraft((current) => ({
                 ...current,
@@ -923,7 +998,9 @@ const SignupFormEditor = ({
           </div>
 
           <SignupFormSpamProtectionField
-            instanceUsesTurnstile={signupForm.captchaMode === "turnstile"}
+            instanceUsesTurnstile={
+              signupForm.defaultCaptchaMode === "turnstile"
+            }
             onChange={(next) => {
               synced.setDraft((current) => ({
                 ...current,
@@ -969,10 +1046,19 @@ export const SignupFormPage = ({
 }) => {
   const listQuery = useList(organization.id, listId);
   const formQuery = useSignupForm(organization.id, listId);
-  const fieldsQuery = useContactFields(organization.id);
-  const listsQuery = useLists(organization.id);
 
-  if (loadingFirstTime(listQuery) || loadingFirstTime(formQuery)) {
+  const fieldsQuery = useContactFields(organization.id, {
+    retryWhenFailed: false,
+  });
+
+  const listsQuery = useLists(organization.id, { retryWhenFailed: false });
+
+  if (
+    loadingFirstTime(listQuery) ||
+    loadingFirstTime(formQuery) ||
+    loadingFirstTime(fieldsQuery) ||
+    loadingFirstTime(listsQuery)
+  ) {
     return <PageAreaLoading label="Loading signup form" />;
   }
 
@@ -1015,6 +1101,32 @@ export const SignupFormPage = ({
 
   const list = listQuery.data;
 
+  const fieldsLoadError: SectionLoadError | undefined =
+    fieldsQuery.data === undefined
+      ? {
+          onRetry: () => {
+            void fieldsQuery.refetch();
+          },
+          retrying: fieldsQuery.isFetching,
+          title: fieldsQuery.isError
+            ? contactFieldsFailureMessage(fieldsQuery.error)
+            : "Custom fields didn’t load.",
+        }
+      : undefined;
+
+  const listsLoadError: SectionLoadError | undefined =
+    listsQuery.data === undefined
+      ? {
+          onRetry: () => {
+            void listsQuery.refetch();
+          },
+          retrying: listsQuery.isFetching,
+          title: listsQuery.isError
+            ? listsFailureMessage(listsQuery.error)
+            : "Additional lists didn’t load.",
+        }
+      : undefined;
+
   return (
     <PageFrame>
       <div className="mq-capped">
@@ -1035,10 +1147,12 @@ export const SignupFormPage = ({
           title="Signup form"
         />
         <SignupFormEditor
-          availableFields={fieldsQuery.data ?? []}
-          availableLists={listsQuery.data ?? []}
+          availableFields={fieldsQuery.data}
+          availableLists={listsQuery.data}
+          fieldsLoadError={fieldsLoadError}
           key={list.id}
           list={list}
+          listsLoadError={listsLoadError}
           organization={organization}
           signupForm={formQuery.data}
         />

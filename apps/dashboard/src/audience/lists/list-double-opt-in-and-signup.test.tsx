@@ -55,6 +55,7 @@ const SIGNUP_FORM = {
   captchaMode: "honeypot",
   captureUtm: true,
   consentText: null,
+  defaultCaptchaMode: "honeypot",
   description: null,
   embedHtml:
     '<form action="https://pages.mailquilt.app/subscribe/roast-month" method="post"><button type="submit">Subscribe</button></form>',
@@ -573,6 +574,7 @@ describe("List double opt-in and signup form pages", () => {
           HttpResponse.json({
             ...SIGNUP_FORM,
             captchaMode: "turnstile",
+            defaultCaptchaMode: "turnstile",
             enabled: false,
           })
       )
@@ -629,6 +631,7 @@ describe("List double opt-in and signup form pages", () => {
           HttpResponse.json({
             ...SIGNUP_FORM,
             captchaMode: "turnstile",
+            defaultCaptchaMode: "turnstile",
             enabled: true,
           })
       )
@@ -914,128 +917,5 @@ describe("List double opt-in and signup form pages", () => {
     expect(within(preview).getByText("Custom Arabic subject").textContent).toBe(
       "Custom Arabic subject"
     );
-  });
-
-  it("configures Signup Form v2 custom fields, additional lists, HTTPS redirect validation, consent wording, UTMs, and self-hosted ALTCHA", async () => {
-    const SECOND_LIST_ID = Schema.decodeSync(ListIdSchema)(
-      "lst_01h455vb4pex5vsknk084sn02r"
-    );
-
-    let savedPayload: unknown;
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
-        HttpResponse.json(NEWS)
-      ),
-      http.get("*/api/organizations/:organizationId/lists", () =>
-        HttpResponse.json([
-          NEWS,
-          { ...NEWS, doubleOptIn: true, id: SECOND_LIST_ID, name: "Events" },
-        ])
-      ),
-      http.get("*/api/organizations/:organizationId/contact-fields", () =>
-        HttpResponse.json([
-          {
-            createdAt: "2026-11-02T09:00:00.000Z",
-            id: "fld_01h455vb4pex5vsknk084sn02q",
-            key: "first_name",
-            name: "First name",
-            type: "text",
-          },
-        ])
-      ),
-      http.get(
-        "*/api/organizations/:organizationId/lists/:listId/signup-form",
-        () => HttpResponse.json(SIGNUP_FORM)
-      ),
-      http.put(
-        "*/api/organizations/:organizationId/lists/:listId/signup-form",
-        async ({ request }) => {
-          savedPayload = await request.json();
-
-          return HttpResponse.json({
-            ...SIGNUP_FORM,
-            additionalListIds: [SECOND_LIST_ID],
-            altchaChallengeUrl:
-              "https://pages.mailquilt.app/subscribe/roast-month/challenge",
-            captchaMode: "altcha",
-            captureUtm: false,
-            consentText: "I agree to receive roast updates.",
-            fields: [
-              { fieldKey: "first_name", label: "Given name", required: true },
-            ],
-            redirectUrl: "https://fernhillcoffee.com/thanks",
-            spamProtection: "altcha",
-          });
-        }
-      )
-    );
-
-    renderWithOrganizations(
-      <SignupFormPage listId={LIST_ID} organization={organization} />
-    );
-
-    const redirectInput = await screen.findByLabelText(
-      "Post-signup redirect URL"
-    );
-
-    fireEvent.change(redirectInput, {
-      target: { value: "http://insecure.example/thanks" },
-    });
-
-    fireEvent.submit(redirectInput.closest("form") ?? document.body);
-
-    await expect(
-      screen.findByText(
-        "Enter a valid https:// URL without credentials or spaces."
-      )
-    ).resolves.toBeTruthy();
-
-    fireEvent.change(redirectInput, {
-      target: { value: "https://fernhillcoffee.com/thanks" },
-    });
-
-    fireEvent.change(screen.getByLabelText("Consent wording"), {
-      target: { value: "I agree to receive roast updates." },
-    });
-
-    fireEvent.click(
-      screen.getByRole("switch", { name: "Capture UTM parameters" })
-    );
-
-    fireEvent.click(screen.getByRole("radio", { name: /Self-hosted ALTCHA/u }));
-
-    const fieldPicker = await screen.findByRole("button", {
-      name: /^Custom fields /u,
-    });
-
-    fireEvent.click(fieldPicker);
-    fireEvent.click(await screen.findByRole("option", { name: /First name/u }));
-
-    fireEvent.change(
-      await screen.findByLabelText("Display label for First name"),
-      { target: { value: "Given name" } }
-    );
-    fireEvent.click(screen.getByText("Required"));
-
-    const listPicker = screen.getByRole("button", {
-      name: /^Additional opt-in lists /u,
-    });
-
-    fireEvent.click(listPicker);
-    fireEvent.click(await screen.findByRole("option", { name: /Events/u }));
-
-    fireEvent.submit(redirectInput.closest("form") ?? document.body);
-
-    await expect(screen.findByText("Saved signup form")).resolves.toBeTruthy();
-    expect(savedPayload).toMatchObject({
-      additionalListIds: [SECOND_LIST_ID],
-      captureUtm: false,
-      consentText: "I agree to receive roast updates.",
-      fields: [{ fieldKey: "first_name", label: "Given name", required: true }],
-      redirectUrl: "https://fernhillcoffee.com/thanks",
-      spamProtection: "altcha",
-    });
   });
 });

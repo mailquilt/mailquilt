@@ -1,4 +1,4 @@
-import { Button, Checkbox, Input, LinkButton } from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, Input, LinkButton } from "@cloudflare/kumo";
 import type {
   ContactField,
   List,
@@ -8,15 +8,54 @@ import type {
 } from "@repo/domain";
 import {
   MAX_SIGNUP_FORM_ADDITIONAL_LISTS,
+  MAX_SIGNUP_FORM_FIELD_LABEL_LENGTH,
   MAX_SIGNUP_FORM_FIELDS,
 } from "@repo/domain";
 import { useId, useMemo } from "react";
 
 import { SquareChip } from "../../brand/quilt-block.tsx";
 import { CaretDownIcon, CaretUpIcon, XIcon } from "../../icons/icons.tsx";
+import { BusyButton } from "../../layout/busy-button.tsx";
 import { CardRadioGroup, Radio } from "../../layout/radio.tsx";
 import { SearchablePicker } from "../../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../../layout/searchable-picker.tsx";
+
+/** Error and retry handler shown when an auxiliary section list fails to load. */
+export interface SectionLoadError {
+  readonly onRetry: () => void;
+  readonly retrying: boolean;
+  readonly title: string;
+}
+
+const EMPTY_CONTACT_FIELDS: readonly ContactField[] = [];
+const EMPTY_LISTS: readonly List[] = [];
+
+const SectionLoadFailedBanner = ({
+  loadError,
+}: {
+  readonly loadError: SectionLoadError;
+}) => (
+  <Banner
+    action={
+      <BusyButton
+        busy={loadError.retrying}
+        busyLabel="Retrying…"
+        onClick={() => {
+          loadError.onRetry();
+        }}
+        size="sm"
+        type="button"
+        variant="secondary"
+      >
+        Try again
+      </BusyButton>
+    }
+    className="[&>div]:flex-wrap"
+    role="alert"
+    title={loadError.title}
+    variant="error"
+  />
+);
 
 const FIELD_TYPE_LABELS: Readonly<Record<ContactField["type"], string>> = {
   boolean: "Checkbox",
@@ -32,20 +71,25 @@ const FIELD_TYPE_LABELS: Readonly<Record<ContactField["type"], string>> = {
 export const SignupFormCustomFieldsSection = ({
   availableFields,
   error,
+  fieldLabelErrors,
   fields,
+  loadError,
   onChange,
 }: {
-  availableFields: readonly ContactField[];
+  availableFields: readonly ContactField[] | undefined;
   error?: string | undefined;
+  fieldLabelErrors?: Readonly<Record<string, string>> | undefined;
   fields: readonly SignupFormFieldConfig[];
+  loadError?: SectionLoadError | undefined;
   onChange: (next: readonly SignupFormFieldConfig[]) => void;
 }) => {
   const pickerLabelId = useId();
   const pickerId = useId();
+  const loadedFields = availableFields ?? EMPTY_CONTACT_FIELDS;
 
   const fieldByKey = useMemo(
-    () => new Map(availableFields.map((field) => [field.key, field])),
-    [availableFields]
+    () => new Map(loadedFields.map((field) => [field.key, field])),
+    [loadedFields]
   );
 
   const selectedKeys = useMemo(
@@ -55,7 +99,7 @@ export const SignupFormCustomFieldsSection = ({
 
   const remainingOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
-      availableFields
+      loadedFields
         .filter((field) => !selectedKeys.has(field.key))
         .map((field) => ({
           detail: FIELD_TYPE_LABELS[field.type],
@@ -63,7 +107,7 @@ export const SignupFormCustomFieldsSection = ({
           label: field.name,
           searchText: `${field.name} ${field.key} ${field.type}`,
         })),
-    [availableFields, selectedKeys]
+    [loadedFields, selectedKeys]
   );
 
   const moveField = (index: number, delta: -1 | 1) => {
@@ -102,173 +146,206 @@ export const SignupFormCustomFieldsSection = ({
   };
 
   const canAddMore =
-    fields.length < MAX_SIGNUP_FORM_FIELDS && remainingOptions.length > 0;
+    availableFields !== undefined &&
+    fields.length < MAX_SIGNUP_FORM_FIELDS &&
+    remainingOptions.length > 0;
+
+  let pickerOrEmpty: React.ReactNode = null;
+
+  if (loadError !== undefined) {
+    pickerOrEmpty = <SectionLoadFailedBanner loadError={loadError} />;
+  } else if (loadedFields.length === 0) {
+    pickerOrEmpty = (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-(--mq-logo-slot) px-4 py-3 text-sm text-kumo-subtle">
+        <span>No custom fields defined yet.</span>
+        <LinkButton
+          className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+          href="/contact-fields"
+          size="sm"
+          variant="secondary"
+        >
+          Manage custom fields
+        </LinkButton>
+      </div>
+    );
+  } else if (canAddMore) {
+    pickerOrEmpty = (
+      <SearchablePicker
+        aria-labelledby={pickerLabelId}
+        emptyMessage="No matching custom fields"
+        id={pickerId}
+        itemPlural="fields"
+        itemSingular="field"
+        label="Custom fields"
+        mode="single"
+        onSelect={(fieldKey) => {
+          const definition = fieldByKey.get(fieldKey);
+
+          if (definition === undefined) {
+            return;
+          }
+
+          onChange([
+            ...fields,
+            {
+              fieldKey: definition.key,
+              label: null,
+              required: false,
+            },
+          ]);
+        }}
+        options={remainingOptions}
+        searchPlaceholder="Search custom fields"
+        triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+        triggerValue="Add a custom field"
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-3 border-t border-kumo-hairline pt-5">
       <div className="flex flex-col gap-1">
-        <label
-          className="text-base font-medium text-kumo-strong"
-          htmlFor={pickerId}
-          id={pickerLabelId}
-        >
-          Custom fields
-        </label>
+        {canAddMore ? (
+          <label
+            className="text-base font-medium text-kumo-strong"
+            htmlFor={pickerId}
+            id={pickerLabelId}
+          >
+            Custom fields
+          </label>
+        ) : (
+          <span
+            className="text-base font-medium text-kumo-strong"
+            id={pickerLabelId}
+          >
+            Custom fields
+          </span>
+        )}
         <p className="text-sm text-kumo-subtle">
           Collect Organization custom fields alongside email. Visitors can also
           pre-fill fields via URL query parameters.
         </p>
       </div>
 
-      {availableFields.length === 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-(--mq-logo-slot) px-4 py-3 text-sm text-kumo-subtle">
-          <span>No custom fields defined yet.</span>
-          <LinkButton
-            className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
-            href="/contact-fields"
-            size="sm"
-            variant="secondary"
-          >
-            Manage custom fields
-          </LinkButton>
-        </div>
-      ) : (
-        <>
-          {canAddMore ? (
-            <SearchablePicker
-              aria-labelledby={pickerLabelId}
-              emptyMessage="No matching custom fields"
-              id={pickerId}
-              itemPlural="fields"
-              itemSingular="field"
-              label="Custom fields"
-              mode="single"
-              onSelect={(fieldKey) => {
-                const definition = fieldByKey.get(fieldKey);
+      {pickerOrEmpty}
 
-                if (definition === undefined) {
-                  return;
-                }
+      {fields.length > 0 ? (
+        <div className="divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline bg-kumo-base">
+          {fields.map((entry, index) => {
+            const definition = fieldByKey.get(entry.fieldKey);
+            const displayName = definition?.name ?? entry.fieldKey;
 
-                onChange([
-                  ...fields,
-                  {
-                    fieldKey: definition.key,
-                    label: null,
-                    required: false,
-                  },
-                ]);
-              }}
-              options={remainingOptions}
-              searchPlaceholder="Search custom fields"
-              triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-              triggerValue="Add a custom field"
-            />
-          ) : null}
+            const typeLabel =
+              definition === undefined
+                ? "Field"
+                : FIELD_TYPE_LABELS[definition.type];
 
-          {fields.length > 0 ? (
-            <div className="divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline bg-kumo-base">
-              {fields.map((entry, index) => {
-                const definition = fieldByKey.get(entry.fieldKey);
-                const displayName = definition?.name ?? entry.fieldKey;
+            const labelInputId = `${pickerId}-lbl-${entry.fieldKey}`;
+            const labelError = fieldLabelErrors?.[entry.fieldKey];
+            const labelErrorId = `${labelInputId}-err`;
 
-                const typeLabel =
-                  definition === undefined
-                    ? "Field"
-                    : FIELD_TYPE_LABELS[definition.type];
-
-                const labelInputId = `${pickerId}-lbl-${entry.fieldKey}`;
-
-                return (
-                  <div
-                    className="flex flex-col gap-3 px-3.5 py-3"
-                    key={entry.fieldKey}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-kumo-strong">
-                          {displayName}
-                        </span>
-                        <SquareChip>{typeLabel}</SquareChip>
-                        <span className="mq-inline-mono text-xs text-kumo-subtle">
-                          {entry.fieldKey}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        {fields.length > 1 ? (
-                          <>
-                            <Button
-                              aria-label={`Move ${displayName} up`}
-                              className="size-8 justify-center px-0 max-sm:size-10 pointer-coarse:size-10"
-                              disabled={index === 0}
-                              icon={CaretUpIcon}
-                              onClick={() => moveField(index, -1)}
-                              size="sm"
-                              type="button"
-                              variant="ghost"
-                            />
-                            <Button
-                              aria-label={`Move ${displayName} down`}
-                              className="size-8 justify-center px-0 max-sm:size-10 pointer-coarse:size-10"
-                              disabled={index === fields.length - 1}
-                              icon={CaretDownIcon}
-                              onClick={() => moveField(index, 1)}
-                              size="sm"
-                              type="button"
-                              variant="ghost"
-                            />
-                          </>
-                        ) : null}
+            return (
+              <div
+                className="flex flex-col gap-3 px-3.5 py-3"
+                key={entry.fieldKey}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-kumo-strong">
+                      {displayName}
+                    </span>
+                    <SquareChip>{typeLabel}</SquareChip>
+                    <span className="mq-inline-mono text-xs text-kumo-subtle">
+                      {entry.fieldKey}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {fields.length > 1 ? (
+                      <>
                         <Button
-                          aria-label={`Remove ${displayName}`}
+                          aria-label={`Move ${displayName} up`}
                           className="size-8 justify-center px-0 max-sm:size-10 pointer-coarse:size-10"
-                          icon={XIcon}
-                          onClick={() => removeField(index)}
+                          disabled={index === 0}
+                          icon={CaretUpIcon}
+                          onClick={() => moveField(index, -1)}
                           size="sm"
                           type="button"
                           variant="ghost"
                         />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-4">
-                      <div className="min-w-0 flex-1">
-                        <label className="sr-only" htmlFor={labelInputId}>
-                          Display label for {displayName}
-                        </label>
-                        <Input
-                          aria-label={`Display label for ${displayName}`}
-                          className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-                          id={labelInputId}
-                          onChange={(event) => {
-                            const raw = event.target.value;
-
-                            updateField(index, {
-                              label: raw === "" ? null : raw,
-                            });
-                          }}
-                          placeholder={`Label (defaults to "${displayName}")`}
+                        <Button
+                          aria-label={`Move ${displayName} down`}
+                          className="size-8 justify-center px-0 max-sm:size-10 pointer-coarse:size-10"
+                          disabled={index === fields.length - 1}
+                          icon={CaretDownIcon}
+                          onClick={() => moveField(index, 1)}
                           size="sm"
-                          value={entry.label ?? ""}
+                          type="button"
+                          variant="ghost"
                         />
-                      </div>
-                      <div className="inline-flex min-h-9 shrink-0 items-center max-sm:min-h-11 pointer-coarse:min-h-11">
-                        <Checkbox
-                          checked={entry.required}
-                          label="Required"
-                          onCheckedChange={(checked) => {
-                            updateField(index, { required: checked });
-                          }}
-                        />
-                      </div>
-                    </div>
+                      </>
+                    ) : null}
+                    <Button
+                      aria-label={`Remove ${displayName}`}
+                      className="size-8 justify-center px-0 max-sm:size-10 pointer-coarse:size-10"
+                      icon={XIcon}
+                      onClick={() => removeField(index)}
+                      size="sm"
+                      type="button"
+                      variant="ghost"
+                    />
                   </div>
-                );
-              })}
-            </div>
-          ) : null}
-        </>
-      )}
+                </div>
+
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:gap-4">
+                  <div className="min-w-0 flex-1">
+                    <label className="sr-only" htmlFor={labelInputId}>
+                      Display label for {displayName}
+                    </label>
+                    <Input
+                      aria-describedby={
+                        labelError === undefined ? undefined : labelErrorId
+                      }
+                      aria-invalid={labelError === undefined ? undefined : true}
+                      aria-label={`Display label for ${displayName}`}
+                      className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                      id={labelInputId}
+                      maxLength={MAX_SIGNUP_FORM_FIELD_LABEL_LENGTH}
+                      onChange={(event) => {
+                        const raw = event.target.value;
+
+                        updateField(index, {
+                          label: raw === "" ? null : raw,
+                        });
+                      }}
+                      placeholder={`Label (defaults to "${displayName}")`}
+                      size="sm"
+                      value={entry.label ?? ""}
+                    />
+                    {labelError === undefined ? null : (
+                      <p
+                        className="mt-1 text-sm text-kumo-danger"
+                        id={labelErrorId}
+                        role="alert"
+                      >
+                        {labelError}
+                      </p>
+                    )}
+                  </div>
+                  <div className="inline-flex min-h-9 shrink-0 items-center max-sm:min-h-11 pointer-coarse:min-h-11">
+                    <Checkbox
+                      checked={entry.required}
+                      label="Required"
+                      onCheckedChange={(checked) => {
+                        updateField(index, { required: checked });
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
 
       {error === undefined ? null : (
         <p className="text-sm text-kumo-danger" role="alert">
@@ -287,21 +364,24 @@ export const SignupFormAdditionalListsSection = ({
   availableLists,
   currentListId,
   error,
+  loadError,
   onChange,
   selectedListIds,
 }: {
-  availableLists: readonly List[];
+  availableLists: readonly List[] | undefined;
   currentListId: ListId;
   error?: string | undefined;
+  loadError?: SectionLoadError | undefined;
   onChange: (next: readonly ListId[]) => void;
   selectedListIds: readonly ListId[];
 }) => {
   const pickerLabelId = useId();
   const pickerId = useId();
+  const loadedLists = availableLists ?? EMPTY_LISTS;
 
   const otherLists = useMemo(
-    () => availableLists.filter((item) => item.id !== currentListId),
-    [availableLists, currentListId]
+    () => loadedLists.filter((item) => item.id !== currentListId),
+    [loadedLists, currentListId]
   );
 
   const listById = useMemo(
@@ -328,95 +408,111 @@ export const SignupFormAdditionalListsSection = ({
   );
 
   const canAddMore =
+    availableLists !== undefined &&
     selectedListIds.length < MAX_SIGNUP_FORM_ADDITIONAL_LISTS &&
     remainingOptions.length > 0;
+
+  let pickerOrEmpty: React.ReactNode = null;
+
+  if (loadError !== undefined) {
+    pickerOrEmpty = <SectionLoadFailedBanner loadError={loadError} />;
+  } else if (otherLists.length === 0) {
+    pickerOrEmpty = (
+      <p className="text-sm text-kumo-subtle">
+        Create another list to offer multi-list opt-in checkboxes here.
+      </p>
+    );
+  } else if (canAddMore) {
+    pickerOrEmpty = (
+      <SearchablePicker
+        aria-labelledby={pickerLabelId}
+        emptyMessage="No matching lists"
+        id={pickerId}
+        itemPlural="lists"
+        itemSingular="list"
+        label="Additional opt-in lists"
+        mode="single"
+        onSelect={(id) => {
+          const matched = otherLists.find((item) => item.id === id);
+
+          if (matched === undefined) {
+            return;
+          }
+
+          onChange([...selectedListIds, matched.id]);
+        }}
+        options={remainingOptions}
+        searchPlaceholder="Search lists"
+        triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+        triggerValue="Add an optional list"
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-3 border-t border-kumo-hairline pt-5">
       <div className="flex flex-col gap-1">
-        <label
-          className="text-base font-medium text-kumo-strong"
-          htmlFor={pickerId}
-          id={pickerLabelId}
-        >
-          Additional opt-in lists
-        </label>
+        {canAddMore ? (
+          <label
+            className="text-base font-medium text-kumo-strong"
+            htmlFor={pickerId}
+            id={pickerLabelId}
+          >
+            Additional opt-in lists
+          </label>
+        ) : (
+          <span
+            className="text-base font-medium text-kumo-strong"
+            id={pickerLabelId}
+          >
+            Additional opt-in lists
+          </span>
+        )}
         <p className="text-sm text-kumo-subtle">
           Let visitors optionally subscribe to other lists in this organization
           from the same form.
         </p>
       </div>
 
-      {otherLists.length === 0 ? (
-        <p className="text-sm text-kumo-subtle">
-          Create another list to offer multi-list opt-in checkboxes here.
-        </p>
-      ) : (
-        <>
-          {canAddMore ? (
-            <SearchablePicker
-              aria-labelledby={pickerLabelId}
-              emptyMessage="No matching lists"
-              id={pickerId}
-              itemPlural="lists"
-              itemSingular="list"
-              label="Additional opt-in lists"
-              mode="single"
-              onSelect={(id) => {
-                const matched = otherLists.find((item) => item.id === id);
+      {pickerOrEmpty}
 
-                if (matched === undefined) {
-                  return;
-                }
+      {selectedListIds.length > 0 ? (
+        <div className="divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline bg-kumo-base">
+          {selectedListIds.map((listId) => {
+            const item = listById.get(listId);
+            const label = item?.name ?? listId;
 
-                onChange([...selectedListIds, matched.id]);
-              }}
-              options={remainingOptions}
-              searchPlaceholder="Search lists"
-              triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-              triggerValue="Add an optional list"
-            />
-          ) : null}
-
-          {selectedListIds.length > 0 ? (
-            <div className="divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline bg-kumo-base">
-              {selectedListIds.map((listId) => {
-                const item = listById.get(listId);
-                const label = item?.name ?? listId;
-
-                return (
-                  <div
-                    className="flex items-center justify-between gap-3 px-3.5 py-2.5"
-                    key={listId}
-                  >
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-kumo-strong">
-                        {label}
-                      </span>
-                      {item === undefined ? null : (
-                        <SquareChip>
-                          {item.doubleOptIn ? "Double opt-in" : "Single opt-in"}
-                        </SquareChip>
-                      )}
-                    </div>
-                    <Button
-                      aria-label={`Remove ${label}`}
-                      className="size-8 justify-center px-0 max-sm:size-10 pointer-coarse:size-10"
-                      icon={XIcon}
-                      onClick={() =>
-                        onChange(selectedListIds.filter((id) => id !== listId))
-                      }
-                      size="sm"
-                      type="button"
-                      variant="ghost"
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          ) : null}
-        </>
-      )}
+            return (
+              <div
+                className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                key={listId}
+              >
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="text-sm font-medium text-kumo-strong">
+                    {label}
+                  </span>
+                  {item === undefined ? null : (
+                    <SquareChip>
+                      {item.doubleOptIn ? "Double opt-in" : "Single opt-in"}
+                    </SquareChip>
+                  )}
+                </div>
+                <Button
+                  aria-label={`Remove ${label}`}
+                  className="size-8 justify-center px-0 max-sm:size-10 pointer-coarse:size-10"
+                  icon={XIcon}
+                  onClick={() =>
+                    onChange(selectedListIds.filter((id) => id !== listId))
+                  }
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                />
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
 
       {error === undefined ? null : (
         <p className="text-sm text-kumo-danger" role="alert">

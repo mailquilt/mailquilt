@@ -353,7 +353,7 @@ layer(TestApp, { timeout: 90_000 })(
           assert.strictEqual(secondOkRes.status, 303);
 
           const signedTokens = yield* SignedTokens;
-          const expiredSalt = "deadbeef0000?expires=1";
+          const expiredSalt = "deadbeef0000?expires=1&";
 
           const expiredChallengeHash = createHash("sha256")
             .update(`${expiredSalt}0`)
@@ -533,6 +533,211 @@ layer(TestApp, { timeout: 90_000 })(
 
           assert.strictEqual(confirmedEvent?.consentArtifactId, doiArtifact.id);
           assert.isNotNull(doiArtifact.payload.confirmationEmail);
+
+          yield* client.organizations.delete({ params });
+        })
+    );
+
+    it.effect(
+      "never overwrites existing Contact custom fields on anonymous re-submit and leaves unsubscribed Contacts untouched",
+      () =>
+        Effect.gen(function* testSignupCustomFieldOverwriteProtection() {
+          const client = yield* signedInClient;
+
+          const org = yield* client.organizations.create({
+            payload: { name: "Field Guard Org" },
+          });
+
+          const params = { organizationId: org.id };
+
+          const list = yield* client.lists.create({
+            params,
+            payload: { doubleOptIn: false, name: "Updates" },
+          });
+
+          const bonusList = yield* client.lists.create({
+            params,
+            payload: { doubleOptIn: false, name: "Bonus" },
+          });
+
+          yield* client.contactFields.create({
+            params,
+            payload: { key: "first_name", name: "First name", type: "text" },
+          });
+
+          yield* client.contactFields.create({
+            params,
+            payload: { key: "company", name: "Company", type: "text" },
+          });
+
+          yield* client.lists.updateSignupForm({
+            params: { ...params, listId: list.id },
+            payload: {
+              additionalListIds: [bonusList.id],
+              enabled: true,
+              fields: [
+                { fieldKey: "first_name", label: null, required: false },
+                { fieldKey: "company", label: null, required: false },
+              ],
+              slug: "field-guard-updates",
+              spamProtection: "none",
+            },
+          });
+
+          const freshEmail = uniqueEmail();
+
+          const freshRes = yield* postForm("field-guard-updates", [
+            ["email", freshEmail],
+            ["field_first_name", "Ada"],
+          ]);
+
+          assert.strictEqual(freshRes.status, 303);
+
+          const [freshContact] = (yield* client.contacts.list({
+            params,
+            query: { search: freshEmail },
+          })).contacts;
+
+          assert.isDefined(freshContact);
+          assert.deepStrictEqual(freshContact?.fields, { first_name: "Ada" });
+
+          const resubmitSameList = yield* postForm("field-guard-updates", [
+            ["email", freshEmail],
+            ["field_first_name", "Spoofed"],
+            ["field_company", "Injected Corp"],
+          ]);
+
+          assert.strictEqual(resubmitSameList.status, 303);
+
+          const [afterSameList] = (yield* client.contacts.list({
+            params,
+            query: { search: freshEmail },
+          })).contacts;
+
+          assert.deepStrictEqual(afterSameList?.fields, { first_name: "Ada" });
+
+          const subscribeBonus = yield* postForm("field-guard-updates", [
+            ["email", freshEmail],
+            ["field_first_name", "Still Spoofed"],
+            ["field_company", "Analytical Engines"],
+            ["additional_list_ids", bonusList.id],
+          ]);
+
+          assert.strictEqual(subscribeBonus.status, 303);
+
+          const [afterBonus] = (yield* client.contacts.list({
+            params,
+            query: { search: freshEmail },
+          })).contacts;
+
+          assert.deepStrictEqual(afterBonus?.fields, {
+            company: "Analytical Engines",
+            first_name: "Ada",
+          });
+
+          const unsubEmail = uniqueEmail();
+
+          const unsubCreated = yield* client.contacts.create({
+            params,
+            payload: {
+              email: unsubEmail,
+              fields: { first_name: "Grace" },
+              listIds: [list.id],
+            },
+          });
+
+          yield* client.contacts.unsubscribe({
+            params: {
+              ...params,
+              contactId: unsubCreated.id,
+              listId: list.id,
+            },
+          });
+
+          const unsubResubmit = yield* postForm("field-guard-updates", [
+            ["email", unsubEmail],
+            ["field_first_name", "Overwritten"],
+            ["field_company", "Unauthorized"],
+          ]);
+
+          assert.strictEqual(unsubResubmit.status, 303);
+
+          const [afterUnsubResubmit] = (yield* client.contacts.list({
+            params,
+            query: { search: unsubEmail },
+          })).contacts;
+
+          assert.deepStrictEqual(afterUnsubResubmit?.fields, {
+            first_name: "Grace",
+          });
+
+          yield* client.organizations.delete({ params });
+        })
+    );
+
+    it.effect(
+      "invalidates cached /subscribe/:slug when a custom field is renamed or deleted",
+      () =>
+        Effect.gen(function* testContactFieldCacheInvalidation() {
+          const client = yield* signedInClient;
+          const fetch = yield* AppFetch;
+
+          const org = yield* client.organizations.create({
+            payload: { name: "Cache Bust Org" },
+          });
+
+          const params = { organizationId: org.id };
+
+          const list = yield* client.lists.create({
+            params,
+            payload: { doubleOptIn: false, name: "Digest" },
+          });
+
+          const field = yield* client.contactFields.create({
+            params,
+            payload: { key: "role_title", name: "Job title", type: "text" },
+          });
+
+          yield* client.lists.updateSignupForm({
+            params: { ...params, listId: list.id },
+            payload: {
+              enabled: true,
+              fields: [{ fieldKey: "role_title", label: null, required: true }],
+              slug: "cache-bust-digest",
+              spamProtection: "none",
+            },
+          });
+
+          const fetchPageHtml = () =>
+            Effect.promise(async () => {
+              const res = await fetch(`${APP_URL}/subscribe/cache-bust-digest`);
+
+              return res.text();
+            });
+
+          const firstHtml = yield* fetchPageHtml();
+
+          assert.include(firstHtml, "Job title");
+          assert.include(firstHtml, 'name="field_role_title"');
+
+          yield* client.contactFields.update({
+            params: { ...params, contactFieldId: field.id },
+            payload: { name: "Role or department" },
+          });
+
+          const renamedHtml = yield* fetchPageHtml();
+
+          assert.include(renamedHtml, "Role or department");
+          assert.notInclude(renamedHtml, "Job title");
+
+          yield* client.contactFields.remove({
+            params: { ...params, contactFieldId: field.id },
+          });
+
+          const deletedHtml = yield* fetchPageHtml();
+
+          assert.notInclude(deletedHtml, 'name="field_role_title"');
+          assert.notInclude(deletedHtml, "Role or department");
 
           yield* client.organizations.delete({ params });
         })

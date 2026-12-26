@@ -21,7 +21,8 @@ export const MAX_SIGNUP_FORM_FIELDS = 20;
 /** Maximum optional additional Lists a signup form can offer as opt-in checkboxes. */
 export const MAX_SIGNUP_FORM_ADDITIONAL_LISTS = 10;
 
-const MAX_SIGNUP_FORM_FIELD_LABEL_LENGTH = 100;
+/** Maximum length of an optional display label override on a signup form custom field. */
+export const MAX_SIGNUP_FORM_FIELD_LABEL_LENGTH = 100;
 const MAX_SIGNUP_FORM_REDIRECT_URL_LENGTH = 2048;
 const MAX_SIGNUP_FORM_CONSENT_TEXT_LENGTH = 2000;
 
@@ -133,7 +134,8 @@ export const SignupFormSuccessMessage = Schema.Trim.check(
   noNulCharacters
 );
 
-const SignupFormFieldLabel = Schema.Trim.check(
+/** Optional custom display label override for a signup form custom field. */
+export const SignupFormFieldLabel = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a field label." }),
   Schema.isMaxLength(MAX_SIGNUP_FORM_FIELD_LABEL_LENGTH, {
     message: `Use at most ${MAX_SIGNUP_FORM_FIELD_LABEL_LENGTH} characters.`,
@@ -220,6 +222,7 @@ export const SignupFormSpamProtectionSchema = Schema.Literals([
 export type SignupFormSpamProtection =
   typeof SignupFormSpamProtectionSchema.Type;
 
+const DefaultCaptchaModeSchema = Schema.Literals(["turnstile", "honeypot"]);
 const CaptchaModeSchema = Schema.Literals(["turnstile", "honeypot", "altcha"]);
 
 /**
@@ -233,6 +236,7 @@ export class SignupForm extends Schema.Class<SignupForm>("SignupForm")({
   captchaMode: CaptchaModeSchema,
   captureUtm: Schema.Boolean,
   consentText: Schema.NullOr(SignupFormConsentText),
+  defaultCaptchaMode: DefaultCaptchaModeSchema,
   description: Schema.NullOr(SignupFormDescription),
   embedHtml: Schema.NullOr(Schema.String),
   enabled: Schema.Boolean,

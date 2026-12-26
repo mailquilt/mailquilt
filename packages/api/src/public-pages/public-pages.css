@@ -709,8 +709,13 @@ body {
   white-space: pre-wrap;
 }
 .mq-altcha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
   width: 100%;
   max-width: 20rem;
+  padding-inline: 12px;
   border-radius: 8px;
   border: 1px solid var(--mq-control-border, var(--color-kumo-line));
   background: var(--color-kumo-elevated);
@@ -721,10 +726,11 @@ body {
 }
 .mq-altcha-row {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 10px;
   min-height: 44px;
-  padding: 8px 12px;
+  padding-block: 8px;
   cursor: pointer;
   color: var(--text-color-kumo-strong);
   font-size: var(--text-base);
@@ -738,6 +744,10 @@ body {
   accent-color: var(--color-kumo-brand);
   cursor: pointer;
 }
+.mq-altcha-check[aria-disabled="true"] {
+  cursor: progress;
+  opacity: 0.7;
+}
 .mq-altcha-check:focus-visible {
   outline: 2px solid var(--color-kumo-focus);
   outline-offset: 2px;
@@ -747,9 +757,13 @@ body {
   min-width: 0;
 }
 .mq-altcha-status {
+  padding-block: 4px;
   font-size: var(--text-xs);
   font-weight: 500;
   color: var(--text-color-kumo-subtle);
+}
+.mq-altcha-status:empty {
+  display: none;
 }
 .mq-altcha[data-state="error"] .mq-altcha-status {
   color: var(--text-color-kumo-danger, var(--mq-danger-button));

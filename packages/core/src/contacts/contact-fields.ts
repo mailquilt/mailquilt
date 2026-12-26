@@ -6,8 +6,9 @@ import type {
   ContactFieldNotFound,
   ContactFieldType,
 } from "@repo/domain";
-import { Context, Effect } from "effect";
+import { Context, Effect, Option } from "effect";
 
+import { SignupPageCache } from "../lists/signup-page-cache.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
@@ -85,14 +86,28 @@ export const getContactField = (id: ContactFieldId) =>
 export const updateContactField = (id: ContactFieldId, name: string) =>
   Effect.gen(function* updateOrganizationContactField() {
     const contactFields = yield* ContactFields;
+    const organizationId = yield* currentOrganizationId;
+    const updated = yield* contactFields.update(id, name);
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
 
-    return yield* contactFields.update(id, name);
+    if (Option.isSome(signupCache)) {
+      signupCache.value.invalidateOrganization(organizationId);
+    }
+
+    return updated;
   });
 
 /** Deletes a Contact custom field definition and all stored values for it. */
 export const removeContactField = (id: ContactFieldId) =>
   Effect.gen(function* removeOrganizationContactField() {
     const contactFields = yield* ContactFields;
+    const organizationId = yield* currentOrganizationId;
 
     yield* contactFields.remove(id);
+
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isSome(signupCache)) {
+      signupCache.value.invalidateOrganization(organizationId);
+    }
   });
