@@ -18,6 +18,7 @@ import { submitForm } from "../forms/submit-form.ts";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import { Breakable } from "../layout/breakable.tsx";
 import {
+  LettermintSections,
   MailgunSections,
   PostmarkSections,
   SendGridSections,
@@ -52,6 +53,7 @@ import {
   ConnectionFormValues,
   FIELD,
   formFlagsFor,
+  hasLettermintTargetChanged,
   hasPostmarkTargetChanged,
   hasRegionChanged,
   mailgunDomainChanged,
@@ -374,6 +376,14 @@ export const ConnectionForm = ({
   const postmarkTargetChanged = (values: typeof form.state.values) =>
     hasPostmarkTargetChanged(connection, values.postmarkMessageStream);
 
+  const lettermintTargetChanged = (values: typeof form.state.values) =>
+    hasLettermintTargetChanged(
+      connection,
+      values.lettermintTransactionalRoute,
+      values.lettermintBroadcastRoute,
+      values.lettermintSandboxRoute
+    );
+
   const requireNewSignInIfServerChanged = () => {
     if (
       form.getFieldValue("signIn") === "keep" &&
@@ -408,6 +418,15 @@ export const ConnectionForm = ({
       postmarkTargetChanged(form.state.values)
     ) {
       form.setFieldValue("postmarkTokenChoice", "new");
+    }
+  };
+
+  const requireNewLettermintTokenIfTargetChanged = () => {
+    if (
+      form.getFieldValue("lettermintTokenChoice") === "keep" &&
+      lettermintTargetChanged(form.state.values)
+    ) {
+      form.setFieldValue("lettermintTokenChoice", "new");
     }
   };
 
@@ -500,6 +519,22 @@ export const ConnectionForm = ({
   };
 
   const sectionsByProvider: Record<Provider, React.ReactNode> = {
+    lettermint: (
+      <LettermintSections
+        assistantOrgId={assistantOrgId}
+        clearDiscoveredDomain={clearDiscoveredDomain}
+        connection={connection}
+        form={form}
+        lettermintTargetChanged={lettermintTargetChanged}
+        named={named}
+        nested={nested}
+        onDiscoveredDomain={onDiscoveredDomain}
+        requireNewLettermintTokenIfTargetChanged={
+          requireNewLettermintTokenIfTargetChanged
+        }
+        showWebhooks={showWebhooks}
+      />
+    ),
     mailgun: (
       <MailgunSections
         assistantOrgId={assistantOrgId}

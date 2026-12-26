@@ -1,5 +1,8 @@
 import { Banner, Button, Input } from "@cloudflare/kumo";
 import type {
+  LettermintAccountInspection,
+  LettermintDiscoveredDomain,
+  LettermintDiscoveredRoute,
   MailgunAccountInspection,
   MailgunDiscoveredDomain,
   MailgunRegion,
@@ -17,6 +20,7 @@ import type {
 import {
   AwsRoleArn,
   DomainName,
+  LettermintCredentials,
   MailgunCredentials,
   PostmarkCredentials,
   SendFailed,
@@ -34,6 +38,7 @@ import {
   matchApiError,
   rateLimitedMessage,
 } from "../api-errors.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { ArrowSquareOutIcon, WarningIcon } from "../icons/icons.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import {
@@ -222,15 +227,14 @@ export const SmtpPresetStrip = ({
                 aria-hidden="true"
                 className="mt-0.5 size-4 shrink-0"
               />
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <p className="font-semibold">
-                  Transactional email only (not for campaigns)
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="flex flex-wrap items-center gap-2 font-semibold">
+                  <span>{active.label} is transactional only</span>
+                  <SquareChip>Transactional only</SquareChip>
                 </p>
                 <p>
-                  Cloudflare Email Sending prohibits bulk and marketing email
-                  and has no open or click tracking. Use this connection for
-                  Transactional Messages only, and connect Amazon SES, Mailgun,
-                  Postmark, or SendGrid for Campaigns.
+                  {active.transactionalOnlyReason ??
+                    "Use this SMTP relay for Transactional Messages only, not as a Campaigns default."}
                 </p>
               </div>
             </div>
@@ -252,6 +256,10 @@ const decodePostmarkCredentials =
 
 const decodeSendGridCredentials =
   Schema.decodeUnknownResult(SendGridCredentials);
+
+const decodeLettermintCredentials = Schema.decodeUnknownResult(
+  LettermintCredentials
+);
 
 const firstSchemaError = (error: Schema.SchemaError) =>
   error.message.split("\n")[0] ?? error.message;
@@ -2132,6 +2140,298 @@ export const SendGridVerifyAndDiscover = ({
             onPickDomain(item, discovered);
           }}
           selectedDomain={selectedDomain}
+        />
+      )}
+    </div>
+  );
+};
+
+const LETTERMINT_DASHBOARD_URL = "https://dash.lettermint.co";
+
+const lettermintRouteTypeLabel = (
+  routeType: typeof LettermintDiscoveredRoute.Type.routeType
+) => {
+  if (routeType === "broadcast") {
+    return "Broadcast";
+  }
+
+  if (routeType === "sandbox") {
+    return "Sandbox";
+  }
+
+  return "Transactional";
+};
+
+const LettermintInspectionSummary = ({
+  inspection,
+  onPickDomain,
+  onPickRoute,
+  selectedBroadcastRoute,
+  selectedDomain,
+  selectedSandboxRoute,
+  selectedTransactionalRoute,
+}: {
+  readonly inspection: typeof LettermintAccountInspection.Type;
+  readonly onPickDomain: (
+    domain: typeof LettermintDiscoveredDomain.Type,
+    discovered?: DiscoveredSendingDomain
+  ) => void;
+  readonly onPickRoute: (route: typeof LettermintDiscoveredRoute.Type) => void;
+  readonly selectedBroadcastRoute?: string | undefined;
+  readonly selectedDomain?: string | undefined;
+  readonly selectedSandboxRoute?: string | undefined;
+  readonly selectedTransactionalRoute?: string | undefined;
+}) => (
+  <div className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+    <DoneLine>Lettermint EU API token verified.</DoneLine>
+
+    {inspection.routes.length > 0 ? (
+      <div className="flex flex-col gap-2">
+        <p className="text-sm font-medium text-kumo-strong">
+          Discovered Lettermint routes. Choose one to fill its route slug.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {inspection.routes.map((route) => {
+            const isSelected =
+              (route.routeType === "transactional" &&
+                selectedTransactionalRoute === route.id) ||
+              (route.routeType === "broadcast" &&
+                selectedBroadcastRoute === route.id) ||
+              (route.routeType === "sandbox" &&
+                selectedSandboxRoute === route.id);
+
+            const typeLabel = lettermintRouteTypeLabel(route.routeType);
+
+            return (
+              <Button
+                aria-label={`${route.id} (${typeLabel})`}
+                aria-pressed={isSelected}
+                className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal"
+                key={route.id}
+                onClick={() => onPickRoute(route)}
+                size="sm"
+                type="button"
+                variant={isSelected ? "primary" : "secondary"}
+              >
+                <Breakable value={route.id} /> ({typeLabel})
+              </Button>
+            );
+          })}
+        </div>
+      </div>
+    ) : (
+      <p className="text-sm text-kumo-subtle">
+        No routes were returned for this token. Enter your Transactional and
+        optional Broadcast route slugs below.
+      </p>
+    )}
+
+    {inspection.canListDomains && inspection.domains.length > 0 ? (
+      <div className="flex flex-col gap-2 border-t border-kumo-hairline pt-2.5">
+        <p className="text-sm font-medium text-kumo-strong">
+          Discovered sending domains. Choose one to fill Sender and DKIM.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {inspection.domains.map((item) => {
+            const [firstSelector, ...otherSelectors] = item.dkimSelectors;
+            const isSelected = selectedDomain === item.domain;
+
+            const discovered: DiscoveredSendingDomain | undefined =
+              firstSelector === undefined
+                ? undefined
+                : {
+                    dkimSelectors: [firstSelector, ...otherSelectors],
+                    domain: item.domain,
+                    returnPath: item.returnPath,
+                  };
+
+            const dnsLabel = [
+              item.dns.dkim ? "DKIM" : null,
+              item.dns.spf ? "SPF" : null,
+              item.dns.dmarc ? "DMARC" : null,
+            ]
+              .filter((part): part is string => part !== null)
+              .join(", ");
+
+            const verifiedSuffix = dnsLabel === "" ? "" : ` (${dnsLabel})`;
+
+            const statusSuffix = item.verified
+              ? verifiedSuffix
+              : ` (${item.state})`;
+
+            return (
+              <Button
+                aria-label={`${item.domain}${item.verified ? "" : ` (${item.state})`}`}
+                aria-pressed={isSelected}
+                className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal"
+                key={item.domain}
+                onClick={() => onPickDomain(item, discovered)}
+                size="sm"
+                type="button"
+                variant={isSelected ? "primary" : "secondary"}
+              >
+                <Breakable value={item.domain} />
+                {statusSuffix}
+              </Button>
+            );
+          })}
+        </div>
+      </div>
+    ) : null}
+  </div>
+);
+
+/** Live Lettermint API token verification + route and domain discovery assistant. */
+export const LettermintVerifyAndDiscover = ({
+  getValues,
+  onPickDomain,
+  onPickRoute,
+  onResetDiscovery,
+  organizationId,
+  resetKey,
+}: {
+  readonly getValues: () => {
+    readonly apiToken: string;
+    readonly broadcastRoute: string;
+    readonly sandboxRoute: string;
+    readonly transactionalRoute: string;
+  };
+  readonly onPickDomain: (
+    domain: typeof LettermintDiscoveredDomain.Type,
+    discovered?: DiscoveredSendingDomain
+  ) => void;
+  readonly onPickRoute: (route: typeof LettermintDiscoveredRoute.Type) => void;
+  readonly onResetDiscovery?: () => void;
+  readonly organizationId: OrganizationId;
+  readonly resetKey: string;
+}) => {
+  const inspect = useInspectProviderConnection(organizationId);
+  const { isPending: inspectPending, reset: resetInspect } = inspect;
+  const [localError, setLocalError] = useState<string>();
+
+  const [inspection, setInspection] =
+    useState<typeof LettermintAccountInspection.Type>();
+
+  const [selectedDomain, setSelectedDomain] = useState<string>();
+  const [inspectedResetKey, setInspectedResetKey] = useState<string>();
+  const lastResetKey = useRef(resetKey);
+
+  useEffect(() => {
+    if (lastResetKey.current !== resetKey) {
+      lastResetKey.current = resetKey;
+      setLocalError(undefined);
+      setInspection(undefined);
+      setSelectedDomain(undefined);
+      setInspectedResetKey(undefined);
+      onResetDiscovery?.();
+
+      if (!inspectPending) {
+        resetInspect();
+      }
+    }
+  }, [inspectPending, onResetDiscovery, resetInspect, resetKey]);
+
+  const handleInspect = () => {
+    if (inspect.isPending) {
+      return;
+    }
+
+    const values = getValues();
+    const apiToken = values.apiToken.trim();
+
+    if (apiToken === "") {
+      setLocalError("Enter your Lettermint API token first.");
+
+      return;
+    }
+
+    const parsedCredentials = decodeLettermintCredentials({
+      apiToken: values.apiToken,
+    });
+
+    if (Result.isFailure(parsedCredentials)) {
+      setLocalError(firstSchemaError(parsedCredentials.failure));
+
+      return;
+    }
+
+    setLocalError(undefined);
+    setInspection(undefined);
+    setSelectedDomain(undefined);
+    onResetDiscovery?.();
+
+    const startedResetKey = resetKey;
+
+    setInspectedResetKey(startedResetKey);
+    inspect.mutate(
+      {
+        credentials: parsedCredentials.success,
+        provider: "lettermint",
+      },
+      {
+        onSuccess: (result) => {
+          if (
+            lastResetKey.current === startedResetKey &&
+            result.provider === "lettermint"
+          ) {
+            setInspection(result);
+          }
+        },
+      }
+    );
+  };
+
+  const visibleInspectError =
+    inspectedResetKey === resetKey ? inspect.error : null;
+
+  const currentValues = getValues();
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button
+          aria-disabled={inspect.isPending || undefined}
+          onClick={handleInspect}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {inspect.isPending
+            ? "Checking Lettermint token…"
+            : "Check token and discover routes"}
+        </Button>
+        <ExternalLink href={LETTERMINT_DASHBOARD_URL}>
+          Open Lettermint dashboard
+        </ExternalLink>
+      </div>
+
+      {localError === undefined ? null : (
+        <p className="text-sm text-kumo-danger" role="alert">
+          {localError}
+        </p>
+      )}
+
+      {visibleInspectError === null ? null : (
+        <Banner
+          description={inspectErrorText(visibleInspectError)}
+          role="alert"
+          title="Lettermint check failed"
+          variant="error"
+        />
+      )}
+
+      {inspection === undefined ? null : (
+        <LettermintInspectionSummary
+          inspection={inspection}
+          onPickDomain={(item, discovered) => {
+            setSelectedDomain(item.domain);
+            onPickDomain(item, discovered);
+          }}
+          onPickRoute={onPickRoute}
+          selectedBroadcastRoute={currentValues.broadcastRoute.trim()}
+          selectedDomain={selectedDomain}
+          selectedSandboxRoute={currentValues.sandboxRoute.trim()}
+          selectedTransactionalRoute={currentValues.transactionalRoute.trim()}
         />
       )}
     </div>

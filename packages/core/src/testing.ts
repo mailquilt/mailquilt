@@ -43,6 +43,11 @@ export {
 } from "./providers/cloudflare-dns-outbox.ts";
 
 export {
+  LettermintOutbox,
+  RecordingLettermintProviderLive,
+} from "./providers/lettermint/lettermint-outbox.ts";
+
+export {
   RECORDING_MAILGUN_SIGNING_KEY,
   RecordingMailgunProviderLive,
   MailgunOutbox,

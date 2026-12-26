@@ -94,6 +94,7 @@ import {
   Organizations,
   requireOrganizationNotSuspended,
 } from "../organizations/organizations.ts";
+import type { LettermintProvider } from "../providers/lettermint/lettermint-provider.ts";
 import type { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import type { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
@@ -999,6 +1000,7 @@ export const sendCampaignTest = (
     const email: Types.Mutable<OutgoingEmail> = {
       from: campaign.from,
       html: rendered.html,
+      stream: "broadcast",
       subject,
       text: rendered.text,
       to: recipient,
@@ -2012,6 +2014,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           from: batch.from,
           headers,
           html: rendered.html,
+          stream: "broadcast",
           subject: rendered.subject,
           text: rendered.text,
           to: recipient.email,
@@ -2094,6 +2097,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           | MailgunProvider
           | PostmarkProvider
           | SendGridProvider
+          | LettermintProvider
         > = Option.match(currentConnection, {
           onNone: () => Effect.fail(NO_CONNECTION),
           onSome: (opened) => sendThrough(opened, email),

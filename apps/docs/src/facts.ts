@@ -582,6 +582,12 @@ export const SUPPORTED_PROVIDERS: readonly SupportedProviderSummary[] = [
   },
   {
     feedback: "HMAC-SHA256 bounce & complaint webhooks",
+    href: "/docs/providers/lettermint",
+    name: "Lettermint (EU)",
+    setup: "100% EU · Broadcast & Transactional route & domain discovery",
+  },
+  {
+    feedback: "HMAC-SHA256 bounce & complaint webhooks",
     href: "/docs/providers/mailgun",
     name: "Mailgun",
     setup: "US & EU API · domain & DKIM discovery",
@@ -603,7 +609,7 @@ export const SUPPORTED_PROVIDERS: readonly SupportedProviderSummary[] = [
     href: "/docs/providers/smtp",
     name: "SMTP",
     setup:
-      "Presets for Resend, Brevo, M365, Cloudflare Email (transactional only) & custom relays",
+      "Presets for M365, custom relays & transactional-only presets (Cloudflare Email, Resend, Brevo)",
   },
 ] as const;
 

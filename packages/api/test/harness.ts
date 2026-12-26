@@ -50,6 +50,7 @@ import type {
   Captcha,
   DeploymentMode,
   ImapClient,
+  LettermintProvider,
   LiveContactImporter,
   MailgunProvider,
   PasswordBreachChecker,
@@ -74,6 +75,7 @@ import type {
   CloudflareDnsOutbox,
   ImapOutbox,
   InMemoryStorage,
+  LettermintOutbox,
   LiveContactImporterOutbox,
   MailgunOutbox,
   PostmarkOutbox,
@@ -91,6 +93,7 @@ import {
   RecordingAddressVerifierLive,
   RecordingCloudflareDnsLive,
   RecordingImapClientLive,
+  RecordingLettermintProviderLive,
   RecordingLiveContactImporterLive,
   RecordingMailgunProviderLive,
   RecordingPostmarkProviderLive,
@@ -186,6 +189,8 @@ type Fakes =
   | PostmarkOutbox
   | SendGridProvider
   | SendGridOutbox
+  | LettermintProvider
+  | LettermintOutbox
   | CloudflareDns
   | CloudflareDnsOutbox
   | SesNotifications
@@ -596,6 +601,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           RecordingMailgunProviderLive,
           RecordingPostmarkProviderLive,
           RecordingSendGridProviderLive,
+          RecordingLettermintProviderLive,
           RecordingCloudflareDnsLive,
           sesNotificationsFor(snsSigner),
           sesSetupConfigLayer(),

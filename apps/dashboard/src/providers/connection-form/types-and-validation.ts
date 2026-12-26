@@ -1,6 +1,7 @@
 import {
   AwsRoleArn,
   DomainName,
+  LettermintRouteId,
   MailAddress,
   MailgunRegionSchema,
   MAX_CREDENTIAL_LENGTH,
@@ -15,6 +16,8 @@ import {
   SmtpSecuritySchema,
 } from "@repo/domain";
 import type {
+  LettermintAccount,
+  LettermintTarget,
   MailgunAccount,
   MailgunRegion,
   MailgunTarget,
@@ -49,6 +52,7 @@ export const ProviderSchema = Schema.Literals([
   "mailgun",
   "postmark",
   "sendgrid",
+  "lettermint",
 ]);
 
 export const AccessKeySchema = Schema.Literals(["keep", "new"]);
@@ -62,6 +66,12 @@ export const ConnectionFormValues = Schema.Struct({
   fromEmail: MailAddress,
   fromName: SenderNameInput,
   host: Schema.String,
+  lettermintApiToken: Schema.String,
+  lettermintBroadcastRoute: Schema.String,
+  lettermintSandboxRoute: Schema.String,
+  lettermintTokenChoice: AccessKeySchema,
+  lettermintTransactionalRoute: Schema.String,
+  lettermintWebhookSecret: Schema.String,
   mailgunApiKey: Schema.String,
   mailgunApiKeyChoice: AccessKeySchema,
   mailgunDomain: Schema.String,
@@ -155,6 +165,9 @@ export const POSTMARK_CHANGED_MESSAGE =
 const SENDGRID_CHANGED_MESSAGE =
   "Enter the SendGrid API key again to save this connection.";
 
+export const LETTERMINT_CHANGED_MESSAGE =
+  "You changed a Lettermint route, so enter the Lettermint API token again. Mailquilt only sends it to the routes it was entered for.";
+
 const SES_ROLE_CHANGED_MESSAGE =
   "Region and IAM role ARN can’t be changed on an IAM role connection. Connect a new SES provider to use another Region or IAM role.";
 
@@ -203,6 +216,7 @@ export const accessKeyIssue = (value: string, missing: string) => {
 };
 
 const CREDENTIALS_MESSAGE: Record<Provider, string> = {
+  lettermint: LETTERMINT_CHANGED_MESSAGE,
   mailgun: MAILGUN_CHANGED_MESSAGE,
   postmark: POSTMARK_CHANGED_MESSAGE,
   sendgrid: SENDGRID_CHANGED_MESSAGE,
@@ -273,11 +287,49 @@ export const decodePostmarkMessageStream = Schema.decodeSync(
   PostmarkMessageStreamId
 );
 
+export const decodeLettermintRoute = Schema.decodeSync(LettermintRouteId);
+
+const decodeOptionalLettermintRoute =
+  Schema.decodeUnknownOption(LettermintRouteId);
+
+export const optionalLettermintRouteIssue = (value: string) => {
+  const trimmed = value.trim();
+
+  if (trimmed === "") {
+    return;
+  }
+
+  return decodeOptionalLettermintRoute(trimmed)._tag === "Some"
+    ? undefined
+    : issue(
+        "Use letters, numbers, hyphens, and underscores, starting with a letter or number."
+      );
+};
+
+export const optionalAccessKeyIssue = (value: string) => {
+  const trimmed = value.trim();
+
+  if (trimmed === "") {
+    return;
+  }
+
+  if (trimmed.length > MAX_CREDENTIAL_LENGTH) {
+    return issue(`Use at most ${MAX_CREDENTIAL_LENGTH} characters.`);
+  }
+
+  return HEADER_SAFE_CREDENTIAL.test(trimmed)
+    ? undefined
+    : issue("Use only printable ASCII characters without line breaks.");
+};
+
 // WARNING: every rule is a field validator; TanStack skips form-level validators while any field has an error, so their errors would arrive a round later.
 export const CHECKS = {
   fromEmail: { onSubmit: Schema.toStandardSchemaV1(MailAddress) },
   fromName: { onSubmit: Schema.toStandardSchemaV1(SenderNameInput) },
   host: { onSubmit: Schema.toStandardSchemaV1(SmtpHost) },
+  lettermintTransactionalRoute: {
+    onSubmit: Schema.toStandardSchemaV1(LettermintRouteId),
+  },
   mailgunDomain: { onSubmit: Schema.toStandardSchemaV1(DomainName) },
   name: { onSubmit: Schema.toStandardSchemaV1(ProviderConnectionName) },
   postmarkMessageStream: {
@@ -331,13 +383,24 @@ export interface SavedSendGridAccount {
   readonly emailsPerMinute?: number | null;
 }
 
-/** A connection the form edits: an SMTP server, an Amazon SES account, a Mailgun domain, a Postmark Message Stream, or a SendGrid account. */
+/** A Lettermint EU account already saved, as the API shows it: its routes and optional webhook status, never its API token. */
+export interface SavedLettermintAccount {
+  readonly name?: string;
+  readonly from: typeof Sender.Type;
+  readonly lettermint:
+    | typeof LettermintAccount.Type
+    | typeof LettermintTarget.Type;
+  readonly emailsPerMinute?: number | null;
+}
+
+/** A connection the form edits: an SMTP server, Amazon SES, Mailgun, Postmark, SendGrid, or Lettermint EU. */
 export type SavedConnection =
   | SavedServer
   | SavedSesAccount
   | SavedMailgunAccount
   | SavedPostmarkAccount
-  | SavedSendGridAccount;
+  | SavedSendGridAccount
+  | SavedLettermintAccount;
 
 export const isSes = (
   connection: SavedConnection | undefined
@@ -360,6 +423,11 @@ export const isSendGrid = (
   connection !== undefined &&
   ("sendgrid" in connection ||
     ("provider" in connection && connection.provider === "sendgrid"));
+
+export const isLettermint = (
+  connection: SavedConnection | undefined
+): connection is SavedLettermintAccount =>
+  connection !== undefined && "lettermint" in connection;
 
 export const isServer = (
   connection: SavedConnection | undefined
@@ -391,6 +459,7 @@ export const rateIssue = (rate: string) => {
 };
 
 export const NAME_EXAMPLE: Record<Provider, string> = {
+  lettermint: "Lettermint EU",
   mailgun: "Mailgun",
   postmark: "Postmark",
   sendgrid: "SendGrid",
@@ -399,6 +468,8 @@ export const NAME_EXAMPLE: Record<Provider, string> = {
 };
 
 export const RATE_DESCRIPTION: Record<Provider, string> = {
+  lettermint:
+    "Leave it empty to send as fast as Lettermint accepts them, or set a cap per minute.",
   mailgun:
     "Leave it empty to send as fast as Mailgun accepts them, or set a cap per minute.",
   postmark:
@@ -458,6 +529,7 @@ export const isAccountEmailEligible = (connection: ConnectionFormResult) =>
   (connection.provider === "ses" && connection.ses.authMode === "access-key") ||
   connection.provider === "mailgun" ||
   connection.provider === "sendgrid" ||
+  connection.provider === "lettermint" ||
   (connection.provider === "postmark" &&
     connection.postmark.streamType === "transactional");
 
@@ -477,10 +549,22 @@ export const shouldSaveAsAccountEmails = (
 export const showWebhookResetWarning = (
   named: boolean,
   connection: SavedConnection | undefined,
-  guard: "mailgun" | "postmark"
-) =>
-  named &&
-  (guard === "mailgun" ? isMailgun(connection) : isPostmark(connection));
+  guard: "lettermint" | "mailgun" | "postmark"
+) => {
+  if (!named) {
+    return false;
+  }
+
+  if (guard === "mailgun") {
+    return isMailgun(connection);
+  }
+
+  if (guard === "postmark") {
+    return isPostmark(connection);
+  }
+
+  return isLettermint(connection);
+};
 
 export const sesCredentialPartCopy = (isRole: boolean) =>
   isRole
@@ -552,6 +636,15 @@ export const PROVIDERS = [
   },
   {
     description:
+      "EU-sovereign (Netherlands, ISO 27001). Isolated Broadcast and Transactional routes with signed webhooks.",
+    label: "Lettermint (EU)",
+    recommended: false,
+    systemMailerDescription:
+      "EU-sovereign sending through a Lettermint transactional route.",
+    value: "lettermint",
+  },
+  {
+    description:
       "Native API connection with sending domain discovery and signed webhooks.",
     label: "Mailgun",
     recommended: false,
@@ -580,6 +673,7 @@ export const PROVIDERS = [
 ] as const;
 
 export const ACCOUNT_EMAIL_PROVIDER_NAME: Record<Provider, string> = {
+  lettermint: "Lettermint",
   mailgun: "Mailgun",
   postmark: "Postmark",
   sendgrid: "SendGrid",
@@ -635,6 +729,17 @@ export const hasPostmarkTargetChanged = (
   isPostmark(connection) &&
   messageStream.trim() !== connection.postmark.messageStream;
 
+export const hasLettermintTargetChanged = (
+  connection: SavedConnection | undefined,
+  transactionalRoute: string,
+  broadcastRoute: string,
+  sandboxRoute: string
+) =>
+  isLettermint(connection) &&
+  (transactionalRoute.trim() !== connection.lettermint.transactionalRoute ||
+    broadcastRoute.trim() !== (connection.lettermint.broadcastRoute ?? "") ||
+    sandboxRoute.trim() !== (connection.lettermint.sandboxRoute ?? ""));
+
 export const nextAccountEmailsState = (
   current: boolean,
   authMode: SesAuthMode
@@ -656,5 +761,6 @@ export const canShowAccountEmailsShortcut = (
   (provider === "smtp" ||
     provider === "mailgun" ||
     provider === "sendgrid" ||
+    provider === "lettermint" ||
     (provider === "ses" && !isSesRole) ||
     (provider === "postmark" && postmarkStreamType === "transactional"));

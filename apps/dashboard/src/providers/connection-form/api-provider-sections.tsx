@@ -13,6 +13,7 @@ import { FormField } from "../../forms/form-field.tsx";
 import { Radio, RadioGroup } from "../../layout/radio.tsx";
 import type { DiscoveredSendingDomain } from "../provider-assistants.tsx";
 import {
+  LettermintVerifyAndDiscover,
   MailgunVerifyAndDiscover,
   PostmarkVerifyAndDiscover,
   SendGridVerifyAndDiscover,
@@ -28,16 +29,21 @@ import {
   accessKeyIssue,
   CHECKS,
   FIELD,
+  hasLettermintTargetChanged,
   hasPostmarkTargetChanged,
+  isLettermint,
   isMailgun,
   isPostmark,
   isSendGrid,
   issue,
+  LETTERMINT_CHANGED_MESSAGE,
   MAILGUN_CHANGED_MESSAGE,
   MAILGUN_REGION_OPTIONS,
   mailgunAccountAbout,
   mailgunDomainAbout,
   mailgunDomainChanged,
+  optionalAccessKeyIssue,
+  optionalLettermintRouteIssue,
   POSTMARK_CHANGED_MESSAGE,
   POSTMARK_STREAM_TYPE_OPTIONS,
   postmarkStreamCopy,
@@ -103,6 +109,27 @@ const OptionalSendGridVerify = ({
       getValues={getValues}
       onInspectionChange={onInspectionChange}
       onPickDomain={onPickDomain}
+      onResetDiscovery={onResetDiscovery}
+      organizationId={organizationId}
+      resetKey={resetKey}
+    />
+  );
+
+const OptionalLettermintVerify = ({
+  getValues,
+  onPickDomain,
+  onPickRoute,
+  onResetDiscovery,
+  organizationId,
+  resetKey,
+}: Omit<Parameters<typeof LettermintVerifyAndDiscover>[0], "organizationId"> & {
+  organizationId?: OrganizationId | undefined;
+}) =>
+  organizationId === undefined ? null : (
+    <LettermintVerifyAndDiscover
+      getValues={getValues}
+      onPickDomain={onPickDomain}
+      onPickRoute={onPickRoute}
       onResetDiscovery={onResetDiscovery}
       organizationId={organizationId}
       resetKey={resetKey}
@@ -743,6 +770,263 @@ export const SendGridSections = ({
           <SendGridWebhookSection
             field={field}
             inspection={sendGridInspection}
+          />
+        )}
+      </form.Field>
+    </WebhookSetupPart>
+  </>
+);
+
+export const LettermintSections = ({
+  assistantOrgId,
+  clearDiscoveredDomain,
+  connection,
+  form,
+  lettermintTargetChanged,
+  named,
+  nested,
+  onDiscoveredDomain,
+  requireNewLettermintTokenIfTargetChanged,
+  showWebhooks,
+}: {
+  readonly assistantOrgId: OrganizationId | undefined;
+  readonly clearDiscoveredDomain: () => void;
+  readonly connection: SavedConnection | undefined;
+  readonly form: ConnectionFormApi;
+  readonly lettermintTargetChanged: (
+    values: typeof ConnectionFormValues.Encoded
+  ) => boolean;
+  readonly named: boolean;
+  readonly nested: boolean;
+  readonly onDiscoveredDomain:
+    | ((domain: DiscoveredSendingDomain | undefined) => void)
+    | undefined;
+  readonly requireNewLettermintTokenIfTargetChanged: () => void;
+  readonly showWebhooks: boolean;
+}) => (
+  <>
+    <Part
+      about="EU-sovereign API token (x-lettermint-token). Stored encrypted; Mailquilt never shows it again."
+      nested={nested}
+      title="API token"
+    >
+      <OptionalBlock when={isLettermint(connection)}>
+        <form.Field
+          name="lettermintTokenChoice"
+          validators={{
+            onSubmit: ({ fieldApi, value }) =>
+              value === "keep" &&
+              lettermintTargetChanged(fieldApi.form.state.values)
+                ? issue(LETTERMINT_CHANGED_MESSAGE)
+                : undefined,
+          }}
+        >
+          {(field) => (
+            <SavedSecretChoice field={field} legend="Saved API token" />
+          )}
+        </form.Field>
+      </OptionalBlock>
+      <form.Subscribe selector={(state) => state.values.lettermintTokenChoice}>
+        {(choice) =>
+          choice === "new" ? (
+            <>
+              <form.Field
+                listeners={{ onChange: clearDiscoveredDomain }}
+                name="lettermintApiToken"
+                validators={{
+                  onSubmit: ({ value }) =>
+                    accessKeyIssue(value, "Enter the Lettermint API token."),
+                }}
+              >
+                {(field) => (
+                  <PasswordField
+                    autoComplete="new-password"
+                    className={FIELD}
+                    field={field}
+                    label="Lettermint API token"
+                    size="base"
+                  />
+                )}
+              </form.Field>
+              <form.Subscribe
+                selector={(state) => state.values.lettermintApiToken}
+              >
+                {(tokenKey) => (
+                  <OptionalLettermintVerify
+                    getValues={() => ({
+                      apiToken: form.getFieldValue("lettermintApiToken"),
+                      broadcastRoute: form.getFieldValue(
+                        "lettermintBroadcastRoute"
+                      ),
+                      sandboxRoute: form.getFieldValue(
+                        "lettermintSandboxRoute"
+                      ),
+                      transactionalRoute: form.getFieldValue(
+                        "lettermintTransactionalRoute"
+                      ),
+                    })}
+                    onPickDomain={(picked, discovered) => {
+                      form.setFieldValue(
+                        "fromEmail",
+                        senderEmailForIdentity(
+                          form.getFieldValue("fromEmail"),
+                          { identity: picked.domain, type: "DOMAIN" }
+                        )
+                      );
+                      onDiscoveredDomain?.(discovered);
+                    }}
+                    onPickRoute={(route) => {
+                      if (route.routeType === "broadcast") {
+                        form.setFieldValue(
+                          "lettermintBroadcastRoute",
+                          route.id
+                        );
+                      } else if (route.routeType === "sandbox") {
+                        form.setFieldValue("lettermintSandboxRoute", route.id);
+                      } else {
+                        form.setFieldValue(
+                          "lettermintTransactionalRoute",
+                          route.id
+                        );
+                      }
+
+                      requireNewLettermintTokenIfTargetChanged();
+                    }}
+                    onResetDiscovery={clearDiscoveredDomain}
+                    organizationId={assistantOrgId}
+                    resetKey={tokenKey}
+                  />
+                )}
+              </form.Subscribe>
+            </>
+          ) : null
+        }
+      </form.Subscribe>
+    </Part>
+    <Part
+      about={
+        named
+          ? "Isolated Lettermint route slugs: Transactional Messages send through your Transactional route, and Campaigns and Automations send through your Broadcast route."
+          : "The Lettermint transactional route slug Mailquilt uses for account emails."
+      }
+      nested={nested}
+      title="Routes"
+    >
+      <form.Field
+        listeners={{
+          onChange: () => {
+            requireNewLettermintTokenIfTargetChanged();
+          },
+        }}
+        name="lettermintTransactionalRoute"
+        validators={CHECKS.lettermintTransactionalRoute}
+      >
+        {(field) => (
+          <FormField
+            autoCapitalize="none"
+            autoComplete="off"
+            className={FIELD}
+            description={
+              named
+                ? "Used for Transactional Messages, test emails, and double opt-in confirmations."
+                : "Defaults to default. Used for account emails."
+            }
+            field={field}
+            label="Transactional route"
+            placeholder="default"
+            size="base"
+            spellCheck={false}
+          />
+        )}
+      </form.Field>
+      <OptionalBlock when={named}>
+        <form.Field
+          listeners={{
+            onChange: () => {
+              requireNewLettermintTokenIfTargetChanged();
+            },
+          }}
+          name="lettermintBroadcastRoute"
+          validators={{
+            onSubmit: ({ value }) => optionalLettermintRouteIssue(value),
+          }}
+        >
+          {(field) => (
+            <FormField
+              autoCapitalize="none"
+              autoComplete="off"
+              className={FIELD}
+              description="Required for marketing Campaigns and Automations. Leave empty if this connection sends transactional mail only."
+              field={field}
+              label="Broadcast route (optional)"
+              placeholder="broadcast"
+              size="base"
+              spellCheck={false}
+            />
+          )}
+        </form.Field>
+        <form.Field
+          listeners={{
+            onChange: () => {
+              requireNewLettermintTokenIfTargetChanged();
+            },
+          }}
+          name="lettermintSandboxRoute"
+          validators={{
+            onSubmit: ({ value }) => optionalLettermintRouteIssue(value),
+          }}
+        >
+          {(field) => (
+            <FormField
+              autoCapitalize="none"
+              autoComplete="off"
+              className={FIELD}
+              description="Optional Lettermint sandbox/test route slug for safe staging checks."
+              field={field}
+              label="Sandbox route (optional)"
+              placeholder="sandbox"
+              size="base"
+              spellCheck={false}
+            />
+          )}
+        </form.Field>
+      </OptionalBlock>
+      {showWebhookResetWarning(named, connection, "lettermint") ? (
+        <form.Subscribe
+          selector={(state) => ({
+            broadcastRoute: state.values.lettermintBroadcastRoute,
+            sandboxRoute: state.values.lettermintSandboxRoute,
+            transactionalRoute: state.values.lettermintTransactionalRoute,
+          })}
+        >
+          {({ broadcastRoute, sandboxRoute, transactionalRoute }) =>
+            hasLettermintTargetChanged(
+              connection,
+              transactionalRoute,
+              broadcastRoute,
+              sandboxRoute
+            ) ? (
+              <WebhookResetWarning secretLabel="webhook signing secret" />
+            ) : null
+          }
+        </form.Subscribe>
+      ) : null}
+    </Part>
+    <WebhookSetupPart nested={nested} show={showWebhooks}>
+      <form.Field
+        name="lettermintWebhookSecret"
+        validators={{
+          onSubmit: ({ value }) => optionalAccessKeyIssue(value),
+        }}
+      >
+        {(field) => (
+          <PasswordField
+            autoComplete="new-password"
+            className={FIELD}
+            description="Optional. Paste your Lettermint webhook signing secret now to enable HMAC-SHA256 bounce and complaint verification immediately, or add it later from Bounces and complaints."
+            field={field}
+            label="Webhook signing secret (optional)"
+            size="base"
           />
         )}
       </form.Field>

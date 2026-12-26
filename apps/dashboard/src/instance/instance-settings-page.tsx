@@ -203,6 +203,7 @@ const SECURITY_NAME = {
 };
 
 const PROVIDER_NAME = {
+  lettermint: "Lettermint EU",
   mailgun: "Mailgun",
   postmark: "Postmark",
   sendgrid: "SendGrid",
@@ -211,6 +212,7 @@ const PROVIDER_NAME = {
 } as const;
 
 const SENDER_DESCRIPTION = {
+  lettermint: "Use an address on a sending domain verified in Lettermint.",
   mailgun: "Use an address on your verified Mailgun sending domain.",
   postmark:
     "Use an address on a sender signature or domain verified in Postmark.",
@@ -279,6 +281,17 @@ const EnvironmentProviderRows = ({
     return <Setting label="API key">Configured</Setting>;
   }
 
+  if (mailer.provider === "lettermint") {
+    return (
+      <>
+        <Setting label="Transactional route">
+          <Breakable value={mailer.lettermint.transactionalRoute} />
+        </Setting>
+        <Setting label="API token">Configured</Setting>
+      </>
+    );
+  }
+
   return (
     <>
       <Setting label="Server">
@@ -331,7 +344,7 @@ const SetByEnvironment = ({ mailer }: { mailer: SystemMailerSettings }) => (
 
 const mailerFailureMessage = (
   failure: Error | null,
-  provider: "smtp" | "ses" | "mailgun" | "postmark" | "sendgrid"
+  provider: "smtp" | "ses" | "mailgun" | "postmark" | "sendgrid" | "lettermint"
 ) =>
   serverFailureMessage(
     failure,
@@ -1359,6 +1372,15 @@ const readinessMailerDetail = (mailer: SystemMailerSettings | null) => {
 
   if (mailer.provider === "sendgrid") {
     return "SendGrid";
+  }
+
+  if (mailer.provider === "lettermint") {
+    return (
+      <>
+        Lettermint EU (
+        <Breakable value={mailer.lettermint.transactionalRoute} />)
+      </>
+    );
   }
 
   return (

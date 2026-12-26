@@ -11,20 +11,22 @@ In **Deliverability → Providers → Connect a provider → SMTP server**, clic
 
 <Callout
   type="tip"
-  title="Prefer native Provider Connections for Postmark, Mailgun, and SendGrid"
+  title="Prefer native Provider Connections for Lettermint, Postmark, Mailgun, and SendGrid"
 >
-  If you use **Postmark**, **Mailgun**, or **SendGrid**, connect their native
-  API Provider ([Postmark](/providers/postmark), [Mailgun](/providers/mailgun),
-  or [SendGrid](/providers/sendgrid)) instead of an SMTP relay. Native API
-  connections include automatic bounce and complaint webhooks and simpler setup.
+  If you use **Lettermint (EU)**, **Postmark**, **Mailgun**, or **SendGrid**,
+  connect their native API Provider ([Lettermint (EU)](/providers/lettermint),
+  [Postmark](/providers/postmark), [Mailgun](/providers/mailgun), or
+  [SendGrid](/providers/sendgrid)) instead of an SMTP relay. Native API
+  connections include route or stream discovery, native batch sending, and
+  verified bounce and complaint webhooks.
 </Callout>
 
 | Provider | Host | Port | Encryption | Notes |
 | --- | --- | --- | --- | --- |
 | **Postmark** | `smtp.postmarkapp.com` | `587` | `STARTTLS` | Use your Server API token for both username and password. |
 | **Mailgun** | `smtp.mailgun.org` | `587` | `STARTTLS` | For EU domains, change the host to `smtp.eu.mailgun.org`. |
-| **Resend** | `smtp.resend.com` | `587` | `STARTTLS` | Username is always `resend`; password is your Resend API key. |
-| **Brevo** | `smtp-relay.brevo.com` | `587` | `STARTTLS` | Use your Brevo SMTP login and SMTP key. |
+| **Resend** | `smtp.resend.com` | `587` | `STARTTLS` | **Transactional only.** Resend SMTP is transactional-only and not built for Mailquilt bulk Campaigns. Keep for Transactional Messages—never set as Campaigns default. Username is always `resend`; password is your Resend API key. |
+| **Brevo** | `smtp-relay.brevo.com` | `587` | `STARTTLS` | **Transactional only.** Brevo's SMTP relay is designed for transactional email rather than bulk Mailquilt Campaigns. Keep for Transactional Messages—never set as Campaigns default. Use your Brevo SMTP login and SMTP key. |
 | **SendGrid** | `smtp.sendgrid.net` | `587` | `STARTTLS` | Username is always `apikey`; password is your SendGrid API key. |
 | **Cloudflare Email** | `smtp.mx.cloudflare.net` | `465` | `TLS` | **Transactional only.** Cloudflare Email Sending prohibits bulk/marketing email and has no open or click tracking. Use only for Transactional Messages—never set as Campaigns default. Username is always `api_token`; password is a Cloudflare API token with `Email Sending: Edit`. |
 | **Microsoft 365** | `smtp.office365.com` | `587` | `STARTTLS` | Pre-fills a recommended rate of `30` emails/minute to match Microsoft 365's submission cap. |
@@ -93,9 +95,9 @@ Plain SMTP works immediately for engagement tracking and synchronous bounce clas
   Hosted SMTP relays—Amazon SES SMTP, Mailgun SMTP, Postmark SMTP, and SendGrid
   SMTP—rewrite `Return-Path` to their own bounce domains, so IMAP bounce polling
   will not catch their bounces. Use their native API connections ([Amazon
-  SES](/providers/amazon-ses), [Mailgun](/providers/mailgun),
-  [Postmark](/providers/postmark), or [SendGrid](/providers/sendgrid)) for
-  real-time webhooks and 1-click setup.
+  SES](/providers/amazon-ses), [Lettermint (EU)](/providers/lettermint),
+  [Mailgun](/providers/mailgun), [Postmark](/providers/postmark), or
+  [SendGrid](/providers/sendgrid)) for real-time webhooks and simpler setup.
 </Callout>
 
 ### Option 1: IMAP bounce mailbox polling

@@ -6,6 +6,7 @@ import {
   PostalAddress,
   SuspensionReason,
 } from "../organizations/organization.ts";
+import { LettermintTarget } from "../providers/lettermint-connection.ts";
 import { MailgunTarget } from "../providers/mailgun-connection.ts";
 import { PostmarkTarget } from "../providers/postmark-connection.ts";
 import {
@@ -70,12 +71,19 @@ const SendGridSystemMailerSettings = Schema.Struct({
   provider: Schema.Literal("sendgrid"),
 });
 
+const LettermintSystemMailerSettings = Schema.Struct({
+  ...systemMailerBasics,
+  provider: Schema.Literal("lettermint"),
+  lettermint: LettermintTarget,
+});
+
 const SystemMailerSettingsSchema = Schema.Union([
   SmtpSystemMailerSettings,
   SesSystemMailerSettings,
   MailgunSystemMailerSettings,
   PostmarkSystemMailerSettings,
   SendGridSystemMailerSettings,
+  LettermintSystemMailerSettings,
 ]);
 
 export type SystemMailerSettings = typeof SystemMailerSettingsSchema.Type;

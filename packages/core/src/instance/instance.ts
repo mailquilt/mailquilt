@@ -1,5 +1,7 @@
 import type {
   CredentialsRequired,
+  LettermintCredentials,
+  LettermintTarget,
   MailgunCredentials,
   MailgunTarget,
   PostmarkCredentials,
@@ -73,6 +75,11 @@ export type SavedSystemMailer =
   | {
       readonly provider: "sendgrid";
       readonly from: typeof Sender.Type;
+    }
+  | {
+      readonly provider: "lettermint";
+      readonly from: typeof Sender.Type;
+      readonly lettermint: typeof LettermintTarget.Type;
     };
 
 /**
@@ -108,6 +115,12 @@ export type SystemMailerChanges =
       readonly provider: "sendgrid";
       readonly from: typeof Sender.Type;
       readonly credentials: "keep" | typeof SendGridCredentials.Type;
+    }
+  | {
+      readonly provider: "lettermint";
+      readonly from: typeof Sender.Type;
+      readonly lettermint: typeof LettermintTarget.Type;
+      readonly credentials: "keep" | typeof LettermintCredentials.Type;
     };
 
 const settingsFromTarget = (target: SystemMailerTarget) => {
@@ -142,6 +155,15 @@ const settingsFromTarget = (target: SystemMailerTarget) => {
     return {
       from: target.from,
       provider: "sendgrid" as const,
+      source: "environment" as const,
+    } satisfies SystemMailerSettings;
+  }
+
+  if (target.provider === "lettermint") {
+    return {
+      from: target.from,
+      lettermint: target.lettermint,
+      provider: "lettermint" as const,
       source: "environment" as const,
     } satisfies SystemMailerSettings;
   }
@@ -187,6 +209,15 @@ const settingsFromSaved = (saved: SavedSystemMailer) => {
     return {
       from: saved.from,
       provider: "sendgrid" as const,
+      source: "settings" as const,
+    } satisfies SystemMailerSettings;
+  }
+
+  if (saved.provider === "lettermint") {
+    return {
+      from: saved.from,
+      lettermint: saved.lettermint,
+      provider: "lettermint" as const,
       source: "settings" as const,
     } satisfies SystemMailerSettings;
   }

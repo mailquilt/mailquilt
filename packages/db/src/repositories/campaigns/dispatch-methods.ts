@@ -191,15 +191,22 @@ const toCompletedSummary = (
     return;
   }
 
-  let provider: "smtp" | "ses" | "mailgun" | "postmark" | "sendgrid" | null =
-    null;
+  let provider:
+    | "smtp"
+    | "ses"
+    | "mailgun"
+    | "postmark"
+    | "sendgrid"
+    | "lettermint"
+    | null = null;
 
   if (
     finished.provider === "smtp" ||
     finished.provider === "ses" ||
     finished.provider === "mailgun" ||
     finished.provider === "postmark" ||
-    finished.provider === "sendgrid"
+    finished.provider === "sendgrid" ||
+    finished.provider === "lettermint"
   ) {
     ({ provider } = finished);
   }

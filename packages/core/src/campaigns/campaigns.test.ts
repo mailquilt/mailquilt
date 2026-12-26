@@ -56,6 +56,7 @@ import { SystemMailer } from "../instance/system-mailer.ts";
 import { Confirmations } from "../lists/confirmations.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";
+import { LettermintProvider } from "../providers/lettermint/lettermint-provider.ts";
 import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
@@ -269,6 +270,7 @@ const idleProviders = Layer.mergeAll(
   Layer.mock(SmtpProvider, {}),
   Layer.mock(SesProvider, {}),
   Layer.mock(MailgunProvider, {}),
+  Layer.mock(LettermintProvider, {}),
   Layer.mock(PostmarkProvider, {}),
   Layer.mock(SendGridProvider, {})
 );

@@ -45,10 +45,7 @@ import {
   isSesSandboxConnection,
   sesAccountConsoleUrl,
 } from "../providers/ses-sandbox.ts";
-import {
-  CLOUDFLARE_EMAIL_SMTP_HOST,
-  isCloudflareEmailSmtpConnection,
-} from "../providers/smtp-presets.ts";
+import { getTransactionalOnlySmtpPreset } from "../providers/smtp-presets.ts";
 import { audienceNamesOf, listsInWords } from "./campaign-lists.tsx";
 import { estimateForOrganization, formatClipKiB } from "./email-clip-meter.tsx";
 import { failedToCount } from "./list-choice.tsx";
@@ -571,23 +568,53 @@ const buildSpfBulkCheck = ({
   } satisfies PreflightCheck;
 };
 
-const buildCloudflareTransactionalOnlyCheck = ({
+const buildTransactionalOnlyProviderCheck = ({
+  canManage,
   connection,
   editHref,
 }: {
+  readonly canManage: boolean;
   readonly connection: ProviderConnection | undefined;
   readonly editHref: string;
 }) => {
-  if (!isCloudflareEmailSmtpConnection(connection)) {
+  if (connection?.provider === "lettermint") {
+    if (connection.lettermint.broadcastRoute !== null) {
+      return;
+    }
+
+    return {
+      action: canManage
+        ? {
+            href: `/providers/${connection.id}/edit`,
+            label: "Configure Broadcast route",
+          }
+        : {
+            href: editHref,
+            label: "Choose another provider",
+          },
+      description: `${connection.name} has no Broadcast route configured. Lettermint marketing Campaigns require a dedicated Broadcast route separate from your Transactional route.`,
+      id: "lettermint-broadcast-route",
+      mark: "fail",
+      title: "Lettermint Broadcast route missing",
+    } satisfies PreflightCheck;
+  }
+
+  if (connection?.provider !== "smtp") {
+    return;
+  }
+
+  const preset = getTransactionalOnlySmtpPreset(connection.smtp.host);
+
+  if (preset === undefined) {
     return;
   }
 
   return {
     action: { href: editHref, label: "Choose another provider" },
-    description: `${connection.name} uses Cloudflare Email Sending (${CLOUDFLARE_EMAIL_SMTP_HOST}), which prohibits bulk and marketing email and does not support open or click tracking. Switch this campaign to Amazon SES, Mailgun, Postmark, SendGrid, or a bulk-capable SMTP relay.`,
-    id: "cloudflare-transactional-only",
+    description: `${connection.name} uses ${preset.label} (${preset.host}). ${preset.transactionalOnlyReason ?? "This relay is transactional only."}`,
+    id: "transactional-only-provider",
     mark: "warn",
-    title: "Cloudflare Email is transactional only",
+    title: `${preset.label} is transactional only`,
   } satisfies PreflightCheck;
 };
 
@@ -962,13 +989,14 @@ const buildPreflightChecks = ({
     checks.push(spfBulkCheck);
   }
 
-  const cloudflareCheck = buildCloudflareTransactionalOnlyCheck({
+  const transactionalOnlyCheck = buildTransactionalOnlyProviderCheck({
+    canManage,
     connection,
     editHref,
   });
 
-  if (cloudflareCheck !== undefined) {
-    checks.push(cloudflareCheck);
+  if (transactionalOnlyCheck !== undefined) {
+    checks.push(transactionalOnlyCheck);
   }
 
   const sharedDomainCheck = buildSharedDomainCheck({

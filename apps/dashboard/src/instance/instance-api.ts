@@ -5,6 +5,8 @@ import type {
   InstanceOrganization,
   InstanceSettings,
   InstanceStatus,
+  LettermintCredentials,
+  LettermintTarget,
   MailgunCredentials,
   MailgunTarget,
   OrganizationId,
@@ -215,6 +217,12 @@ export type SystemMailerToSave =
       readonly provider: "sendgrid";
       readonly from: typeof Sender.Type;
       readonly credentials?: typeof SendGridCredentials.Type;
+    }
+  | {
+      readonly provider: "lettermint";
+      readonly from: typeof Sender.Type;
+      readonly lettermint: typeof LettermintTarget.Type;
+      readonly credentials?: typeof LettermintCredentials.Type;
     };
 
 /** Converts a provider connection payload into a System Mailer payload. */
@@ -264,6 +272,25 @@ export const systemMailerPayloadFrom = (result: ConnectionToSave) => {
             provider: "sendgrid",
           }
         : { from: result.from, provider: "sendgrid" }
+    ) satisfies SystemMailerToSave;
+  }
+
+  if (result.provider === "lettermint") {
+    const lettermint = {
+      broadcastRoute: result.lettermint.broadcastRoute,
+      sandboxRoute: result.lettermint.sandboxRoute,
+      transactionalRoute: result.lettermint.transactionalRoute,
+    };
+
+    return (
+      "credentials" in result && result.credentials !== undefined
+        ? {
+            credentials: result.credentials,
+            from: result.from,
+            lettermint,
+            provider: "lettermint",
+          }
+        : { from: result.from, lettermint, provider: "lettermint" }
     ) satisfies SystemMailerToSave;
   }
 

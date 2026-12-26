@@ -10,7 +10,9 @@ import { useEffect, useMemo } from "react";
 import {
   decodeDomainName,
   decodeHost,
+  decodeLettermintRoute,
   decodePostmarkMessageStream,
+  isLettermint,
   isMailgun,
   isPostmark,
   isSendGrid,
@@ -43,6 +45,10 @@ const providerOf = (connection?: SavedConnection) => {
 
   if (isSendGrid(connection)) {
     return "sendgrid" as const;
+  }
+
+  if (isLettermint(connection)) {
+    return "lettermint" as const;
   }
 
   return "smtp" as const;
@@ -136,10 +142,34 @@ const sendGridDefaultsFor = (connection?: SavedConnection) => {
   };
 };
 
+const lettermintDefaultsFor = (
+  connection: SavedConnection | undefined,
+  named: boolean
+) => {
+  if (!isLettermint(connection)) {
+    return {
+      lettermintBroadcastRoute: named ? "broadcast" : "",
+      lettermintSandboxRoute: "",
+      lettermintTokenChoice: "new" as const,
+      lettermintTransactionalRoute: "default",
+    };
+  }
+
+  return {
+    lettermintBroadcastRoute: connection.lettermint.broadcastRoute ?? "",
+    lettermintSandboxRoute: connection.lettermint.sandboxRoute ?? "",
+    lettermintTokenChoice: "keep" as const,
+    lettermintTransactionalRoute: connection.lettermint.transactionalRoute,
+  };
+};
+
 const ProviderDraftSchema = Schema.Struct({
   fromEmail: Schema.String,
   fromName: Schema.String,
   host: Schema.String,
+  lettermintBroadcastRoute: Schema.optionalKey(Schema.String),
+  lettermintSandboxRoute: Schema.optionalKey(Schema.String),
+  lettermintTransactionalRoute: Schema.optionalKey(Schema.String),
   mailgunDomain: Schema.String,
   mailgunRegion: MailgunRegionSchema,
   name: Schema.String,
@@ -199,6 +229,12 @@ const withProviderDraft = (
     fromEmail: draft.fromEmail,
     fromName: draft.fromName,
     host: draft.host,
+    lettermintBroadcastRoute:
+      draft.lettermintBroadcastRoute ?? values.lettermintBroadcastRoute,
+    lettermintSandboxRoute:
+      draft.lettermintSandboxRoute ?? values.lettermintSandboxRoute,
+    lettermintTransactionalRoute:
+      draft.lettermintTransactionalRoute ?? values.lettermintTransactionalRoute,
     mailgunDomain: draft.mailgunDomain,
     mailgunRegion: draft.mailgunRegion,
     name: draft.name,
@@ -211,6 +247,12 @@ const withProviderDraft = (
   } satisfies typeof ConnectionFormValues.Encoded;
 };
 
+const isExistingApiWebhookProvider = (connection?: SavedConnection) =>
+  isMailgun(connection) ||
+  isPostmark(connection) ||
+  isSendGrid(connection) ||
+  isLettermint(connection);
+
 const defaultsFor = (
   connection?: SavedConnection,
   defaultProvider: Provider = "smtp",
@@ -222,19 +264,24 @@ const defaultsFor = (
   const mailgunDefaults = mailgunDefaultsFor(connection);
   const postmarkDefaults = postmarkDefaultsFor(connection, named);
   const sendGridDefaults = sendGridDefaultsFor(connection);
+  const lettermintDefaults = lettermintDefaultsFor(connection, named);
 
   const values: typeof ConnectionFormValues.Encoded = {
     accessKey: sesDefaults.accessKey,
     accessKeyId: "",
-    autoConfigureWebhook:
-      !isMailgun(connection) &&
-      !isPostmark(connection) &&
-      !isSendGrid(connection),
+    autoConfigureWebhook: !isExistingApiWebhookProvider(connection),
     configurationSetName: sesDefaults.configurationSetName,
     emailsPerMinute: rateTextOf(connection),
     fromEmail: connection?.from.email ?? "",
     fromName: connection?.from.name ?? "",
     host: server?.smtp.host ?? "",
+    lettermintApiToken: "",
+    lettermintBroadcastRoute: lettermintDefaults.lettermintBroadcastRoute,
+    lettermintSandboxRoute: lettermintDefaults.lettermintSandboxRoute,
+    lettermintTokenChoice: lettermintDefaults.lettermintTokenChoice,
+    lettermintTransactionalRoute:
+      lettermintDefaults.lettermintTransactionalRoute,
+    lettermintWebhookSecret: "",
     mailgunApiKey: "",
     mailgunApiKeyChoice: mailgunDefaults.mailgunApiKeyChoice,
     mailgunDomain: mailgunDefaults.mailgunDomain,
@@ -365,6 +412,57 @@ const sesResultFrom = (
   return account satisfies ConnectionFormResult;
 };
 
+const lettermintResultFrom = (
+  basics: {
+    readonly emailsPerMinute: number | null;
+    readonly from: { readonly email: string; readonly name: string | null };
+    readonly name: string;
+  },
+  value: typeof ConnectionFormValues.Type,
+  named: boolean
+) => {
+  const rawBroadcast = value.lettermintBroadcastRoute.trim();
+  const rawSandbox = value.lettermintSandboxRoute.trim();
+
+  const lettermint = {
+    broadcastRoute:
+      rawBroadcast === "" ? null : decodeLettermintRoute(rawBroadcast),
+    sandboxRoute: rawSandbox === "" ? null : decodeLettermintRoute(rawSandbox),
+    transactionalRoute: decodeLettermintRoute(
+      value.lettermintTransactionalRoute
+    ),
+  };
+
+  const base = {
+    ...basics,
+    lettermint,
+    provider: "lettermint" as const,
+  };
+
+  if (value.lettermintTokenChoice === "keep") {
+    return base satisfies ConnectionFormResult;
+  }
+
+  const credentials = {
+    apiToken: Redacted.make(value.lettermintApiToken.trim()),
+  };
+
+  const rawWebhookSecret = value.lettermintWebhookSecret.trim();
+
+  if (named && rawWebhookSecret !== "") {
+    return {
+      ...base,
+      credentials,
+      webhookSecret: Redacted.make(rawWebhookSecret),
+    } satisfies ConnectionFormResult;
+  }
+
+  return {
+    ...base,
+    credentials,
+  } satisfies ConnectionFormResult;
+};
+
 export const resultFrom = (
   value: typeof ConnectionFormValues.Type,
   setupSession?: SesSetupSession,
@@ -451,6 +549,10 @@ export const resultFrom = (
         apiKey: Redacted.make(value.sendGridApiKey.trim()),
       },
     } satisfies ConnectionFormResult;
+  }
+
+  if (value.provider === "lettermint") {
+    return lettermintResultFrom(basics, value, named);
   }
 
   const server = {
@@ -556,6 +658,9 @@ export const pickDraftFields = (
   fromEmail: values.fromEmail,
   fromName: values.fromName ?? "",
   host: values.host,
+  lettermintBroadcastRoute: values.lettermintBroadcastRoute,
+  lettermintSandboxRoute: values.lettermintSandboxRoute,
+  lettermintTransactionalRoute: values.lettermintTransactionalRoute,
   mailgunDomain: values.mailgunDomain,
   mailgunRegion: values.mailgunRegion,
   name: values.name,

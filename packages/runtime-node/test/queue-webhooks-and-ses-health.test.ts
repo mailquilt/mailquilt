@@ -22,6 +22,7 @@ import {
   OperatorPostalAddress,
   Organizations,
   PollSesAccountHealth,
+  LettermintProvider,
   PostmarkProvider,
   ProcessProviderFeedback,
   ProviderConnections,
@@ -125,6 +126,7 @@ const minimalWorkerPorts = (overrides?: {
     }),
     Layer.succeed(OperatorPostalAddress, { address: Option.none() }),
     Layer.mock(Organizations, { isSuspended: Effect.succeed(false) }),
+    Layer.mock(LettermintProvider, {}),
     Layer.mock(PostmarkProvider, {}),
     overrides?.providerConnections ?? Layer.mock(ProviderConnections, {}),
     Layer.mock(ProviderSetupSessions, {

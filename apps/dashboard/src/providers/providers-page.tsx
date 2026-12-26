@@ -65,8 +65,8 @@ import {
   sesHealthSummary,
 } from "./ses-sandbox.ts";
 import {
-  CLOUDFLARE_EMAIL_SMTP_HOST,
-  isCloudflareEmailSmtpConnection,
+  getTransactionalOnlySmtpPreset,
+  isTransactionalOnlySmtpConnection,
 } from "./smtp-presets.ts";
 import { TestEmailDialog } from "./test-email-dialog.tsx";
 
@@ -91,6 +91,10 @@ const securityOf = (connection: ProviderConnection, signIn: string) => {
     return "HTTPS, with a Server API token";
   }
 
+  if (connection.provider === "lettermint") {
+    return "HTTPS, with an API token (EU)";
+  }
+
   return `${ENCRYPTION_NAME[connection.smtp.security]}, ${signIn}`;
 };
 
@@ -107,6 +111,10 @@ const hasMissingApiWebhook = (connection: ProviderConnection) => {
 
   if (connection.provider === "sendgrid") {
     return !connection.sendgrid.webhookConfigured;
+  }
+
+  if (connection.provider === "lettermint") {
+    return !connection.lettermint.webhookConfigured;
   }
 
   return false;
@@ -137,6 +145,7 @@ const ConnectButton = () => (
 );
 
 const PROVIDER_NAME: Record<ProviderConnection["provider"], string> = {
+  lettermint: "Lettermint EU",
   mailgun: "Mailgun",
   postmark: "Postmark",
   sendgrid: "SendGrid",
@@ -169,6 +178,16 @@ const sendsThrough = (connection: ProviderConnection) => {
 
   if (connection.provider === "sendgrid") {
     return "SendGrid (api.sendgrid.com)";
+  }
+
+  if (connection.provider === "lettermint") {
+    const routes = [connection.lettermint.transactionalRoute];
+
+    if (connection.lettermint.broadcastRoute !== null) {
+      routes.push(connection.lettermint.broadcastRoute);
+    }
+
+    return `Lettermint EU (${routes.join(" / ")})`;
   }
 
   return `${connection.smtp.host}:${connection.smtp.port}`;
@@ -416,18 +435,24 @@ const ConnectionActions = ({
   );
 };
 
+const isTransactionalOnlyCampaignConnection = (
+  connection: ProviderConnection
+) =>
+  isTransactionalOnlySmtpConnection(connection) ||
+  (connection.provider === "lettermint" &&
+    connection.lettermint.broadcastRoute === null);
+
 const ConnectionBadges = ({
   connection,
 }: {
   connection: ProviderConnection;
 }) => {
-  const cloudflareTransactionalOnly =
-    isCloudflareEmailSmtpConnection(connection);
+  const transactionalOnly = isTransactionalOnlyCampaignConnection(connection);
 
   if (
     !connection.defaultForCampaigns &&
     !connection.defaultForTransactional &&
-    !cloudflareTransactionalOnly
+    !transactionalOnly
   ) {
     return null;
   }
@@ -446,9 +471,7 @@ const ConnectionBadges = ({
           ) : null}
         </>
       )}
-      {cloudflareTransactionalOnly ? (
-        <SquareChip>Transactional only</SquareChip>
-      ) : null}
+      {transactionalOnly ? <SquareChip>Transactional only</SquareChip> : null}
     </span>
   );
 };
@@ -471,7 +494,8 @@ const feedbackSummary = (connection: ProviderConnection) => {
   if (
     connection.provider === "mailgun" ||
     connection.provider === "postmark" ||
-    connection.provider === "sendgrid"
+    connection.provider === "sendgrid" ||
+    connection.provider === "lettermint"
   ) {
     return hasMissingApiWebhook(connection)
       ? {
@@ -924,37 +948,77 @@ const SesSandboxBanner = ({
   );
 };
 
-const CloudflareCampaignDefaultBanner = ({
+const TransactionalOnlyCampaignDefaultBanner = ({
   connection,
 }: {
   readonly connection: ProviderConnection;
-}) => (
-  <section
-    aria-label="Cloudflare Email is transactional only"
-    className="mb-4 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) p-4 sm:px-5 sm:py-4"
-    role="alert"
-  >
-    <div className="flex items-start gap-2.5">
-      <WarningIcon
-        aria-hidden="true"
-        className="mt-0.5 size-4 shrink-0 text-(--mq-warning-text)"
-      />
-      <div className="min-w-0 flex-1 space-y-1">
-        <h2 className="text-base font-semibold text-(--mq-warning-text)">
-          {connection.name} is set as Campaigns default, but Cloudflare Email is
-          transactional only
-        </h2>
-        <p className="text-sm leading-5 text-pretty text-(--mq-warning-text)">
-          Cloudflare Email Sending ({CLOUDFLARE_EMAIL_SMTP_HOST}) prohibits bulk
-          and marketing email and does not support open or click tracking. Set a
-          bulk-capable provider (Amazon SES, Mailgun, Postmark, or SendGrid) as
-          your Campaigns default and keep Cloudflare Email for Transactional
-          Messages.
-        </p>
+}) => {
+  if (
+    connection.provider === "lettermint" &&
+    connection.lettermint.broadcastRoute === null
+  ) {
+    return (
+      <section
+        aria-label="Lettermint Broadcast route missing"
+        className="mb-4 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) p-4 sm:px-5 sm:py-4"
+        role="alert"
+      >
+        <div className="flex items-start gap-2.5">
+          <WarningIcon
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-(--mq-warning-text)"
+          />
+          <div className="min-w-0 flex-1 space-y-1">
+            <h2 className="text-base font-semibold text-(--mq-warning-text)">
+              {connection.name} is set as Campaigns default, but has no
+              Broadcast route configured
+            </h2>
+            <p className="text-sm leading-5 text-pretty text-(--mq-warning-text)">
+              Lettermint marketing Campaigns and Automations require a dedicated
+              Broadcast route separate from your Transactional route. Edit this
+              connection to add a Broadcast route, or choose another Campaigns
+              default.
+            </p>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (connection.provider !== "smtp") {
+    return null;
+  }
+
+  const preset = getTransactionalOnlySmtpPreset(connection.smtp.host);
+
+  if (preset === undefined) {
+    return null;
+  }
+
+  return (
+    <section
+      aria-label={`${preset.label} is transactional only`}
+      className="mb-4 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) p-4 sm:px-5 sm:py-4"
+      role="alert"
+    >
+      <div className="flex items-start gap-2.5">
+        <WarningIcon
+          aria-hidden="true"
+          className="mt-0.5 size-4 shrink-0 text-(--mq-warning-text)"
+        />
+        <div className="min-w-0 flex-1 space-y-1">
+          <h2 className="text-base font-semibold text-(--mq-warning-text)">
+            {connection.name} is set as Campaigns default, but {preset.label} is
+            transactional only
+          </h2>
+          <p className="text-sm leading-5 text-pretty text-(--mq-warning-text)">
+            {preset.transactionalOnlyReason}
+          </p>
+        </div>
       </div>
-    </div>
-  </section>
-);
+    </section>
+  );
+};
 
 const SharedDomainWarningBanner = ({
   campaignDefault,
@@ -1093,9 +1157,9 @@ export const ProvidersPage = ({
     (connection) => connection.defaultForTransactional
   );
 
-  const cloudflareCampaignDefault =
+  const transactionalOnlyCampaignDefault =
     campaignDefault !== undefined &&
-    isCloudflareEmailSmtpConnection(campaignDefault)
+    isTransactionalOnlyCampaignConnection(campaignDefault)
       ? campaignDefault
       : undefined;
 
@@ -1124,8 +1188,8 @@ export const ProvidersPage = ({
           actions={canManage ? <ConnectButton /> : undefined}
           description={
             canManage
-              ? "Connect Amazon SES, Mailgun, Postmark, SendGrid, or the SMTP server you send with."
-              : "Ask an organization admin or owner to connect Amazon SES, Mailgun, Postmark, SendGrid, or an SMTP provider."
+              ? "Connect Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or the SMTP server you send with."
+              : "Ask an organization admin or owner to connect Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or an SMTP provider."
           }
           title="No provider connected yet"
         />
@@ -1164,9 +1228,9 @@ export const ProvidersPage = ({
           <SesHealthAlertBanner connections={degradedSesConnections} />
         </div>
       ) : null}
-      {cloudflareCampaignDefault === undefined ? null : (
-        <CloudflareCampaignDefaultBanner
-          connection={cloudflareCampaignDefault}
+      {transactionalOnlyCampaignDefault === undefined ? null : (
+        <TransactionalOnlyCampaignDefaultBanner
+          connection={transactionalOnlyCampaignDefault}
         />
       )}
       <TableRegion bordered label="Providers">

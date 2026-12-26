@@ -10,6 +10,7 @@ import {
   hasRole,
 } from "@repo/domain";
 import type {
+  LettermintConnection,
   MailgunConnection,
   MailgunWebhookSetupResult,
   Organization,
@@ -60,9 +61,12 @@ import {
   useConfigureMailgunWebhooks,
   useConfigurePostmarkWebhooks,
   useConfigureSendGridWebhooks,
+  useLettermintNotificationsUrl,
   useMailgunNotificationsUrl,
   usePostmarkNotificationsUrl,
   useProviderConnections,
+  useRemoveLettermintWebhookSecret,
+  useSaveLettermintWebhookSecret,
   useSaveMailgunSigningKey,
   useSavePostmarkWebhookSecret,
   useSaveSendGridPublicKey,
@@ -394,6 +398,7 @@ const NotificationsAddress = ({
     | ReturnType<typeof useMailgunNotificationsUrl>
     | ReturnType<typeof usePostmarkNotificationsUrl>
     | ReturnType<typeof useSendGridNotificationsUrl>
+    | ReturnType<typeof useLettermintNotificationsUrl>
     | ReturnType<typeof useSmtpNotificationsUrl>;
 }) => {
   const slot = useRef<HTMLDivElement>(null);
@@ -1503,10 +1508,222 @@ const SendGridBounces = ({
   );
 };
 
+const LETTERMINT_DASHBOARD_URL = "https://dash.lettermint.co";
+
+const LettermintBounces = ({
+  address,
+  connection,
+  onManualOpenChange,
+  organization,
+}: {
+  address: ReturnType<typeof useLettermintNotificationsUrl>;
+  connection: LettermintConnection;
+  onManualOpenChange: (open: boolean) => void;
+  organization: Organization;
+}) => {
+  const saveSecret = useSaveLettermintWebhookSecret(
+    organization.id,
+    connection.id
+  );
+
+  const removeSecret = useRemoveLettermintWebhookSecret(
+    organization.id,
+    connection.id
+  );
+
+  const confirmations = useConfirmationToast();
+
+  const form = useForm({
+    defaultValues: { webhookSecret: "" },
+    onSubmit: ({ formApi, value }) => {
+      if (saveSecret.isPending) {
+        return;
+      }
+
+      if (!removeSecret.isPending) {
+        removeSecret.reset();
+      }
+
+      saveSecret.mutate(Redacted.make(value.webhookSecret.trim()), {
+        onSuccess: () => {
+          formApi.reset();
+          confirmations.add({
+            title: "Saved Lettermint webhook signing secret",
+          });
+        },
+      });
+    },
+  });
+
+  const handleRemoveSecret = () => {
+    if (removeSecret.isPending) {
+      return;
+    }
+
+    if (!saveSecret.isPending) {
+      saveSecret.reset();
+    }
+
+    removeSecret.mutate(undefined, {
+      onSuccess: () => {
+        confirmations.add({
+          title: "Removed Lettermint webhook signing secret",
+        });
+      },
+    });
+  };
+
+  const renderSecretForm = (mode: "initial" | "rotate") => (
+    <form
+      className="flex flex-col gap-3 pt-1"
+      noValidate
+      onSubmit={(event) => submitForm(event, form)}
+    >
+      <form.Field
+        listeners={{
+          onChange: () => {
+            if (saveSecret.isError) {
+              saveSecret.reset();
+            }
+          },
+        }}
+        name="webhookSecret"
+        validators={{
+          onSubmit: ({ value }) =>
+            signingSecretIssue(value, "Lettermint webhook signing secret"),
+        }}
+      >
+        {(field) => (
+          <PasswordField
+            autoComplete="new-password"
+            className={SIGNING_KEY_FIELD}
+            field={field}
+            label="Lettermint webhook signing secret"
+            size="base"
+          />
+        )}
+      </form.Field>
+      <RecentSignInDisclosure action="Saving a Lettermint webhook signing secret" />
+      {saveSecret.error === null ? null : (
+        <WebhookActionErrorBanner
+          action="Saving a Lettermint webhook signing secret"
+          error={saveSecret.error}
+          providerLabel="Lettermint"
+        />
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          aria-busy={saveSecret.isPending}
+          type="submit"
+          variant={mode === "initial" ? "primary" : "secondary"}
+        >
+          {webhookSubmitLabel(
+            saveSecret.isPending,
+            mode,
+            "Save signing secret",
+            "Rotate signing secret"
+          )}
+        </Button>
+        {mode === "rotate" ? (
+          <Button
+            aria-busy={removeSecret.isPending}
+            onClick={handleRemoveSecret}
+            type="button"
+            variant="secondary"
+          >
+            {removeSecret.isPending ? "Removing…" : "Remove signing secret"}
+          </Button>
+        ) : null}
+        <ConsoleLink href={LETTERMINT_DASHBOARD_URL}>
+          Open Lettermint dashboard
+        </ConsoleLink>
+      </div>
+      {removeSecret.error === null ? null : (
+        <WebhookActionErrorBanner
+          action="Removing a Lettermint webhook signing secret"
+          error={removeSecret.error}
+          providerLabel="Lettermint"
+        />
+      )}
+    </form>
+  );
+
+  const routeSummary =
+    connection.lettermint.broadcastRoute === null
+      ? `Transactional route ${connection.lettermint.transactionalRoute} (no Broadcast route)`
+      : `Transactional route ${connection.lettermint.transactionalRoute}, Broadcast route ${connection.lettermint.broadcastRoute}`;
+
+  if (connection.lettermint.webhookConfigured) {
+    return (
+      <div className="flex flex-col gap-6">
+        <section
+          aria-labelledby="lettermint-webhook-configured"
+          className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+        >
+          <h2 className="sr-only" id="lettermint-webhook-configured">
+            Lettermint webhook configured
+          </h2>
+          <DoneLine>
+            Lettermint HMAC-SHA256 webhook signing secret saved ({routeSummary})
+          </DoneLine>
+          <p className="max-w-[42rem] text-sm text-pretty text-(--mq-body)">
+            Mailquilt verifies{" "}
+            <code className="mq-inline-mono">X-Lettermint-Signature</code> over
+            each incoming hard bounce, soft bounce, and spam complaint within a
+            5-minute replay window, and enables Sample-first sending for
+            Campaigns.
+          </p>
+          <ConsoleLink href={LETTERMINT_DASHBOARD_URL}>
+            Open Lettermint dashboard
+          </ConsoleLink>
+        </section>
+        <ManualWebhookKeyDrawer
+          address={address}
+          description="View your permanent signed webhook URL, rotate the Lettermint signing secret, or remove webhook verification."
+          onOpenChange={onManualOpenChange}
+          summary="Webhook URL and signing secret"
+        >
+          {renderSecretForm("rotate")}
+        </ManualWebhookKeyDrawer>
+      </div>
+    );
+  }
+
+  return (
+    <section
+      aria-labelledby="lettermint-manual-setup"
+      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2
+          className="font-display text-display-xs font-semibold text-kumo-strong"
+          id="lettermint-manual-setup"
+        >
+          Connect Lettermint webhooks
+        </h2>
+        <SquareChip tone="warn">Signing secret needed</SquareChip>
+      </div>
+      <p className={`max-w-[42rem] ${BODY}`}>
+        In your Lettermint project ({routeSummary}), add a webhook pointing to
+        the URL below and subscribe to{" "}
+        <code className="mq-inline-mono">message.hard_bounced</code>,{" "}
+        <code className="mq-inline-mono">message.soft_bounced</code>, and{" "}
+        <code className="mq-inline-mono">message.spam_complaint</code>. Then
+        paste Lettermint’s webhook signing secret here so Mailquilt can verify{" "}
+        <code className="mq-inline-mono">X-Lettermint-Signature</code>.
+      </p>
+      <NotificationsAddress address={address} />
+      {renderSecretForm("initial")}
+    </section>
+  );
+};
+
 const BOUNCES_HEADER_DESCRIPTION: Record<
   ProviderConnection["provider"],
   string
 > = {
+  lettermint:
+    "Mailquilt verifies Lettermint bounce and spam complaint webhooks with HMAC-SHA256 (X-Lettermint-Signature) so addresses that bounce or complain stop getting Campaigns.",
   mailgun:
     "Mailquilt verifies Mailgun bounce and complaint webhooks with HMAC-SHA256 so addresses that bounce or complain stop getting Campaigns.",
   postmark:
@@ -1518,6 +1735,7 @@ const BOUNCES_HEADER_DESCRIPTION: Record<
 };
 
 const PROVIDER_DOCS_SLUGS: Record<ProviderConnection["provider"], string> = {
+  lettermint: "lettermint",
   mailgun: "mailgun",
   postmark: "postmark",
   sendgrid: "sendgrid",
@@ -1579,6 +1797,7 @@ const BouncesBody = ({
   canManage,
   connection,
   connections,
+  lettermintAddress,
   mailgunAddress,
   onManualOpenChange,
   organization,
@@ -1591,6 +1810,7 @@ const BouncesBody = ({
   canManage: boolean;
   connection: ProviderConnection | undefined;
   connections: ReturnType<typeof useProviderConnections>;
+  lettermintAddress: ReturnType<typeof useLettermintNotificationsUrl>;
   mailgunAddress: ReturnType<typeof useMailgunNotificationsUrl>;
   onManualOpenChange: (open: boolean) => void;
   organization: Organization;
@@ -1682,6 +1902,18 @@ const BouncesBody = ({
       );
     }
 
+    if (connection.provider === "lettermint") {
+      return (
+        <LettermintBounces
+          address={lettermintAddress}
+          connection={connection}
+          key={connection.id}
+          onManualOpenChange={onManualOpenChange}
+          organization={organization}
+        />
+      );
+    }
+
     return (
       <SendGridBounces
         address={sendGridAddress}
@@ -1726,6 +1958,7 @@ const neededNotificationsUrls = (
 ) => {
   if (connection === undefined || !canManage) {
     return {
+      lettermint: false,
       mailgun: false,
       postmark: false,
       sendgrid: false,
@@ -1735,6 +1968,9 @@ const neededNotificationsUrls = (
   }
 
   return {
+    lettermint:
+      connection.provider === "lettermint" &&
+      (!connection.lettermint.webhookConfigured || manualDrawerOpen),
     mailgun:
       connection.provider === "mailgun" &&
       (!connection.mailgun.webhookConfigured || manualDrawerOpen),
@@ -1838,6 +2074,12 @@ export const BouncesPage = ({
     { enabled: needed.sendgrid }
   );
 
+  const lettermintAddress = useLettermintNotificationsUrl(
+    organization.id,
+    providerConnectionId,
+    { enabled: needed.lettermint }
+  );
+
   const smtpAddress = useSmtpNotificationsUrl(
     organization.id,
     providerConnectionId,
@@ -1849,6 +2091,7 @@ export const BouncesPage = ({
     [initialNeeded.mailgun, mailgunAddress],
     [initialNeeded.postmark, postmarkAddress],
     [initialNeeded.sendgrid, sendGridAddress],
+    [initialNeeded.lettermint, lettermintAddress],
     [initialNeeded.smtp, smtpAddress],
   ]);
 
@@ -1892,6 +2135,7 @@ export const BouncesPage = ({
           canManage={canManage}
           connection={connection}
           connections={connections}
+          lettermintAddress={lettermintAddress}
           mailgunAddress={mailgunAddress}
           onManualOpenChange={(open) => {
             setManualDrawerConnectionId(open ? providerConnectionId : null);

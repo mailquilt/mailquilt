@@ -536,6 +536,7 @@ const buildOutgoingTransactionalEmail = (
         name: row.fromName,
       },
       html: row.html,
+      stream: "transactional",
       subject: row.subject,
       text: row.text,
       to: row.toEmail,

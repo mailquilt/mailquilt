@@ -39,6 +39,7 @@ import {
 } from "effect";
 
 import { scrubLogText } from "../observability/log-scrub.ts";
+import { LettermintProvider } from "../providers/lettermint/lettermint-provider.ts";
 import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
 import { sendThrough } from "../providers/provider.ts";
@@ -109,6 +110,14 @@ const toSendTarget = (target: SystemMailerTarget) => {
     } satisfies ProviderSendTarget;
   }
 
+  if (target.provider === "lettermint") {
+    return {
+      credentials: target.credentials,
+      lettermint: target.lettermint,
+      provider: "lettermint" as const,
+    } satisfies ProviderSendTarget;
+  }
+
   return {
     credentials: target.credentials,
     provider: "smtp" as const,
@@ -134,14 +143,20 @@ export const SystemMailerLive = Layer.effect(
     const mailgun = yield* MailgunProvider;
     const postmark = yield* PostmarkProvider;
     const sendgrid = yield* SendGridProvider;
+    const lettermint = yield* LettermintProvider;
 
     const sendWith = (target: SystemMailerTarget, email: SystemEmail) =>
-      sendThrough(toSendTarget(target), { ...email, from: target.from }).pipe(
+      sendThrough(toSendTarget(target), {
+        ...email,
+        from: target.from,
+        stream: "transactional",
+      }).pipe(
         Effect.provideService(SmtpProvider, smtp),
         Effect.provideService(SesProvider, ses),
         Effect.provideService(MailgunProvider, mailgun),
         Effect.provideService(PostmarkProvider, postmark),
-        Effect.provideService(SendGridProvider, sendgrid)
+        Effect.provideService(SendGridProvider, sendgrid),
+        Effect.provideService(LettermintProvider, lettermint)
       );
 
     return {
@@ -516,6 +531,10 @@ const systemMailerDetailOf = (target: SystemMailerTarget) => {
     return "SendGrid";
   }
 
+  if (target.provider === "lettermint") {
+    return `Lettermint EU (${target.lettermint.transactionalRoute})`;
+  }
+
   return `${target.smtp.host}:${target.smtp.port}`;
 };
 
@@ -568,6 +587,7 @@ export const sendSystemMailerTestEmail = (to: string) =>
     const sent = yield* sendThrough(toSendTarget(mailer.value), {
       from: mailer.value.from,
       html: rendered.html,
+      stream: "transactional",
       subject: rendered.subject,
       text: rendered.text,
       to,

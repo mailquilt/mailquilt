@@ -14,6 +14,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { LettermintProvider } from "../providers/lettermint/lettermint-provider.ts";
 import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
 import { SendDeferred } from "../providers/send-errors.ts";
@@ -174,6 +175,7 @@ const EMPTY_PROVIDERS = Layer.mergeAll(
   Layer.mock(SmtpProvider, {}),
   Layer.mock(SesProvider, {}),
   Layer.mock(MailgunProvider, {}),
+  Layer.mock(LettermintProvider, {}),
   Layer.mock(PostmarkProvider, {}),
   Layer.mock(SendGridProvider, {})
 );
@@ -304,6 +306,7 @@ describe("SystemMailerLive warning logs", () => {
                     Layer.mock(Instance, {}),
                     Layer.mock(SesProvider, {}),
                     Layer.mock(MailgunProvider, {}),
+                    Layer.mock(LettermintProvider, {}),
                     Layer.mock(PostmarkProvider, {}),
                     Layer.mock(SendGridProvider, {}),
                     Layer.mock(SmtpProvider, {

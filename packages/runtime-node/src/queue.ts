@@ -17,6 +17,7 @@ import type {
   ImapClient,
   IncomingWebhooks,
   Integrations,
+  LettermintProvider,
   MailgunProvider,
   OnboardingEmails,
   OperationalRetention,
@@ -1482,6 +1483,7 @@ type WorkerPorts =
   | ImapClient
   | IncomingWebhooks
   | Integrations
+  | LettermintProvider
   | MailgunProvider
   | OnboardingEmails
   | OperationalRetention

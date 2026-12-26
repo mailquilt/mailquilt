@@ -1,10 +1,12 @@
 import {
+  LettermintCredentials,
   MailgunCredentials,
   PostmarkCredentials,
   SendGridCredentials,
   SesCredentials,
   SmtpCredentials,
   SmtpServer,
+  StoredLettermintCredentials,
   StoredMailgunCredentials,
   StoredPostmarkCredentials,
   StoredSendGridCredentials,
@@ -31,6 +33,12 @@ const SendGridCredentialsJson = Schema.fromJsonString(SendGridCredentials);
 
 const StoredSendGridCredentialsJson = Schema.fromJsonString(
   StoredSendGridCredentials
+);
+
+const LettermintCredentialsJson = Schema.fromJsonString(LettermintCredentials);
+
+const StoredLettermintCredentialsJson = Schema.fromJsonString(
+  StoredLettermintCredentials
 );
 
 export const encodeSmtpServer = Schema.encodeEffect(SmtpServer);
@@ -96,6 +104,22 @@ export const encodeStoredSendGridCredentials = Schema.encodeEffect(
 
 export const decodeStoredSendGridCredentials = Schema.decodeEffect(
   StoredSendGridCredentialsJson
+);
+
+export const encodeLettermintCredentials = Schema.encodeEffect(
+  LettermintCredentialsJson
+);
+
+export const decodeLettermintCredentials = Schema.decodeEffect(
+  LettermintCredentialsJson
+);
+
+export const encodeStoredLettermintCredentials = Schema.encodeEffect(
+  StoredLettermintCredentialsJson
+);
+
+export const decodeStoredLettermintCredentials = Schema.decodeEffect(
+  StoredLettermintCredentialsJson
 );
 
 // WARNING: a Schema error quotes the value it failed on, here the credentials; replace it before it can reach a log.

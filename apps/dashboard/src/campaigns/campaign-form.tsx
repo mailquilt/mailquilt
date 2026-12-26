@@ -73,7 +73,7 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
-import { isCloudflareEmailSmtpConnection } from "../providers/smtp-presets.ts";
+import { getTransactionalOnlySmtpPreset } from "../providers/smtp-presets.ts";
 import {
   buildMergeTagOptions,
   literalFallbackWarning,
@@ -1491,7 +1491,9 @@ export const CampaignForm = ({
                   placeholder="Choose a connection"
                   valueLabel={connection?.name}
                 />
-                {isCloudflareEmailSmtpConnection(connection) ? (
+                {connection?.provider === "smtp" &&
+                getTransactionalOnlySmtpPreset(connection.smtp.host) !==
+                  undefined ? (
                   <div
                     className="flex items-start gap-2.5 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-2.5 text-sm leading-5 text-pretty text-(--mq-warning-text)"
                     role="note"
@@ -1501,10 +1503,27 @@ export const CampaignForm = ({
                       className="mt-0.5 size-4 shrink-0"
                     />
                     <span>
-                      Cloudflare Email Sending is transactional only. It
-                      prohibits bulk and marketing campaigns and does not
-                      support open or click tracking. Choose another provider
-                      connection for this campaign.
+                      {
+                        getTransactionalOnlySmtpPreset(connection.smtp.host)
+                          ?.transactionalOnlyReason
+                      }
+                    </span>
+                  </div>
+                ) : null}
+                {connection?.provider === "lettermint" &&
+                connection.lettermint.broadcastRoute === null ? (
+                  <div
+                    className="flex items-start gap-2.5 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-2.5 text-sm leading-5 text-pretty text-(--mq-warning-text)"
+                    role="note"
+                  >
+                    <WarningIcon
+                      aria-hidden="true"
+                      className="mt-0.5 size-4 shrink-0"
+                    />
+                    <span>
+                      {connection.name} has no Broadcast route configured. Add a
+                      Broadcast route in Providers before sending a marketing
+                      Campaign through it.
                     </span>
                   </div>
                 ) : null}

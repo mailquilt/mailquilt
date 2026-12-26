@@ -5,6 +5,7 @@ import type {
   SystemMailerTarget,
 } from "@repo/core";
 import type {
+  LettermintCredentials,
   MailgunCredentials,
   PostmarkCredentials,
   SendGridCredentials,
@@ -13,6 +14,7 @@ import type {
 } from "@repo/domain";
 import {
   CredentialsRequired,
+  LettermintTarget,
   MailgunTarget,
   normalizeSenderName,
   PostmarkTarget,
@@ -28,12 +30,14 @@ import { Base64Url } from "effect/encoding";
 
 import { Database } from "../database.ts";
 import {
+  decodeLettermintCredentials,
   decodeMailgunCredentials,
   decodePostmarkCredentials,
   decodeSendGridCredentials,
   decodeSesCredentials,
   decodeSmtpCredentials,
   decodeSmtpServer,
+  encodeLettermintCredentials,
   encodeMailgunCredentials,
   encodePostmarkCredentials,
   encodeSendGridCredentials,
@@ -66,6 +70,10 @@ const decodePostmarkTarget = Schema.decodeUnknownEffect(PostmarkTarget);
 
 const encodePostmarkTarget = Schema.encodeEffect(PostmarkTarget);
 
+const decodeLettermintTarget = Schema.decodeUnknownEffect(LettermintTarget);
+
+const encodeLettermintTarget = Schema.encodeEffect(LettermintTarget);
+
 // WARNING: a Schema error quotes the value it failed on, here the credentials; replace it before it can reach a log.
 const withoutCredentials = maskCredentialError("System Mailer");
 
@@ -89,6 +97,10 @@ type NewCredentials =
   | {
       readonly provider: "sendgrid";
       readonly credentials: typeof SendGridCredentials.Type;
+    }
+  | {
+      readonly provider: "lettermint";
+      readonly credentials: typeof LettermintCredentials.Type;
     };
 
 const enteredCredentials = (changes: SystemMailerChanges) => {
@@ -124,6 +136,13 @@ const enteredCredentials = (changes: SystemMailerChanges) => {
     });
   }
 
+  if (changes.provider === "lettermint") {
+    return Option.some<NewCredentials>({
+      credentials: changes.credentials,
+      provider: "lettermint",
+    });
+  }
+
   return Option.some<NewCredentials>({
     credentials: changes.credentials,
     provider: "smtp",
@@ -146,6 +165,10 @@ const settingsOf = (changes: SystemMailerChanges) =>
 
     if (changes.provider === "sendgrid") {
       return {};
+    }
+
+    if (changes.provider === "lettermint") {
+      return yield* encodeLettermintTarget(changes.lettermint);
     }
 
     return yield* encodeSmtpServer(changes.smtp);
@@ -172,6 +195,12 @@ const credentialsJsonOf = (target: NewCredentials) =>
       if (target.provider === "sendgrid") {
         return Option.some(
           yield* encodeSendGridCredentials(target.credentials)
+        );
+      }
+
+      if (target.provider === "lettermint") {
+        return Option.some(
+          yield* encodeLettermintCredentials(target.credentials)
         );
       }
 
@@ -246,6 +275,14 @@ const savedMailer = (row: MailerRow | undefined) =>
       });
     }
 
+    if (row.provider === "lettermint") {
+      return Option.some<SavedSystemMailer>({
+        from,
+        lettermint: yield* decodeLettermintTarget(row.settings),
+        provider: "lettermint",
+      });
+    }
+
     return Option.some<SavedSystemMailer>({
       from,
       provider: "smtp",
@@ -271,6 +308,14 @@ const sameTargetPredicate = (
 
   if (changes.provider === "postmark") {
     return sql`${instance.systemMailerSettings}->>'messageStream' = ${changes.postmark.messageStream}`;
+  }
+
+  if (changes.provider === "lettermint") {
+    return and(
+      sql`${instance.systemMailerSettings}->>'transactionalRoute' = ${changes.lettermint.transactionalRoute}`,
+      sql`coalesce(${instance.systemMailerSettings}->>'broadcastRoute', '') = ${changes.lettermint.broadcastRoute ?? ""}`,
+      sql`coalesce(${instance.systemMailerSettings}->>'sandboxRoute', '') = ${changes.lettermint.sandboxRoute ?? ""}`
+    );
   }
 
   if (changes.provider === "sendgrid") {
@@ -591,6 +636,22 @@ export const InstanceLive = Layer.effect(
               credentials,
               from: mailer.from,
               provider: "sendgrid",
+            });
+          }
+
+          if (mailer.provider === "lettermint") {
+            const credentials = yield* withoutCredentials(
+              Effect.flatMap(
+                Effect.fromOption(openedJson),
+                decodeLettermintCredentials
+              )
+            );
+
+            return Option.some<SystemMailerTarget>({
+              credentials,
+              from: mailer.from,
+              lettermint: mailer.lettermint,
+              provider: "lettermint",
             });
           }
 

@@ -37,6 +37,7 @@ const DEFAULT_CONTACT_ID = "cnt_01h455vb4pex5vsknk084sn02q";
 const DEFAULT_CAMPAIGN_ID = "cmp_01h455vb4pex5vsknk084sn02q";
 const DEFAULT_PROVIDER_ID = "pcn_01h455vb4pex5vsknk084sn02q";
 const SECOND_PROVIDER_ID = "pcn_01h455vb4pex5vsknk084sn02r";
+const THIRD_PROVIDER_ID = "pcn_01h455vb4pex5vsknk084sn02s";
 const DEFAULT_DOMAIN_ID = "sdm_01h455vb4pex5vsknk084sn02q";
 const DEFAULT_BILLING_ACCOUNT_ID = "bac_01h455vb4pex5vsknk084sn02q";
 const DEFAULT_USER_ID = "usr_01h455vb4pex5vsknk084sn02q";
@@ -273,6 +274,25 @@ export const createDefaultCaptureFixtures = ({
         security: "starttls",
       },
       webhookConfigured: false,
+    },
+    {
+      createdAt: nowIso,
+      defaultForCampaigns: false,
+      defaultForTransactional: false,
+      emailsPerMinute: 600,
+      from: {
+        email: "eu@fernhillcoffee.com",
+        name: "Fernhill Coffee EU",
+      },
+      id: THIRD_PROVIDER_ID,
+      lettermint: {
+        broadcastRoute: "broadcast",
+        sandboxRoute: null,
+        transactionalRoute: "transactional",
+        webhookConfigured: true,
+      },
+      name: "Lettermint EU",
+      provider: "lettermint",
     },
   ];
 

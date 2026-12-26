@@ -64,9 +64,9 @@ const ONE_HUNDRED = 100;
  * complaint feedback. Amazon SES qualifies unconditionally (even though
  * `SesAccount.snsConfirmedAt` tracks SNS subscription confirmation, SES remains
  * eligible for backward compatibility with existing connections); Mailgun,
- * Postmark, and SendGrid qualify only when `webhookConfigured` is `true`; SMTP
- * connections qualify when either an IMAP bounce mailbox or a signed feedback
- * webhook is configured.
+ * Postmark, SendGrid, and Lettermint qualify only when `webhookConfigured` is
+ * `true`; SMTP connections qualify when either an IMAP bounce mailbox or a
+ * signed feedback webhook is configured.
  */
 export const isFeedbackCapableConnection = (
   connection:
@@ -84,6 +84,10 @@ export const isFeedbackCapableConnection = (
     | {
         readonly provider: "sendgrid";
         readonly sendgrid: { readonly webhookConfigured: boolean };
+      }
+    | {
+        readonly lettermint: { readonly webhookConfigured: boolean };
+        readonly provider: "lettermint";
       }
     | {
         readonly bounceMailbox: object | null;
@@ -105,6 +109,10 @@ export const isFeedbackCapableConnection = (
 
   if (connection.provider === "sendgrid") {
     return connection.sendgrid.webhookConfigured;
+  }
+
+  if (connection.provider === "lettermint") {
+    return connection.lettermint.webhookConfigured;
   }
 
   return connection.bounceMailbox !== null || connection.webhookConfigured;

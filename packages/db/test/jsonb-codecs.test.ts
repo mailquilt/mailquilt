@@ -15,6 +15,7 @@ import {
   EMPTY_INCOMING_WEBHOOK_MAPPING,
   EventProperties,
   IncomingWebhookMappingSchema,
+  LettermintTarget,
   ListIdSchema,
   MailgunTarget,
   PostmarkTarget,
@@ -54,11 +55,13 @@ import {
   encodeTrackingDomainCheck,
 } from "../src/repositories/organizations.ts";
 import {
+  decodeStoredLettermintAccountJson,
   decodeStoredMailgunAccountJson,
   decodeStoredPostmarkAccountJson,
   decodeStoredSendGridAccountJson,
   decodeStoredSesAccountJson,
   encodeAccount,
+  encodeLettermintAccount,
   encodeMailgunAccount,
   encodePostmarkAccount,
   encodeSendGridAccount,
@@ -366,6 +369,11 @@ const JSONB_COLUMN_REGISTRY = {
         messageStream: "outbound",
         streamType: "transactional",
       });
+      yield* roundTripSchema(LettermintTarget, {
+        broadcastRoute: "broadcast",
+        sandboxRoute: null,
+        transactionalRoute: "transactional",
+      });
       yield* roundTripSchema(SmtpServer, {
         host: "smtp.example.com",
         port: 587,
@@ -462,6 +470,17 @@ const JSONB_COLUMN_REGISTRY = {
         {
           webhookConfigured: true,
           webhookId: "wh_123",
+        }
+      );
+
+      yield* roundTripViaJson(
+        encodeLettermintAccount,
+        decodeStoredLettermintAccountJson,
+        {
+          broadcastRoute: "broadcast",
+          sandboxRoute: "sandbox",
+          transactionalRoute: "transactional",
+          webhookConfigured: true,
         }
       );
 

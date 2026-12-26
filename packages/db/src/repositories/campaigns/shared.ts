@@ -218,6 +218,13 @@ export const connectionSupportsFeedback = (connection: {
     });
   }
 
+  if (connection.provider === "lettermint") {
+    return isFeedbackCapableConnection({
+      lettermint: { webhookConfigured: connection.providerWebhookConfigured },
+      provider: "lettermint",
+    });
+  }
+
   return false;
 };
 

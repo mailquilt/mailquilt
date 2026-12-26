@@ -1,6 +1,10 @@
 import { Schema } from "effect";
 
 import { DkimSelector, DomainName } from "../sending-domains/sending-domain.ts";
+import {
+  LettermintRouteId,
+  LettermintRouteTypeSchema,
+} from "./lettermint-connection.ts";
 import { MailgunRegionSchema } from "./mailgun-connection.ts";
 import {
   PostmarkMessageStreamId,
@@ -89,6 +93,41 @@ export const SendGridAccountInspection = Schema.Struct({
   provider: Schema.Literal("sendgrid"),
 });
 
+/** One Lettermint route discovered from `GET /v1/routes`. */
+export const LettermintDiscoveredRoute = Schema.Struct({
+  id: LettermintRouteId,
+  isDefault: Schema.Boolean,
+  name: Schema.String,
+  routeType: LettermintRouteTypeSchema,
+});
+
+const LettermintDomainDnsCheck = Schema.Struct({
+  dkim: Schema.Boolean,
+  dmarc: Schema.Boolean,
+  spf: Schema.Boolean,
+});
+
+/** One Lettermint sending domain discovered from `GET /v1/domains`. */
+export const LettermintDiscoveredDomain = Schema.Struct({
+  dkimSelectors: Schema.Array(DkimSelector),
+  dns: LettermintDomainDnsCheck,
+  domain: DomainName,
+  returnPath: Schema.NullOr(DomainName),
+  state: Schema.String,
+  verified: Schema.Boolean,
+});
+
+/** What Mailquilt learned by inspecting a Lettermint API token before saving. */
+export const LettermintAccountInspection = Schema.Struct({
+  canListDomains: Schema.Boolean,
+  canListRoutes: Schema.Boolean,
+  domains: Schema.Array(LettermintDiscoveredDomain),
+  hasBroadcastRoute: Schema.Boolean,
+  hasSandboxRoute: Schema.Boolean,
+  provider: Schema.Literal("lettermint"),
+  routes: Schema.Array(LettermintDiscoveredRoute),
+});
+
 const SmtpInspection = Schema.Struct({
   ok: Schema.Literal(true),
   provider: Schema.Literal("smtp"),
@@ -100,6 +139,7 @@ export const ProviderInspectionResult = Schema.Union([
   MailgunAccountInspection,
   PostmarkAccountInspection,
   SendGridAccountInspection,
+  LettermintAccountInspection,
   SmtpInspection,
 ]);
 
