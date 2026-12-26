@@ -946,6 +946,101 @@ export const createDefaultCaptureFixtures = ({
     ],
   };
 
+  const contactTimeline = {
+    items: [
+      {
+        automationId: null,
+        automationName: null,
+        automationRunId: null,
+        automationStepId: null,
+        botScore: 5,
+        campaignId: "cmp_01h455vb4pex5vsknk084sn02q",
+        campaignSubject: "Spring single-origin release",
+        clickClassification: "human",
+        id: "de:401",
+        kind: "link_clicked",
+        occurredAt: "2026-12-14T10:15:00.000Z",
+        summary: "https://roastery.example/spring-release",
+        title: "Link clicked",
+        url: "https://roastery.example/spring-release",
+      },
+      {
+        automationId: null,
+        automationName: null,
+        automationRunId: null,
+        automationStepId: null,
+        botScore: 92,
+        campaignId: "cmp_01h455vb4pex5vsknk084sn02q",
+        campaignSubject: "Spring single-origin release",
+        clickClassification: "bot",
+        id: "de:400",
+        kind: "link_clicked",
+        occurredAt: "2026-12-14T10:02:00.000Z",
+        summary: "https://roastery.example/manage",
+        title: "Link clicked",
+        url: "https://roastery.example/manage",
+      },
+      {
+        automationId: null,
+        automationName: null,
+        automationRunId: null,
+        automationStepId: null,
+        campaignId: "cmp_01h455vb4pex5vsknk084sn02q",
+        campaignSubject: "Spring single-origin release",
+        id: "de:399",
+        kind: "email_opened",
+        likelyMachineOpen: false,
+        occurredAt: "2026-12-14T10:01:00.000Z",
+        summary: "Spring single-origin release",
+        title: "Email opened",
+      },
+      {
+        campaignId: "cmp_01h455vb4pex5vsknk084sn02q",
+        campaignSubject: "Spring single-origin release",
+        id: "de:398",
+        kind: "campaign_sent",
+        occurredAt: "2026-12-14T09:58:00.000Z",
+        summary: "Spring single-origin release",
+        title: "Campaign sent",
+      },
+      {
+        id: "trx:trx_01h455vb4pex5vsknk084sn02q",
+        kind: "transactional_sent",
+        occurredAt: "2026-12-13T16:40:00.000Z",
+        status: "sent",
+        subject: "Your order #4092 has shipped",
+        summary: "Your order #4092 has shipped",
+        templateId: null,
+        title: "Transactional email sent",
+        transactionalMessageId: "trx_01h455vb4pex5vsknk084sn02q",
+      },
+      {
+        eventId: "evt_01h455vb4pex5vsknk084sn02q",
+        eventName: "order_completed",
+        id: "evt:evt_01h455vb4pex5vsknk084sn02q",
+        kind: "contact_event",
+        occurredAt: "2026-12-13T16:10:00.000Z",
+        properties: { currency: "USD", plan: "roasters_club", total: 64 },
+        source: "api",
+        summary: 'currency="USD", plan="roasters_club", total=64',
+        title: "order_completed",
+      },
+      {
+        action: "confirmed",
+        consentArtifactId: "art_01h455vb4pex5vsknk084sn02q",
+        id: "ce:12",
+        kind: "consent_event",
+        listId: "lst_01h455vb4pex5vsknk084sn02q",
+        listName: "Weekly newsletter",
+        occurredAt: "2026-12-10T08:15:00.000Z",
+        source: "double-opt-in",
+        summary: "Confirmed via double opt-in",
+        title: "Confirmed subscription to Weekly newsletter",
+      },
+    ],
+    nextCursor: "2026-12-10T08:15:00.000000Z~ce:12",
+  };
+
   return {
     automation,
     automationRuns,
@@ -964,6 +1059,7 @@ export const createDefaultCaptureFixtures = ({
       start: 0,
       total: 0,
     },
+    contactTimeline,
     contacts,
     health: { database: "connected" },
     instance: {
@@ -1217,6 +1313,86 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (p.endsWith("/contacts")) {
       return json(route, fixtures.contacts);
+    }
+
+    if (/\/contacts\/cnt_[a-z0-9]+\/timeline$/u.test(p)) {
+      const kind = url.searchParams.get("kind") ?? "all";
+      const all = fixtures.contactTimeline.items;
+
+      if (kind === "sends") {
+        return json(route, {
+          items: all.filter(
+            (item) =>
+              item.kind === "campaign_sent" ||
+              item.kind === "automation_sent" ||
+              item.kind === "transactional_sent"
+          ),
+          nextCursor: null,
+        });
+      }
+
+      if (kind === "engagement") {
+        return json(route, {
+          items: all.filter(
+            (item) =>
+              item.kind === "email_opened" ||
+              item.kind === "link_clicked" ||
+              item.kind === "bounced" ||
+              item.kind === "complained"
+          ),
+          nextCursor: null,
+        });
+      }
+
+      if (kind === "consent") {
+        return json(route, {
+          items: all.filter(
+            (item) =>
+              item.kind === "consent_event" || item.kind === "unsubscribed"
+          ),
+          nextCursor: null,
+        });
+      }
+
+      if (kind === "events") {
+        return json(route, {
+          items: all.filter((item) => item.kind === "contact_event"),
+          nextCursor: null,
+        });
+      }
+
+      return json(route, fixtures.contactTimeline);
+    }
+
+    if (/\/contacts\/cnt_[a-z0-9]+\/consent-events$/u.test(p)) {
+      return json(route, [
+        {
+          action: "confirmed",
+          consentArtifactId: "art_01h455vb4pex5vsknk084sn02q",
+          id: 12,
+          ipAddress: "203.0.113.42",
+          listId: "lst_01h455vb4pex5vsknk084sn02q",
+          listName: "Weekly newsletter",
+          occurredAt: "2026-12-10T08:15:00.000Z",
+          source: "double-opt-in",
+          userAgent: "Safari on macOS",
+          utm: null,
+        },
+      ]);
+    }
+
+    if (/\/contacts\/cnt_[a-z0-9]+\/events$/u.test(p)) {
+      return json(route, {
+        events: [],
+        next: null,
+        previous: null,
+        start: 0,
+        total: 0,
+      });
+    }
+
+    if (/\/contacts\/cnt_[a-z0-9]+$/u.test(p)) {
+      return json(route, fixtures.contacts.contacts[0]);
     }
 
     if (p.endsWith("/suppressions")) {

@@ -142,7 +142,11 @@ export const EventIdempotencyKey = Schema.Trim.check(
   noNulCharacters
 );
 
-const ContactEventSourceSchema = Schema.Literals(["api", "incoming-webhook"]);
+/** Contact Event ingestion source literal schema. */
+export const ContactEventSourceSchema = Schema.Literals([
+  "api",
+  "incoming-webhook",
+]);
 
 export type ContactEventSource = typeof ContactEventSourceSchema.Type;
 

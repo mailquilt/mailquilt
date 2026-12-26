@@ -114,6 +114,12 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["contacts.exportContact", requireAllScopes("contacts:read", "events:read")],
   ["contacts.get", requireScope("contacts:read")],
   [
+    "contacts.identify",
+    requireScope("contacts:write", [
+      { scope: "lists:write", when: "`listIds` is non-empty" },
+    ]),
+  ],
+  [
     "contacts.list",
     requireScope("contacts:read", [
       { scope: "lists:read", when: "`listId` is provided" },
@@ -122,11 +128,13 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ],
   ["contacts.remove", requireScope("contacts:write")],
   ["contacts.removeTag", requireAnyScope("contacts:write", "tags:write")],
+  ["contacts.timeline", requireScope("contacts:read")],
   ["contacts.unsubscribe", requireScope("contacts:write")],
   ["contacts.update", requireScope("contacts:write")],
   ["events.create", requireScope("events:write")],
   ["events.listForContact", requireScope("events:read")],
   ["events.listNames", requireScope("events:read")],
+  ["events.track", requireScope("events:write")],
   ["images.list", requireScope("campaigns:read")],
   ["images.remove", requireScope("campaigns:write")],
   ["images.upload", requireScope("campaigns:write")],
@@ -847,6 +855,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "contacts.timeline",
+    {
+      description:
+        "Returns a cursor-paged chronological Activity Timeline for a single Contact uniting Campaign, Automation, and Transactional sends, opens, classified link clicks, bounces, complaints, consent changes, and Contact Events, newest first.",
+      summary: "List Contact activity timeline",
+    },
+  ],
+  [
+    "contacts.identify",
+    {
+      description:
+        "Segment-compatible `/identify` upsert: creates or updates a Contact by `email`, `traits.email`, or `userId`, maps matching `traits` onto Organization custom fields (ignoring unknown traits), and optionally subscribes to `listIds` without ever lifting an Opt-out or re-subscribing an unsubscribed Contact.",
+      summary: "Identify (upsert) a Contact (Segment-compatible)",
+    },
+  ],
+  [
     "contacts.exportContact",
     {
       description:
@@ -916,6 +940,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Records a named Contact Event (`evt_…`) with optional shallow JSON properties (up to 32 keys, primitive values, max 4 KiB). Identifies the Contact by `contactId` or `email` (atomically auto-creating an unknown `email` with zero List Subscriptions), and deduplicates replays for 24 hours per Organization when `idempotencyKey` is provided.",
       summary: "Record a Contact Event",
+    },
+  ],
+  [
+    "events.track",
+    {
+      description:
+        "Segment-compatible `/track` event ingestion alias: normalizes Segment `event` names (e.g. `Order Completed` → `order_completed`), resolves the Contact by `contactId`, `email`, `properties.email`, or `userId` (including `user_id` custom field lookup), accepts optional `timestamp` for Segment wire compatibility while recording server receipt time, deduplicates `messageId` for 24 hours, and triggers matching Automations and Segments.",
+      summary: "Track a Contact Event (Segment-compatible)",
     },
   ],
   [
@@ -2430,6 +2462,30 @@ const OPERATION_PARAMETER_OVERRIDES = new Map<string, ParameterAnnotation>([
       example: "sent",
     },
   ],
+  [
+    "contacts.timeline:query:cursor",
+    {
+      description:
+        "Opaque composite cursor returned in `nextCursor` from the previous timeline page.",
+      example: "2026-12-14T09:18:00.123456Z~de:4096",
+    },
+  ],
+  [
+    "contacts.timeline:query:kind",
+    {
+      description:
+        "Optional activity category filter (`all`, `sends`, `engagement`, `consent`, or `events`). Defaults to `all`.",
+      example: "engagement",
+    },
+  ],
+  [
+    "contacts.timeline:query:limit",
+    {
+      description:
+        "Maximum number of timeline items to return on this page (1–50, default 25).",
+      example: "25",
+    },
+  ],
 ]);
 
 const RATE_LIMITED_RESPONSE_HEADERS = {
@@ -2562,6 +2618,18 @@ const SCHEMA_DESCRIPTIONS = new Map<string, string>([
   [
     "ContactEncoded",
     "Contact profile including email address, custom fields, List Subscriptions, Tags, Suppression state, and engagement summary.",
+  ],
+  [
+    "ContactTimelinePageEncoded",
+    "Cursor-paged chronological slice of a Contact's Activity Timeline across sends, opens, clicks, bounces, complaints, consent changes, and Contact Events.",
+  ],
+  [
+    "SegmentIdentifyPayload",
+    "Segment-compatible HTTP API `/identify` payload mapping `email`, `userId`, `traits`, and optional `listIds` onto a Mailquilt Contact.",
+  ],
+  [
+    "SegmentTrackPayload",
+    "Segment-compatible HTTP API `/track` payload mapping `event`, `email`/`userId`, `properties`, and `messageId` onto a Mailquilt Contact Event (`timestamp` is accepted for Segment wire compatibility while server receipt time is stored).",
   ],
   [
     "ContactEventEncoded",

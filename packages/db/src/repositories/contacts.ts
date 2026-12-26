@@ -66,6 +66,11 @@ import {
   suppressions,
   tags,
 } from "../schema.ts";
+import {
+  executeIdentifyContact,
+  findContactIdByUserId,
+} from "./contacts/identify.ts";
+import { loadContactTimeline } from "./contacts/timeline.ts";
 
 const decodeContact = Schema.decodeUnknownEffect(Contact);
 
@@ -1400,11 +1405,38 @@ export const ContactsLive = Layer.effect(
           })
         ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
+      findIdByUserId: (userId) =>
+        Effect.gen(function* lookupContactIdByUserId() {
+          const organization = yield* currentOrganizationId;
+
+          return yield* findContactIdByUserId(db, organization, userId);
+        }),
+
       get: (id) =>
         Effect.gen(function* getContact() {
           const organization = yield* currentOrganizationId;
 
           return yield* loadOneContact(organization, id);
+        }),
+
+      identify: (input) =>
+        Effect.gen(function* identifyContact() {
+          const organization = yield* currentOrganizationId;
+
+          return yield* executeIdentifyContact(
+            db,
+            random,
+            organization,
+            input,
+            loadOneContact
+          );
+        }),
+
+      timeline: (id, filter) =>
+        Effect.gen(function* contactTimeline() {
+          const organization = yield* currentOrganizationId;
+
+          return yield* loadContactTimeline(db, organization, id, filter);
         }),
 
       exportBatch: (filter, after, limit) =>

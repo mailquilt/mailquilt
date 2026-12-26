@@ -469,6 +469,33 @@ export type {
 } from "./contacts/consent-event.ts";
 
 export {
+  ContactTimelineCategorySchema,
+  ContactTimelineCursor,
+  ContactTimelineLimit,
+  ContactTimelinePage,
+  DEFAULT_TIMELINE_PAGE_SIZE,
+  formatContactTimelineCursor,
+  MAX_TIMELINE_PAGE_SIZE,
+  parseContactTimelineCursor,
+} from "./contacts/contact-timeline.ts";
+
+export type {
+  ContactTimelineCategory,
+  ContactTimelineItem,
+  ParsedTimelineCursor,
+} from "./contacts/contact-timeline.ts";
+
+export {
+  normalizeSegmentEventName,
+  normalizeSegmentTraitKey,
+  resolveSegmentIdentifyTarget,
+  resolveSegmentTrackTarget,
+  sanitizeSegmentTrackProperties,
+  SegmentIdentifyPayload,
+  SegmentTrackPayload,
+} from "./contacts/segment-compat.ts";
+
+export {
   ContactEvent,
   ContactEventPage,
   EVENT_IDEMPOTENCY_TTL_HOURS,

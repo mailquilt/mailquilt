@@ -554,6 +554,16 @@ export const ENDPOINT_MATRIX = {
       client.contacts.consentEvents({ params: { contactId, organizationId } }),
     scopes: ["contacts:read"],
   },
+  "GET /api/organizations/:organizationId/contacts/:contactId/timeline": {
+    access: "api-key",
+    role: "member",
+    call: (client, { contactId, organizationId }) =>
+      client.contacts.timeline({
+        params: { contactId, organizationId },
+        query: {},
+      }),
+    scopes: ["contacts:read"],
+  },
   "GET /api/organizations/:organizationId/contacts/:contactId/events": {
     access: "api-key",
     role: "member",
@@ -1051,6 +1061,32 @@ export const ENDPOINT_MATRIX = {
       }),
     scopes: [],
   },
+  "POST /api/organizations/:organizationId/identify": {
+    access: "api-key",
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.contacts.identify({
+        params: { organizationId },
+        payload: {
+          traits: { email: uniqueEmail(), plan: "pro" },
+          userId: "matrix-user-1",
+        },
+      }),
+    conditionalCases: [
+      {
+        call: (client, { listId, organizationId }) =>
+          client.contacts.identify({
+            params: { organizationId },
+            payload: {
+              email: uniqueEmail(),
+              listIds: [listId],
+            },
+          }),
+        required: "lists:write",
+      },
+    ],
+    scopes: ["contacts:write"],
+  },
   "POST /api/organizations/:organizationId/images": {
     access: "api-key",
     role: "member",
@@ -1297,6 +1333,20 @@ export const ENDPOINT_MATRIX = {
       client.events.create({
         params: { organizationId },
         payload: { contactId, name: "matrix_checked" },
+      }),
+    scopes: ["events:write"],
+  },
+  "POST /api/organizations/:organizationId/track": {
+    access: "api-key",
+    role: "member",
+    call: (client, { contactId, organizationId }) =>
+      client.events.track({
+        params: { organizationId },
+        payload: {
+          contactId,
+          event: "Matrix Tracked",
+          properties: { ok: true },
+        },
       }),
     scopes: ["events:write"],
   },

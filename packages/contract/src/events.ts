@@ -8,6 +8,7 @@ import {
   EventName,
   EventNameSummary,
   EventProperties,
+  SegmentTrackPayload,
 } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
@@ -57,6 +58,21 @@ export class EventsApi extends HttpApiGroup.make("events")
       ],
       params: organizationParams,
       payload: RecordEventPayload,
+      success: ContactEvent.pipe(HttpApiSchema.status(201)),
+    })
+  )
+  .add(
+    HttpApiEndpoint.post("track", "/organizations/:organizationId/track", {
+      error: [
+        SignInRequiredError,
+        OrganizationNotFoundError,
+        InsufficientScopeError,
+        BillingAccountReadOnlyError,
+        RateLimitedError,
+        ContactNotFoundError,
+      ],
+      params: organizationParams,
+      payload: SegmentTrackPayload,
       success: ContactEvent.pipe(HttpApiSchema.status(201)),
     })
   )

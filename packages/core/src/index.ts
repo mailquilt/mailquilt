@@ -173,6 +173,7 @@ export {
   listEventNames,
   pruneExpiredContactEventIdempotencyKeys,
   recordContactEvent,
+  trackSegmentEvent,
 } from "./contacts/contact-events.ts";
 
 export type { RecordContactEventTarget } from "./contacts/contact-events.ts";
@@ -306,6 +307,8 @@ export {
   exportContactData,
   exportContacts,
   getContact,
+  getContactTimeline,
+  identifyContact,
   listContactConsentEvents,
   listContacts,
   removeContact,
@@ -315,6 +318,9 @@ export {
 
 export type {
   ContactFilter,
+  ContactTimelineFilter,
+  IdentifyContactInput,
+  IdentifyContactOutcome,
   PendingSubscription,
 } from "./contacts/contacts.ts";
 

@@ -12,9 +12,14 @@ import {
   ContactSearch,
   ContactsTagged,
   ContactsUntagged,
+  ContactTimelineCategorySchema,
+  ContactTimelineCursor,
+  ContactTimelineLimit,
+  ContactTimelinePage,
   ListIdSchema,
   MAX_CONTACTS_TAGGED_AT_ONCE,
   MAX_TAGS_PER_CONTACT,
+  SegmentIdentifyPayload,
   SubscriptionStatusSchema,
   TagIdSchema,
 } from "@repo/domain";
@@ -46,6 +51,16 @@ const contactParams = { ...organizationParams, contactId: ContactIdSchema };
 const contactSubscriptionParams = { ...contactParams, listId: ListIdSchema };
 
 const contactTagParams = { ...contactParams, tagId: TagIdSchema };
+
+const TimelineLimitFromString = Schema.FiniteFromString.pipe(
+  Schema.decodeTo(ContactTimelineLimit)
+);
+
+const ContactTimelineQuery = Schema.Struct({
+  cursor: Schema.optionalKey(ContactTimelineCursor),
+  kind: Schema.optionalKey(ContactTimelineCategorySchema),
+  limit: Schema.optionalKey(TimelineLimitFromString),
+});
 
 const BulkContactTagsPayload = Schema.Struct({
   contactIds: Schema.NonEmptyArray(ContactIdSchema).check(
@@ -244,6 +259,45 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         ],
         params: contactParams,
         success: Schema.Array(ConsentEvent),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "timeline",
+      "/organizations/:organizationId/contacts/:contactId/timeline",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          ContactNotFoundError,
+        ],
+        params: contactParams,
+        query: ContactTimelineQuery,
+        success: ContactTimelinePage,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "identify",
+      "/organizations/:organizationId/identify",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          AddressBlockedError,
+          ContactNotFoundError,
+          ListNotFoundError,
+        ],
+        params: organizationParams,
+        payload: SegmentIdentifyPayload,
+        success: Contact,
       }
     )
   )

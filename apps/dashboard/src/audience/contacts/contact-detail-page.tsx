@@ -87,16 +87,23 @@ import {
 } from "./contact-field-inputs.tsx";
 import type { CustomFieldInputsHandle } from "./contact-field-inputs.tsx";
 import { ContactTagsCard } from "./contact-tags-card.tsx";
+import { ContactTimelinePanel } from "./contact-timeline-panel.tsx";
 import { DeleteContactDialog } from "./delete-contact-dialog.tsx";
 import { EditContactEmailDialog } from "./edit-contact-email-dialog.tsx";
 import { UnsubscribeContactDialog } from "./unsubscribe-contact-dialog.tsx";
 
 const ONE_HUNDRED = 100;
 
-type ContactDetailTab = "consent" | "events" | "fields" | "overview";
+type ContactDetailTab =
+  | "activity"
+  | "consent"
+  | "events"
+  | "fields"
+  | "overview";
 
 const isContactDetailTab = (value: string): value is ContactDetailTab =>
   value === "overview" ||
+  value === "activity" ||
   value === "fields" ||
   value === "events" ||
   value === "consent";
@@ -1192,6 +1199,20 @@ const ContactDetailContent = ({
       value: "overview",
     },
     {
+      label: "Activity",
+      render: (props: React.ComponentPropsWithoutRef<"button">) => (
+        <button
+          {...props}
+          aria-controls={
+            activeTab === "activity" ? `${tabsId}-panel-activity` : undefined
+          }
+          id={`${tabsId}-tab-activity`}
+          type="button"
+        />
+      ),
+      value: "activity",
+    },
+    {
       label: (
         <span className="inline-flex items-center gap-1.5">
           Custom fields
@@ -1275,6 +1296,13 @@ const ContactDetailContent = ({
         />
         <OverviewActivityNote contact={contact} />
       </div>
+    );
+  } else if (activeTab === "activity") {
+    tabPanel = (
+      <ContactTimelinePanel
+        contactId={contact.id}
+        organization={organization}
+      />
     );
   } else if (activeTab === "fields") {
     tabPanel = (
