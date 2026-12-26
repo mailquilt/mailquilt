@@ -47,6 +47,8 @@ export const estimateForOrganization = ({
   return estimateDeliveredEmailSize({
     addressLine,
     html,
+    legalFooter: organization.legalFooter,
+    locale: organization.recipientLocale,
     preheader,
     publicPagesOrigin,
     targetKind,

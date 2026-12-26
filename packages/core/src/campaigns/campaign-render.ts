@@ -1109,6 +1109,7 @@ const renderCompiledEmailForTarget = (
         : `${bodyHtml.slice(0, closingBodyIndex)}${insertion}${bodyHtml.slice(closingBodyIndex)}`;
 
     const renderedPreheader = resolveRenderedPreheader(compiled, mergeContext);
+
     const html = withDocumentLocaleHtml(
       withPreheaderHtml(mergedWithFooter, renderedPreheader),
       locale

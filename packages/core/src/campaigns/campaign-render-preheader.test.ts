@@ -142,4 +142,69 @@ describe("campaign preheader rendering and clip-meter parity", () => {
         );
       }).pipe(Effect.provide(renderLayers))
   );
+
+  it.effect(
+    "combines RTL locale, legal footer, and preheader cleanly and keeps clip-meter parity within 1%",
+    () =>
+      Effect.gen(function* verifyCombinedRtlPreheaderAndLegalFooter() {
+        const html =
+          '<!doctype html><html><body><h1>مرحبا بكم</h1><p><a href="https://example.com/shop">تسوق الآن</a></p></body></html>';
+
+        const preheader = "أحدث المحاصيل المحمصة هذا الأسبوع";
+        const addressLine = "Acme Coffee, 123 Main St, Portland, OR 97205";
+
+        const legalFooter =
+          "Acme Coffee GmbH · HRB 123456\nUSt-IdNr.: DE123456789";
+
+        const compiled = yield* compileCampaignTemplate({
+          canTrack: true,
+          html,
+          preheader,
+          subject: "محصول جديد",
+          trackClicks: true,
+          trackingDomain: "track.acme.example",
+          trackOpens: true,
+        });
+
+        const rendered = yield* renderCompiledCampaignEmail(compiled, {
+          addressLine,
+          campaignId: CAMPAIGN_ID,
+          contactId: CONTACT_ID,
+          email: "ada@example.com",
+          fields: {},
+          legalFooter,
+          locale: "ar",
+          organizationId: ORG_ID,
+          preferencesUrl: `https://pages.acme.example/preferences?token=${"p".repeat(128)}`,
+          unsubscribeUrl: `https://pages.acme.example/unsubscribe?token=${"u".repeat(169)}`,
+        });
+
+        assert.include(rendered.html, '<html lang="ar" dir="rtl">');
+        assert.include(rendered.html, 'data-mailquilt-preheader="true"');
+        assert.include(rendered.html, preheader);
+        assert.include(rendered.html, "Acme Coffee GmbH");
+        assert.include(rendered.html, 'dir="rtl"');
+        assert.include(rendered.text, "Acme Coffee GmbH");
+        assert.notInclude(rendered.text, preheader);
+
+        const actualBytes = utf8ByteLength(rendered.html);
+
+        const estimated = estimateDeliveredEmailSize({
+          addressLine,
+          html,
+          legalFooter,
+          locale: "ar",
+          preheader,
+          publicPagesOrigin: "https://pages.acme.example",
+          trackClicks: true,
+          trackingDomain: "track.acme.example",
+          trackOpens: true,
+        });
+
+        assert.isAtMost(
+          Math.abs(estimated.totalBytes - actualBytes),
+          Math.ceil(actualBytes * 0.01)
+        );
+      }).pipe(Effect.provide(renderLayers))
+  );
 });

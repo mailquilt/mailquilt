@@ -137,4 +137,35 @@ describe(estimateDeliveredEmailSize, () => {
       trackedLinkCount: 40,
     });
   });
+
+  it("accounts for localized footer wording and statutory legal footer bytes", () => {
+    const english = estimateDeliveredEmailSize({
+      addressLine: "Fernhill Coffee GmbH, Musterstraße 1, 10115 Berlin",
+      html: "<html><body><p>Hallo Welt</p></body></html>",
+      locale: "en",
+      trackClicks: false,
+      trackOpens: false,
+    });
+
+    const legalFooter = [
+      "Fernhill Coffee GmbH · Amtsgericht Charlottenburg HRB 123456 B",
+      "Geschäftsführung: Clara Beispiel · USt-IdNr.: DE123456789",
+    ].join("\n");
+
+    const germanWithImpressum = estimateDeliveredEmailSize({
+      addressLine: "Fernhill Coffee GmbH, Musterstraße 1, 10115 Berlin",
+      html: "<html><body><p>Hallo Welt</p></body></html>",
+      legalFooter,
+      locale: "de",
+      trackClicks: false,
+      trackOpens: false,
+    });
+
+    expect(germanWithImpressum.footerBytes).toBeGreaterThan(
+      english.footerBytes + 120
+    );
+    expect(germanWithImpressum.totalBytes - english.totalBytes).toBe(
+      germanWithImpressum.footerBytes - english.footerBytes
+    );
+  });
 });

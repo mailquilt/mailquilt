@@ -108,6 +108,40 @@ describe(EmailClipMeter, () => {
 
     expect(liveRegion?.textContent).toBe("Within Gmail clip limit");
   });
+
+  it("includes organization recipientLocale and legalFooter bytes in the Gmail clip estimate", () => {
+    const germanOrg = Schema.decodeUnknownSync(Organization)({
+      ...ORG,
+      legalFooter: "Impressum: Fernhill GmbH · ".repeat(60),
+      recipientLocale: "de",
+    });
+
+    const html = `<html><body><p>${"a".repeat(102_800)}</p></body></html>`;
+
+    const { rerender } = render(
+      <EmailClipMeter
+        html={html}
+        organization={ORG}
+        trackClicks={false}
+        trackOpens={false}
+      />
+    );
+
+    expect(
+      screen.getByText(/Approaching Gmail’s 102 KB clip limit/u)
+    ).toBeTruthy();
+
+    rerender(
+      <EmailClipMeter
+        html={html}
+        organization={germanOrg}
+        trackClicks={false}
+        trackOpens={false}
+      />
+    );
+
+    expect(screen.getByText(/Gmail will clip this email/u)).toBeTruthy();
+  });
 });
 
 describe(AppleLintNotice, () => {

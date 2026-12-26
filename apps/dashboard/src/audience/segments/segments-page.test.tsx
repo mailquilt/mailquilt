@@ -72,6 +72,7 @@ const SENT_CAMPAIGN = {
   listIds: [WEEKLY_LIST.id],
   pauseDetail: null,
   pauseReason: null,
+  preheader: null,
   providerConnectionId: null,
   recipients: { failed: 0, sent: 42, total: 42 },
   replyTo: null,

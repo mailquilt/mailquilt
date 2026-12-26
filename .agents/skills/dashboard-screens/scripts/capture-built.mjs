@@ -835,10 +835,6 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
       return json(route, { recipients: 1_240 });
     }
 
-    if (p.endsWith("/segments")) {
-      return json(route, []);
-    }
-
     if (p.endsWith("/contacts")) {
       return json(route, fixtures.contacts);
     }

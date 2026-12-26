@@ -1,6 +1,7 @@
 import { Result } from "effect";
 import { Url } from "effect/http";
 
+import type { RecipientLocale } from "../i18n/recipient-locales.ts";
 import { scanHtmlOpenTags } from "../shared/html-scan.ts";
 import { utf8ByteLength } from "./campaign-content.ts";
 import { withFooterHtml } from "./campaign-footer.ts";
@@ -17,6 +18,8 @@ type GmailClipStatus = "ok" | "warning" | "clipping";
 interface EstimateDeliveredEmailSizeInput {
   readonly addressLine?: string | null | undefined;
   readonly html: string;
+  readonly legalFooter?: string | null | undefined;
+  readonly locale?: RecipientLocale | undefined;
   readonly preheader?: string | null | undefined;
   readonly publicPagesOrigin?: string | null | undefined;
   readonly targetKind?: "automation" | "campaign" | undefined;
@@ -326,6 +329,8 @@ export const estimateDeliveredEmailSize = (
   const footerBytes = utf8ByteLength(
     withFooterHtml("", {
       addressLine: effectiveAddressLine,
+      legalFooter: input.legalFooter,
+      locale: input.locale,
       preferencesUrl,
       unsubscribeUrl,
     })
