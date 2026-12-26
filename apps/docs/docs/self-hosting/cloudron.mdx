@@ -69,7 +69,7 @@ EVENT_RETENTION_MONTHS=24
   conflict. Run `/app/pkg/start.sh sync-local-to-s3` from the Cloudron web
   terminal to copy existing images from `/app/data/storage` into your bucket—it
   safely loads `/app/data/env` (without shell evaluation) and executes `su-exec
-  bun:bun bun apps/server/dist/main.mjs sync-local-to-s3 --source
+  bun:bun bun /app/apps/server/dist/main.mjs sync-local-to-s3 --source
   /app/data/storage`.
 </Callout>
 

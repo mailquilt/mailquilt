@@ -472,6 +472,7 @@ printf '%s\\n' "$*" >> "${chownLogFile}"
     }
 
     const result = spawnSync("sh", [CLOUDRON_START_SH, ...args], {
+      cwd: rootDir,
       encoding: "utf-8",
       env: Object.fromEntries(envEntries),
     });
@@ -713,7 +714,7 @@ describe("official 1-click PaaS deployment templates", () => {
     assert.include(startSh, `STORAGE_LOCAL_DIR="${"$"}{LOCAL_STORAGE_DIR}"`);
     assert.include(
       startSh,
-      "exec su-exec bun:bun bun apps/server/dist/main.mjs"
+      "exec su-exec bun:bun bun /app/apps/server/dist/main.mjs"
     );
     assert.notInclude(startSh, "chown bun:bun");
     assert.notMatch(startSh, POSIX_DOT_SOURCE_RE);
@@ -748,7 +749,7 @@ describe("official 1-click PaaS deployment templates", () => {
       assert.deepStrictEqual(captured?.args, [
         "bun:bun",
         "bun",
-        "apps/server/dist/main.mjs",
+        "/app/apps/server/dist/main.mjs",
       ]);
 
       const secretsPath = path.join(harness.dataDir, "secrets.env");
@@ -892,7 +893,7 @@ describe("official 1-click PaaS deployment templates", () => {
         CLOUDRON_POSTGRESQL_PASSWORD: "p@ss:w/rd?#% 1",
         CLOUDRON_POSTGRESQL_PORT: "5432",
         CLOUDRON_POSTGRESQL_URL:
-          "postgres://raw:raw@postgresql:5432/raw?sslmode=require",
+          "postgres://user@name:p@ss:w/rd?#% 1@postgresql:5432/mail%2Fquilt?sslmode=require",
         CLOUDRON_POSTGRESQL_USERNAME: "user@name",
       });
 
@@ -900,6 +901,50 @@ describe("official 1-click PaaS deployment templates", () => {
       assert.strictEqual(
         captured?.env.DATABASE_URL,
         "postgres://user%40name:p%40ss%3Aw%2Frd%3F%23%25%201@postgresql:5432/mail%2Fquilt?sslmode=require"
+      );
+
+      const passwordQuestionNoQuery = harness.runStart({
+        CLOUDRON_POSTGRESQL_DATABASE: "mailquilt",
+        CLOUDRON_POSTGRESQL_HOST: "postgresql",
+        CLOUDRON_POSTGRESQL_PASSWORD: "foo?secret_tail",
+        CLOUDRON_POSTGRESQL_PORT: "5432",
+        CLOUDRON_POSTGRESQL_URL:
+          "postgres://u:foo?secret_tail@postgresql:5432/mailquilt",
+        CLOUDRON_POSTGRESQL_USERNAME: "u",
+      });
+
+      assert.strictEqual(
+        passwordQuestionNoQuery.result.status,
+        0,
+        passwordQuestionNoQuery.result.stderr
+      );
+      assert.strictEqual(
+        passwordQuestionNoQuery.captured?.env.DATABASE_URL,
+        "postgres://u:foo%3Fsecret_tail@postgresql:5432/mailquilt"
+      );
+      assert.notInclude(
+        passwordQuestionNoQuery.captured?.env.DATABASE_URL ?? "",
+        "?"
+      );
+
+      const passwordQuestionWithQuery = harness.runStart({
+        CLOUDRON_POSTGRESQL_DATABASE: "mailquilt",
+        CLOUDRON_POSTGRESQL_HOST: "postgresql",
+        CLOUDRON_POSTGRESQL_PASSWORD: "foo?secret_tail",
+        CLOUDRON_POSTGRESQL_PORT: "5432",
+        CLOUDRON_POSTGRESQL_URL:
+          "postgres://u:foo?secret_tail@postgresql:5432/mailquilt?sslmode=require",
+        CLOUDRON_POSTGRESQL_USERNAME: "u",
+      });
+
+      assert.strictEqual(
+        passwordQuestionWithQuery.result.status,
+        0,
+        passwordQuestionWithQuery.result.stderr
+      );
+      assert.strictEqual(
+        passwordQuestionWithQuery.captured?.env.DATABASE_URL,
+        "postgres://u:foo%3Fsecret_tail@postgresql:5432/mailquilt?sslmode=require"
       );
 
       const badUrlResult = harness.runStart({
@@ -925,7 +970,7 @@ describe("official 1-click PaaS deployment templates", () => {
       assert.deepStrictEqual(syncRun.captured?.args, [
         "bun:bun",
         "bun",
-        "apps/server/dist/main.mjs",
+        "/app/apps/server/dist/main.mjs",
         "sync-local-to-s3",
         "--source",
         path.join(harness.dataDir, "storage"),

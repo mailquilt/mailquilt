@@ -147,11 +147,23 @@ resolve_database_url() {
     esac
 
     pg_query=""
-    case "${CLOUDRON_POSTGRESQL_URL:-}" in
-      *\?*)
-        pg_query="?${CLOUDRON_POSTGRESQL_URL#*\?}"
-        ;;
-    esac
+    if [ -n "${CLOUDRON_POSTGRESQL_URL:-}" ]; then
+      pg_url_after_at="${CLOUDRON_POSTGRESQL_URL##*@}"
+      case "${pg_url_after_at}" in
+        *"/${CLOUDRON_POSTGRESQL_DATABASE}?"*)
+          pg_query_tail="${pg_url_after_at#*"/${CLOUDRON_POSTGRESQL_DATABASE}?"}"
+          if [ -n "${pg_query_tail}" ]; then
+            pg_query="?${pg_query_tail}"
+          fi
+          ;;
+        *"/${pg_db}?"*)
+          pg_query_tail="${pg_url_after_at#*"/${pg_db}?"}"
+          if [ -n "${pg_query_tail}" ]; then
+            pg_query="?${pg_query_tail}"
+          fi
+          ;;
+      esac
+    fi
 
     printf 'postgres://%s:%s@%s:%s/%s%s' \
       "${pg_user}" \
@@ -196,9 +208,9 @@ if [ "${1:-}" = "sync-local-to-s3" ]; then
   export HOME="/tmp"
   export TMPDIR="/tmp"
   if [ "$#" -eq 0 ]; then
-    exec su-exec bun:bun bun apps/server/dist/main.mjs sync-local-to-s3 --source "${LOCAL_STORAGE_DIR}"
+    exec su-exec bun:bun bun /app/apps/server/dist/main.mjs sync-local-to-s3 --source "${LOCAL_STORAGE_DIR}"
   fi
-  exec su-exec bun:bun bun apps/server/dist/main.mjs sync-local-to-s3 "$@"
+  exec su-exec bun:bun bun /app/apps/server/dist/main.mjs sync-local-to-s3 "$@"
 fi
 
 refuse_symlink "${LOCAL_STORAGE_DIR}"
@@ -272,4 +284,4 @@ export TMPDIR="/tmp"
 chown -R bun:bun "${LOCAL_STORAGE_DIR}"
 
 # Boot migrations run automatically inside Mailquilt behind an advisory lock.
-exec su-exec bun:bun bun apps/server/dist/main.mjs
+exec su-exec bun:bun bun /app/apps/server/dist/main.mjs
