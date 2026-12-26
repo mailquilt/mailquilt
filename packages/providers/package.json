@@ -13,6 +13,7 @@
     "./lettermint": "./src/lettermint.ts",
     "./live-contact-importer": "./src/live-contact-importer.ts",
     "./mailgun": "./src/mailgun.ts",
+    "./mcp-cimd-fetcher": "./src/mcp-cimd-fetcher.ts",
     "./millionverifier": "./src/millionverifier.ts",
     "./outbound-webhook-sender": "./src/outbound-webhook-sender.ts",
     "./postmark": "./src/postmark.ts",

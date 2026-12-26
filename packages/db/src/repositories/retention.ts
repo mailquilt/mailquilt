@@ -999,6 +999,79 @@ export const OperationalRetentionLive = Layer.effect(
 
           reachedLimit ||= altchaChallengesResult.reachedLimit;
 
+          const mcpCodesResult = yield* pruneTableInBoundedChunks(
+            () =>
+              executeDeleteChunk(sql`
+                with doomed as (
+                  select id
+                  from mcp_oauth_codes
+                  where expires_at < ${nowIso}::timestamptz
+                  order by expires_at asc, id asc
+                  limit ${chunkSize}
+                  for update skip locked
+                ),
+                removed as (
+                  delete from mcp_oauth_codes
+                  where id in (select id from doomed)
+                  returning 1
+                )
+                select count(*)::int as deleted from removed
+              `),
+            chunkSize,
+            maxChunks
+          );
+
+          reachedLimit ||= mcpCodesResult.reachedLimit;
+
+          const mcpTokensResult = yield* pruneTableInBoundedChunks(
+            () =>
+              executeDeleteChunk(sql`
+                with doomed as (
+                  select id
+                  from mcp_oauth_tokens
+                  where refresh_token_expires_at < ${nowIso}::timestamptz
+                    or (revoked_at is not null and revoked_at < ${fixedCutoff}::timestamptz)
+                  order by refresh_token_expires_at asc, id asc
+                  limit ${chunkSize}
+                  for update skip locked
+                ),
+                removed as (
+                  delete from mcp_oauth_tokens
+                  where id in (select id from doomed)
+                  returning 1
+                )
+                select count(*)::int as deleted from removed
+              `),
+            chunkSize,
+            maxChunks
+          );
+
+          reachedLimit ||= mcpTokensResult.reachedLimit;
+
+          const mcpApprovalsResult = yield* pruneTableInBoundedChunks(
+            () =>
+              executeDeleteChunk(sql`
+                with doomed as (
+                  select id
+                  from mcp_approval_requests
+                  where expires_at < ${fixedCutoff}::timestamptz
+                  order by expires_at asc, id asc
+                  limit ${chunkSize}
+                  for update skip locked
+                ),
+                removed as (
+                  delete from mcp_approval_requests
+                  where id in (select id from doomed)
+                  returning 1
+                )
+                select count(*)::int as deleted from removed
+              `),
+            chunkSize,
+            maxChunks
+          );
+
+          reachedLimit ||= mcpApprovalsResult.reachedLimit;
+
           return {
             automationDeliveries: automationDeliveriesDeleted,
             automationRunSteps: automationRunStepsDeleted,
@@ -1006,6 +1079,9 @@ export const OperationalRetentionLive = Layer.effect(
             campaignRecipientLinkClicks: campaignRecipientLinkClicksDeleted,
             confirmationDeliveries: confirmationResult.deleted,
             contactImportSkippedRows: skippedRowsResult.deleted,
+            mcpApprovalRequests: mcpApprovalsResult.deleted,
+            mcpOAuthCodes: mcpCodesResult.deleted,
+            mcpOAuthTokens: mcpTokensResult.deleted,
             reachedLimit,
             sessions: sessionsResult.deleted,
             transactionalMessages: transactionalMessagesDeleted,

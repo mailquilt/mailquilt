@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "mailquilt": {
+      "url": "https://YOUR_MAILQUILT_HOST/mcp",
+      "transport": "streamable-http",
+      "auth": {
+        "type": "oauth",
+        "scope": "mcp:read"
+      }
+    }
+  }
+}

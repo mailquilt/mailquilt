@@ -21,6 +21,7 @@ import {
   LettermintTarget,
   ListIdSchema,
   MailgunTarget,
+  McpApprovalPayloadSchema,
   PostmarkTarget,
   SegmentDefinitionSchema,
   SignupFormAdditionalListIdsSchema,
@@ -681,6 +682,41 @@ const JSONB_COLUMN_REGISTRY = {
         version: 1,
       })
     ),
+  },
+  "mcp_approval_requests.payload_json": {
+    roundTrip: Effect.all([
+      roundTripSchema(McpApprovalPayloadSchema, {
+        campaignName: "Launch Campaign",
+        fromEmail: "news@acme.example",
+        kind: "campaign_start",
+        preflightSummary: "Ready: 120 recipients, DKIM/DMARC verified.",
+        recipientCount: 120,
+        snapshotDigest:
+          "0000000000000000000000000000000000000000000000000000000000000000",
+        subject: "Spring launch",
+      }),
+      roundTripSchema(McpApprovalPayloadSchema, {
+        campaignName: "Scheduled Launch",
+        fromEmail: "news@acme.example",
+        kind: "campaign_schedule",
+        preflightSummary: "Ready: 120 recipients, DKIM/DMARC verified.",
+        recipientCount: 120,
+        sendAt: TIMESTAMP,
+        snapshotDigest:
+          "0000000000000000000000000000000000000000000000000000000000000000",
+        subject: "Spring launch",
+        timeZone: "UTC",
+      }),
+      roundTripSchema(McpApprovalPayloadSchema, {
+        automationName: "Welcome sequence",
+        kind: "automation_activate",
+        preflightSummary: "Valid acyclic graph with 3 steps.",
+        snapshotDigest:
+          "0000000000000000000000000000000000000000000000000000000000000000",
+        stepCount: 3,
+        triggerSummary: "Subscribed to Newsletter",
+      }),
+    ]).pipe(Effect.asVoid),
   },
   "templates.required_variables": {
     roundTrip: Effect.asVoid(

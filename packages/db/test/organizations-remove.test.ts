@@ -281,6 +281,18 @@ const seedTenantTables = (
       values (${`key_${prefix}_1`}, ${organizationId}, 'Key', ${`mq_${prefix}0001`}, ${`hash_${prefix}_`.padEnd(64, "a")}, array['contacts:read'])
     `;
     yield* sql`
+      insert into mcp_oauth_codes (id, organization_id, user_id, code_hash, client_id, client_name, client_host, redirect_uri, code_challenge, scopes, expires_at)
+      values (${`mpc_${prefix}_1`}, ${organizationId}, ${OWNER_ID}, ${`mcode_${prefix}_`.padEnd(64, "a")}, 'https://client.example/oauth.json', 'Test Client', 'client.example', 'https://client.example/cb', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', array['mcp:read'], now() + interval '5 minutes')
+    `;
+    yield* sql`
+      insert into mcp_oauth_tokens (id, organization_id, user_id, client_id, client_name, client_host, scopes, access_token_hash, refresh_token_hash, access_token_expires_at, refresh_token_expires_at)
+      values (${`mpg_${prefix}_1`}, ${organizationId}, ${OWNER_ID}, 'https://client.example/oauth.json', 'Test Client', 'client.example', array['mcp:read'], ${`macc_${prefix}_`.padEnd(64, "a")}, ${`mref_${prefix}_`.padEnd(64, "a")}, now() + interval '1 hour', now() + interval '30 days')
+    `;
+    yield* sql`
+      insert into mcp_approval_requests (id, organization_id, requested_by_client_id, requested_by_client_name, requested_by_user_id, action_type, target_id, payload_json, status, expires_at)
+      values (${`mpa_${prefix}_1`}, ${organizationId}, 'https://client.example/oauth.json', 'Test Client', ${OWNER_ID}, 'campaign_start', ${campaignId}, '{"kind":"campaign_start","campaignName":"Launch","subject":"Hello","fromEmail":"news@example.com","recipientCount":5,"preflightSummary":"Ready"}'::jsonb, 'pending', now() + interval '24 hours')
+    `;
+    yield* sql`
       insert into images (id, organization_id, storage_key, content_type, byte_size, filename)
       values
         (${`img_${prefix}_1`}, ${organizationId}, ${`organizations/${organizationId}/images/img_${prefix}_1`}, 'image/png', 128, 'a.png'),

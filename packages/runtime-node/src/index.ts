@@ -23,6 +23,8 @@ export { LiveContactImporterLive } from "./live-contact-importer.ts";
 
 export { MailgunProviderLive } from "./mailgun.ts";
 
+export { McpCimdFetcherLive } from "./mcp-cimd-fetcher.ts";
+
 export { OutboundWebhookSenderLive } from "./outbound-webhook-sender.ts";
 
 export { migrateOnBoot } from "./migrate.ts";

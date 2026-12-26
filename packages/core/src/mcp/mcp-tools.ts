@@ -1,0 +1,2300 @@
+import type {
+  ApiKeyScope,
+  Campaign,
+  CampaignId,
+  McpApprovalPayload,
+  McpOAuthScope,
+  Organization,
+  ProviderConnection,
+  ProviderConnectionId,
+  SendingDomain,
+} from "@repo/domain";
+import {
+  AutomationIdSchema,
+  AutomationRunIdSchema,
+  CampaignIdSchema,
+  estimateDeliveredEmailSize,
+  GMAIL_CLIP_LIMIT_BYTES,
+  isFeedbackCapableConnection,
+  lintAppleIntelligenceOpening,
+  ListIdSchema,
+  MCP_APPROVAL_TTL_HOURS,
+  McpApprovalRequestIdSchema,
+  ProviderConnectionIdSchema,
+  SegmentIdSchema,
+  TemplateIdSchema,
+  TransactionalMessageIdSchema,
+  validateLiquidSyntax,
+} from "@repo/domain";
+import { DateTime, Effect, Option, Predicate, Schema } from "effect";
+
+import {
+  getAutomation,
+  getAutomationRunSteps,
+  listAutomationRuns,
+} from "../automations/automations.ts";
+import {
+  countRecipients,
+  createCampaign,
+  getCampaign,
+  getCampaignDeliveryIssues,
+  getCampaignOverview,
+  getCampaignReport,
+  listCampaigns,
+  updateCampaign,
+} from "../campaigns/campaigns.ts";
+import { listContacts } from "../contacts/contacts.ts";
+import { listSuppressions } from "../contacts/suppressions.ts";
+import { PublicUrl } from "../instance/instance-config.ts";
+import { listLists } from "../lists/lists.ts";
+import { CurrentMembership } from "../organizations/current-membership.ts";
+import { CurrentOrganization } from "../organizations/current-organization.ts";
+import { Organizations } from "../organizations/organizations.ts";
+import { listProviderConnections } from "../providers/provider-connections.ts";
+import { listSendingDomains } from "../sending-domains/sending-domains.ts";
+import {
+  createTemplate,
+  getTemplate,
+  updateTemplate,
+} from "../templates/templates.ts";
+import {
+  getTransactionalMessage,
+  listTransactionalMessages,
+} from "../transactional/transactional-messages.ts";
+import {
+  computeAutomationApprovalDigest,
+  computeCampaignApprovalDigest,
+} from "./mcp-approvals.ts";
+import type { AuthenticatedMcpCaller } from "./mcp-oauth.ts";
+import { McpApprovals } from "./mcp-ports.ts";
+
+interface McpToolDescriptor {
+  readonly annotations: {
+    readonly destructiveHint: boolean;
+    readonly idempotentHint: boolean;
+    readonly openWorldHint: boolean;
+    readonly readOnlyHint: boolean;
+  };
+  readonly description: string;
+  readonly inputSchema: Schema.JsonObject;
+  readonly name: string;
+  readonly requiredScope: McpOAuthScope;
+}
+
+interface McpResourceDescriptor {
+  readonly description: string;
+  readonly mimeType: string;
+  readonly name: string;
+  readonly uri: string;
+}
+
+interface McpToolCallResult {
+  readonly content: readonly {
+    readonly text: string;
+    readonly type: "text";
+  }[];
+  readonly isError?: boolean | undefined;
+  readonly structuredContent?: Schema.JsonObject | undefined;
+}
+
+const MCP_TOOLS: readonly McpToolDescriptor[] = [
+  {
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+      readOnlyHint: true,
+    },
+    description:
+      "Compact overview of Mailquilt workspace capabilities, connected providers, sending domains, available composite MCP tools, and REST/CLI pointers.",
+    inputSchema: {
+      additionalProperties: false,
+      properties: {},
+      type: "object",
+    },
+    name: "discover_capabilities",
+    requiredScope: "mcp:read",
+  },
+  {
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+      readOnlyHint: true,
+    },
+    description:
+      "Cross-correlates Contact status, Suppression records, recent Transactional sends, Campaign delivery issues, and Sending Domain / Provider health into one structured root-cause report.",
+    inputSchema: {
+      additionalProperties: false,
+      properties: {
+        campaignId: {
+          description: "Optional Campaign ID (cmp_…) to inspect.",
+          type: "string",
+        },
+        email: {
+          description: "Optional recipient email address to diagnose.",
+          type: "string",
+        },
+        transactionalMessageId: {
+          description: "Optional Transactional Message ID (trx_…) to inspect.",
+          type: "string",
+        },
+      },
+      type: "object",
+    },
+    name: "diagnose_delivery",
+    requiredScope: "mcp:read",
+  },
+  {
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+      readOnlyHint: true,
+    },
+    description:
+      "Runs a full Campaign preflight: Sending Domain DKIM/DMARC/SPF readiness, Provider Connection & feedback/Broadcast readiness, postal address, recipient count, Liquid syntax validation, Gmail 102 KiB clip estimate, and Apple Mail opening lint.",
+    inputSchema: {
+      additionalProperties: false,
+      properties: {
+        campaignId: {
+          description: "Campaign ID (cmp_…) to preflight.",
+          type: "string",
+        },
+      },
+      required: ["campaignId"],
+      type: "object",
+    },
+    name: "preflight_campaign",
+    requiredScope: "mcp:read",
+  },
+  {
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+      readOnlyHint: true,
+    },
+    description:
+      "Inspects an Automation's status, step graph, recent runs, failure reasons, wait timers, and optional Contact eligibility.",
+    inputSchema: {
+      additionalProperties: false,
+      properties: {
+        automationId: {
+          description: "Automation ID (aut_…) to inspect.",
+          type: "string",
+        },
+        contactEmail: {
+          description: "Optional Contact email to check status/suppressions.",
+          type: "string",
+        },
+        runId: {
+          description: "Optional Automation Run ID (aur_…) for step trace.",
+          type: "string",
+        },
+      },
+      required: ["automationId"],
+      type: "object",
+    },
+    name: "inspect_automation_run",
+    requiredScope: "mcp:read",
+  },
+  {
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+      readOnlyHint: true,
+    },
+    description:
+      "Composite workspace health snapshot covering Sending Domains, Provider Connections, active/paused Campaigns, recent failed Transactional sends, and Suppression totals.",
+    inputSchema: {
+      additionalProperties: false,
+      properties: {},
+      type: "object",
+    },
+    name: "inspect_workspace_health",
+    requiredScope: "mcp:read",
+  },
+  {
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+      readOnlyHint: false,
+    },
+    description:
+      "Creates or updates a draft Template or draft Campaign. Strictly draft-only: never sends bulk email or publishes live changes. Requires mcp:write.",
+    inputSchema: {
+      additionalProperties: false,
+      properties: {
+        campaignId: {
+          description: "Existing draft Campaign ID (cmp_…) to update.",
+          type: "string",
+        },
+        excludedListIds: {
+          items: { type: "string" },
+          type: "array",
+        },
+        excludedSegmentIds: {
+          items: { type: "string" },
+          type: "array",
+        },
+        fromEmail: { type: "string" },
+        fromName: { type: "string" },
+        html: { type: "string" },
+        listIds: {
+          items: { type: "string" },
+          type: "array",
+        },
+        name: { type: "string" },
+        preheader: { type: "string" },
+        providerConnectionId: { type: "string" },
+        resourceType: {
+          enum: ["template", "campaign"],
+          type: "string",
+        },
+        sampleFirst: { type: "boolean" },
+        segmentIds: {
+          items: { type: "string" },
+          type: "array",
+        },
+        subject: { type: "string" },
+        templateId: {
+          description: "Existing Template ID (tpl_…) to update.",
+          type: "string",
+        },
+      },
+      required: ["resourceType"],
+      type: "object",
+    },
+    name: "draft_campaign_or_template",
+    requiredScope: "mcp:write",
+  },
+  {
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+      readOnlyHint: false,
+    },
+    description:
+      "Validates a draft Campaign and creates a pending Human Approval Request (mpa_…, 24h TTL) with a Dashboard approval URL. Refuses to start or schedule any bulk Campaign directly. Requires mcp:write.",
+    inputSchema: {
+      additionalProperties: false,
+      properties: {
+        campaignId: {
+          description: "Draft Campaign ID (cmp_…) to request approval for.",
+          type: "string",
+        },
+        sendAt: {
+          description:
+            "Optional ISO-8601 UTC timestamp to request scheduling instead of immediate start.",
+          type: "string",
+        },
+        timeZone: {
+          description: "Optional IANA time zone when sendAt is specified.",
+          type: "string",
+        },
+      },
+      required: ["campaignId"],
+      type: "object",
+    },
+    name: "request_campaign_start_approval",
+    requiredScope: "mcp:write",
+  },
+  {
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+      readOnlyHint: false,
+    },
+    description:
+      "Validates an Automation definition and creates a pending Human Approval Request (mpa_…, 24h TTL) with a Dashboard approval URL. Refuses to activate any live Automation directly. Requires mcp:write.",
+    inputSchema: {
+      additionalProperties: false,
+      properties: {
+        automationId: {
+          description: "Automation ID (aut_…) to request activation for.",
+          type: "string",
+        },
+      },
+      required: ["automationId"],
+      type: "object",
+    },
+    name: "request_automation_activation_approval",
+    requiredScope: "mcp:write",
+  },
+  {
+    annotations: {
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+      readOnlyHint: true,
+    },
+    description:
+      "Checks whether a human owner/admin has approved, rejected, or let an MCP approval request (mpa_…) expire.",
+    inputSchema: {
+      additionalProperties: false,
+      properties: {
+        approvalId: {
+          description: "Approval Request ID (mpa_…).",
+          type: "string",
+        },
+      },
+      required: ["approvalId"],
+      type: "object",
+    },
+    name: "get_approval_status",
+    requiredScope: "mcp:read",
+  },
+] as const;
+
+const MCP_RESOURCES: readonly McpResourceDescriptor[] = [
+  {
+    description:
+      "Workspace capabilities, connected providers, sending domains, and progressive tool/REST/CLI discovery map.",
+    mimeType: "application/json",
+    name: "Workspace Capabilities",
+    uri: "mailquilt://workspace/capabilities",
+  },
+  {
+    description:
+      "Live workspace deliverability health across domains, providers, campaigns, failed transactional sends, and suppressions.",
+    mimeType: "application/json",
+    name: "Workspace Health",
+    uri: "mailquilt://workspace/health",
+  },
+] as const;
+
+const JsonObjectSchema = Schema.Record(Schema.String, Schema.Json);
+
+const decodeJsonObject = Schema.decodeUnknownOption(JsonObjectSchema);
+
+const toJsonObject = (value: Schema.JsonObject) => value;
+
+const okToolResult = (data: Schema.JsonObject) =>
+  ({
+    content: [{ text: JSON.stringify(data, null, 2), type: "text" }],
+    structuredContent: data,
+  }) satisfies McpToolCallResult;
+
+const errorToolResult = (
+  code: string,
+  message: string,
+  extra?: Schema.JsonObject
+) =>
+  ({
+    content: [
+      {
+        text: JSON.stringify({ error: code, message, ...extra }, null, 2),
+        type: "text",
+      },
+    ],
+    isError: true,
+  }) satisfies McpToolCallResult;
+
+const optionalString = (obj: Schema.JsonObject, key: string) => {
+  const val = obj[key];
+
+  return Predicate.isString(val) && val.trim() !== "" ? val.trim() : undefined;
+};
+
+const optionalBoolean = (obj: Schema.JsonObject, key: string) => {
+  const val = obj[key];
+
+  return Predicate.isBoolean(val) ? val : undefined;
+};
+
+const optionalStringArray = (obj: Schema.JsonObject, key: string) => {
+  const val = obj[key];
+
+  if (!Array.isArray(val)) {
+    return;
+  }
+
+  return val.filter((item): item is string => Predicate.isString(item));
+};
+
+const extractEmailDomain = (email: string) => {
+  const at = email.lastIndexOf("@");
+
+  return at === -1 ? "" : email.slice(at + 1).toLowerCase();
+};
+
+const decodeId = <A>(
+  schema: Schema.Codec<A, string, never, never>,
+  value: string
+) => Schema.decodeUnknownOption(schema)(value);
+
+const parseIdList = <A>(
+  schema: Schema.Codec<A, string, never, never>,
+  values: readonly string[] | undefined
+) => {
+  if (values === undefined) {
+    return;
+  }
+
+  const out: A[] = [];
+
+  for (const value of values) {
+    const parsed = decodeId(schema, value);
+
+    if (Option.isNone(parsed)) {
+      return null;
+    }
+
+    out.push(parsed.value);
+  }
+
+  return out;
+};
+
+const hasAllApiKeyScopes = (
+  caller: AuthenticatedMcpCaller,
+  requiredApiKeyScopes: readonly ApiKeyScope[]
+) => {
+  if (caller.authKind !== "api_key") {
+    return true;
+  }
+
+  const granted = caller.apiKeyScopes ?? [];
+
+  return requiredApiKeyScopes.every((scope) => granted.includes(scope));
+};
+
+const hasAnyApiKeyScope = (
+  caller: AuthenticatedMcpCaller,
+  acceptedApiKeyScopes: readonly ApiKeyScope[]
+) => {
+  if (caller.authKind !== "api_key") {
+    return true;
+  }
+
+  const granted = caller.apiKeyScopes ?? [];
+
+  return acceptedApiKeyScopes.some((scope) => granted.includes(scope));
+};
+
+const hasWriteScope = (
+  caller: AuthenticatedMcpCaller,
+  requiredApiKeyScopes?: readonly ApiKeyScope[]
+) => {
+  if (!caller.scopes.includes("mcp:write")) {
+    return false;
+  }
+
+  if (
+    caller.authKind === "api_key" &&
+    requiredApiKeyScopes !== undefined &&
+    requiredApiKeyScopes.length > 0
+  ) {
+    return hasAnyApiKeyScope(caller, requiredApiKeyScopes);
+  }
+
+  return true;
+};
+
+const isToolAvailableForCaller = (
+  caller: AuthenticatedMcpCaller,
+  tool: McpToolDescriptor
+) => {
+  if (!caller.scopes.includes(tool.requiredScope)) {
+    return false;
+  }
+
+  if (caller.authKind !== "api_key") {
+    return true;
+  }
+
+  switch (tool.name) {
+    case "preflight_campaign": {
+      return hasAnyApiKeyScope(caller, ["campaigns:read", "campaigns:write"]);
+    }
+
+    case "inspect_automation_run": {
+      return hasAnyApiKeyScope(caller, ["automations:read"]);
+    }
+
+    case "inspect_workspace_health": {
+      return hasAllApiKeyScopes(caller, [
+        "campaigns:read",
+        "transactional:read",
+        "suppressions:read",
+      ]);
+    }
+
+    case "diagnose_delivery": {
+      return hasAnyApiKeyScope(caller, [
+        "contacts:read",
+        "transactional:read",
+        "campaigns:read",
+      ]);
+    }
+
+    case "get_approval_status": {
+      return hasAnyApiKeyScope(caller, [
+        "campaigns:read",
+        "campaigns:write",
+        "automations:read",
+        "automations:write",
+      ]);
+    }
+
+    case "draft_campaign_or_template": {
+      return hasAnyApiKeyScope(caller, ["templates:write", "campaigns:write"]);
+    }
+
+    case "request_campaign_start_approval": {
+      return hasAnyApiKeyScope(caller, ["campaigns:write"]);
+    }
+
+    case "request_automation_activation_approval": {
+      return hasAnyApiKeyScope(caller, ["automations:write"]);
+    }
+
+    default: {
+      return true;
+    }
+  }
+};
+
+const buildApprovalUrl = (origin: string, approvalId: string) =>
+  `${origin}/settings?tab=mcp-approvals&approvalId=${encodeURIComponent(approvalId)}`;
+
+const evaluateDomainPreflight = (
+  fromDomain: string,
+  matchingDomain: SendingDomain | null,
+  blockers: string[],
+  warnings: string[]
+) => {
+  if (matchingDomain === null) {
+    blockers.push(
+      `From domain '${fromDomain}' is not added as a Sending Domain in this Organization.`
+    );
+
+    return;
+  }
+
+  if (matchingDomain.check === null) {
+    warnings.push(
+      `Sending Domain '${matchingDomain.domain}' has not been DNS-checked yet; Mailquilt will run a live DKIM/DMARC check on send.`
+    );
+
+    return;
+  }
+
+  if (matchingDomain.check.status !== "ready") {
+    blockers.push(
+      `Sending Domain '${matchingDomain.domain}' DNS status is '${matchingDomain.check.status}' (DKIM and DMARC must pass).`
+    );
+
+    return;
+  }
+
+  if (matchingDomain.check.spf.status !== "pass") {
+    warnings.push(
+      `Sending Domain '${matchingDomain.domain}' SPF check is '${matchingDomain.check.spf.status}' — Outlook.com and Gmail require valid SPF for bulk sending.`
+    );
+  }
+};
+
+const evaluateProviderPreflight = (
+  provider: ProviderConnection | null,
+  blockers: string[],
+  warnings: string[]
+) => {
+  if (provider === null) {
+    blockers.push("No Provider Connection is selected on this Campaign.");
+
+    return false;
+  }
+
+  const feedbackCapable = isFeedbackCapableConnection(provider);
+
+  if (!feedbackCapable) {
+    warnings.push(
+      `Provider '${provider.name}' does not have bounce/complaint feedback configured; sample-first and live auto-pause guardrails are inactive.`
+    );
+  }
+
+  if (
+    provider.provider === "postmark" &&
+    provider.postmark?.streamType !== "broadcast"
+  ) {
+    warnings.push(
+      `Postmark connection '${provider.name}' uses a transactional stream; bulk Campaigns should use a Postmark Broadcast stream.`
+    );
+  }
+
+  if (
+    provider.provider === "ses" &&
+    provider.ses?.productionAccessEnabled === false
+  ) {
+    warnings.push(
+      `Amazon SES connection '${provider.name}' is still in Sandbox mode (200 emails/day to verified addresses).`
+    );
+  }
+
+  return feedbackCapable;
+};
+
+const evaluateContentPreflight = (
+  campaign: Campaign,
+  org: Organization,
+  warnings: string[]
+) => {
+  const subjectLiquid = validateLiquidSyntax(campaign.subject);
+
+  const preheaderLiquid =
+    campaign.preheader === null
+      ? { diagnostics: [] }
+      : validateLiquidSyntax(campaign.preheader);
+
+  const htmlLiquid = validateLiquidSyntax(campaign.html);
+
+  const liquidDiagnostics = [
+    ...subjectLiquid.diagnostics.map((d) => `subject: ${d.message}`),
+    ...preheaderLiquid.diagnostics.map((d) => `preheader: ${d.message}`),
+    ...htmlLiquid.diagnostics.map((d) => `html: ${d.message}`),
+  ];
+
+  if (liquidDiagnostics.length > 0) {
+    warnings.push(
+      `Liquid syntax diagnostics (${liquidDiagnostics.length}): ${liquidDiagnostics.slice(0, 3).join("; ")}`
+    );
+  }
+
+  const sizeEstimate = estimateDeliveredEmailSize({
+    addressLine: org.postalAddress,
+    html: campaign.html,
+    legalFooter: org.legalFooter,
+    locale: org.recipientLocale,
+    preheader: campaign.preheader,
+    trackClicks: campaign.trackClicks,
+    trackOpens: campaign.trackOpens,
+  });
+
+  if (sizeEstimate.totalBytes >= GMAIL_CLIP_LIMIT_BYTES) {
+    warnings.push(
+      `Estimated delivered HTML is ${(sizeEstimate.totalBytes / 1024).toFixed(1)} KiB (exceeds Gmail's 102 KiB clip limit).`
+    );
+  }
+
+  const appleWarnings = lintAppleIntelligenceOpening(campaign.html);
+
+  if (appleWarnings.length > 0) {
+    warnings.push(
+      `Apple Mail opening lint: ${appleWarnings.map((w) => w.message).join("; ")}`
+    );
+  }
+
+  return {
+    estimatedBytes: sizeEstimate.totalBytes,
+    liquidDiagnostics,
+  };
+};
+
+const buildCampaignPreflightReport = (campaignId: CampaignId) =>
+  Effect.gen(function* computeCampaignPreflight() {
+    const campaign = yield* getCampaign(campaignId);
+    const orgs = yield* Organizations;
+
+    const [org, domains, providers, recipientCountResult] = yield* Effect.all([
+      orgs.current,
+      listSendingDomains,
+      listProviderConnections,
+      countRecipients({
+        excludedListIds: campaign.excludedListIds,
+        excludedSegmentIds: campaign.excludedSegmentIds,
+        listIds: campaign.listIds,
+        segmentIds: campaign.segmentIds,
+      }),
+    ]);
+
+    const { recipients } = recipientCountResult;
+    const fromDomain = extractEmailDomain(campaign.from.email);
+
+    const matchingDomain =
+      domains.find((d) => d.domain.toLowerCase() === fromDomain) ?? null;
+
+    const provider =
+      campaign.providerConnectionId === null
+        ? null
+        : (providers.find((p) => p.id === campaign.providerConnectionId) ??
+          null);
+
+    const blockers: string[] = [];
+    const warnings: string[] = [];
+
+    if (campaign.status !== "draft") {
+      blockers.push(`Campaign status is '${campaign.status}', not 'draft'.`);
+    }
+
+    const feedbackCapable = evaluateProviderPreflight(
+      provider,
+      blockers,
+      warnings
+    );
+
+    evaluateDomainPreflight(fromDomain, matchingDomain, blockers, warnings);
+
+    const postalConfigured =
+      org.postalAddress !== null && org.postalAddress.trim() !== "";
+
+    if (!postalConfigured) {
+      blockers.push("Organization postal address is required before sending.");
+    }
+
+    if (recipients === 0) {
+      blockers.push(
+        "No subscribed, non-suppressed Contacts match the Campaign audience."
+      );
+    }
+
+    const content = evaluateContentPreflight(campaign, org, warnings);
+
+    return {
+      blockers,
+      campaign: {
+        fromEmail: campaign.from.email,
+        id: campaign.id,
+        sampleFirst: campaign.sampleFirst,
+        status: campaign.status,
+        subject: campaign.subject,
+      },
+      feedbackCapable,
+      gmailClip: {
+        clipsInGmail: content.estimatedBytes >= GMAIL_CLIP_LIMIT_BYTES,
+        estimatedBytes: content.estimatedBytes,
+        limitBytes: GMAIL_CLIP_LIMIT_BYTES,
+      },
+      liquid: {
+        diagnostics: content.liquidDiagnostics,
+        valid: content.liquidDiagnostics.length === 0,
+      },
+      postalAddressConfigured: postalConfigured,
+      provider:
+        provider === null
+          ? null
+          : {
+              id: provider.id,
+              name: provider.name,
+              provider: provider.provider,
+            },
+      ready: blockers.length === 0,
+      recipientCount: recipients,
+      sendingDomain:
+        matchingDomain === null
+          ? null
+          : {
+              domain: matchingDomain.domain,
+              id: matchingDomain.id,
+              status: matchingDomain.check?.status ?? "unchecked",
+            },
+      snapshotDigest: computeCampaignApprovalDigest(campaign),
+      warnings,
+    };
+  });
+
+const runDiscoverCapabilities = (caller: AuthenticatedMcpCaller) =>
+  Effect.gen(function* discoverWorkspaceCapabilities() {
+    const orgs = yield* Organizations;
+    const canReadLists = hasAllApiKeyScopes(caller, ["lists:read"]);
+
+    const [org, domains, providers, lists, publicUrl] = yield* Effect.all([
+      orgs.current,
+      listSendingDomains,
+      listProviderConnections,
+      canReadLists ? listLists : Effect.succeed(null),
+      PublicUrl,
+    ]);
+
+    return toJsonObject({
+      authentication: {
+        authKind: caller.authKind,
+        clientName: caller.clientName,
+        grantedScopes: [...caller.scopes],
+        humanApprovalRequiredFor: [
+          "campaign_start",
+          "campaign_schedule",
+          "automation_activate",
+        ],
+      },
+      cliAndRestPointers: {
+        cliDocs: `${publicUrl.origin}/docs/guides/cli`,
+        openApiUrl: `${publicUrl.origin}/api/openapi.json`,
+        restBaseUrl: `${publicUrl.origin}/api/organizations/${org.id}`,
+      },
+      organization: {
+        id: org.id,
+        listCount: lists === null ? null : lists.length,
+        name: org.name,
+        postalAddressConfigured:
+          org.postalAddress !== null && org.postalAddress.trim() !== "",
+        recipientLocale: org.recipientLocale,
+      },
+      providers: providers.map((p) => ({
+        defaultForCampaigns: p.defaultForCampaigns,
+        defaultForTransactional: p.defaultForTransactional,
+        feedbackCapable: isFeedbackCapableConnection(p),
+        fromEmail: p.from.email,
+        id: p.id,
+        name: p.name,
+        provider: p.provider,
+      })),
+      sendingDomains: domains.map((d) => ({
+        domain: d.domain,
+        id: d.id,
+        status: d.check?.status ?? "unchecked",
+      })),
+      tools: MCP_TOOLS.map((tool) => ({
+        availableWithCurrentScopes: isToolAvailableForCaller(caller, tool),
+        name: tool.name,
+        requiredScope: tool.requiredScope,
+      })),
+    });
+  });
+
+const runInspectWorkspaceHealth = Effect.gen(
+  function* inspectWorkspaceHealth() {
+    const [
+      domains,
+      providers,
+      overview,
+      recentCampaigns,
+      failedTransactional,
+      suppressions,
+    ] = yield* Effect.all([
+      listSendingDomains,
+      listProviderConnections,
+      getCampaignOverview(),
+      listCampaigns({}),
+      listTransactionalMessages({ status: "failed" }),
+      listSuppressions({}),
+    ]);
+
+    return toJsonObject({
+      campaigns: {
+        active: recentCampaigns.campaigns
+          .filter((c) => c.status === "sending" || c.status === "preparing")
+          .map((c) => ({
+            id: c.id,
+            status: c.status,
+            subject: c.subject,
+          })),
+        overview: {
+          deliveredCampaigns: overview.delivered.campaigns,
+          deliveredRecipientsSent: overview.delivered.sent,
+          deliveredRecipientsTotal: overview.delivered.total,
+          drafts: overview.drafts,
+          hasActiveCampaign: overview.hasActiveCampaign,
+          nextScheduledId: overview.nextScheduled?.id ?? null,
+          total: overview.total,
+        },
+        paused: recentCampaigns.campaigns
+          .filter((c) => c.status === "paused")
+          .map((c) => ({
+            id: c.id,
+            pauseReason: c.pauseReason,
+            status: c.status,
+            subject: c.subject,
+          })),
+      },
+      providers: providers.map((p) => ({
+        defaultForCampaigns: p.defaultForCampaigns,
+        defaultForTransactional: p.defaultForTransactional,
+        feedbackCapable: isFeedbackCapableConnection(p),
+        id: p.id,
+        name: p.name,
+        provider: p.provider,
+      })),
+      recentFailedTransactional: failedTransactional.messages
+        .slice(0, 10)
+        .map((m) => ({
+          createdAt: DateTime.formatIso(m.createdAt),
+          failureDetail: m.failureDetail,
+          failureReason: m.failureReason,
+          id: m.id,
+          status: m.status,
+          subject: m.subject,
+          to: m.to,
+        })),
+      sendingDomains: domains.map((d) => ({
+        dmarcStatus: d.check?.dmarc.status ?? "unchecked",
+        domain: d.domain,
+        id: d.id,
+        spfStatus: d.check?.spf.status ?? "unchecked",
+        status: d.check?.status ?? "unchecked",
+      })),
+      suppressions: {
+        recentSample: suppressions.suppressions.slice(0, 10).map((s) => ({
+          email: s.email,
+          reason: s.reason,
+        })),
+        total: suppressions.total,
+      },
+    });
+  }
+);
+
+const diagnoseEmailAddress = (
+  caller: AuthenticatedMcpCaller,
+  email: string,
+  findings: string[]
+) =>
+  Effect.gen(function* diagnoseEmail() {
+    const canReadTransactional = hasAllApiKeyScopes(caller, [
+      "transactional:read",
+    ]);
+
+    const [contactsPage, suppressionsPage, txPage] = yield* Effect.all([
+      listContacts({ search: email }),
+      listSuppressions({ search: email }),
+      canReadTransactional
+        ? listTransactionalMessages({ search: email })
+        : Effect.succeed({ messages: [] }),
+    ]);
+
+    const exactContact =
+      contactsPage.contacts.find((c) => c.email.toLowerCase() === email) ??
+      null;
+
+    const exactSuppression =
+      suppressionsPage.suppressions.find(
+        (s) => s.email.toLowerCase() === email
+      ) ?? null;
+
+    if (exactSuppression !== null) {
+      findings.push(
+        `Address '${email}' is suppressed (reason: ${exactSuppression.reason}), blocking delivery.`
+      );
+    }
+
+    if (exactContact !== null && exactContact.optedOutAt !== null) {
+      findings.push(
+        `Contact '${email}' has an Organization-wide marketing opt-out.`
+      );
+    }
+
+    if (exactContact === null && exactSuppression === null) {
+      findings.push(
+        `No Contact or Suppression record found for '${email}' in this Organization.`
+      );
+    }
+
+    return {
+      contact:
+        exactContact === null
+          ? null
+          : {
+              email: exactContact.email,
+              id: exactContact.id,
+              optedOutAt:
+                exactContact.optedOutAt === null
+                  ? null
+                  : DateTime.formatIso(exactContact.optedOutAt),
+              subscriptions: exactContact.subscriptions.map((sub) => ({
+                listId: sub.listId,
+                status: sub.status,
+              })),
+            },
+      recentTransactional: txPage.messages.slice(0, 10).map((m) => ({
+        createdAt: DateTime.formatIso(m.createdAt),
+        failureDetail: m.failureDetail,
+        failureReason: m.failureReason,
+        id: m.id,
+        status: m.status,
+        subject: m.subject,
+        to: m.to,
+      })),
+      suppression:
+        exactSuppression === null
+          ? null
+          : {
+              createdAt: DateTime.formatIso(exactSuppression.createdAt),
+              email: exactSuppression.email,
+              id: exactSuppression.id,
+              reason: exactSuppression.reason,
+            },
+    };
+  });
+
+const diagnoseTransactionalId = (rawTxId: string, findings: string[]) =>
+  Effect.gen(function* diagnoseTx() {
+    const parsedTxId = decodeId(TransactionalMessageIdSchema, rawTxId);
+
+    if (Option.isNone(parsedTxId)) {
+      return { error: "transactionalMessageId must be a valid trx_… ID." };
+    }
+
+    const txOutcome = yield* Effect.result(
+      getTransactionalMessage(parsedTxId.value)
+    );
+
+    if (txOutcome._tag === "Failure") {
+      findings.push(
+        `Transactional message '${rawTxId}' not found in this Organization.`
+      );
+
+      return { value: null };
+    }
+
+    const msg = txOutcome.success;
+
+    if (msg.failureDetail !== null || msg.failureReason !== null) {
+      findings.push(
+        `Transactional message '${msg.id}' status is '${msg.status}': ${msg.failureDetail ?? msg.failureReason ?? ""}`
+      );
+    }
+
+    return {
+      value: {
+        createdAt: DateTime.formatIso(msg.createdAt),
+        failureDetail: msg.failureDetail,
+        failureReason: msg.failureReason,
+        fromEmail: msg.from.email,
+        id: msg.id,
+        providerMessageId: msg.providerMessageId,
+        status: msg.status,
+        subject: msg.subject,
+        to: msg.to,
+      },
+    };
+  });
+
+const diagnoseCampaignId = (rawCampaignId: string, findings: string[]) =>
+  Effect.gen(function* diagnoseCmp() {
+    const parsedCampaignId = decodeId(CampaignIdSchema, rawCampaignId);
+
+    if (Option.isNone(parsedCampaignId)) {
+      return { error: "campaignId must be a valid cmp_… ID." };
+    }
+
+    const reportOutcome = yield* Effect.result(
+      Effect.all([
+        getCampaign(parsedCampaignId.value),
+        getCampaignReport(parsedCampaignId.value),
+        getCampaignDeliveryIssues(parsedCampaignId.value, { type: "failed" }),
+      ])
+    );
+
+    if (reportOutcome._tag === "Failure") {
+      findings.push(
+        `Campaign '${rawCampaignId}' not found in this Organization.`
+      );
+
+      return { value: null };
+    }
+
+    const [campaign, report, issues] = reportOutcome.success;
+
+    if (campaign.pauseReason !== null) {
+      findings.push(
+        `Campaign '${campaign.id}' was paused (${campaign.pauseReason}).`
+      );
+    }
+
+    if (issues.total > 0) {
+      findings.push(
+        `Campaign '${campaign.id}' has ${issues.total} recorded delivery issue(s).`
+      );
+    }
+
+    return {
+      value: {
+        id: campaign.id,
+        issuesSample: issues.issues.slice(0, 10).map((issue) => ({
+          email: issue.email,
+          reason: issue.reason,
+          type: issue.type,
+        })),
+        issuesTotal: issues.total,
+        pauseReason: campaign.pauseReason,
+        report: {
+          complained: report.complained,
+          delivered: report.delivered,
+          failed: report.failed,
+          hardBounced: report.hardBounced,
+          sent: report.sent,
+          softBounced: report.softBounced,
+        },
+        status: campaign.status,
+        subject: campaign.subject,
+      },
+    };
+  });
+
+const checkDiagnoseDeliveryScopes = (
+  caller: AuthenticatedMcpCaller,
+  email: string | undefined,
+  rawTxId: string | undefined,
+  rawCampaignId: string | undefined
+) => {
+  if (
+    email !== undefined &&
+    !hasAllApiKeyScopes(caller, ["contacts:read", "suppressions:read"])
+  ) {
+    return errorToolResult(
+      "insufficient_scope",
+      "Diagnosing an email address with an API key requires contacts:read and suppressions:read scopes."
+    );
+  }
+
+  if (
+    rawTxId !== undefined &&
+    !hasAllApiKeyScopes(caller, ["transactional:read"])
+  ) {
+    return errorToolResult(
+      "insufficient_scope",
+      "Diagnosing a transactional message with an API key requires the transactional:read scope."
+    );
+  }
+
+  if (
+    rawCampaignId !== undefined &&
+    !hasAnyApiKeyScope(caller, ["campaigns:read", "campaigns:write"])
+  ) {
+    return errorToolResult(
+      "insufficient_scope",
+      "Diagnosing a campaign with an API key requires the campaigns:read scope."
+    );
+  }
+
+  return null;
+};
+
+const runDiagnoseDelivery = (
+  caller: AuthenticatedMcpCaller,
+  args: Schema.JsonObject
+) =>
+  Effect.gen(function* diagnoseDelivery() {
+    const email = optionalString(args, "email")?.toLowerCase();
+    const rawTxId = optionalString(args, "transactionalMessageId");
+    const rawCampaignId = optionalString(args, "campaignId");
+
+    if (
+      email === undefined &&
+      rawTxId === undefined &&
+      rawCampaignId === undefined
+    ) {
+      return errorToolResult(
+        "invalid_arguments",
+        "Provide at least one of email, transactionalMessageId, or campaignId."
+      );
+    }
+
+    const scopeError = checkDiagnoseDeliveryScopes(
+      caller,
+      email,
+      rawTxId,
+      rawCampaignId
+    );
+
+    if (scopeError !== null) {
+      return scopeError;
+    }
+
+    const findings: string[] = [];
+
+    const [domains, providers] = yield* Effect.all([
+      listSendingDomains,
+      listProviderConnections,
+    ]);
+
+    const infrastructure = {
+      providers: providers.map((p) => ({
+        defaultForCampaigns: p.defaultForCampaigns,
+        defaultForTransactional: p.defaultForTransactional,
+        feedbackCapable: isFeedbackCapableConnection(p),
+        id: p.id,
+        name: p.name,
+        provider: p.provider,
+      })),
+      sendingDomains: domains.map((d) => ({
+        domain: d.domain,
+        status: d.check?.status ?? "unchecked",
+      })),
+    };
+
+    const emailDiag =
+      email === undefined
+        ? null
+        : yield* diagnoseEmailAddress(caller, email, findings);
+
+    let transactionalMessage: Schema.Json = null;
+
+    if (rawTxId !== undefined) {
+      const txDiag = yield* diagnoseTransactionalId(rawTxId, findings);
+
+      if ("error" in txDiag) {
+        return errorToolResult("invalid_arguments", txDiag.error);
+      }
+
+      transactionalMessage = txDiag.value;
+    }
+
+    let campaign: Schema.Json = null;
+
+    if (rawCampaignId !== undefined) {
+      const cmpDiag = yield* diagnoseCampaignId(rawCampaignId, findings);
+
+      if ("error" in cmpDiag) {
+        return errorToolResult("invalid_arguments", cmpDiag.error);
+      }
+
+      campaign = cmpDiag.value;
+    }
+
+    const unreadyDomains = domains.filter((d) => d.check?.status !== "ready");
+
+    if (unreadyDomains.length > 0) {
+      findings.push(
+        `${unreadyDomains.length} Sending Domain(s) are not in 'ready' state: ${unreadyDomains.map((d) => d.domain).join(", ")}.`
+      );
+    }
+
+    return okToolResult({
+      campaign,
+      contact: emailDiag?.contact ?? null,
+      findings,
+      infrastructure,
+      recentTransactional: emailDiag?.recentTransactional ?? [],
+      suppression: emailDiag?.suppression ?? null,
+      transactionalMessage,
+    });
+  });
+
+const runInspectAutomation = (
+  caller: AuthenticatedMcpCaller,
+  args: Schema.JsonObject
+) =>
+  Effect.gen(function* inspectAutomationRun() {
+    if (!hasAnyApiKeyScope(caller, ["automations:read"])) {
+      return errorToolResult(
+        "insufficient_scope",
+        "inspect_automation_run with an API key requires the automations:read scope."
+      );
+    }
+
+    const rawAutomationId = optionalString(args, "automationId");
+    const contactEmail = optionalString(args, "contactEmail")?.toLowerCase();
+
+    if (
+      contactEmail !== undefined &&
+      !hasAllApiKeyScopes(caller, ["contacts:read", "suppressions:read"])
+    ) {
+      return errorToolResult(
+        "insufficient_scope",
+        "Checking contactEmail in inspect_automation_run with an API key requires contacts:read and suppressions:read scopes."
+      );
+    }
+
+    if (rawAutomationId === undefined) {
+      return errorToolResult("invalid_arguments", "automationId is required.");
+    }
+
+    const parsedAutomationId = decodeId(AutomationIdSchema, rawAutomationId);
+
+    if (Option.isNone(parsedAutomationId)) {
+      return errorToolResult(
+        "invalid_arguments",
+        "automationId must be a valid aut_… ID."
+      );
+    }
+
+    const automationOutcome = yield* Effect.result(
+      getAutomation(parsedAutomationId.value)
+    );
+
+    if (automationOutcome._tag === "Failure") {
+      return errorToolResult(
+        "not_found",
+        `Automation '${rawAutomationId}' was not found in this Organization.`
+      );
+    }
+
+    const automation = automationOutcome.success;
+    const runsPage = yield* listAutomationRuns(automation.id, {});
+
+    let runSteps: Schema.Json = null;
+    const rawRunId = optionalString(args, "runId");
+
+    if (rawRunId !== undefined) {
+      const parsedRunId = decodeId(AutomationRunIdSchema, rawRunId);
+
+      if (Option.isNone(parsedRunId)) {
+        return errorToolResult(
+          "invalid_arguments",
+          "runId must be a valid aur_… ID."
+        );
+      }
+
+      const stepsOutcome = yield* Effect.result(
+        getAutomationRunSteps(automation.id, parsedRunId.value)
+      );
+
+      runSteps =
+        stepsOutcome._tag === "Success"
+          ? stepsOutcome.success.map((step) => ({
+              detail: step.detail,
+              executedAt: DateTime.formatIso(step.executedAt),
+              status: step.status,
+              stepId: step.stepId,
+            }))
+          : null;
+    }
+
+    let contactEligibility: Schema.Json = null;
+
+    if (contactEmail !== undefined) {
+      const [contactsPage, suppressionsPage] = yield* Effect.all([
+        listContacts({ search: contactEmail }),
+        listSuppressions({ search: contactEmail }),
+      ]);
+
+      const exactContact =
+        contactsPage.contacts.find(
+          (c) => c.email.toLowerCase() === contactEmail
+        ) ?? null;
+
+      const exactSuppression =
+        suppressionsPage.suppressions.find(
+          (s) => s.email.toLowerCase() === contactEmail
+        ) ?? null;
+
+      contactEligibility = {
+        email: contactEmail,
+        exists: exactContact !== null,
+        optedOut: exactContact?.optedOutAt !== null,
+        suppressed: exactSuppression !== null,
+        suppressionReason: exactSuppression?.reason ?? null,
+      };
+    }
+
+    return okToolResult({
+      automation: {
+        draftStepCount: automation.draftDefinition.steps.length,
+        draftTriggerKind: automation.draftDefinition.trigger.kind,
+        hasPublishedVersion: automation.publishedVersion !== null,
+        id: automation.id,
+        name: automation.name,
+        status: automation.status,
+      },
+      contactEligibility,
+      recentRuns: runsPage.runs.slice(0, 15).map((run) => ({
+        contactEmail: run.contactEmail,
+        currentStepId: run.currentStepId,
+        exitDetail: run.exitDetail ?? null,
+        exitReason: run.exitReason ?? null,
+        id: run.id,
+        startedAt: DateTime.formatIso(run.startedAt),
+        status: run.status,
+        wakeAt: run.wakeAt === null ? null : DateTime.formatIso(run.wakeAt),
+      })),
+      runSteps,
+      runsTotal: runsPage.total,
+    });
+  });
+
+const draftTemplateResource = (
+  caller: AuthenticatedMcpCaller,
+  args: Schema.JsonObject
+) =>
+  Effect.gen(function* draftTemplate() {
+    if (!hasWriteScope(caller, ["templates:write", "campaigns:write"])) {
+      return errorToolResult(
+        "insufficient_scope",
+        "draft_campaign_or_template requires mcp:write (or templates:write API key scope)."
+      );
+    }
+
+    const rawTemplateId = optionalString(args, "templateId");
+    const name = optionalString(args, "name");
+    const subject = optionalString(args, "subject");
+    const html = optionalString(args, "html");
+
+    if (rawTemplateId !== undefined) {
+      const parsedId = decodeId(TemplateIdSchema, rawTemplateId);
+
+      if (Option.isNone(parsedId)) {
+        return errorToolResult(
+          "invalid_arguments",
+          "templateId must be a valid tpl_… ID."
+        );
+      }
+
+      const existingOutcome = yield* Effect.result(getTemplate(parsedId.value));
+
+      if (existingOutcome._tag === "Failure") {
+        return errorToolResult(
+          "not_found",
+          `Template '${rawTemplateId}' not found.`
+        );
+      }
+
+      const existing = existingOutcome.success;
+
+      const updatedOutcome = yield* Effect.result(
+        updateTemplate(parsedId.value, {
+          document: existing.document,
+          format: existing.format,
+          html: html ?? existing.html,
+          markdown: existing.markdown,
+          mjml: existing.mjml,
+          name: name ?? existing.name,
+          requiredVariables: existing.requiredVariables,
+          subject: subject ?? existing.subject ?? null,
+        })
+      );
+
+      if (updatedOutcome._tag === "Failure") {
+        return errorToolResult(
+          updatedOutcome.failure._tag,
+          "Failed to update draft template."
+        );
+      }
+
+      const saved = updatedOutcome.success;
+
+      return okToolResult({
+        action: "updated_draft_template",
+        id: saved.id,
+        name: saved.name,
+        revision: saved.revision,
+        subject: saved.subject,
+      });
+    }
+
+    if (name === undefined || html === undefined) {
+      return errorToolResult(
+        "invalid_arguments",
+        "Creating a draft template requires 'name' and 'html'."
+      );
+    }
+
+    const createdOutcome = yield* Effect.result(
+      createTemplate({
+        format: "html",
+        html,
+        name,
+        subject: subject ?? null,
+      })
+    );
+
+    if (createdOutcome._tag === "Failure") {
+      return errorToolResult(
+        createdOutcome.failure._tag,
+        "Failed to create draft template."
+      );
+    }
+
+    const saved = createdOutcome.success;
+
+    return okToolResult({
+      action: "created_draft_template",
+      id: saved.id,
+      name: saved.name,
+      revision: saved.revision,
+      subject: saved.subject,
+    });
+  });
+
+const parseCampaignDraftTargetIds = (args: Schema.JsonObject) => {
+  const listIds = parseIdList(
+    ListIdSchema,
+    optionalStringArray(args, "listIds")
+  );
+
+  const excludedListIds = parseIdList(
+    ListIdSchema,
+    optionalStringArray(args, "excludedListIds")
+  );
+
+  const segmentIds = parseIdList(
+    SegmentIdSchema,
+    optionalStringArray(args, "segmentIds")
+  );
+
+  const excludedSegmentIds = parseIdList(
+    SegmentIdSchema,
+    optionalStringArray(args, "excludedSegmentIds")
+  );
+
+  if (
+    listIds === null ||
+    excludedListIds === null ||
+    segmentIds === null ||
+    excludedSegmentIds === null
+  ) {
+    return {
+      error: "One or more listIds or segmentIds are invalid TypeIDs.",
+      ok: false,
+    } as const;
+  }
+
+  let providerConnectionId: ProviderConnectionId | undefined;
+  const rawProviderId = optionalString(args, "providerConnectionId");
+
+  if (rawProviderId !== undefined) {
+    const parsedProvider = decodeId(ProviderConnectionIdSchema, rawProviderId);
+
+    if (Option.isNone(parsedProvider)) {
+      return {
+        error: "providerConnectionId must be a valid pcn_… ID.",
+        ok: false,
+      } as const;
+    }
+
+    providerConnectionId = parsedProvider.value;
+  }
+
+  return {
+    excludedListIds,
+    excludedSegmentIds,
+    listIds,
+    ok: true,
+    providerConnectionId,
+    segmentIds,
+  } as const;
+};
+
+type ParsedCampaignTargets = Extract<
+  ReturnType<typeof parseCampaignDraftTargetIds>,
+  { readonly ok: true }
+>;
+
+const updateExistingDraftCampaign = (
+  rawCampaignId: string,
+  parsedTargets: ParsedCampaignTargets,
+  args: Schema.JsonObject
+) =>
+  Effect.gen(function* updateDraftCampaign() {
+    const parsedId = decodeId(CampaignIdSchema, rawCampaignId);
+
+    if (Option.isNone(parsedId)) {
+      return errorToolResult(
+        "invalid_arguments",
+        "campaignId must be a valid cmp_… ID."
+      );
+    }
+
+    const existingOutcome = yield* Effect.result(getCampaign(parsedId.value));
+
+    if (existingOutcome._tag === "Failure") {
+      return errorToolResult(
+        "not_found",
+        `Campaign '${rawCampaignId}' not found.`
+      );
+    }
+
+    const existing = existingOutcome.success;
+
+    if (existing.status !== "draft") {
+      return errorToolResult(
+        "campaign_not_draft",
+        `Campaign '${existing.id}' is '${existing.status}' and cannot be edited.`
+      );
+    }
+
+    const fromEmail = optionalString(args, "fromEmail") ?? existing.from.email;
+
+    const resolvedFromName =
+      optionalString(args, "fromName") ?? existing.from.name;
+
+    const updatedOutcome = yield* Effect.result(
+      updateCampaign(parsedId.value, {
+        excludedListIds:
+          parsedTargets.excludedListIds ?? existing.excludedListIds,
+        excludedSegmentIds:
+          parsedTargets.excludedSegmentIds ?? existing.excludedSegmentIds,
+        format: existing.format,
+        from:
+          resolvedFromName === null
+            ? { email: fromEmail }
+            : { email: fromEmail, name: resolvedFromName },
+        html: optionalString(args, "html") ?? existing.html,
+        listIds: parsedTargets.listIds ?? existing.listIds,
+        markdown: existing.markdown,
+        preheader: optionalString(args, "preheader") ?? existing.preheader,
+        providerConnectionId:
+          parsedTargets.providerConnectionId ?? existing.providerConnectionId,
+        sampleFirst:
+          optionalBoolean(args, "sampleFirst") ?? existing.sampleFirst,
+        segmentIds: parsedTargets.segmentIds ?? existing.segmentIds,
+        subject: optionalString(args, "subject") ?? existing.subject,
+        trackClicks: existing.trackClicks,
+        trackOpens: existing.trackOpens,
+        utmConfig: existing.utmConfig,
+        warmupRamp: existing.warmupRamp,
+      })
+    );
+
+    if (updatedOutcome._tag === "Failure") {
+      return errorToolResult(
+        updatedOutcome.failure._tag,
+        "Failed to update draft campaign."
+      );
+    }
+
+    const saved = updatedOutcome.success;
+
+    return okToolResult({
+      action: "updated_draft_campaign",
+      id: saved.id,
+      status: saved.status,
+      subject: saved.subject,
+    });
+  });
+
+const createNewDraftCampaign = (
+  parsedTargets: ParsedCampaignTargets,
+  args: Schema.JsonObject
+) =>
+  Effect.gen(function* createDraftCampaign() {
+    const subject = optionalString(args, "subject");
+    const html = optionalString(args, "html");
+    const fromEmail = optionalString(args, "fromEmail");
+    const fromName = optionalString(args, "fromName");
+
+    const hasAudience =
+      (parsedTargets.listIds?.length ?? 0) > 0 ||
+      (parsedTargets.segmentIds?.length ?? 0) > 0;
+
+    if (
+      subject === undefined ||
+      html === undefined ||
+      fromEmail === undefined ||
+      !hasAudience
+    ) {
+      return errorToolResult(
+        "invalid_arguments",
+        "Creating a draft campaign requires subject, html, fromEmail, and at least one listId or segmentId."
+      );
+    }
+
+    const createdOutcome = yield* Effect.result(
+      createCampaign({
+        excludedListIds: parsedTargets.excludedListIds ?? [],
+        excludedSegmentIds: parsedTargets.excludedSegmentIds ?? [],
+        from:
+          fromName === undefined
+            ? { email: fromEmail }
+            : { email: fromEmail, name: fromName },
+        html,
+        listIds: parsedTargets.listIds ?? [],
+        preheader: optionalString(args, "preheader") ?? null,
+        providerConnectionId: parsedTargets.providerConnectionId ?? null,
+        sampleFirst: optionalBoolean(args, "sampleFirst") ?? false,
+        segmentIds: parsedTargets.segmentIds ?? [],
+        subject,
+      })
+    );
+
+    if (createdOutcome._tag === "Failure") {
+      return errorToolResult(
+        createdOutcome.failure._tag,
+        "Failed to create draft campaign."
+      );
+    }
+
+    const saved = createdOutcome.success;
+
+    return okToolResult({
+      action: "created_draft_campaign",
+      id: saved.id,
+      status: saved.status,
+      subject: saved.subject,
+    });
+  });
+
+const draftCampaignResource = (
+  caller: AuthenticatedMcpCaller,
+  args: Schema.JsonObject
+) => {
+  if (!hasWriteScope(caller, ["campaigns:write"])) {
+    return Effect.succeed(
+      errorToolResult(
+        "insufficient_scope",
+        "draft_campaign_or_template for campaigns requires mcp:write (or campaigns:write API key scope)."
+      )
+    );
+  }
+
+  const parsedTargets = parseCampaignDraftTargetIds(args);
+
+  if (!parsedTargets.ok) {
+    return Effect.succeed(
+      errorToolResult("invalid_arguments", parsedTargets.error)
+    );
+  }
+
+  const rawCampaignId = optionalString(args, "campaignId");
+
+  return rawCampaignId === undefined
+    ? createNewDraftCampaign(parsedTargets, args)
+    : updateExistingDraftCampaign(rawCampaignId, parsedTargets, args);
+};
+
+const runDraftCampaignOrTemplate = (
+  caller: AuthenticatedMcpCaller,
+  args: Schema.JsonObject
+) => {
+  const resourceType = optionalString(args, "resourceType");
+
+  if (resourceType !== "template" && resourceType !== "campaign") {
+    return Effect.succeed(
+      errorToolResult(
+        "invalid_arguments",
+        "resourceType must be 'template' or 'campaign'."
+      )
+    );
+  }
+
+  if (caller.suspended) {
+    return Effect.succeed(
+      errorToolResult(
+        "organization_suspended",
+        "This Organization is currently suspended."
+      )
+    );
+  }
+
+  if (caller.billingReadOnly) {
+    return Effect.succeed(
+      errorToolResult(
+        "billing_read_only",
+        "This Organization is currently read-only due to billing status."
+      )
+    );
+  }
+
+  return resourceType === "template"
+    ? draftTemplateResource(caller, args)
+    : draftCampaignResource(caller, args);
+};
+
+const runRequestCampaignStartApproval = (
+  caller: AuthenticatedMcpCaller,
+  args: Schema.JsonObject
+) =>
+  Effect.gen(function* requestCampaignApproval() {
+    if (!hasWriteScope(caller, ["campaigns:write"])) {
+      return errorToolResult(
+        "insufficient_scope",
+        "request_campaign_start_approval requires mcp:write (or campaigns:write API key scope)."
+      );
+    }
+
+    if (caller.suspended) {
+      return errorToolResult(
+        "organization_suspended",
+        "This Organization is currently suspended."
+      );
+    }
+
+    if (caller.billingReadOnly) {
+      return errorToolResult(
+        "billing_read_only",
+        "This Organization is currently read-only due to billing status."
+      );
+    }
+
+    const rawCampaignId = optionalString(args, "campaignId");
+
+    if (rawCampaignId === undefined) {
+      return errorToolResult("invalid_arguments", "campaignId is required.");
+    }
+
+    const parsedId = decodeId(CampaignIdSchema, rawCampaignId);
+
+    if (Option.isNone(parsedId)) {
+      return errorToolResult(
+        "invalid_arguments",
+        "campaignId must be a valid cmp_… ID."
+      );
+    }
+
+    const preflightOutcome = yield* Effect.result(
+      buildCampaignPreflightReport(parsedId.value)
+    );
+
+    if (preflightOutcome._tag === "Failure") {
+      return errorToolResult(
+        "not_found",
+        `Campaign '${rawCampaignId}' not found in this Organization.`
+      );
+    }
+
+    const preflight = preflightOutcome.success;
+
+    if (!preflight.ready) {
+      return errorToolResult(
+        "preflight_failed",
+        `Campaign failed preflight and cannot request approval: ${preflight.blockers.join(" ")}`,
+        { preflight }
+      );
+    }
+
+    const rawSendAt = optionalString(args, "sendAt");
+    const rawTimeZone = optionalString(args, "timeZone") ?? "UTC";
+    const now = yield* DateTime.now;
+    let payload: McpApprovalPayload;
+    let actionType: "campaign_start" | "campaign_schedule";
+
+    const summaryText =
+      preflight.warnings.length === 0
+        ? `Ready: ${preflight.recipientCount} recipients, DKIM/DMARC ready, ${(preflight.gmailClip.estimatedBytes / 1024).toFixed(1)} KiB.`
+        : `Ready with ${preflight.warnings.length} note(s): ${preflight.recipientCount} recipients. ${preflight.warnings[0] ?? ""}`;
+
+    if (rawSendAt === undefined) {
+      actionType = "campaign_start";
+      payload = {
+        campaignName: preflight.campaign.subject,
+        fromEmail: preflight.campaign.fromEmail,
+        kind: "campaign_start",
+        preflightSummary: summaryText.slice(0, 400),
+        recipientCount: preflight.recipientCount,
+        snapshotDigest: preflight.snapshotDigest,
+        subject: preflight.campaign.subject,
+      };
+    } else {
+      const parsedDate = DateTime.make(rawSendAt);
+
+      if (Option.isNone(parsedDate)) {
+        return errorToolResult(
+          "invalid_arguments",
+          "sendAt must be a valid ISO-8601 UTC timestamp."
+        );
+      }
+
+      if (Option.isNone(DateTime.zoneMakeNamed(rawTimeZone))) {
+        return errorToolResult(
+          "invalid_arguments",
+          "timeZone must be a valid IANA time zone (for example UTC or America/New_York)."
+        );
+      }
+
+      if (!DateTime.isGreaterThan(parsedDate.value, now)) {
+        return errorToolResult(
+          "schedule_in_past",
+          "sendAt must be a valid future timestamp."
+        );
+      }
+
+      actionType = "campaign_schedule";
+      payload = {
+        campaignName: preflight.campaign.subject,
+        fromEmail: preflight.campaign.fromEmail,
+        kind: "campaign_schedule",
+        preflightSummary: summaryText.slice(0, 400),
+        recipientCount: preflight.recipientCount,
+        sendAt: parsedDate.value,
+        snapshotDigest: preflight.snapshotDigest,
+        subject: preflight.campaign.subject,
+        timeZone: rawTimeZone,
+      };
+    }
+
+    const approvals = yield* McpApprovals;
+    const publicUrl = yield* PublicUrl;
+    const expiresAt = DateTime.add(now, { hours: MCP_APPROVAL_TTL_HOURS });
+
+    const created = yield* approvals.create({
+      actionType,
+      clientId: caller.clientId,
+      clientName: caller.clientName,
+      expiresAt,
+      payload,
+      requestedByUserId: caller.userId,
+      targetId: parsedId.value,
+    });
+
+    return okToolResult({
+      actionType: created.actionType,
+      approvalId: created.id,
+      approvalUrl: buildApprovalUrl(publicUrl.origin, created.id),
+      expiresAt: DateTime.formatIso(created.expiresAt),
+      message:
+        "Bulk campaigns cannot be started directly via MCP. Ask a human owner or admin to review and approve this request in the Mailquilt dashboard.",
+      preflight,
+      status: created.status,
+    });
+  });
+
+const runRequestAutomationActivationApproval = (
+  caller: AuthenticatedMcpCaller,
+  args: Schema.JsonObject
+) =>
+  Effect.gen(function* requestAutomationApproval() {
+    if (!hasWriteScope(caller, ["automations:write"])) {
+      return errorToolResult(
+        "insufficient_scope",
+        "request_automation_activation_approval requires mcp:write (or automations:write API key scope)."
+      );
+    }
+
+    if (caller.suspended) {
+      return errorToolResult(
+        "organization_suspended",
+        "This Organization is currently suspended."
+      );
+    }
+
+    if (caller.billingReadOnly) {
+      return errorToolResult(
+        "billing_read_only",
+        "This Organization is currently read-only due to billing status."
+      );
+    }
+
+    const rawAutomationId = optionalString(args, "automationId");
+
+    if (rawAutomationId === undefined) {
+      return errorToolResult("invalid_arguments", "automationId is required.");
+    }
+
+    const parsedId = decodeId(AutomationIdSchema, rawAutomationId);
+
+    if (Option.isNone(parsedId)) {
+      return errorToolResult(
+        "invalid_arguments",
+        "automationId must be a valid aut_… ID."
+      );
+    }
+
+    const automationOutcome = yield* Effect.result(
+      getAutomation(parsedId.value)
+    );
+
+    if (automationOutcome._tag === "Failure") {
+      return errorToolResult(
+        "not_found",
+        `Automation '${rawAutomationId}' not found in this Organization.`
+      );
+    }
+
+    const automation = automationOutcome.success;
+
+    if (automation.status === "archived") {
+      return errorToolResult(
+        "automation_archived",
+        "Archived automations cannot be activated."
+      );
+    }
+
+    if (automation.draftDefinition.steps.length === 0) {
+      return errorToolResult(
+        "automation_invalid",
+        "Automation must contain at least one step before requesting activation."
+      );
+    }
+
+    const approvals = yield* McpApprovals;
+    const publicUrl = yield* PublicUrl;
+    const now = yield* DateTime.now;
+    const expiresAt = DateTime.add(now, { hours: MCP_APPROVAL_TTL_HOURS });
+    const triggerSummary = `Trigger: ${automation.draftDefinition.trigger.kind}`;
+
+    const created = yield* approvals.create({
+      actionType: "automation_activate",
+      clientId: caller.clientId,
+      clientName: caller.clientName,
+      expiresAt,
+      payload: {
+        automationName: automation.name,
+        kind: "automation_activate",
+        preflightSummary: `Draft validated with ${automation.draftDefinition.steps.length} step(s).`,
+        snapshotDigest: computeAutomationApprovalDigest(automation),
+        stepCount: automation.draftDefinition.steps.length,
+        triggerSummary,
+      },
+      requestedByUserId: caller.userId,
+      targetId: parsedId.value,
+    });
+
+    return okToolResult({
+      actionType: created.actionType,
+      approvalId: created.id,
+      approvalUrl: buildApprovalUrl(publicUrl.origin, created.id),
+      expiresAt: DateTime.formatIso(created.expiresAt),
+      message:
+        "Live automations cannot be activated directly via MCP. Ask a human owner or admin to review and approve this request in the Mailquilt dashboard.",
+      status: created.status,
+    });
+  });
+
+const runGetApprovalStatus = (
+  caller: AuthenticatedMcpCaller,
+  args: Schema.JsonObject
+) =>
+  Effect.gen(function* getApprovalStatus() {
+    if (
+      !hasAnyApiKeyScope(caller, [
+        "campaigns:read",
+        "campaigns:write",
+        "automations:read",
+        "automations:write",
+      ])
+    ) {
+      return errorToolResult(
+        "insufficient_scope",
+        "get_approval_status with an API key requires campaigns:read/write or automations:read/write scope."
+      );
+    }
+
+    const rawApprovalId = optionalString(args, "approvalId");
+
+    if (rawApprovalId === undefined) {
+      return errorToolResult("invalid_arguments", "approvalId is required.");
+    }
+
+    const parsedId = decodeId(McpApprovalRequestIdSchema, rawApprovalId);
+
+    if (Option.isNone(parsedId)) {
+      return errorToolResult(
+        "invalid_arguments",
+        "approvalId must be a valid mpa_… ID."
+      );
+    }
+
+    const approvals = yield* McpApprovals;
+    const publicUrl = yield* PublicUrl;
+    const now = yield* DateTime.now;
+    const outcome = yield* Effect.result(approvals.get(parsedId.value, now));
+
+    if (outcome._tag === "Failure") {
+      return errorToolResult(
+        "not_found",
+        `Approval request '${rawApprovalId}' not found in this Organization.`
+      );
+    }
+
+    const approval = outcome.success;
+
+    const requiredForTarget: readonly ApiKeyScope[] =
+      approval.actionType === "automation_activate"
+        ? ["automations:read", "automations:write"]
+        : ["campaigns:read", "campaigns:write"];
+
+    if (!hasAnyApiKeyScope(caller, requiredForTarget)) {
+      return errorToolResult(
+        "insufficient_scope",
+        `API key lacks required scope to inspect this ${approval.actionType} approval request.`
+      );
+    }
+
+    return okToolResult({
+      actionType: approval.actionType,
+      approvalId: approval.id,
+      approvalUrl: buildApprovalUrl(publicUrl.origin, approval.id),
+      clientName: approval.clientName,
+      createdAt: DateTime.formatIso(approval.createdAt),
+      decidedAt:
+        approval.decidedAt === null
+          ? null
+          : DateTime.formatIso(approval.decidedAt),
+      decisionNote: approval.decisionNote,
+      expiresAt: DateTime.formatIso(approval.expiresAt),
+      status: approval.status,
+      targetId: approval.targetId,
+    });
+  });
+
+const runPreflightCampaign = (
+  caller: AuthenticatedMcpCaller,
+  args: Schema.JsonObject
+) =>
+  Effect.gen(function* preflightCampaignTool() {
+    if (!hasAnyApiKeyScope(caller, ["campaigns:read", "campaigns:write"])) {
+      return errorToolResult(
+        "insufficient_scope",
+        "preflight_campaign with an API key requires the campaigns:read scope."
+      );
+    }
+
+    const rawCampaignId = optionalString(args, "campaignId");
+
+    if (rawCampaignId === undefined) {
+      return errorToolResult("invalid_arguments", "campaignId is required.");
+    }
+
+    const parsed = decodeId(CampaignIdSchema, rawCampaignId);
+
+    if (Option.isNone(parsed)) {
+      return errorToolResult(
+        "invalid_arguments",
+        "campaignId must be a valid cmp_… ID."
+      );
+    }
+
+    const outcome = yield* Effect.result(
+      buildCampaignPreflightReport(parsed.value)
+    );
+
+    if (outcome._tag === "Failure") {
+      return errorToolResult(
+        "not_found",
+        `Campaign '${rawCampaignId}' not found in this Organization.`
+      );
+    }
+
+    return okToolResult(outcome.success);
+  });
+
+/**
+ * Executes a named MCP composite tool inside the authenticated caller's
+ * Organization, enforcing `mcp:read` vs `mcp:write` scopes and tenant scoping.
+ */
+export const callMcpTool = (
+  caller: AuthenticatedMcpCaller,
+  name: string,
+  rawArguments?: Schema.Json
+) => {
+  const args = Option.getOrElse(decodeJsonObject(rawArguments), () => ({}));
+
+  return Effect.gen(function* executeMcpTool() {
+    if (!caller.scopes.includes("mcp:read")) {
+      return errorToolResult(
+        "insufficient_scope",
+        "Token does not grant mcp:read."
+      );
+    }
+
+    switch (name) {
+      case "discover_capabilities": {
+        return okToolResult(yield* runDiscoverCapabilities(caller));
+      }
+
+      case "diagnose_delivery": {
+        return yield* runDiagnoseDelivery(caller, args);
+      }
+
+      case "preflight_campaign": {
+        return yield* runPreflightCampaign(caller, args);
+      }
+
+      case "inspect_automation_run": {
+        return yield* runInspectAutomation(caller, args);
+      }
+
+      case "inspect_workspace_health": {
+        if (
+          !hasAllApiKeyScopes(caller, [
+            "campaigns:read",
+            "transactional:read",
+            "suppressions:read",
+          ])
+        ) {
+          return errorToolResult(
+            "insufficient_scope",
+            "inspect_workspace_health with an API key requires campaigns:read, transactional:read, and suppressions:read scopes."
+          );
+        }
+
+        return okToolResult(yield* runInspectWorkspaceHealth);
+      }
+
+      case "draft_campaign_or_template": {
+        return yield* runDraftCampaignOrTemplate(caller, args);
+      }
+
+      case "request_campaign_start_approval": {
+        return yield* runRequestCampaignStartApproval(caller, args);
+      }
+
+      case "request_automation_activation_approval": {
+        return yield* runRequestAutomationActivationApproval(caller, args);
+      }
+
+      case "get_approval_status": {
+        return yield* runGetApprovalStatus(caller, args);
+      }
+
+      default: {
+        return errorToolResult("unknown_tool", `Unknown MCP tool '${name}'.`);
+      }
+    }
+  }).pipe(
+    Effect.provideService(CurrentOrganization, {
+      billingReadOnly: caller.billingReadOnly,
+      id: caller.organizationId,
+      suspended: caller.suspended,
+    }),
+    Effect.provideService(CurrentMembership, {
+      actor: "api",
+      role: "member",
+    })
+  );
+};
+
+/** Reads one MCP resource URI inside the authenticated caller's Organization. */
+export const readMcpResource = (caller: AuthenticatedMcpCaller, uri: string) =>
+  Effect.gen(function* executeMcpResourceRead() {
+    if (!caller.scopes.includes("mcp:read")) {
+      return Option.none<{
+        readonly mimeType: string;
+        readonly text: string;
+        readonly uri: string;
+      }>();
+    }
+
+    if (uri === "mailquilt://workspace/capabilities") {
+      const data = yield* runDiscoverCapabilities(caller);
+
+      return Option.some({
+        mimeType: "application/json",
+        text: JSON.stringify(data, null, 2),
+        uri,
+      });
+    }
+
+    if (uri === "mailquilt://workspace/health") {
+      if (
+        !hasAllApiKeyScopes(caller, [
+          "campaigns:read",
+          "transactional:read",
+          "suppressions:read",
+        ])
+      ) {
+        return Option.none<{
+          readonly mimeType: string;
+          readonly text: string;
+          readonly uri: string;
+        }>();
+      }
+
+      const data = yield* runInspectWorkspaceHealth;
+
+      return Option.some({
+        mimeType: "application/json",
+        text: JSON.stringify(data, null, 2),
+        uri,
+      });
+    }
+
+    return Option.none();
+  }).pipe(
+    Effect.provideService(CurrentOrganization, {
+      billingReadOnly: caller.billingReadOnly,
+      id: caller.organizationId,
+      suspended: caller.suspended,
+    }),
+    Effect.provideService(CurrentMembership, {
+      actor: "api",
+      role: "member",
+    })
+  );
+
+/** Returns the tool descriptors for `tools/list`. */
+export const listMcpTools = () =>
+  MCP_TOOLS.map((tool) => ({
+    annotations: tool.annotations,
+    description: tool.description,
+    inputSchema: tool.inputSchema,
+    name: tool.name,
+  }));
+
+/** Lists all MCP resources for `resources/list`. */
+export const listMcpResources = () => [...MCP_RESOURCES];

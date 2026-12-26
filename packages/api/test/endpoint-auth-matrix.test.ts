@@ -191,10 +191,12 @@ layer(MatrixApp, { timeout: "2 minutes" })(
                 entry.call(allScopesClient, target)
               );
 
+              const expectedTag = entry.bearerRejectedTag ?? "SignInRequired";
+
               assert.strictEqual(
                 error._tag,
-                "SignInRequired",
-                `session-only endpoint ${endpointKey} must reject API keys with SignInRequired`
+                expectedTag,
+                `session-only endpoint ${endpointKey} must reject API keys with ${expectedTag}`
               );
             }
           }

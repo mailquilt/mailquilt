@@ -318,7 +318,7 @@ export const renderDpaPage = (footer?: PublicPageFooter) =>
               h(
                 "td",
                 null,
-                "Expired authentication sessions, verification tokens, and consumed ALTCHA challenge hashes"
+                "Expired authentication sessions, verification tokens, consumed ALTCHA challenge hashes, MCP OAuth authorization codes, expired or revoked MCP OAuth tokens, and expired MCP human approval requests"
               ),
               h("td", null, "Until expiration, pruned daily once expired.")
             ),

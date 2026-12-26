@@ -2036,6 +2036,7 @@ layer(
     const EXEMPT_MUTATING_ENDPOINTS = new Set([
       "DELETE /api/organizations/{organizationId}",
       "DELETE /api/organizations/{organizationId}/api-keys/{apiKeyId}",
+      "DELETE /api/organizations/{organizationId}/mcp/grants/{grantId}",
       "DELETE /api/organizations/{organizationId}/incoming-webhooks/{webhookId}",
       "DELETE /api/organizations/{organizationId}/integrations/address-verification",
       "DELETE /api/organizations/{organizationId}/invitations/{invitationId}",

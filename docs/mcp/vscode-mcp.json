@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "mailquilt": {
+      "type": "http",
+      "url": "https://YOUR_MAILQUILT_HOST/mcp",
+      "headers": {
+        "MCP-Protocol-Version": "2025-11-25"
+      }
+    }
+  }
+}

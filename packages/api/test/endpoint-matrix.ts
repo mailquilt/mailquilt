@@ -6,6 +6,8 @@ import { VALID_TINY_PNG } from "@repo/core/testing";
 import {
   AutomationRunIdSchema,
   BillingAccountIdSchema,
+  McpApprovalRequestIdSchema,
+  McpOAuthGrantIdSchema,
   OutboundWebhookDeliveryIdSchema,
   ProviderWebhookDeliveryIdSchema,
   TransactionalMessageIdSchema,
@@ -96,6 +98,7 @@ export type EndpointMatrixEntry =
     }
   | {
       readonly access: "session-only";
+      readonly bearerRejectedTag?: "McpHumanApprovalRequired";
       readonly billingAccountOwnerOnly?: true;
       readonly call: EndpointMatrixCall;
       readonly role?: Role;
@@ -256,6 +259,87 @@ export const ENDPOINT_MATRIX = {
       client.lists.remove({ params: { listId, organizationId } }),
     destructive: true,
     scopes: ["lists:write"],
+  },
+  "DELETE /api/organizations/:organizationId/mcp/grants/:grantId": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.mcp.revokeGrant({
+        params: {
+          grantId: McpOAuthGrantIdSchema.make("mpg_01h455vb4pex5vsknk084sn02q"),
+          organizationId,
+        },
+      }),
+  },
+  "GET /api/oauth/authorize/preview": {
+    access: "session-only",
+    call: (client) =>
+      client.mcp.previewAuthorize({
+        query: {
+          client_id: "https://client.example/oauth/metadata.json",
+          code_challenge: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          code_challenge_method: "S256",
+          redirect_uri: "https://client.example/callback",
+          response_type: "code",
+        },
+      }),
+  },
+  "GET /api/organizations/:organizationId/mcp/approvals": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.mcp.listApprovals({ params: { organizationId } }),
+  },
+  "GET /api/organizations/:organizationId/mcp/grants": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.mcp.listGrants({ params: { organizationId } }),
+  },
+  "POST /api/oauth/authorize/decision": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.mcp.decideAuthorize({
+        payload: {
+          clientId: "https://client.example/oauth/metadata.json",
+          codeChallenge: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          codeChallengeMethod: "S256",
+          decision: "deny",
+          organizationId,
+          redirectUri: "https://client.example/callback",
+          responseType: "code",
+        },
+      }),
+  },
+  "POST /api/organizations/:organizationId/mcp/approvals/:approvalId/approve": {
+    access: "session-only",
+    bearerRejectedTag: "McpHumanApprovalRequired",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.mcp.approveApproval({
+        params: {
+          approvalId: McpApprovalRequestIdSchema.make(
+            "mpa_01h455vb4pex5vsknk084sn02q"
+          ),
+          organizationId,
+        },
+        payload: {},
+      }),
+  },
+  "POST /api/organizations/:organizationId/mcp/approvals/:approvalId/reject": {
+    access: "session-only",
+    bearerRejectedTag: "McpHumanApprovalRequired",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.mcp.rejectApproval({
+        params: {
+          approvalId: McpApprovalRequestIdSchema.make(
+            "mpa_01h455vb4pex5vsknk084sn02q"
+          ),
+          organizationId,
+        },
+        payload: {},
+      }),
   },
   "DELETE /api/organizations/:organizationId/members/:memberId": {
     access: "session-only",

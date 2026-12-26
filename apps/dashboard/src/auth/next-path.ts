@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-const MAX_NEXT_PATH_LENGTH = 512;
+const MAX_NEXT_PATH_LENGTH = 1024;
 const MAX_ASCII_CONTROL_CODE = 0x1f;
 const ASCII_DEL_CODE = 0x7f;
 const RETURN_PATH_STORAGE_KEY = "mailquilt.signInReturn";

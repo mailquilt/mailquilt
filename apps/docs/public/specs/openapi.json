@@ -12713,6 +12713,1138 @@
         "description": "Enables, disables, or updates the public signup form copy (heading, description, button label, success message) and slug for a List.\n\nRequires a signed-in session or an Organization API key with the `lists:write` scope."
       }
     },
+    "/api/oauth/authorize/preview": {
+      "get": {
+        "tags": ["mcp"],
+        "operationId": "mcp.previewAuthorize",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "description": "HTTPS URL of the MCP client’s Client ID Metadata Document (CIMD).",
+            "example": "https://claude.ai/oauth/mcp-client.json"
+          },
+          {
+            "name": "code_challenge",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "description": "Base64url-encoded SHA-256 PKCE code challenge (43–128 characters).",
+            "example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "name": "code_challenge_method",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "description": "PKCE challenge method; only `S256` is accepted.",
+            "example": "S256"
+          },
+          {
+            "name": "redirect_uri",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "description": "Exact redirect URI listed in the client’s verified CIMD `redirect_uris` array.",
+            "example": "https://claude.ai/api/mcp/auth_callback"
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "description": "Optional RFC 8707 resource indicator; when provided, must match this Mailquilt instance’s `/mcp` endpoint URL.",
+            "example": "https://mailquilt.example.com/mcp"
+          },
+          {
+            "name": "response_type",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "description": "OAuth 2.1 authorization response type; must be `code`.",
+            "example": "code"
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "description": "Optional space-separated OAuth scopes (`mcp:read`, `mcp:write`); defaults to `mcp:read`.",
+            "example": "mcp:read"
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "description": "Optional opaque CSRF state string echoed back to the client’s redirect URI.",
+            "example": "state-1234"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "McpOAuthAuthorizePreview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpOAuthAuthorizePreviewEncoded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "McpOAuthInvalidRequest | McpOAuthInvalidClient | McpOAuthInvalidScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/McpOAuthInvalidRequestEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/McpOAuthInvalidClientEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/McpOAuthInvalidScopeEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Preview MCP OAuth consent details",
+        "description": "Validates a remote MCP OAuth 2.1 + PKCE S256 authorization request by fetching and verifying the client's CIMD metadata document over IP-pinned HTTPS.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/oauth/authorize/decision": {
+      "post": {
+        "tags": ["mcp"],
+        "operationId": "mcp.decideAuthorize",
+        "parameters": [],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "McpOAuthAuthorizeDecisionResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpOAuthAuthorizeDecisionResultEncoded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "McpOAuthInvalidRequest | McpOAuthInvalidClient | McpOAuthInvalidScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/McpOAuthInvalidRequestEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/McpOAuthInvalidClientEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/McpOAuthInvalidScopeEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | BillingAccountReadOnly | OrganizationSuspended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "clientId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "codeChallenge": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "codeChallengeMethod": {
+                    "type": "string",
+                    "enum": ["S256"]
+                  },
+                  "decision": {
+                    "type": "string",
+                    "enum": ["approve", "deny"]
+                  },
+                  "organizationId": {
+                    "type": "string",
+                    "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                  },
+                  "redirectUri": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "resource": {
+                    "type": "string"
+                  },
+                  "responseType": {
+                    "type": "string",
+                    "enum": ["code"]
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "clientId",
+                  "codeChallenge",
+                  "codeChallengeMethod",
+                  "decision",
+                  "redirectUri",
+                  "responseType"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Approve or deny MCP OAuth authorization",
+        "description": "Records a signed-in user's Approve or Deny decision on `/oauth/authorize`, issuing a single-use 5-minute `mqa_…` authorization code on approval.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/mcp/grants": {
+      "get": {
+        "tags": ["mcp"],
+        "operationId": "mcp.listGrants",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/McpOAuthGrantEncoded"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List MCP OAuth grants",
+        "description": "Lists active and revoked MCP OAuth token grants for an Organization.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/mcp/grants/{grantId}": {
+      "delete": {
+        "tags": ["mcp"],
+        "operationId": "mcp.revokeGrant",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "grantId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^mpg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "MCP OAuth grant identifier (`mpg_…`).",
+            "example": "mpg_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | McpGrantNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/McpGrantNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Revoke an MCP OAuth grant",
+        "description": "Immediately revokes an MCP OAuth grant (`mpg_…`) and records an `mcp_grant_revoked` security event.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/mcp/approvals": {
+      "get": {
+        "tags": ["mcp"],
+        "operationId": "mcp.listApprovals",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/McpApprovalRequestEncoded"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List MCP human approval requests",
+        "description": "Lists pending, approved, rejected, and expired human-gated MCP approval requests (`mpa_…`) for an Organization.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/mcp/approvals/{approvalId}/approve": {
+      "post": {
+        "tags": ["mcp"],
+        "operationId": "mcp.approveApproval",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "approvalId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^mpa_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "MCP human approval request identifier (`mpa_…`).",
+            "example": "mpa_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "McpApprovalRequest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpApprovalRequestEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "McpHumanApprovalRequired | InsufficientRole | BillingAccountReadOnly | OrganizationSuspended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/McpHumanApprovalRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | McpApprovalNotFound | CampaignNotFound | ProviderConnectionNotFound | AutomationNotFound | ListNotFound | TagNotFound | ContactFieldNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/McpApprovalNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderConnectionNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AutomationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactFieldNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "McpApprovalAlreadyDecided | McpApprovalExpired | McpApprovalTargetModified | CampaignNotDraft | NoSubscribedContacts | PostalAddressRequired | SendingDomainRequired | SendingDomainNotReady | PlanVolumeLimitReached | AutomationArchived | AutomationNotPublishable | TrackingDomainRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/McpApprovalAlreadyDecidedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/McpApprovalExpiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/McpApprovalTargetModifiedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignNotDraftEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoSubscribedContactsEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PostalAddressRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SendingDomainRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SendingDomainNotReadyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PlanVolumeLimitReachedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AutomationArchivedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AutomationNotPublishableEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TrackingDomainRequiredEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ScheduleInPast | AutomationInvalidDefinition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ScheduleInPastEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AutomationInvalidDefinitionEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "DnsLookupFailed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsLookupFailedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Approve and execute an MCP request",
+        "description": "Approves a pending MCP approval request as a signed-in human owner or admin and immediately executes the requested Campaign start/schedule or Automation activation. OAuth tokens and API keys are always refused with 403 McpHumanApprovalRequired.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/mcp/approvals/{approvalId}/reject": {
+      "post": {
+        "tags": ["mcp"],
+        "operationId": "mcp.rejectApproval",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "approvalId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^mpa_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "MCP human approval request identifier (`mpa_…`).",
+            "example": "mpa_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "McpApprovalRequest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpApprovalRequestEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "McpHumanApprovalRequired | InsufficientRole | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/McpHumanApprovalRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | McpApprovalNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/McpApprovalNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "McpApprovalAlreadyDecided | McpApprovalExpired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/McpApprovalAlreadyDecidedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/McpApprovalExpiredEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Reject an MCP approval request",
+        "description": "Rejects a pending MCP approval request as a signed-in human owner or admin. OAuth tokens and API keys are always refused with 403 McpHumanApprovalRequired.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/segments": {
       "get": {
         "tags": ["segments"],
@@ -25107,6 +26239,10 @@
                 "tracking_domain_dns_published",
                 "api_key_created",
                 "api_key_revoked",
+                "mcp_grant_created",
+                "mcp_grant_revoked",
+                "mcp_approval_approved",
+                "mcp_approval_rejected",
                 "incoming_webhook_created",
                 "incoming_webhook_secret_rotated",
                 "incoming_webhook_deleted",
@@ -46280,6 +47416,10 @@
               "tracking_domain_dns_published",
               "api_key_created",
               "api_key_revoked",
+              "mcp_grant_created",
+              "mcp_grant_revoked",
+              "mcp_approval_approved",
+              "mcp_approval_rejected",
               "incoming_webhook_created",
               "incoming_webhook_secret_rotated",
               "incoming_webhook_deleted",
@@ -49465,6 +50605,522 @@
         "required": ["definition"],
         "additionalProperties": false,
         "description": "Request payload for live-evaluating an unsaved Segment rule tree."
+      },
+      "McpApprovalExpiredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["McpApprovalExpired"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Mcp Approval Expired schema."
+      },
+      "McpApprovalAlreadyDecidedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["McpApprovalAlreadyDecided"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["approved", "rejected", "expired"]
+          }
+        },
+        "required": ["_tag", "status"],
+        "additionalProperties": false,
+        "description": "Mcp Approval Already Decided schema."
+      },
+      "McpApprovalNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["McpApprovalNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Mcp Approval does not exist in this scope."
+      },
+      "McpHumanApprovalRequiredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["McpHumanApprovalRequired"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Mcp Human Approval Required schema."
+      },
+      "McpApprovalRequestEncoded": {
+        "type": "object",
+        "properties": {
+          "actionType": {
+            "type": "string",
+            "enum": [
+              "campaign_start",
+              "campaign_schedule",
+              "automation_activate"
+            ]
+          },
+          "clientId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "clientName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decidedByUserId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decisionNote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^mpa_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "campaignName": {
+                    "type": "string"
+                  },
+                  "fromEmail": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": ["campaign_start"]
+                  },
+                  "preflightSummary": {
+                    "type": "string"
+                  },
+                  "recipientCount": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "snapshotDigest": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "subject": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "campaignName",
+                  "fromEmail",
+                  "kind",
+                  "preflightSummary",
+                  "recipientCount",
+                  "snapshotDigest",
+                  "subject"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "campaignName": {
+                    "type": "string"
+                  },
+                  "fromEmail": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": ["campaign_schedule"]
+                  },
+                  "preflightSummary": {
+                    "type": "string"
+                  },
+                  "recipientCount": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "sendAt": {
+                    "type": "string"
+                  },
+                  "snapshotDigest": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "timeZone": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "campaignName",
+                  "fromEmail",
+                  "kind",
+                  "preflightSummary",
+                  "recipientCount",
+                  "sendAt",
+                  "snapshotDigest",
+                  "subject",
+                  "timeZone"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "automationName": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": ["automation_activate"]
+                  },
+                  "preflightSummary": {
+                    "type": "string"
+                  },
+                  "snapshotDigest": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "stepCount": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "triggerSummary": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "automationName",
+                  "kind",
+                  "preflightSummary",
+                  "snapshotDigest",
+                  "stepCount",
+                  "triggerSummary"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "requestedByUserId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "approved", "rejected", "expired"]
+          },
+          "targetId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "actionType",
+          "clientId",
+          "clientName",
+          "createdAt",
+          "decidedAt",
+          "decidedByUserId",
+          "decisionNote",
+          "expiresAt",
+          "id",
+          "payload",
+          "requestedByUserId",
+          "status",
+          "targetId"
+        ],
+        "additionalProperties": false,
+        "description": "Mcp Approval Request schema."
+      },
+      "McpApprovalTargetModifiedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["McpApprovalTargetModified"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Mcp Approval Target Modified schema."
+      },
+      "McpGrantNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["McpGrantNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Mcp Grant does not exist in this scope."
+      },
+      "McpOAuthGrantEncoded": {
+        "type": "object",
+        "properties": {
+          "accessTokenExpiresAt": {
+            "type": "string"
+          },
+          "clientHost": {
+            "type": "string",
+            "minLength": 1
+          },
+          "clientId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "clientName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^mpg_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "lastUsedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refreshTokenExpiresAt": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "enum": ["mcp:read", "mcp:write"]
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": ["mcp:read", "mcp:write"]
+            }
+          },
+          "userEmail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "userId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessTokenExpiresAt",
+          "clientHost",
+          "clientId",
+          "clientName",
+          "createdAt",
+          "id",
+          "lastUsedAt",
+          "refreshTokenExpiresAt",
+          "revokedAt",
+          "scopes",
+          "userEmail",
+          "userId"
+        ],
+        "additionalProperties": false,
+        "description": "Mcp OAuth Grant schema."
+      },
+      "McpOAuthInvalidScopeEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["McpOAuthInvalidScope"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Mcp OAuth Invalid Scope schema."
+      },
+      "McpOAuthInvalidClientEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["McpOAuthInvalidClient"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Mcp OAuth Invalid Client schema."
+      },
+      "McpOAuthInvalidRequestEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["McpOAuthInvalidRequest"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Mcp OAuth Invalid Request schema."
+      },
+      "McpOAuthAuthorizeDecisionResultEncoded": {
+        "type": "object",
+        "properties": {
+          "redirectTo": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["redirectTo"],
+        "additionalProperties": false,
+        "description": "Mcp OAuth Authorize Decision Result schema."
+      },
+      "McpOAuthAuthorizePreviewEncoded": {
+        "type": "object",
+        "properties": {
+          "clientHost": {
+            "type": "string",
+            "minLength": 1
+          },
+          "clientId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "clientName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "clientUri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "redirectUri": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scopes": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "enum": ["mcp:read", "mcp:write"]
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": ["mcp:read", "mcp:write"]
+            }
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "clientHost",
+          "clientId",
+          "clientName",
+          "clientUri",
+          "redirectUri",
+          "scopes",
+          "state"
+        ],
+        "additionalProperties": false,
+        "description": "Mcp OAuth Authorize Preview schema."
       },
       "SignupFormSlugTakenEncoded": {
         "type": "object",
@@ -54726,6 +56382,10 @@
     {
       "name": "lists",
       "description": "Named consent groups with per-List double opt-in settings, editable confirmation emails, and public signup forms."
+    },
+    {
+      "name": "mcp",
+      "description": "Remote OAuth 2.1 (CIMD) MCP client consent, Organization token grants, and mandatory human approval gates for high-impact Campaign and Automation actions."
     },
     {
       "name": "segments",

@@ -53,6 +53,7 @@ import type {
   LettermintProvider,
   LiveContactImporter,
   MailgunProvider,
+  McpCimdFetcher,
   OutboundWebhookDeliveryDeferred,
   OutboundWebhookSender,
   PasswordBreachChecker,
@@ -80,6 +81,7 @@ import type {
   LettermintOutbox,
   LiveContactImporterOutbox,
   MailgunOutbox,
+  McpCimdFixtureStore,
   OutboundWebhookSenderOutbox,
   PostmarkOutbox,
   SendGridOutbox,
@@ -99,6 +101,7 @@ import {
   RecordingLettermintProviderLive,
   RecordingLiveContactImporterLive,
   RecordingMailgunProviderLive,
+  RecordingMcpCimdFetcherLive,
   RecordingOutboundWebhookSenderLive,
   RecordingPostmarkProviderLive,
   RecordingSendGridProviderLive,
@@ -191,6 +194,8 @@ type Fakes =
   | SesOutbox
   | MailgunProvider
   | MailgunOutbox
+  | McpCimdFetcher
+  | McpCimdFixtureStore
   | PostmarkProvider
   | PostmarkOutbox
   | SendGridProvider
@@ -609,6 +614,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           RecordingSmtpProviderLive,
           RecordingSesProviderLive,
           RecordingMailgunProviderLive,
+          RecordingMcpCimdFetcherLive,
           RecordingPostmarkProviderLive,
           RecordingSendGridProviderLive,
           RecordingLettermintProviderLive,

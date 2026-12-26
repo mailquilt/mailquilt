@@ -23,6 +23,8 @@ import { InstanceLive } from "./repositories/instance.ts";
 import { IntegrationsLive } from "./repositories/integrations.ts";
 import { InvitationsLive } from "./repositories/invitations.ts";
 import { ListsLive } from "./repositories/lists.ts";
+import { McpApprovalsLive } from "./repositories/mcp-approvals.ts";
+import { McpOAuthStoreLive } from "./repositories/mcp-oauth.ts";
 import { MembersLive } from "./repositories/members.ts";
 import { OnboardingEmailsLive } from "./repositories/onboarding-emails.ts";
 import { OrganizationsLive } from "./repositories/organizations.ts";
@@ -90,6 +92,8 @@ export const DatabasePortsLive = Layer.mergeAll(
   IntegrationsLive,
   InvitationsLive,
   ListsLive,
+  McpApprovalsLive,
+  McpOAuthStoreLive,
   MembersLive,
   OnboardingEmailsLive,
   OperationalRetentionLive,

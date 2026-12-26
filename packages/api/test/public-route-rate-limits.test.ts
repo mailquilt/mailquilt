@@ -33,6 +33,7 @@ const ROUTE_POLICY = new Map<
       reason: "Static precompressed legal and abuse-reporting pages",
     },
   ],
+  ["mcp/routes.ts", { kind: "rate-limited", marker: "consumeRateLimit" }],
   [
     "metrics.ts",
     {

@@ -68,6 +68,7 @@ const TOKEN_PUBLIC_PREFIXES = [
 
 const TOKEN_DASHBOARD_PREFIXES = [
   "/invitations/accept",
+  "/oauth/authorize",
   "/reset-password",
 ] as const;
 
@@ -76,6 +77,8 @@ const NON_DASHBOARD_PREFIXES = [
   "/archive",
   "/health",
   "/images",
+  "/mcp",
+  "/.well-known",
   ...TOKEN_PUBLIC_PREFIXES,
 ] as const;
 

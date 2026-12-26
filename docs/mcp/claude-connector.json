@@ -1,0 +1,39 @@
+{
+  "name": "Mailquilt",
+  "slug": "mailquilt",
+  "description": "Diagnose email deliverability, preflight campaigns, inspect automation runs, draft templates and campaigns, and submit bulk sends for human approval in Mailquilt.",
+  "homepage_url": "https://mailquilt.com",
+  "documentation_url": "https://mailquilt.com/docs/guides/mcp",
+  "transport": {
+    "type": "streamable-http",
+    "url": "https://YOUR_MAILQUILT_HOST/mcp"
+  },
+  "auth": {
+    "type": "oauth2",
+    "discovery_url": "https://YOUR_MAILQUILT_HOST/.well-known/oauth-protected-resource",
+    "client_id_metadata_document_supported": true,
+    "pkce_required": true,
+    "pkce_method": "S256",
+    "default_scopes": ["mcp:read"],
+    "supported_scopes": ["mcp:read", "mcp:write"]
+  },
+  "safety": {
+    "read_only_default": true,
+    "human_approval_required_actions": [
+      "campaign_start",
+      "campaign_schedule",
+      "automation_activate"
+    ]
+  },
+  "tools": [
+    "discover_capabilities",
+    "diagnose_delivery",
+    "preflight_campaign",
+    "inspect_automation_run",
+    "inspect_workspace_health",
+    "draft_campaign_or_template",
+    "request_campaign_start_approval",
+    "request_automation_activation_approval",
+    "get_approval_status"
+  ]
+}

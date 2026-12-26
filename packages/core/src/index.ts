@@ -89,6 +89,39 @@ export {
   verifyScopedApiKeyToken,
 } from "./organizations/api-keys.ts";
 
+export {
+  McpApprovals,
+  McpCimdFetcher,
+  McpOAuthStore,
+} from "./mcp/mcp-ports.ts";
+
+export {
+  approveMcpAuthorization,
+  authenticateMcpBearerToken,
+  denyMcpAuthorization,
+  exchangeMcpAuthorizationCode,
+  listMcpGrants,
+  previewMcpAuthorization,
+  refreshMcpOAuthToken,
+  revokeMcpGrant,
+  revokeMcpOAuthToken,
+} from "./mcp/mcp-oauth.ts";
+
+export type { AuthenticatedMcpCaller } from "./mcp/mcp-oauth.ts";
+
+export {
+  approveMcpApproval,
+  listMcpApprovals,
+  rejectMcpApproval,
+} from "./mcp/mcp-approvals.ts";
+
+export {
+  callMcpTool,
+  listMcpResources,
+  listMcpTools,
+  readMcpResource,
+} from "./mcp/mcp-tools.ts";
+
 export type {
   RequiredApiKeyScope,
   VerifiedApiKeySession,
@@ -597,6 +630,7 @@ export type {
 export { parseEncryptionKeys } from "./security/encryption-keys.ts";
 
 export {
+  classifyAddress,
   HostLookupFailed,
   HostNotFound,
   OutboundBlocked,

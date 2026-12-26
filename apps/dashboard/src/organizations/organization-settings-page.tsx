@@ -15,6 +15,7 @@ import {
 } from "@repo/domain";
 import type {
   CampaignId,
+  McpApprovalRequestId,
   Organization,
   RecipientLocale,
   SecurityEventId,
@@ -52,6 +53,7 @@ import { useConfirmationToast } from "../layout/toast.tsx";
 import { AddressChecksTab } from "./address-checks-tab.tsx";
 import { BrandKitTab } from "./brand-kit-tab.tsx";
 import { IncomingWebhooksTab } from "./incoming-webhooks-tab.tsx";
+import { McpSettingsTab } from "./mcp-settings-tab.tsx";
 import {
   ApiKeysTab,
   MembersTab,
@@ -81,6 +83,7 @@ export type OrganizationSettingsTab =
   | "brand-kit"
   | "general"
   | "incoming-webhooks"
+  | "mcp-approvals"
   | "members"
   | "outbound-webhooks"
   | "security";
@@ -94,6 +97,7 @@ const BASE_SETTINGS_TABS: readonly {
   { id: "brand-kit", label: "Brand kit" },
   { id: "members", label: "Members" },
   { id: "api-keys", label: "API keys", minRole: "admin" },
+  { id: "mcp-approvals", label: "MCP & agents", minRole: "admin" },
   { id: "incoming-webhooks", label: "Incoming webhooks", minRole: "admin" },
   { id: "outbound-webhooks", label: "Outbound webhooks", minRole: "admin" },
   { id: "address-checks", label: "Address checks" },
@@ -1271,6 +1275,7 @@ const ReturnToCampaignBanner = ({
 const SettingsTabPanel = ({
   currentFilter,
   currentTab,
+  highlightedApprovalId,
   hosted,
   onDeleted,
   onOutboundWebhooksViewChange,
@@ -1283,6 +1288,7 @@ const SettingsTabPanel = ({
 }: {
   readonly currentFilter: SecurityEventsFilter;
   readonly currentTab: OrganizationSettingsTab;
+  readonly highlightedApprovalId?: McpApprovalRequestId | undefined;
   readonly hosted: boolean;
   readonly onDeleted?: () => void;
   readonly onOutboundWebhooksViewChange?: (
@@ -1335,6 +1341,15 @@ const SettingsTabPanel = ({
     return <ApiKeysTab organization={organization} />;
   }
 
+  if (currentTab === "mcp-approvals") {
+    return (
+      <McpSettingsTab
+        highlightedApprovalId={highlightedApprovalId}
+        organization={organization}
+      />
+    );
+  }
+
   if (currentTab === "incoming-webhooks") {
     return <IncomingWebhooksTab organization={organization} />;
   }
@@ -1371,6 +1386,7 @@ const SettingsTabPanel = ({
  */
 export const OrganizationSettingsPage = ({
   activeTab,
+  highlightedApprovalId,
   hosted = false,
   onDeleted,
   onOutboundWebhooksViewChange,
@@ -1386,6 +1402,7 @@ export const OrganizationSettingsPage = ({
 }: {
   readonly organization: Organization;
   readonly activeTab?: OrganizationSettingsTab;
+  readonly highlightedApprovalId?: McpApprovalRequestId | undefined;
   readonly hosted?: boolean;
   readonly onOutboundWebhooksViewChange?: (
     view: OutboundWebhooksSubView
@@ -1592,6 +1609,7 @@ export const OrganizationSettingsPage = ({
           <SettingsTabPanel
             currentFilter={currentFilter}
             currentTab={currentTab}
+            highlightedApprovalId={highlightedApprovalId}
             hosted={hosted}
             onDeleted={onDeleted}
             onOutboundWebhooksViewChange={onOutboundWebhooksViewChange}

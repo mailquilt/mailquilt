@@ -16,6 +16,7 @@ export default defineMeta({
     "transactional-messages",
     "smtp-relay",
     "cli",
+    "mcp",
     "accounts-roles-and-instance-admin",
     "cloud-billing-and-plans",
   ],
