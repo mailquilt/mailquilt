@@ -4,6 +4,71 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-26
+
+Phase 2b Wave 1 release across 27 pull requests (**200 OpenAPI operations**: +2 added, 0 removed; **8 additive database migrations**; **4 new ADRs**: [0032](docs/adr/0032-fast-ack-provider-webhooks-ses-health-polling-and-bounce-preflight.md)–[0035](docs/adr/0035-automations-v2-event-waits-exit-goals-and-steps.md)): deliverability & SES survival hardening, lifted content limits with a 102 KiB Gmail clip meter and preheader support, 50 recipient locales with RTL and customizable legal footers, Signup Form v2 with self-hosted ALTCHA and immutable `consent_artifacts`, per-event NHI bot-click filtering with Verified Human CTR, Automations v2 and Segments v2, updated Cloud pricing tiers with +1M burst packs, dashboard UI/UX primitive guardrails, and an OpenAPI 3.1 docs overhaul.
+
+### Added
+
+- **Fast-ack provider webhook queue, SES health polling & bounce-loop preflight ([ADR 0032](docs/adr/0032-fast-ack-provider-webhooks-ses-health-polling-and-bounce-preflight.md); #833)**
+  - Refactored `POST /api/webhooks/{ses,postmark,mailgun,sendgrid,smtp}` to verify signatures, tokens, body caps, and schemas synchronously, enqueue verified feedback onto a durable `webhook-feedback` `pg-boss` queue for an immediate `200 OK`, and apply deduplicated, strictly monotonic delivery-state transitions (`soft-bounce` < `hard-bounce` < `complaint`) in Postgres.
+  - Added hourly Amazon SESv2 `GetAccount` health polling (`schedule-ses-health-polls` / `poll-ses-health`) tracking `EnforcementStatus` (`HEALTHY`, `PROBATION`, `SHUTDOWN`) and `SendingEnabled`, alerting Organization owners once per degradation transition while degrading gracefully on narrow send-only IAM credentials.
+  - Added the guided SES bounce-loop simulator preflight (`POST /api/organizations/{organizationId}/provider-connections/{providerConnectionId}/ses-bounce-preflight`, `20261226100126_ses_health_and_bounce_preflight`) sending a signed probe to `bounce@simulator.amazonses.com` without creating a Contact or permanent Suppression, alongside the in-app **Production-access readiness audit** and **5-part AWS support brief** (including the `$0.16/1k` SES Essentials vs. `$0.10/1k` À-la-carte notice).
+
+- **Per-mailbox-provider deliverability breakdown, `List-Id`, SPF bulk warnings & Cloudflare transactional notice (#834)**
+  - Added per-mailbox-provider delivery, hard-bounce, soft-bounce, complaint, and click reporting (`ispBreakdown`, persisted in `campaign_isp_totals` via `20261226102541_campaign_isp_totals`) across `gmail`, `outlook`, `yahoo`, `apple`, and `other`, highlighting any provider with `>= 25` sends exceeding `2.0%` hard bounces or `0.08%` complaints.
+  - Emitted a deterministic RFC 2919 `List-Id` header on all Campaign and Automation marketing emails (strictly omitted on Transactional Messages), warned when marketing and transactional connections share a root `From:` domain, surfaced bulk-send (`>= 5,000` recipients) SPF preflight warnings citing Outlook.com `550 5.7.515` and Gmail `550 5.7.27`, and marked the Cloudflare Email SMTP preset transactional-only across presets, UI, and docs.
+
+- **Lifted content caps, 102 KiB Gmail clip meter, `preheader` & Apple Intelligence composer lint (#832)**
+  - Replaced the 60 KiB combined Template save cap with decoupled limits (`MAX_CAMPAIGN_HTML_BYTES = 256 KiB`, `MAX_TEMPLATE_SOURCE_BYTES = 512 KiB`, `MAX_TEMPLATE_TEXT_BYTES = 256 KiB`, `MAX_TEMPLATE_CONTENT_BYTES = 900 KiB`) backed by a 1 MiB content-route JSON body ceiling so rich visual and MJML newsletters save cleanly.
+  - Added an optional single-line `preheader` field (up to 200 characters, merge-tag rendered) on Campaigns and Automation Send Steps (`20261226094746_campaign_preheader`), a live post-tracking **102 KiB Gmail clip meter** (`90 KiB` warning, `102 KiB` clipping threshold), and **Apple Intelligence live-text composer lint** flagging image-only heroes and view-in-browser boilerplate openers.
+
+- **50 recipient locales, RTL layout & customizable legal footer (#831)**
+  - Added Organization-level recipient locale (`50` BCP-47 locales, including `4` RTL locales: `ar`, `he`, `fa`, `ur`) and customizable `legalFooter` (supporting German `§ 5 DDG` Impressum without repealed `§ 5 TMG` or closed EU ODR links) via `PUT /api/organizations/{organizationId}/recipient-settings` (`20261226084105_organization_recipient_locale_and_legal_footer`), localizing email footers, double opt-in defaults, and `/subscribe/:slug`, `/confirm`, `/unsubscribe`, and `/preferences` pages with automatic `dir="rtl"` and `lang` attributes.
+
+- **Signup Form v2, self-hosted ALTCHA & immutable `consent_artifacts` ([ADR 0033](docs/adr/0033-signup-form-v2-self-hosted-altcha-and-consent-artifacts.md); #835)**
+  - Extended hosted and embeddable signup forms with custom Contact fields, multi-list opt-in checkboxes, strict `https://` post-signup redirects, bounded UTM capture, safe query pre-fill, and explicit consent text.
+  - Added zero-cookie, zero-third-party self-hosted **ALTCHA** proof-of-work spam protection (`spamProtection: "altcha"`, `GET /subscribe/:slug/challenge`, `altcha_consumed_challenges`, `"altcha-challenge"` HKDF token purpose #16) served under Mailquilt's strict `'self'` CSP.
+  - Added content-addressed SHA-256 `consent_artifacts` (`art_…`, `ON DELETE RESTRICT` from `contact_consent_events`) snapshots capturing exact form wording, itemized fields, confirmation email copy, and legal footer for per-Contact GDPR JSON exports (`20261226111919_signup_form_v2_altcha_and_consent_artifacts`).
+
+- **Per-event NHI bot-click classifier & Verified Human CTR ([ADR 0034](docs/adr/0034-per-event-nhi-click-classification-and-verified-human-ctr.md); #836)**
+  - Added multi-signal per-event click classification (`human` | `review` | `bot`) with `3,000 ms` click-settlement burst coalescing, independent verified-human deduplication (`human_clicked_at`, `first_human_clicked_at`, `human_clicked_url_hashes`), **Verified Human CTR** alongside **Raw CTR** and filtered bot/review counts on Campaign reports, and verified-human gating on `link_clicked` Automation Triggers and `clicked_step` Branches while keeping `GET /t/c` strictly Rule-Zero (`302` redirect without blocking or challenging scanners) (`20261226113937_nhi_click_classification_and_verified_human_ctr`).
+
+- **Automations v2 & Segments v2 ([ADR 0035](docs/adr/0035-automations-v2-event-waits-exit-goals-and-steps.md); #830, #837)**
+  - Added safe `{{ event.<path> }}` merge tags (scalar and nested paths up to 8 segments, prototype-pollution safe) across Automation subject, preheader, HTML, and plain text; execution-scoped `wait_for_event` steps with timeout branches correlated on `(organization_id, contact_id, automation_run_id, delivery_id)` (`aud_…`, `automation_run_waits`); goal-first `Exit-on-Event` Goals (`status = 'exited'`, `exitReason = 'goal_met'`); monotonic-consent `add_to_list` and `remove_from_list` steps; unbiased two-branch `ab_split` steps; and extended dry-run simulation (`20261226120038_automations_v2_waits_goals_and_consent`).
+  - Added Campaign-activity Segment predicates (`received`, `not_received`, `opened`, `not_opened`, `clicked`, `not_clicked`) and Contact date predicates (`created_at`, `subscribed_at` with relative `within_last_days`/`more_than_days_ago` and absolute UTC `before`/`after`/`on` operators) (#830).
+
+- **Updated Cloud pricing tiers & `+1M` burst packs (#806)**
+  - Added the **Starter** ($19/mo, 1 Org, 100k/mo) tier and updated **Pro** ($49/mo, 2 Orgs, 1M/mo + optional $25/mo `+1M` burst packs), **Agency** ($149/mo, 5 Orgs, 5M/mo shared pool), and **Scale** ($249/mo, 3 Orgs, 10M/mo + optional $150/mo `+10M` blocks) with annual 2-months-free billing (`20261226043051_pricing_tiers_and_burst_blocks`).
+
+### Security
+
+- **Postmark compressed-body rejection, ALTCHA replay protection & schema/regex guards (#825, #827, #833, #835)**
+  - `POST /api/webhooks/postmark` now rejects any non-identity `Content-Encoding` header before reading the body with `415 Unsupported Media Type` so compressed payloads cannot bypass body-size caps (#833).
+  - Enforced atomic single-use ALTCHA challenge consumption (`altcha_consumed_challenges`), strict `https://`-only signup redirects (no credentials or control characters), and 16×16 cross-purpose `SignedTokens` refusal tests (#835).
+  - Added `Schema.Record` key guards, JSONB codec validation tests, Billing Account cross-Organization isolation matrix coverage, and deterministic ReDoS regex checks (`bun run check:regex`) (#825, #827).
+
+### Changed
+
+- **Tightened Campaign auto-pause & Sample-first defaults (#834)**
+  - Lowered default Campaign auto-pause and Sample-first health ceilings from `0.2%` complaints / `5.0%` hard bounces to **`0.08%` complaints** and **`2.0%` hard bounces** (retaining the 100-sent live minimum floor).
+
+- **Dashboard UI/UX polish & primitive wrapper guardrails (#796–#805, #828)**
+  - Standardized card radio indicators to the left, aligned underline tabs, toolbar rings, header actions, and mobile touch heights, fixed blank Automation menu items and virtualized table hover gaps, capped Select popup height, removed redundant top-level breadcrumbs, made Template Studio full width and Tracking Domain submit inline, and polished dialogs, popovers, banners, tables, action copy, and `ClipboardText`.
+  - Introduced lint-enforced Kumo primitive wrappers (`apps/dashboard/src/layout/{radio,tabs,table}.tsx`), org-scoped storage (`org-storage.ts`), and a hardened zero-DB visual capture and DOM audit harness.
+
+- **Documentation overhaul, OpenAPI 3.1 reference & Cloud-first roadmap alignment (#795, #823, #824)**
+  - Fixed factual drift across guides, added missing self-hosting and feature docs, upgraded the Blume API reference to OpenAPI 3.1, and aligned Cloud-first positioning with the Phase 2b–4 roadmap.
+
+- **Engineering, lint, parity & release guardrails (#825, #826, #827, #829)**
+  - Shifted lint, ReDoS (`bun run check:regex`), zero-Docker unit suites, and safe release tagging (`scripts/release-tag.ts`) left into `bun run verify:pr`; added automated docs, OpenAPI, retention-table, and 4xx error-tag contract parity checks (`apps/docs/src/docs-parity.test.ts`); and updated installed agent skills.
+
+- **Compatibility & upgrade notes**
+  - **Database migrations:** 8 additive zero-downtime migrations run automatically on boot (`20261226043051_pricing_tiers_and_burst_blocks`, `20261226084105_organization_recipient_locale_and_legal_footer`, `20261226094746_campaign_preheader`, `20261226100126_ses_health_and_bounce_preflight`, `20261226102541_campaign_isp_totals`, `20261226111919_signup_form_v2_altcha_and_consent_artifacts`, `20261226113937_nhi_click_classification_and_verified_human_ctr`, `20261226120038_automations_v2_waits_goals_and_consent`).
+  - **OpenAPI:** **200 operations** (`+2` added: `PUT /api/organizations/{organizationId}/recipient-settings` and `POST /api/organizations/{organizationId}/provider-connections/{providerConnectionId}/ses-bounce-preflight`; `0` removed; 94 `bearerAuth`, 101 `cookieAuth`, 5 public). All new fields (`preheader`, `ispBreakdown`, Verified Human CTR metrics, SES health/preflight status, Signup Form v2 settings, `consentArtifacts`, and Automation `goal`/`exitReason`) are strictly additive.
+  - **Deliverability guardrails & Postmark webhooks:** Default Campaign auto-pause and Sample-first ceilings are now `0.08%` complaints and `2.0%` hard bounces (down from `0.2%` / `5.0%`). `POST /api/webhooks/postmark` now returns `415 Unsupported Media Type` on compressed (`Content-Encoding` other than `identity`) webhook bodies.
+  - **`List-Id` & legacy backward compatibility:** Campaigns and Automation marketing emails now include a deterministic RFC 2919 `List-Id` header (never emitted on Transactional Messages). Existing Campaigns, Templates, Signup Forms, pre-migration `delivery_events` click rows (`click_classification IS NULL`), and saved Automation JSONB definitions without `goal` continue decoding and running unchanged.
+
 ## [0.8.1] - 2026-12-25
 
 Broad post-v0.8.0 security, reliability, database, billing, and dashboard hardening pass across 40 pull requests (0 new or removed OpenAPI operations — **198 operations** total; 5 additive database migrations), plus zero-config local disk image storage with built-in S3 migration for single-node self-hosting ([ADR 0031](docs/adr/0031-local-disk-image-storage-for-single-node-self-hosting.md)) and a self-hosted GitHub star/sponsor prompt.

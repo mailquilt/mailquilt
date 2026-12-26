@@ -9,7 +9,7 @@ Mailquilt exposes a typed HTTP API under `/api` backed by an OpenAPI 3.1 documen
 
 <CardGroup cols={2}>
   <Card title="Browse API Endpoints" href="/reference" icon="code">
-    Explore all 198 operations, parameters, request/response schemas, error
+    Explore all 200 operations, parameters, request/response schemas, error
     types, and generated cURL, JavaScript, and Python code samples.
   </Card>
   <Card
@@ -34,14 +34,14 @@ Jump straight to the interactive reference for the most frequently integrated AP
 
 ## OpenAPI specification & code generation
 
-You can retrieve Mailquilt’s machine-readable OpenAPI 3.1 schema (198 operations) from either location:
+You can retrieve Mailquilt’s machine-readable OpenAPI 3.1 schema (200 operations) from either location:
 
 - **Live per-instance schema:** `GET /api/openapi.json` on your Mailquilt deployment
 - **Static Product schema:** [https://mailquilt.com/specs/openapi.json](https://mailquilt.com/specs/openapi.json)
 
 Use either document with OpenAPI code generators, Postman, or Insomnia to generate typed clients and inspect exact request, response, and error schemas. An official TypeScript SDK is planned for Phase 2b.
 
-- **Authentication in OpenAPI:** API-key-compatible operations (94 operations) declare `security: [{ bearerAuth: [] }]`. Session-only dashboard endpoints (99 operations) declare `security: [{ cookieAuth: [] }]` (signed browser session cookie, not `bearerAuth`) and reject API keys with `401 SignInRequired`. Public endpoints (5 operations) declare `security: []`.
+- **Authentication in OpenAPI:** API-key-compatible operations (94 operations) declare `security: [{ bearerAuth: [] }]`. Session-only dashboard endpoints (101 operations) declare `security: [{ cookieAuth: [] }]` (signed browser session cookie, not `bearerAuth`) and reject API keys with `401 SignInRequired`. Public endpoints (5 operations) declare `security: []`.
 - **Webhook ingestion routes:** Signed webhook ingestion endpoints under `/api/webhooks/*` (Incoming Webhooks at `/api/webhooks/incoming/:token`, provider webhooks at `/api/webhooks/ses`, `/api/webhooks/mailgun`, `/api/webhooks/postmark`, `/api/webhooks/sendgrid`, `/api/webhooks/smtp`, and hosted billing webhooks at `/api/webhooks/creem`) are transport-level ingestion routes and live outside `/api/openapi.json`. See [Events API & Incoming Webhooks](/guides/events-and-incoming-webhooks) and [Providers](/providers).
 
 ## Authentication
