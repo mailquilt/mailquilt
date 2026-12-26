@@ -21,22 +21,26 @@ import {
   MAX_CAMPAIGN_LISTS,
   MAX_CAMPAIGN_PREHEADER_LENGTH,
   MAX_CAMPAIGN_SEGMENTS,
+  parseCustomWarmupLimits,
   ProviderConnectionIdSchema,
   SAMPLE_FIRST_MIN_RECIPIENTS,
   SAMPLE_FIRST_WAIT_MINUTES,
   SegmentIdSchema,
   SenderNameInput,
+  WarmupRampPresetSchema,
   hasRole,
 } from "@repo/domain";
 import type {
   Campaign,
   CampaignDraft,
+  CampaignWarmupRampInput,
   List,
   Organization,
   ProviderConnection,
   Segment,
   SegmentId,
   Template,
+  WarmupRampPreset,
 } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
@@ -87,6 +91,7 @@ import { CampaignTemplatePickerDialog } from "./campaign-template-picker-dialog.
 import { useRecipientCount } from "./campaigns-api.ts";
 import { EmailClipMeter } from "./email-clip-meter.tsx";
 import { AudienceCard, failedToCount } from "./list-choice.tsx";
+import { WarmupRampFields } from "./warmup-ramp-fields.tsx";
 
 const KIB = 1024;
 const EMPTY_SEGMENTS: readonly Segment[] = [];
@@ -109,6 +114,9 @@ const CampaignFormValues = Schema.Struct({
   subject: CampaignSubject,
   trackClicks: Schema.Boolean,
   trackOpens: Schema.Boolean,
+  warmupCustomLimits: Schema.Trim,
+  warmupEnabled: Schema.Boolean,
+  warmupPreset: WarmupRampPresetSchema,
 });
 
 const decodeValues = Schema.decodeSync(CampaignFormValues);
@@ -185,6 +193,31 @@ const CHECKS = {
     },
   },
   subject: { onSubmit: Schema.toStandardSchemaV1(CampaignSubject) },
+  warmupCustomLimits: {
+    onSubmit: ({
+      fieldApi,
+      value,
+    }: {
+      fieldApi: AnyFieldApi;
+      value: string;
+    }) => {
+      const enabled: boolean =
+        fieldApi.form.getFieldValue("warmupEnabled") === true;
+
+      const preset: WarmupRampPreset =
+        fieldApi.form.getFieldValue("warmupPreset") ?? "standard";
+
+      if (!enabled || preset !== "custom") {
+        return;
+      }
+
+      const parsed = parseCustomWarmupLimits(value);
+
+      if (!parsed.ok) {
+        return issue(parsed.message);
+      }
+    },
+  },
 };
 
 type Tab = "html" | "preview";
@@ -349,6 +382,9 @@ const newCampaignDefaults = (
     subject: template?.subject ?? "",
     trackClicks: false,
     trackOpens: false,
+    warmupCustomLimits: "500, 2000, 10000",
+    warmupEnabled: false,
+    warmupPreset: "standard",
   };
 
   return values;
@@ -392,12 +428,61 @@ const defaultsFor = (
       subject: campaign.subject,
       trackClicks: campaign.trackClicks,
       trackOpens: campaign.trackOpens,
+      warmupCustomLimits:
+        campaign.warmupRamp === null
+          ? "500, 2000, 10000"
+          : campaign.warmupRamp.dailyLimits.join(", "),
+      warmupEnabled: campaign.warmupRamp !== null,
+      warmupPreset: campaign.warmupRamp?.preset ?? "standard",
     };
 
     return values;
   }
 
   return newCampaignDefaults(lists, connections, template, initialSegmentId);
+};
+
+const warmupRampFromForm = (
+  value: Pick<
+    typeof CampaignFormValues.Type,
+    "warmupCustomLimits" | "warmupEnabled" | "warmupPreset"
+  >,
+  campaign?: Campaign
+) => {
+  if (!value.warmupEnabled) {
+    return campaign?.warmupRamp !== null && campaign?.warmupRamp !== undefined
+      ? null
+      : undefined;
+  }
+
+  let rampInput: typeof CampaignWarmupRampInput.Type;
+
+  if (value.warmupPreset === "custom") {
+    const parsed = parseCustomWarmupLimits(value.warmupCustomLimits);
+
+    if (!parsed.ok) {
+      return;
+    }
+
+    rampInput = {
+      dailyLimits: parsed.limits,
+      preset: "custom",
+    };
+  } else {
+    rampInput = { preset: value.warmupPreset };
+  }
+
+  const preserveInterval =
+    campaign?.warmupRamp !== null &&
+    campaign?.warmupRamp !== undefined &&
+    campaign.warmupRamp.intervalHours !== 24;
+
+  return preserveInterval
+    ? {
+        ...rampInput,
+        intervalHours: campaign.warmupRamp.intervalHours,
+      }
+    : rampInput;
 };
 
 const draftFrom = (
@@ -441,6 +526,12 @@ const draftFrom = (
 
   if (value.trackClicks || campaign?.trackClicks === true) {
     draft.trackClicks = value.trackClicks;
+  }
+
+  const warmupRamp = warmupRampFromForm(value, campaign);
+
+  if (warmupRamp !== undefined) {
+    draft.warmupRamp = warmupRamp;
   }
 
   return draft satisfies typeof CampaignDraft.Type;
@@ -1222,6 +1313,22 @@ export const CampaignForm = ({
   const htmlValue = useStore(form.store, (state) => state.values.html);
   const trackClicks = useStore(form.store, (state) => state.values.trackClicks);
   const trackOpens = useStore(form.store, (state) => state.values.trackOpens);
+
+  const sampleFirstValue = useStore(
+    form.store,
+    (state) => state.values.sampleFirst
+  );
+
+  const warmupEnabled = useStore(
+    form.store,
+    (state) => state.values.warmupEnabled
+  );
+
+  const warmupPreset = useStore(
+    form.store,
+    (state) => state.values.warmupPreset
+  );
+
   const formValues = useStore(form.store, (state) => state.values);
   const currentSnapshot = JSON.stringify(formValues);
   const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
@@ -1652,6 +1759,30 @@ export const CampaignForm = ({
                   </div>
                 );
               }}
+            </form.Field>
+
+            <form.Field
+              name="warmupCustomLimits"
+              validators={CHECKS.warmupCustomLimits}
+            >
+              {(customLimitsField) => (
+                <WarmupRampFields
+                  customLimitsField={customLimitsField}
+                  enabled={warmupEnabled}
+                  intervalHours={campaign?.warmupRamp?.intervalHours ?? 24}
+                  onEnabledChange={(checked) => {
+                    form.setFieldValue("warmupEnabled", checked);
+                  }}
+                  onPresetChange={(nextPreset) => {
+                    form.setFieldValue("warmupPreset", nextPreset);
+                  }}
+                  preset={warmupPreset}
+                  recipientCount={recipientCount}
+                  sampleFirstActive={
+                    feedbackCapable && !tooSmallForSample && sampleFirstValue
+                  }
+                />
+              )}
             </form.Field>
 
             <form.Field name="trackOpens">

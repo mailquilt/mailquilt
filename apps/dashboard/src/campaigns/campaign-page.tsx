@@ -4,6 +4,7 @@ import {
   exceedsHardBounceRateLimit,
   formatComplaintRate,
   formatHardBounceRate,
+  formatWarmupRampSchedule,
   isAutoPauseReason,
   isFeedbackCapableConnection,
   SAMPLE_FIRST_MIN_RECIPIENTS,
@@ -131,6 +132,7 @@ import {
 import type { SendRefusal } from "./send-campaign-dialog.tsx";
 import { SendTestCampaignDialog } from "./send-test-campaign-dialog.tsx";
 import { useDuplicateCampaignAction } from "./use-duplicate-campaign.ts";
+import { WarmupProgressCard } from "./warmup-progress-card.tsx";
 
 const CRUMBS = [{ href: "/campaigns", label: "Campaigns" }];
 
@@ -177,6 +179,43 @@ const missedWhen = ({ at, timeZone }: Schedule) =>
 const Strong = ({ children }: { children: React.ReactNode }) => (
   <strong className="font-medium text-kumo-strong">{children}</strong>
 );
+
+const warmupSendingWords = (campaign: Campaign) => {
+  if (campaign.warmupRamp === null || campaign.warmupDay === null) {
+    return null;
+  }
+
+  if (campaign.warmupNextSliceAt !== null) {
+    return (
+      <>
+        <Strong>Waiting for Day {campaign.warmupDay + 1}</Strong>,{" "}
+        {formatCount(campaign.recipients.sent)} of{" "}
+        {formatCount(campaign.recipients.total)} sent so far. Next slice{" "}
+        {formatMoment(campaign.warmupNextSliceAt)}.
+      </>
+    );
+  }
+
+  if (campaign.warmupCurrentDayLimit !== null) {
+    return (
+      <>
+        <Strong>Sending warm-up Day {campaign.warmupDay}</Strong>,{" "}
+        {formatCount(campaign.warmupDaySentCount)} of{" "}
+        {formatCount(campaign.warmupCurrentDayLimit)} sent today (
+        {formatCount(campaign.recipients.sent)} of{" "}
+        {formatCount(campaign.recipients.total)} total).
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Strong>Sending warm-up Day {campaign.warmupDay}</Strong>,{" "}
+      {formatCount(campaign.recipients.sent)} of{" "}
+      {formatCount(campaign.recipients.total)} sent.
+    </>
+  );
+};
 
 const statusWords = (campaign: Campaign, connectionName: string) => {
   if (campaign.status === "sent") {
@@ -237,6 +276,12 @@ const statusWords = (campaign: Campaign, connectionName: string) => {
           {formatCount(campaign.sampleSize)} sample contacts sent.
         </>
       );
+    }
+
+    const warmupWords = warmupSendingWords(campaign);
+
+    if (warmupWords !== null) {
+      return warmupWords;
     }
 
     const since =
@@ -683,6 +728,28 @@ const sampleFirstFact = (
   return "On (5% sample, 30-minute health check)";
 };
 
+const warmupRampFact = (campaign: Campaign, counted: number | undefined) => {
+  if (campaign.warmupRamp === null) {
+    return "Off";
+  }
+
+  const presetLabels = {
+    aggressive: "Aggressive",
+    conservative: "Conservative",
+    custom: "Custom",
+    standard: "Standard",
+  } as const;
+
+  const presetLabel = presetLabels[campaign.warmupRamp.preset];
+
+  const schedule = formatWarmupRampSchedule(
+    campaign.warmupRamp.dailyLimits,
+    isUnsent(campaign) ? counted : undefined
+  );
+
+  return `${presetLabel} (${schedule})`;
+};
+
 const deliveryAndTrackingFacts = (
   campaign: Campaign,
   connection: ProviderConnection | undefined,
@@ -696,6 +763,7 @@ const deliveryAndTrackingFacts = (
       "Sample-first",
       sampleFirstFact(campaign, connection, counted, isUnsent(campaign)),
     ],
+    ["Warm-up ramp", warmupRampFact(campaign, counted)],
     ["Open tracking", campaign.trackOpens ? "On" : "Off"],
     ["Click tracking", campaign.trackClicks ? "On" : "Off"],
   ];
@@ -2345,6 +2413,7 @@ const CampaignView = ({
           connectionName={connectionName}
           report={liveReport.data}
         />
+        <WarmupProgressCard campaign={campaign} />
         <CampaignReportSection
           campaign={campaign}
           canManage={canManage}

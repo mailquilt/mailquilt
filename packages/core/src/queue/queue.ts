@@ -2,6 +2,7 @@ import { Context, Effect, Schema } from "effect";
 
 import { AdvanceAutomationRun } from "../automations/advance-automation-run.ts";
 import {
+  AdvanceCampaignWarmup,
   EvaluateCampaignSample,
   PrepareCampaignSnapshot,
   SendCampaignBatch,
@@ -25,6 +26,7 @@ import { SendTransactionalMessage } from "../transactional/send-transactional-me
  */
 export const QueueMessageSchema = Schema.Union([
   AdvanceAutomationRun,
+  AdvanceCampaignWarmup,
   EvaluateCampaignSample,
   PollSesAccountHealth,
   PollSmtpBounceMailbox,

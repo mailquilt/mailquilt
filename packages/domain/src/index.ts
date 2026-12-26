@@ -175,6 +175,25 @@ export {
 export type { AutoPauseReason } from "./campaigns/campaign-guardrails.ts";
 
 export {
+  buildWarmupDayBatchPlan,
+  CampaignWarmupRamp,
+  CampaignWarmupRampInput,
+  effectiveWarmupSampleSize,
+  formatWarmupRampSchedule,
+  parseCustomWarmupLimits,
+  resolveWarmupRamp,
+  WARMUP_RAMP_PRESETS,
+  warmupCurrentDayLimitFor,
+  warmupDayMaxBatch,
+  WarmupRampPresetSchema,
+} from "./campaigns/campaign-warmup.ts";
+
+export type {
+  WarmupDayBatchPlan,
+  WarmupRampPreset,
+} from "./campaigns/campaign-warmup.ts";
+
+export {
   normalizeLegalFooter,
   postalAddressLine,
   withDocumentLocaleHtml,

@@ -4,6 +4,7 @@ import {
   CampaignNotFound,
   computeSampleSize,
   DnsLookupFailed,
+  effectiveWarmupSampleSize,
   NoSubscribedContacts,
   OrganizationSuspended,
   PlanVolumeLimitReached,
@@ -103,6 +104,49 @@ const EMPTY_SEGMENTS: readonly Segment[] = [];
 const contacts = (count: number) =>
   `${formatCount(count)} ${count === 1 ? "contact" : "contacts"}`;
 
+const sendDialogDescription = ({
+  connectionName,
+  count,
+  day1WarmupCap,
+  sampleSize,
+}: {
+  readonly connectionName: string;
+  readonly count: number | undefined;
+  readonly day1WarmupCap: number | null;
+  readonly sampleSize: number | null;
+}) => {
+  const sampleActive = sampleSize !== null && count !== undefined;
+
+  const warmupMultiDay =
+    day1WarmupCap !== null && (count === undefined || count > day1WarmupCap);
+
+  if (sampleActive && warmupMultiDay) {
+    if (sampleSize === day1WarmupCap) {
+      return `Mailquilt sends a ${formatCount(sampleSize)}-contact sample (Day 1’s full warm-up cap) through ${connectionName}, waits 30 minutes, then schedules Day 2 and later warm-up slices if bounce and complaint rates stay under limits.`;
+    }
+
+    return `Mailquilt sends a 5% sample (${formatCount(sampleSize)} contacts) through ${connectionName}, waits 30 minutes, then finishes Day 1 up to ${formatCount(day1WarmupCap)} contacts before ramping across later days if bounce and complaint rates stay under limits.`;
+  }
+
+  if (sampleActive) {
+    const remaining = count - sampleSize;
+
+    return `Mailquilt sends to a random 5% sample (${formatCount(sampleSize)} of ${formatCount(count)} contacts) through ${connectionName}, waits 30 minutes, and automatically sends the remaining ${formatCount(remaining)} if complaints stay under 0.08% and hard bounces under 2.0%.`;
+  }
+
+  if (warmupMultiDay) {
+    return count === undefined
+      ? `Mailquilt starts warm-up Day 1 (up to ${formatCount(day1WarmupCap)} contacts) through ${connectionName} and schedules each remaining daily slice automatically while auto-pause guardrails remain active.`
+      : `Mailquilt sends Day 1 (up to ${formatCount(day1WarmupCap)} of ${formatCount(count)} contacts) through ${connectionName} and schedules each remaining daily slice automatically while auto-pause guardrails remain active.`;
+  }
+
+  if (count !== undefined) {
+    return `It goes now, through ${connectionName}, to the ${contacts(count)} who would get it. You can pause or cancel it while it’s sending, though emails already delivered can’t be unsent.`;
+  }
+
+  return `It goes now, through ${connectionName}, to everyone subscribed to its lists, except anyone who is or was on a list it leaves out, stopped all marketing email or has a suppressed address. You can pause or cancel it while it’s sending, though emails already delivered can’t be unsent.`;
+};
+
 /**
  * Asks before sending a draft, saying how many it goes to now and which Lists
  * it goes to and leaves out, and sends it. It stays open, with Send now busy, until the API has taken it, and a
@@ -149,7 +193,7 @@ export const SendCampaignDialog = ({
 
   const sampleSize =
     campaign.sampleFirst && feedbackCapable && count !== undefined
-      ? computeSampleSize(count)
+      ? effectiveWarmupSampleSize(computeSampleSize(count), campaign.warmupRamp)
       : null;
 
   const sampleActive = sampleSize !== null && count !== undefined;
@@ -187,15 +231,12 @@ export const SendCampaignDialog = ({
     });
   };
 
-  let description = `It goes now, through ${connectionName}, to everyone subscribed to its lists, except anyone who is or was on a list it leaves out, stopped all marketing email or has a suppressed address. You can pause or cancel it while it’s sending, though emails already delivered can’t be unsent.`;
-
-  if (sampleActive) {
-    const remaining = count - sampleSize;
-
-    description = `Mailquilt sends to a random 5% sample (${formatCount(sampleSize)} of ${formatCount(count)} contacts) through ${connectionName}, waits 30 minutes, and automatically sends the remaining ${formatCount(remaining)} if complaints stay under 0.08% and hard bounces under 2.0%.`;
-  } else if (count !== undefined) {
-    description = `It goes now, through ${connectionName}, to the ${contacts(count)} who would get it. You can pause or cancel it while it’s sending, though emails already delivered can’t be unsent.`;
-  }
+  const description = sendDialogDescription({
+    connectionName,
+    count,
+    day1WarmupCap: campaign.warmupRamp?.dailyLimits[0] ?? null,
+    sampleSize,
+  });
 
   return (
     <ActionDialog

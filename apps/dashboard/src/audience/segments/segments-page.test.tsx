@@ -88,6 +88,11 @@ const SENT_CAMPAIGN = {
   subject: "Spring launch",
   trackClicks: true,
   trackOpens: true,
+  warmupCurrentDayLimit: null,
+  warmupDay: null,
+  warmupDaySentCount: 0,
+  warmupNextSliceAt: null,
+  warmupRamp: null,
 };
 
 const EU_SEGMENT = {

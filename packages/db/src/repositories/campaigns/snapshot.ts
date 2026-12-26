@@ -4,18 +4,27 @@ import {
   CAMPAIGN_SNAPSHOT_CHUNK_SIZE,
   currentOrganizationId,
 } from "@repo/core";
-import type { Campaign, CampaignId, OrganizationId } from "@repo/domain";
+import type {
+  Campaign,
+  CampaignId,
+  CampaignWarmupRamp,
+  OrganizationId,
+  WarmupDayBatchPlan,
+} from "@repo/domain";
 import {
+  buildWarmupDayBatchPlan,
+  computeSampleSize,
+  effectiveWarmupSampleSize,
   NoSubscribedContacts,
   OrganizationSuspended,
   PostalAddressRequired,
   ProviderConnectionNotFound,
   SAMPLE_FIRST_MAX_SIZE,
   SAMPLE_FIRST_MIN_RECIPIENTS,
-  SAMPLE_FIRST_MIN_SIZE,
   SAMPLE_FIRST_RATE,
+  warmupDayMaxBatch,
 } from "@repo/domain";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, lte, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Option } from "effect";
@@ -30,6 +39,7 @@ import {
 } from "../../schema.ts";
 import {
   connectionSupportsFeedback,
+  decodeWarmupRampJson,
   inOrganization,
   loadCampaignRecipientsSql,
   lockCampaignListsForSend,
@@ -82,6 +92,33 @@ const probeRecipientCount = (
       Effect.orDie
     );
 
+const warmupBatchCaseSql = (
+  ordinalExpr: SQL,
+  plan: WarmupDayBatchPlan,
+  batchSize: number
+) => {
+  const branches: SQL[] = [];
+
+  for (const day of plan.days) {
+    if (
+      day.nonSampleStartOrdinal === null ||
+      day.nonSampleEndOrdinal === null
+    ) {
+      continue;
+    }
+
+    branches.push(
+      sql`when (${ordinalExpr}) <= ${day.nonSampleEndOrdinal} then (${day.nonSampleStartBatch} + (((${ordinalExpr}) - ${day.nonSampleStartOrdinal}) / ${batchSize})::int)`
+    );
+  }
+
+  if (branches.length === 0) {
+    return sql`(${plan.uncappedStartBatch} + (((${ordinalExpr}) - 1) / ${batchSize})::int)`;
+  }
+
+  return sql`(case ${sql.join(branches, sql` `)} else (${plan.uncappedStartBatch} + (((${ordinalExpr}) - ${plan.totalCappedNonSampleRecipients + 1}) / ${batchSize})::int) end)`;
+};
+
 const snapshotRecipientsInChunks = (
   db: EffectPgDatabase,
   organization: OrganizationId,
@@ -89,7 +126,8 @@ const snapshotRecipientsInChunks = (
   recipientsQuery: SQL,
   batchSize: number,
   initialBatchOffset: number,
-  chunkSize: number = CAMPAIGN_SNAPSHOT_CHUNK_SIZE
+  chunkSize: number = CAMPAIGN_SNAPSHOT_CHUNK_SIZE,
+  warmupPlan: WarmupDayBatchPlan | null = null
 ) =>
   Effect.gen(function* insertChunks() {
     let offset = 0;
@@ -98,6 +136,13 @@ const snapshotRecipientsInChunks = (
     for (;;) {
       const keysetClause: SQL =
         lastContactId === null ? sql`` : sql`where r.id > ${lastContactId}`;
+
+      const ordinalExpr = sql`(${offset} + row_number() over (order by c.id))`;
+
+      const batchExpr =
+        warmupPlan === null
+          ? sql`(${initialBatchOffset} + ((${offset} + row_number() over (order by c.id) - 1) / ${batchSize})::int)`
+          : warmupBatchCaseSql(ordinalExpr, warmupPlan, batchSize);
 
       const result = yield* db
         .execute<{
@@ -118,7 +163,7 @@ const snapshotRecipientsInChunks = (
               ${campaignId},
               c.id,
               c.email,
-              (${initialBatchOffset} + ((${offset} + row_number() over (order by c.id) - 1) / ${batchSize})::int)
+              ${batchExpr}
             from chunk as c
             returning contact_id
           )
@@ -143,13 +188,99 @@ const snapshotRecipientsInChunks = (
     return offset;
   });
 
+const snapshotRankedSampleFirst = (options: {
+  readonly batchSize: number;
+  readonly campaignId: CampaignId;
+  readonly db: EffectPgDatabase;
+  readonly organization: OrganizationId;
+  readonly recipientsQuery: SQL;
+  readonly sampleBatches: number;
+  readonly targetSampleSize: number;
+  readonly warmupPlan: WarmupDayBatchPlan | null;
+}) =>
+  Effect.gen(function* runRankedSampleSnapshot() {
+    const {
+      batchSize,
+      campaignId,
+      db,
+      organization,
+      recipientsQuery,
+      sampleBatches,
+      targetSampleSize,
+      warmupPlan,
+    } = options;
+
+    const nonSampleBatchExpr =
+      warmupPlan === null
+        ? sql`(${sampleBatches} + ((rn - ${targetSampleSize} - 1) / ${batchSize})::int)`
+        : warmupBatchCaseSql(
+            sql`(rn - ${targetSampleSize})`,
+            warmupPlan,
+            batchSize
+          );
+
+    const snapshot = yield* db
+      .execute<{
+        readonly last_sample_batch: number;
+        readonly recipients: number;
+        readonly sample_size: number;
+      }>(sql`
+        with ranked as (
+          select
+            r.id,
+            r.email,
+            row_number() over (
+              order by hashtextextended(r.id || ':' || ${campaignId}, 0), r.id
+            ) as rn
+          from (${recipientsQuery}) as r
+        ),
+        snapshot as (
+          insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, batch, is_sample)
+          select
+            ${organization},
+            ${campaignId},
+            id,
+            email,
+            case
+              when rn <= ${targetSampleSize}
+                then ((rn - 1) / ${batchSize})::int
+              else ${nonSampleBatchExpr}
+            end,
+            (rn <= ${targetSampleSize})
+          from ranked
+          order by id asc
+          returning batch, is_sample
+        )
+        select
+          count(*)::int as recipients,
+          count(*) filter (where is_sample)::int as sample_size,
+          coalesce(max(batch) filter (where is_sample), -1)::int as last_sample_batch
+        from snapshot
+      `)
+      .pipe(Effect.orDie);
+
+    const [row] = snapshot.rows;
+    const recipients = row?.recipients ?? 0;
+    const actualSampleSize = row?.sample_size ?? 0;
+
+    return {
+      batchesToEnqueue:
+        actualSampleSize > 0
+          ? (row?.last_sample_batch ?? -1) + 1
+          : Math.ceil(recipients / batchSize),
+      recipients,
+      sampleSize: actualSampleSize > 0 ? actualSampleSize : null,
+    } satisfies SampleSnapshotResult;
+  });
+
 const snapshotSampleFirstRecipients = (
   db: EffectPgDatabase,
   organization: OrganizationId,
   campaignId: CampaignId,
   recipientsQuery: SQL,
   batchSize: number,
-  boundedCount: number
+  boundedCount: number,
+  warmupRamp: CampaignWarmupRamp | null = null
 ) =>
   Effect.gen(function* insertSampleFirst() {
     if (boundedCount === 0) {
@@ -160,14 +291,26 @@ const snapshotSampleFirstRecipients = (
       } satisfies SampleSnapshotResult;
     }
 
-    if (boundedCount < SAMPLE_FIRST_MIN_RECIPIENTS) {
+    const targetSampleSize = effectiveWarmupSampleSize(
+      computeSampleSize(boundedCount),
+      warmupRamp
+    );
+
+    if (targetSampleSize === null) {
+      const warmupPlan =
+        warmupRamp === null
+          ? null
+          : buildWarmupDayBatchPlan(warmupRamp.dailyLimits, batchSize, 0);
+
       const recipients = yield* snapshotRecipientsInChunks(
         db,
         organization,
         campaignId,
         recipientsQuery,
         batchSize,
-        0
+        0,
+        CAMPAIGN_SNAPSHOT_CHUNK_SIZE,
+        warmupPlan
       );
 
       return {
@@ -177,69 +320,31 @@ const snapshotSampleFirstRecipients = (
       } satisfies SampleSnapshotResult;
     }
 
-    const targetSampleSize = Math.min(
-      SAMPLE_FIRST_MAX_SIZE,
-      Math.max(
-        SAMPLE_FIRST_MIN_SIZE,
-        Math.round(boundedCount * SAMPLE_FIRST_RATE)
-      )
-    );
-
     const sampleBatches = Math.ceil(targetSampleSize / batchSize);
 
-    if (boundedCount <= SAMPLE_FIRST_SATURATION_RECIPIENTS) {
-      const snapshot = yield* db
-        .execute<{
-          readonly last_sample_batch: number;
-          readonly recipients: number;
-          readonly sample_size: number;
-        }>(sql`
-          with ranked as (
-            select
-              r.id,
-              r.email,
-              row_number() over (
-                order by hashtextextended(r.id || ':' || ${campaignId}, 0), r.id
-              ) as rn
-            from (${recipientsQuery}) as r
-          ),
-          snapshot as (
-            insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, batch, is_sample)
-            select
-              ${organization},
-              ${campaignId},
-              id,
-              email,
-              case
-                when rn <= ${targetSampleSize}
-                  then ((rn - 1) / ${batchSize})::int
-                else (${sampleBatches} + ((rn - ${targetSampleSize} - 1) / ${batchSize})::int)
-              end,
-              (rn <= ${targetSampleSize})
-            from ranked
-            order by id asc
-            returning batch, is_sample
-          )
-          select
-            count(*)::int as recipients,
-            count(*) filter (where is_sample)::int as sample_size,
-            coalesce(max(batch) filter (where is_sample), -1)::int as last_sample_batch
-          from snapshot
-        `)
-        .pipe(Effect.orDie);
+    const warmupPlan =
+      warmupRamp === null
+        ? null
+        : buildWarmupDayBatchPlan(
+            warmupRamp.dailyLimits,
+            batchSize,
+            targetSampleSize
+          );
 
-      const [row] = snapshot.rows;
-      const recipients = row?.recipients ?? 0;
-      const actualSampleSize = row?.sample_size ?? 0;
-
-      return {
-        batchesToEnqueue:
-          actualSampleSize > 0
-            ? (row?.last_sample_batch ?? -1) + 1
-            : Math.ceil(recipients / batchSize),
-        recipients,
-        sampleSize: actualSampleSize > 0 ? actualSampleSize : null,
-      } satisfies SampleSnapshotResult;
+    if (
+      boundedCount <= SAMPLE_FIRST_SATURATION_RECIPIENTS ||
+      warmupPlan !== null
+    ) {
+      return yield* snapshotRankedSampleFirst({
+        batchSize,
+        campaignId,
+        db,
+        organization,
+        recipientsQuery,
+        sampleBatches,
+        targetSampleSize,
+        warmupPlan,
+      });
     }
 
     const recipients = yield* snapshotRecipientsInChunks(
@@ -326,11 +431,22 @@ const insertSnapshotChunkNonSample = (
   batchSize: number,
   chunkSize: number,
   cursorContactId: string | null,
-  nextBatch: number
+  nextBatch: number,
+  existingNonSampleCount: number,
+  warmupPlan: WarmupDayBatchPlan | null
 ) =>
   Effect.gen(function* insertNonSampleChunk() {
     const keysetClause: SQL =
       cursorContactId === null ? sql`` : sql`where r.id > ${cursorContactId}`;
+
+    const batchExpr =
+      warmupPlan === null
+        ? sql`(${nextBatch} + ((c.rn - 1) / ${batchSize})::int)`
+        : warmupBatchCaseSql(
+            sql`(${existingNonSampleCount} + c.rn)`,
+            warmupPlan,
+            batchSize
+          );
 
     const result = yield* db
       .execute<{
@@ -369,7 +485,7 @@ const insertSnapshotChunkNonSample = (
             ${campaignId},
             c.id,
             c.email,
-            (${nextBatch} + ((c.rn - 1) / ${batchSize})::int),
+            ${batchExpr},
             false
           from chunk as c
           on conflict (campaign_id, contact_id) do nothing
@@ -402,7 +518,9 @@ const insertSnapshotChunkSampleFirst = (
   batchSize: number,
   chunkSize: number,
   cursorContactId: string | null,
-  nextBatch: number
+  nextBatch: number,
+  existingTotalCount: number,
+  warmupRamp: CampaignWarmupRamp | null
 ) =>
   Effect.gen(function* insertSampleChunk() {
     const existingSampleCount = yield* countInsertedSampleRecipients(
@@ -411,13 +529,33 @@ const insertSnapshotChunkSampleFirst = (
       campaignId
     );
 
-    const remainingSampleBudget = Math.max(
+    const sampleCap =
+      effectiveWarmupSampleSize(SAMPLE_FIRST_MAX_SIZE, warmupRamp) ??
+      SAMPLE_FIRST_MAX_SIZE;
+
+    const remainingSampleBudget = Math.max(0, sampleCap - existingSampleCount);
+
+    const existingNonSampleCount = Math.max(
       0,
-      SAMPLE_FIRST_MAX_SIZE - existingSampleCount
+      existingTotalCount - existingSampleCount
     );
+
+    const warmupPlan =
+      warmupRamp === null
+        ? null
+        : buildWarmupDayBatchPlan(warmupRamp.dailyLimits, batchSize, sampleCap);
 
     const keysetClause: SQL =
       cursorContactId === null ? sql`` : sql`where r.id > ${cursorContactId}`;
+
+    const nonSampleBatchExpr =
+      warmupPlan === null
+        ? sql`(${nextBatch} + ((row_number() over (partition by cl.picked_sample order by cl.id asc) - 1) / ${batchSize})::int)`
+        : warmupBatchCaseSql(
+            sql`(${existingNonSampleCount} + row_number() over (partition by cl.picked_sample order by cl.id asc))`,
+            warmupPlan,
+            batchSize
+          );
 
     const result = yield* db
       .execute<{
@@ -464,7 +602,7 @@ const insertSnapshotChunkSampleFirst = (
               when cl.picked_sample then
                 ((${existingSampleCount} + row_number() over (partition by cl.picked_sample order by cl.id asc) - 1) / ${batchSize})::int
               else
-                (${nextBatch} + ((row_number() over (partition by cl.picked_sample order by cl.id asc) - 1) / ${batchSize})::int)
+                ${nonSampleBatchExpr}
             end as batch
           from classified as cl
         ),
@@ -512,7 +650,8 @@ const selectInitialQueuedBatches = (
   organization: OrganizationId,
   campaignId: CampaignId,
   windowSize: number,
-  sampleOnly: boolean
+  sampleOnly: boolean,
+  maxBatch: number | null = null
 ) =>
   db
     .selectDistinct({ batch: campaignRecipients.batch })
@@ -522,7 +661,8 @@ const selectInitialQueuedBatches = (
         eq(campaignRecipients.organizationId, organization),
         eq(campaignRecipients.campaignId, campaignId),
         eq(campaignRecipients.status, "queued"),
-        sampleOnly ? eq(campaignRecipients.isSample, true) : undefined
+        sampleOnly ? eq(campaignRecipients.isSample, true) : undefined,
+        maxBatch === null ? undefined : lte(campaignRecipients.batch, maxBatch)
       )
     )
     .orderBy(asc(campaignRecipients.batch))
@@ -538,7 +678,8 @@ const adjustSampleRecipientsToTarget = (
   campaignId: CampaignId,
   batchSize: number,
   targetSampleSize: number,
-  nextBatch: number
+  nextBatch: number,
+  pickFromTail: boolean
 ) =>
   Effect.gen(function* adjustSampleSize() {
     const actualSampleCount = yield* countInsertedSampleRecipients(
@@ -550,17 +691,21 @@ const adjustSampleRecipientsToTarget = (
     if (actualSampleCount < targetSampleSize) {
       const needed = targetSampleSize - actualSampleCount;
 
+      const orderClause = pickFromTail
+        ? sql`order by batch desc, contact_id desc`
+        : sql`order by contact_id asc`;
+
       yield* db
         .execute(sql`
           with candidates as (
             select
               contact_id,
-              row_number() over (order by contact_id asc) as rn
+              row_number() over (${orderClause}) as rn
             from ${campaignRecipients}
             where organization_id = ${organization}
               and campaign_id = ${campaignId}
               and not is_sample
-            order by contact_id asc
+            ${orderClause}
             limit ${needed}
           )
           update ${campaignRecipients} as cr
@@ -574,7 +719,7 @@ const adjustSampleRecipientsToTarget = (
         `)
         .pipe(Effect.orDie);
 
-      return nextBatch;
+      return { actualSampleCount, nextBatch };
     }
 
     if (actualSampleCount > targetSampleSize) {
@@ -610,10 +755,13 @@ const adjustSampleRecipientsToTarget = (
 
       const maxBatch = trimmed.rows[0]?.max_batch ?? null;
 
-      return maxBatch === null ? nextBatch : maxBatch + 1;
+      return {
+        actualSampleCount,
+        nextBatch: maxBatch === null ? nextBatch : maxBatch + 1,
+      };
     }
 
-    return nextBatch;
+    return { actualSampleCount, nextBatch };
   });
 
 const finalizePreparedSnapshot = (options: {
@@ -624,6 +772,7 @@ const finalizePreparedSnapshot = (options: {
   readonly organization: OrganizationId;
   readonly sampleFirst: boolean;
   readonly totalRecipients: number;
+  readonly warmupRamp: CampaignWarmupRamp | null;
   readonly windowSize: number;
 }) =>
   Effect.gen(function* finalizePrepared() {
@@ -635,6 +784,7 @@ const finalizePreparedSnapshot = (options: {
       organization,
       sampleFirst,
       totalRecipients,
+      warmupRamp,
       windowSize,
     } = options;
 
@@ -650,6 +800,9 @@ const finalizePreparedSnapshot = (options: {
           snapshotNextBatch: 0,
           status: "cancelled",
           updatedAt: sql`now()`,
+          warmupDay: null,
+          warmupDaySent: 0,
+          warmupNextSliceAt: null,
         })
         .where(inOrganization(organization, campaignId))
         .pipe(Effect.orDie);
@@ -666,43 +819,130 @@ const finalizePreparedSnapshot = (options: {
     if (sampleFirst && totalRecipients < SAMPLE_FIRST_MIN_RECIPIENTS) {
       useSampleFirst = false;
 
-      yield* db
-        .update(campaignRecipients)
-        .set({ isSample: false })
-        .where(
-          and(
-            eq(campaignRecipients.organizationId, organization),
-            eq(campaignRecipients.campaignId, campaignId),
-            eq(campaignRecipients.isSample, true)
+      if (warmupRamp === null) {
+        yield* db
+          .update(campaignRecipients)
+          .set({ isSample: false })
+          .where(
+            and(
+              eq(campaignRecipients.organizationId, organization),
+              eq(campaignRecipients.campaignId, campaignId),
+              eq(campaignRecipients.isSample, true)
+            )
           )
-        )
-        .pipe(Effect.orDie);
+          .pipe(Effect.orDie);
+      } else {
+        const plan = buildWarmupDayBatchPlan(
+          warmupRamp.dailyLimits,
+          batchSize,
+          0
+        );
+
+        const batchExpr = warmupBatchCaseSql(sql`r.rn`, plan, batchSize);
+
+        yield* db
+          .execute(sql`
+            with ranked as (
+              select
+                contact_id,
+                row_number() over (order by contact_id asc) as rn
+              from ${campaignRecipients}
+              where organization_id = ${organization}
+                and campaign_id = ${campaignId}
+            )
+            update ${campaignRecipients} as cr
+            set
+              is_sample = false,
+              batch = ${batchExpr}
+            from ranked as r
+            where cr.organization_id = ${organization}
+              and cr.campaign_id = ${campaignId}
+              and cr.contact_id = r.contact_id
+          `)
+          .pipe(Effect.orDie);
+      }
     } else if (sampleFirst) {
-      const targetSampleSize = Math.min(
-        SAMPLE_FIRST_MAX_SIZE,
-        Math.max(
-          SAMPLE_FIRST_MIN_SIZE,
-          Math.round(totalRecipients * SAMPLE_FIRST_RATE)
-        )
+      const targetSampleSize = effectiveWarmupSampleSize(
+        computeSampleSize(totalRecipients),
+        warmupRamp
       );
 
-      finalNextBatch = yield* adjustSampleRecipientsToTarget(
-        db,
-        organization,
-        campaignId,
-        batchSize,
-        targetSampleSize,
-        nextBatch
-      );
-      finalSampleSize = targetSampleSize;
+      if (targetSampleSize !== null) {
+        const adjusted = yield* adjustSampleRecipientsToTarget(
+          db,
+          organization,
+          campaignId,
+          batchSize,
+          targetSampleSize,
+          nextBatch,
+          warmupRamp !== null
+        );
+
+        finalNextBatch = adjusted.nextBatch;
+        finalSampleSize = targetSampleSize;
+
+        if (warmupRamp !== null) {
+          const sampleCap =
+            effectiveWarmupSampleSize(SAMPLE_FIRST_MAX_SIZE, warmupRamp) ??
+            SAMPLE_FIRST_MAX_SIZE;
+
+          if (
+            targetSampleSize !== sampleCap ||
+            adjusted.actualSampleCount > targetSampleSize
+          ) {
+            const plan = buildWarmupDayBatchPlan(
+              warmupRamp.dailyLimits,
+              batchSize,
+              targetSampleSize
+            );
+
+            const batchExpr = warmupBatchCaseSql(sql`r.rn`, plan, batchSize);
+
+            const rebucketed = yield* db
+              .execute<{ readonly max_batch: number | null }>(sql`
+                with ranked as (
+                  select
+                    contact_id,
+                    row_number() over (order by contact_id asc) as rn
+                  from ${campaignRecipients}
+                  where organization_id = ${organization}
+                    and campaign_id = ${campaignId}
+                    and not is_sample
+                ),
+                updated as (
+                  update ${campaignRecipients} as cr
+                  set batch = ${batchExpr}
+                  from ranked as r
+                  where cr.organization_id = ${organization}
+                    and cr.campaign_id = ${campaignId}
+                    and cr.contact_id = r.contact_id
+                  returning cr.batch
+                )
+                select max(batch)::int as max_batch from updated
+              `)
+              .pipe(Effect.orDie);
+
+            const maxBatch = rebucketed.rows[0]?.max_batch ?? null;
+
+            finalNextBatch =
+              maxBatch === null ? plan.sampleBatches : maxBatch + 1;
+          }
+        }
+      }
     }
+
+    const day1MaxBatch =
+      warmupRamp === null
+        ? null
+        : warmupDayMaxBatch(warmupRamp, 1, batchSize, finalSampleSize ?? 0);
 
     const initialBatches = yield* selectInitialQueuedBatches(
       db,
       organization,
       campaignId,
       windowSize,
-      finalSampleSize !== null
+      finalSampleSize !== null,
+      finalSampleSize === null ? day1MaxBatch : null
     );
 
     const lastBatch = initialBatches.at(-1);
@@ -718,11 +958,176 @@ const finalizePreparedSnapshot = (options: {
         snapshotNextBatch: finalNextBatch,
         status: "sending",
         updatedAt: sql`now()`,
+        warmupDay: warmupRamp === null ? null : 1,
+        warmupDaySent: 0,
+        warmupNextSliceAt: null,
       })
       .where(inOrganization(organization, campaignId))
       .pipe(Effect.orDie);
 
     return { initialBatches, started: true };
+  });
+
+const resolveInlineInitialBatches = (options: {
+  readonly batchesToEnqueue: number;
+  readonly batchSize: number;
+  readonly campaignId: CampaignId;
+  readonly db: EffectPgDatabase;
+  readonly organization: OrganizationId;
+  readonly sampleSize: number | null;
+  readonly warmupRamp: CampaignWarmupRamp | null;
+  readonly windowSize: number;
+}) => {
+  const {
+    batchesToEnqueue,
+    batchSize,
+    campaignId,
+    db,
+    organization,
+    sampleSize,
+    warmupRamp,
+    windowSize,
+  } = options;
+
+  if (warmupRamp !== null && sampleSize === null) {
+    const day1MaxBatch = warmupDayMaxBatch(warmupRamp, 1, batchSize, 0);
+
+    return selectInitialQueuedBatches(
+      db,
+      organization,
+      campaignId,
+      windowSize,
+      false,
+      day1MaxBatch
+    );
+  }
+
+  const initialWindowCount = Math.min(windowSize, batchesToEnqueue);
+
+  return Effect.succeed(
+    Array.from({ length: initialWindowCount }, (_, batch) => batch)
+  );
+};
+
+const runInlineSnapshot = (options: {
+  readonly batchSize: number;
+  readonly campaignId: CampaignId;
+  readonly chunkSize: number;
+  readonly db: EffectPgDatabase;
+  readonly organization: OrganizationId;
+  readonly probeCount: number;
+  readonly recipientsQuery: SQL;
+  readonly useSampleFirst: boolean;
+  readonly warmupRamp: CampaignWarmupRamp | null;
+}) => {
+  const {
+    batchSize,
+    campaignId,
+    chunkSize,
+    db,
+    organization,
+    probeCount,
+    recipientsQuery,
+    useSampleFirst,
+    warmupRamp,
+  } = options;
+
+  if (useSampleFirst) {
+    return snapshotSampleFirstRecipients(
+      db,
+      organization,
+      campaignId,
+      recipientsQuery,
+      batchSize,
+      probeCount,
+      warmupRamp
+    );
+  }
+
+  const plainWarmupPlan =
+    warmupRamp === null
+      ? null
+      : buildWarmupDayBatchPlan(warmupRamp.dailyLimits, batchSize, 0);
+
+  return snapshotRecipientsInChunks(
+    db,
+    organization,
+    campaignId,
+    recipientsQuery,
+    batchSize,
+    0,
+    chunkSize,
+    plainWarmupPlan
+  ).pipe(
+    Effect.map(
+      (count) =>
+        ({
+          batchesToEnqueue: Math.ceil(count / batchSize),
+          recipients: count,
+          sampleSize: null,
+        }) satisfies SampleSnapshotResult
+    )
+  );
+};
+
+const transitionToAsyncPreparing = (options: {
+  readonly batchSize: number;
+  readonly campaignId: CampaignId;
+  readonly connectionFeedbackCapable: boolean;
+  readonly db: EffectPgDatabase;
+  readonly enqueuePrepare: Effect.Effect<void> | undefined;
+  readonly hasIncludedSegments: boolean;
+  readonly lookups: CampaignLookups;
+  readonly organization: OrganizationId;
+  readonly useSampleFirst: boolean;
+  readonly warmupRamp: CampaignWarmupRamp | null;
+}) =>
+  Effect.gen(function* beginAsyncPreparing() {
+    const {
+      batchSize,
+      campaignId,
+      connectionFeedbackCapable,
+      db,
+      enqueuePrepare,
+      hasIncludedSegments,
+      lookups,
+      organization,
+      useSampleFirst,
+      warmupRamp,
+    } = options;
+
+    const sampleCap =
+      effectiveWarmupSampleSize(SAMPLE_FIRST_MAX_SIZE, warmupRamp) ??
+      SAMPLE_FIRST_MAX_SIZE;
+
+    const initialMainBatch = useSampleFirst
+      ? Math.ceil(sampleCap / batchSize)
+      : 0;
+
+    yield* db
+      .update(campaigns)
+      .set({
+        feedbackTracked: connectionFeedbackCapable,
+        nextDispatchBatch: 0,
+        optOutOnUnsubscribe: hasIncludedSegments,
+        recipientsTotal: 0,
+        sampleFirst: useSampleFirst,
+        sampleSize: null,
+        snapshotCursorContactId: null,
+        snapshotNextBatch: initialMainBatch,
+        status: "preparing",
+        warmupDay: null,
+        warmupDaySent: 0,
+        warmupNextSliceAt: null,
+      })
+      .where(inOrganization(organization, campaignId))
+      .pipe(Effect.orDie);
+
+    if (enqueuePrepare !== undefined) {
+      yield* enqueuePrepare;
+    }
+
+    return yield* lookups.one(organization, campaignId).pipe(Effect.orDie);
   });
 
 export const makeCampaignSnapshotMethods = (deps: {
@@ -794,6 +1199,7 @@ export const makeCampaignSnapshotMethods = (deps: {
                   )`,
                   providerConnectionId: campaigns.providerConnectionId,
                   sampleFirst: campaigns.sampleFirst,
+                  warmupRampJson: campaigns.warmupRampJson,
                 })
                 .pipe(Effect.orDie);
 
@@ -855,6 +1261,13 @@ export const makeCampaignSnapshotMethods = (deps: {
               const useSampleFirst =
                 started.sampleFirst && connectionFeedbackCapable;
 
+              const warmupRamp: CampaignWarmupRamp | null =
+                started.warmupRampJson === null
+                  ? null
+                  : yield* decodeWarmupRampJson(started.warmupRampJson).pipe(
+                      Effect.orDie
+                    );
+
               const recipientsQuery = yield* loadCampaignRecipientsSql(
                 db,
                 organization,
@@ -873,60 +1286,31 @@ export const makeCampaignSnapshotMethods = (deps: {
               }
 
               if (probeCount > chunkSize) {
-                const initialMainBatch = useSampleFirst
-                  ? Math.ceil(SAMPLE_FIRST_MAX_SIZE / batchSize)
-                  : 0;
-
-                yield* db
-                  .update(campaigns)
-                  .set({
-                    feedbackTracked: connectionFeedbackCapable,
-                    nextDispatchBatch: 0,
-                    optOutOnUnsubscribe: started.hasIncludedSegments,
-                    recipientsTotal: 0,
-                    sampleFirst: useSampleFirst,
-                    sampleSize: null,
-                    snapshotCursorContactId: null,
-                    snapshotNextBatch: initialMainBatch,
-                    status: "preparing",
-                  })
-                  .where(inOrganization(organization, id))
-                  .pipe(Effect.orDie);
-
-                if (enqueuePrepare !== undefined) {
-                  yield* enqueuePrepare;
-                }
-
-                return yield* lookups.one(organization, id).pipe(Effect.orDie);
+                return yield* transitionToAsyncPreparing({
+                  batchSize,
+                  campaignId: id,
+                  connectionFeedbackCapable,
+                  db,
+                  enqueuePrepare,
+                  hasIncludedSegments: started.hasIncludedSegments,
+                  lookups,
+                  organization,
+                  useSampleFirst,
+                  warmupRamp,
+                });
               }
 
-              const snapshot = useSampleFirst
-                ? yield* snapshotSampleFirstRecipients(
-                    db,
-                    organization,
-                    id,
-                    recipientsQuery,
-                    batchSize,
-                    probeCount
-                  )
-                : yield* snapshotRecipientsInChunks(
-                    db,
-                    organization,
-                    id,
-                    recipientsQuery,
-                    batchSize,
-                    0,
-                    chunkSize
-                  ).pipe(
-                    Effect.map(
-                      (count) =>
-                        ({
-                          batchesToEnqueue: Math.ceil(count / batchSize),
-                          recipients: count,
-                          sampleSize: null,
-                        }) satisfies SampleSnapshotResult
-                    )
-                  );
+              const snapshot = yield* runInlineSnapshot({
+                batchSize,
+                campaignId: id,
+                chunkSize,
+                db,
+                organization,
+                probeCount,
+                recipientsQuery,
+                useSampleFirst,
+                warmupRamp,
+              });
 
               const { batchesToEnqueue, recipients, sampleSize } = snapshot;
 
@@ -934,24 +1318,34 @@ export const makeCampaignSnapshotMethods = (deps: {
                 return yield* new NoSubscribedContacts();
               }
 
-              const initialWindowCount = Math.min(windowSize, batchesToEnqueue);
+              const initialBatches = yield* resolveInlineInitialBatches({
+                batchesToEnqueue,
+                batchSize,
+                campaignId: id,
+                db,
+                organization,
+                sampleSize,
+                warmupRamp,
+                windowSize,
+              });
 
-              const initialBatches = Array.from(
-                { length: initialWindowCount },
-                (_, batch) => batch
-              );
+              const lastInitialBatch = initialBatches.at(-1);
 
               yield* db
                 .update(campaigns)
                 .set({
                   feedbackTracked: connectionFeedbackCapable,
-                  nextDispatchBatch: initialWindowCount,
+                  nextDispatchBatch:
+                    lastInitialBatch === undefined ? 0 : lastInitialBatch + 1,
                   optOutOnUnsubscribe: started.hasIncludedSegments,
                   recipientsTotal: recipients,
                   sampleFirst: sampleSize !== null,
                   sampleSize,
                   snapshotCursorContactId: null,
                   snapshotNextBatch: 0,
+                  warmupDay: warmupRamp === null ? null : 1,
+                  warmupDaySent: 0,
+                  warmupNextSliceAt: null,
                 })
                 .where(inOrganization(organization, id))
                 .pipe(Effect.orDie);
@@ -996,6 +1390,7 @@ export const makeCampaignSnapshotMethods = (deps: {
                   snapshotCursorContactId: campaigns.snapshotCursorContactId,
                   snapshotNextBatch: campaigns.snapshotNextBatch,
                   status: campaigns.status,
+                  warmupRampJson: campaigns.warmupRampJson,
                 })
                 .from(campaigns)
                 .where(inOrganization(organization, id))
@@ -1038,12 +1433,28 @@ export const makeCampaignSnapshotMethods = (deps: {
                 return Option.none<Campaign>();
               }
 
+              const warmupRamp: CampaignWarmupRamp | null =
+                locked.warmupRampJson === null
+                  ? null
+                  : yield* decodeWarmupRampJson(locked.warmupRampJson).pipe(
+                      Effect.orDie
+                    );
+
               const recipientsQuery = yield* loadCampaignRecipientsSql(
                 db,
                 organization,
                 id,
                 { applyExclusions: true }
               );
+
+              const nonSampleWarmupPlan =
+                !locked.sampleFirst && warmupRamp !== null
+                  ? buildWarmupDayBatchPlan(
+                      warmupRamp.dailyLimits,
+                      batchSize,
+                      0
+                    )
+                  : null;
 
               const chunk = locked.sampleFirst
                 ? yield* insertSnapshotChunkSampleFirst(
@@ -1054,7 +1465,9 @@ export const makeCampaignSnapshotMethods = (deps: {
                     batchSize,
                     chunkSize,
                     locked.snapshotCursorContactId,
-                    locked.snapshotNextBatch
+                    locked.snapshotNextBatch,
+                    locked.recipientsTotal,
+                    warmupRamp
                   )
                 : yield* insertSnapshotChunkNonSample(
                     db,
@@ -1064,7 +1477,9 @@ export const makeCampaignSnapshotMethods = (deps: {
                     batchSize,
                     chunkSize,
                     locked.snapshotCursorContactId,
-                    locked.snapshotNextBatch
+                    locked.snapshotNextBatch,
+                    locked.recipientsTotal,
+                    nonSampleWarmupPlan
                   );
 
               const totalRecipients =
@@ -1098,6 +1513,7 @@ export const makeCampaignSnapshotMethods = (deps: {
                 organization,
                 sampleFirst: locked.sampleFirst,
                 totalRecipients,
+                warmupRamp,
                 windowSize,
               });
 

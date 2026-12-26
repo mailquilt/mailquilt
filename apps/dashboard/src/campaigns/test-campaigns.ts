@@ -85,6 +85,11 @@ export const DRAFT = {
   subject: "December roast: Ethiopia Guji Hambela",
   trackClicks: false,
   trackOpens: false,
+  warmupCurrentDayLimit: null,
+  warmupDay: null,
+  warmupDaySentCount: 0,
+  warmupNextSliceAt: null,
+  warmupRamp: null,
 };
 
 export const SENDING = {

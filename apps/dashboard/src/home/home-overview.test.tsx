@@ -106,6 +106,11 @@ const CAMPAIGN_BASE = {
   sentAt: null,
   trackClicks: false,
   trackOpens: false,
+  warmupCurrentDayLimit: null,
+  warmupDay: null,
+  warmupDaySentCount: 0,
+  warmupNextSliceAt: null,
+  warmupRamp: null,
 };
 
 const CAMPAIGNS = [
@@ -329,30 +334,13 @@ describe(HomeOverview, () => {
 
   it("matches RecentCampaignRow delivery rate for a cancelled 10/1,000 campaign", async () => {
     const cancelled = {
+      ...CAMPAIGN_BASE,
       createdAt: "2026-12-01T09:00:00.000Z",
-      excludedListIds: [],
-      excludedSegmentIds: [],
-      from: { email: "news@acme.example", name: "Acme" },
       id: "cmp_01h455vb4pex5vsknk084sn02q",
-      listIds: [WEEKLY_LIST_ID],
-      pauseDetail: null,
-      pauseReason: null,
-      preheader: null,
-      providerConnectionId: POSTMARK.id,
       recipients: { failed: 0, sent: 10, total: 1000 },
-      replyTo: null,
-      sampleEvaluateAt: null,
-      sampleEvaluatedAt: null,
-      sampleFirst: false,
-      sampleSize: null,
-      schedule: null,
-      segmentIds: [],
       sendingStartedAt: "2026-12-01T09:05:00.000Z",
-      sentAt: null,
       status: "cancelled",
       subject: "Partial send",
-      trackClicks: false,
-      trackOpens: false,
     };
 
     mockOverviewApis([ACME_DOMAIN]);
@@ -388,30 +376,12 @@ describe(HomeOverview, () => {
 
   it("renders 0% instead of NaN when delivered recipients total is 0", async () => {
     const zeroTotal = {
+      ...CAMPAIGN_BASE,
       createdAt: "2026-12-01T09:00:00.000Z",
-      excludedListIds: [],
-      excludedSegmentIds: [],
-      from: { email: "news@acme.example", name: "Acme" },
       id: "cmp_01h455vb4pex5vsknk084sn02z",
-      listIds: [WEEKLY_LIST_ID],
-      pauseDetail: null,
-      pauseReason: null,
-      preheader: null,
-      providerConnectionId: POSTMARK.id,
-      recipients: { failed: 0, sent: 0, total: 0 },
-      replyTo: null,
-      sampleEvaluateAt: null,
-      sampleEvaluatedAt: null,
-      sampleFirst: false,
-      sampleSize: null,
-      schedule: null,
-      segmentIds: [],
       sendingStartedAt: "2026-12-01T09:05:00.000Z",
-      sentAt: null,
       status: "cancelled",
       subject: "Zero recipient send",
-      trackClicks: false,
-      trackOpens: false,
     };
 
     mockOverviewApis([ACME_DOMAIN]);
@@ -512,30 +482,11 @@ describe(HomeOverview, () => {
 
   it("renders Organization-wide overview KPIs even when page 1 contains only newer drafts", async () => {
     const newerDraft = {
+      ...CAMPAIGN_BASE,
       createdAt: "2026-12-08T09:00:00.000Z",
-      excludedListIds: [],
-      excludedSegmentIds: [],
-      from: { email: "news@acme.example", name: "Acme" },
       id: "cmp_01h455vb4pex5vsknk084sn099",
-      listIds: [WEEKLY_LIST_ID],
-      pauseDetail: null,
-      pauseReason: null,
-      preheader: null,
-      providerConnectionId: POSTMARK.id,
-      recipients: { failed: 0, sent: 0, total: 0 },
-      replyTo: null,
-      sampleEvaluateAt: null,
-      sampleEvaluatedAt: null,
-      sampleFirst: false,
-      sampleSize: null,
-      schedule: null,
-      segmentIds: [],
-      sendingStartedAt: null,
-      sentAt: null,
       status: "draft",
       subject: "Newest draft on page 1",
-      trackClicks: false,
-      trackOpens: false,
     };
 
     mockOverviewApis([ACME_DOMAIN]);

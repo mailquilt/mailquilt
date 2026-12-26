@@ -142,6 +142,7 @@ import {
   CampaignChanged,
 } from "./campaign-errors.ts";
 import {
+  AdvanceCampaignWarmup,
   EvaluateCampaignSample,
   PrepareCampaignSnapshot,
   SendCampaignBatch,
@@ -453,7 +454,11 @@ export class Campaigns extends Context.Service<
       now: DateTime.Utc,
       enqueue: (batches: readonly number[]) => Effect.Effect<void>,
       dispatchWindowSize: number | undefined,
-      scheduleSampleEvaluation: (at: DateTime.Utc) => Effect.Effect<void>
+      scheduleSampleEvaluation: (at: DateTime.Utc) => Effect.Effect<void>,
+      scheduleWarmupSlice?: (
+        expectedDay: number,
+        at: DateTime.Utc
+      ) => Effect.Effect<void>
     ) => Effect.Effect<
       Campaign,
       CampaignNotFound | CampaignNotSending | OrganizationSuspended,
@@ -574,7 +579,12 @@ export class Campaigns extends Context.Service<
       cutOff: SendFailed,
       sampleEvaluateAt: DateTime.Utc,
       scheduleSampleEvaluation: (at: DateTime.Utc) => Effect.Effect<void>,
-      enqueueNextBatch?: (batch: number) => Effect.Effect<void>
+      enqueueNextBatch?: (batch: number) => Effect.Effect<void>,
+      now?: DateTime.Utc,
+      scheduleWarmupSlice?: (
+        expectedDay: number,
+        at: DateTime.Utc
+      ) => Effect.Effect<void>
     ) => Effect.Effect<
       {
         readonly completed?: CompletedCampaignSummary | undefined;
@@ -586,19 +596,40 @@ export class Campaigns extends Context.Service<
     /**
      * Evaluates a Sample-first Campaign after its 30-minute hold if it is
      * still `sending` and waiting on `evaluateAt`: dispatches the remaining
-     * batches via `enqueueRemainder` when healthy, or atomically transitions
+     * batches via `enqueueRemainder` when healthy, schedules the next warm-up
+     * slice if the sample filled Day 1's cap, or atomically transitions
      * to `paused` (`sample-failed`) and returns the alert summary.
      */
     readonly evaluateSample: (
       id: CampaignId,
       evaluateAt: DateTime.Utc,
       enqueueRemainder: (batches: readonly number[]) => Effect.Effect<void>,
-      dispatchWindowSize?: number
+      dispatchWindowSize?: number,
+      now?: DateTime.Utc,
+      scheduleWarmupSlice?: (
+        expectedDay: number,
+        at: DateTime.Utc
+      ) => Effect.Effect<void>
     ) => Effect.Effect<
       Option.Option<AutoPausedCampaign>,
       never,
       CurrentOrganization
     >;
+    /**
+     * Advances a progressive warm-up Campaign from `expectedDay` to
+     * `expectedDay + 1` once `sliceAt` is reached, dispatching the next day's
+     * initial batch window under row lock. No-op when the Campaign is paused,
+     * cancelled, completed, or already advanced past `(expectedDay, sliceAt)`.
+     */
+    readonly advanceWarmupDay: (
+      id: CampaignId,
+      expectedDay: number,
+      sliceAt: DateTime.Utc,
+      enqueueNextDayBatches: (
+        batches: readonly number[]
+      ) => Effect.Effect<void>,
+      dispatchWindowSize?: number
+    ) => Effect.Effect<void, never, CurrentOrganization>;
     /**
      * Prunes per-recipient delivery rows in `campaign_recipients` belonging to
      * terminal (`sent` or `cancelled`) Campaigns finished strictly before
@@ -1299,6 +1330,18 @@ export const resumeCampaign = (id: CampaignId) =>
         return DateTime.isGreaterThan(at, now)
           ? scheduler.schedule(message, at)
           : queue.enqueue([message]);
+      },
+      (expectedDay, at) => {
+        const message = new AdvanceCampaignWarmup({
+          campaignId: id,
+          expectedDay,
+          organizationId: organization.id,
+          sliceAt: at,
+        });
+
+        return DateTime.isGreaterThan(at, now)
+          ? scheduler.schedule(message, at)
+          : queue.enqueue([message]);
       }
     );
 
@@ -1772,7 +1815,18 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
               }),
               at
             ),
-          enqueueNextBatch
+          enqueueNextBatch,
+          now,
+          (expectedDay, at) =>
+            scheduler.schedule(
+              new AdvanceCampaignWarmup({
+                campaignId: message.campaignId,
+                expectedDay,
+                organizationId: message.organizationId,
+                sliceAt: at,
+              }),
+              at
+            )
         );
 
         if (completed !== undefined && completed.provider !== null) {
@@ -2745,6 +2799,8 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
     const campaigns = yield* Campaigns;
     const connections = yield* ProviderConnections;
     const queue = yield* Queue;
+    const scheduler = yield* Scheduler;
+    const now = yield* DateTime.now;
     const lane = yield* resolveCampaignDispatchLane(message.organizationId);
     const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
 
@@ -2788,12 +2844,56 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
             lane
           )
         ),
-      dispatchWindowSize
+      dispatchWindowSize,
+      now,
+      (expectedDay, at) =>
+        scheduler.schedule(
+          new AdvanceCampaignWarmup({
+            campaignId: message.campaignId,
+            expectedDay,
+            organizationId: message.organizationId,
+            sliceAt: at,
+          }),
+          at
+        )
     );
 
     if (Option.isSome(autoPaused)) {
       yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
     }
+  }).pipe(asQueuedFor(message));
+
+const advanceCampaignWarmup = (message: AdvanceCampaignWarmup) =>
+  Effect.gen(function* advanceWarmup() {
+    const organizations = yield* Organizations;
+
+    if (
+      (yield* organizations.isSuspended) ||
+      (yield* isOrganizationBillingReadOnly)
+    ) {
+      return;
+    }
+
+    const campaigns = yield* Campaigns;
+    const queue = yield* Queue;
+    const lane = yield* resolveCampaignDispatchLane(message.organizationId);
+    const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
+
+    yield* campaigns.advanceWarmupDay(
+      message.campaignId,
+      message.expectedDay,
+      message.sliceAt,
+      (batches) =>
+        queue.enqueue(
+          batchMessages(
+            message.organizationId,
+            message.campaignId,
+            batches,
+            lane
+          )
+        ),
+      dispatchWindowSize
+    );
   }).pipe(asQueuedFor(message));
 
 /**
@@ -2831,6 +2931,10 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
   Effect.gen(function* handleMessage() {
     if (message._tag === "AdvanceAutomationRun") {
       return yield* advanceAutomationRun(message, attempt);
+    }
+
+    if (message._tag === "AdvanceCampaignWarmup") {
+      return yield* advanceCampaignWarmup(message);
     }
 
     if (message._tag === "EvaluateCampaignSample") {

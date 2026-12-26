@@ -12,6 +12,7 @@ import {
   Campaign,
   CampaignNotDraft,
   CampaignNotFound,
+  CampaignWarmupRamp,
   isFeedbackCapableConnection,
   ListIdSchema,
   normalizeSenderName,
@@ -19,11 +20,13 @@ import {
   ProviderConnectionNotFound,
   SegmentDefinitionSchema,
   SegmentNotFound,
+  warmupCurrentDayLimitFor,
 } from "@repo/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Schema } from "effect";
 
+import { makeJsonbCodec } from "../../helpers/jsonb-codec.ts";
 import {
   campaignRecipientsSql,
   loadFieldsForSegments,
@@ -43,6 +46,16 @@ const decodeCampaign = Schema.decodeUnknownEffect(Campaign);
 
 const decodeSegmentDefinition = Schema.decodeUnknownEffect(
   SegmentDefinitionSchema
+);
+
+const warmupRampJsonbCodec = makeJsonbCodec(CampaignWarmupRamp);
+
+export const encodeWarmupRampJson = warmupRampJsonbCodec.encode;
+
+export const decodeWarmupRampJson = warmupRampJsonbCodec.decode;
+
+const decodeStoredWarmupRampSync = Schema.decodeUnknownSync(
+  Schema.NullOr(CampaignWarmupRamp)
 );
 
 export const requirePositiveInteger = (value: number, label: string) => {
@@ -91,6 +104,10 @@ export const summaryColumns = {
   total: campaigns.recipientsTotal,
   trackClicks: campaigns.trackClicks,
   trackOpens: campaigns.trackOpens,
+  warmupDay: campaigns.warmupDay,
+  warmupDaySent: campaigns.warmupDaySent,
+  warmupNextSliceAt: campaigns.warmupNextSliceAt,
+  warmupRampJson: campaigns.warmupRampJson,
 };
 
 const campaignColumns = { ...summaryColumns, html: campaigns.html };
@@ -125,44 +142,60 @@ interface SummaryRow {
   readonly sentAt: Date | null;
   readonly trackOpens: boolean;
   readonly trackClicks: boolean;
+  readonly warmupRampJson: unknown;
+  readonly warmupDay: number | null;
+  readonly warmupDaySent: number;
+  readonly warmupNextSliceAt: Date | null;
 }
 
 export const optionalDate = (date: Date | null) =>
   date === null ? null : DateTime.fromDateUnsafe(date);
 
-export const toSummary = (row: SummaryRow) => ({
-  createdAt: DateTime.fromDateUnsafe(row.createdAt),
-  from: { email: row.fromEmail, name: normalizeSenderName(row.fromName) },
-  excludedListIds: row.excludedListIds,
-  excludedSegmentIds: row.excludedSegmentIds,
-  id: row.id,
-  listIds: row.listIds,
-  pauseDetail: row.pauseDetail,
-  pauseReason: row.pauseReason,
-  preheader: row.preheader,
-  providerConnectionId: row.providerConnectionId,
-  recipients: { failed: row.failed, sent: row.sent, total: row.total },
-  replyTo: row.replyTo,
-  sampleEvaluateAt: optionalDate(row.sampleEvaluateAt),
-  sampleEvaluatedAt: optionalDate(row.sampleEvaluatedAt),
-  sampleFirst: row.sampleFirst,
-  sampleSize: row.sampleSize,
-  schedule:
-    row.scheduledAt === null
+export const toSummary = (row: SummaryRow) => {
+  const warmupRamp =
+    row.warmupRampJson === null || row.warmupRampJson === undefined
       ? null
-      : {
-          at: DateTime.fromDateUnsafe(row.scheduledAt),
-          missed: row.scheduleMissed,
-          timeZone: row.scheduleTimeZone,
-        },
-  segmentIds: row.segmentIds,
-  sendingStartedAt: optionalDate(row.sendingStartedAt),
-  sentAt: optionalDate(row.sentAt),
-  status: row.status,
-  subject: row.subject,
-  trackClicks: row.trackClicks,
-  trackOpens: row.trackOpens,
-});
+      : decodeStoredWarmupRampSync(row.warmupRampJson);
+
+  return {
+    createdAt: DateTime.fromDateUnsafe(row.createdAt),
+    from: { email: row.fromEmail, name: normalizeSenderName(row.fromName) },
+    excludedListIds: row.excludedListIds,
+    excludedSegmentIds: row.excludedSegmentIds,
+    id: row.id,
+    listIds: row.listIds,
+    pauseDetail: row.pauseDetail,
+    pauseReason: row.pauseReason,
+    preheader: row.preheader,
+    providerConnectionId: row.providerConnectionId,
+    recipients: { failed: row.failed, sent: row.sent, total: row.total },
+    replyTo: row.replyTo,
+    sampleEvaluateAt: optionalDate(row.sampleEvaluateAt),
+    sampleEvaluatedAt: optionalDate(row.sampleEvaluatedAt),
+    sampleFirst: row.sampleFirst,
+    sampleSize: row.sampleSize,
+    schedule:
+      row.scheduledAt === null
+        ? null
+        : {
+            at: DateTime.fromDateUnsafe(row.scheduledAt),
+            missed: row.scheduleMissed,
+            timeZone: row.scheduleTimeZone,
+          },
+    segmentIds: row.segmentIds,
+    sendingStartedAt: optionalDate(row.sendingStartedAt),
+    sentAt: optionalDate(row.sentAt),
+    status: row.status,
+    subject: row.subject,
+    trackClicks: row.trackClicks,
+    trackOpens: row.trackOpens,
+    warmupCurrentDayLimit: warmupCurrentDayLimitFor(warmupRamp, row.warmupDay),
+    warmupDay: row.warmupDay,
+    warmupDaySentCount: row.warmupDaySent,
+    warmupNextSliceAt: optionalDate(row.warmupNextSliceAt),
+    warmupRamp,
+  };
+};
 
 const toCampaign = (row: SummaryRow & { readonly html: string }) => ({
   ...toSummary(row),
@@ -607,6 +640,7 @@ export const makeCampaignLookups = (db: EffectPgDatabase) => {
           sentAt: sql`now()`,
           status: "sent",
           updatedAt: sql`now()`,
+          warmupNextSliceAt: null,
         })
         .where(
           and(
