@@ -71,7 +71,7 @@ jobs:
           images: ${{ steps.repo.outputs.image }}
           flavor: |
             latest=auto
-            suffix=${{ matrix.variant == 'aot' && '-aot' || '' }}
+            suffix=${{ matrix.variant == 'aot' && '-aot,onlatest=true' || '' }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -187,7 +187,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           flavor: |
             latest=auto
-            suffix=-aot
+            suffix=-aot,onlatest=true
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
