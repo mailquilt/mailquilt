@@ -400,23 +400,25 @@ const DayField = ({
         </Popover.Trigger>
         <Popover.Content
           align="start"
-          className="max-h-[var(--available-height)] max-w-[calc(100vw-2rem)] overflow-y-auto px-3.5 py-2.5 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
+          className="max-w-[calc(100vw-2rem)] p-0 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
           side="bottom"
         >
-          <DatePicker
-            defaultMonth={day === undefined ? today : dateOfDay(day)}
-            disabled={{ before: today }}
-            mode="single"
-            onChange={(picked?: Date) => {
-              if (picked !== undefined) {
-                onChange(dayOfDate(picked));
-                setOpen(false);
-              }
-            }}
-            selected={day === undefined ? undefined : dateOfDay(day)}
-            startMonth={today}
-            weekStartsOn={weekStartsOn}
-          />
+          <div className="max-h-[var(--available-height)] overflow-y-auto px-3.5 py-2.5">
+            <DatePicker
+              defaultMonth={day === undefined ? today : dateOfDay(day)}
+              disabled={{ before: today }}
+              mode="single"
+              onChange={(picked?: Date) => {
+                if (picked !== undefined) {
+                  onChange(dayOfDate(picked));
+                  setOpen(false);
+                }
+              }}
+              selected={day === undefined ? undefined : dateOfDay(day)}
+              startMonth={today}
+              weekStartsOn={weekStartsOn}
+            />
+          </div>
         </Popover.Content>
       </Popover>
       {error === undefined ? null : (

@@ -677,7 +677,7 @@ const ReturnToCampaignBanner = ({
   readonly postalReady: boolean;
   readonly returnToCampaign: CampaignId;
 }) => (
-  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
     <p className="text-sm text-kumo-default">
       {postalReady
         ? "Postal address saved. You can return to your campaign."
