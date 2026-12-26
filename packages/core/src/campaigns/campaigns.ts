@@ -1,6 +1,8 @@
 import type {
+  ArchiveSlugTaken,
   BrandKit,
   Campaign,
+  CampaignArchiveUpdateInputValue,
   CampaignDeliveryIssuePage,
   CampaignDeliveryIssueType,
   CampaignDraft,
@@ -349,6 +351,15 @@ export class Campaigns extends Context.Service<
     readonly overview: () => Effect.Effect<
       CampaignOverview,
       never,
+      CurrentOrganization
+    >;
+    /** Toggles public web archive publication and optional custom issue slug for a Campaign. */
+    readonly updateArchive?: (
+      id: CampaignId,
+      input: CampaignArchiveUpdateInputValue
+    ) => Effect.Effect<
+      Campaign,
+      CampaignNotFound | ArchiveSlugTaken,
       CurrentOrganization
     >;
     /**
@@ -3179,6 +3190,23 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
     }
 
     return yield* startScheduledCampaign(message);
+  });
+
+/** Toggles a Campaign's public web archive publishing flag and optional issue slug. */
+export const updateCampaignArchive = (
+  id: CampaignId,
+  input: CampaignArchiveUpdateInputValue
+) =>
+  Effect.gen(function* saveCampaignArchive() {
+    const campaigns = yield* Campaigns;
+
+    if (campaigns.updateArchive === undefined) {
+      return yield* Effect.die(
+        new Error("Campaigns.updateArchive is not implemented")
+      );
+    }
+
+    return yield* campaigns.updateArchive(id, input);
   });
 
 /**

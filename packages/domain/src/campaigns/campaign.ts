@@ -6,6 +6,7 @@ import {
   ContactIdSchema,
   ProviderConnectionIdSchema,
 } from "../ids.ts";
+import { CampaignArchiveSlug } from "../organizations/public-archive.ts";
 import { MailAddress, Sender } from "../providers/provider-connection.ts";
 import { Count } from "../shared/count.ts";
 import {
@@ -73,6 +74,9 @@ export class CampaignSummary extends Schema.Class<CampaignSummary>(
   trackClicks: Schema.Boolean,
   format: CampaignFormatSchema,
   utmConfig: Schema.NullOr(UtmConfigSchema),
+  publishedToArchive: Schema.Boolean,
+  archiveSlug: Schema.NullOr(CampaignArchiveSlug),
+  archivedAt: Schema.NullOr(Schema.DateTimeUtc),
   status: CampaignStatusSchema,
   pauseReason: Schema.NullOr(CampaignPauseReasonSchema),
   pauseDetail: Schema.NullOr(CampaignPauseDetail),

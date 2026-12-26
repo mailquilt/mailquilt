@@ -6,13 +6,16 @@ import type {
   OnboardingGoal,
   Organization,
   OrganizationId,
+  PublicArchiveSettingsInputValue,
   RecipientLocale,
   Role,
   SidebarCounts,
   TrackingDomainCheck,
   UserId,
+  ArchiveSlugTaken,
 } from "@repo/domain";
 import {
+  ArchiveSlugRequired,
   BillingAccountReadOnly,
   hasRole,
   InsufficientRole,
@@ -155,6 +158,17 @@ export class Organizations extends Context.Service<
       }>,
       never,
       CurrentOrganization
+    >;
+    /** Saves the opt-in public web archive settings for the current Organization, rechecking acting admin/owner under lock. */
+    readonly updatePublicArchiveSettings?: (
+      settings: PublicArchiveSettingsInputValue
+    ) => Effect.Effect<
+      Organization,
+      | OrganizationNotFound
+      | InsufficientRole
+      | ArchiveSlugRequired
+      | ArchiveSlugTaken,
+      CurrentOrganization | CurrentUser
     >;
     /** Sets or clears the custom hostname used for open and click tracking links, clearing verification state when changed and rechecking acting admin/owner under lock. */
     readonly updateTrackingDomain: (
@@ -768,6 +782,28 @@ export const updateBrandKit = (brandKit: BrandKit | null) =>
     }
 
     return yield* organizations.updateBrandKit(brandKit);
+  });
+
+/** Saves the Organization's opt-in public web archive settings (admin or owner). */
+export const updatePublicArchiveSettings = (
+  settings: PublicArchiveSettingsInputValue
+) =>
+  Effect.gen(function* savePublicArchiveSettings() {
+    if (settings.enabled && settings.slug === null) {
+      return yield* new ArchiveSlugRequired();
+    }
+
+    const organizations = yield* Organizations;
+
+    if (organizations.updatePublicArchiveSettings === undefined) {
+      return yield* Effect.die(
+        new Error(
+          "Organizations.updatePublicArchiveSettings is not implemented"
+        )
+      );
+    }
+
+    return yield* organizations.updatePublicArchiveSettings(settings);
   });
 
 const hostnameFromOrigin = (origin: string) =>

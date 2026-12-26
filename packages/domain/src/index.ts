@@ -1634,6 +1634,42 @@ export type {
  */
 export { TemplateImportWarning } from "./templates/template-importer.ts";
 
+export {
+  EngagementDailyBucket,
+  GrowthAnalytics,
+  GrowthAnalyticsWindowParamSchema,
+  GrowthDailyBucket,
+  parseGrowthAnalyticsWindow,
+} from "./analytics/growth-analytics.ts";
+
+export type {
+  GrowthAnalyticsWindow,
+  GrowthAnalyticsWindowParam,
+} from "./analytics/growth-analytics.ts";
+
+export {
+  ArchiveSlugRequired,
+  ArchiveSlugTaken,
+} from "./organizations/organization-errors.ts";
+
+export {
+  ARCHIVE_PUBLIC_RATE_LIMIT,
+  buildArchiveRssXml,
+  CampaignArchiveSlug,
+  CampaignArchiveUpdateInput,
+  deriveCampaignArchiveSlug,
+  PublicArchiveDescription,
+  PublicArchiveSettingsInput,
+  PublicArchiveSlug,
+  PublicArchiveTitle,
+  renderArchivedCampaignContent,
+} from "./organizations/public-archive.ts";
+
+export type {
+  CampaignArchiveUpdateInputValue,
+  PublicArchiveSettingsInputValue,
+} from "./organizations/public-archive.ts";
+
 export type {
   TemplateImportDetectedPlatform,
   TemplateImportFormat,

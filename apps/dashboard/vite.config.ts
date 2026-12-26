@@ -292,6 +292,7 @@ const config = defineConfig({
     proxy: {
       "^/abuse": DEV_API_URL,
       "^/api/": DEV_API_URL,
+      "^/archive": DEV_API_URL,
       "^/confirm": DEV_API_URL,
       "^/health$": DEV_API_URL,
       "^/images/": DEV_API_URL,

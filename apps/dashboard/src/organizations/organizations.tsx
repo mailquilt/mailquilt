@@ -4,6 +4,7 @@ import type {
   Organization,
   OrganizationId,
   ProviderConnection,
+  PublicArchiveSettingsInputValue,
   RecipientLocale,
   SendingDomain,
 } from "@repo/domain";
@@ -1108,6 +1109,26 @@ export const usePublishTrackingDomainCloudflareDns = (
 /** Active Organization ID if inside `OrganizationsContext`, else `null`. */
 export const useOptionalActiveOrganizationId = () =>
   useContext(OrganizationsContext)?.active?.id ?? null;
+
+/** Saves the Organization's opt-in public web archive settings and updates the cached Organization. */
+export const useUpdatePublicArchiveSettings = (
+  organizationId: OrganizationId
+) => {
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: (payload: PublicArchiveSettingsInputValue) =>
+      callApi((client) =>
+        client.organizations.updateArchiveSettings({
+          params: { organizationId },
+          payload,
+        })
+      ),
+    onSuccess: async (updated) => {
+      await keep(updated);
+    },
+  });
+};
 
 /** Organizations context state when rendered inside `SignedInApp`, else `null`. */
 export const useOptionalOrganizations = () => useContext(OrganizationsContext);

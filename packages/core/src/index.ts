@@ -122,6 +122,7 @@ export {
   sendCampaign,
   sendCampaignTest,
   updateCampaign,
+  updateCampaignArchive,
 } from "./campaigns/campaigns.ts";
 
 export type {
@@ -462,6 +463,7 @@ export {
   updateOnboardingGoal,
   updateOrganizationName,
   updatePostalAddress,
+  updatePublicArchiveSettings,
   updateRecipientSettings,
   updateTrackingDomain,
   updateTransactionalSettings,
@@ -1146,3 +1148,20 @@ export {
   InvalidBillingWebhookPayload,
   InvalidBillingWebhookSignature,
 } from "./billing/billing-errors.ts";
+
+export {
+  getGrowthAnalytics,
+  GrowthAnalyticsPort,
+} from "./analytics/growth-analytics.ts";
+
+export {
+  getPublicArchiveIndex,
+  getPublicArchiveIssue,
+  PublicArchive,
+} from "./archive/public-archive.ts";
+
+export type {
+  PublicArchiveIndexData,
+  PublicArchiveIssueData,
+  PublicArchiveOrganization,
+} from "./archive/public-archive.ts";

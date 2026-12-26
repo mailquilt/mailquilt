@@ -12,6 +12,11 @@ import {
 import { Count } from "../shared/count.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
 import { BrandKitSchema } from "./brand-kit.ts";
+import {
+  PublicArchiveDescription,
+  PublicArchiveSlug,
+  PublicArchiveTitle,
+} from "./public-archive.ts";
 
 const MAX_NAME_LENGTH = 100;
 
@@ -130,6 +135,14 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   transactionalBodyRetentionDays: TransactionalBodyRetentionDays,
   /** Organization-level Brand Kit applied as defaults in Markdown and visual email renderers, or `null` when unset. */
   brandKit: Schema.NullOr(BrandKitSchema),
+  /** Whether the Organization's server-rendered public web archive (`/archive/:slug`) and RSS feed are enabled. */
+  publicArchiveEnabled: Schema.Boolean,
+  /** Unique lowercase URL slug for the Organization's public web archive, or `null` when unset. */
+  publicArchiveSlug: Schema.NullOr(PublicArchiveSlug),
+  /** Optional custom heading for the Organization's public web archive, or `null` to default to the Organization's name. */
+  publicArchiveTitle: Schema.NullOr(PublicArchiveTitle),
+  /** Optional description for the Organization's public web archive and RSS feed. */
+  publicArchiveDescription: Schema.NullOr(PublicArchiveDescription),
   /** Optional onboarding goal selected during setup, or `null` when skipped. */
   onboardingGoal: Schema.NullOr(OnboardingGoalSchema),
   /** Custom hostname used for open and click tracking URLs, or `null` when unset. Required on hosted installs to enable tracking. */

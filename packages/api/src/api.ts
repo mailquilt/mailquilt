@@ -11,7 +11,9 @@ import {
 import { HttpApiBuilder } from "effect/http-api";
 
 import { AccountHandlers } from "./account.ts";
+import { AnalyticsHandlers } from "./analytics.ts";
 import { ApiKeysHandlers } from "./api-keys.ts";
+import { ArchiveRoutes } from "./archive/routes.ts";
 import { DefaultBetterAuthMiddleware } from "./auth/better-auth.ts";
 import { AuthRoutes } from "./auth/routes.ts";
 import { AutomationsHandlers } from "./automations.ts";
@@ -183,6 +185,7 @@ export const API_ROUTER_CONFIG = {
 } as const;
 
 const PUBLIC_PAGES_ONLY_PREFIXES = [
+  "/archive",
   "/unsubscribe",
   "/onboarding-unsubscribe",
   "/preferences",
@@ -438,6 +441,7 @@ export const ApiLive = Layer.mergeAll(
       Layer.provide(
         Layer.mergeAll(
           AccountHandlers,
+          AnalyticsHandlers,
           ApiKeysHandlers,
           AutomationsHandlers,
           BillingHandlers,
@@ -471,6 +475,7 @@ export const ApiLive = Layer.mergeAll(
       Layer.provide(ApiBodySizeMiddleware)
     ),
     AuthRoutes,
+    ArchiveRoutes,
     ConfirmRoutes,
     ImageServeRoutes,
     LegalRoutes,

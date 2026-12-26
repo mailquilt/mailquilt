@@ -768,6 +768,144 @@ body {
 .mq-altcha[data-state="error"] .mq-altcha-status {
   color: var(--text-color-kumo-danger, var(--mq-danger-button));
 }
+.mq-archive {
+  width: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: 48px 20px 64px;
+  text-align: start;
+}
+.mq-archive-issue {
+  max-width: 56rem;
+}
+.mq-archive-header {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--color-kumo-hairline);
+}
+.mq-archive-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mq-archive-block {
+  width: 28px;
+  height: 28px;
+  color: var(--mq-block-ink);
+  flex: none;
+}
+.mq-archive-org {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-color-kumo-subtle);
+}
+.mq-archive-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-display-md);
+  line-height: var(--text-display-md--line-height);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--text-color-kumo-strong);
+  overflow-wrap: anywhere;
+}
+.mq-archive-desc {
+  margin: 0;
+  font-size: var(--text-lg);
+  color: var(--mq-body);
+  max-width: 42rem;
+}
+.mq-archive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+.mq-archive-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mq-archive-item {
+  padding-block: 24px;
+  border-bottom: 1px solid var(--color-kumo-hairline);
+}
+.mq-archive-item:last-child {
+  border-bottom: 0;
+}
+.mq-archive-date {
+  display: block;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-color-kumo-subtle);
+  margin-bottom: 6px;
+}
+.mq-archive-item-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-color-kumo-strong);
+}
+.mq-archive-item-title a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.mq-archive-excerpt {
+  margin: 8px 0 0;
+  font-size: var(--text-base);
+  color: var(--mq-body);
+  line-height: 1.55;
+}
+.mq-archive-empty {
+  padding-block: 48px;
+  color: var(--text-color-kumo-subtle);
+  font-size: var(--text-base);
+}
+.mq-archive-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--color-kumo-hairline);
+}
+.mq-archive-back {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-color-kumo-subtle);
+}
+.mq-archive-back:hover {
+  color: var(--text-color-kumo-strong);
+  text-decoration: underline;
+}
+.mq-archive-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mq-archive-issue-head {
+  padding-block: 28px 24px;
+}
+.mq-archive-frame-wrap {
+  border: 1px solid var(--color-kumo-hairline);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ffffff;
+}
+.mq-archive-frame {
+  display: block;
+  width: 100%;
+  min-height: 70vh;
+  border: 0;
+  background: #ffffff;
+}
 @media (max-width: 639px) {
   .mq-public-footer > span {
     flex-basis: 100%;

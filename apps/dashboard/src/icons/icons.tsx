@@ -2,6 +2,7 @@ import {
   Add01Icon,
   Alert02Icon,
   AlertCircleIcon,
+  AnalyticsUpIcon as HugeAnalyticsUpIcon,
   Archive01Icon,
   ArrowDown01Icon,
   ArrowLeft01Icon,
@@ -255,6 +256,7 @@ export const SignOutIcon = hugeicon(Logout03Icon, "SignOutIcon");
 export const StarIcon = hugeicon(HugeStarIcon, "StarIcon");
 export const SunIcon = hugeicon(Sun03Icon, "SunIcon");
 export const ArchiveIcon = hugeicon(Archive01Icon, "ArchiveIcon");
+export const AnalyticsUpIcon = hugeicon(HugeAnalyticsUpIcon, "AnalyticsUpIcon");
 export const ClockIcon = hugeicon(Clock01Icon, "ClockIcon");
 export const CodeIcon = hugeicon(HugeCodeIcon, "CodeIcon");
 export const FieldEditIcon = hugeicon(Edit02Icon, "FieldEditIcon");

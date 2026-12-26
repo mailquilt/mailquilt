@@ -19,6 +19,7 @@ import {
   sendCampaign,
   sendCampaignTest,
   updateCampaign,
+  updateCampaignArchive,
 } from "@repo/core";
 import { TEST_EMAIL_LIMIT } from "@repo/domain";
 import { Effect } from "effect";
@@ -97,6 +98,14 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("update", ({ params, payload }) =>
         updateCampaign(params.campaignId, payload).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
+        )
+      )
+      .handle("updateArchive", ({ params, payload }) =>
+        updateCampaignArchive(params.campaignId, payload).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",

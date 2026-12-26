@@ -13,6 +13,7 @@ import {
   updateOnboardingGoal,
   updateOrganizationName,
   updatePostalAddress,
+  updatePublicArchiveSettings,
   updateRecipientSettings,
   updateTrackingDomain,
   updateTransactionalSettings,
@@ -84,6 +85,12 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("updateBrandKit", ({ params, payload }) =>
         updateBrandKit(payload.brandKit).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("updateArchiveSettings", ({ params, payload }) =>
+        updatePublicArchiveSettings(payload).pipe(
           asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )

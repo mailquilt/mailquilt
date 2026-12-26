@@ -2,6 +2,7 @@ import { HttpApi, OpenApi } from "effect/http-api";
 import type { HttpApiGroup } from "effect/http-api";
 
 import { AccountApi } from "./account.ts";
+import { AnalyticsApi } from "./analytics.ts";
 import { ApiKeysApi } from "./api-keys.ts";
 import { AutomationsApi } from "./automations.ts";
 import { BillingApi } from "./billing.ts";
@@ -33,6 +34,7 @@ import { TransactionalApi } from "./transactional.ts";
 
 type ApiGroupUnderPrefix =
   | typeof AccountApi
+  | typeof AnalyticsApi
   | typeof OrganizationsApi
   | typeof BillingApi
   | typeof ApiKeysApi
@@ -73,6 +75,7 @@ type MailquiltApiGroups =
 export const MailquiltApi: HttpApi.HttpApi<"mailquilt", MailquiltApiGroups> =
   HttpApi.make("mailquilt")
     .add(AccountApi)
+    .add(AnalyticsApi)
     .add(OrganizationsApi)
     .add(BillingApi)
     .add(ApiKeysApi)

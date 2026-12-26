@@ -70,6 +70,11 @@ export const createDefaultCaptureFixtures = ({
       onboardingGoal: null,
       ownBillingAccount: true,
       postalAddress: "412 Cedar Lane, Portland, OR 97205",
+      publicArchiveDescription:
+        "Weekly roast notes, harvest announcements, and brewing guides.",
+      publicArchiveEnabled: true,
+      publicArchiveSlug: "fernhill-coffee",
+      publicArchiveTitle: "Fernhill Dispatch",
       recipientLocale: "en",
       role: "owner",
       suspendedAt: null,
@@ -87,6 +92,10 @@ export const createDefaultCaptureFixtures = ({
       onboardingGoal: null,
       ownBillingAccount: true,
       postalAddress: "880 NW Flanders St, Portland, OR 97209",
+      publicArchiveDescription: null,
+      publicArchiveEnabled: false,
+      publicArchiveSlug: null,
+      publicArchiveTitle: null,
       recipientLocale: "en",
       role: "owner",
       suspendedAt: null,
@@ -349,6 +358,8 @@ export const createDefaultCaptureFixtures = ({
   ];
 
   const campaignSummary = {
+    archiveSlug: "spring-single-origin-harvest",
+    archivedAt: nowIso,
     createdAt: nowIso,
     excludedListIds: [],
     excludedSegmentIds: [],
@@ -379,6 +390,7 @@ export const createDefaultCaptureFixtures = ({
     sentAt: nowIso,
     status: "sent",
     subject: "Spring single-origin harvest is live",
+    publishedToArchive: true,
     trackClicks: true,
     trackOpens: true,
     utmConfig: {
@@ -1115,6 +1127,108 @@ export const createDefaultCaptureFixtures = ({
     },
   ];
 
+  const growthAnalytics = {
+    engagementSeries: [
+      {
+        botClicked: 14,
+        bounced: 2,
+        date: "2026-03-26",
+        humanClicked: 44,
+        opened: 210,
+        sent: 420,
+      },
+      {
+        botClicked: 18,
+        bounced: 3,
+        date: "2026-03-28",
+        humanClicked: 58,
+        opened: 265,
+        sent: 510,
+      },
+      {
+        botClicked: 12,
+        bounced: 1,
+        date: "2026-03-30",
+        humanClicked: 61,
+        opened: 290,
+        sent: 560,
+      },
+      {
+        botClicked: 20,
+        bounced: 2,
+        date: "2026-04-01",
+        humanClicked: 89,
+        opened: 395,
+        sent: 748,
+      },
+    ],
+    growthSeries: [
+      {
+        bounced: 1,
+        complained: 0,
+        date: "2026-03-26",
+        netGrowth: 29,
+        newContacts: 34,
+        optedOut: 1,
+        unsubscribed: 3,
+      },
+      {
+        bounced: 2,
+        complained: 0,
+        date: "2026-03-28",
+        netGrowth: 41,
+        newContacts: 48,
+        optedOut: 2,
+        unsubscribed: 3,
+      },
+      {
+        bounced: 1,
+        complained: 0,
+        date: "2026-03-30",
+        netGrowth: 36,
+        newContacts: 42,
+        optedOut: 1,
+        unsubscribed: 4,
+      },
+      {
+        bounced: 1,
+        complained: 0,
+        date: "2026-04-01",
+        netGrowth: 54,
+        newContacts: 61,
+        optedOut: 1,
+        unsubscribed: 5,
+      },
+    ],
+    listId: null,
+    summary: {
+      activeSubscribedContacts: 1_650,
+      bounced: 5,
+      complained: 0,
+      growthRate: 0.1074,
+      netDelta: 160,
+      newContacts: 185,
+      optedOut: 5,
+      totalBotClicked: 64,
+      totalHumanClicked: 252,
+      totalOpened: 1_160,
+      totalSent: 2_238,
+      unsubscribed: 15,
+      verifiedHumanCtr: 0.1126,
+    },
+    topCampaigns: [
+      {
+        humanClickRate: 0.1317,
+        id: DEFAULT_CAMPAIGN_ID,
+        name: "Spring single-origin harvest is live",
+        openRate: 0.5545,
+        sentAt: nowIso,
+        sentCount: 1_238,
+      },
+    ],
+    windowDays: 30,
+  };
+
   return {
     automation,
     automationRuns,
@@ -1136,6 +1250,7 @@ export const createDefaultCaptureFixtures = ({
     contactTimeline,
     contacts,
     contentBlocks,
+    growthAnalytics,
     health: { database: "connected" },
     instance: {
       hosted,
@@ -1715,6 +1830,19 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (p.endsWith("/billing")) {
       return json(route, fixtures.billing);
+    }
+
+    if (p.endsWith("/analytics/growth")) {
+      const daysParam = url.searchParams.get("days");
+      const windowDays =
+        daysParam === "7" ? 7 : daysParam === "90" ? 90 : 30;
+      const listId = url.searchParams.get("listId");
+
+      return json(route, {
+        ...fixtures.growthAnalytics,
+        listId,
+        windowDays,
+      });
     }
 
     if (p.endsWith("/campaigns/overview")) {

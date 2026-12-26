@@ -381,6 +381,16 @@ export const organizations = pgTable(
       .default(30),
     /** Organization-level Brand Kit JSONB applied as defaults in Markdown and visual email renderers, or `null` when unset. */
     brandKit: jsonb("brand_kit_json"),
+    /** Whether the Organization's server-rendered public web archive (`/archive/:slug`) and RSS feed are enabled. */
+    publicArchiveEnabled: boolean("public_archive_enabled")
+      .notNull()
+      .default(false),
+    /** Unique lowercase URL slug for the Organization's public web archive, or `null` when unset. */
+    publicArchiveSlug: text("public_archive_slug"),
+    /** Optional custom heading for the Organization's public web archive (`<= 120` chars). */
+    publicArchiveTitle: text("public_archive_title"),
+    /** Optional short description for the Organization's public web archive and RSS feed (`<= 300` chars). */
+    publicArchiveDescription: text("public_archive_description"),
     /** Optional onboarding goal picked during setup, or `null` when skipped. */
     onboardingGoal: text("onboarding_goal"),
     /** Custom hostname for open and click tracking links, or `null` when unset. */
@@ -434,6 +444,25 @@ export const organizations = pgTable(
       "organizations_brand_kit_json_check",
       sql`${table.brandKit} is null or jsonb_typeof(${table.brandKit}) = 'object'`
     ),
+    check(
+      "organizations_public_archive_slug_required_check",
+      sql`not ${table.publicArchiveEnabled} or ${table.publicArchiveSlug} is not null`
+    ),
+    check(
+      "organizations_public_archive_slug_format_check",
+      sql`${table.publicArchiveSlug} is null or (${table.publicArchiveSlug} = lower(${table.publicArchiveSlug}) and ${table.publicArchiveSlug} ~ '^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$')`
+    ),
+    check(
+      "organizations_public_archive_title_check",
+      sql`${table.publicArchiveTitle} is null or (char_length(${table.publicArchiveTitle}) > 0 and char_length(${table.publicArchiveTitle}) <= 120)`
+    ),
+    check(
+      "organizations_public_archive_description_check",
+      sql`${table.publicArchiveDescription} is null or (char_length(${table.publicArchiveDescription}) > 0 and char_length(${table.publicArchiveDescription}) <= 300)`
+    ),
+    uniqueIndex("organizations_public_archive_slug_key")
+      .on(sql`lower(${table.publicArchiveSlug})`)
+      .where(sql`${table.publicArchiveSlug} is not null`),
     check(
       "organizations_suspension_pair_check",
       sql`(${table.suspendedAt} is null) = (${table.suspendedReason} is null)`
@@ -615,6 +644,13 @@ export const contacts = pgTable(
     index("contacts_org_id_flagged_idx")
       .on(table.organizationId, table.id)
       .where(sql`cardinality(${table.addressFlags}) > 0`),
+    index("contacts_org_created_at_idx").on(
+      table.organizationId,
+      table.createdAt
+    ),
+    index("contacts_org_opted_out_at_idx")
+      .on(table.organizationId, table.optedOutAt)
+      .where(sql`${table.optedOutAt} is not null`),
     check(
       "contacts_address_flags_valid_check",
       sql`${table.addressFlags} <@ array['disposable', 'no_mx', 'role', 'vendor-invalid', 'vendor-catch-all', 'vendor-unknown']::text[]`
@@ -894,6 +930,14 @@ export const subscriptions = pgTable(
       table.status,
       table.contactId
     ),
+    index("subscriptions_org_list_created_at_idx").on(
+      table.organizationId,
+      table.listId,
+      table.createdAt
+    ),
+    index("subscriptions_org_unsubscribed_updated_at_idx")
+      .on(table.organizationId, table.updatedAt)
+      .where(sql`${table.status} = 'unsubscribed'`),
     foreignKey({
       columns: [table.organizationId, table.listId],
       foreignColumns: [lists.organizationId, lists.id],
@@ -1147,6 +1191,10 @@ export const suppressions = pgTable(
     index("suppressions_organization_id_id_idx").on(
       table.organizationId,
       table.id
+    ),
+    index("suppressions_org_created_at_idx").on(
+      table.organizationId,
+      table.createdAt
     ),
     index("suppressions_org_reason_id_idx").on(
       table.organizationId,
@@ -1504,6 +1552,11 @@ export const campaigns = pgTable(
     }),
     trackOpens: boolean("track_opens").notNull().default(false),
     trackClicks: boolean("track_clicks").notNull().default(false),
+    publishedToArchive: boolean("published_to_archive")
+      .notNull()
+      .default(false),
+    archiveSlug: text("archive_slug"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
     optOutOnUnsubscribe: boolean("opt_out_on_unsubscribe")
       .notNull()
       .default(false),
@@ -1543,6 +1596,15 @@ export const campaigns = pgTable(
       table.organizationId,
       table.providerConnectionId
     ),
+    uniqueIndex("campaigns_org_archive_slug_key")
+      .on(table.organizationId, sql`lower(${table.archiveSlug})`)
+      .where(sql`${table.archiveSlug} is not null`),
+    index("campaigns_org_archive_published_idx")
+      .on(table.organizationId, table.sentAt, table.id)
+      .where(sql`${table.status} = 'sent' and ${table.publishedToArchive}`),
+    index("campaigns_org_sent_at_idx")
+      .on(table.organizationId, table.sentAt, table.id)
+      .where(sql`${table.status} = 'sent'`),
     index("campaigns_terminal_retention_idx")
       .on(sql`coalesce(${table.sentAt}, ${table.updatedAt})`, table.id)
       .where(
@@ -1632,6 +1694,14 @@ export const campaigns = pgTable(
     check(
       "campaigns_utm_config_json_check",
       sql`${table.utmConfig} is null or jsonb_typeof(${table.utmConfig}) = 'object'`
+    ),
+    check(
+      "campaigns_archive_slug_format_check",
+      sql`${table.archiveSlug} is null or (${table.archiveSlug} = lower(${table.archiveSlug}) and ${table.archiveSlug} ~ '^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$')`
+    ),
+    check(
+      "campaigns_archive_slug_required_check",
+      sql`not ${table.publishedToArchive} or ${table.archiveSlug} is not null`
     ),
   ]
 );

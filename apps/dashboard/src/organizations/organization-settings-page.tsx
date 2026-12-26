@@ -70,6 +70,7 @@ import {
   PostalAddressFooterPreview,
   postalAddressErrorMessage,
 } from "./postal-address-dialog.tsx";
+import { PublicArchiveSection } from "./public-archive-section.tsx";
 import type { SecurityEventsFilter } from "./security-events-api.ts";
 import { TrackedLinkPreview } from "./tracked-link-preview.tsx";
 import { verifiedHttpsCopy } from "./tracking-domain-copy.ts";
@@ -1277,6 +1278,7 @@ const SettingsTabPanel = ({
   onSecurityPage,
   organization,
   outboundWebhooksView,
+  publicPagesOrigin,
   trackingCnameTarget,
 }: {
   readonly currentFilter: SecurityEventsFilter;
@@ -1290,6 +1292,7 @@ const SettingsTabPanel = ({
   readonly onSecurityPage: (cursor: PageCursor<SecurityEventId>) => void;
   readonly organization: Organization;
   readonly outboundWebhooksView?: OutboundWebhooksSubView;
+  readonly publicPagesOrigin?: string | null | undefined;
   readonly trackingCnameTarget?: string | null;
 }) => {
   if (currentTab === "general") {
@@ -1306,6 +1309,11 @@ const SettingsTabPanel = ({
           hosted={hosted}
           organization={organization}
           trackingCnameTarget={trackingCnameTarget}
+        />
+        <PublicArchiveSection
+          key={`archive-${organization.id}`}
+          organization={organization}
+          publicPagesOrigin={publicPagesOrigin}
         />
         <DeleteOrganizationSection
           onDeleted={onDeleted}
@@ -1371,6 +1379,7 @@ export const OrganizationSettingsPage = ({
   onTabChange,
   organization,
   outboundWebhooksView,
+  publicPagesOrigin,
   returnToCampaign,
   securityFilter = EMPTY_SECURITY_FILTER,
   trackingCnameTarget,
@@ -1383,6 +1392,7 @@ export const OrganizationSettingsPage = ({
   ) => void;
   readonly onTabChange?: (tab: OrganizationSettingsTab) => void;
   readonly outboundWebhooksView?: OutboundWebhooksSubView;
+  readonly publicPagesOrigin?: string | null | undefined;
   readonly returnToCampaign?: CampaignId;
   readonly securityFilter?: SecurityEventsFilter;
   readonly onSecurityFilterChange?: (filter: SecurityEventsFilter) => void;
@@ -1589,6 +1599,7 @@ export const OrganizationSettingsPage = ({
             onSecurityPage={handleSecurityPage}
             organization={organization}
             outboundWebhooksView={outboundWebhooksView}
+            publicPagesOrigin={publicPagesOrigin}
             trackingCnameTarget={trackingCnameTarget}
           />
         </div>

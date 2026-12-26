@@ -405,6 +405,23 @@ export const ENDPOINT_MATRIX = {
     call: (client, { organizationId }) =>
       client.organizations.sidebarCounts({ params: { organizationId } }),
   },
+  "GET /api/organizations/:organizationId/analytics/growth": {
+    access: "api-key",
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.analytics.growth({ params: { organizationId }, query: {} }),
+    conditionalCases: [
+      {
+        call: (client, { listId, organizationId }) =>
+          client.analytics.growth({
+            params: { organizationId },
+            query: { days: "30", listId },
+          }),
+        required: "lists:read",
+      },
+    ],
+    scopes: ["campaigns:read", "contacts:read"],
+  },
   "GET /api/organizations/:organizationId/api-keys": {
     access: "session-only",
     role: "admin",
@@ -2051,6 +2068,30 @@ export const ENDPOINT_MATRIX = {
         params: { messageId: transactionalMessageId, organizationId },
       }),
     scopes: ["transactional:read"],
+  },
+  "PATCH /api/organizations/:organizationId/archive-settings": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.organizations.updateArchiveSettings({
+        params: { organizationId },
+        payload: {
+          description: null,
+          enabled: false,
+          slug: null,
+          title: null,
+        },
+      }),
+  },
+  "PATCH /api/organizations/:organizationId/campaigns/:campaignId/archive": {
+    access: "api-key",
+    role: "member",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.updateArchive({
+        params: { campaignId, organizationId },
+        payload: { publishedToArchive: false },
+      }),
+    scopes: ["campaigns:write"],
   },
   "PATCH /api/organizations/:organizationId/transactional/:messageId/schedule":
     {

@@ -16,6 +16,7 @@ import { ContactImportsLive } from "./repositories/contact-imports.ts";
 import { ContactsLive } from "./repositories/contacts.ts";
 import { ContentBlocksLive } from "./repositories/content-blocks.ts";
 import { DeliveryFeedbackLive } from "./repositories/delivery-feedback.ts";
+import { GrowthAnalyticsLive } from "./repositories/growth-analytics.ts";
 import { ImagesLive } from "./repositories/images.ts";
 import { IncomingWebhooksLive } from "./repositories/incoming-webhooks.ts";
 import { InstanceLive } from "./repositories/instance.ts";
@@ -29,6 +30,7 @@ import { OutboundWebhooksLive } from "./repositories/outbound-webhooks.ts";
 import { PreferencesLive } from "./repositories/preferences.ts";
 import { ProviderConnectionsLive } from "./repositories/provider-connections.ts";
 import { ProviderSetupSessionsLive } from "./repositories/provider-setup-sessions.ts";
+import { PublicArchiveLive } from "./repositories/public-archive.ts";
 import { RateLimiterLive } from "./repositories/rate-limiter.ts";
 import { OperationalRetentionLive } from "./repositories/retention.ts";
 import { SecurityEventsLive } from "./repositories/security-events.ts";
@@ -81,6 +83,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   DatabaseHealthLive,
   DeliveryEventPartitionsLive,
   DeliveryFeedbackLive,
+  GrowthAnalyticsLive,
   ImagesLive,
   IncomingWebhooksLive,
   InstanceLive,
@@ -95,6 +98,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   PreferencesLive,
   ProviderConnectionsLive,
   ProviderSetupSessionsLive,
+  PublicArchiveLive,
   RateLimiterLive,
   SecurityEventsLive,
   SegmentsLive,
