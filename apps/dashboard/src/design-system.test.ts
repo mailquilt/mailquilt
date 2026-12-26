@@ -56,6 +56,12 @@ const CONTROL_POSITION_END =
 const PIXEL_WIDTH_MEDIA_QUERY =
   /\(\s*(?:(?:min-|max-)?width\s*:\s*\d+(?:\.\d+)?px|width\s*[<>]=?\s*\d+(?:\.\d+)?px|\d+(?:\.\d+)?px\s*[<>]=?\s*width(?:\s*[<>]=?\s*\d+(?:\.\d+)?px)?)\s*\)|\b(?:min|max)-\[\d+(?:\.\d+)?px\]:/giu;
 
+const POPUP_ABOVE_DIALOG_RULE =
+  /:has\((?<selectors>[^)]*)\)\s*\[data-base-ui-portal\]\s*>\s*\[data-side\]\[data-align\]\s*\{\s*z-index:\s*62;/gu;
+
+const KICKER_MIDDOT =
+  /\bkicker\s*:\s*(?:"[^"]*·[^"]*"|'[^']*·[^']*'|`[^`]*·[^`]*`)/gu;
+
 const readDashboardSourceFiles = () => {
   const entries = readdirSync(SRC_DIR, {
     encoding: "utf-8",
@@ -352,6 +358,35 @@ describe("Dashboard design-system invariants", () => {
         }
       }
     }
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("elevates portaled popups above both dialog and alertdialog overlays", () => {
+    const stylesCss = readFileSync(
+      path.join(SRC_DIR, "styles.css"),
+      "utf-8"
+    ).replaceAll(CSS_COMMENTS, "");
+
+    const elevatedSelectors = [...stylesCss.matchAll(POPUP_ABOVE_DIALOG_RULE)]
+      .map((match) => match.groups?.selectors ?? "")
+      .join("\n");
+
+    expect(elevatedSelectors).toContain('[role="dialog"] [data-popup-open]');
+    expect(elevatedSelectors).toContain(
+      '[role="alertdialog"] [data-popup-open]'
+    );
+  });
+
+  it("omits middot separators from automation blueprint preview kickers", () => {
+    const blueprintsSource = readFileSync(
+      path.join(SRC_DIR, "automations/automation-blueprints.ts"),
+      "utf-8"
+    ).replaceAll(JS_COMMENTS, "");
+
+    const violations = [...blueprintsSource.matchAll(KICKER_MIDDOT)].map(
+      (match) => match[0]
+    );
 
     expect(violations).toStrictEqual([]);
   });
