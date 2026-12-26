@@ -1903,20 +1903,39 @@ const runBenchmark = async () => {
           const openWarmup = await fetch(openUrl);
 
           await openWarmup.arrayBuffer();
+
+          if (openWarmup.status !== 200) {
+            throw new Error(
+              `Expected 200 on /t/o warmup, got ${openWarmup.status}`
+            );
+          }
         }
 
         if (clickUrl !== undefined) {
           const clickWarmup = await fetch(clickUrl, { redirect: "manual" });
 
           await clickWarmup.arrayBuffer();
+
+          if (clickWarmup.status !== 302) {
+            throw new Error(
+              `Expected 302 on /t/c warmup, got ${clickWarmup.status}`
+            );
+          }
         }
 
         const cssWarmup = await fetch(`${baseUrl}/public-pages.css`);
 
         await cssWarmup.arrayBuffer();
+
+        if (cssWarmup.status !== 200) {
+          throw new Error(
+            `Expected 200 on /public-pages.css warmup, got ${cssWarmup.status}`
+          );
+        }
       }
     );
 
+    await sleepMs(350);
     await resetPgStatStatements(adminSql);
     const openStartMs = performance.now();
 
@@ -2182,6 +2201,12 @@ const runBenchmark = async () => {
 
         await sessionWarmup.arrayBuffer();
 
+        if (sessionWarmup.status !== 200) {
+          throw new Error(
+            `Expected 200 on signed-in contacts warmup, got ${sessionWarmup.status}`
+          );
+        }
+
         const apiKeyWarmup = await fetch(
           `${baseUrl}/api/organizations/${orgId}/contacts`,
           {
@@ -2190,6 +2215,12 @@ const runBenchmark = async () => {
         );
 
         await apiKeyWarmup.arrayBuffer();
+
+        if (apiKeyWarmup.status !== 200) {
+          throw new Error(
+            `Expected 200 on API-key contacts warmup, got ${apiKeyWarmup.status}`
+          );
+        }
       }
     );
 

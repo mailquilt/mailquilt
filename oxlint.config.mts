@@ -351,6 +351,18 @@ export default {
       },
     },
     {
+      files: ["packages/api/src/**/*.test.ts"],
+      rules: {
+        "no-restricted-globals": ["error", RESTRICT_SET_TIMEOUT_GLOBAL],
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [RESTRICT_HTML_TO_TEXT_CONVERT, ...RESTRICT_TIMER_IMPORTS],
+          },
+        ],
+      },
+    },
+    {
       files: ["packages/api/test/**/*.test.ts"],
       rules: {
         "no-restricted-globals": ["error", RESTRICT_SET_TIMEOUT_GLOBAL],

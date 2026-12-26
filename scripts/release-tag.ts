@@ -37,6 +37,26 @@ const requireGit = async (args: readonly string[], context: string) => {
   return result.stdout;
 };
 
+const requireGitInherited = async (
+  args: readonly string[],
+  context: string
+) => {
+  const proc = Bun.spawn(["git", ...args], {
+    cwd: REPO_ROOT,
+    stderr: "inherit",
+    stdin: "inherit",
+    stdout: "inherit",
+  });
+
+  const exitCode = await proc.exited;
+
+  if (exitCode !== 0) {
+    throw new Error(
+      `${context}: git ${args.join(" ")} failed with exit code ${exitCode}`
+    );
+  }
+};
+
 const parseArgs = (argv: readonly string[]) => {
   let version: string | null = null;
   let dryRun = false;
@@ -117,15 +137,19 @@ const assertCleanSyncedMain = async () => {
   }
 
   const remoteMainLine = await requireGit(
-    ["ls-remote", "--heads", "origin", "main"],
+    ["ls-remote", "--heads", "origin", "refs/heads/main"],
     "Failed to query origin/main"
   );
 
-  const [remoteMainSha] = remoteMainLine.split("\t");
+  const [rawRemoteMainSha] = remoteMainLine.split("\t");
+  const remoteMainSha = rawRemoteMainSha?.trim() ?? "";
 
-  if (remoteMainSha === undefined || remoteMainSha !== headSha) {
+  if (remoteMainSha === "" || remoteMainSha !== headSha) {
+    const displayedRemote =
+      remoteMainSha === "" ? "(missing)" : remoteMainSha.slice(0, 12);
+
     throw new Error(
-      `HEAD (${headSha.slice(0, 12)}) is out of sync with live origin/main (${(remoteMainSha ?? "missing").slice(0, 12)}). Run \`git fetch origin main && git pull --ff-only\`.`
+      `HEAD (${headSha.slice(0, 12)}) is out of sync with live origin/main (${displayedRemote}). Run \`git fetch origin main && git pull --ff-only\`.`
     );
   }
 
@@ -159,9 +183,14 @@ const assertTagDoesNotExist = async (version: string) => {
 };
 
 const shouldSignTag = async () => {
-  const result = await runGit(["config", "--get", "tag.gpgSign"]);
+  const result = await runGit([
+    "config",
+    "--type=bool",
+    "--get",
+    "tag.gpgSign",
+  ]);
 
-  return result.exitCode === 0 && result.stdout.toLowerCase() === "true";
+  return result.exitCode === 0 && result.stdout === "true";
 };
 
 const run = async () => {
@@ -171,6 +200,7 @@ const run = async () => {
   await assertTagDoesNotExist(version);
 
   const signed = await shouldSignTag();
+  const tagRef = `refs/tags/${version}`;
 
   const tagArgs = signed
     ? ["tag", "-s", version, "-m", version]
@@ -188,7 +218,7 @@ const run = async () => {
     process.stdout.write(`[dry-run] Would run: git ${tagArgs.join(" ")}\n`);
 
     if (push) {
-      process.stdout.write(`[dry-run] Would run: git push origin ${version}\n`);
+      process.stdout.write(`[dry-run] Would run: git push origin ${tagRef}\n`);
     } else {
       process.stdout.write(`Next command: git push origin ${version}\n`);
     }
@@ -196,17 +226,20 @@ const run = async () => {
     return;
   }
 
-  await requireGit(tagArgs, `Failed to create tag ${version}`);
+  await (signed
+    ? requireGitInherited(tagArgs, `Failed to create tag ${version}`)
+    : requireGit(tagArgs, `Failed to create tag ${version}`));
+
   process.stdout.write(
     `Created ${tagStyle} ${version} at ${headSha.slice(0, 12)}.\n`
   );
 
   if (push) {
-    await requireGit(
-      ["push", "origin", version],
+    await requireGitInherited(
+      ["push", "origin", tagRef],
       `Failed to push tag ${version}`
     );
-    process.stdout.write(`Pushed ${version} to origin.\n`);
+    process.stdout.write(`Pushed ${tagRef} to origin.\n`);
 
     return;
   }

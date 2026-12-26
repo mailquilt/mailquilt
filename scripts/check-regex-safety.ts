@@ -11,6 +11,7 @@ const REGEX_FLAGS = new Set(["d", "g", "i", "m", "s", "u", "v", "y"]);
 const EXPRESSION_PREFIX_KEYWORDS = new Set([
   "await",
   "case",
+  "default",
   "delete",
   "do",
   "else",
@@ -52,7 +53,7 @@ interface AllowlistedRegex {
   readonly reason: string;
 }
 
-const VERIFIED_LINEAR_ALLOWLIST: readonly AllowlistedRegex[] = [
+const REGEX_SAFETY_ALLOWLIST: readonly AllowlistedRegex[] = [
   {
     file: "apps/docs/src/facts.ts",
     pattern: String.raw`\/+$`,
@@ -920,26 +921,52 @@ const branchStartsAnchored = (branch: readonly QuantifiedAtom[]) => {
   return false;
 };
 
+const isLookaroundGroup = (
+  groupKind:
+    | "capturing"
+    | "lookahead"
+    | "lookbehind"
+    | "neg-lookahead"
+    | "neg-lookbehind"
+    | "non-capturing"
+) =>
+  groupKind === "lookahead" ||
+  groupKind === "neg-lookahead" ||
+  groupKind === "lookbehind" ||
+  groupKind === "neg-lookbehind";
+
 const isUnanchoredTrailingQuantifierBranch = (
-  branch: readonly QuantifiedAtom[]
+  branch: readonly QuantifiedAtom[],
+  anchoredBefore: boolean,
+  dollarAfter: boolean
 ) => {
-  if (branch.length < 2 || branchStartsAnchored(branch)) {
+  if (anchoredBefore || branchStartsAnchored(branch)) {
     return false;
   }
 
-  const last = branch.at(-1);
+  let effectiveEnd = branch.length;
 
-  if (last?.atom.kind !== "anchor" || last.atom.raw !== "$") {
+  if (!dollarAfter) {
+    const last = branch.at(-1);
+
+    if (last?.atom.kind !== "anchor" || last.atom.raw !== "$") {
+      return false;
+    }
+
+    effectiveEnd -= 1;
+  }
+
+  if (effectiveEnd < 1) {
     return false;
   }
 
-  const beforeDollar = branch.at(-2);
+  const beforeDollar = branch[effectiveEnd - 1];
 
   if (beforeDollar === undefined || !isVariableUnbounded(beforeDollar)) {
     return false;
   }
 
-  const prefix = branch.slice(0, -2);
+  const prefix = branch.slice(0, effectiveEnd - 1);
   const hasRequiredPrefix = prefix.some((item) => item.min > 0);
 
   if (!hasRequiredPrefix) {
@@ -949,6 +976,72 @@ const isUnanchoredTrailingQuantifierBranch = (
   return prefix.some((item) => isVariableUnbounded(item));
 };
 
+const hasUnanchoredTrailingQuantifier = (ast: RegexAlternation) => {
+  const stack: {
+    readonly alternation: RegexAlternation;
+    readonly anchoredBefore: boolean;
+    readonly dollarAfter: boolean;
+  }[] = [{ alternation: ast, anchoredBefore: false, dollarAfter: false }];
+
+  while (stack.length > 0) {
+    const frame = stack.pop();
+
+    if (frame === undefined) {
+      continue;
+    }
+
+    for (const branch of frame.alternation.branches) {
+      const branchAnchored =
+        frame.anchoredBefore || branchStartsAnchored(branch);
+
+      if (
+        isUnanchoredTrailingQuantifierBranch(
+          branch,
+          frame.anchoredBefore,
+          frame.dollarAfter
+        )
+      ) {
+        return true;
+      }
+
+      let hasRequiredBefore = false;
+
+      for (let index = 0; index < branch.length; index += 1) {
+        const item = branch[index];
+
+        if (item === undefined) {
+          continue;
+        }
+
+        if (
+          item.atom.kind === "group" &&
+          !isLookaroundGroup(item.atom.groupKind)
+        ) {
+          const next = branch[index + 1];
+
+          const followedByEndDollar =
+            (index === branch.length - 1 && frame.dollarAfter) ||
+            (index === branch.length - 2 &&
+              next?.atom.kind === "anchor" &&
+              next.atom.raw === "$");
+
+          stack.push({
+            alternation: item.atom.body,
+            anchoredBefore: branchAnchored || hasRequiredBefore,
+            dollarAfter: followedByEndDollar,
+          });
+        }
+
+        if (item.min > 0 && item.atom.kind !== "anchor") {
+          hasRequiredBefore = true;
+        }
+      }
+    }
+  }
+
+  return false;
+};
+
 const analyzeRegexSafety = (pattern: string) => {
   const ast = parseRegexPattern(pattern);
 
@@ -956,19 +1049,21 @@ const analyzeRegexSafety = (pattern: string) => {
     return "Nested quantifier risks exponential ReDoS backtracking; rewrite linearly or simplify repetition.";
   }
 
-  for (const branch of ast.branches) {
-    if (isUnanchoredTrailingQuantifierBranch(branch)) {
-      return "Unanchored trailing quantifier before '$' risks quadratic ReDoS (CodeQL js/polynomial-redos); trim linearly or anchor with '^'.";
-    }
+  if (hasUnanchoredTrailingQuantifier(ast)) {
+    return "Unanchored trailing quantifier before '$' risks quadratic ReDoS (CodeQL js/polynomial-redos); trim linearly or anchor with '^'.";
   }
 
   return null;
 };
 
-const isAllowlisted = (file: string, pattern: string) =>
-  VERIFIED_LINEAR_ALLOWLIST.some(
-    (entry) => entry.file === file && entry.pattern === pattern
-  );
+const allowlistKey = (file: string, pattern: string) => `${file}\0${pattern}`;
+
+const ALLOWLIST_BY_KEY = new Map(
+  REGEX_SAFETY_ALLOWLIST.map((entry) => [
+    allowlistKey(entry.file, entry.pattern),
+    entry,
+  ])
+);
 
 const collectSourceFiles = () => {
   const files: string[] = [];
@@ -1009,6 +1104,9 @@ const runSelfTests = (quiet = false) => {
     String.raw`\.+$`,
     String.raw`[ \t]+$`,
     String.raw`^_+|_+$`,
+    String.raw`(?:^_+|_+$)`,
+    String.raw`(\s+$)`,
+    String.raw`(?:a+|b+)$`,
     String.raw`(a+)+$`,
     String.raw`([^>]+)+`,
     String.raw`(\s+)*`,
@@ -1019,6 +1117,7 @@ const runSelfTests = (quiet = false) => {
 
   const safePatterns = [
     String.raw`^_+$`,
+    String.raw`^(?:a+|b+)$`,
     String.raw`^v\d+\.\d+\.\d+$`,
     String.raw`^https?:\/\/[^/]+$`,
     String.raw`<script\b[^>]*\bsrc="(?<src>[^"]+)"`,
@@ -1050,7 +1149,7 @@ const runSelfTests = (quiet = false) => {
     "const bad3 = /^_+|_+$/gu;",
     "const bad4 = /(a+)+$/u;",
     "const div = a / b / c;",
-    "const safe = /^v\\d+\\.\\d+\\.\\d+$/u;",
+    "export default /^v\\d+\\.\\d+\\.\\d+$/u;",
   ].join("\n");
 
   const extracted = extractRegexLiterals(snippet, false);
@@ -1087,6 +1186,7 @@ const run = () => {
 
   const files = collectSourceFiles();
   const violations: RegexViolation[] = [];
+  const matchedAllowlistKeys = new Set<string>();
   let regexCount = 0;
 
   for (const fullPath of files) {
@@ -1096,40 +1196,54 @@ const run = () => {
 
     for (const item of extracted) {
       regexCount += 1;
+      const key = allowlistKey(rel, item.pattern);
+      const reason = analyzeRegexSafety(item.pattern);
 
-      if (isAllowlisted(rel, item.pattern)) {
+      if (reason === null) {
         continue;
       }
 
-      const reason = analyzeRegexSafety(item.pattern);
-
-      if (reason !== null) {
-        violations.push({
-          file: rel,
-          flags: item.flags,
-          line: item.line,
-          pattern: item.pattern,
-          reason,
-        });
+      if (ALLOWLIST_BY_KEY.has(key)) {
+        matchedAllowlistKeys.add(key);
+        continue;
       }
+
+      violations.push({
+        file: rel,
+        flags: item.flags,
+        line: item.line,
+        pattern: item.pattern,
+        reason,
+      });
     }
   }
 
-  if (violations.length > 0) {
+  const staleAllowlist = REGEX_SAFETY_ALLOWLIST.filter(
+    (entry) =>
+      !matchedAllowlistKeys.has(allowlistKey(entry.file, entry.pattern))
+  );
+
+  if (violations.length > 0 || staleAllowlist.length > 0) {
     for (const violation of violations) {
       process.stderr.write(
         `${violation.file}:${violation.line} /${violation.pattern}/${violation.flags}\n  ${violation.reason}\n`
       );
     }
 
+    for (const entry of staleAllowlist) {
+      process.stderr.write(
+        `[STALE ALLOWLIST] ${entry.file} /${entry.pattern}/ no longer matches any flagged regex; remove it from REGEX_SAFETY_ALLOWLIST.\n`
+      );
+    }
+
     process.stderr.write(
-      `\nRegex safety check failed: ${violations.length} unsafe regex literal(s) across ${files.length} files (${regexCount} regexes scanned).\n`
+      `\nRegex safety check failed: ${violations.length} unsafe regex literal(s), ${staleAllowlist.length} stale allowlist entry(s) across ${files.length} files (${regexCount} regexes scanned).\n`
     );
     process.exit(1);
   }
 
   process.stdout.write(
-    `[PASS] regex safety: ${regexCount} regex literals verified across ${files.length} files (${VERIFIED_LINEAR_ALLOWLIST.length} allowlisted)\n`
+    `[PASS] regex safety: ${regexCount} regex literals verified across ${files.length} files (${REGEX_SAFETY_ALLOWLIST.length} allowlisted)\n`
   );
 };
 

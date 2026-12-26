@@ -53,7 +53,7 @@ Three gates apply to every UI or UX ticket, `ready-for-agent` ones included:
 
 ### Running commands
 
-In a shell without a terminal (TTY), `turbo run` can finish and then hang, because `turbo.json` uses the interactive UI. Run `./node_modules/.bin/turbo run <task> --ui=stream`, `bun run verify:pr` for repo-wide format/lint/regex-safety/knip/migrations/types, dashboard build/budgets, and the zero-Docker unit & dashboard test suites (plus affected Postgres-backed `@repo/api`, `@repo/db`, `@repo/runtime-node`, `@repo/providers` tests or `bun run --filter docs build && bun run --filter docs doctor` when touching those areas), and `bun check`, `bun lint`, `bun fmt`, or call `vitest` directly from `node_modules/.bin`.
+In a shell without a terminal (TTY), `turbo run` can finish and then hang, because `turbo.json` uses the interactive UI. Run `./node_modules/.bin/turbo run <task> --ui=stream`, `bun run verify:pr` for repo-wide format/lint/regex-safety/knip/migrations/types, dashboard build/budgets, and the zero-Docker unit & dashboard test suites (plus affected Docker-backed `@repo/api`, `@repo/db`, `@repo/runtime-node`, `@repo/providers` tests or `bun run --filter docs build && bun run --filter docs doctor` when touching those areas), and `bun check`, `bun lint`, `bun fmt`, or call `vitest` directly from `node_modules/.bin`.
 
 ### Merging
 
