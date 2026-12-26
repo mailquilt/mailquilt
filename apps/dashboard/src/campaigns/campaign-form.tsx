@@ -100,7 +100,12 @@ import { useRecipientCount } from "./campaigns-api.ts";
 import { EmailClipMeter } from "./email-clip-meter.tsx";
 import { EmailPreflightCard } from "./email-preflight-card.tsx";
 import { AudienceCard, failedToCount } from "./list-choice.tsx";
-import { WarmupRampFields } from "./warmup-ramp-fields.tsx";
+import {
+  parseWarmupIntervalHours,
+  WARMUP_INTERVAL_DEFAULT_HOURS,
+  WARMUP_INTERVAL_ERROR,
+  WarmupRampFields,
+} from "./warmup-ramp-fields.tsx";
 
 const KIB = 1024;
 const EMPTY_SEGMENTS: readonly Segment[] = [];
@@ -134,6 +139,7 @@ const CampaignFormValues = Schema.Struct({
   utmTerm: Schema.Trim,
   warmupCustomLimits: Schema.Trim,
   warmupEnabled: Schema.Boolean,
+  warmupIntervalHours: Schema.Trim,
   warmupPreset: WarmupRampPresetSchema,
 });
 
@@ -299,6 +305,26 @@ const CHECKS = {
 
       if (!parsed.ok) {
         return issue(parsed.message);
+      }
+    },
+  },
+  warmupIntervalHours: {
+    onSubmit: ({
+      fieldApi,
+      value,
+    }: {
+      fieldApi: AnyFieldApi;
+      value: string;
+    }) => {
+      const enabled: boolean =
+        fieldApi.form.getFieldValue("warmupEnabled") === true;
+
+      if (!enabled) {
+        return;
+      }
+
+      if (parseWarmupIntervalHours(value) === null) {
+        return issue(WARMUP_INTERVAL_ERROR);
       }
     },
   },
@@ -506,6 +532,7 @@ const newCampaignDefaults = (
     trackOpens: false,
     warmupCustomLimits: "500, 2000, 10000",
     warmupEnabled: false,
+    warmupIntervalHours: String(WARMUP_INTERVAL_DEFAULT_HOURS),
     warmupPreset: "standard",
   };
 
@@ -561,6 +588,9 @@ const defaultsFor = (
         ? "500, 2000, 10000"
         : campaign.warmupRamp.dailyLimits.join(", "),
     warmupEnabled: campaign.warmupRamp !== null,
+    warmupIntervalHours: String(
+      campaign.warmupRamp?.intervalHours ?? WARMUP_INTERVAL_DEFAULT_HOURS
+    ),
     warmupPreset: campaign.warmupRamp?.preset ?? "standard",
   };
 
@@ -581,7 +611,10 @@ const preheaderForDraft = (
 const warmupRampFromForm = (
   value: Pick<
     typeof CampaignFormValues.Type,
-    "warmupCustomLimits" | "warmupEnabled" | "warmupPreset"
+    | "warmupCustomLimits"
+    | "warmupEnabled"
+    | "warmupIntervalHours"
+    | "warmupPreset"
   >,
   campaign?: Campaign
 ) => {
@@ -589,6 +622,12 @@ const warmupRampFromForm = (
     return campaign?.warmupRamp !== null && campaign?.warmupRamp !== undefined
       ? null
       : undefined;
+  }
+
+  const intervalHours = parseWarmupIntervalHours(value.warmupIntervalHours);
+
+  if (intervalHours === null) {
+    return;
   }
 
   let rampInput: typeof CampaignWarmupRampInput.Type;
@@ -602,23 +641,17 @@ const warmupRampFromForm = (
 
     rampInput = {
       dailyLimits: parsed.limits,
+      intervalHours,
       preset: "custom",
     };
   } else {
-    rampInput = { preset: value.warmupPreset };
+    rampInput = {
+      intervalHours,
+      preset: value.warmupPreset,
+    };
   }
 
-  const preserveInterval =
-    campaign?.warmupRamp !== null &&
-    campaign?.warmupRamp !== undefined &&
-    campaign.warmupRamp.intervalHours !== 24;
-
-  return preserveInterval
-    ? {
-        ...rampInput,
-        intervalHours: campaign.warmupRamp.intervalHours,
-      }
-    : rampInput;
+  return rampInput;
 };
 
 const draftFrom = (
@@ -2060,22 +2093,31 @@ export const CampaignForm = ({
               validators={CHECKS.warmupCustomLimits}
             >
               {(customLimitsField) => (
-                <WarmupRampFields
-                  customLimitsField={customLimitsField}
-                  enabled={warmupEnabled}
-                  intervalHours={campaign?.warmupRamp?.intervalHours ?? 24}
-                  onEnabledChange={(checked) => {
-                    form.setFieldValue("warmupEnabled", checked);
-                  }}
-                  onPresetChange={(nextPreset) => {
-                    form.setFieldValue("warmupPreset", nextPreset);
-                  }}
-                  preset={warmupPreset}
-                  recipientCount={recipientCount}
-                  sampleFirstActive={
-                    feedbackCapable && !tooSmallForSample && sampleFirstValue
-                  }
-                />
+                <form.Field
+                  name="warmupIntervalHours"
+                  validators={CHECKS.warmupIntervalHours}
+                >
+                  {(intervalHoursField) => (
+                    <WarmupRampFields
+                      customLimitsField={customLimitsField}
+                      enabled={warmupEnabled}
+                      intervalHoursField={intervalHoursField}
+                      onEnabledChange={(checked) => {
+                        form.setFieldValue("warmupEnabled", checked);
+                      }}
+                      onPresetChange={(nextPreset) => {
+                        form.setFieldValue("warmupPreset", nextPreset);
+                      }}
+                      preset={warmupPreset}
+                      recipientCount={recipientCount}
+                      sampleFirstActive={
+                        feedbackCapable &&
+                        !tooSmallForSample &&
+                        sampleFirstValue
+                      }
+                    />
+                  )}
+                </form.Field>
               )}
             </form.Field>
 
