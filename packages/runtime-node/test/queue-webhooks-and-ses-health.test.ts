@@ -152,6 +152,7 @@ const minimalWorkerPorts = (overrides?: {
     Layer.mock(SystemMailer, {}),
     Layer.mock(TransactionalMessages, {
       pruneExpiredIdempotencyKeys: () => Effect.succeed(0),
+      redactExpiredBodies: () => Effect.succeed(0),
     }),
     deploymentModeLayer(false)
   );
