@@ -1,0 +1,165 @@
+---
+title: Switching from AWS Pinpoint
+description: Migrate Amazon Pinpoint email endpoints, segments, campaigns, journeys, and templates to Mailquilt while keeping your existing Amazon SES domain reputation and $0.10/1k wholesale rate.
+---
+
+AWS ended support for **Amazon Pinpoint** on **October 30, 2026**, discontinuing the Pinpoint console alongside Pinpoint endpoints, segments, campaigns, journeys, and marketing analytics. AWS directs email delivery workloads to **Amazon SES**, while transactional SMS, voice, mobile push, and OTP APIs continue under **AWS End User Messaging**.
+
+Because Mailquilt sends directly through your own **Amazon SES** account, you can replace Pinpoint’s email segments, campaigns, journeys, and template management without giving up your existing AWS Region, verified SES identities, domain reputation, or `$0.10 / 1,000` SES pricing.
+
+<Callout type="note" title="Scope: email vs. SMS and mobile push">
+  Mailquilt `v0.9.0` replaces Amazon Pinpoint’s **email** workloads (Contacts,
+  Lists, dynamic Segments, Campaigns, Automations, Templates, and Transactional
+  Messages). Mailquilt does not operate SMS, voice, or mobile push channels—keep
+  **AWS End User Messaging** for SMS, push, and OTP traffic (BYO-SMS Automation
+  webhook steps for Twilio, Vonage, and Sinch are planned in Phase 3).
+</Callout>
+
+## Step 1: Connect your existing Amazon SES account
+
+Pinpoint email projects already run on SES infrastructure in your AWS account. Connecting the same AWS account and Region in Mailquilt preserves your verified identities and sending quota:
+
+1. Open **Deliverability → Providers → Connect a provider → Amazon SES** and follow the [Connect Amazon SES](/providers/amazon-ses) guide.
+2. **Recommended:** Use Mailquilt’s **1-click AWS CloudFormation** setup to provision a least-privilege IAM User (self-hosted) or `ExternalId`-guarded IAM Role (hosted Cloud), an SNS topic, a signed HTTPS SNS subscription (`/api/webhooks/ses?token=…`), and an SES Configuration Set in one stack.
+3. Click **Check credentials and discover domains** to import your existing verified SES domain identities, Easy DKIM selectors, and custom `MAIL FROM` return paths into **Deliverability → Domains**.
+4. Open **Bounces and complaints** on the new SES connection and run two built-in checks:
+   - **Run bounce-loop test:** Sends a signed probe to AWS’s mailbox simulator (`bounce@simulator.amazonses.com`) and confirms that SNS bounce feedback reaches Mailquilt’s durable `webhook-feedback` queue end to end without creating a Contact or permanent Suppression.
+   - **Production-access readiness audit:** Confirms DKIM, DMARC, SNS confirmation, and postal address readiness if you are migrating into a fresh AWS Region still in SES Sandbox mode.
+
+<Callout type="tip" title="Verify your AWS SES pricing tier">
+  When configuring or expanding SES production access, AWS defaults newer
+  accounts to **SES Essentials ($0.16 per 1,000 emails)**. Select **À-la-carte
+  ($0.10 per 1,000 emails)** if you do not use AWS Virtual Deliverability
+  Manager. Mailquilt polls SESv2 `GetAccount` hourly to monitor your account’s
+  `EnforcementStatus` (`HEALTHY`, `PROBATION`, `SHUTDOWN`) and `SendingEnabled`
+  state automatically.
+</Callout>
+
+## Step 2: Migrate Pinpoint Endpoints and Suppressions
+
+### Export and transform Pinpoint endpoints to UTF-8 CSV
+
+Pinpoint endpoint exports (from `CreateExportJob` / S3 JSON Lines archives saved prior to EOS, or your application database) store each email recipient as an endpoint object with `Address`, `OptOut`, `Attributes`, `User.UserAttributes`, and `Demographic` fields:
+
+1. Filter to `ChannelType == "EMAIL"` endpoints and deduplicate by lowercased `Address`.
+2. Split rows into two UTF-8 CSV files (each up to 10 MiB and 100,000 rows):
+   - **`pinpoint-opted-out.csv`**: every endpoint with `OptOut == "ALL"` (include `email,status` with `status=blocklisted` for `sourcePlatform=listmonk` or `status=unsubscribed` for `sourcePlatform=kit` if you want Contact records with `opted_out_at` set, or a single `email` column if adding them under **Audience → Suppressions**).
+   - **`pinpoint-active.csv`**: active email endpoints (`OptOut == "NONE"` or unset), flattening scalar attributes (such as `plan`, `country`, `signup_date`) into CSV columns.
+3. Export your **Amazon SES account-level suppression list** (`aws sesv2 list-suppressed-destinations --region <region>`) and save an `email,status` CSV mapping `BOUNCE` → `bounced` and `COMPLAINT` → `complained`.
+
+### Import into Mailquilt in safety-first order
+
+1. **Import SES Suppressions first:** Upload your SES `email,status` CSV (`status=bounced` / `status=complained`) via **Audience → Contacts → Import CSV** with `sourcePlatform=kit` so Mailquilt records **non-removable** `hard-bounce` and `complaint` Suppressions that block **both** marketing sends and Transactional Messages. (Uploading directly under **Audience → Suppressions** creates removable `manual` Suppressions that block marketing Campaigns and Automations only—use `sourcePlatform=kit` whenever bounce/complaint protection must also block Transactional sends.)
+2. **Define typed custom fields:** Under **Audience → Contacts → Custom fields**, create `text`, `number`, `date` (`YYYY-MM-DD`), or `boolean` fields for the Pinpoint endpoint attributes you will segment or personalize on.
+3. **Create your target Lists:** Under **Audience → Lists**, create Lists matching your Pinpoint email topics with **double opt-in turned off** during historical migration.
+4. **Import opted-out endpoints (`OptOut == "ALL"`):** Do **not** upload `pinpoint-opted-out.csv` with `sourcePlatform=csv` (which unconditionally marks every row `subscribed`) or `POST /api/organizations/:organizationId/contacts` (which cannot set Opt-outs). Instead, choose one of two safe paths:
+   - **Marketing block only (no Contact record needed):** Upload the opted-out addresses under **Audience → Suppressions** (CSV up to 10 MB, processed in 250-address batches) to write removable `manual` Suppressions that block all marketing Campaigns and Automations without blocking Transactional Messages.
+   - **Preserve Contact records with `opted_out_at` set:** Upload an `email,status` CSV with `status=blocklisted` via `sourcePlatform=listmonk`, **or** upload an `email,status` CSV with `status=unsubscribed` via `sourcePlatform=kit` with **Also mark unsubscribed rows as organization-wide opt-out** enabled (`optOutUnsubscribed: true` via the HTTP API).
+5. **Import active endpoints:** Upload `pinpoint-active.csv` (`sourcePlatform=csv`), map `email` and custom fields, assign target Lists, and run the import.
+
+## Step 3: Rebuild Pinpoint Segments as Mailquilt Dynamic Segments
+
+Mailquilt **Segments** (`seg_…`) are live SQL-evaluated rule trees (root `all` / `any` group plus optional depth-2 sub-groups, up to **25 leaf predicates**) evaluated against PostgreSQL whenever you preview or send a Campaign:
+
+| Pinpoint Segment criteria | Mailquilt Segment predicate (`kind`) |
+| --- | --- |
+| Endpoint / User Attributes (`plan = "enterprise"`) | `field` (`eq`, `neq`, `contains`, `gt`, `gte`, `lt`, `lte`, `is_set`, `is_empty`) |
+| Email domain (`@acme.com`) | `email` (`eq`, `neq`, `contains`, `ends_with`) |
+| Channel / Topic membership | `list_subscription` (`subscribed`, `pending`, `unsubscribed`, `not_in`) and `tag` (`has`, `not_has`) |
+| Opt-out status | `opted_out` (`eq: true / false`) |
+| Signup / creation cohort | `contact_date` (`created_at` or `subscribed_at` with `within_last_days`, `more_than_days_ago`, `before`, `after`, `on`) |
+| Previous campaign open / click | `campaign_activity` (`received`, `not_received`, `opened`, `not_opened`, `clicked`, `not_clicked`) and `engagement` counts/timestamps |
+| Custom app events | `event` (`occurred`, `not_occurred`, optional `withinDays`, optional exact `property: { key, value }`) |
+
+Create a Segment in the dashboard under **Audience → Contacts → Segments** or via `POST /api/organizations/:organizationId/segments`:
+
+```bash
+curl -X POST https://mail.example.com/api/organizations/org_.../segments \
+  -H "Authorization: Bearer mq_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Active Pro users (30d)",
+    "definition": {
+      "match": "all",
+      "rules": [
+        {
+          "kind": "list_subscription",
+          "listId": "lst_...",
+          "operator": "subscribed"
+        },
+        {
+          "kind": "field",
+          "fieldKey": "plan",
+          "operator": "eq",
+          "value": "pro"
+        },
+        {
+          "kind": "event",
+          "eventName": "app_login",
+          "operator": "occurred",
+          "withinDays": 30
+        }
+      ]
+    }
+  }'
+```
+
+## Step 4: Rebuild Pinpoint Journeys as Mailquilt Automations
+
+Replace Pinpoint email Journeys with [Core Automations](/guides/automations) (`Send → Automations`), which run as immutable versioned DAGs (up to 50 Steps) on PostgreSQL and `pg-boss`:
+
+| Pinpoint Journey activity | Mailquilt Automation equivalent |
+| --- | --- |
+| Segment / Event Entry | Trigger: `list_joined`, `tag_added`, `field_changed`, or `event_recorded` (with `once`, `when_not_active`, or `always` re-entry) |
+| Send Email activity | Step: `send` (Visual/MJML/HTML content, `preheader`, Liquid `{{ first_name }}` & `{{ event.* }}` merge tags, live consent checks, `List-Id` & RFC 8058 `List-Unsubscribe` headers) |
+| Wait activity (duration or fixed date) | Step: `wait` (`duration` in `minutes`/`hours`/`days` up to 365 days, or `until` UTC timestamp) |
+| Event-based wait / Yes-No split on click/open/event | Step: `wait_for_event` (`event_recorded` with optional `propertyFilter`, verified-human `clicked_step`, or `opened_step`, with atomic timeout branching) |
+| Conditional Split / Attribute Split | Step: `branch` (`field_value`, `has_tag`, `event_property`, `clicked_step`, `opened_step`) |
+| Holdout / Random Split | Step: `ab_split` (`percentageA` 1–99, unbiased cryptographic split) |
+| Journey exit on conversion event | Optional `goal` (up to 5 `event_recorded` conditions with `propertyFilter`, exiting active/waiting Runs as **Goal met**) |
+
+Use **Simulate** in the Automation builder (`POST .../automations/:automationId/simulate`) to dry-run any Contact through your rebuilt flow before publishing.
+
+## Step 5: Move Pinpoint Email Templates and `SendMessages`
+
+### Email Templates
+
+Pinpoint email templates use Handlebars syntax (`{{Attributes.firstName}}`). When moving them into Mailquilt (**Send → Templates**):
+
+- Replace `{{Attributes.first_name}}` with Mailquilt Liquid merge tags: `{{ first_name | default: "there" }}` (or `{{ field.first_name | default: "there" }}`).
+- Mailquilt supports **Visual**, **MJML**, and **raw HTML** Templates up to **256 KiB** rendered HTML (with a live **102 KiB** Gmail clip meter and automatic plain-text generation).
+
+### Transactional `SendMessages` → Transactional Messages API
+
+Replace Pinpoint `SendMessages` transactional email calls with Mailquilt’s [Transactional Messages API](/guides/transactional-messages) (`POST /api/organizations/:organizationId/transactional/send`). Mark your Amazon SES Provider Connection as **Transactional default** (or dedicate a separate SES connection for transactional mail):
+
+```bash
+curl -X POST https://mail.example.com/api/organizations/org_.../transactional/send \
+  -H "Authorization: Bearer mq_..." \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-9041" \
+  -d '{
+    "to": "ada@example.com",
+    "templateId": "tpl_...",
+    "subject": "Order #9041 confirmed",
+    "variables": {
+      "first_name": "Ada",
+      "order_id": "9041"
+    }
+  }'
+```
+
+Mailquilt validates the request synchronously, enforces bounce/complaint Suppressions (`422 RecipientSuppressed`), verifies DKIM/DMARC via a 15-minute cache, deduplicates `Idempotency-Key` for 24 hours, dispatches on the high-priority `send-transactional` queue, and matches SES SNS bounces and complaints back to each `trx_…` record.
+
+## Step 6: Post-cutover verification
+
+1. **Confirm SES bounce/complaint loop:** Verify **SNS bounce notifications confirmed** and a passing **Run bounce-loop test** on **Deliverability → Providers → Bounces and complaints**.
+2. **Send your first migrated Campaign with Sample-first enabled:** Mailquilt automatically defaults **Sample-first** on for newly imported Lists on Amazon SES, checking bounce (`< 2.0%`) and complaint (`< 0.08%`) rates after 30 minutes before dispatching the remaining 95%.
+3. **Monitor per-ISP deliverability:** Inspect the **Campaign Report**’s per-mailbox-provider table (`gmail`, `outlook`, `yahoo`, `apple`, `other`) and Verified Human CTR (which filters corporate security link scanners from human clicks).
+4. **Update backend event producers:** Confirm all app events now post to `POST /api/organizations/:organizationId/events` (and transactional sends to `POST .../transactional/send`) before retiring old Pinpoint IAM credentials.
+
+## Next steps
+
+- [Connect Amazon SES](/providers/amazon-ses) — 1-click CloudFormation stack, SES health polling, and bounce-loop preflight.
+- [Segments & Tags](/guides/segments-and-tags) — build live SQL-evaluated Segments over fields, Tags, Campaigns, and Events.
+- [Core Automations](/guides/automations) — rebuild multi-step email Journeys with dry-run simulation.

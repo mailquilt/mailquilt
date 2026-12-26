@@ -1,0 +1,280 @@
+---
+title: Switching from Dittofeed
+description: Rescue guide for teams migrating off Dittofeed Cloud (shut down October 31, 2026) or self-hosted Dittofeed to Mailquilt—covering audience import, Events API, and a concrete JSON journey-to-Automation walkthrough.
+---
+
+Dittofeed Cloud shut down on **October 31, 2026** (with customer data exports open through November 30, 2026), and Dittofeed’s open-source repository moved into maintenance mode. If you are moving off Dittofeed Cloud—or tired of operating ClickHouse, Temporal, and Postgres just to run lifecycle emails—Mailquilt runs on **Docker and PostgreSQL alone** (with an optional managed Cloud) and ships with native **Events**, **Segments**, **Transactional Messages**, and **Automations v2**.
+
+## What maps cleanly (and what works differently)
+
+Before migrating, check how Dittofeed’s concepts map to Mailquilt `v0.9.0`:
+
+| Dittofeed concept | Mailquilt equivalent (`v0.9.0`) | Notes |
+| --- | --- | --- |
+| Workspace | **Organization** (`org_…`) | Strict tenant isolation across Contacts, Lists, Templates, Campaigns, Automations, and Provider Connections. |
+| User + User Properties (traits) | **Contact** (`cnt_…`) + typed **Custom Fields** (`text`, `number`, `date`, `boolean`, up to 100 per Organization) | Identified by unique case-insensitive email address. |
+| Subscription Groups | **Lists** (`lst_…`) + **Subscriptions** (`pending`, `subscribed`, `unsubscribed`) | Plus Organization-wide **Opt-out** and monotonic **Suppressions**. |
+| Segments (trait/event rules) | **Dynamic Segments** (`seg_…`) | Live SQL-evaluated two-level `all`/`any` rule tree (up to 25 predicates over fields, Tags, Lists, engagement, Campaign activity, Contact dates, address flags, and Events). |
+| `identify` / `track` events | **Contacts API** + **Events API** (`POST /api/organizations/:organizationId/events`) | Auto-creates unknown Contacts by email with zero List Subscriptions; 24-hour `idempotencyKey`; up to 32 flat primitive properties (4 KiB). Segment-compatible `/identify` and `/track` aliases are planned in Phase 2b Wave 2. |
+| Journeys | **Core Automations** (`aut_…`) | Immutable versioned acyclic DAG (up to 50 Steps), `event.*` merge tags, `wait`, `wait_for_event`, `branch`, `ab_split`, list/tag/field steps, and Exit-on-Event `goal`. |
+| Email Templates (Liquid / MJML) | **Templates** (Visual, MJML, or raw HTML) + `{{ first_name \| default: "there" }}` & `{{ event.* }}` merge tags | Rich Liquid `{% for %}` loops and Draft/Published Template versioning are planned in Phase 2b Wave 2. |
+| Sending Providers (SES, SendGrid, Postmark, Mailgun, SMTP) | **Provider Connections** (native Amazon SES, Mailgun, Postmark, SendGrid, plus SMTP) | Built-in bounce/complaint webhooks, live DKIM/DMARC send gate, and `2.0%` / `0.08%` Auto-pause. |
+| Non-email channels (SMS, mobile push, webhook steps) | Email-first today | Mailquilt `v0.9.0` focuses strictly on email. Generic Automation webhook Action steps and BYO-SMS webhooks (Twilio/Vonage/Sinch) are planned in Phase 3. |
+
+## Step 1: Import users, traits, and subscription states
+
+Export your users, traits, and subscription-group opt-outs from Dittofeed (from your Dittofeed Cloud export archive or self-hosted Postgres/ClickHouse dump) into UTF-8 CSV files:
+
+1. **Create custom fields first:** Under **Audience → Contacts → Custom fields**, define typed fields matching the user properties your templates and segments rely on (for example `first_name` as `text`, `plan` as `text`, `seats` as `number`, `trial_started_at` as `date`).
+2. **Create target Lists:** Under **Audience → Lists**, create Lists matching your Dittofeed Subscription Groups with **double opt-in turned off** during historical import.
+3. **Import bounced, complained, and opted-out users first:**
+   - **Bounced or complained addresses (non-removable, blocks both marketing and Transactional Messages):** Export an `email,status` CSV (`status=bounced` or `status=complained`) and import it under **Audience → Contacts → Import CSV** with `sourcePlatform=kit` so Mailquilt writes **non-removable** `hard-bounce` / `complaint` Suppressions that block both marketing sends and Transactional Messages. (Adding addresses directly under **Audience → Suppressions** creates removable `manual` Suppressions, which block marketing Campaigns and Automations only—not Transactional Messages.)
+   - **Users who opted out of all marketing emails:** Do **not** upload opted-out rows with `sourcePlatform=csv` (which unconditionally marks every row `subscribed`) or `POST /api/organizations/:organizationId/contacts` (which cannot set Opt-outs). Instead, choose one of two safe paths:
+     - **Marketing block only (no Contact record needed):** Add the addresses under **Audience → Suppressions** (CSV up to 10 MB) to record removable `manual` Suppressions that block all marketing Campaigns and Automations while still allowing Transactional Messages.
+     - **Preserve Contact records with `opted_out_at` set:** Upload an `email,status` CSV with `status=blocklisted` using `sourcePlatform=listmonk`, **or** upload an `email,status` CSV with `status=unsubscribed` using `sourcePlatform=kit` with **Also mark unsubscribed rows as organization-wide opt-out** enabled (`optOutUnsubscribed: true` via the HTTP API).
+4. **Import active Contacts:** Upload your active users CSV under **Audience → Contacts → Import CSV** (`sourcePlatform=csv`), map `email` and your custom fields, select the target List(s), and start the import.
+
+## Step 2: Rewire `identify` and `track` calls
+
+Replace Dittofeed’s backend `track` calls with Mailquilt’s [Events API](/guides/events-and-incoming-webhooks) using an Organization API key carrying `events:write`:
+
+```bash
+curl -X POST https://mail.example.com/api/organizations/org_.../events \
+  -H "Authorization: Bearer mq_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "ada@example.com",
+    "name": "trial_started",
+    "idempotencyKey": "trial_started:usr_42:2026-12-26",
+    "properties": {
+      "plan": "pro",
+      "seats": 5,
+      "source": "self_serve"
+    }
+  }'
+```
+
+Key differences to account for in your backend code:
+
+- **Event names:** Lowercase ASCII `^[a-z0-9._-]{1,64}$` (convert spaces or camelCase names such as `Trial Started` → `trial_started`).
+- **Properties:** Up to **32** keys per Event, flat primitive values (`string | number | boolean | null`), max **4 KiB** serialized JSON.
+- **Zero-Subscription onboarding:** Posting an Event for an unknown `email` automatically creates the Contact with **zero List Subscriptions**, and `event_recorded`-triggered Automations can email that Contact immediately while still respecting Opt-outs and Suppressions.
+- **Profile updates (`identify`):** Upsert user traits via `POST /api/organizations/:organizationId/contacts` (create) or `PUT /api/organizations/:organizationId/contacts/:contactId` (merge custom fields).
+
+## Step 3: Concrete Dittofeed JSON Journey → Mailquilt Automation walkthrough
+
+### Node-by-node mapping reference
+
+| Dittofeed Journey node | Mailquilt `AutomationDefinition` construct |
+| --- | --- |
+| `EventEntryNode` (`event: "trial_started"`) | `trigger: { kind: "event_recorded", eventName: "trial_started", reEntry: "once" }` |
+| `SegmentEntryNode` | `trigger` using `list_joined`, `tag_added`, `field_changed`, or `event_recorded` (Mailquilt evaluates dynamic Segments for Campaigns; Automations enter on discrete events or state changes) |
+| `DelayNode` (`Seconds`) | Step `kind: "wait"`, `schedule: { kind: "duration", amount, unit }` (`minutes` / `hours` / `days`, max 365 days) or `{ kind: "until", until }` |
+| `WaitForNode` (event + timeout) | Step `kind: "wait_for_event"`, `condition: { kind: "event_recorded", eventName, propertyFilter }` (or `clicked_step` / `opened_step`), `timeout`, `matchedStepId`, `timeoutStepId` |
+| `SegmentSplitNode` | Step `kind: "branch"`, `condition` (`event_property`, `has_tag`, `field_value`, `clicked_step`, or `opened_step`), `yesStepId`, `noStepId` |
+| `RandomCohortNode` | Step `kind: "ab_split"`, `percentageA` (`1..99`), `pathAStepId`, `pathBStepId` |
+| `MessageNode` (Email) | Step `kind: "send"` (holds its own `subject`, optional `preheader`, `html`, optional `text`, `fromEmail`, `providerConnectionId`, `trackOpens`, `trackClicks`) |
+| `ExitNode` + conversion exit | Terminal step `kind: "exit"` plus top-level `goal: { conditions: [{ kind: "event_recorded", eventName, propertyFilter }] }` (exits any active or waiting Run immediately with `exitReason: "goal_met"`) |
+
+<Callout type="note" title="Acyclic graph guarantee">
+  Mailquilt Automations are validated as strictly **acyclic DAGs** of up to **50
+  Steps** (cycles and unreachable Steps are rejected at save/publish time). If a
+  Dittofeed journey looped back into an earlier delay node, unroll the sequence
+  into discrete follow-up steps or trigger a separate Automation with `reEntry:
+  "when_not_active"` (guarded by a 5-hop cross-Automation loop cap).
+</Callout>
+
+### Before: Dittofeed trial onboarding journey JSON
+
+Suppose you exported a Dittofeed journey that enrolls users on `trial_started`, sends a welcome email, waits up to 3 days for `workspace_created`, splits on whether `seats >= 5` for high-touch onboarding, tags activated teams, and exits early if `plan_upgraded` fires:
+
+```json
+{
+  "name": "Trial onboarding",
+  "definition": {
+    "entryNode": {
+      "type": "EventEntryNode",
+      "event": "trial_started",
+      "child": "send_welcome"
+    },
+    "exitNode": {
+      "type": "ExitNode"
+    },
+    "nodes": [
+      {
+        "id": "send_welcome",
+        "type": "MessageNode",
+        "variant": { "type": "Email", "templateId": "welcome_tpl" },
+        "child": "wait_workspace"
+      },
+      {
+        "id": "wait_workspace",
+        "type": "WaitForNode",
+        "timeoutSeconds": 259200,
+        "segmentChildren": [
+          { "id": "tag_activated", "segmentId": "has_workspace_created" }
+        ],
+        "timeoutChild": "branch_team_size"
+      },
+      {
+        "id": "branch_team_size",
+        "type": "SegmentSplitNode",
+        "variant": { "type": "Boolean", "segment": "seats_gte_5" },
+        "trueChild": "send_concierge_nudge",
+        "falseChild": "send_self_serve_nudge"
+      }
+    ]
+  }
+}
+```
+
+### After: Mailquilt `POST /automations` payload
+
+Here is the exact equivalent Automation created through Mailquilt’s API (`POST /api/organizations/:organizationId/automations`), using `event_recorded`, an Exit-on-Event `goal` (`plan_upgraded`), `{{ event.* }}` merge tags, execution-scoped `wait_for_event`, `branch` on `event_property`, `add_tag`, and `exit`:
+
+```bash
+curl -X POST https://mail.example.com/api/organizations/org_.../automations \
+  -H "Authorization: Bearer mq_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Trial onboarding",
+    "providerConnectionId": null,
+    "definition": {
+      "trigger": {
+        "kind": "event_recorded",
+        "eventName": "trial_started",
+        "reEntry": "once"
+      },
+      "goal": {
+        "conditions": [
+          {
+            "kind": "event_recorded",
+            "eventName": "plan_upgraded",
+            "propertyFilter": null
+          }
+        ]
+      },
+      "entryStepId": "send_welcome",
+      "steps": [
+        {
+          "id": "send_welcome",
+          "kind": "send",
+          "fromEmail": "onboarding@example.com",
+          "fromName": "Acme Onboarding",
+          "replyTo": "support@example.com",
+          "providerConnectionId": null,
+          "subject": "Welcome to your {{ event.plan | default: \"Pro\" }} trial",
+          "preheader": "Create your first workspace in two minutes",
+          "html": "<p>Hi {{ first_name | default: \"there\" }},</p><p>Your {{ event.plan | default: \"Pro\" }} trial is ready.</p>",
+          "text": null,
+          "trackOpens": false,
+          "trackClicks": true,
+          "nextStepId": "wait_workspace"
+        },
+        {
+          "id": "wait_workspace",
+          "kind": "wait_for_event",
+          "condition": {
+            "kind": "event_recorded",
+            "eventName": "workspace_created",
+            "propertyFilter": null
+          },
+          "timeout": {
+            "kind": "duration",
+            "amount": 3,
+            "unit": "days"
+          },
+          "matchedStepId": "tag_activated",
+          "timeoutStepId": "branch_team_size"
+        },
+        {
+          "id": "tag_activated",
+          "kind": "add_tag",
+          "tagId": "tag_...",
+          "nextStepId": "done"
+        },
+        {
+          "id": "branch_team_size",
+          "kind": "branch",
+          "condition": {
+            "kind": "event_property",
+            "propertyKey": "seats",
+            "operator": "gte",
+            "value": 5
+          },
+          "yesStepId": "send_concierge_nudge",
+          "noStepId": "send_self_serve_nudge"
+        },
+        {
+          "id": "send_concierge_nudge",
+          "kind": "send",
+          "fromEmail": "onboarding@example.com",
+          "fromName": "Acme Onboarding",
+          "replyTo": "support@example.com",
+          "providerConnectionId": null,
+          "subject": "Need help setting up your team workspace?",
+          "preheader": "Reply to book a quick setup call",
+          "html": "<p>Reply directly to this email and we will help get your team live.</p>",
+          "text": null,
+          "trackOpens": false,
+          "trackClicks": true,
+          "nextStepId": "done"
+        },
+        {
+          "id": "send_self_serve_nudge",
+          "kind": "send",
+          "fromEmail": "onboarding@example.com",
+          "fromName": "Acme Onboarding",
+          "replyTo": "support@example.com",
+          "providerConnectionId": null,
+          "subject": "Quick checklist to finish setup",
+          "preheader": "Three steps to send your first message",
+          "html": "<p>Here is a three-step checklist to create your first workspace.</p>",
+          "text": null,
+          "trackOpens": false,
+          "trackClicks": true,
+          "nextStepId": "done"
+        },
+        {
+          "id": "done",
+          "kind": "exit"
+        }
+      ]
+    }
+  }'
+```
+
+## Step 4: Dry-run simulate, test-send, and publish
+
+Before activating migrated journeys on live users, verify every branch without sending real mail:
+
+1. **Dry-run with `Simulate`:** Open the Automation in **Send → Automations**, click **Simulate**, pick a test Contact, pass sample `eventProperties` (`{"plan":"pro","seats":8}`), and test both `waitForEventOutcome: "matched"` and `"timeout"` plus `goalEventMet: true`—or call the API directly:
+
+```bash
+curl -X POST https://mail.example.com/api/organizations/org_.../automations/aut_.../simulate \
+  -H "Authorization: Bearer mq_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "contactId": "cnt_...",
+    "version": "draft",
+    "eventProperties": {
+      "plan": "pro",
+      "seats": 8
+    },
+    "waitForEventOutcome": "timeout",
+    "goalEventMet": false
+  }'
+```
+
+2. **Send a live test email for each Send Step:** Click **Send test** in the step inspector (or call `POST .../automations/:automationId/test-send` with `stepId` and sample `eventProperties`) to confirm merge tags, DKIM/DMARC, and tracking links.
+3. **Publish:** Click **Publish** (`POST .../automations/:automationId/publish`). Mailquilt validates your Organization postal address, checks Sending Domain DKIM/DMARC, verifies your Tracking Domain (on Mailquilt Cloud), freezes an immutable version (`auv_…`), and activates the Automation.
+
+## Step 5: Reconnect your sending Provider
+
+Attach the same **Amazon SES**, **Mailgun**, **Postmark**, **SendGrid**, or **SMTP** account you used in Dittofeed under **Deliverability → Providers** (see [Provider Connections](/providers)). Mailquilt sets up native bounce and complaint webhooks so Deliverability Suppressions stay synchronized across Campaigns, Automations, and Transactional Messages.
+
+## Next steps
+
+- [Core Automations](/guides/automations) — inspect all 7 Triggers, 11 Step kinds, Exit Goals, and per-step run counts.
+- [Events API & Incoming Webhooks](/guides/events-and-incoming-webhooks) — push backend Events or map third-party form webhooks directly to Contacts and Events.
+- [Transactional Messages API](/guides/transactional-messages) — send single-recipient app emails with 24-hour `Idempotency-Key` deduplication.

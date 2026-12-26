@@ -1,0 +1,42 @@
+---
+title: Mailquilt vs useSend
+description: Honest side-by-side comparison of Mailquilt v0.9.0 and useSend covering multi-Provider flexibility vs. SES-only, visual automations, dynamic segments, transactional SDKs/SMTP relay, and pricing.
+---
+
+**useSend** is an AGPL-3.0 open-source email platform built on **Amazon SES** and positioned as an open-source Resend alternative—offering a developer-focused transactional API, SMTP relay, typed SDKs, and broadcast newsletters on Cloud or self-hosted Docker. **Mailquilt** is also AGPL-3.0 on Docker + PostgreSQL with an optional EU Cloud, but covers **both** transactional email and a full marketing/lifecycle suite (visual **Automations v2**, dynamic SQL **Segments**, platform migration importers, deliverability circuit-breakers, and multi-Organization isolation) across **any** supported sending Provider—not only Amazon SES.
+
+## Feature comparison
+
+| Area | Mailquilt (`v0.9.0`) | useSend |
+| --- | --- | --- |
+| **License** | AGPL-3.0 core + EU Cloud | AGPL-3.0 + Cloud |
+| **Sending providers** | **Multi-Provider BYO:** native Amazon SES (1-click CloudFormation), Mailgun, Postmark, SendGrid, plus SMTP | **Amazon SES** (managed SES on Cloud; BYO Amazon SES on self-hosted) |
+| **Primary focus** | Full email marketing + lifecycle Automations + Transactional Messages API in one platform | Developer-first transactional API (Resend alternative) + broadcasts |
+| **Automations & journeys** | Visual acyclic DAG builder: 7 Triggers, 11 Steps (`send`, `wait`, `wait_for_event`, `branch`, `ab_split`, list/tag/field), `event.*` merge tags, Exit Goals, dry-run simulator | Broadcasts and transactional sending (no comparable multi-step visual Automation DAG engine) |
+| **Audience & Segmentation** | Lists (single/double opt-in), typed custom fields, Tags, live SQL-evaluated Segments (25 predicates across fields, Tags, Lists, Campaign activity, Contact dates, engagement, address flags, Events), Signup Form v2 with self-hosted ALTCHA | Contact books, lists, unsubscribes, and suppressions |
+| **Transactional API, SDKs & SMTP relay** | Transactional Messages API (`202 Accepted`, 24h `Idempotency-Key`, dedicated priority queue, OpenAPI 3.1 spec). **Note:** binary attachments, CC/BCC, scheduled transactional sends, `@mailquilt/sdk`, and a drop-in SMTP relay are planned in **Phase 2b Wave 2** | Ships REST API, **drop-in SMTP relay**, and official SDKs (Node/TypeScript, Python, Go) today |
+| **Deliverability guardrails** | Live pre-send DKIM/DMARC gate, Sample-first sending, `2.0%`/`0.08%` Auto-pause, per-ISP breakdown, Verified Human CTR, SES `EnforcementStatus` polling & bounce-loop preflight | SES domain verification, bounce/complaint tracking, and suppression lists |
+| **Migration importers** | Dedicated file-export importers for Mailchimp (ZIP/CSV), Kit, Substack, Sendy, and listmonk preserving Opt-outs and Suppressions | Standard CSV contact imports |
+| **Cloud pricing model** | Flat send-volume tiers on your own Provider ($19/mo 100k, $49/mo 1M, $149/mo Agency 5M pool, $249/mo Scale 10M) | Managed Cloud tiers (limited free tier, paid plans starting ~$10/mo scaling by monthly email volume) |
+
+## Where Mailquilt is stronger
+
+- **Zero Amazon SES lock-in:** Connect Amazon SES, Mailgun, Postmark, SendGrid, or any SMTP relay—and switch or split Campaigns vs. Transactional defaults per Organization without changing your application architecture.
+- **Full marketing & lifecycle automation engine:** If you need drip sequences, event-driven onboarding (`wait_for_event`, Exit-on-Event Goals, `event.*` merge tags), A/B splits, and dynamic 25-predicate SQL Segments alongside transactional sends, Mailquilt ships all of that in `v0.9.0`.
+- **Deliverability safety nets for marketing sends:** Live DKIM/DMARC blocking, Sample-first sampling, `2.0%`/`0.08%` Auto-pause, per-ISP reporting, and Verified Human CTR protect your domain reputation when sending Campaigns.
+- **Multi-Organization agencies and platform importers:** Strict per-Organization tenant isolation under one login and dedicated importers for Mailchimp, Kit, Substack, Sendy, and listmonk.
+
+## Where useSend is stronger
+
+- **Drop-in transactional developer ergonomics today:** If you primarily want an open-source Resend replacement right now with a **drop-in SMTP relay** for legacy apps and official **Node/Python/Go SDKs**, useSend ships those today. In Mailquilt, `@mailquilt/sdk`, binary transactional attachments, CC/BCC, and a drop-in SMTP relay are scheduled for **Phase 2b Wave 2** (today you call Mailquilt’s REST API directly using the [OpenAPI 3.1 spec](/reference)).
+- **Managed SES on Cloud with a low entry tier:** For small transactional workloads on Cloud without wanting to set up your own AWS account, useSend Cloud provides managed sending with a lower starting monthly price.
+
+## Who should choose which
+
+- **Choose useSend** if your primary need today is a lightweight, SES-backed transactional email service with official multi-language SDKs and an SMTP relay endpoint, and you only send occasional simple broadcasts.
+- **Choose Mailquilt** if you want Campaigns, multi-step visual Automations, dynamic Segments, deliverability guardrails, and Transactional Messages in one platform—with multi-Provider choice, flat high-volume Cloud pricing, and multi-Organization isolation.
+
+## Next steps
+
+- Review Mailquilt’s [Transactional Messages API](/guides/transactional-messages) and [Core Automations](/guides/automations).
+- Follow Phase 2b Wave 2 (`@mailquilt/sdk`, transactional attachments, and SMTP relay) on the [Public Roadmap](https://mailquilt.com/roadmap).
