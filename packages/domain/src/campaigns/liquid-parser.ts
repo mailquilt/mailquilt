@@ -29,6 +29,8 @@ import { KNOWN_LIQUID_FILTERS } from "./liquid-filters.ts";
 
 const EMPTY_FILTER_ARGS: readonly LiquidFilterArg[] = [];
 
+const MAX_LIQUID_TAG_LENGTH = 2048;
+
 const isSpace = (code: number) => code === 0x20 || code === 0x09;
 
 const isWhitespace = (code: number) =>
@@ -121,14 +123,20 @@ const computeLineColumnFromStarts = (
   };
 };
 
-const scanQuotedString = (input: string, start: number, quote: string) => {
+const scanQuotedString = (
+  input: string,
+  start: number,
+  quote: string,
+  maxEnd = input.length
+) => {
   let pos = start + 1;
   const parts: string[] = [];
+  const limit = Math.min(input.length, maxEnd);
 
-  while (pos < input.length) {
+  while (pos < limit) {
     const ch = input[pos];
 
-    if (ch === "\\" && pos + 1 < input.length) {
+    if (ch === "\\" && pos + 1 < limit) {
       const next = input[pos + 1];
 
       if (next === quote || next === "\\") {
@@ -308,11 +316,15 @@ const scanPath = (input: string, start: number) => {
   return { end: pos, segments };
 };
 
-const scanPrimaryValue = (input: string, start: number) => {
+const scanPrimaryValue = (
+  input: string,
+  start: number,
+  maxEnd = input.length
+) => {
   const ch = input[start];
 
   if (ch === '"' || ch === "'") {
-    const quoted = scanQuotedString(input, start, ch);
+    const quoted = scanQuotedString(input, start, ch, maxEnd);
 
     if (quoted === null) {
       return null;
@@ -382,19 +394,26 @@ const isOutputCloseAt = (input: string, pos: number) => {
   return null;
 };
 
-const scanLegacyUnquotedFallback = (input: string, start: number) => {
+const scanLegacyUnquotedFallback = (
+  input: string,
+  start: number,
+  maxEnd = input.length
+) => {
   let pos = start;
+  const limit = Math.min(input.length, maxEnd);
 
-  while (pos < input.length) {
+  while (pos < limit) {
     const close = isOutputCloseAt(input, pos);
 
     if (close !== null) {
-      return {
-        closeLength: close.closeLength,
-        end: pos,
-        trimRight: close.trimRight,
-        value: input.slice(start, pos).trimEnd(),
-      };
+      return pos + close.closeLength <= limit
+        ? {
+            closeLength: close.closeLength,
+            end: pos,
+            trimRight: close.trimRight,
+            value: input.slice(start, pos).trimEnd(),
+          }
+        : null;
     }
 
     if (input.startsWith("{{", pos)) {
@@ -413,10 +432,15 @@ const scanLegacyUnquotedFallback = (input: string, start: number) => {
   return null;
 };
 
-const scanDefaultFilterUnquotedArg = (input: string, start: number) => {
+const scanDefaultFilterUnquotedArg = (
+  input: string,
+  start: number,
+  maxEnd = input.length
+) => {
   let pos = start;
+  const limit = Math.min(input.length, maxEnd);
 
-  while (pos < input.length) {
+  while (pos < limit) {
     if (isOutputCloseAt(input, pos) !== null || input[pos] === "|") {
       return {
         end: pos,
@@ -440,7 +464,12 @@ const scanDefaultFilterUnquotedArg = (input: string, start: number) => {
   return null;
 };
 
-const scanFilterArgs = (input: string, start: number, filterName: string) => {
+const scanFilterArgs = (
+  input: string,
+  start: number,
+  filterName: string,
+  maxEnd = input.length
+) => {
   const args: LiquidFilterArg[] = [];
   let pos = skipSpaces(input, start);
 
@@ -448,7 +477,7 @@ const scanFilterArgs = (input: string, start: number, filterName: string) => {
     const ch = input[pos];
 
     if (ch === '"' || ch === "'") {
-      const quoted = scanQuotedString(input, pos, ch);
+      const quoted = scanQuotedString(input, pos, ch, maxEnd);
 
       if (quoted === null) {
         return null;
@@ -460,7 +489,7 @@ const scanFilterArgs = (input: string, start: number, filterName: string) => {
       return { args, end: pos };
     }
 
-    const unquoted = scanDefaultFilterUnquotedArg(input, pos);
+    const unquoted = scanDefaultFilterUnquotedArg(input, pos, maxEnd);
 
     if (unquoted === null) {
       return null;
@@ -474,7 +503,7 @@ const scanFilterArgs = (input: string, start: number, filterName: string) => {
   const MAX_FILTER_ARGS = 4;
 
   while (args.length < MAX_FILTER_ARGS) {
-    const arg = scanPrimaryValue(input, pos);
+    const arg = scanPrimaryValue(input, pos, maxEnd);
 
     if (arg === null) {
       return null;
@@ -506,12 +535,13 @@ const scanLegacyPipeFallback = (
   pos: number,
   openIndex: number,
   base: LiquidLiteralExpr | LiquidPathExpr,
-  trimLeft: boolean
+  trimLeft: boolean,
+  maxEnd: number
 ) => {
   const quote = input[pos];
 
   if (quote === '"' || quote === "'") {
-    const quoted = scanQuotedString(input, pos, quote);
+    const quoted = scanQuotedString(input, pos, quote, maxEnd);
 
     if (quoted === null) {
       return null;
@@ -520,7 +550,7 @@ const scanLegacyPipeFallback = (
     const afterQuote = skipSpaces(input, quoted.end);
     const close = isOutputCloseAt(input, afterQuote);
 
-    if (close === null) {
+    if (close === null || afterQuote + close.closeLength > maxEnd) {
       return null;
     }
 
@@ -542,7 +572,7 @@ const scanLegacyPipeFallback = (
     } satisfies ScannedOutputTag;
   }
 
-  const unquoted = scanLegacyUnquotedFallback(input, pos);
+  const unquoted = scanLegacyUnquotedFallback(input, pos, maxEnd);
 
   if (unquoted === null) {
     return null;
@@ -566,10 +596,10 @@ const scanLegacyPipeFallback = (
   } satisfies ScannedOutputTag;
 };
 
-const scanChainedFilter = (input: string, start: number) => {
+const scanChainedFilter = (input: string, start: number, maxEnd: number) => {
   const ident = scanIdentifier(input, start);
 
-  if (ident === null) {
+  if (ident === null || ident.end > maxEnd) {
     return null;
   }
 
@@ -583,7 +613,7 @@ const scanChainedFilter = (input: string, start: number) => {
     };
   }
 
-  const scannedArgs = scanFilterArgs(input, pos + 1, name);
+  const scannedArgs = scanFilterArgs(input, pos + 1, name, maxEnd);
 
   if (scannedArgs === null) {
     return null;
@@ -597,6 +627,44 @@ const scanChainedFilter = (input: string, start: number) => {
   };
 };
 
+const scanOutputFilterChain = (
+  input: string,
+  startPos: number,
+  maxEnd: number
+) => {
+  const filters: LiquidFilterCall[] = [];
+  let pos = startPos;
+
+  while (input[pos] === "|") {
+    if (filters.length >= MAX_LIQUID_FILTERS_PER_TAG || pos >= maxEnd) {
+      return null;
+    }
+
+    pos = skipSpaces(input, pos + 1);
+
+    const parsedFilter = scanChainedFilter(input, pos, maxEnd);
+
+    if (parsedFilter === null || parsedFilter.end > maxEnd) {
+      return null;
+    }
+
+    filters.push(parsedFilter.filter);
+    pos = skipSpaces(input, parsedFilter.end);
+  }
+
+  const finalClose = isOutputCloseAt(input, pos);
+
+  if (finalClose === null || pos + finalClose.closeLength > maxEnd) {
+    return null;
+  }
+
+  return {
+    end: pos + finalClose.closeLength,
+    filters,
+    trimRight: finalClose.trimRight,
+  };
+};
+
 /**
  * Scans one `{{ ... }}` (or `{{- ... -}}`) output tag starting at `openIndex`.
  * Returns `null` when malformed so non-tag braces remain untouched literal text.
@@ -606,6 +674,7 @@ export const scanOutputTag = (input: string, openIndex: number) => {
     return null;
   }
 
+  const maxEnd = Math.min(input.length, openIndex + MAX_LIQUID_TAG_LENGTH);
   let pos = openIndex + 2;
   let trimLeft = false;
 
@@ -616,9 +685,13 @@ export const scanOutputTag = (input: string, openIndex: number) => {
 
   pos = skipSpaces(input, pos);
 
-  const base = scanPrimaryValue(input, pos);
+  if (pos >= maxEnd) {
+    return null;
+  }
 
-  if (base === null) {
+  const base = scanPrimaryValue(input, pos, maxEnd);
+
+  if (base === null || base.end > maxEnd) {
     return null;
   }
 
@@ -627,13 +700,15 @@ export const scanOutputTag = (input: string, openIndex: number) => {
   const immediateClose = isOutputCloseAt(input, pos);
 
   if (immediateClose !== null) {
-    return {
-      end: pos + immediateClose.closeLength,
-      expr: { base: base.expr, filters: [] },
-      start: openIndex,
-      trimLeft,
-      trimRight: immediateClose.trimRight,
-    } satisfies ScannedOutputTag;
+    return pos + immediateClose.closeLength <= maxEnd
+      ? ({
+          end: pos + immediateClose.closeLength,
+          expr: { base: base.expr, filters: [] },
+          start: openIndex,
+          trimLeft,
+          trimRight: immediateClose.trimRight,
+        } satisfies ScannedOutputTag)
+      : null;
   }
 
   if (input[pos] !== "|") {
@@ -649,7 +724,8 @@ export const scanOutputTag = (input: string, openIndex: number) => {
       afterFirstPipe,
       openIndex,
       base.expr,
-      trimLeft
+      trimLeft,
+      maxEnd
     );
   }
 
@@ -661,7 +737,8 @@ export const scanOutputTag = (input: string, openIndex: number) => {
       afterFirstPipe,
       openIndex,
       base.expr,
-      trimLeft
+      trimLeft,
+      maxEnd
     );
   }
 
@@ -681,41 +758,23 @@ export const scanOutputTag = (input: string, openIndex: number) => {
       afterFirstPipe,
       openIndex,
       base.expr,
-      trimLeft
+      trimLeft,
+      maxEnd
     );
   }
 
-  const filters: LiquidFilterCall[] = [];
+  const chain = scanOutputFilterChain(input, pos, maxEnd);
 
-  while (input[pos] === "|") {
-    if (filters.length >= MAX_LIQUID_FILTERS_PER_TAG) {
-      return null;
-    }
-
-    pos = skipSpaces(input, pos + 1);
-
-    const parsedFilter = scanChainedFilter(input, pos);
-
-    if (parsedFilter === null) {
-      return null;
-    }
-
-    filters.push(parsedFilter.filter);
-    pos = skipSpaces(input, parsedFilter.end);
-  }
-
-  const finalClose = isOutputCloseAt(input, pos);
-
-  if (finalClose === null) {
+  if (chain === null) {
     return null;
   }
 
   return {
-    end: pos + finalClose.closeLength,
-    expr: { base: base.expr, filters },
+    end: chain.end,
+    expr: { base: base.expr, filters: chain.filters },
     start: openIndex,
     trimLeft,
-    trimRight: finalClose.trimRight,
+    trimRight: chain.trimRight,
   } satisfies ScannedOutputTag;
 };
 
@@ -1115,9 +1174,43 @@ const parseForHeader = (raw: string) => {
   } satisfies ParsedForHeader;
 };
 
+const skipQuotedStringEnd = (
+  input: string,
+  start: number,
+  quote: string,
+  limit: number
+) => {
+  let pos = start + 1;
+
+  while (pos < limit) {
+    const ch = input[pos];
+
+    if (ch === "\\" && pos + 1 < limit) {
+      const next = input[pos + 1];
+
+      if (next === quote || next === "\\") {
+        pos += 2;
+        continue;
+      }
+    }
+
+    if (ch === quote) {
+      return pos + 1;
+    }
+
+    if (ch === "\r" || ch === "\n") {
+      return -1;
+    }
+
+    pos += 1;
+  }
+
+  return limit < input.length ? -2 : -1;
+};
+
 const scanBlockTagSpan = (input: string, openIndex: number) => {
   if (!input.startsWith("{%", openIndex)) {
-    return null;
+    return { kind: "unclosed" as const };
   }
 
   let pos = openIndex + 2;
@@ -1129,43 +1222,60 @@ const scanBlockTagSpan = (input: string, openIndex: number) => {
   }
 
   const bodyStart = pos;
+  const limit = Math.min(input.length, openIndex + MAX_LIQUID_TAG_LENGTH);
 
-  while (pos < input.length) {
+  while (pos < limit) {
     const ch = input[pos];
 
     if (ch === '"' || ch === "'") {
-      const quoted = scanQuotedString(input, pos, ch);
+      const quotedEnd = skipQuotedStringEnd(input, pos, ch, limit);
 
-      if (quoted === null) {
-        return null;
+      if (quotedEnd === -1) {
+        return { kind: "unclosed" as const };
       }
 
-      pos = quoted.end;
+      if (quotedEnd === -2) {
+        return { kind: "too_long" as const };
+      }
+
+      pos = quotedEnd;
       continue;
     }
 
+    if (input.startsWith("{%", pos)) {
+      return { kind: "unclosed" as const };
+    }
+
     if (input.startsWith("-%}", pos)) {
-      return {
-        body: input.slice(bodyStart, pos).trim(),
-        end: pos + 3,
-        trimLeft,
-        trimRight: true,
-      };
+      return pos + 3 <= limit
+        ? {
+            body: input.slice(bodyStart, pos).trim(),
+            end: pos + 3,
+            kind: "tag" as const,
+            trimLeft,
+            trimRight: true,
+          }
+        : { kind: "too_long" as const };
     }
 
     if (input.startsWith("%}", pos)) {
-      return {
-        body: input.slice(bodyStart, pos).trim(),
-        end: pos + 2,
-        trimLeft,
-        trimRight: false,
-      };
+      return pos + 2 <= limit
+        ? {
+            body: input.slice(bodyStart, pos).trim(),
+            end: pos + 2,
+            kind: "tag" as const,
+            trimLeft,
+            trimRight: false,
+          }
+        : { kind: "too_long" as const };
     }
 
     pos += 1;
   }
 
-  return null;
+  return limit < input.length
+    ? { kind: "too_long" as const }
+    : { kind: "unclosed" as const };
 };
 
 const addDiagnostic = (
@@ -1419,25 +1529,6 @@ const flattenUnclosedFrame = (frame: BlockStackFrame, target: LiquidNode[]) => {
       target.push(child);
     }
   }
-};
-
-const findNextDelimiter = (input: string, cursor: number) => {
-  const nextOut = input.indexOf("{{", cursor);
-  const nextBlock = input.indexOf("{%", cursor);
-
-  if (nextOut === -1 && nextBlock === -1) {
-    return null;
-  }
-
-  if (nextOut === -1) {
-    return { index: nextBlock, kind: "block" as const };
-  }
-
-  if (nextBlock === -1 || nextOut < nextBlock) {
-    return { index: nextOut, kind: "output" as const };
-  }
-
-  return { index: nextBlock, kind: "block" as const };
 };
 
 interface ParserState {
@@ -1887,15 +1978,47 @@ const handleBlockKeyword = (
   appendText(state, rawTag);
 };
 
-interface CloseDelimiterCache {
+interface DelimiterCache {
   nextBlockClose: number;
+  nextBlockOpen: number;
   nextOutputClose: number;
+  nextOutputOpen: number;
 }
+
+const findNextDelimiter = (
+  input: string,
+  cursor: number,
+  cache: DelimiterCache
+) => {
+  if (cache.nextOutputOpen !== -1 && cache.nextOutputOpen < cursor) {
+    cache.nextOutputOpen = input.indexOf("{{", cursor);
+  }
+
+  if (cache.nextBlockOpen !== -1 && cache.nextBlockOpen < cursor) {
+    cache.nextBlockOpen = input.indexOf("{%", cursor);
+  }
+
+  const { nextBlockOpen, nextOutputOpen } = cache;
+
+  if (nextOutputOpen === -1 && nextBlockOpen === -1) {
+    return null;
+  }
+
+  if (nextOutputOpen === -1) {
+    return { index: nextBlockOpen, kind: "block" as const };
+  }
+
+  if (nextBlockOpen === -1 || nextOutputOpen < nextBlockOpen) {
+    return { index: nextOutputOpen, kind: "output" as const };
+  }
+
+  return { index: nextBlockOpen, kind: "block" as const };
+};
 
 const hasClosingOutputTag = (
   template: string,
   from: number,
-  cache: CloseDelimiterCache
+  cache: DelimiterCache
 ) => {
   if (cache.nextOutputClose === -1) {
     return false;
@@ -1911,7 +2034,7 @@ const hasClosingOutputTag = (
 const hasClosingBlockTag = (
   template: string,
   from: number,
-  cache: CloseDelimiterCache
+  cache: DelimiterCache
 ) => {
   if (cache.nextBlockClose === -1) {
     return false;
@@ -1940,15 +2063,17 @@ export const parseLiquidTemplate = (template: string) => {
     trimNextLeading: false,
   };
 
-  const closeCache: CloseDelimiterCache = {
+  const delimiterCache: DelimiterCache = {
     nextBlockClose: -2,
+    nextBlockOpen: -2,
     nextOutputClose: -2,
+    nextOutputOpen: -2,
   };
 
   let cursor = 0;
 
   while (cursor < template.length) {
-    const next = findNextDelimiter(template, cursor);
+    const next = findNextDelimiter(template, cursor, delimiterCache);
 
     if (next === null) {
       emitLiteralChunk(state, template.slice(cursor));
@@ -1959,7 +2084,7 @@ export const parseLiquidTemplate = (template: string) => {
       const hasClose = hasClosingOutputTag(
         template,
         next.index + 2,
-        closeCache
+        delimiterCache
       );
 
       const parsed = hasClose ? scanOutputTag(template, next.index) : null;
@@ -2020,20 +2145,34 @@ export const parseLiquidTemplate = (template: string) => {
     const hasBlockClose = hasClosingBlockTag(
       template,
       next.index + 2,
-      closeCache
+      delimiterCache
     );
 
-    const block = hasBlockClose ? scanBlockTagSpan(template, next.index) : null;
+    const block = hasBlockClose
+      ? scanBlockTagSpan(template, next.index)
+      : { kind: "unclosed" as const };
 
-    if (block === null) {
-      addDiagnostic(
-        state,
-        template,
-        next.index,
-        "unclosed_delimiter",
-        "error",
-        "Unclosed '{%' Liquid tag."
-      );
+    if (block.kind !== "tag") {
+      if (block.kind === "too_long") {
+        addDiagnostic(
+          state,
+          template,
+          next.index,
+          "invalid_tag",
+          "error",
+          `Liquid tag exceeds the maximum length of ${MAX_LIQUID_TAG_LENGTH} characters.`
+        );
+      } else {
+        addDiagnostic(
+          state,
+          template,
+          next.index,
+          "unclosed_delimiter",
+          "error",
+          "Unclosed '{%' Liquid tag."
+        );
+      }
+
       emitLiteralChunk(state, template.slice(cursor, next.index + 2));
       cursor = next.index + 2;
       continue;

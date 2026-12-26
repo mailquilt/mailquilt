@@ -97,6 +97,22 @@ const extractLiteralFallback = (expr: LiquidOutputExpr) => {
   return null;
 };
 
+interface OutputCloseCache {
+  nextOutputClose: number;
+}
+
+const hasClosingOutput = (
+  template: string,
+  from: number,
+  cache: OutputCloseCache
+) => {
+  if (cache.nextOutputClose !== -1 && cache.nextOutputClose < from) {
+    cache.nextOutputClose = template.indexOf("}}", from);
+  }
+
+  return cache.nextOutputClose !== -1;
+};
+
 interface RenderHtmlState {
   emptyBeforeAttrValue: boolean;
   htmlState: HtmlScanState;
@@ -192,6 +208,8 @@ const renderFlatMergeTags = (
     return candidate;
   };
 
+  const closeCache: OutputCloseCache = { nextOutputClose: -2 };
+
   while (cursor < template.length) {
     const open = template.indexOf("{{", cursor);
 
@@ -203,7 +221,7 @@ const renderFlatMergeTags = (
     const parsed = scanOutputTag(template, open);
 
     if (parsed === null) {
-      if (!template.includes("}}", open + 2)) {
+      if (!hasClosingOutput(template, open + 2, closeCache)) {
         emitLiteral(cursor, template.length);
         break;
       }
@@ -360,6 +378,7 @@ export const compileHtmlMergeTags = (template: string) => {
   }
 
   const tags: CompiledHtmlMergeTag[] = [];
+  const closeCache: OutputCloseCache = { nextOutputClose: -2 };
   let cursor = 0;
   let htmlState = INITIAL_HTML_SCAN_STATE;
 
@@ -373,7 +392,7 @@ export const compileHtmlMergeTags = (template: string) => {
     const parsed = scanOutputTag(template, open);
 
     if (parsed === null) {
-      if (!template.includes("}}", open + 2)) {
+      if (!hasClosingOutput(template, open + 2, closeCache)) {
         break;
       }
 
@@ -538,6 +557,7 @@ const compilePlainMergeTags = (template: string) => {
   }
 
   const tags: CompiledPlainMergeTag[] = [];
+  const closeCache: OutputCloseCache = { nextOutputClose: -2 };
   let cursor = 0;
 
   while (cursor < template.length) {
@@ -550,7 +570,7 @@ const compilePlainMergeTags = (template: string) => {
     const parsed = scanOutputTag(template, open);
 
     if (parsed === null) {
-      if (!template.includes("}}", open + 2)) {
+      if (!hasClosingOutput(template, open + 2, closeCache)) {
         break;
       }
 

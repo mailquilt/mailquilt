@@ -579,6 +579,44 @@ describe("bounded Liquid-subset engine", () => {
     assert.isBelow(outputElapsedMs, 50);
     assert.lengthOf(outputProgram.diagnostics, MAX_LIQUID_DIAGNOSTICS);
 
+    const trailingQuoteBlock = `${"{% ".repeat(20_000)}"%}`;
+    const trailingQuoteBlockStart = Date.now();
+    const trailingQuoteBlockProgram = parseLiquidTemplate(trailingQuoteBlock);
+    const trailingQuoteBlockElapsedMs = Date.now() - trailingQuoteBlockStart;
+
+    assert.isBelow(trailingQuoteBlockElapsedMs, 50);
+    assert.lengthOf(
+      trailingQuoteBlockProgram.diagnostics,
+      MAX_LIQUID_DIAGNOSTICS
+    );
+
+    const trailingCloseOutput = `${"{{ ".repeat(20_000)}}}`;
+    const trailingCloseOutputStart = Date.now();
+    const trailingCloseOutputProgram = parseLiquidTemplate(trailingCloseOutput);
+    const trailingCloseOutputElapsedMs = Date.now() - trailingCloseOutputStart;
+
+    assert.isBelow(trailingCloseOutputElapsedMs, 50);
+    assert.lengthOf(
+      trailingCloseOutputProgram.diagnostics,
+      MAX_LIQUID_DIAGNOSTICS
+    );
+
+    const quotedUnclosedBlocks = `${"{% '".repeat(20_000)}%}`;
+    const quotedBlocksStart = Date.now();
+    const quotedBlocksProgram = parseLiquidTemplate(quotedUnclosedBlocks);
+    const quotedBlocksElapsedMs = Date.now() - quotedBlocksStart;
+
+    assert.isBelow(quotedBlocksElapsedMs, 50);
+    assert.lengthOf(quotedBlocksProgram.diagnostics, MAX_LIQUID_DIAGNOSTICS);
+
+    const compileOutputStart = Date.now();
+    const compiledTrailingOutput = compileHtmlMergeTags(trailingCloseOutput);
+    const compileOutputElapsedMs = Date.now() - compileOutputStart;
+
+    assert.isBelow(compileOutputElapsedMs, 50);
+    assert.isTrue(compiledTrailingOutput.stateInvariant);
+    assert.lengthOf(compiledTrailingOutput.tags, 0);
+
     const longChain = `{% if ${Array.from({ length: 40_000 }, () => "true").join(" and ")} %}ok{% endif %}`;
     const chainStart = Date.now();
     const chainProgram = parseLiquidTemplate(longChain);
