@@ -31,3 +31,41 @@ export class TransactionalMessageNotFound extends Schema.TaggedError<Transaction
   "TransactionalMessageNotFound",
   {}
 ) {}
+
+/**
+ * The Transactional Message is not currently in `scheduled` status, so its
+ * schedule cannot be changed or cancelled.
+ */
+export class TransactionalMessageNotScheduled extends Schema.TaggedError<TransactionalMessageNotScheduled>()(
+  "TransactionalMessageNotScheduled",
+  {}
+) {}
+
+/**
+ * Only a `failed` Transactional Message can be replayed.
+ */
+export class TransactionalMessageNotFailed extends Schema.TaggedError<TransactionalMessageNotFailed>()(
+  "TransactionalMessageNotFailed",
+  {}
+) {}
+
+/**
+ * The failed Transactional Message's rendered body and attachments have already
+ * been redacted (`0`-day redact-on-delivery or expired retention window), so
+ * it cannot be replayed.
+ */
+export class TransactionalBodyRedacted extends Schema.TaggedError<TransactionalBodyRedacted>()(
+  "TransactionalBodyRedacted",
+  {}
+) {}
+
+/**
+ * The requested `sendAt` timestamp exceeds the maximum allowed scheduling
+ * horizon for Transactional Messages (30 days ahead).
+ */
+export class TransactionalScheduleTooFar extends Schema.TaggedError<TransactionalScheduleTooFar>()(
+  "TransactionalScheduleTooFar",
+  {
+    maxDays: Schema.Number,
+  }
+) {}

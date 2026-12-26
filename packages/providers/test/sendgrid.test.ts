@@ -732,6 +732,44 @@ describe("SendGrid provider adapter", () => {
           normalizeSendGridMessageId("  abc123.filterdrecv-1  "),
           "abc123"
         );
+
+        const targetedJson = JSON.stringify([
+          {
+            email: "bcc-bounced@example.com",
+            event: "bounce",
+            sg_event_id: "ev_target_1",
+            sg_message_id: "sg_msg_target.recvd-1",
+            status: "5.1.1",
+            type: "bounce",
+          },
+        ]);
+
+        const targetedBytes = new TextEncoder().encode(targetedJson);
+
+        const targetedSig = signEventWebhook(
+          privateKey,
+          timestampHeader,
+          targetedBytes
+        );
+
+        const targetedVerified = yield* verifySendGridWebhook({
+          now,
+          publicKeyBase64: Redacted.make(publicKeyBase64),
+          rawBodyBytes: targetedBytes,
+          signatureHeader: targetedSig,
+          timestampHeader,
+        });
+
+        assert.deepStrictEqual(targetedVerified.items, [
+          {
+            eventId: "ev_target_1",
+            feedback: {
+              expectedRecipient: "bcc-bounced@example.com",
+              kind: "hard-bounce",
+              providerMessageId: "sg_msg_target",
+            },
+          },
+        ]);
       })
   );
 });

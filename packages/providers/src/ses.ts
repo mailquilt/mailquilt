@@ -31,6 +31,7 @@ import {
 import type { Deferred, Exit } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
+import MailComposer from "nodemailer/lib/mail-composer";
 import {
   encodeWord,
   isPlainText,
@@ -95,7 +96,13 @@ interface Content {
 const content = (data: string) =>
   ({ Charset: CHARSET, Data: data }) satisfies Content;
 
-interface SendEmailRequest {
+interface SendEmailDestination {
+  BccAddresses?: readonly string[];
+  CcAddresses?: readonly string[];
+  readonly ToAddresses: readonly string[];
+}
+
+interface SendSimpleEmailRequest {
   ConfigurationSetName?: string;
   readonly Content: {
     readonly Simple: {
@@ -107,16 +114,41 @@ interface SendEmailRequest {
       readonly Subject: Content;
     };
   };
-  readonly Destination: { readonly ToAddresses: readonly string[] };
+  readonly Destination: SendEmailDestination;
   readonly FromEmailAddress: string;
   ReplyToAddresses?: readonly string[];
 }
 
-const sendEmailRequest = (
+interface SendRawEmailRequest {
+  ConfigurationSetName?: string;
+  readonly Content: {
+    readonly Raw: {
+      readonly Data: string;
+    };
+  };
+  readonly Destination: SendEmailDestination;
+  readonly FromEmailAddress: string;
+}
+
+const buildDestination = (email: OutgoingEmail) => {
+  const destination: SendEmailDestination = { ToAddresses: [email.to] };
+
+  if (email.cc !== undefined && email.cc.length > 0) {
+    destination.CcAddresses = [...email.cc];
+  }
+
+  if (email.bcc !== undefined && email.bcc.length > 0) {
+    destination.BccAddresses = [...email.bcc];
+  }
+
+  return destination;
+};
+
+const sendSimpleEmailRequest = (
   email: OutgoingEmail,
   configurationSetName?: string | null
 ) => {
-  const request: SendEmailRequest = {
+  const request: SendSimpleEmailRequest = {
     Content: {
       Simple: {
         Body: {},
@@ -127,7 +159,7 @@ const sendEmailRequest = (
         Subject: content(email.subject.replaceAll(LINE_BREAKS, "")),
       },
     },
-    Destination: { ToAddresses: [email.to] },
+    Destination: buildDestination(email),
     FromEmailAddress: mailbox(email.from),
   };
 
@@ -152,6 +184,112 @@ const sendEmailRequest = (
   }
 
   return JSON.stringify(request);
+};
+
+const buildRawMimeBase64 = (email: OutgoingEmail) =>
+  Effect.tryPromise({
+    catch: () =>
+      new SendFailed({
+        detail: "Mailquilt could not encode the email MIME payload for SES.",
+        reason: "failed",
+      }),
+    try: () => {
+      // WARNING: intentionally omit `bcc` from raw MIME so Bcc addresses are never written into headers; SESv2 routes them via `Destination.BccAddresses`.
+      const attachments = (email.attachments ?? []).map((attachment) => {
+        if (attachment.disposition === "inline") {
+          return {
+            cid: attachment.contentId ?? attachment.filename,
+            content: attachment.contentBase64,
+            contentDisposition: attachment.disposition,
+            contentType: attachment.contentType,
+            encoding: "base64",
+            filename: attachment.filename,
+          };
+        }
+
+        return {
+          content: attachment.contentBase64,
+          contentDisposition: attachment.disposition,
+          contentType: attachment.contentType,
+          encoding: "base64",
+          filename: attachment.filename,
+        };
+      });
+
+      const options: NonNullable<
+        ConstructorParameters<typeof MailComposer>[0]
+      > = {
+        attachments,
+        disableFileAccess: true,
+        disableUrlAccess: true,
+        from:
+          email.from.name === null || email.from.name === ""
+            ? email.from.email
+            : { address: email.from.email, name: email.from.name },
+        subject: email.subject.replaceAll(LINE_BREAKS, ""),
+        to: email.to,
+      };
+
+      if (email.cc !== undefined && email.cc.length > 0) {
+        options.cc = [...email.cc];
+      }
+
+      if (
+        email.headers !== undefined &&
+        Object.keys(email.headers).length > 0
+      ) {
+        options.headers = { ...email.headers };
+      }
+
+      if (email.html !== undefined) {
+        options.html = email.html;
+      }
+
+      if (email.replyTo !== undefined) {
+        options.replyTo = email.replyTo;
+      }
+
+      if (email.text !== undefined) {
+        options.text = email.text;
+      }
+
+      const composer = new MailComposer(options);
+
+      return composer.compile().build();
+    },
+  }).pipe(Effect.map((buffer) => buffer.toString("base64")));
+
+const sendEmailRequest = (
+  email: OutgoingEmail,
+  configurationSetName?: string | null
+) => {
+  if (email.attachments === undefined || email.attachments.length === 0) {
+    return Effect.succeed(sendSimpleEmailRequest(email, configurationSetName));
+  }
+
+  return buildRawMimeBase64(email).pipe(
+    Effect.map((rawData) => {
+      const request: SendRawEmailRequest = {
+        Content: {
+          Raw: {
+            Data: rawData,
+          },
+        },
+        Destination: buildDestination(email),
+        FromEmailAddress: email.from.email,
+      };
+
+      if (
+        configurationSetName !== undefined &&
+        configurationSetName !== null &&
+        configurationSetName !== ""
+      ) {
+        request.ConfigurationSetName = configurationSetName;
+      }
+
+      return JSON.stringify(request);
+    })
+  );
 };
 
 const Sent = Schema.Struct({ MessageId: Schema.String });
@@ -1416,11 +1554,16 @@ export const sesProviderLayer = Layer.effect(
 
       send: (settings, email) =>
         Effect.gen(function* send() {
+          const requestBody = yield* sendEmailRequest(
+            email,
+            settings.account.configurationSetName
+          );
+
           const response = yield* request(
             settings,
             "POST",
             SEND_PATH,
-            sendEmailRequest(email, settings.account.configurationSetName)
+            requestBody
           ).pipe(
             Effect.catchTag("HttpClientError", (error) =>
               Effect.fail(unanswered("SES", error))

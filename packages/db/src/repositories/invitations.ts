@@ -266,6 +266,8 @@ export const InvitationsLive = Layer.effect(
                     organizations.trackingDomainLastCheck,
                   trackingDomainVerifiedAt:
                     organizations.trackingDomainVerifiedAt,
+                  transactionalBodyRetentionDays:
+                    organizations.transactionalBodyRetentionDays,
                 })
                 .from(organizations)
                 .leftJoin(
@@ -479,6 +481,8 @@ export const InvitationsLive = Layer.effect(
                       organizations.trackingDomainLastCheck,
                     trackingDomainVerifiedAt:
                       organizations.trackingDomainVerifiedAt,
+                    transactionalBodyRetentionDays:
+                      organizations.transactionalBodyRetentionDays,
                   })
                   .from(organizations)
                   .where(eq(organizations.id, row.organizationId))

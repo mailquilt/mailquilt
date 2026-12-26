@@ -3,6 +3,7 @@ import type {
   OrganizationId,
   SendTransactionalMessagePayload,
   TransactionalMessage,
+  TransactionalMessageAccepted,
   TransactionalMessageId,
   TransactionalMessagePage,
 } from "@repo/domain";
@@ -18,6 +19,7 @@ import {
   callApi,
   isTerminalClientError,
   retryUnlessSignedOut,
+  updateQueryData,
 } from "../api.ts";
 import { invalidateAllBillingQueries } from "../billing/billing-api.ts";
 import type { TransactionalSearch } from "./transactional-search.ts";
@@ -164,6 +166,69 @@ export const useSendTransactionalTest = (organizationId: OrganizationId) => {
           headers: {},
           params: { organizationId },
           payload,
+        })
+      ),
+    onError: (error) => {
+      if (error instanceof PlanVolumeLimitReached) {
+        void invalidateAllBillingQueries(queryClient);
+      }
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: [...transactionalKey(organizationId), "pages"],
+      });
+    },
+  });
+};
+
+/**
+ * Cancels a `scheduled` Transactional Message (`scheduled` -> `cancelled`)
+ * and syncs the updated record into cached detail and activity-feed queries.
+ */
+export const useCancelTransactionalMessage = (
+  organizationId: OrganizationId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (messageId: TransactionalMessageId) =>
+      callApi((client) =>
+        client.transactional.cancel({
+          params: { messageId, organizationId },
+        })
+      ),
+    onSuccess: (updated) => {
+      void updateQueryData<TransactionalMessage | null>(
+        queryClient,
+        [...transactionalKey(organizationId), "one", updated.id],
+        () => updated
+      );
+      queryClient.setQueriesData<TransactionalMessagePage>(
+        { queryKey: [...transactionalKey(organizationId), "pages"] },
+        (existing) => replaceMessageInPage(existing, updated)
+      );
+    },
+  });
+};
+
+/**
+ * Replays a `failed` Transactional Message (when its body has not been
+ * redacted), creating a new queued `trx_...` message and refreshing the feed.
+ */
+export const useReplayTransactionalMessage = (
+  organizationId: OrganizationId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation<
+    TransactionalMessageAccepted,
+    Error,
+    TransactionalMessageId
+  >({
+    mutationFn: (messageId) =>
+      callApi((client) =>
+        client.transactional.replay({
+          params: { messageId, organizationId },
         })
       ),
     onError: (error) => {

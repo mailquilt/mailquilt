@@ -447,6 +447,7 @@ export {
   updatePostalAddress,
   updateRecipientSettings,
   updateTrackingDomain,
+  updateTransactionalSettings,
 } from "./organizations/organizations.ts";
 
 export {
@@ -828,18 +829,27 @@ export {
 
 export { SendTransactionalMessage } from "./transactional/send-transactional-message.ts";
 
-export { sendTransactionalMessageRequest } from "./transactional/send-transactional-request.ts";
+export {
+  cancelTransactionalMessage,
+  replayTransactionalMessage,
+  rescheduleTransactionalMessage,
+  sendTransactionalBatchRequest,
+  sendTransactionalMessageRequest,
+} from "./transactional/send-transactional-request.ts";
 
 export {
   getTransactionalMessage,
   listTransactionalMessages,
   pruneExpiredTransactionalIdempotencyKeys,
+  redactExpiredTransactionalBodies,
   TransactionalMessages,
 } from "./transactional/transactional-messages.ts";
 
 export type {
+  NewTransactionalMessageRecord,
   QueuedTransactionalMessage,
   QueuedTransactionalMessageMetadata,
+  ReplayableTransactionalMessage,
   TransactionalClaimResult,
   TransactionalClaimWithPayloadResult,
 } from "./transactional/transactional-messages.ts";

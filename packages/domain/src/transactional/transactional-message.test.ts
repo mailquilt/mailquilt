@@ -1,10 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Schema } from "effect";
 
+import { TransactionalBodyRetentionDays } from "../organizations/organization.ts";
 import {
+  decodedBase64ByteLength,
+  isAllowedTransactionalHeaderName,
   MAX_TRANSACTIONAL_VARIABLE_ARRAY_LENGTH,
   MAX_TRANSACTIONAL_VARIABLE_DEPTH,
   MAX_TRANSACTIONAL_VARIABLE_TOTAL_NODES,
+  normalizeTransactionalAttachments,
+  normalizeTransactionalRecipients,
+  SendTransactionalBatchInput,
   SendTransactionalMessageInput,
 } from "./transactional-message.ts";
 
@@ -155,5 +161,212 @@ describe("TransactionalVariables nested schema", () => {
         variables: nullProtoBad,
       })
     );
+  });
+});
+
+describe("Transactional parity schemas (attachments, cc/bcc, headers, batch, retention)", () => {
+  const sampleBase64 = "aGVsbG8gd29ybGQ=";
+
+  it("validates attachments, inline CIDs, filenames, MIME blocklist, and total decoded size", () => {
+    assert.strictEqual(decodedBase64ByteLength(sampleBase64), 11);
+
+    const parsed = decode({
+      ...basePayload,
+      attachments: [
+        {
+          contentBase64: sampleBase64,
+          contentType: "APPLICATION/PDF",
+          filename: "invoice-42.pdf",
+        },
+        {
+          contentBase64: sampleBase64,
+          contentId: "logo@acme.example",
+          contentType: "image/png",
+          disposition: "inline",
+          filename: "logo.png",
+        },
+      ],
+    });
+
+    const normalized = normalizeTransactionalAttachments(parsed.attachments);
+
+    assert.strictEqual(normalized.metadata.length, 2);
+    assert.strictEqual(normalized.metadata[0]?.contentType, "application/pdf");
+    assert.strictEqual(normalized.metadata[0]?.disposition, "attachment");
+    assert.isNull(normalized.metadata[0]?.contentId);
+    assert.strictEqual(normalized.metadata[0]?.sizeBytes, 11);
+    assert.strictEqual(normalized.metadata[1]?.disposition, "inline");
+    assert.strictEqual(normalized.metadata[1]?.contentId, "logo@acme.example");
+
+    for (const badAttachment of [
+      {
+        contentBase64: sampleBase64,
+        contentType: "application/pdf",
+        filename: "../secret.pdf",
+      },
+      {
+        contentBase64: sampleBase64,
+        contentType: "application/pdf",
+        filename: "dir/file.pdf",
+      },
+      {
+        contentBase64: sampleBase64,
+        contentType: "application/x-msdownload",
+        filename: "setup.exe",
+      },
+      {
+        contentBase64: sampleBase64,
+        contentType: "image/png",
+        disposition: "inline",
+        filename: "missing-cid.png",
+      },
+      {
+        contentBase64: sampleBase64,
+        contentId: "unexpected-cid",
+        contentType: "application/pdf",
+        disposition: "attachment",
+        filename: "unexpected-cid.pdf",
+      },
+      {
+        contentBase64: "not valid base64!!!",
+        contentType: "application/pdf",
+        filename: "bad.pdf",
+      },
+    ]) {
+      assert.throws(() =>
+        decode({
+          ...basePayload,
+          attachments: [badAttachment],
+        })
+      );
+    }
+
+    assert.throws(() =>
+      decode({
+        ...basePayload,
+        attachments: [
+          {
+            contentBase64: sampleBase64,
+            contentId: "dup@acme.example",
+            contentType: "image/png",
+            disposition: "inline",
+            filename: "a.png",
+          },
+          {
+            contentBase64: sampleBase64,
+            contentId: "DUP@acme.example",
+            contentType: "image/png",
+            disposition: "inline",
+            filename: "b.png",
+          },
+        ],
+      })
+    );
+  });
+
+  it("enforces safe non-spoofing custom headers and rejects header injection", () => {
+    assert.isTrue(isAllowedTransactionalHeaderName("In-Reply-To"));
+    assert.isTrue(isAllowedTransactionalHeaderName("References"));
+    assert.isTrue(isAllowedTransactionalHeaderName("X-Entity-Ref-ID"));
+    assert.isTrue(isAllowedTransactionalHeaderName("X-Tenant-Order"));
+
+    for (const forbidden of [
+      "From",
+      "To",
+      "Cc",
+      "Bcc",
+      "Sender",
+      "Return-Path",
+      "Reply-To",
+      "Subject",
+      "MIME-Version",
+      "Content-Type",
+      "DKIM-Signature",
+      "List-Unsubscribe",
+      "List-Id",
+      "X-Mailquilt-Feedback",
+      "X-SES-Configuration-Set",
+      "X-Mailgun-Tag",
+      "X-PM-Message-Stream",
+      "X-SG-EID",
+      "X-SMTPAPI",
+    ]) {
+      assert.isFalse(
+        isAllowedTransactionalHeaderName(forbidden),
+        `Expected ${forbidden} to be rejected`
+      );
+    }
+
+    const ok = decode({
+      ...basePayload,
+      headers: {
+        "In-Reply-To": "<msg-1@example.com>",
+        References: "<msg-0@example.com>",
+        "X-Entity-Ref-ID": "order-123",
+      },
+    });
+
+    assert.deepStrictEqual(ok.headers, {
+      "In-Reply-To": "<msg-1@example.com>",
+      References: "<msg-0@example.com>",
+      "X-Entity-Ref-ID": "order-123",
+    });
+
+    assert.throws(() =>
+      decode({
+        ...basePayload,
+        headers: { "X-Entity-Ref-ID": "line1\r\nBcc: evil@example.com" },
+      })
+    );
+    assert.throws(() =>
+      decode({
+        ...basePayload,
+        headers: { "X-Custom": "a", "x-custom": "b" },
+      })
+    );
+  });
+
+  it("enforces cc/bcc total recipient cap, deduplication, batch bounds, and 0-365 retention range", () => {
+    const normalized = normalizeTransactionalRecipients(
+      "Ada@example.com",
+      ["ada@example.com", "cc1@example.com", "CC1@example.com"],
+      ["cc1@example.com", "bcc1@example.com"]
+    );
+
+    assert.deepStrictEqual(normalized, {
+      allRecipients: ["Ada@example.com", "cc1@example.com", "bcc1@example.com"],
+      bcc: ["bcc1@example.com"],
+      cc: ["cc1@example.com"],
+    });
+
+    const tooMany = Array.from({ length: 25 }, (_, i) => `u${i}@example.com`);
+
+    assert.throws(() =>
+      decode({
+        ...basePayload,
+        bcc: tooMany,
+        cc: tooMany,
+      })
+    );
+
+    const decodeBatch = Schema.decodeUnknownSync(SendTransactionalBatchInput);
+
+    assert.throws(() => decodeBatch({ messages: [] }));
+    assert.throws(() =>
+      decodeBatch({
+        messages: Array.from({ length: 101 }, () => basePayload),
+      })
+    );
+
+    const decodeRetention = Schema.decodeUnknownSync(
+      TransactionalBodyRetentionDays
+    );
+
+    assert.strictEqual(decodeRetention(0), 0);
+    assert.strictEqual(decodeRetention(30), 30);
+    assert.strictEqual(decodeRetention(365), 365);
+    assert.throws(() => decodeRetention(-1));
+    assert.throws(() => decodeRetention(366));
+    assert.throws(() => decodeRetention(7.5));
   });
 });

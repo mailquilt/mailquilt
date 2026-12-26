@@ -31,6 +31,19 @@ const boltOrganization = Schema.decodeSync(Organization)(BOLT);
 
 const WEEKLY_LIST_ID = "lst_01h455vb4pex5vsknk084sn02q";
 
+const TX_DEFAULTS = {
+  attachments: [],
+  bcc: [],
+  bodyRedactedAt: null,
+  bodyRetentionDays: 30,
+  cancelledAt: null,
+  cc: [],
+  headers: {},
+  replayedFromMessageId: null,
+  sandbox: false,
+  scheduledFor: null,
+} as const;
+
 const HELD_SECOND_DOMAIN = {
   ...ACME_DOMAIN_HELD,
   domain: "mail.acme.example",
@@ -720,6 +733,7 @@ describe(HomeOverview, () => {
         HttpResponse.json({
           messages: [
             {
+              ...TX_DEFAULTS,
               complainedAt: null,
               createdAt: recentSentIso,
               failedAt: null,
@@ -740,6 +754,7 @@ describe(HomeOverview, () => {
               updatedAt: recentSentIso,
             },
             {
+              ...TX_DEFAULTS,
               complainedAt: null,
               createdAt: recentFailIso,
               failedAt: recentFailIso,
@@ -997,6 +1012,7 @@ describe(HomeOverview, () => {
         HttpResponse.json({
           messages: [
             {
+              ...TX_DEFAULTS,
               complainedAt: null,
               createdAt: recentIso,
               failedAt: null,
@@ -1017,6 +1033,7 @@ describe(HomeOverview, () => {
               updatedAt: recentIso,
             },
             {
+              ...TX_DEFAULTS,
               complainedAt: null,
               createdAt: recentIso,
               failedAt: null,
@@ -1147,6 +1164,7 @@ describe(HomeOverview, () => {
           return HttpResponse.json({
             messages: [
               {
+                ...TX_DEFAULTS,
                 complainedAt: null,
                 createdAt: recentIso,
                 failedAt: null,

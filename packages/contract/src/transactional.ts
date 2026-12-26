@@ -1,8 +1,11 @@
 import {
   ContactSearch,
   IdempotencyKey,
+  RescheduleTransactionalMessageInput,
+  SendTransactionalBatchInput,
   SendTransactionalMessageInput,
   TemplateIdSchema,
+  TransactionalBatchAccepted,
   TransactionalMessage,
   TransactionalMessageAccepted,
   TransactionalMessageIdSchema,
@@ -23,12 +26,17 @@ import {
   ProviderConnectionNotFoundError,
   RateLimitedError,
   RecipientSuppressedError,
+  ScheduleInPastError,
   SendingDomainNotReadyError,
   SendingDomainRequiredError,
   SignInRequiredError,
   TemplateNotFoundError,
   TemplateVariablesInvalidError,
+  TransactionalBodyRedactedError,
+  TransactionalMessageNotFailedError,
   TransactionalMessageNotFoundError,
+  TransactionalMessageNotScheduledError,
+  TransactionalScheduleTooFarError,
 } from "./errors.ts";
 import { organizationParams, singleCursorFilter } from "./params.ts";
 
@@ -49,12 +57,35 @@ const transactionalSendHeaders = {
   "idempotency-key": Schema.optionalKey(IdempotencyKey),
 };
 
+const transactionalSendErrors = [
+  SignInRequiredError,
+  OrganizationNotFoundError,
+  OrganizationSuspendedError,
+  BillingAccountReadOnlyError,
+  PlanVolumeLimitReachedError,
+  InsufficientScopeError,
+  ProviderConnectionNotFoundError,
+  TemplateNotFoundError,
+  TemplateVariablesInvalidError,
+  InvalidTemplateContentError,
+  RecipientSuppressedError,
+  ScheduleInPastError,
+  TransactionalScheduleTooFarError,
+  SendingDomainRequiredError,
+  SendingDomainNotReadyError,
+  DnsLookupFailedError,
+  RateLimitedError,
+] as const;
+
 /**
- * Single-recipient Transactional Messages (`trx_…`, ADR 0025): validated
- * synchronously (suspension, 24-hour `Idempotency-Key`, bounce/complaint
- * Suppressions, and 15-minute cached Sending Domain DKIM/DMARC), persisted,
- * and queued onto the high-priority `send-transactional` queue before
- * returning `202 Accepted`.
+ * Transactional Messages (`trx_…`, ADR 0025, ADR 0037): validated synchronously
+ * (suspension, optional 24-hour `Idempotency-Key`, Template or inline Liquid
+ * rendering, attachments & inline CIDs, `cc`/`bcc`, safe custom headers,
+ * bounce/complaint Suppressions, and 15-minute cached Sending Domain DNS),
+ * persisted, and queued or scheduled onto `send-transactional` before returning
+ * `202 Accepted`. Supports batch sends (`send-batch`), scheduling with
+ * reschedule/cancel, sandbox dry-run mode, configurable `0–365 day` body
+ * retention with immediate 0-day redact-on-delivery, and 1-click replay.
  */
 export class TransactionalApi extends HttpApiGroup.make("transactional")
   .add(
@@ -79,27 +110,23 @@ export class TransactionalApi extends HttpApiGroup.make("transactional")
       "send",
       "/organizations/:organizationId/transactional/send",
       {
-        error: [
-          SignInRequiredError,
-          OrganizationNotFoundError,
-          OrganizationSuspendedError,
-          BillingAccountReadOnlyError,
-          PlanVolumeLimitReachedError,
-          InsufficientScopeError,
-          ProviderConnectionNotFoundError,
-          TemplateNotFoundError,
-          TemplateVariablesInvalidError,
-          InvalidTemplateContentError,
-          RecipientSuppressedError,
-          SendingDomainRequiredError,
-          SendingDomainNotReadyError,
-          DnsLookupFailedError,
-          RateLimitedError,
-        ],
+        error: transactionalSendErrors,
         headers: transactionalSendHeaders,
         params: organizationParams,
         payload: SendTransactionalMessageInput,
         success: TransactionalMessageAccepted.pipe(HttpApiSchema.status(202)),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "sendBatch",
+      "/organizations/:organizationId/transactional/send-batch",
+      {
+        error: transactionalSendErrors,
+        params: organizationParams,
+        payload: SendTransactionalBatchInput,
+        success: TransactionalBatchAccepted.pipe(HttpApiSchema.status(202)),
       }
     )
   )
@@ -117,6 +144,76 @@ export class TransactionalApi extends HttpApiGroup.make("transactional")
         ],
         params: transactionalMessageParams,
         success: TransactionalMessage,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.patch(
+      "reschedule",
+      "/organizations/:organizationId/transactional/:messageId/schedule",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationSuspendedError,
+          BillingAccountReadOnlyError,
+          InsufficientScopeError,
+          TransactionalMessageNotFoundError,
+          TransactionalMessageNotScheduledError,
+          ScheduleInPastError,
+          TransactionalScheduleTooFarError,
+          RateLimitedError,
+        ],
+        params: transactionalMessageParams,
+        payload: RescheduleTransactionalMessageInput,
+        success: TransactionalMessage,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "cancel",
+      "/organizations/:organizationId/transactional/:messageId/cancel",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          BillingAccountReadOnlyError,
+          InsufficientScopeError,
+          TransactionalMessageNotFoundError,
+          TransactionalMessageNotScheduledError,
+          RateLimitedError,
+        ],
+        params: transactionalMessageParams,
+        success: TransactionalMessage,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "replay",
+      "/organizations/:organizationId/transactional/:messageId/replay",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationSuspendedError,
+          BillingAccountReadOnlyError,
+          PlanVolumeLimitReachedError,
+          InsufficientScopeError,
+          ProviderConnectionNotFoundError,
+          TemplateNotFoundError,
+          RecipientSuppressedError,
+          SendingDomainRequiredError,
+          SendingDomainNotReadyError,
+          DnsLookupFailedError,
+          TransactionalMessageNotFoundError,
+          TransactionalMessageNotFailedError,
+          TransactionalBodyRedactedError,
+          RateLimitedError,
+        ],
+        params: transactionalMessageParams,
+        success: TransactionalMessageAccepted.pipe(HttpApiSchema.status(202)),
       }
     )
   ) {}

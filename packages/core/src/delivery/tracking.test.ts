@@ -747,6 +747,7 @@ describe(TrackingDomainCache, () => {
                 trackingDomain: currentDomain,
                 trackingDomainLastCheck: null,
                 trackingDomainVerifiedAt: null,
+                transactionalBodyRetentionDays: 30,
               };
             }),
         });

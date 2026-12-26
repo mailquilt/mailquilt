@@ -176,9 +176,13 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["templates.remove", requireAnyScope("templates:write", "campaigns:write")],
   ["templates.rollback", requireAnyScope("templates:write", "campaigns:write")],
   ["templates.update", requireAnyScope("templates:write", "campaigns:write")],
+  ["transactional.cancel", requireScope("transactional:send")],
   ["transactional.get", requireScope("transactional:read")],
   ["transactional.list", requireScope("transactional:read")],
+  ["transactional.replay", requireScope("transactional:send")],
+  ["transactional.reschedule", requireScope("transactional:send")],
   ["transactional.send", requireScope("transactional:send")],
+  ["transactional.sendBatch", requireScope("transactional:send")],
 ]);
 
 const SESSION_ONLY_OPERATIONS = new Set([
@@ -246,6 +250,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.updatePostalAddress",
   "organizations.updateRecipientSettings",
   "organizations.updateTrackingDomain",
+  "organizations.updateTransactionalSettings",
   "organizations.verifyTrackingDomain",
   "providerConnections.configureMailgunWebhooks",
   "providerConnections.configurePostmarkWebhooks",
@@ -530,6 +535,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Sets the Organization's recipient-facing locale (for email footers, confirmation emails, and public pages) and optional statutory legal footer lines. Requires admin or owner role.",
       summary: "Update recipient language and legal footer",
+    },
+  ],
+  [
+    "organizations.updateTransactionalSettings",
+    {
+      description:
+        "Sets the Organization's default Transactional Message body retention window (`0–365` days; `0` enables immediate redact-on-delivery for OTPs, password resets, and sensitive payloads while retaining delivery metadata). Requires admin or owner role.",
+      summary: "Update transactional body retention",
     },
   ],
   [
@@ -1823,8 +1836,16 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "transactional.send",
     {
       description:
-        "Validates a single-recipient Transactional Message synchronously (suspension, optional 24-hour `Idempotency-Key` header, Template or inline merge-tag rendering, bounce/complaint Suppressions while ignoring Subscriptions and Opt-outs, and 15-minute cached Sending Domain DKIM/DMARC) and enqueues it onto the high-priority `send-transactional` queue before returning `202 Accepted`.",
+        "Validates a Transactional Message synchronously (suspension, optional 24-hour `Idempotency-Key` header, Template or inline Liquid rendering, attachments & inline CID images, `cc`/`bcc`, safe custom headers, bounce/complaint Suppressions across all recipients, and 15-minute cached Sending Domain DKIM/DMARC), persists it, and enqueues or schedules (`sendAt`) delivery on `send-transactional` before returning `202 Accepted`. Pass `sandbox: true` for dry-run validation without Provider dispatch or billing metering, and optional `bodyRetentionDays` (`0–365`) to override the Organization default.",
       summary: "Send a Transactional Message",
+    },
+  ],
+  [
+    "transactional.sendBatch",
+    {
+      description:
+        "Validates 1–100 Transactional Messages synchronously with optional per-item `idempotencyKey`, persists them in one transaction, and enqueues immediate and scheduled sends onto `send-transactional` before returning `202 Accepted`.",
+      summary: "Send a batch of Transactional Messages",
     },
   ],
   [
@@ -1839,8 +1860,32 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "transactional.get",
     {
       description:
-        "Returns delivery status (`queued`, `sending`, `sent`, or `failed`), timestamps, provider message ID, and failure or bounce/complaint details for one Transactional Message.",
+        "Returns delivery status (`scheduled`, `queued`, `sending`, `sent`, `failed`, `cancelled`, or `sandbox`), recipient/attachment metadata, redaction status, timestamps, provider message ID, and failure or bounce/complaint details for one Transactional Message.",
       summary: "Get a Transactional Message",
+    },
+  ],
+  [
+    "transactional.reschedule",
+    {
+      description:
+        "Moves a `scheduled` Transactional Message to a new future UTC `sendAt` timestamp (up to 30 days ahead), making the prior delayed queue job a no-op.",
+      summary: "Reschedule a Transactional Message",
+    },
+  ],
+  [
+    "transactional.cancel",
+    {
+      description:
+        "Cancels a `scheduled` Transactional Message (`scheduled` → `cancelled`) so its delayed queue job becomes a no-op. Idempotent on already-cancelled messages.",
+      summary: "Cancel a scheduled Transactional Message",
+    },
+  ],
+  [
+    "transactional.replay",
+    {
+      description:
+        "Creates and enqueues a new Transactional Message (`trx_…`) copying a `failed` message whose body has not been redacted (`409 TransactionalBodyRedacted` if already redacted).",
+      summary: "Replay a failed Transactional Message",
     },
   ],
   [
@@ -2485,7 +2530,7 @@ const OPERATION_PARAMETER_OVERRIDES = new Map<string, ParameterAnnotation>([
     "transactional.list:query:status",
     {
       description:
-        "Filter Transactional Messages by delivery status (`queued`, `sending`, `sent`, or `failed`).",
+        "Filter Transactional Messages by delivery status (`scheduled`, `queued`, `sending`, `sent`, `failed`, `cancelled`, or `sandbox`).",
       example: "sent",
     },
   ],

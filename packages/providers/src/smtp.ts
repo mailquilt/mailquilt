@@ -657,6 +657,8 @@ const isPoolExpired = (entry: PooledEntry, nowMs: number) =>
 const messageFor = (email: OutgoingEmail) => {
   const message: Parameters<ReturnType<typeof createTransport>["sendMail"]>[0] =
     {
+      disableFileAccess: true,
+      disableUrlAccess: true,
       from:
         email.from.name === null || email.from.name === ""
           ? email.from.email
@@ -664,6 +666,14 @@ const messageFor = (email: OutgoingEmail) => {
       subject: email.subject,
       to: email.to,
     };
+
+  if (email.cc !== undefined && email.cc.length > 0) {
+    message.cc = [...email.cc];
+  }
+
+  if (email.bcc !== undefined && email.bcc.length > 0) {
+    message.bcc = [...email.bcc];
+  }
 
   if (email.text !== undefined) {
     message.text = email.text;
@@ -681,8 +691,31 @@ const messageFor = (email: OutgoingEmail) => {
     message.headers = { ...email.headers };
   }
 
+  if (email.attachments !== undefined && email.attachments.length > 0) {
+    message.attachments = email.attachments.map((attachment) => {
+      const item: NonNullable<typeof message.attachments>[number] = {
+        content: attachment.contentBase64,
+        contentDisposition: attachment.disposition,
+        contentType: attachment.contentType,
+        encoding: "base64",
+        filename: attachment.filename,
+      };
+
+      if (attachment.disposition === "inline") {
+        item.cid = attachment.contentId ?? attachment.filename;
+      }
+
+      return item;
+    });
+  }
+
   if (email.envelopeFrom !== undefined) {
-    message.envelope = { from: email.envelopeFrom, to: email.to };
+    const allRecipients = [email.to, ...(email.cc ?? []), ...(email.bcc ?? [])];
+
+    message.envelope = {
+      from: email.envelopeFrom,
+      to: allRecipients.length === 1 ? email.to : allRecipients,
+    };
   }
 
   return message;

@@ -41,6 +41,7 @@ export type SnsMessage =
       readonly id: string;
       readonly timestamp: DateTime.Utc;
       readonly feedback: Option.Option<SesFeedback>;
+      readonly feedbackItems?: readonly SesFeedback[];
     };
 
 /**
@@ -216,21 +217,30 @@ export const receiveSesNotification = (
       return;
     }
 
-    if (
-      hasActiveConnection &&
-      message.type === "Notification" &&
-      message.feedback._tag === "Some"
-    ) {
-      yield* queue.enqueue([
-        new ProcessProviderFeedback({
-          items: [
-            {
-              feedback: message.feedback.value,
-              message: { expiresAt, id: message.id },
-            },
-          ],
-          organizationId: target.organizationId,
-        }),
-      ]);
+    if (hasActiveConnection && message.type === "Notification") {
+      const entries =
+        message.feedbackItems !== undefined && message.feedbackItems.length > 0
+          ? message.feedbackItems
+          : Option.match(message.feedback, {
+              onNone: () => [],
+              onSome: (single) => [single],
+            });
+
+      if (entries.length > 0) {
+        const items = entries.map((entry, index) => ({
+          feedback: entry,
+          message: {
+            expiresAt,
+            id: index === 0 ? message.id : `${message.id}:${index}`,
+          },
+        }));
+
+        yield* queue.enqueue([
+          new ProcessProviderFeedback({
+            items,
+            organizationId: target.organizationId,
+          }),
+        ]);
+      }
     }
   });

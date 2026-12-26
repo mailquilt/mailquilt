@@ -163,6 +163,67 @@ layer(SnsHostLive)("SES notifications through SNS", (it) => {
     })
   );
 
+  it.effect(
+    "emits per-recipient feedbackItems with expectedRecipient for multi-recipient bounces and complaints",
+    () =>
+      Effect.gen(function* multiRecipientFeedback() {
+        const notifications = yield* SesNotifications;
+
+        const bounceMsg = yield* notifications.read(
+          JSON.stringify(
+            signer.sign(
+              notification(
+                sesBounce(SES_MESSAGE_ID, "Permanent", [
+                  "cc@example.com",
+                  "CC@EXAMPLE.COM",
+                  "bcc@example.com",
+                ])
+              )
+            )
+          )
+        );
+
+        assert.strictEqual(bounceMsg.type, "Notification");
+        assert.deepStrictEqual(
+          bounceMsg.type === "Notification" ? bounceMsg.feedbackItems : [],
+          [
+            {
+              expectedRecipient: "cc@example.com",
+              kind: "hard-bounce",
+              providerMessageId: SES_MESSAGE_ID,
+            },
+            {
+              expectedRecipient: "bcc@example.com",
+              kind: "hard-bounce",
+              providerMessageId: SES_MESSAGE_ID,
+            },
+          ]
+        );
+
+        const complaintMsg = yield* notifications.read(
+          JSON.stringify(
+            signer.sign(
+              notification(sesComplaint(SES_MESSAGE_ID, ["bcc@example.com"]))
+            )
+          )
+        );
+
+        assert.strictEqual(complaintMsg.type, "Notification");
+        assert.deepStrictEqual(
+          complaintMsg.type === "Notification"
+            ? complaintMsg.feedbackItems
+            : [],
+          [
+            {
+              expectedRecipient: "bcc@example.com",
+              kind: "complaint",
+              providerMessageId: SES_MESSAGE_ID,
+            },
+          ]
+        );
+      })
+  );
+
   it.effect.each([
     {
       expected: Option.some("soft-bounce"),

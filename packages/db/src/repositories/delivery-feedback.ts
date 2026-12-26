@@ -65,6 +65,8 @@ interface ConfirmationDeliveryRow extends FeedbackTimestamps {
 }
 
 interface TransactionalMessageRow extends FeedbackTimestamps {
+  readonly bcc_emails: readonly string[] | null;
+  readonly cc_emails: readonly string[] | null;
   readonly id: string;
   readonly to_email: string;
 }
@@ -157,6 +159,8 @@ interface ConfirmationState extends MutableFeedbackFlags {
 }
 
 interface TransactionalState extends MutableFeedbackFlags {
+  readonly bccEmails: readonly string[];
+  readonly ccEmails: readonly string[];
   readonly id: string;
   readonly toEmail: string;
 }
@@ -533,6 +537,7 @@ interface BatchEffectAccumulator {
   readonly campaignTotalsDeltas: Map<string, CampaignTotalsDelta>;
   readonly contactEngagementDeltas: Map<string, ContactEngagementDelta>;
   recordedCount: number;
+  readonly seenTransactionalRecipients: Set<string>;
   readonly suppressionEntries: {
     readonly email: string;
     readonly kind: ProviderFeedbackKind;
@@ -620,6 +625,16 @@ const applyConfirmationItem = (
   acc.suppressionEntries.push({ email: state.email, kind: item.kind });
 };
 
+const findMatchedTransactionalRecipient = (
+  state: TransactionalState,
+  expectedRecipient: string
+) => {
+  const lowered = expectedRecipient.toLowerCase();
+  const recipients = [state.toEmail, ...state.ccEmails, ...state.bccEmails];
+
+  return recipients.find((address) => address.toLowerCase() === lowered);
+};
+
 const applyTransactionalItem = (
   item: Extract<ResolvedFeedbackItem, { readonly source: "transactional" }>,
   transactionals: ReadonlyMap<string, TransactionalState>,
@@ -627,18 +642,69 @@ const applyTransactionalItem = (
 ) => {
   const state = transactionals.get(item.id);
 
-  if (
-    state === undefined ||
-    !matchesExpectedRecipient(state.toEmail, item.expectedRecipient) ||
-    alreadyRecordedFlags(state, item.kind)
-  ) {
+  if (state === undefined) {
+    return;
+  }
+
+  const isMultiRecipient =
+    state.ccEmails.length > 0 || state.bccEmails.length > 0;
+
+  if (item.expectedRecipient !== undefined) {
+    const matchedRecipient = findMatchedTransactionalRecipient(
+      state,
+      item.expectedRecipient
+    );
+
+    if (matchedRecipient === undefined) {
+      return;
+    }
+
+    if (isMultiRecipient) {
+      const recipientKey = `${state.id}\0${item.kind}\0${matchedRecipient.toLowerCase()}`;
+
+      if (acc.seenTransactionalRecipients.has(recipientKey)) {
+        return;
+      }
+
+      acc.seenTransactionalRecipients.add(recipientKey);
+      acc.recordedCount += 1;
+
+      if (!alreadyRecordedFlags(state, item.kind)) {
+        applyFlag(state, item.kind);
+      }
+
+      acc.suppressionEntries.push({
+        email: matchedRecipient,
+        kind: item.kind,
+      });
+
+      return;
+    }
+
+    if (alreadyRecordedFlags(state, item.kind)) {
+      return;
+    }
+
+    acc.recordedCount += 1;
+    applyFlag(state, item.kind);
+    acc.suppressionEntries.push({
+      email: matchedRecipient,
+      kind: item.kind,
+    });
+
+    return;
+  }
+
+  if (alreadyRecordedFlags(state, item.kind)) {
     return;
   }
 
   acc.recordedCount += 1;
-
   applyFlag(state, item.kind);
-  acc.suppressionEntries.push({ email: state.toEmail, kind: item.kind });
+
+  if (!isMultiRecipient) {
+    acc.suppressionEntries.push({ email: state.toEmail, kind: item.kind });
+  }
 };
 
 const applyAutomationItem = (
@@ -697,6 +763,7 @@ const computeBatchEffects = (
     campaignTotalsDeltas: new Map(),
     contactEngagementDeltas: new Map(),
     recordedCount: 0,
+    seenTransactionalRecipients: new Set(),
     suppressionEntries: [],
   };
 
@@ -1082,6 +1149,8 @@ export const DeliveryFeedbackLive = Layer.effect(
             select
               t.id,
               t.to_email,
+              t.cc_emails,
+              t.bcc_emails,
               t.hard_bounced_at,
               t.soft_bounced_at,
               t.complained_at
@@ -1096,6 +1165,8 @@ export const DeliveryFeedbackLive = Layer.effect(
           for (const row of rows) {
             transactionals.set(row.id, {
               ...makeFlags(row),
+              bccEmails: row.bcc_emails ?? [],
+              ccEmails: row.cc_emails ?? [],
               id: row.id,
               toEmail: row.to_email,
             });

@@ -1,5 +1,6 @@
 import { CampaignIdSchema } from "@repo/domain";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
@@ -800,5 +801,84 @@ describe("Organization settings", () => {
 
     expect(alert.textContent).toBe("Use at most 2000 characters.");
     expect(saves).toBe(0);
+  });
+
+  it("saves transactional body retention (0-365 days), shows the 0-day immediate redact chip, and validates bounds", async () => {
+    const saved: number[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.put(
+        `*/api/organizations/${BOLT.id}/transactional-settings`,
+        async ({ request }) => {
+          const body = Schema.decodeUnknownSync(
+            Schema.Struct({ bodyRetentionDays: Schema.Number })
+          )(await request.json());
+
+          saved.push(body.bodyRetentionDays);
+
+          return HttpResponse.json({
+            ...BOLT,
+            transactionalBodyRetentionDays: body.bodyRetentionDays,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const section = await screen.findByRole("region", {
+      name: "Transactional messages",
+    });
+
+    const input = within(section).getByLabelText("Body retention (0–365 days)");
+
+    fireEvent.change(input, { target: { value: "400" } });
+    fireEvent.click(
+      within(section).getByRole("button", { name: "Save changes" })
+    );
+
+    await within(section).findByText("Enter a whole number from 0 to 365.");
+    expect(saved).toStrictEqual([]);
+
+    fireEvent.change(input, { target: { value: "0" } });
+    expect(
+      within(section).getByText("Immediate redact-on-delivery")
+    ).toBeDefined();
+
+    fireEvent.click(
+      within(section).getByRole("button", { name: "Save changes" })
+    );
+
+    await screen.findByText("Saved transactional body retention");
+    expect(saved).toStrictEqual([0]);
+  });
+
+  it("shows read-only transactional body retention for non-admin members", async () => {
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([
+          {
+            ...BOLT,
+            role: "member",
+            transactionalBodyRetentionDays: 0,
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const section = await screen.findByRole("region", {
+      name: "Transactional messages",
+    });
+
+    expect(within(section).getByText("0 days")).toBeDefined();
+    expect(
+      within(section).getByText("Immediate redact-on-delivery")
+    ).toBeDefined();
+    expect(
+      within(section).queryByRole("button", { name: "Save changes" })
+    ).toBeNull();
   });
 });

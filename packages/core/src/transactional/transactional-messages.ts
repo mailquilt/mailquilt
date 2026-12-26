@@ -3,12 +3,17 @@ import type {
   ProviderConnectionId,
   ProviderConnectionNotFound,
   RecipientSuppressed,
+  StoredTransactionalAttachmentValue,
   TemplateId,
   TemplateNotFound,
+  TransactionalAttachmentMetadataValue,
+  TransactionalBodyRedacted,
   TransactionalMessage,
   TransactionalMessageAccepted,
   TransactionalMessageId,
+  TransactionalMessageNotFailed,
   TransactionalMessageNotFound,
+  TransactionalMessageNotScheduled,
   TransactionalMessagePage,
   TransactionalMessageStatus,
   TransactionalSuppressionReason,
@@ -19,7 +24,7 @@ import type { Types } from "effect";
 
 import {
   isOrganizationBillingReadOnly,
-  recordHostedAcceptedSend,
+  recordHostedAcceptedSends,
   requireSoftBufferVolumeAvailable,
 } from "../billing/billing.ts";
 import {
@@ -30,7 +35,10 @@ import { scrubLogText } from "../observability/log-scrub.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
-import type { OutgoingEmail } from "../providers/provider-port.ts";
+import type {
+  OutgoingAttachment,
+  OutgoingEmail,
+} from "../providers/provider-port.ts";
 import {
   CREDENTIAL_RELOAD_WAIT_THRESHOLD,
   sendingRateOf,
@@ -51,7 +59,14 @@ const MINUTE_MILLIS = 60_000;
 
 const CLAIM_EXPIRY = Duration.minutes(2);
 
-interface NewTransactionalMessageRecord {
+/** Fields persisted when creating one new Transactional Message row. */
+export interface NewTransactionalMessageRecord {
+  readonly attachmentMetadata?: readonly TransactionalAttachmentMetadataValue[];
+  readonly attachments?: readonly StoredTransactionalAttachmentValue[] | null;
+  readonly bccEmails?: readonly string[];
+  readonly bodyRetentionDays?: number | null;
+  readonly ccEmails?: readonly string[];
+  readonly customHeaders?: Readonly<Record<string, string>>;
   readonly fromEmail: string;
   readonly fromName: string | null;
   readonly html: string;
@@ -59,7 +74,10 @@ interface NewTransactionalMessageRecord {
   readonly idempotencyKey: string | null;
   readonly now: DateTime.Utc;
   readonly providerConnectionId: ProviderConnectionId;
+  readonly replayedFromMessageId?: TransactionalMessageId | null;
   readonly replyTo: string | null;
+  readonly sandbox?: boolean;
+  readonly scheduledFor?: DateTime.Utc | null;
   readonly subject: string;
   readonly templateId: TemplateId | null;
   readonly text: string;
@@ -68,13 +86,19 @@ interface NewTransactionalMessageRecord {
 
 /** Stored Transactional Message fields needed by the delivery worker. */
 export interface QueuedTransactionalMessage {
+  readonly attachments: readonly StoredTransactionalAttachmentValue[] | null;
+  readonly bccEmails: readonly string[];
+  readonly ccEmails: readonly string[];
   readonly claimedAt: DateTime.Utc | null;
+  readonly customHeaders: Readonly<Record<string, string>>;
   readonly fromEmail: string;
   readonly fromName: string | null;
   readonly html: string;
   readonly id: TransactionalMessageId;
   readonly providerConnectionId: ProviderConnectionId | null;
   readonly replyTo: string | null;
+  readonly sandbox: boolean;
+  readonly scheduledFor: DateTime.Utc | null;
   readonly status: TransactionalMessageStatus;
   readonly subject: string;
   readonly text: string;
@@ -86,7 +110,29 @@ export interface QueuedTransactionalMessageMetadata {
   readonly claimedAt: DateTime.Utc | null;
   readonly id: TransactionalMessageId;
   readonly providerConnectionId: ProviderConnectionId | null;
+  readonly sandbox: boolean;
+  readonly scheduledFor: DateTime.Utc | null;
   readonly status: TransactionalMessageStatus;
+}
+
+/** Stored failed Transactional Message fields loaded for 1-click replay. */
+export interface ReplayableTransactionalMessage {
+  readonly attachmentMetadata: readonly TransactionalAttachmentMetadataValue[];
+  readonly attachments: readonly StoredTransactionalAttachmentValue[] | null;
+  readonly bccEmails: readonly string[];
+  readonly bodyRetentionDays: number;
+  readonly ccEmails: readonly string[];
+  readonly customHeaders: Readonly<Record<string, string>>;
+  readonly fromEmail: string;
+  readonly fromName: string | null;
+  readonly html: string;
+  readonly id: TransactionalMessageId;
+  readonly providerConnectionId: ProviderConnectionId | null;
+  readonly replyTo: string | null;
+  readonly subject: string;
+  readonly templateId: TemplateId | null;
+  readonly text: string;
+  readonly toEmail: string;
 }
 
 /** Result of atomically claiming a Transactional Message and returning its payload in one statement. */
@@ -95,7 +141,7 @@ export interface TransactionalClaimWithPayloadResult {
   readonly outcome: TransactionalClaimResult;
 }
 
-/** Outcome of atomically claiming a queued Transactional Message for delivery. */
+/** Outcome of atomically claiming a queued or scheduled Transactional Message for delivery. */
 export type TransactionalClaimResult =
   | "claimed"
   | "queued"
@@ -104,6 +150,12 @@ export type TransactionalClaimResult =
   | "suppressed"
   | "stale_failed"
   | "still_sending";
+
+/** Options passed when claiming a Transactional Message for delivery. */
+export interface TransactionalClaimOptions {
+  readonly expectedScheduledFor?: DateTime.Utc | undefined;
+  readonly onlyIfSending?: boolean | undefined;
+}
 
 /** Which page of Transactional Messages to list (ADR 0008, ADR 0025). */
 export interface TransactionalMessageFilter {
@@ -151,18 +203,55 @@ export class TransactionalMessages extends Context.Service<
       CurrentOrganization
     >;
     /**
+     * Checks whether any address in `emails` (case-insensitive) has a bounce
+     * or complaint Suppression in the current Organization.
+     */
+    readonly findBlockingSuppressionForAny?: (
+      emails: readonly string[]
+    ) => Effect.Effect<
+      Option.Option<TransactionalSuppressionReason>,
+      never,
+      CurrentOrganization
+    >;
+    /**
      * In one transaction: verifies the Organization is not suspended, re-checks
-     * bounce/complaint Suppressions, clears any expired row holding the same
-     * `idempotencyKey`, validates `providerConnectionId` and optional
-     * `templateId`, inserts the `trx_…` row (or returns an existing unexpired
-     * idempotent row on race), and calls `enqueue(id)` only when a new row was
-     * inserted.
+     * bounce/complaint Suppressions across `to`, `cc`, and `bcc`, clears any
+     * expired row holding the same `idempotencyKey`, validates
+     * `providerConnectionId` and optional `templateId`, resolves effective body
+     * retention days, inserts the `trx_…` row (or returns an existing unexpired
+     * idempotent row on race), and calls `enqueue(id)` only when a new
+     * non-sandbox row was inserted.
      */
     readonly createAndEnqueue: (
       record: NewTransactionalMessageRecord,
       enqueue: (id: TransactionalMessageId) => Effect.Effect<void>
     ) => Effect.Effect<
       TransactionalMessageAccepted,
+      | OrganizationSuspended
+      | ProviderConnectionNotFound
+      | TemplateNotFound
+      | RecipientSuppressed,
+      CurrentOrganization
+    >;
+    /**
+     * Atomically validates and persists a batch of 1–100 Transactional Messages
+     * in one Postgres transaction, calling `enqueueImmediate` for newly created
+     * immediate messages and `scheduleDelayed` for newly created scheduled
+     * messages (never enqueueing sandbox messages or idempotent replays).
+     */
+    readonly createBatchAndEnqueue?: (
+      records: readonly NewTransactionalMessageRecord[],
+      enqueueImmediate: (
+        ids: readonly TransactionalMessageId[]
+      ) => Effect.Effect<void>,
+      scheduleDelayed: (
+        entries: readonly {
+          readonly id: TransactionalMessageId;
+          readonly scheduledFor: DateTime.Utc;
+        }[]
+      ) => Effect.Effect<void>
+    ) => Effect.Effect<
+      readonly TransactionalMessageAccepted[],
       | OrganizationSuspended
       | ProviderConnectionNotFound
       | TemplateNotFound
@@ -177,6 +266,47 @@ export class TransactionalMessages extends Context.Service<
       TransactionalMessageNotFound,
       CurrentOrganization
     >;
+    /**
+     * Updates a `scheduled` Transactional Message's `scheduled_for` timestamp
+     * and schedules a new delayed queue job in one transaction (ADR 0017).
+     */
+    readonly reschedule?: (
+      id: TransactionalMessageId,
+      sendAt: DateTime.Utc,
+      now: DateTime.Utc,
+      schedule: (at: DateTime.Utc) => Effect.Effect<void>
+    ) => Effect.Effect<
+      TransactionalMessage,
+      TransactionalMessageNotFound | TransactionalMessageNotScheduled,
+      CurrentOrganization
+    >;
+    /**
+     * Transitions a `scheduled` Transactional Message to `cancelled`
+     * (idempotently returning an already-cancelled message), applying 0-day
+     * immediate redaction or scheduling retention redaction.
+     */
+    readonly cancel?: (
+      id: TransactionalMessageId,
+      now: DateTime.Utc
+    ) => Effect.Effect<
+      TransactionalMessage,
+      TransactionalMessageNotFound | TransactionalMessageNotScheduled,
+      CurrentOrganization
+    >;
+    /**
+     * Loads a `failed` Transactional Message's unredacted payload for 1-click
+     * replay, rejecting non-failed messages (`TransactionalMessageNotFailed`)
+     * and redacted bodies (`TransactionalBodyRedacted`).
+     */
+    readonly loadForReplay?: (
+      id: TransactionalMessageId
+    ) => Effect.Effect<
+      ReplayableTransactionalMessage,
+      | TransactionalMessageNotFound
+      | TransactionalMessageNotFailed
+      | TransactionalBodyRedacted,
+      CurrentOrganization
+    >;
     /** Loads one Transactional Message's rendered payload for background delivery. */
     readonly loadForDelivery: (
       id: TransactionalMessageId
@@ -185,7 +315,7 @@ export class TransactionalMessages extends Context.Service<
       never,
       CurrentOrganization
     >;
-    /** Loads only delivery scheduling metadata without reading TOASTed `html`/`text` columns. */
+    /** Loads only delivery scheduling metadata without reading TOASTed `html`/`text`/`attachments` columns. */
     readonly loadMetadataForDelivery?: (
       id: TransactionalMessageId
     ) => Effect.Effect<
@@ -194,16 +324,16 @@ export class TransactionalMessages extends Context.Service<
       CurrentOrganization
     >;
     /**
-     * Atomically moves a `queued` message to `sending` (when the Organization
-     * is not suspended and the recipient is not bounce/complaint Suppressed),
-     * fails a `queued` message if suspended/suppressed, or settles a stale
-     * `sending` claim older than `staleBefore`.
+     * Atomically moves a `queued` or matching `scheduled` message to `sending`
+     * (when the Organization is not suspended and no recipient is
+     * bounce/complaint Suppressed), fails it if suspended/suppressed, or
+     * settles a stale `sending` claim older than `staleBefore`.
      */
     readonly claim: (
       id: TransactionalMessageId,
       now: DateTime.Utc,
       staleBefore: DateTime.Utc,
-      options?: { readonly onlyIfSending?: boolean }
+      options?: TransactionalClaimOptions
     ) => Effect.Effect<TransactionalClaimResult, never, CurrentOrganization>;
     /**
      * Same as `claim`, returning the claimed message's delivery payload via
@@ -214,19 +344,19 @@ export class TransactionalMessages extends Context.Service<
       id: TransactionalMessageId,
       now: DateTime.Utc,
       staleBefore: DateTime.Utc,
-      options?: { readonly onlyIfSending?: boolean }
+      options?: TransactionalClaimOptions
     ) => Effect.Effect<
       TransactionalClaimWithPayloadResult,
       never,
       CurrentOrganization
     >;
-    /** Marks a claimed message `sent` with the Provider's message ID. */
+    /** Marks a claimed message `sent` with the Provider's message ID, immediately redacting bodies when `body_retention_days = 0`. */
     readonly recordSent: (
       id: TransactionalMessageId,
       providerMessageId: string,
       at: DateTime.Utc
     ) => Effect.Effect<void, never, CurrentOrganization>;
-    /** Marks a queued or claimed message `failed` with its failure reason and detail. */
+    /** Marks a queued or claimed message `failed` with its failure reason and detail, applying `body_retention_days`. */
     readonly recordFailed: (
       id: TransactionalMessageId,
       failure: SendFailed,
@@ -241,6 +371,12 @@ export class TransactionalMessages extends Context.Service<
     readonly pruneExpiredIdempotencyKeys: (
       now: DateTime.Utc
     ) => Effect.Effect<number>;
+    /**
+     * Redacts `html`, `text`, and `attachments` on terminal Transactional
+     * Messages whose `body_redact_after <= now` in bounded chunks while
+     * preserving delivery metadata and bounce/complaint correlation.
+     */
+    readonly redactExpiredBodies?: (now: DateTime.Utc) => Effect.Effect<number>;
   }
 >()("@repo/core/TransactionalMessages") {}
 
@@ -282,12 +418,19 @@ export const getTransactionalMessage = (id: TransactionalMessageId) =>
     return yield* messages.get(id);
   });
 
-const claimAndFail = (messageId: TransactionalMessageId, failure: SendFailed) =>
+const claimAndFail = (
+  messageId: TransactionalMessageId,
+  failure: SendFailed,
+  expectedScheduledFor?: DateTime.Utc
+) =>
   Effect.gen(function* claimThenFail() {
     const messages = yield* TransactionalMessages;
     const now = yield* DateTime.now;
     const staleBefore = DateTime.subtractDuration(now, CLAIM_EXPIRY);
-    const claimed = yield* messages.claim(messageId, now, staleBefore);
+
+    const claimed = yield* messages.claim(messageId, now, staleBefore, {
+      expectedScheduledFor,
+    });
 
     if (claimed === "still_sending") {
       return yield* new BatchStillSending();
@@ -301,7 +444,8 @@ const claimAndFail = (messageId: TransactionalMessageId, failure: SendFailed) =>
 const waitForTransactionalSendSlot = (
   connectionId: ProviderConnectionId,
   rate: Option.Option<number>,
-  messageId: TransactionalMessageId
+  messageId: TransactionalMessageId,
+  expectedScheduledFor?: DateTime.Utc
 ) =>
   Effect.gen(function* waitTransactionalSlot() {
     if (Option.isNone(rate)) {
@@ -314,7 +458,11 @@ const waitForTransactionalSendSlot = (
     const slot = yield* connections.takeSendSlot(connectionId, interval, now);
 
     if (Option.isNone(slot)) {
-      yield* claimAndFail(messageId, CONNECTION_REMOVED_FAILURE);
+      yield* claimAndFail(
+        messageId,
+        CONNECTION_REMOVED_FAILURE,
+        expectedScheduledFor
+      );
 
       return { _tag: "aborted" as const };
     }
@@ -338,13 +486,43 @@ const waitForTransactionalSendSlot = (
     return { _tag: "ready" as const, shouldReloadCredentials: false };
   });
 
-const ensureSoftBufferOrFail = (messageId: TransactionalMessageId) =>
+const ensureSoftBufferOrFail = (
+  messageId: TransactionalMessageId,
+  expectedScheduledFor?: DateTime.Utc
+) =>
   requireSoftBufferVolumeAvailable.pipe(
     Effect.as(true),
     Effect.catchTag("PlanVolumeLimitReached", () =>
-      claimAndFail(messageId, VOLUME_SOFT_BUFFER_FAILURE).pipe(Effect.as(false))
+      claimAndFail(
+        messageId,
+        VOLUME_SOFT_BUFFER_FAILURE,
+        expectedScheduledFor
+      ).pipe(Effect.as(false))
     )
   );
+
+const toOutgoingAttachments = (
+  stored: readonly StoredTransactionalAttachmentValue[] | null
+) => {
+  if (stored === null || stored.length === 0) {
+    return;
+  }
+
+  return stored.map((attachment) => {
+    const mapped: Types.Mutable<OutgoingAttachment> = {
+      contentBase64: attachment.contentBase64,
+      contentType: attachment.contentType,
+      disposition: attachment.disposition,
+      filename: attachment.filename,
+    };
+
+    if (attachment.contentId !== null) {
+      mapped.contentId = attachment.contentId;
+    }
+
+    return mapped;
+  });
+};
 
 const buildOutgoingTransactionalEmail = (
   organizationId: SendTransactionalMessage["organizationId"],
@@ -363,9 +541,25 @@ const buildOutgoingTransactionalEmail = (
       to: row.toEmail,
     };
 
+    if (row.ccEmails.length > 0) {
+      email.cc = row.ccEmails;
+    }
+
+    if (row.bccEmails.length > 0) {
+      email.bcc = row.bccEmails;
+    }
+
     if (row.replyTo !== null) {
       email.replyTo = row.replyTo;
     }
+
+    const attachments = toOutgoingAttachments(row.attachments);
+
+    if (attachments !== undefined) {
+      email.attachments = attachments;
+    }
+
+    const headers = new Map<string, string>(Object.entries(row.customHeaders));
 
     if (active.provider === "smtp") {
       const target = {
@@ -373,12 +567,10 @@ const buildOutgoingTransactionalEmail = (
         messageId: row.id,
       };
 
-      email.headers = {
-        [SMTP_FEEDBACK_HEADER]: yield* signSmtpFeedbackToken(
-          organizationId,
-          target
-        ),
-      };
+      headers.set(
+        SMTP_FEEDBACK_HEADER,
+        yield* signSmtpFeedbackToken(organizationId, target)
+      );
 
       const envelopeFrom = yield* buildSmtpBounceEnvelope(
         organizationId,
@@ -389,6 +581,10 @@ const buildOutgoingTransactionalEmail = (
       if (envelopeFrom !== undefined) {
         email.envelopeFrom = envelopeFrom;
       }
+    }
+
+    if (headers.size > 0) {
+      email.headers = Object.fromEntries(headers);
     }
 
     return email;
@@ -444,14 +640,19 @@ const claimDeliveryRow = (
   claimTime: DateTime.Utc,
   staleBefore: DateTime.Utc,
   useSlimClaim: boolean,
-  loadedFull: QueuedTransactionalMessage | undefined
+  loadedFull: QueuedTransactionalMessage | undefined,
+  expectedScheduledFor?: DateTime.Utc
 ) =>
   Effect.gen(function* claimRow() {
     if (useSlimClaim && messages.claimWithPayload !== undefined) {
-      return yield* messages.claimWithPayload(id, claimTime, staleBefore);
+      return yield* messages.claimWithPayload(id, claimTime, staleBefore, {
+        expectedScheduledFor,
+      });
     }
 
-    const outcome = yield* messages.claim(id, claimTime, staleBefore);
+    const outcome = yield* messages.claim(id, claimTime, staleBefore, {
+      expectedScheduledFor,
+    });
 
     return {
       message: loadedFull,
@@ -459,11 +660,27 @@ const claimDeliveryRow = (
     } satisfies TransactionalClaimWithPayloadResult;
   });
 
+const isTerminalTransactionalStatus = (status: TransactionalMessageStatus) =>
+  status === "sent" ||
+  status === "failed" ||
+  status === "cancelled" ||
+  status === "sandbox";
+
+const matchesScheduledTarget = (
+  rowScheduledFor: DateTime.Utc | null,
+  expectedScheduledFor: DateTime.Utc | undefined
+) =>
+  rowScheduledFor !== null &&
+  expectedScheduledFor !== undefined &&
+  DateTime.toEpochMillis(rowScheduledFor) ===
+    DateTime.toEpochMillis(expectedScheduledFor);
+
 /**
- * Delivers one queued Transactional Message (`trx_…`) through `sendThrough`
- * (ADR 0015), honoring `send_slots` throttling (ADR 0018) and at-most-once
- * claiming (ADR 0014). Retries transient `SendDeferred` responses up to
- * `QUEUE_RETRIES` before recording the message `failed`.
+ * Delivers one queued or scheduled Transactional Message (`trx_…`) through
+ * `sendThrough` (ADR 0015), honoring `send_slots` throttling (ADR 0018),
+ * schedule-timestamp verification (ADR 0017), and at-most-once claiming
+ * (ADR 0014). Retries transient `SendDeferred` responses up to `QUEUE_RETRIES`
+ * before recording the message `failed`.
  */
 export const deliverTransactionalMessage = (
   message: SendTransactionalMessage,
@@ -485,12 +702,23 @@ export const deliverTransactionalMessage = (
 
     const { loadedFull, meta: rowMeta } = target.value;
 
-    if (rowMeta.status === "sent" || rowMeta.status === "failed") {
+    if (isTerminalTransactionalStatus(rowMeta.status) || rowMeta.sandbox) {
+      return;
+    }
+
+    if (
+      rowMeta.status === "scheduled" &&
+      !matchesScheduledTarget(rowMeta.scheduledFor, message.scheduledFor)
+    ) {
       return;
     }
 
     if (yield* isOrganizationBillingReadOnly) {
-      return yield* claimAndFail(rowMeta.id, BILLING_READ_ONLY_FAILURE);
+      return yield* claimAndFail(
+        rowMeta.id,
+        BILLING_READ_ONLY_FAILURE,
+        message.scheduledFor
+      );
     }
 
     if (rowMeta.status === "sending") {
@@ -498,6 +726,7 @@ export const deliverTransactionalMessage = (
       const staleBefore = DateTime.subtractDuration(now, CLAIM_EXPIRY);
 
       const state = yield* messages.claim(rowMeta.id, now, staleBefore, {
+        expectedScheduledFor: message.scheduledFor,
         onlyIfSending: true,
       });
 
@@ -511,10 +740,14 @@ export const deliverTransactionalMessage = (
     }
 
     if (rowMeta.providerConnectionId === null) {
-      return yield* claimAndFail(rowMeta.id, CONNECTION_REMOVED_FAILURE);
+      return yield* claimAndFail(
+        rowMeta.id,
+        CONNECTION_REMOVED_FAILURE,
+        message.scheduledFor
+      );
     }
 
-    if (!(yield* ensureSoftBufferOrFail(rowMeta.id))) {
+    if (!(yield* ensureSoftBufferOrFail(rowMeta.id, message.scheduledFor))) {
       return;
     }
 
@@ -540,7 +773,11 @@ export const deliverTransactionalMessage = (
     const initial = yield* loadConnection(rowMeta.providerConnectionId);
 
     if (initial._tag === "unavailable") {
-      return yield* claimAndFail(rowMeta.id, initial.failure);
+      return yield* claimAndFail(
+        rowMeta.id,
+        initial.failure,
+        message.scheduledFor
+      );
     }
 
     const rate = yield* sendingRateOf(initial.opened);
@@ -548,7 +785,8 @@ export const deliverTransactionalMessage = (
     const slotOutcome = yield* waitForTransactionalSendSlot(
       initial.opened.connection.id,
       rate,
-      rowMeta.id
+      rowMeta.id,
+      message.scheduledFor
     );
 
     if (slotOutcome._tag === "aborted") {
@@ -566,7 +804,8 @@ export const deliverTransactionalMessage = (
       claimTime,
       staleBefore,
       useSlimClaim,
-      loadedFull
+      loadedFull,
+      message.scheduledFor
     );
 
     if (claimed === "still_sending") {
@@ -636,7 +875,9 @@ export const deliverTransactionalMessage = (
               messages.recordSent(row.id, sent.messageId, at)
             ),
             Effect.andThen(
-              recordHostedAcceptedSend.pipe(
+              recordHostedAcceptedSends(
+                1 + row.ccEmails.length + row.bccEmails.length
+              ).pipe(
                 catchNonInterruptCause((cause) =>
                   Effect.logWarning(
                     "Failed to record hosted send usage after transactional message committed",
@@ -669,5 +910,24 @@ export const pruneExpiredTransactionalIdempotencyKeys = Effect.gen(
     const now = yield* DateTime.now;
 
     return yield* messages.pruneExpiredIdempotencyKeys(now);
+  }
+);
+
+/**
+ * Redacts expired rendered bodies and attachments on terminal Transactional
+ * Messages whose retention window (`1–365` days) has elapsed, preserving
+ * delivery metadata and bounce/complaint correlation.
+ */
+export const redactExpiredTransactionalBodies = Effect.gen(
+  function* redactExpiredBodiesJob() {
+    const messages = yield* TransactionalMessages;
+
+    if (messages.redactExpiredBodies === undefined) {
+      return 0;
+    }
+
+    const now = yield* DateTime.now;
+
+    return yield* messages.redactExpiredBodies(now);
   }
 );

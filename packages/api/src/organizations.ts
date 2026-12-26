@@ -14,6 +14,7 @@ import {
   updatePostalAddress,
   updateRecipientSettings,
   updateTrackingDomain,
+  updateTransactionalSettings,
   verifyTrackingDomain,
 } from "@repo/core";
 import { CLOUDFLARE_DNS_PUSH_LIMIT } from "@repo/domain";
@@ -70,6 +71,12 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("updateRecipientSettings", ({ params, payload }) =>
         updateRecipientSettings(payload).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("updateTransactionalSettings", ({ params, payload }) =>
+        updateTransactionalSettings(payload).pipe(
           asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )

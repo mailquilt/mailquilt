@@ -34,7 +34,7 @@ import type {
   TemplateVersionId,
   TransactionalMessageId,
 } from "@repo/domain";
-import { Effect, Redacted, Stream } from "effect";
+import { DateTime, Effect, Redacted, Stream } from "effect";
 import { HttpApi } from "effect/http-api";
 
 import { uniqueEmail } from "./accounts.ts";
@@ -1637,6 +1637,15 @@ export const ENDPOINT_MATRIX = {
         },
       }),
   },
+  "PUT /api/organizations/:organizationId/transactional-settings": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.organizations.updateTransactionalSettings({
+        params: { organizationId },
+        payload: { bodyRetentionDays: 14 },
+      }),
+  },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId":
     {
       access: "session-only",
@@ -1746,6 +1755,24 @@ export const ENDPOINT_MATRIX = {
       }),
     scopes: ["transactional:send"],
   },
+  "POST /api/organizations/:organizationId/transactional/send-batch": {
+    access: "api-key",
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.transactional.sendBatch({
+        params: { organizationId },
+        payload: {
+          messages: [
+            {
+              html: "<p>Matrix batch transactional</p>",
+              subject: "Matrix Batch Transactional",
+              to: "recipient@example.com",
+            },
+          ],
+        },
+      }),
+    scopes: ["transactional:send"],
+  },
   "GET /api/organizations/:organizationId/transactional": {
     access: "api-key",
     role: "member",
@@ -1764,6 +1791,37 @@ export const ENDPOINT_MATRIX = {
         params: { messageId: transactionalMessageId, organizationId },
       }),
     scopes: ["transactional:read"],
+  },
+  "PATCH /api/organizations/:organizationId/transactional/:messageId/schedule":
+    {
+      access: "api-key",
+      role: "member",
+      call: (client, { organizationId, transactionalMessageId }) =>
+        client.transactional.reschedule({
+          params: { messageId: transactionalMessageId, organizationId },
+          payload: {
+            sendAt: DateTime.makeUnsafe("2099-01-01T12:00:00.000Z"),
+          },
+        }),
+      scopes: ["transactional:send"],
+    },
+  "POST /api/organizations/:organizationId/transactional/:messageId/cancel": {
+    access: "api-key",
+    role: "member",
+    call: (client, { organizationId, transactionalMessageId }) =>
+      client.transactional.cancel({
+        params: { messageId: transactionalMessageId, organizationId },
+      }),
+    scopes: ["transactional:send"],
+  },
+  "POST /api/organizations/:organizationId/transactional/:messageId/replay": {
+    access: "api-key",
+    role: "member",
+    call: (client, { organizationId, transactionalMessageId }) =>
+      client.transactional.replay({
+        params: { messageId: transactionalMessageId, organizationId },
+      }),
+    scopes: ["transactional:send"],
   },
   "PUT /api/organizations/:organizationId/segments/:segmentId": {
     access: "api-key",

@@ -457,6 +457,7 @@ export const makeBillingAccountMethods = (deps: {
                 trackingDomain: null,
                 trackingDomainLastCheck: null,
                 trackingDomainVerifiedAt: null,
+                transactionalBodyRetentionDays: 30,
               }).pipe(Effect.orDie);
 
               usageFlusher.invalidateAccountCache(account.id);

@@ -80,6 +80,18 @@ const MAX_API_BODY_SIZE = ByteSize.kibibytes(64);
 
 const MAX_CONTENT_API_BODY_SIZE = ByteSize.mebibytes(1);
 
+const MAX_TRANSACTIONAL_API_BODY_SIZE = ByteSize.mebibytes(15);
+
+const TRANSACTIONAL_API_BODY_ROUTES: readonly {
+  readonly method: "POST";
+  readonly pattern: RegExp;
+}[] = [
+  {
+    method: "POST",
+    pattern: /^\/api\/organizations\/[^/]+\/transactional\/send(?:-batch)?$/u,
+  },
+];
+
 const CONTENT_API_BODY_ROUTES: readonly {
   readonly method: "POST" | "PUT";
   readonly pattern: RegExp;
@@ -112,11 +124,12 @@ const CONTENT_API_BODY_ROUTES: readonly {
     method: "POST",
     pattern: /^\/api\/organizations\/[^/]+\/automations\/[^/]+\/test-send$/u,
   },
-  {
-    method: "POST",
-    pattern: /^\/api\/organizations\/[^/]+\/transactional\/send$/u,
-  },
 ];
+
+const isTransactionalApiBodyRoute = (method: string, pathname: string) =>
+  TRANSACTIONAL_API_BODY_ROUTES.some(
+    (route) => route.method === method && route.pattern.test(pathname)
+  );
 
 const isContentApiBodyRoute = (method: string, pathname: string) =>
   CONTENT_API_BODY_ROUTES.some(
@@ -133,9 +146,13 @@ const ApiBodySizeMiddleware = HttpRouter.middleware(
           const request = yield* HttpServerRequest.HttpServerRequest;
           const pathname = extractRequestPathname(request);
 
-          const limit = isContentApiBodyRoute(request.method, pathname)
-            ? MAX_CONTENT_API_BODY_SIZE
-            : MAX_API_BODY_SIZE;
+          let limit = MAX_API_BODY_SIZE;
+
+          if (isTransactionalApiBodyRoute(request.method, pathname)) {
+            limit = MAX_TRANSACTIONAL_API_BODY_SIZE;
+          } else if (isContentApiBodyRoute(request.method, pathname)) {
+            limit = MAX_CONTENT_API_BODY_SIZE;
+          }
 
           return yield* httpEffect.pipe(
             Effect.provideService(HttpIncomingMessage.MaxBodySize, limit)

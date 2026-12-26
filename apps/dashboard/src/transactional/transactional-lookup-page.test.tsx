@@ -67,6 +67,18 @@ const makeTemplate = () => ({
 });
 
 interface MessageFixture {
+  readonly attachments: readonly {
+    readonly contentId: string | null;
+    readonly contentType: string;
+    readonly disposition: "attachment" | "inline";
+    readonly filename: string;
+    readonly sizeBytes: number;
+  }[];
+  readonly bcc: readonly string[];
+  readonly bodyRedactedAt: string | null;
+  readonly bodyRetentionDays: number;
+  readonly cancelledAt: string | null;
+  readonly cc: readonly string[];
   readonly complainedAt: string | null;
   readonly createdAt: string;
   readonly failedAt: string | null;
@@ -83,13 +95,24 @@ interface MessageFixture {
     | null;
   readonly from: { readonly email: string; readonly name: string | null };
   readonly hardBouncedAt: string | null;
+  readonly headers: Readonly<Record<string, string>>;
   readonly id: typeof MSG_1;
   readonly providerConnectionId: string | null;
   readonly providerMessageId: string | null;
+  readonly replayedFromMessageId: typeof MSG_1 | null;
   readonly replyTo: string | null;
+  readonly sandbox: boolean;
+  readonly scheduledFor: string | null;
   readonly sentAt: string | null;
   readonly softBouncedAt: string | null;
-  readonly status: "failed" | "queued" | "sending" | "sent";
+  readonly status:
+    | "cancelled"
+    | "failed"
+    | "queued"
+    | "sandbox"
+    | "scheduled"
+    | "sending"
+    | "sent";
   readonly subject: string;
   readonly templateId: typeof TEMPLATE_ID | null;
   readonly to: string;
@@ -97,6 +120,12 @@ interface MessageFixture {
 }
 
 const makeMessage = (overrides: Partial<MessageFixture> = {}) => ({
+  attachments: [],
+  bcc: [],
+  bodyRedactedAt: null,
+  bodyRetentionDays: 30,
+  cancelledAt: null,
+  cc: [],
   complainedAt: null,
   createdAt: "2026-12-20T10:00:00.000Z",
   failedAt: null,
@@ -104,10 +133,14 @@ const makeMessage = (overrides: Partial<MessageFixture> = {}) => ({
   failureReason: null,
   from: { email: "no-reply@fernhill.co", name: "Fernhill" },
   hardBouncedAt: null,
+  headers: {},
   id: MSG_1,
   providerConnectionId: PROVIDER_ID,
   providerMessageId: "<msg-123@smtp.fernhill.co>",
+  replayedFromMessageId: null,
   replyTo: null,
+  sandbox: false,
+  scheduledFor: null,
   sentAt: "2026-12-20T10:00:02.000Z",
   softBouncedAt: null,
   status: "sent",
@@ -344,7 +377,7 @@ describe("Transactional page", () => {
           );
 
           return HttpResponse.json(
-            { id: MSG_1, status: "queued" },
+            { id: MSG_1, sandbox: false, scheduledFor: null, status: "queued" },
             { status: 202 }
           );
         }

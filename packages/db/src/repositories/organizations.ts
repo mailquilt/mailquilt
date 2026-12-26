@@ -9,6 +9,7 @@ import {
   AddressCheckSettingsSchema,
   BillingStatusSchema,
   DEFAULT_RECIPIENT_LOCALE,
+  DEFAULT_TRANSACTIONAL_BODY_RETENTION_DAYS,
   InstanceOrganization,
   newMemberId,
   newOrganizationId,
@@ -148,6 +149,7 @@ const decodeOrganizationRow = (row: {
   readonly trackingDomain: string | null;
   readonly trackingDomainLastCheck: unknown;
   readonly trackingDomainVerifiedAt: Date | null;
+  readonly transactionalBodyRetentionDays: number;
 }) =>
   Effect.gen(function* toOrganization() {
     const trackingDomainLastCheck =
@@ -169,6 +171,7 @@ const decodeOrganizationRow = (row: {
       trackingDomain: row.trackingDomain,
       trackingDomainLastCheck,
       trackingDomainVerifiedAt: toNullableUtc(row.trackingDomainVerifiedAt),
+      transactionalBodyRetentionDays: row.transactionalBodyRetentionDays,
     });
   });
 
@@ -185,6 +188,7 @@ const ORGANIZATION_COLUMNS = {
   trackingDomain: organizations.trackingDomain,
   trackingDomainLastCheck: organizations.trackingDomainLastCheck,
   trackingDomainVerifiedAt: organizations.trackingDomainVerifiedAt,
+  transactionalBodyRetentionDays: organizations.transactionalBodyRetentionDays,
 } as const;
 
 /**
@@ -261,6 +265,8 @@ export const OrganizationsLive = Layer.effect(
                 trackingDomain: null,
                 trackingDomainLastCheck: null,
                 trackingDomainVerifiedAt: null,
+                transactionalBodyRetentionDays:
+                  DEFAULT_TRANSACTIONAL_BODY_RETENTION_DAYS,
               });
             })
           )
@@ -519,6 +525,54 @@ export const OrganizationsLive = Layer.effect(
                   role,
                 }).pipe(Effect.orDie);
               })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      updateTransactionalSettings: ({ bodyRetentionDays }) =>
+        Effect.gen(function* updateTransactionalSettings() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(
+                function* updateTransactionalSettingsInsideTransaction() {
+                  // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                  const { role } = yield* requireActingRole(
+                    db,
+                    organizationId,
+                    actorId,
+                    "admin",
+                    "no key update"
+                  );
+
+                  const [row] = yield* db
+                    .update(organizations)
+                    .set({
+                      transactionalBodyRetentionDays: bodyRetentionDays,
+                      updatedAt: sql`now()`,
+                    })
+                    .where(eq(organizations.id, organizationId))
+                    .returning(ORGANIZATION_COLUMNS)
+                    .pipe(Effect.orDie);
+
+                  if (row === undefined) {
+                    return yield* new OrganizationNotFound();
+                  }
+
+                  const ownBillingAccount = yield* isOwnBillingAccount(
+                    row.billingAccountId,
+                    actorId
+                  );
+
+                  return yield* decodeOrganizationRow({
+                    ...row,
+                    ownBillingAccount,
+                    role,
+                  }).pipe(Effect.orDie);
+                }
+              )
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),

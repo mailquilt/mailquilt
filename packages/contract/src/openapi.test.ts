@@ -120,9 +120,13 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["templates.remove", ["templates:write", "campaigns:write"]],
   ["templates.rollback", ["templates:write", "campaigns:write"]],
   ["templates.update", ["templates:write", "campaigns:write"]],
+  ["transactional.cancel", ["transactional:send"]],
   ["transactional.get", ["transactional:read"]],
   ["transactional.list", ["transactional:read"]],
+  ["transactional.replay", ["transactional:send"]],
+  ["transactional.reschedule", ["transactional:send"]],
   ["transactional.send", ["transactional:send"]],
+  ["transactional.sendBatch", ["transactional:send"]],
 ]);
 
 const EXPECTED_SESSION_ONLY_OPERATIONS = [
@@ -190,6 +194,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "organizations.updatePostalAddress",
   "organizations.updateRecipientSettings",
   "organizations.updateTrackingDomain",
+  "organizations.updateTransactionalSettings",
   "organizations.verifyTrackingDomain",
   "providerConnections.configureMailgunWebhooks",
   "providerConnections.configurePostmarkWebhooks",

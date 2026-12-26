@@ -744,6 +744,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
               Effect.as(Option.none())
             ),
           pruneExpiredIdempotencyKeys: () => Effect.succeed(0),
+          redactExpiredBodies: () => Effect.succeed(0),
         });
 
         const fairnessAutomations = Layer.mock(Automations, {
@@ -1611,6 +1612,7 @@ const consumerPorts = (
     Layer.mock(Automations, {}),
     Layer.mock(TransactionalMessages, {
       pruneExpiredIdempotencyKeys: () => Effect.succeed(0),
+      redactExpiredBodies: () => Effect.succeed(0),
     }),
     deploymentModeLayer(false)
   );

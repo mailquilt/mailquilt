@@ -600,6 +600,7 @@ layer(PostgresLive, { timeout: "120 seconds" })(
             const makeMessage = (subject: string) =>
               messages.createAndEnqueue(
                 {
+                  bodyRetentionDays: 0,
                   fromEmail: "hello@example.com",
                   fromName: "Acme",
                   html: `<p>${"Large body ".repeat(500)}</p>`,
@@ -622,10 +623,15 @@ layer(PostgresLive, { timeout: "120 seconds" })(
 
             assert.isDefined(messages.claimWithPayload);
 
+            const staleBefore = DateTime.subtractDuration(
+              now,
+              Duration.minutes(2)
+            );
+
             const claimedSent = yield* messages.claimWithPayload(
               sentMsg.id,
               now,
-              DateTime.subtractDuration(now, Duration.minutes(2))
+              staleBefore
             );
 
             assert.strictEqual(claimedSent.outcome, "claimed");
@@ -641,7 +647,7 @@ layer(PostgresLive, { timeout: "120 seconds" })(
             const claimedFailed = yield* messages.claimWithPayload(
               failedMsg.id,
               now,
-              DateTime.subtractDuration(now, Duration.minutes(2))
+              staleBefore
             );
 
             assert.strictEqual(claimedFailed.outcome, "claimed");
@@ -664,28 +670,22 @@ layer(PostgresLive, { timeout: "120 seconds" })(
             const claimedSuspended = yield* messages.claimWithPayload(
               suspendedMsg.id,
               now,
-              DateTime.subtractDuration(now, Duration.minutes(2))
+              staleBefore
             );
 
             assert.strictEqual(claimedSuspended.outcome, "suspended");
 
             const rows = yield* sql<{
               readonly failureDetail: string | null;
-              readonly html: string;
+              readonly html: string | null;
               readonly id: string;
               readonly providerMessageId: string | null;
               readonly status: string;
               readonly subject: string;
-              readonly text: string;
+              readonly text: string | null;
               readonly toEmail: string;
             }>`
-              select
-                id,
-                subject,
-                to_email as "toEmail",
-                html,
-                text,
-                status,
+              select id, subject, to_email as "toEmail", html, text, status,
                 provider_message_id as "providerMessageId",
                 failure_detail as "failureDetail"
               from transactional_messages
@@ -696,32 +696,32 @@ layer(PostgresLive, { timeout: "120 seconds" })(
             assert.deepStrictEqual(rows, [
               {
                 failureDetail: "Provider rejected recipient",
-                html: "",
+                html: null,
                 id: failedMsg.id,
                 providerMessageId: null,
                 status: "failed",
                 subject: "Failed Subject",
-                text: "",
+                text: null,
                 toEmail: "alice@example.com",
               },
               {
                 failureDetail: null,
-                html: "",
+                html: null,
                 id: sentMsg.id,
                 providerMessageId: "provider-msg-1",
                 status: "sent",
                 subject: "Sent Subject",
-                text: "",
+                text: null,
                 toEmail: "alice@example.com",
               },
               {
                 failureDetail: "The organization is suspended.",
-                html: "",
+                html: null,
                 id: suspendedMsg.id,
                 providerMessageId: null,
                 status: "failed",
                 subject: "Suspended Subject",
-                text: "",
+                text: null,
                 toEmail: "alice@example.com",
               },
             ]);

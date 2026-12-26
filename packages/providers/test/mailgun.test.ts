@@ -35,6 +35,7 @@ interface MailgunTestEventData {
       readonly "message-id"?: string;
     };
   };
+  readonly recipient?: string;
   readonly severity?: string;
 }
 
@@ -684,6 +685,27 @@ describe("Mailgun provider adapter", () => {
         });
 
         assert.strictEqual(verified.token, "tok-returned");
+
+        const targetedBounce = yield* verifyMailgunWebhook({
+          body: signPayload(SIGNING_KEY, nowSec, "tok-recipient", {
+            event: "failed",
+            id: "evt-recipient-1",
+            message: { headers: { "message-id": "<msg-5@mg.example.com>" } },
+            recipient: "cc-bounced@example.com",
+            severity: "permanent",
+          }),
+          httpSigningKey: key,
+          now,
+        });
+
+        assert.deepStrictEqual(
+          targetedBounce.feedback,
+          Option.some({
+            expectedRecipient: "cc-bounced@example.com",
+            kind: "hard-bounce",
+            providerMessageId: "msg-5@mg.example.com",
+          })
+        );
       })
   );
 });

@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatCappedCount, formatDay } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import {
   CaretRightIcon,
@@ -57,10 +58,13 @@ const ALL_TEMPLATES = "__all_templates__";
 const SEARCH_DEBOUNCE_MS = 250;
 
 const STATUSES: readonly TransactionalMessageStatus[] = [
+  "scheduled",
   "queued",
   "sending",
   "sent",
   "failed",
+  "cancelled",
+  "sandbox",
 ];
 
 type StatusSelectKey = typeof ALL_STATUS | TransactionalMessageStatus;
@@ -347,7 +351,10 @@ const TransactionalFeedRows = ({
     <div role="rowgroup">
       {messages.map((message) => {
         const isSelected = selectedMessageId === message.id;
-        const sentLabel = formatDay(message.sentAt ?? message.createdAt);
+
+        const sentLabel = formatDay(
+          message.sentAt ?? message.scheduledFor ?? message.createdAt
+        );
 
         const knownTemplateName =
           message.templateId === null
@@ -389,6 +396,29 @@ const TransactionalFeedRows = ({
                     {sentLabel}
                   </span>
                 </span>
+                {message.attachments.length > 0 ||
+                message.cc.length > 0 ||
+                message.bcc.length > 0 ||
+                message.bodyRedactedAt !== null ? (
+                  <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                    {message.attachments.length > 0 ? (
+                      <SquareChip>
+                        {message.attachments.length}{" "}
+                        {message.attachments.length === 1
+                          ? "attachment"
+                          : "attachments"}
+                      </SquareChip>
+                    ) : null}
+                    {message.cc.length + message.bcc.length > 0 ? (
+                      <SquareChip>
+                        +{message.cc.length + message.bcc.length} cc/bcc
+                      </SquareChip>
+                    ) : null}
+                    {message.bodyRedactedAt === null ? null : (
+                      <SquareChip>Redacted</SquareChip>
+                    )}
+                  </span>
+                ) : null}
               </button>
             </div>
 
@@ -938,6 +968,8 @@ export const TransactionalLookupPage = ({
           blockedByDialog={quickstart.open}
           key={selectedMessageId}
           onClose={() => selectMessage(undefined)}
+          onSelectMessage={(id) => selectMessage(id)}
+          organizationId={organization.id}
           providersById={refs.providersById}
           providersLoaded={refs.providersLoaded}
           query={selectedMessageQuery}

@@ -4,11 +4,26 @@ import type { Effect } from "effect";
 import type { SendDeferred } from "./send-errors.ts";
 
 /**
- * One email to hand to a Provider: its plain text, its HTML, or both, where
- * replies go when that isn't the sender, an optional envelope sender
- * (`MAIL FROM`), and any headers of its own, such as `List-Unsubscribe`.
+ * One file or inline CID image attached to an outgoing email.
+ */
+export interface OutgoingAttachment {
+  readonly contentBase64: string;
+  readonly contentId?: string;
+  readonly contentType: string;
+  readonly disposition: "attachment" | "inline";
+  readonly filename: string;
+}
+
+/**
+ * One email to hand to a Provider: its plain text, its HTML, or both, optional
+ * `cc`/`bcc` recipients and file/inline attachments, where replies go when that
+ * isn't the sender, an optional envelope sender (`MAIL FROM`), and any headers
+ * of its own, such as `List-Unsubscribe` or `In-Reply-To`.
  */
 export interface OutgoingEmail {
+  readonly attachments?: readonly OutgoingAttachment[];
+  readonly bcc?: readonly string[];
+  readonly cc?: readonly string[];
   readonly from: typeof Sender.Type;
   readonly to: string;
   readonly envelopeFrom?: string;

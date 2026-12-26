@@ -176,42 +176,72 @@ export const makeSnsSigner = () => {
 /** SES's notification of a bounce, as SNS carries it in `Message`. */
 export const sesBounce = (
   messageId: string,
-  bounceType: "Permanent" | "Transient" | "Undetermined"
-) =>
-  JSON.stringify({
-    bounce: {
-      bounceSubType: bounceType === "Permanent" ? "General" : "MailboxFull",
-      bounceType,
-      bouncedRecipients: [{ emailAddress: "gone@example.com" }],
-      feedbackId: "0102018f-feedback",
-      timestamp: "2026-11-27T10:00:00.000Z",
-    },
+  bounceType: "Permanent" | "Transient" | "Undetermined",
+  recipients?: readonly string[]
+) => {
+  const baseBounce = {
+    bounceSubType: bounceType === "Permanent" ? "General" : "MailboxFull",
+    bounceType,
+    feedbackId: "0102018f-feedback",
+    timestamp: "2026-11-27T10:00:00.000Z",
+  };
+
+  const bounce =
+    recipients === undefined
+      ? baseBounce
+      : {
+          ...baseBounce,
+          bouncedRecipients: recipients.map((emailAddress) => ({
+            emailAddress,
+          })),
+        };
+
+  return JSON.stringify({
+    bounce,
     mail: {
-      destination: ["gone@example.com"],
+      destination:
+        recipients === undefined ? ["gone@example.com"] : [...recipients],
       messageId,
       source: "news@example.com",
       timestamp: "2026-11-27T09:59:58.000Z",
     },
     notificationType: "Bounce",
   });
+};
 
 /** SES's notification of a complaint, as SNS carries it in `Message`. */
-export const sesComplaint = (messageId: string) =>
-  JSON.stringify({
-    complaint: {
-      complainedRecipients: [{ emailAddress: "angry@example.com" }],
-      complaintFeedbackType: "abuse",
-      feedbackId: "0102018f-feedback",
-      timestamp: "2026-11-27T10:00:00.000Z",
-    },
+export const sesComplaint = (
+  messageId: string,
+  recipients?: readonly string[]
+) => {
+  const baseComplaint = {
+    complaintFeedbackType: "abuse",
+    feedbackId: "0102018f-feedback",
+    timestamp: "2026-11-27T10:00:00.000Z",
+  };
+
+  const complaint =
+    recipients === undefined
+      ? baseComplaint
+      : {
+          ...baseComplaint,
+          complainedRecipients: recipients.map((emailAddress) => ({
+            emailAddress,
+          })),
+        };
+
+  return JSON.stringify({
+    complaint,
     mail: {
-      destination: ["angry@example.com"],
+      destination:
+        recipients === undefined ? ["angry@example.com"] : [...recipients],
       messageId,
       source: "news@example.com",
       timestamp: "2026-11-27T09:59:58.000Z",
     },
     notificationType: "Complaint",
   });
+};
 
 /**
  * The SES notifications adapter as it runs, reaching a fake SNS that

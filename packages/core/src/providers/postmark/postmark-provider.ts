@@ -99,6 +99,7 @@ const COMPLAINT_BOUNCE_TYPE_CODES = new Set([100_001]);
 const PostmarkWebhookBodySchema = Schema.fromJsonString(
   Schema.Struct({
     ChangedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    Email: Schema.optionalKey(Schema.NullOr(Schema.String)),
     ID: Schema.optionalKey(
       Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))
     ),
@@ -142,6 +143,32 @@ const mapPostmarkUnsubscribe = (
   });
 };
 
+const classifyPostmarkBounceKind = (
+  type: string | undefined,
+  typeCode: number | undefined
+) => {
+  if (
+    (type !== undefined && COMPLAINT_BOUNCE_TYPES.has(type)) ||
+    (typeCode !== undefined && COMPLAINT_BOUNCE_TYPE_CODES.has(typeCode))
+  ) {
+    return "complaint" satisfies ProviderFeedback["kind"];
+  }
+
+  if (
+    (type !== undefined && HARD_BOUNCE_TYPES.has(type)) ||
+    (typeCode !== undefined && HARD_BOUNCE_TYPE_CODES.has(typeCode))
+  ) {
+    return "hard-bounce" satisfies ProviderFeedback["kind"];
+  }
+
+  if (
+    (type !== undefined && SOFT_BOUNCE_TYPES.has(type)) ||
+    (typeCode !== undefined && SOFT_BOUNCE_TYPE_CODES.has(typeCode))
+  ) {
+    return "soft-bounce" satisfies ProviderFeedback["kind"];
+  }
+};
+
 const mapPostmarkFeedback = (
   payload: typeof PostmarkWebhookBodySchema.Type
 ) => {
@@ -151,51 +178,25 @@ const mapPostmarkFeedback = (
     return Option.none<ProviderFeedback>();
   }
 
+  let kind: ProviderFeedback["kind"] | undefined;
+
   if (payload.RecordType === "SpamComplaint") {
-    return Option.some<ProviderFeedback>({
-      kind: "complaint",
-      providerMessageId,
-    });
+    kind = "complaint";
+  } else if (payload.RecordType === "Bounce") {
+    kind = classifyPostmarkBounceKind(payload.Type, payload.TypeCode);
   }
 
-  if (payload.RecordType === "Bounce") {
-    const type = payload.Type;
-    const typeCode = payload.TypeCode;
-
-    if (
-      (type !== undefined && COMPLAINT_BOUNCE_TYPES.has(type)) ||
-      (typeCode !== undefined && COMPLAINT_BOUNCE_TYPE_CODES.has(typeCode))
-    ) {
-      return Option.some<ProviderFeedback>({
-        kind: "complaint",
-        providerMessageId,
-      });
-    }
-
-    if (
-      (type !== undefined && HARD_BOUNCE_TYPES.has(type)) ||
-      (typeCode !== undefined && HARD_BOUNCE_TYPE_CODES.has(typeCode))
-    ) {
-      return Option.some<ProviderFeedback>({
-        kind: "hard-bounce",
-        providerMessageId,
-      });
-    }
-
-    if (
-      (type !== undefined && SOFT_BOUNCE_TYPES.has(type)) ||
-      (typeCode !== undefined && SOFT_BOUNCE_TYPE_CODES.has(typeCode))
-    ) {
-      return Option.some<ProviderFeedback>({
-        kind: "soft-bounce",
-        providerMessageId,
-      });
-    }
-
+  if (kind === undefined) {
     return Option.none<ProviderFeedback>();
   }
 
-  return Option.none<ProviderFeedback>();
+  const rawEmail = payload.Email?.trim() ?? "";
+
+  return Option.some<ProviderFeedback>(
+    rawEmail === ""
+      ? { kind, providerMessageId }
+      : { expectedRecipient: rawEmail, kind, providerMessageId }
+  );
 };
 
 /**

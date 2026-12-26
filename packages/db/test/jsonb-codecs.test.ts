@@ -23,10 +23,13 @@ import {
   SignupFormFieldsSchema,
   SmtpServer,
   StepIdSchema,
+  StoredTransactionalAttachment,
   SystemMailerSesAccount,
   TagIdSchema,
   TemplateDocument,
   TemplateVariables,
+  TransactionalAttachmentMetadata,
+  TransactionalCustomHeaders,
 } from "@repo/domain";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Schema } from "effect";
@@ -617,6 +620,51 @@ const JSONB_COLUMN_REGISTRY = {
           type: "string",
         },
       ])
+    ),
+  },
+  "transactional_messages.attachment_metadata": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.Array(TransactionalAttachmentMetadata), [
+        {
+          contentId: null,
+          contentType: "application/pdf",
+          disposition: "attachment",
+          filename: "receipt.pdf",
+          sizeBytes: 128,
+        },
+        {
+          contentId: "logo@acme.example",
+          contentType: "image/png",
+          disposition: "inline",
+          filename: "logo.png",
+          sizeBytes: 64,
+        },
+      ])
+    ),
+  },
+  "transactional_messages.attachments": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(
+        Schema.NullOr(Schema.Array(StoredTransactionalAttachment)),
+        [
+          {
+            contentBase64: "aGVsbG8=",
+            contentId: null,
+            contentType: "application/pdf",
+            disposition: "attachment",
+            filename: "receipt.pdf",
+            sizeBytes: 5,
+          },
+        ]
+      )
+    ),
+  },
+  "transactional_messages.custom_headers": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(TransactionalCustomHeaders, {
+        "In-Reply-To": "<msg-1@example.com>",
+        "X-Entity-Ref-ID": "order-42",
+      })
     ),
   },
 } satisfies Readonly<Record<string, JsonbColumnEntry>>;
