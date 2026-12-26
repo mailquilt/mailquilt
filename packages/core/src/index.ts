@@ -264,6 +264,7 @@ export { PollSesAccountHealth } from "./providers/ses/ses-health-job.ts";
 export { PollSmtpBounceMailbox } from "./providers/smtp/poll-smtp-bounce-mailbox.ts";
 
 export {
+  AdvanceCampaignWarmup,
   EvaluateCampaignSample,
   PrepareCampaignSnapshot,
   SendCampaignBatch,

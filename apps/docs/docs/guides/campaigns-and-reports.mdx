@@ -58,6 +58,15 @@ Once any sending Campaign has delivered at least **100** accepted emails (`sent 
 
 Crossing either threshold atomically pauses the Campaign before the next batch claim and notifies Organization **owners**. Explicitly clicking **Resume** records a manual override so the next single bounce or complaint does not immediately re-pause the Campaign.
 
+### Progressive multi-day warm-up ramps
+
+When sending from a newly verified Sending Domain or to a freshly migrated list, enable **Progressive warm-up ramp** (`warmupRamp`) on a Campaign draft to spread volume progressively across days instead of sending the full audience at once:
+
+- **Built-in presets:** **Conservative** (`250 → 1,000 → 3,000 → 10,000 → remaining`), **Standard** (`500 → 2,000 → 10,000 → remaining`), and **Aggressive** (`1,000 → 5,000 → 25,000 → remaining`), or **Custom** (1 to 14 non-decreasing daily caps from `50` to `500,000`, with a configurable `12–48` hour interval defaulting to `24` hours).
+- **Exact daily slicing and delayed continuation:** Each day stops cleanly at its cap and schedules the next day's slice automatically using delayed queue delivery (`startAfter`). Audiences smaller than or equal to Day 1's cap finish immediately on Day 1 without delayed slices.
+- **Guardrails stay active across every day:** Live auto-pause (`2.0%` hard bounce / `0.08%` complaint) evaluates continuously during each day and throughout the wait between days. If a Campaign is paused or cancelled mid-ramp, delayed continuation jobs exit as no-ops; resuming after an inter-day pause advances cleanly without duplicate sends.
+- **Sample-first composition:** When both **Sample-first sending** and a **Progressive warm-up ramp** are enabled, Day 1 starts with the 5% sample (clamped to Day 1's cap), waits 30 minutes to verify delivery health, and then finishes the rest of Day 1 before advancing to Day 2.
+
 ## Campaign Reports and Delivery Issues
 
 Open any sent, sending, paused, or cancelled Campaign to view its **Report** (`GET /api/organizations/:organizationId/campaigns/:campaignId/report`). Aggregate counts and per-link totals are stored separately from raw delivery events so they survive event retention.

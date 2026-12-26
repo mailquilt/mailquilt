@@ -1487,6 +1487,12 @@ export const campaigns = pgTable(
     sampleSize: integer("sample_size"),
     sampleEvaluateAt: timestamp("sample_evaluate_at", { withTimezone: true }),
     sampleEvaluatedAt: timestamp("sample_evaluated_at", { withTimezone: true }),
+    warmupRampJson: jsonb("warmup_ramp_json"),
+    warmupDay: integer("warmup_day"),
+    warmupDaySent: integer("warmup_day_sent").notNull().default(0),
+    warmupNextSliceAt: timestamp("warmup_next_slice_at", {
+      withTimezone: true,
+    }),
     trackOpens: boolean("track_opens").notNull().default(false),
     trackClicks: boolean("track_clicks").notNull().default(false),
     optOutOnUnsubscribe: boolean("opt_out_on_unsubscribe")
@@ -1588,6 +1594,15 @@ export const campaigns = pgTable(
     check(
       "campaigns_sample_state_check",
       sql`(${table.sampleSize} is null or ${table.sampleFirst}) and (${table.sampleEvaluateAt} is null or ${table.sampleSize} is not null) and (${table.sampleEvaluatedAt} is null or ${table.sampleSize} is not null)`
+    ),
+    check(
+      "campaigns_warmup_day_check",
+      sql`${table.warmupDay} is null or ${table.warmupDay} > 0`
+    ),
+    check("campaigns_warmup_day_sent_check", sql`${table.warmupDaySent} >= 0`),
+    check(
+      "campaigns_warmup_state_check",
+      sql`(${table.warmupDay} is null or ${table.warmupRampJson} is not null) and (${table.warmupNextSliceAt} is null or ${table.warmupDay} is not null)`
     ),
     check(
       "campaigns_recipients_pruned_at_check",

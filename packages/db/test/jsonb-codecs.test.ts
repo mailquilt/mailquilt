@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   AddressCheckSettingsSchema,
   AddressVerificationSettingsSchema,
+  CampaignWarmupRamp,
   ClickBotReasonSchema,
   ConsentArtifactPayloadSchema,
   ConsentUtmSchema,
@@ -261,6 +262,18 @@ const JSONB_COLUMN_REGISTRY = {
 
       assert.isTrue(JSON.stringify(encoded).includes(TIMESTAMP_ISO));
     }),
+  },
+  "campaigns.warmup_ramp_json": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(
+        Schema.NullOr(CampaignWarmupRamp),
+        new CampaignWarmupRamp({
+          dailyLimits: [500, 2000, 10_000],
+          intervalHours: 24,
+          preset: "standard",
+        })
+      )
+    ),
   },
   "contact_events.properties": {
     roundTrip: Effect.asVoid(

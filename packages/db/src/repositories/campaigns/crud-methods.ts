@@ -6,11 +6,13 @@ import type {
 import {
   CAMPAIGN_DISPATCH_WINDOW_SIZE,
   currentOrganizationId,
+  SEND_BATCH_SIZE,
 } from "@repo/core";
 import type {
   CampaignDeliveryIssueType,
   CampaignDraft,
   CampaignId,
+  CampaignWarmupRamp,
   OrganizationId,
 } from "@repo/domain";
 import {
@@ -28,9 +30,22 @@ import {
   PostalAddressRequired,
   ProviderConnectionIdSchema,
   ProviderConnectionNotFound,
+  resolveWarmupRamp,
   SAMPLE_FIRST_WAIT_MINUTES,
+  warmupDayMaxBatch,
 } from "@repo/domain";
-import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -61,6 +76,8 @@ import {
 } from "../../schema.ts";
 import {
   connectionSupportsFeedback,
+  decodeWarmupRampJson,
+  encodeWarmupRampJson,
   inOrganization,
   loadCampaignRecipientsSql,
   lockCampaignListsForSend,
@@ -169,6 +186,547 @@ const parseBigIntCount = (value: bigint | number | string) => {
 const toUtcDateTime = (value: Date | string) =>
   DateTime.fromDateUnsafe(value instanceof Date ? value : new Date(value));
 
+const findNextWarmupDayBatches = (options: {
+  readonly campaignId: CampaignId;
+  readonly db: EffectPgDatabase;
+  readonly organization: OrganizationId;
+  readonly sampleSize: number;
+  readonly startDay: number;
+  readonly warmupRamp: CampaignWarmupRamp;
+  readonly windowSize: number;
+}) =>
+  Effect.gen(function* scanWarmupDays() {
+    const {
+      campaignId,
+      db,
+      organization,
+      sampleSize,
+      startDay,
+      warmupRamp,
+      windowSize,
+    } = options;
+
+    const maxTargetDay = warmupRamp.dailyLimits.length + 1;
+    let targetDay = startDay;
+    let nextDayBatches: number[] = [];
+
+    while (targetDay <= maxTargetDay) {
+      const targetMaxBatch = warmupDayMaxBatch(
+        warmupRamp,
+        targetDay,
+        SEND_BATCH_SIZE,
+        sampleSize
+      );
+
+      const found = yield* db
+        .selectDistinct({ batch: campaignRecipients.batch })
+        .from(campaignRecipients)
+        .where(
+          and(
+            eq(campaignRecipients.organizationId, organization),
+            eq(campaignRecipients.campaignId, campaignId),
+            inArray(campaignRecipients.status, ["queued", "sending"]),
+            targetMaxBatch === null
+              ? undefined
+              : lte(campaignRecipients.batch, targetMaxBatch)
+          )
+        )
+        .orderBy(asc(campaignRecipients.batch))
+        .limit(windowSize)
+        .pipe(Effect.orDie);
+
+      nextDayBatches = found.map((row) => row.batch);
+
+      if (nextDayBatches.length > 0 || targetMaxBatch === null) {
+        break;
+      }
+
+      targetDay += 1;
+    }
+
+    return { batches: nextDayBatches, targetDay };
+  });
+
+const resumeFromWarmupHold = (options: {
+  readonly campaignId: CampaignId;
+  readonly db: EffectPgDatabase;
+  readonly enqueue: (batches: readonly number[]) => Effect.Effect<void>;
+  readonly locked: {
+    readonly autoPauseOverriddenAt: Date | null;
+    readonly nextDispatchBatch: number;
+    readonly sampleEvaluatedAt: Date | null;
+    readonly sampleSize: number | null;
+    readonly warmupDay: number;
+    readonly warmupNextSliceAt: Date;
+  };
+  readonly lookups: CampaignLookups;
+  readonly now: DateTime.Utc;
+  readonly organization: OrganizationId;
+  readonly plan: ReturnType<typeof resumePlanFor>;
+  readonly scheduleWarmupSlice:
+    | ((expectedDay: number, at: DateTime.Utc) => Effect.Effect<void>)
+    | undefined;
+  readonly warmupRamp: CampaignWarmupRamp;
+  readonly windowSize: number;
+}) =>
+  Effect.gen(function* resumeWarmupHold() {
+    const {
+      campaignId,
+      db,
+      enqueue,
+      locked,
+      lookups,
+      now,
+      organization,
+      plan,
+      scheduleWarmupSlice,
+      warmupRamp,
+      windowSize,
+    } = options;
+
+    if (locked.warmupNextSliceAt.getTime() > DateTime.toEpochMillis(now)) {
+      yield* db
+        .update(campaigns)
+        .set({
+          autoPauseOverriddenAt: plan.wasAutoPaused
+            ? sql`now()`
+            : locked.autoPauseOverriddenAt,
+          pauseDetail: null,
+          pauseReason: null,
+          sampleEvaluatedAt: plan.shouldMarkSampleEvaluated
+            ? sql`now()`
+            : locked.sampleEvaluatedAt,
+          status: "sending",
+          updatedAt: sql`now()`,
+        })
+        .where(inOrganization(organization, campaignId))
+        .pipe(Effect.orDie);
+
+      yield* enqueue([]);
+
+      if (scheduleWarmupSlice !== undefined) {
+        yield* scheduleWarmupSlice(
+          locked.warmupDay,
+          DateTime.fromDateUnsafe(locked.warmupNextSliceAt)
+        );
+      }
+
+      return {
+        campaign: yield* lookups
+          .one(organization, campaignId)
+          .pipe(Effect.orDie),
+        finished: false,
+      };
+    }
+
+    const { batches: nextDayBatches, targetDay } =
+      yield* findNextWarmupDayBatches({
+        campaignId,
+        db,
+        organization,
+        sampleSize: locked.sampleSize ?? 0,
+        startDay: locked.warmupDay + 1,
+        warmupRamp,
+        windowSize,
+      });
+
+    const lastNextDayBatch = nextDayBatches.at(-1);
+
+    yield* db
+      .update(campaigns)
+      .set({
+        autoPauseOverriddenAt: plan.wasAutoPaused
+          ? sql`now()`
+          : locked.autoPauseOverriddenAt,
+        nextDispatchBatch:
+          lastNextDayBatch === undefined
+            ? locked.nextDispatchBatch
+            : lastNextDayBatch + 1,
+        pauseDetail: null,
+        pauseReason: null,
+        sampleEvaluatedAt: plan.shouldMarkSampleEvaluated
+          ? sql`now()`
+          : locked.sampleEvaluatedAt,
+        status: "sending",
+        updatedAt: sql`now()`,
+        warmupDay: targetDay,
+        warmupDaySent: 0,
+        warmupNextSliceAt: null,
+      })
+      .where(inOrganization(organization, campaignId))
+      .pipe(Effect.orDie);
+
+    let finishedCampaign = false;
+
+    if (nextDayBatches.length === 0) {
+      const finished = yield* lookups
+        .finishIfDone(organization, campaignId, { deferListStamp: true })
+        .pipe(Effect.orDie);
+
+      finishedCampaign = finished.length > 0;
+    }
+
+    yield* enqueue(nextDayBatches);
+
+    return {
+      campaign: yield* lookups.one(organization, campaignId).pipe(Effect.orDie),
+      finished: finishedCampaign,
+    };
+  });
+
+const resumeFromSampleHold = (options: {
+  readonly campaignId: CampaignId;
+  readonly db: EffectPgDatabase;
+  readonly enqueue: (batches: readonly number[]) => Effect.Effect<void>;
+  readonly locked: {
+    readonly autoPauseOverriddenAt: Date | null;
+    readonly sampleEvaluateAt: Date;
+  };
+  readonly lookups: CampaignLookups;
+  readonly organization: OrganizationId;
+  readonly plan: ReturnType<typeof resumePlanFor>;
+  readonly scheduleSampleEvaluation: (at: DateTime.Utc) => Effect.Effect<void>;
+}) =>
+  Effect.gen(function* resumeSampleHold() {
+    const {
+      campaignId,
+      db,
+      enqueue,
+      locked,
+      lookups,
+      organization,
+      plan,
+      scheduleSampleEvaluation,
+    } = options;
+
+    yield* db
+      .update(campaigns)
+      .set({
+        autoPauseOverriddenAt: plan.wasAutoPaused
+          ? sql`now()`
+          : locked.autoPauseOverriddenAt,
+        pauseDetail: null,
+        pauseReason: null,
+        status: "sending",
+        updatedAt: sql`now()`,
+      })
+      .where(inOrganization(organization, campaignId))
+      .pipe(Effect.orDie);
+
+    yield* enqueue([]);
+    yield* scheduleSampleEvaluation(
+      DateTime.fromDateUnsafe(locked.sampleEvaluateAt)
+    );
+
+    return {
+      campaign: yield* lookups.one(organization, campaignId).pipe(Effect.orDie),
+      finished: false,
+    };
+  });
+
+const resumeDayExhaustedToNextWarmupSlice = (options: {
+  readonly campaignId: CampaignId;
+  readonly dayMaxBatch: number;
+  readonly db: EffectPgDatabase;
+  readonly enqueue: (batches: readonly number[]) => Effect.Effect<void>;
+  readonly locked: {
+    readonly autoPauseOverriddenAt: Date | null;
+    readonly sampleEvaluatedAt: Date | null;
+    readonly warmupDay: number;
+  };
+  readonly lookups: CampaignLookups;
+  readonly now: DateTime.Utc;
+  readonly organization: OrganizationId;
+  readonly plan: ReturnType<typeof resumePlanFor>;
+  readonly scheduleWarmupSlice:
+    | ((expectedDay: number, at: DateTime.Utc) => Effect.Effect<void>)
+    | undefined;
+  readonly warmupRamp: CampaignWarmupRamp;
+}) =>
+  Effect.gen(function* maybeScheduleNextSliceOnResume() {
+    const {
+      campaignId,
+      dayMaxBatch,
+      db,
+      enqueue,
+      locked,
+      lookups,
+      now,
+      organization,
+      plan,
+      scheduleWarmupSlice,
+      warmupRamp,
+    } = options;
+
+    const [laterRemaining] = yield* db
+      .select({ batch: campaignRecipients.batch })
+      .from(campaignRecipients)
+      .where(
+        and(
+          eq(campaignRecipients.organizationId, organization),
+          eq(campaignRecipients.campaignId, campaignId),
+          gt(campaignRecipients.batch, dayMaxBatch),
+          inArray(campaignRecipients.status, ["queued", "sending"])
+        )
+      )
+      .limit(1)
+      .pipe(Effect.orDie);
+
+    if (laterRemaining === undefined) {
+      return Option.none<{
+        readonly campaign: Effect.Success<ReturnType<CampaignLookups["one"]>>;
+        readonly finished: boolean;
+      }>();
+    }
+
+    const nextSliceAt = DateTime.addDuration(
+      now,
+      Duration.hours(warmupRamp.intervalHours)
+    );
+
+    yield* db
+      .update(campaigns)
+      .set({
+        autoPauseOverriddenAt: plan.wasAutoPaused
+          ? sql`now()`
+          : locked.autoPauseOverriddenAt,
+        pauseDetail: null,
+        pauseReason: null,
+        sampleEvaluatedAt: plan.shouldMarkSampleEvaluated
+          ? sql`now()`
+          : locked.sampleEvaluatedAt,
+        status: "sending",
+        updatedAt: sql`now()`,
+        warmupNextSliceAt: DateTime.toDateUtc(nextSliceAt),
+      })
+      .where(inOrganization(organization, campaignId))
+      .pipe(Effect.orDie);
+
+    yield* enqueue([]);
+
+    if (scheduleWarmupSlice !== undefined) {
+      yield* scheduleWarmupSlice(locked.warmupDay, nextSliceAt);
+    }
+
+    return Option.some({
+      campaign: yield* lookups.one(organization, campaignId).pipe(Effect.orDie),
+      finished: false,
+    });
+  });
+
+const resumeEmptySampleBatches = (options: {
+  readonly campaignId: CampaignId;
+  readonly db: EffectPgDatabase;
+  readonly enqueue: (batches: readonly number[]) => Effect.Effect<void>;
+  readonly lookups: CampaignLookups;
+  readonly now: DateTime.Utc;
+  readonly organization: OrganizationId;
+  readonly scheduleSampleEvaluation: (at: DateTime.Utc) => Effect.Effect<void>;
+}) =>
+  Effect.gen(function* scheduleSampleAfterEmptyResume() {
+    const {
+      campaignId,
+      db,
+      enqueue,
+      lookups,
+      now,
+      organization,
+      scheduleSampleEvaluation,
+    } = options;
+
+    yield* db
+      .update(campaigns)
+      .set({
+        pauseDetail: null,
+        pauseReason: null,
+        status: "sending",
+        updatedAt: sql`now()`,
+      })
+      .where(inOrganization(organization, campaignId))
+      .pipe(Effect.orDie);
+
+    const finished = yield* lookups
+      .finishIfDone(organization, campaignId, { deferListStamp: true })
+      .pipe(Effect.orDie);
+
+    if (finished.length === 0) {
+      const evaluateAt = DateTime.addDuration(
+        now,
+        Duration.minutes(SAMPLE_FIRST_WAIT_MINUTES)
+      );
+
+      yield* db
+        .update(campaigns)
+        .set({
+          sampleEvaluateAt: DateTime.toDateUtc(evaluateAt),
+          updatedAt: sql`now()`,
+        })
+        .where(inOrganization(organization, campaignId))
+        .pipe(Effect.orDie);
+
+      yield* scheduleSampleEvaluation(evaluateAt);
+    }
+
+    yield* enqueue([]);
+
+    return {
+      campaign: yield* lookups.one(organization, campaignId).pipe(Effect.orDie),
+      finished: finished.length > 0,
+    };
+  });
+
+const resumeMidDayBatches = (options: {
+  readonly campaignId: CampaignId;
+  readonly db: EffectPgDatabase;
+  readonly enqueue: (batches: readonly number[]) => Effect.Effect<void>;
+  readonly locked: {
+    readonly autoPauseOverriddenAt: Date | null;
+    readonly nextDispatchBatch: number;
+    readonly sampleEvaluatedAt: Date | null;
+    readonly sampleSize: number | null;
+    readonly warmupDay: number | null;
+  };
+  readonly lookups: CampaignLookups;
+  readonly now: DateTime.Utc;
+  readonly organization: OrganizationId;
+  readonly plan: ReturnType<typeof resumePlanFor>;
+  readonly scheduleSampleEvaluation: (at: DateTime.Utc) => Effect.Effect<void>;
+  readonly scheduleWarmupSlice:
+    | ((expectedDay: number, at: DateTime.Utc) => Effect.Effect<void>)
+    | undefined;
+  readonly warmupRamp: CampaignWarmupRamp | null;
+  readonly windowSize: number;
+}) =>
+  Effect.gen(function* resumeActiveDay() {
+    const {
+      campaignId,
+      db,
+      enqueue,
+      locked,
+      lookups,
+      now,
+      organization,
+      plan,
+      scheduleSampleEvaluation,
+      scheduleWarmupSlice,
+      warmupRamp,
+      windowSize,
+    } = options;
+
+    const dayMaxBatch =
+      !plan.stillSendingSample &&
+      warmupRamp !== null &&
+      locked.warmupDay !== null
+        ? warmupDayMaxBatch(
+            warmupRamp,
+            locked.warmupDay,
+            SEND_BATCH_SIZE,
+            locked.sampleSize ?? 0
+          )
+        : null;
+
+    const unfinished = yield* db
+      .selectDistinct({ batch: campaignRecipients.batch })
+      .from(campaignRecipients)
+      .where(
+        and(
+          eq(campaignRecipients.organizationId, organization),
+          eq(campaignRecipients.campaignId, campaignId),
+          inArray(campaignRecipients.status, ["queued", "sending"]),
+          plan.stillSendingSample
+            ? eq(campaignRecipients.isSample, true)
+            : undefined,
+          dayMaxBatch === null
+            ? undefined
+            : lte(campaignRecipients.batch, dayMaxBatch)
+        )
+      )
+      .orderBy(asc(campaignRecipients.batch))
+      .limit(windowSize)
+      .pipe(Effect.orDie);
+
+    const batches = unfinished.map((row) => row.batch);
+    const lastBatch = batches.at(-1);
+
+    if (plan.stillSendingSample && batches.length === 0) {
+      return yield* resumeEmptySampleBatches({
+        campaignId,
+        db,
+        enqueue,
+        lookups,
+        now,
+        organization,
+        scheduleSampleEvaluation,
+      });
+    }
+
+    if (
+      !plan.stillSendingSample &&
+      batches.length === 0 &&
+      warmupRamp !== null &&
+      locked.warmupDay !== null &&
+      dayMaxBatch !== null
+    ) {
+      const scheduledNext = yield* resumeDayExhaustedToNextWarmupSlice({
+        campaignId,
+        dayMaxBatch,
+        db,
+        enqueue,
+        locked: {
+          autoPauseOverriddenAt: locked.autoPauseOverriddenAt,
+          sampleEvaluatedAt: locked.sampleEvaluatedAt,
+          warmupDay: locked.warmupDay,
+        },
+        lookups,
+        now,
+        organization,
+        plan,
+        scheduleWarmupSlice,
+        warmupRamp,
+      });
+
+      if (Option.isSome(scheduledNext)) {
+        return scheduledNext.value;
+      }
+    }
+
+    yield* db
+      .update(campaigns)
+      .set({
+        autoPauseOverriddenAt: plan.wasAutoPaused
+          ? sql`now()`
+          : locked.autoPauseOverriddenAt,
+        nextDispatchBatch:
+          lastBatch === undefined ? locked.nextDispatchBatch : lastBatch + 1,
+        pauseDetail: null,
+        pauseReason: null,
+        sampleEvaluatedAt: plan.shouldMarkSampleEvaluated
+          ? sql`now()`
+          : locked.sampleEvaluatedAt,
+        status: "sending",
+        updatedAt: sql`now()`,
+      })
+      .where(inOrganization(organization, campaignId))
+      .pipe(Effect.orDie);
+
+    let finishedCampaign = false;
+
+    if (batches.length === 0 && !plan.stillSendingSample) {
+      const finished = yield* lookups
+        .finishIfDone(organization, campaignId, { deferListStamp: true })
+        .pipe(Effect.orDie);
+
+      finishedCampaign = finished.length > 0;
+    }
+
+    yield* enqueue(batches);
+
+    return {
+      campaign: yield* lookups.one(organization, campaignId).pipe(Effect.orDie),
+      finished: finishedCampaign,
+    };
+  });
+
 const resumePlanFor = (
   locked: {
     readonly pauseReason: string | null;
@@ -216,7 +774,8 @@ const resumePlanFor = (
 
 const draftColumns = (
   draft: typeof CampaignDraft.Type,
-  feedbackCapable: boolean
+  feedbackCapable: boolean,
+  warmupRampJson: Schema.Json | null
 ) => ({
   fromEmail: draft.from.email,
   fromName: normalizeSenderName(draft.from.name),
@@ -228,7 +787,15 @@ const draftColumns = (
   subject: draft.subject,
   trackClicks: draft.trackClicks ?? false,
   trackOpens: draft.trackOpens ?? false,
+  warmupRampJson,
 });
+
+const encodeDraftWarmupRamp = (draft: typeof CampaignDraft.Type) =>
+  draft.warmupRamp === undefined || draft.warmupRamp === null
+    ? Effect.succeed(null)
+    : encodeWarmupRampJson(resolveWarmupRamp(draft.warmupRamp)).pipe(
+        Effect.orDie
+      );
 
 const listRows = (
   organization: OrganizationId,
@@ -320,6 +887,7 @@ export const makeCampaignCrudMethods = (deps: {
                     snapshotCursorContactId: null,
                     status: to,
                     updatedAt: sql`now()`,
+                    warmupNextSliceAt: null,
                   };
 
             const [updated] = yield* db
@@ -403,13 +971,16 @@ export const makeCampaignCrudMethods = (deps: {
                       draft.providerConnectionId
                     );
 
+              const warmupRampJson = yield* encodeDraftWarmupRamp(draft);
+
               yield* db
                 .insert(campaigns)
                 .values({
                   ...draftColumns(
                     draft,
                     connection !== null &&
-                      connectionSupportsFeedback(connection)
+                      connectionSupportsFeedback(connection),
+                    warmupRampJson
                   ),
                   id,
                   organizationId: organization,
@@ -582,6 +1153,7 @@ export const makeCampaignCrudMethods = (deps: {
                     subject: campaigns.subject,
                     trackClicks: campaigns.trackClicks,
                     trackOpens: campaigns.trackOpens,
+                    warmupRampJson: campaigns.warmupRampJson,
                   })
                   .from(campaigns)
                   .where(inOrganization(organization, id))
@@ -695,6 +1267,10 @@ export const makeCampaignCrudMethods = (deps: {
                     subject: duplicateCampaignSubject(source.subject),
                     trackClicks: source.trackClicks,
                     trackOpens: source.trackOpens,
+                    warmupDay: null,
+                    warmupDaySent: 0,
+                    warmupNextSliceAt: null,
+                    warmupRampJson: source.warmupRampJson,
                   })
                   .pipe(Effect.orDie);
 
@@ -1189,7 +1765,14 @@ export const makeCampaignCrudMethods = (deps: {
         );
       }),
 
-    resume: (id, now, enqueue, dispatchWindowSize, scheduleSampleEvaluation) =>
+    resume: (
+      id,
+      now,
+      enqueue,
+      dispatchWindowSize,
+      scheduleSampleEvaluation,
+      scheduleWarmupSlice
+    ) =>
       Effect.gen(function* resumeCampaign() {
         const organization = yield* currentOrganizationId;
 
@@ -1211,6 +1794,9 @@ export const makeCampaignCrudMethods = (deps: {
                   sampleEvaluatedAt: campaigns.sampleEvaluatedAt,
                   sampleSize: campaigns.sampleSize,
                   status: campaigns.status,
+                  warmupDay: campaigns.warmupDay,
+                  warmupNextSliceAt: campaigns.warmupNextSliceAt,
+                  warmupRampJson: campaigns.warmupRampJson,
                 })
                 .from(campaigns)
                 .where(inOrganization(organization, id))
@@ -1236,166 +1822,73 @@ export const makeCampaignCrudMethods = (deps: {
 
               const plan = resumePlanFor(locked, now);
 
-              if (plan.stillWaitingOnSampleHold) {
-                yield* db
-                  .update(campaigns)
-                  .set({
-                    autoPauseOverriddenAt: plan.wasAutoPaused
-                      ? sql`now()`
-                      : locked.autoPauseOverriddenAt,
-                    pauseDetail: null,
-                    pauseReason: null,
-                    status: "sending",
-                    updatedAt: sql`now()`,
-                  })
-                  .where(inOrganization(organization, id))
-                  .pipe(Effect.orDie);
-
-                yield* enqueue([]);
-
-                if (locked.sampleEvaluateAt !== null) {
-                  yield* scheduleSampleEvaluation(
-                    DateTime.fromDateUnsafe(locked.sampleEvaluateAt)
-                  );
-                }
-
-                return {
-                  campaign: yield* lookups
-                    .one(organization, id)
-                    .pipe(Effect.orDie),
-                  finished: false,
-                };
+              if (
+                (plan.stillWaitingOnSampleHold || plan.sampleHoldElapsed) &&
+                locked.sampleEvaluateAt !== null
+              ) {
+                return yield* resumeFromSampleHold({
+                  campaignId: id,
+                  db,
+                  enqueue,
+                  locked: {
+                    autoPauseOverriddenAt: locked.autoPauseOverriddenAt,
+                    sampleEvaluateAt: locked.sampleEvaluateAt,
+                  },
+                  lookups,
+                  organization,
+                  plan,
+                  scheduleSampleEvaluation,
+                });
               }
 
-              if (plan.sampleHoldElapsed && locked.sampleEvaluateAt !== null) {
-                yield* db
-                  .update(campaigns)
-                  .set({
-                    pauseDetail: null,
-                    pauseReason: null,
-                    status: "sending",
-                    updatedAt: sql`now()`,
-                  })
-                  .where(inOrganization(organization, id))
-                  .pipe(Effect.orDie);
+              const warmupRamp: CampaignWarmupRamp | null =
+                locked.warmupRampJson === null
+                  ? null
+                  : yield* decodeWarmupRampJson(locked.warmupRampJson).pipe(
+                      Effect.orDie
+                    );
 
-                yield* enqueue([]);
-
-                yield* scheduleSampleEvaluation(
-                  DateTime.fromDateUnsafe(locked.sampleEvaluateAt)
-                );
-
-                return {
-                  campaign: yield* lookups
-                    .one(organization, id)
-                    .pipe(Effect.orDie),
-                  finished: false,
-                };
+              if (
+                warmupRamp !== null &&
+                locked.warmupDay !== null &&
+                locked.warmupNextSliceAt !== null
+              ) {
+                return yield* resumeFromWarmupHold({
+                  campaignId: id,
+                  db,
+                  enqueue,
+                  locked: {
+                    autoPauseOverriddenAt: locked.autoPauseOverriddenAt,
+                    nextDispatchBatch: locked.nextDispatchBatch,
+                    sampleEvaluatedAt: locked.sampleEvaluatedAt,
+                    sampleSize: locked.sampleSize,
+                    warmupDay: locked.warmupDay,
+                    warmupNextSliceAt: locked.warmupNextSliceAt,
+                  },
+                  lookups,
+                  now,
+                  organization,
+                  plan,
+                  scheduleWarmupSlice,
+                  warmupRamp,
+                  windowSize,
+                });
               }
 
-              const unfinished = yield* db
-                .selectDistinct({ batch: campaignRecipients.batch })
-                .from(campaignRecipients)
-                .where(
-                  and(
-                    eq(campaignRecipients.organizationId, organization),
-                    eq(campaignRecipients.campaignId, id),
-                    inArray(campaignRecipients.status, ["queued", "sending"]),
-                    plan.stillSendingSample
-                      ? eq(campaignRecipients.isSample, true)
-                      : undefined
-                  )
-                )
-                .orderBy(asc(campaignRecipients.batch))
-                .limit(windowSize)
-                .pipe(Effect.orDie);
-
-              const batches = unfinished.map((row) => row.batch);
-              const lastBatch = batches.at(-1);
-
-              if (plan.stillSendingSample && batches.length === 0) {
-                yield* db
-                  .update(campaigns)
-                  .set({
-                    pauseDetail: null,
-                    pauseReason: null,
-                    status: "sending",
-                    updatedAt: sql`now()`,
-                  })
-                  .where(inOrganization(organization, id))
-                  .pipe(Effect.orDie);
-
-                const finished = yield* lookups
-                  .finishIfDone(organization, id, { deferListStamp: true })
-                  .pipe(Effect.orDie);
-
-                if (finished.length === 0) {
-                  const evaluateAt = DateTime.addDuration(
-                    now,
-                    Duration.minutes(SAMPLE_FIRST_WAIT_MINUTES)
-                  );
-
-                  yield* db
-                    .update(campaigns)
-                    .set({
-                      sampleEvaluateAt: DateTime.toDateUtc(evaluateAt),
-                      updatedAt: sql`now()`,
-                    })
-                    .where(inOrganization(organization, id))
-                    .pipe(Effect.orDie);
-
-                  yield* scheduleSampleEvaluation(evaluateAt);
-                }
-
-                yield* enqueue([]);
-
-                return {
-                  campaign: yield* lookups
-                    .one(organization, id)
-                    .pipe(Effect.orDie),
-                  finished: finished.length > 0,
-                };
-              }
-
-              yield* db
-                .update(campaigns)
-                .set({
-                  autoPauseOverriddenAt: plan.wasAutoPaused
-                    ? sql`now()`
-                    : locked.autoPauseOverriddenAt,
-                  nextDispatchBatch:
-                    lastBatch === undefined
-                      ? locked.nextDispatchBatch
-                      : lastBatch + 1,
-                  pauseDetail: null,
-                  pauseReason: null,
-                  sampleEvaluatedAt: plan.shouldMarkSampleEvaluated
-                    ? sql`now()`
-                    : locked.sampleEvaluatedAt,
-                  status: "sending",
-                  updatedAt: sql`now()`,
-                })
-                .where(inOrganization(organization, id))
-                .pipe(Effect.orDie);
-
-              let finishedCampaign = false;
-
-              if (batches.length === 0 && !plan.stillSendingSample) {
-                const finished = yield* lookups
-                  .finishIfDone(organization, id, { deferListStamp: true })
-                  .pipe(Effect.orDie);
-
-                finishedCampaign = finished.length > 0;
-              }
-
-              yield* enqueue(batches);
-
-              return {
-                campaign: yield* lookups
-                  .one(organization, id)
-                  .pipe(Effect.orDie),
-                finished: finishedCampaign,
-              };
+              return yield* resumeMidDayBatches({
+                campaignId: id,
+                db,
+                enqueue,
+                locked,
+                lookups,
+                now,
+                organization,
+                plan,
+                scheduleSampleEvaluation,
+                scheduleWarmupSlice,
+                warmupRamp,
+                windowSize,
+              });
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die));
@@ -1566,12 +2059,15 @@ export const makeCampaignCrudMethods = (deps: {
                     draft.providerConnectionId
                   );
 
+            const warmupRampJson = yield* encodeDraftWarmupRamp(draft);
+
             const [row] = yield* db
               .update(campaigns)
               .set({
                 ...draftColumns(
                   draft,
-                  connection !== null && connectionSupportsFeedback(connection)
+                  connection !== null && connectionSupportsFeedback(connection),
+                  warmupRampJson
                 ),
                 updatedAt: sql`now()`,
               })

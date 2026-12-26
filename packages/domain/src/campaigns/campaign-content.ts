@@ -7,6 +7,7 @@ import {
 } from "../ids.ts";
 import { MailAddress, SenderInput } from "../providers/provider-connection.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
+import { CampaignWarmupRampInput } from "./campaign-warmup.ts";
 
 /** The most UTF-16 code units a Campaign's subject may have. */
 export const MAX_CAMPAIGN_SUBJECT_LENGTH = 200;
@@ -267,6 +268,7 @@ export const CampaignDraft = Schema.Struct({
   providerConnectionId: Schema.NullOr(ProviderConnectionIdSchema),
   html: CampaignHtml,
   sampleFirst: Schema.optionalKey(Schema.Boolean),
+  warmupRamp: Schema.optionalKey(Schema.NullOr(CampaignWarmupRampInput)),
   trackOpens: Schema.optionalKey(Schema.Boolean),
   trackClicks: Schema.optionalKey(Schema.Boolean),
 }).check(

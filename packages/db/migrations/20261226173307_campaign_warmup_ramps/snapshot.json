@@ -1,0 +1,197 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "5cf711f4-d119-41cf-98f2-26a31e86df13",
+  "prevIds": ["e9b30674-7e30-4e15-b13f-f1db0f428aeb"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "warmup_ramp_json"],
+      "writes": [
+        "s|col|public.campaigns.warmup_ramp_json",
+        "n|col|public.campaigns.warmup_ramp_json",
+        "e|col|public.campaigns.warmup_ramp_json"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "warmup_day"],
+      "writes": [
+        "s|col|public.campaigns.warmup_day",
+        "n|col|public.campaigns.warmup_day",
+        "e|col|public.campaigns.warmup_day"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "warmup_day_sent"],
+      "writes": [
+        "s|col|public.campaigns.warmup_day_sent",
+        "n|col|public.campaigns.warmup_day_sent",
+        "e|col|public.campaigns.warmup_day_sent"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "warmup_next_slice_at"
+      ],
+      "writes": [
+        "s|col|public.campaigns.warmup_next_slice_at",
+        "n|col|public.campaigns.warmup_next_slice_at",
+        "e|col|public.campaigns.warmup_next_slice_at"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_warmup_day_check",
+        "n|ck|public.campaigns.campaigns_warmup_day_check",
+        "e|ck|public.campaigns.campaigns_warmup_day_check",
+        "n|con|public.campaigns.campaigns_warmup_day_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.warmup_day"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_warmup_day_sent_check",
+        "n|ck|public.campaigns.campaigns_warmup_day_sent_check",
+        "e|ck|public.campaigns.campaigns_warmup_day_sent_check",
+        "n|con|public.campaigns.campaigns_warmup_day_sent_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.warmup_day_sent"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_warmup_state_check",
+        "n|ck|public.campaigns.campaigns_warmup_state_check",
+        "e|ck|public.campaigns.campaigns_warmup_state_check",
+        "n|con|public.campaigns.campaigns_warmup_state_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.warmup_day",
+        "n|col|public.campaigns.warmup_ramp_json",
+        "n|col|public.campaigns.warmup_next_slice_at"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "warmup_ramp_json",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "warmup_day",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "warmup_day_sent",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "warmup_next_slice_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_warmup_day_check",
+        "value": "\"warmup_day\" is null or \"warmup_day\" > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_warmup_day_sent_check",
+        "value": "\"warmup_day_sent\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_warmup_state_check",
+        "value": "(\"warmup_day\" is null or \"warmup_ramp_json\" is not null) and (\"warmup_next_slice_at\" is null or \"warmup_day\" is not null)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

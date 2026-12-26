@@ -366,6 +366,11 @@ export const createDefaultCaptureFixtures = ({
     subject: "Spring single-origin harvest is live",
     trackClicks: true,
     trackOpens: true,
+    warmupCurrentDayLimit: null,
+    warmupDay: null,
+    warmupDaySentCount: 0,
+    warmupNextSliceAt: null,
+    warmupRamp: null,
   };
 
   const campaign = {

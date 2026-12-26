@@ -173,6 +173,11 @@ const makeCampaign = (
     subject: "Hello",
     trackClicks: false,
     trackOpens: false,
+    warmupCurrentDayLimit: null,
+    warmupDay: null,
+    warmupDaySentCount: 0,
+    warmupNextSliceAt: null,
+    warmupRamp: null,
   });
 
 const makeBatch = (status: CampaignStatus = "sending") =>
@@ -1741,6 +1746,7 @@ describe("campaign sending and resume reliability", () => {
                 get: () =>
                   Effect.succeed(
                     new SmtpConnection({
+                      ...smtpOpened("secret").connection,
                       bounceMailbox: {
                         consecutiveFailures: 0,
                         createdAt: CREATED_AT,
@@ -1755,21 +1761,7 @@ describe("campaign sending and resume reliability", () => {
                         updatedAt: CREATED_AT,
                         useVerp: false,
                       },
-                      createdAt: CREATED_AT,
-                      defaultForCampaigns: true,
-                      defaultForTransactional: true,
                       emailsPerMinute: null,
-                      from: { email: "news@acme.example", name: "Acme" },
-                      id: CONN_ID,
-                      name: "SMTP",
-                      provider: "smtp",
-                      signsIn: true,
-                      smtp: {
-                        host: "smtp.example.com",
-                        port: 587,
-                        security: "starttls",
-                      },
-                      webhookConfigured: false,
                     })
                   ),
               }),

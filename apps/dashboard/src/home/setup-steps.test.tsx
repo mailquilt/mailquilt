@@ -101,6 +101,11 @@ const CAMPAIGN_SUMMARY_BASE = {
   sentAt: null,
   trackClicks: false,
   trackOpens: false,
+  warmupCurrentDayLimit: null,
+  warmupDay: null,
+  warmupDaySentCount: 0,
+  warmupNextSliceAt: null,
+  warmupRamp: null,
 };
 
 describe("setup steps", () => {

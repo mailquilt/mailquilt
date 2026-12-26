@@ -11,6 +11,7 @@ import {
   neverBothCampaignSegments,
   utf8ByteLength,
 } from "../campaigns/campaign-content.ts";
+import { CampaignWarmupRampInput } from "../campaigns/campaign-warmup.ts";
 import { ProviderConnectionIdSchema } from "../ids.ts";
 import { MailAddress, SenderInput } from "../providers/provider-connection.ts";
 import {
@@ -251,6 +252,7 @@ export const CampaignFromTemplateDraft = Schema.Struct({
   ...CampaignLists.fields,
   providerConnectionId: Schema.NullOr(ProviderConnectionIdSchema),
   sampleFirst: Schema.optionalKey(Schema.Boolean),
+  warmupRamp: Schema.optionalKey(Schema.NullOr(CampaignWarmupRampInput)),
   trackOpens: Schema.optionalKey(Schema.Boolean),
   trackClicks: Schema.optionalKey(Schema.Boolean),
 }).check(

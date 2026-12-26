@@ -24,6 +24,11 @@ import {
   SampleSize,
 } from "./campaign-guardrails.ts";
 import { CampaignSchedule } from "./campaign-schedule.ts";
+import {
+  CampaignWarmupRamp,
+  WarmupDailyLimit,
+  WarmupDay,
+} from "./campaign-warmup.ts";
 
 /**
  * A Campaign without its HTML, as a page of Campaigns lists it. `listIds`
@@ -56,6 +61,11 @@ export class CampaignSummary extends Schema.Class<CampaignSummary>(
   sampleSize: Schema.NullOr(SampleSize),
   sampleEvaluateAt: Schema.NullOr(Schema.DateTimeUtc),
   sampleEvaluatedAt: Schema.NullOr(Schema.DateTimeUtc),
+  warmupRamp: Schema.NullOr(CampaignWarmupRamp),
+  warmupDay: Schema.NullOr(WarmupDay),
+  warmupDaySentCount: Count,
+  warmupNextSliceAt: Schema.NullOr(Schema.DateTimeUtc),
+  warmupCurrentDayLimit: Schema.NullOr(WarmupDailyLimit),
   trackOpens: Schema.Boolean,
   trackClicks: Schema.Boolean,
   status: CampaignStatusSchema,

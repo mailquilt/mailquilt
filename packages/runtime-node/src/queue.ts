@@ -174,6 +174,8 @@ export const QUEUE_INSERT_CHUNK_SIZE = 500;
 
 export const BULK_CONFIRMATION_PRIORITY = -10;
 
+const WARMUP_ADVANCE_SINGLETON_SECONDS = 365 * 24 * 60 * 60;
+
 const COMPLETED_JOB_DELETE_AFTER_SECONDS = 300;
 
 const QUEUE_MAINTENANCE_INTERVAL_SECONDS = 300;
@@ -1260,6 +1262,7 @@ interface QueueJobPayload {
   group?: { readonly id: string };
   priority?: number;
   singletonKey?: string;
+  singletonSeconds?: number;
   startAfter?: Date;
 }
 
@@ -1311,7 +1314,8 @@ const queueFor = (
 
   if (
     message._tag === "StartScheduledCampaign" ||
-    message._tag === "EvaluateCampaignSample"
+    message._tag === "EvaluateCampaignSample" ||
+    message._tag === "AdvanceCampaignWarmup"
   ) {
     return Effect.map(resolveLane(message.organizationId), (lane) =>
       lane === "scale" ? CAMPAIGN_SCALE_QUEUE : CAMPAIGN_QUEUE
@@ -1379,6 +1383,11 @@ export const PgBossQueueLive = Layer.effectContext(
                 message._tag === "PollSesAccountHealth"
               ) {
                 payload.singletonKey = message.providerConnectionId;
+              }
+
+              if (message._tag === "AdvanceCampaignWarmup") {
+                payload.singletonKey = `${message.campaignId}:${message.expectedDay}:${DateTime.formatIso(message.sliceAt)}`;
+                payload.singletonSeconds = WARMUP_ADVANCE_SINGLETON_SECONDS;
               }
 
               if (startAfter !== undefined) {

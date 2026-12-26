@@ -4,6 +4,21 @@ import { Schema } from "effect";
 import { CampaignDispatchLaneSchema } from "./campaign-dispatch-lane.ts";
 
 /**
+ * Advances a progressive warm-up Campaign to its next daily slice after
+ * `sliceAt` (`startAfter`, ADR 0017), dispatching the next day's batches only
+ * when the Campaign is still `sending` and waiting on `(expectedDay, sliceAt)`.
+ */
+export class AdvanceCampaignWarmup extends Schema.TaggedClass<AdvanceCampaignWarmup>()(
+  "AdvanceCampaignWarmup",
+  {
+    organizationId: OrganizationIdSchema,
+    campaignId: CampaignIdSchema,
+    expectedDay: Schema.Int,
+    sliceAt: Schema.DateTimeUtcFromString,
+  }
+) {}
+
+/**
  * Evaluates a Sample-first Campaign's delivery health after its 30-minute
  * wait (`startAfter`, ADR 0017), dispatching remaining batches if healthy or
  * pausing with `sample-failed` and alerting Organization owners.

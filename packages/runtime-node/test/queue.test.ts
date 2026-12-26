@@ -5,6 +5,7 @@ import { assert, describe, it as vitestIt, layer } from "@effect/vitest";
 import {
   AddressVerifier,
   AdvanceAutomationRun,
+  AdvanceCampaignWarmup,
   Automations,
   BillingAccounts,
   CampaignDispatchLaneResolver,
@@ -431,6 +432,10 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
             ),
         });
 
+        const warmupSliceAt = DateTime.makeUnsafe("2026-12-26T12:00:00.000Z");
+
+        const warmupSingletonKey = `${campaignId}:1:${DateTime.formatIso(warmupSliceAt)}`;
+
         const rows = yield* Effect.gen(function* enqueueAcrossQueues() {
           const sql = yield* SqlClient.SqlClient;
           const queue = yield* Queue;
@@ -484,6 +489,12 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
                 evaluateAt: DateTime.makeUnsafe("2026-12-25T12:00:00.000Z"),
                 organizationId: scaleOrgId,
               }),
+              new AdvanceCampaignWarmup({
+                campaignId,
+                expectedDay: 1,
+                organizationId: standardOrgId,
+                sliceAt: warmupSliceAt,
+              }),
               new VerifySignupAddress({
                 contactId: ContactIdSchema.make(
                   "cnt_01h455vb4pex5vsknk084sn02q"
@@ -493,6 +504,17 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
               new PollSmtpBounceMailbox({
                 organizationId: standardOrgId,
                 providerConnectionId,
+              }),
+            ])
+          );
+
+          yield* sql.withTransaction(
+            queue.enqueue([
+              new AdvanceCampaignWarmup({
+                campaignId,
+                expectedDay: 1,
+                organizationId: standardOrgId,
+                sliceAt: warmupSliceAt,
               }),
             ])
           );
@@ -531,6 +553,13 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
               name: AUTOMATION_QUEUE,
               singletonKey: null,
               tag: "AdvanceAutomationRun",
+            },
+            {
+              batch: undefined,
+              groupId: standardOrgId,
+              name: CAMPAIGN_QUEUE,
+              singletonKey: warmupSingletonKey,
+              tag: "AdvanceCampaignWarmup",
             },
             {
               batch: undefined,
