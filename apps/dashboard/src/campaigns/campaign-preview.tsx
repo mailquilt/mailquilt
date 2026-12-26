@@ -1,6 +1,7 @@
 import {
   ContactIdSchema,
   findLastClosingBodyIndex,
+  normalizeLegalFooter,
   postalAddressLine,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
@@ -24,7 +25,8 @@ const DASHED_SLOT =
 const FOOTER_STYLE =
   "font-family:Arial,sans-serif;font-size:13px;line-height:1.5;color:#52525b;text-align:center";
 
-const ADDRESS_SLOT_PARAGRAPH = `<p style="margin:6px 0 32px;${FOOTER_STYLE}"><span style="${DASHED_SLOT}">${ADDRESS_SLOT}</span></p>`;
+const addressSlotParagraph = (bottomMargin: "0" | "32px") =>
+  `<p dir="ltr" lang="en" style="margin:6px 0 ${bottomMargin};${FOOTER_STYLE}"><span style="${DASHED_SLOT};direction:ltr;unicode-bidi:isolate">${ADDRESS_SLOT}</span></p>`;
 
 export type PreviewViewport = "desktop" | "mobile";
 
@@ -60,7 +62,7 @@ export const appendPreviewFooter = (
         unsubscribeUrl: "#",
       }),
       `>${ADDRESS_SLOT}</p>`,
-      `><span style="${DASHED_SLOT}">${ADDRESS_SLOT}</span></p>`
+      `><span dir="ltr" lang="en" style="${DASHED_SLOT};direction:ltr;unicode-bidi:isolate">${ADDRESS_SLOT}</span></p>`
     );
   }
 
@@ -109,24 +111,63 @@ const withMissingAddressSlot = (html: string, organization: Organization) => {
   }
 
   const noAddressFooterMarker = `style="margin:32px 0 32px;${FOOTER_STYLE}`;
-  const footerStart = html.lastIndexOf(noAddressFooterMarker);
+  const noAddressStart = html.lastIndexOf(noAddressFooterMarker);
 
-  if (footerStart !== -1) {
-    const footerEnd = html.indexOf("</p>", footerStart);
+  if (noAddressStart !== -1) {
+    const footerEnd = html.indexOf("</p>", noAddressStart);
 
     if (footerEnd !== -1) {
       const afterParagraph = footerEnd + "</p>".length;
       const adjustedMarker = `style="margin:32px 0 0;${FOOTER_STYLE}`;
 
-      return `${html.slice(0, footerStart)}${adjustedMarker}${html.slice(footerStart + noAddressFooterMarker.length, afterParagraph)}${ADDRESS_SLOT_PARAGRAPH}${html.slice(afterParagraph)}`;
+      return `${html.slice(0, noAddressStart)}${adjustedMarker}${html.slice(noAddressStart + noAddressFooterMarker.length, afterParagraph)}${addressSlotParagraph("32px")}${html.slice(afterParagraph)}`;
+    }
+  }
+
+  const compactUnsubscribeMarker = `style="margin:32px 0 0;${FOOTER_STYLE}`;
+  const compactStart = html.lastIndexOf(compactUnsubscribeMarker);
+
+  if (compactStart !== -1) {
+    const footerEnd = html.indexOf("</p>", compactStart);
+
+    if (footerEnd !== -1) {
+      const afterParagraph = footerEnd + "</p>".length;
+
+      return `${html.slice(0, afterParagraph)}${addressSlotParagraph("0")}${html.slice(afterParagraph)}`;
     }
   }
 
   const bodyClose = findLastClosingBodyIndex(html);
 
   return bodyClose === undefined
-    ? `${html}${ADDRESS_SLOT_PARAGRAPH}`
-    : `${html.slice(0, bodyClose)}${ADDRESS_SLOT_PARAGRAPH}${html.slice(bodyClose)}`;
+    ? `${html}${addressSlotParagraph("32px")}`
+    : `${html.slice(0, bodyClose)}${addressSlotParagraph("32px")}${html.slice(bodyClose)}`;
+};
+
+const withMissingAddressSlotText = (
+  text: string,
+  organization: Organization,
+  serverHasAddressFooter: boolean
+) => {
+  if (
+    organization.postalAddress !== null ||
+    serverHasAddressFooter ||
+    text.includes(ADDRESS_SLOT)
+  ) {
+    return text;
+  }
+
+  const legalLines = normalizeLegalFooter(organization.legalFooter);
+
+  if (legalLines !== null) {
+    const trailingLegal = `\n\n${legalLines.join("\n")}`;
+
+    if (text.endsWith(trailingLegal)) {
+      return `${text.slice(0, text.length - trailingLegal.length)}\n\n${ADDRESS_SLOT}${trailingLegal}`;
+    }
+  }
+
+  return `${text}\n\n${ADDRESS_SLOT}`;
 };
 
 const firstFieldHint = (contact: Contact | undefined) => {
@@ -397,17 +438,17 @@ export const CampaignPreviewFrame = ({
     }
 
     if (renderedText !== null) {
-      return organization.postalAddress === null &&
-        !serverHasAddressFooter &&
-        !renderedText.includes(ADDRESS_SLOT)
-        ? `${renderedText}\n\n${ADDRESS_SLOT}`
-        : renderedText;
+      return withMissingAddressSlotText(
+        renderedText,
+        organization,
+        serverHasAddressFooter
+      );
     }
 
     return estimatePlainText(renderedHtml);
   }, [
     format,
-    organization.postalAddress,
+    organization,
     renderedHtml,
     renderedText,
     serverHasAddressFooter,

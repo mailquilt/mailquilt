@@ -34,7 +34,8 @@ Every List can publish a hosted signup page at `/subscribe/<slug>` (and an embed
 Every Campaign and Automation marketing email automatically includes:
 
 - **`List-Unsubscribe`** and **`List-Unsubscribe-Post: List-Unsubscribe=One-Click`** headers (RFC 8058), signed specifically for that Contact and send.
-- A footer containing the **Unsubscribe** link, the **manage your preferences** link (**Manage your preferences** in the generated plain-text part), and the Organization's **name and physical postal address** (escaped in HTML and appended to the plain-text part).
+- A footer containing the **Unsubscribe** link, the **manage your preferences** link (**Manage your preferences** in the generated plain-text part), the Organization's **name and physical postal address**, and any optional **Legal footer / Impressum** lines (escaped in HTML and appended to the plain-text part).
+- **Recipient language, RTL & legal footer:** Under **Settings → General → Recipient language & legal footer**, an Organization admin or owner can pick from **50 recipient locales** (with automatic right-to-left layout for Arabic, Hebrew, Persian, and Urdu) and add an optional statutory **Legal footer / Impressum** (up to 2,000 characters, including a starter German **§ 5 DDG Impressum** template). The selected locale translates marketing footers, default double opt-in confirmation emails, and all hosted public pages (`/unsubscribe`, `/preferences`, `/confirm`, and `/subscribe/<slug>`) without changing the dashboard UI language; custom confirmation copy written by your team is kept verbatim.
 
 How each Contact action behaves:
 

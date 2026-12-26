@@ -81,44 +81,99 @@ const FOOTER_STYLE =
   "font-family:Arial,sans-serif;font-size:13px;line-height:1.5;color:#52525b;text-align:center";
 
 /**
- * Adds missing `lang` (for non-default locales) and `dir="rtl"` (for RTL
- * locales) attributes onto an HTML email's opening `<html>` tag, if present.
+ * Sets `lang` and `dir` on an HTML email's opening `<html>` tag, if present:
+ * adds missing attributes for non-default locales / RTL scripts and replaces
+ * editor/starter placeholder values (`lang="und"`, `lang="en"` when targeting
+ * another locale, `dir="auto"`, or `dir="ltr"` for RTL locales).
  */
 export const withDocumentLocaleHtml = (
   html: string,
   locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
 ) => {
   const dir = textDirectionOf(locale);
-
-  if (locale === DEFAULT_RECIPIENT_LOCALE && dir === "ltr") {
-    return html;
-  }
-
   const [htmlTag] = scanHtmlOpenTags(html, "html");
 
   if (htmlTag === undefined) {
     return html;
   }
 
-  const hasLang = htmlTag.attributes.some((attr) => attr.name === "lang");
-  const hasDir = htmlTag.attributes.some((attr) => attr.name === "dir");
+  const edits: {
+    readonly end: number;
+    readonly replacement: string;
+    readonly start: number;
+  }[] = [];
+
   let additions = "";
 
-  if (!hasLang) {
-    additions += ` lang="${locale}"`;
+  const langAttr = htmlTag.attributes.find((attr) => attr.name === "lang");
+
+  if (langAttr === undefined) {
+    if (locale !== DEFAULT_RECIPIENT_LOCALE) {
+      additions += ` lang="${locale}"`;
+    }
+  } else {
+    const normalizedLang = (langAttr.value ?? "").trim().toLowerCase();
+
+    if (
+      normalizedLang === "" ||
+      normalizedLang === "und" ||
+      (normalizedLang === "en" && locale !== DEFAULT_RECIPIENT_LOCALE)
+    ) {
+      edits.push({
+        end: langAttr.end,
+        replacement: `lang="${locale}"`,
+        start: langAttr.start,
+      });
+    }
   }
 
-  if (dir === "rtl" && !hasDir) {
-    additions += ' dir="rtl"';
+  const dirAttr = htmlTag.attributes.find((attr) => attr.name === "dir");
+
+  if (dirAttr === undefined) {
+    if (dir === "rtl") {
+      additions += ' dir="rtl"';
+    }
+  } else {
+    const normalizedDir = (dirAttr.value ?? "").trim().toLowerCase();
+
+    if (
+      normalizedDir === "" ||
+      normalizedDir === "auto" ||
+      (normalizedDir === "ltr" && dir === "rtl")
+    ) {
+      edits.push({
+        end: dirAttr.end,
+        replacement: `dir="${dir}"`,
+        start: dirAttr.start,
+      });
+    }
   }
 
-  if (additions === "") {
+  if (additions !== "") {
+    const insertAt = htmlTag.end - 1;
+
+    edits.push({
+      end: insertAt,
+      replacement: additions,
+      start: insertAt,
+    });
+  }
+
+  if (edits.length === 0) {
     return html;
   }
 
-  const insertAt = htmlTag.end - 1;
+  edits.sort((left, right) => left.start - right.start);
 
-  return `${html.slice(0, insertAt)}${additions}${html.slice(insertAt)}`;
+  let out = "";
+  let cursor = 0;
+
+  for (const edit of edits) {
+    out += html.slice(cursor, edit.start) + edit.replacement;
+    cursor = edit.end;
+  }
+
+  return out + html.slice(cursor);
 };
 
 const footerAttrsOf = (locale: RecipientLocale, dir: "ltr" | "rtl") => {
@@ -138,8 +193,8 @@ const renderFooterHtmlLine = (
   preferencesHtml: string
 ) =>
   escapeHtml(template)
-    .replace("{unsubscribe}", unsubscribeHtml)
-    .replace("{preferences}", preferencesHtml);
+    .replace("{unsubscribe}", () => unsubscribeHtml)
+    .replace("{preferences}", () => preferencesHtml);
 
 /**
  * The Campaign's HTML with its footer at the foot, inside `<body>` when it

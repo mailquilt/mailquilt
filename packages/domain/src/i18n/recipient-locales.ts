@@ -254,6 +254,17 @@ export const LegalFooter = Schema.Trim.check(
   noNulCharacters
 );
 
+/**
+ * Form-input variant of `LegalFooter` allowing empty input (cleared to `null`
+ * on save) while emitting clear length and NUL-byte errors directly.
+ */
+export const OptionalLegalFooter = Schema.Trim.check(
+  Schema.isMaxLength(MAX_LEGAL_FOOTER_LENGTH, {
+    message: `Use at most ${MAX_LEGAL_FOOTER_LENGTH} characters.`,
+  }),
+  noNulCharacters
+);
+
 /** Clean, editable starter template for a German § 5 DDG Impressum. */
 export const GERMAN_IMPRESSUM_TEMPLATE = [
   "Angaben gemäß § 5 DDG",

@@ -2,7 +2,7 @@ import { Banner, Button, LinkButton } from "@cloudflare/kumo";
 import {
   GERMAN_IMPRESSUM_TEMPLATE,
   hasRole,
-  LegalFooter,
+  OptionalLegalFooter,
   OrganizationName,
   PostalAddress,
   RECENT_SIGN_IN_WINDOW_MINUTES,
@@ -266,15 +266,13 @@ const PostalAddressSection = ({
     }
   }, [form, isDirty, synced.draft, update.isPending]);
 
-  const typed = useStore(form.store, (state) => state.values.postalAddress);
-
   if (!canManage) {
     return (
       <SettingsSection
         about="Anti-spam laws ask every marketing email to say where you can be reached by post, so each campaign ends with it."
         title="Postal address"
       >
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-2">
           {organization.postalAddress === null ? (
             <p className="text-sm text-kumo-subtle">
               No postal address set yet.
@@ -284,13 +282,6 @@ const PostalAddressSection = ({
               {organization.postalAddress}
             </p>
           )}
-          <PostalAddressFooterPreview
-            caption="Localized campaign footer preview"
-            legalFooter={organization.legalFooter}
-            locale={organization.recipientLocale}
-            name={organization.name}
-            postalAddress={organization.postalAddress ?? ""}
-          />
           <p className="text-sm text-kumo-subtle">
             Only an organization owner or admin can change the postal address.
           </p>
@@ -340,12 +331,6 @@ const PostalAddressSection = ({
             />
           )}
         </form.Field>
-        <PostalAddressFooterPreview
-          legalFooter={organization.legalFooter}
-          locale={organization.recipientLocale}
-          name={organization.name}
-          postalAddress={typed}
-        />
         {update.isError ? (
           <Banner
             role="alert"
@@ -373,11 +358,6 @@ const RECIPIENT_LOCALE_OPTIONS: readonly SearchablePickerOption[] =
     label: formatLocaleLabel(entry.code),
     searchText: `${entry.nativeName} ${entry.englishName} ${entry.code}${entry.dir === "rtl" ? " rtl right-to-left" : ""}`,
   }));
-
-const OptionalLegalFooter = Schema.Union([
-  Schema.Trim.check(Schema.isMaxLength(0)),
-  LegalFooter,
-]);
 
 const RecipientSettingsForm = Schema.Struct({
   legalFooter: OptionalLegalFooter,
@@ -583,7 +563,7 @@ const RecipientSettingsSection = ({
               <SearchablePicker
                 aria-describedby={localeDescriptionId}
                 aria-labelledby={localeLabelId}
-                contentClassName="w-80"
+                contentClassName="w-[min(22rem,calc(100vw-2rem))]"
                 disabled={update.isPending}
                 emptyMessage="No matching languages"
                 itemPlural="languages"
@@ -633,7 +613,7 @@ const RecipientSettingsSection = ({
           </form.Field>
           <div>
             <Button
-              className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
+              className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
               disabled={update.isPending}
               onClick={() => {
                 if (update.isError) {

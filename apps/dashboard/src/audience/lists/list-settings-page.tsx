@@ -3,6 +3,10 @@ import {
   ConfirmationEmailBody,
   ConfirmationEmailButtonLabel,
   ConfirmationEmailSubject,
+  normalizeLegalFooter,
+  RECIPIENT_CONFIRMATION_EMAIL_COPY,
+  resolveConfirmationEmailCopy,
+  textDirectionOf,
 } from "@repo/domain";
 import type {
   List,
@@ -581,38 +585,69 @@ const DoubleOptInSection = ({
         />
 
         <form.Subscribe selector={(state) => state.values}>
-          {(values) => (
-            <section
-              aria-label="Confirmation email preview"
-              className="flex flex-col gap-3 rounded-lg border border-kumo-hairline bg-kumo-recessed px-4 py-3"
-            >
-              <div className="flex flex-col gap-1 border-b border-kumo-hairline pb-3 text-sm">
-                <p className="text-xs font-medium text-kumo-subtle">Preview</p>
-                <p className="wrap-anywhere text-kumo-subtle">
-                  From:{" "}
-                  <span className="text-kumo-strong">{previewSender}</span>
-                </p>
-                <p className="break-words text-kumo-subtle">
-                  Subject:{" "}
-                  <span className="font-medium text-kumo-strong">
-                    {values.subject.trim() === ""
-                      ? "(No subject)"
-                      : values.subject}
-                  </span>
-                </p>
-              </div>
-              <p className="text-sm break-words whitespace-pre-wrap text-kumo-default">
-                {values.body.trim() === "" ? "(Empty message)" : values.body}
-              </p>
-              <div>
-                <span className="inline-flex rounded-lg bg-(--mq-block-ink) px-4 py-2 text-sm font-medium text-kumo-inverse">
-                  {values.buttonLabel.trim() === ""
-                    ? "Confirm subscription"
-                    : values.buttonLabel}
-                </span>
-              </div>
-            </section>
-          )}
+          {(values) => {
+            const locale = organization.recipientLocale;
+            const dir = textDirectionOf(locale);
+
+            const localized = resolveConfirmationEmailCopy(
+              {
+                body: values.body,
+                buttonLabel: values.buttonLabel,
+                subject: values.subject,
+              },
+              locale
+            );
+
+            const legalLines = normalizeLegalFooter(organization.legalFooter);
+
+            return (
+              <section
+                aria-label="Confirmation email preview"
+                className="flex flex-col gap-3 rounded-lg border border-kumo-hairline bg-kumo-recessed px-4 py-3"
+              >
+                <div className="flex flex-col gap-1 border-b border-kumo-hairline pb-3 text-sm">
+                  <p className="text-xs font-medium text-kumo-subtle">
+                    Preview
+                  </p>
+                  <p className="wrap-anywhere text-kumo-subtle">
+                    From:{" "}
+                    <span className="text-kumo-strong">{previewSender}</span>
+                  </p>
+                  <p className="break-words text-kumo-subtle">
+                    Subject:{" "}
+                    <span
+                      className="font-medium text-kumo-strong"
+                      dir={dir}
+                      lang={locale}
+                    >
+                      {localized.subject.trim() === ""
+                        ? "(No subject)"
+                        : localized.subject}
+                    </span>
+                  </p>
+                </div>
+                <div className="flex flex-col gap-3" dir={dir} lang={locale}>
+                  <p className="text-sm break-words whitespace-pre-wrap text-kumo-default">
+                    {localized.body.trim() === ""
+                      ? "(Empty message)"
+                      : localized.body}
+                  </p>
+                  <div>
+                    <span className="inline-flex rounded-lg bg-(--mq-block-ink) px-4 py-2 text-sm font-medium text-kumo-inverse">
+                      {localized.buttonLabel.trim() === ""
+                        ? RECIPIENT_CONFIRMATION_EMAIL_COPY[locale].buttonLabel
+                        : localized.buttonLabel}
+                    </span>
+                  </div>
+                  {legalLines === null ? null : (
+                    <p className="border-t border-kumo-hairline pt-2.5 text-xs whitespace-pre-line text-kumo-subtle">
+                      {legalLines.join("\n")}
+                    </p>
+                  )}
+                </div>
+              </section>
+            );
+          }}
         </form.Subscribe>
 
         {update.isError ? (

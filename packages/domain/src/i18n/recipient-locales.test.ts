@@ -3,6 +3,7 @@ import { Option, Schema } from "effect";
 
 import {
   normalizeLegalFooter,
+  withDocumentLocaleHtml,
   withFooterHtml,
   withFooterText,
 } from "../campaigns/campaign-footer.ts";
@@ -198,5 +199,60 @@ describe("recipient locales catalog and email copy", () => {
     });
 
     assert.include(confirmText, "Angaben gemäß § 5 DDG\nMusterfirma GmbH");
+  });
+
+  it("replaces editor and starter placeholder lang/dir attributes on <html> while preserving explicit overrides and literal $& in URLs", () => {
+    const editorHtml =
+      '<!doctype html><html lang="und" dir="auto"><body><p>Hi</p></body></html>';
+
+    const starterHtml =
+      '<!doctype html><html lang="en" dir="auto"><body><p>Hi</p></body></html>';
+
+    assert.strictEqual(
+      withDocumentLocaleHtml(editorHtml, "de"),
+      '<!doctype html><html lang="de" dir="ltr"><body><p>Hi</p></body></html>'
+    );
+    assert.strictEqual(
+      withDocumentLocaleHtml(editorHtml, "ar"),
+      '<!doctype html><html lang="ar" dir="rtl"><body><p>Hi</p></body></html>'
+    );
+    assert.strictEqual(
+      withDocumentLocaleHtml(starterHtml, "de"),
+      '<!doctype html><html lang="de" dir="ltr"><body><p>Hi</p></body></html>'
+    );
+    assert.strictEqual(
+      withDocumentLocaleHtml(starterHtml, "ar"),
+      '<!doctype html><html lang="ar" dir="rtl"><body><p>Hi</p></body></html>'
+    );
+    assert.strictEqual(
+      withDocumentLocaleHtml(
+        '<html dir="ltr" lang="en"><body><p>Hi</p></body></html>',
+        "ar"
+      ),
+      '<html dir="rtl" lang="ar"><body><p>Hi</p></body></html>'
+    );
+    assert.strictEqual(
+      withDocumentLocaleHtml(
+        '<html lang="fr" dir="ltr"><body><p>Bonjour</p></body></html>',
+        "de"
+      ),
+      '<html lang="fr" dir="ltr"><body><p>Bonjour</p></body></html>'
+    );
+
+    const dollarUrl = "https://mail.example/unsubscribe?token=a$&b";
+
+    const footerHtml = withFooterHtml(editorHtml, {
+      addressLine: "Acme",
+      locale: "de",
+      preferencesUrl: PREFERENCES_URL,
+      unsubscribeUrl: dollarUrl,
+    });
+
+    assert.include(footerHtml, '<html lang="de" dir="ltr">');
+    assert.include(
+      footerHtml,
+      'href="https://mail.example/unsubscribe?token=a$&amp;b"'
+    );
+    assert.notInclude(footerHtml, "{unsubscribe}");
   });
 });

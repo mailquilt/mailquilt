@@ -103,19 +103,33 @@ describe("Organization settings", () => {
     expect(saves).toBe(0);
   });
 
-  it("shows how every campaign's footer reads with the address as it's typed", async () => {
+  it("renders one consolidated campaign footer preview on Settings and updates it after saving the postal address", async () => {
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.put(POSTAL_ADDRESS, () =>
+        HttpResponse.json({
+          ...BOLT,
+          postalAddress: "1 Main Street\n\nSpringfield",
+        })
+      )
     );
     renderWithOrganizations(<Page />);
 
-    const caption = await screen.findByText("How it ends every campaign");
+    const caption = await screen.findByText(
+      "Localized campaign footer preview"
+    );
+
+    expect(screen.queryByText("How it ends every campaign")).toBeNull();
+    expect(screen.getAllByRole("figure")).toHaveLength(1);
+
     const footer = caption.closest("figure") ?? caption;
 
     expect(footer.textContent).toContain("Your postal address goes here");
 
     await typeAddress("1 Main Street\n\nSpringfield");
+    save();
 
+    await screen.findByText("Saved the postal address");
     expect(footer.textContent).toContain(
       "Bolt Weekly, 1 Main Street, Springfield"
     );
@@ -141,7 +155,7 @@ describe("Organization settings", () => {
 
     await typeAddress("1 Main Street, Springfield");
 
-    expect(screen.queryByRole("alert")).toBeNull();
+    await expect.poll(() => screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows tracking domain summary states (not configured, awaiting CNAME, and DNS mismatch) linking to /settings/tracking-domain", async () => {
@@ -741,6 +755,7 @@ describe("Organization settings", () => {
       ).textContent,
       hasRtl: within(section).getByText("RTL").textContent,
       hasSave: within(section).queryByRole("button", { name: "Save changes" }),
+      previewFigures: screen.getAllByRole("figure").length,
     }).toStrictEqual({
       hasLegal: 2,
       hasLocale: "العربية (Arabic)",
@@ -748,6 +763,42 @@ describe("Organization settings", () => {
         "Only an organization owner or admin can change recipient language and legal footer settings.",
       hasRtl: "RTL",
       hasSave: null,
+      previewFigures: 1,
     });
+  });
+
+  it("shows a clear length error when the legal footer exceeds 2,000 characters", async () => {
+    let saves = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.put(`*/api/organizations/${BOLT.id}/recipient-settings`, () => {
+        saves += 1;
+
+        return HttpResponse.json(BOLT);
+      })
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const section = await screen.findByRole("region", {
+      name: "Recipient language & legal footer",
+    });
+
+    const legalInput = within(section).getByRole("textbox", {
+      name: "Legal footer / Impressum",
+    });
+
+    fireEvent.change(legalInput, {
+      target: { value: "a".repeat(2001) },
+    });
+    fireEvent.click(
+      within(section).getByRole("button", { name: "Save changes" })
+    );
+
+    const alert = await within(section).findByRole("alert");
+
+    expect(alert.textContent).toBe("Use at most 2000 characters.");
+    expect(saves).toBe(0);
   });
 });

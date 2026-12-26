@@ -5,9 +5,16 @@ import {
   RECIPIENT_CONFIRMATION_EMAIL_COPY,
 } from "@repo/domain";
 import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import { signedInClient, uniqueIp } from "./accounts.ts";
+import {
+  invitationDetailsFor,
+  signedInClient,
+  signUpVerified,
+  uniqueEmail,
+  uniqueIp,
+} from "./accounts.ts";
 import {
   assertPublicPageHeaders,
   newList,
@@ -263,6 +270,10 @@ layer(TestApp, { timeout: "60 seconds" })(
             arUnsub.html,
             '<html lang="ar" dir="rtl" data-theme="mailquilt">'
           );
+          assert.include(
+            arUnsub.html,
+            '<footer class="mq-public-footer" dir="ltr" lang="en">'
+          );
           assert.include(arUnsub.html, "إلغاء الاشتراك");
 
           const arSignupRes = yield* Effect.promise(() =>
@@ -306,6 +317,51 @@ layer(TestApp, { timeout: "60 seconds" })(
             '<html lang="ar" dir="rtl" data-theme="mailquilt">'
           );
           assert.include(arInvalidHtml, "name@example.com");
+        })
+    );
+
+    it.effect(
+      "falls back to 'en' when Postgres stores an unknown future BCP-47 locale across organizations and invitation acceptance",
+      () =>
+        Effect.gen(function* verifyUnknownFutureLocaleFallback() {
+          const owner = yield* signedInClient;
+          const sql = yield* SqlClient.SqlClient;
+
+          const organization = yield* owner.organizations.create({
+            payload: { name: "Rolling Upgrade Org" },
+          });
+
+          yield* sql`
+            update organizations
+            set recipient_locale = 'sw'
+            where id = ${organization.id}
+          `;
+
+          const listed = yield* owner.organizations.list();
+
+          const fetched = yield* owner.organizations.get({
+            params: { organizationId: organization.id },
+          });
+
+          assert.strictEqual(listed[0]?.recipientLocale, "en");
+          assert.strictEqual(fetched.recipientLocale, "en");
+
+          const inviteeEmail = uniqueEmail();
+          const invitee = yield* signUpVerified(inviteeEmail);
+
+          yield* owner.invitations.create({
+            params: { organizationId: organization.id },
+            payload: { email: inviteeEmail, role: "member" },
+          });
+
+          const { token } = yield* invitationDetailsFor(inviteeEmail);
+
+          const joined = yield* invitee.invitations.accept({
+            payload: { token },
+          });
+
+          assert.strictEqual(joined.id, organization.id);
+          assert.strictEqual(joined.recipientLocale, "en");
         })
     );
   }

@@ -233,7 +233,7 @@ export const page = ({
         ),
         h(
           "footer",
-          { className: "mq-public-footer" },
+          { className: "mq-public-footer", dir: "ltr", lang: "en" },
           h("span", null, "Sent with Mailquilt"),
           footer?.showAbuseLink === true
             ? h("a", { href: "/abuse" }, "Report abuse")

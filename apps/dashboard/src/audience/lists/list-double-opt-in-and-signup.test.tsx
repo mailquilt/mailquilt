@@ -1,5 +1,18 @@
-import { ListIdSchema, Organization } from "@repo/domain";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  DEFAULT_CONFIRMATION_BODY,
+  DEFAULT_CONFIRMATION_BUTTON_LABEL,
+  DEFAULT_CONFIRMATION_SUBJECT,
+  ListIdSchema,
+  Organization,
+  RECIPIENT_CONFIRMATION_EMAIL_COPY,
+} from "@repo/domain";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -795,5 +808,74 @@ describe("List double opt-in and signup form pages", () => {
     await waitFor(() => {
       expect(putCount).toBe(4);
     });
+  });
+
+  it("localizes default confirmation copy, applies RTL direction, and renders legalFooter in the double opt-in preview", async () => {
+    const rtlOrgPayload = {
+      ...ACME,
+      legalFooter: "Angaben gemäß § 5 DDG\nMusterfirma GmbH",
+      recipientLocale: "ar" as const,
+    };
+
+    const rtlOrg = Schema.decodeUnknownSync(Organization)(rtlOrgPayload);
+
+    const defaultDoiList = {
+      ...NEWS,
+      confirmationEmail: {
+        body: DEFAULT_CONFIRMATION_BODY,
+        buttonLabel: DEFAULT_CONFIRMATION_BUTTON_LABEL,
+        providerConnectionId: null,
+        subject: DEFAULT_CONFIRMATION_SUBJECT,
+      },
+      doubleOptIn: true,
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([rtlOrgPayload])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(defaultDoiList)
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(
+      <ListSettingsPage listId={LIST_ID} organization={rtlOrg} />
+    );
+
+    const preview = await screen.findByRole("region", {
+      name: "Confirmation email preview",
+    });
+
+    const rtlContainer = preview.querySelector<HTMLElement>("[lang='ar']");
+
+    expect({
+      dir: rtlContainer?.getAttribute("dir"),
+      hasArabicBody: preview.textContent.includes(
+        RECIPIENT_CONFIRMATION_EMAIL_COPY.ar.body
+      ),
+      hasArabicButton: preview.textContent.includes(
+        RECIPIENT_CONFIRMATION_EMAIL_COPY.ar.buttonLabel
+      ),
+      hasArabicSubject: preview.textContent.includes(
+        RECIPIENT_CONFIRMATION_EMAIL_COPY.ar.subject
+      ),
+      hasLegalFooter: preview.textContent.includes("Angaben gemäß § 5 DDG"),
+    }).toStrictEqual({
+      dir: "rtl",
+      hasArabicBody: true,
+      hasArabicButton: true,
+      hasArabicSubject: true,
+      hasLegalFooter: true,
+    });
+
+    fireEvent.change(screen.getByLabelText("Confirmation subject"), {
+      target: { value: "Custom Arabic subject" },
+    });
+
+    expect(within(preview).getByText("Custom Arabic subject").textContent).toBe(
+      "Custom Arabic subject"
+    );
   });
 });

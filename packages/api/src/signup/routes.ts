@@ -370,10 +370,17 @@ const submit = Effect.gen(function* handleSignupSubmit() {
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(
         Effect.as(
-          signupHtmlPage(failedSignupPage(pathOf(slug), footer), {
-            status: 500,
-            turnstile: false,
-          })
+          signupHtmlPage(
+            failedSignupPage(
+              pathOf(slug),
+              footer,
+              loadedPage?.form.recipientLocale
+            ),
+            {
+              status: 500,
+              turnstile: false,
+            }
+          )
         )
       )
     )

@@ -88,7 +88,11 @@ export const PostalAddressFooterPreview = ({
       >
         <p>{renderFooterPreviewLine(locale)}</p>
         {postalAddress.trim() === "" ? (
-          <p className="rounded-md border border-dashed border-(--mq-logo-slot) px-2.5 py-0.5">
+          <p
+            className="rounded-md border border-dashed border-(--mq-logo-slot) px-2.5 py-0.5"
+            dir="ltr"
+            lang="en"
+          >
             Your postal address goes here
           </p>
         ) : (

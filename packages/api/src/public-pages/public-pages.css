@@ -312,6 +312,9 @@ body {
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
+[dir="rtl"] .mq-public h1 {
+  line-height: 1.25;
+}
 .mq-public p {
   margin: 0;
   color: var(--mq-body);
