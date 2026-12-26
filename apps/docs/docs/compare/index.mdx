@@ -1,0 +1,81 @@
+---
+title: Compare Mailquilt
+description: Factual, side-by-side comparisons of Mailquilt v0.9.0 against listmonk, Mautic, Mailchimp, Klaviyo, Kit, Beehiiv, Notifuse, Plunk, and useSend.
+sidebar:
+  label: Overview
+---
+
+Every comparison below is grounded in **Mailquilt `v0.9.0`** as it ships today—clearly separating shipped capabilities from planned roadmap work—and states plainly where each alternative is the stronger choice.
+
+Mailquilt is an **AGPL-3.0** email platform for Campaigns, Automations, and Transactional Messages that runs on Docker and PostgreSQL (or on Mailquilt Cloud with flat capacity pricing) and sends through your own **Amazon SES, Mailgun, Postmark, SendGrid, or SMTP** Provider Connection.
+
+## At-a-glance comparison
+
+| Platform | License / Model | Sending infrastructure | Pricing model | Visual automations | Managed Cloud |
+| --- | --- | --- | --- | --- | --- |
+| **Mailquilt (`v0.9.0`)** | **AGPL-3.0** core + Cloud | BYO (SES, Mailgun, Postmark, SendGrid, SMTP) | Flat send-volume tiers ($19–$249/mo), unlimited Contacts, $0 self-hosted | Yes (acyclic DAG, `wait_for_event`, Exit Goals, A/B split) | Yes (EU) |
+| **[listmonk](/compare/listmonk)** | AGPL-3.0 | BYO SMTP / webhooks | Free self-hosted only | No built-in visual workflow builder | No official Cloud |
+| **[Mautic](/compare/mautic)** | GPL-3.0 | BYO SMTP / transport plugins | Free self-hosted (paid third-party hosts) | Yes (Campaign Builder) | Third-party / agency hosts |
+| **[Mailchimp](/compare/mailchimp)** | Proprietary SaaS | Managed by Mailchimp | Per-Contact tiers + send limits | Yes (Customer Journeys) | Cloud only |
+| **[Klaviyo](/compare/klaviyo)** | Proprietary SaaS | Managed by Klaviyo | Per-active-profile tiers + SMS credits | Yes (Flows, deep e-commerce triggers) | Cloud only |
+| **[Kit](/compare/kit)** | Proprietary SaaS | Managed by Kit | Per-subscriber tiers + commerce fees | Yes (Visual Automations) | Cloud only |
+| **[Beehiiv](/compare/beehiiv)** | Proprietary SaaS | Managed by Beehiiv | Per-subscriber tiers + ad/monetization tools | Yes (Automations) | Cloud only |
+| **[Notifuse](/compare/notifuse)** | BSL-1.1 (from v40) + Cloud | BYO (SES, Mailgun, Postmark, SendGrid, SMTP) | Cloud priced by 30-day active contacts; self-hosted free up to 3 workspaces | Yes | Yes |
+| **[Plunk](/compare/plunk)** | AGPL-3.0 + Cloud | Managed SES on Cloud; BYO SES self-hosted | Pay-as-you-go per email on Cloud (€0.001/email); $0 self-hosted | Yes (event-triggered workflows) | Yes (EU) |
+| **[useSend](/compare/usesend)** | AGPL-3.0 + Cloud | Managed SES on Cloud; BYO SES self-hosted | Tiered Cloud send volume; $0 self-hosted | Basic broadcasts & transactional focus | Yes |
+
+## Detailed comparisons
+
+### Self-hosted and open-source platforms
+
+<CardGroup cols={2}>
+  <Card title="Mailquilt vs listmonk" href="/compare/listmonk" icon="database">
+    Single-binary Go newsletter manager vs. Mailquilt’s visual editor,
+    Automations v2, multi-Provider webhooks, and optional EU Cloud.
+  </Card>
+  <Card title="Mailquilt vs Mautic" href="/compare/mautic" icon="layers">
+    Full PHP/MySQL marketing automation suite vs. Mailquilt’s lean Docker +
+    PostgreSQL runtime and strict transactional/marketing separation.
+  </Card>
+  <Card title="Mailquilt vs Notifuse" href="/compare/notifuse" icon="scale">
+    BSL-1.1 source-available with active-contact Cloud tiers vs. Mailquilt’s
+    permanent AGPL-3.0 core and flat monthly send-volume pricing.
+  </Card>
+  <Card title="Mailquilt vs Plunk" href="/compare/plunk" icon="zap">
+    SES-focused pay-as-you-go platform vs. Mailquilt’s multi-Provider support,
+    flat high-volume Cloud pricing, and deliverability guardrails.
+  </Card>
+  <Card title="Mailquilt vs useSend" href="/compare/usesend" icon="send">
+    SES-backed Resend alternative vs. Mailquilt’s multi-Provider adapters, full
+    Segments/Automations engine, and multi-Org isolation.
+  </Card>
+</CardGroup>
+
+### Proprietary SaaS email platforms
+
+<CardGroup cols={2}>
+  <Card title="Mailquilt vs Mailchimp" href="/compare/mailchimp" icon="mail">
+    Per-Contact SaaS billing (acquired by Bending Spoons) vs. Mailquilt’s flat
+    capacity pricing, wholesale Provider billing, and ZIP importer.
+  </Card>
+  <Card
+    title="Mailquilt vs Klaviyo"
+    href="/compare/klaviyo"
+    icon="shopping-bag"
+  >
+    E-commerce-native CRM + SMS powerhouse vs. Mailquilt’s flat pricing and
+    honest Phase 3 commerce roadmap.
+  </Card>
+  <Card title="Mailquilt vs Kit" href="/compare/kit" icon="tag">
+    Creator monetization network vs. Mailquilt’s flat-priced Campaigns,
+    Automations, and Transactional API on your own Provider.
+  </Card>
+  <Card title="Mailquilt vs Beehiiv" href="/compare/beehiiv" icon="book-open">
+    Newsletter publishing CMS, ads, and referrals vs. Mailquilt’s portable,
+    developer-friendly email engine with zero subscriber tax.
+  </Card>
+</CardGroup>
+
+## Notes on accuracy
+
+Vendor pricing, free tiers, and feature sets change frequently. We describe structural differences (pricing axis, license, sending architecture, and shipped capabilities) rather than speculative projections. If a Mailquilt capability is on the [public roadmap](https://mailquilt.com/roadmap) rather than shipped in `v0.9.0`, every page calls that out explicitly.

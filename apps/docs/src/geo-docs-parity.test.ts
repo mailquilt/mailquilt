@@ -1,0 +1,561 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import nodePath from "node:path";
+
+import { Predicate } from "effect";
+import { describe, expect, it } from "vitest";
+
+import blumeConfig from "../blume.config.ts";
+import { PRICING, ROADMAP_PHASES, SITE_URL } from "./facts.ts";
+
+const DOCS_ROOT = nodePath.resolve(import.meta.dirname, "..");
+const REPO_ROOT = nodePath.resolve(DOCS_ROOT, "../..");
+const PUBLIC_DIR = nodePath.resolve(DOCS_ROOT, "public");
+const DIST_DIR = nodePath.resolve(DOCS_ROOT, "dist");
+const DOCS_CONTENT_DIR = nodePath.resolve(DOCS_ROOT, "docs");
+const PAGES_DIR = nodePath.resolve(DOCS_ROOT, "pages");
+
+const PUBLIC_LLMS_TXT_PATH = nodePath.resolve(PUBLIC_DIR, "llms.txt");
+const DIST_LLMS_TXT_PATH = nodePath.resolve(DIST_DIR, "llms.txt");
+const DIST_LLMS_FULL_TXT_PATH = nodePath.resolve(DIST_DIR, "llms-full.txt");
+const PRICING_MD_PATH = nodePath.resolve(PUBLIC_DIR, "pricing.md");
+const ROADMAP_MD_PATH = nodePath.resolve(PUBLIC_DIR, "roadmap.md");
+const ROOT_ROADMAP_PATH = nodePath.resolve(REPO_ROOT, "ROADMAP.md");
+
+const MARKDOWN_LINK_RE = /\[[^\]]+\]\((?<href>[^)\s]+)\)/gu;
+const HTML_HREF_RE = /\bhref=(?:"(?<dq>[^"]+)"|'(?<sq>[^']+)')/gu;
+
+const BROKEN_DOCS_TOP_LEVEL_LINK_RE =
+  /\/docs\/(?:pricing|roadmap|agencies)(?:[^A-Za-z0-9_-]|$)/gu;
+
+const BLUME_GENERATED_PATHS = new Set([
+  "/agent-readability.json",
+  "/docs/reference",
+  "/llms-full.txt",
+  "/sitemap.xml",
+]);
+
+const NON_DOCS_TOP_LEVEL_PREFIXES = [
+  "/agencies",
+  "/llms",
+  "/llms-full.txt",
+  "/llms.txt",
+  "/pricing",
+  "/roadmap",
+  "/specs",
+] as const;
+
+const listMdxSlugs = (subDir: string) =>
+  readdirSync(nodePath.resolve(DOCS_CONTENT_DIR, subDir))
+    .filter((name) => name.endsWith(".mdx"))
+    .map((name) => name.slice(0, -".mdx".length))
+    .toSorted();
+
+const collectMdxFiles = (dir: string) => {
+  const results: string[] = [];
+
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = nodePath.resolve(dir, entry.name);
+
+    if (entry.isDirectory()) {
+      results.push(...collectMdxFiles(fullPath));
+    } else if (entry.isFile() && entry.name.endsWith(".mdx")) {
+      results.push(fullPath);
+    }
+  }
+
+  return results.toSorted();
+};
+
+const extractMarkdownLinks = (markdown: string) => {
+  const links: string[] = [];
+
+  for (const match of markdown.matchAll(MARKDOWN_LINK_RE)) {
+    const href = match.groups?.href;
+
+    if (href !== undefined) {
+      links.push(href);
+    }
+  }
+
+  return links;
+};
+
+const extractHtmlHrefs = (content: string) => {
+  const links: string[] = [];
+
+  for (const match of content.matchAll(HTML_HREF_RE)) {
+    const href = match.groups?.dq ?? match.groups?.sq;
+
+    if (href !== undefined) {
+      links.push(href);
+    }
+  }
+
+  return links;
+};
+
+const isNonDocsTopLevelHref = (href: string) =>
+  NON_DOCS_TOP_LEVEL_PREFIXES.some(
+    (prefix) =>
+      href === prefix ||
+      href.startsWith(`${prefix}/`) ||
+      href.startsWith(`${prefix}#`) ||
+      href.startsWith(`${prefix}?`)
+  );
+
+const inspectGeneratedLlmsFullTxtIfPresent = () => {
+  const brokenLinks: string[] = [];
+
+  if (!existsSync(DIST_LLMS_FULL_TXT_PATH)) {
+    return brokenLinks;
+  }
+
+  const lines = readFileSync(DIST_LLMS_FULL_TXT_PATH, "utf-8").split("\n");
+
+  for (const [index, line] of lines.entries()) {
+    for (const match of line.matchAll(BROKEN_DOCS_TOP_LEVEL_LINK_RE)) {
+      brokenLinks.push(`llms-full.txt:${index + 1} -> ${match[0].trim()}`);
+    }
+  }
+
+  return brokenLinks;
+};
+
+const isResolvableSitePath = (pathname: string) => {
+  if (
+    BLUME_GENERATED_PATHS.has(pathname) ||
+    pathname.startsWith("/docs/reference/")
+  ) {
+    return true;
+  }
+
+  if (existsSync(nodePath.resolve(PUBLIC_DIR, pathname.slice(1)))) {
+    return true;
+  }
+
+  const astroSlug = pathname === "/" ? "index" : pathname.slice(1);
+
+  if (existsSync(nodePath.resolve(PAGES_DIR, `${astroSlug}.astro`))) {
+    return true;
+  }
+
+  if (pathname === "/docs") {
+    return existsSync(nodePath.resolve(DOCS_CONTENT_DIR, "index.mdx"));
+  }
+
+  if (pathname.startsWith("/docs/")) {
+    const docRel = pathname.slice("/docs/".length);
+
+    return (
+      existsSync(nodePath.resolve(DOCS_CONTENT_DIR, `${docRel}.mdx`)) ||
+      existsSync(nodePath.resolve(DOCS_CONTENT_DIR, docRel, "index.mdx"))
+    );
+  }
+
+  return false;
+};
+
+const isBuiltDistPath = (pathname: string) => {
+  const rel = pathname.replace(/^\/+/u, "");
+
+  if (rel === "") {
+    return existsSync(nodePath.resolve(DIST_DIR, "index.html"));
+  }
+
+  return (
+    existsSync(nodePath.resolve(DIST_DIR, rel)) ||
+    existsSync(nodePath.resolve(DIST_DIR, rel, "index.html")) ||
+    existsSync(nodePath.resolve(DIST_DIR, `${rel}.html`))
+  );
+};
+
+const inspectGeneratedLlmsTxtIfPresent = (
+  siteOrigin: string,
+  requiredGeneratedPaths: readonly string[]
+) => {
+  if (!existsSync(DIST_LLMS_TXT_PATH)) {
+    const brokenGeneratedPaths: string[] = [];
+    const missingGeneratedPaths: string[] = [];
+
+    return {
+      brokenGeneratedPaths,
+      hasSummaryQuote: true,
+      heading: "# Mailquilt",
+      missingGeneratedPaths,
+    };
+  }
+
+  const generatedLlmsTxt = readFileSync(DIST_LLMS_TXT_PATH, "utf-8");
+  const lines = generatedLlmsTxt.split("\n");
+  const generatedPaths = new Set<string>();
+  const brokenGeneratedPaths: string[] = [];
+
+  for (const href of extractMarkdownLinks(generatedLlmsTxt)) {
+    const parsed = new URL(href);
+
+    if (parsed.origin !== siteOrigin) {
+      continue;
+    }
+
+    generatedPaths.add(parsed.pathname);
+
+    if (!isBuiltDistPath(parsed.pathname)) {
+      brokenGeneratedPaths.push(parsed.pathname);
+    }
+  }
+
+  const missingGeneratedPaths = requiredGeneratedPaths.filter(
+    (requiredPath) => !generatedPaths.has(requiredPath)
+  );
+
+  return {
+    brokenGeneratedPaths,
+    hasSummaryQuote: lines.some((line) => line.startsWith("> ")),
+    heading: lines[0] ?? "",
+    missingGeneratedPaths,
+  };
+};
+
+const includesIgnoreCase = (haystack: string, needle: string) =>
+  haystack.toLowerCase().includes(needle.toLowerCase());
+
+const parseLevel2Sections = (markdown: string) => {
+  const sections = new Map<string, string>();
+  let currentHeading: string | null = null;
+  let buffer: string[] = [];
+
+  for (const line of markdown.split("\n")) {
+    if (line.startsWith("## ")) {
+      if (currentHeading !== null) {
+        sections.set(currentHeading, buffer.join("\n"));
+      }
+
+      currentHeading = line.slice(3).trim();
+      buffer = [];
+    } else if (currentHeading !== null) {
+      buffer.push(line);
+    }
+  }
+
+  if (currentHeading !== null) {
+    sections.set(currentHeading, buffer.join("\n"));
+  }
+
+  return sections;
+};
+
+const findSectionByPrefix = (
+  sections: ReadonlyMap<string, string>,
+  prefix: string
+) => {
+  for (const [heading, body] of sections) {
+    if (heading.startsWith(prefix)) {
+      return body;
+    }
+  }
+
+  return "";
+};
+
+describe("GEO and machine-readable markdown parity", () => {
+  it("configures blume.config.ts agents.llmsTxt cleanly without public/llms.txt shadowing", () => {
+    const llmsTxtConfig = blumeConfig.agents?.llmsTxt;
+
+    const llmsTxtObject =
+      llmsTxtConfig !== undefined && !Predicate.isBoolean(llmsTxtConfig)
+        ? llmsTxtConfig
+        : undefined;
+
+    const details = llmsTxtObject?.details ?? "";
+
+    const enabled = Predicate.isBoolean(llmsTxtConfig)
+      ? llmsTxtConfig
+      : (llmsTxtObject?.enabled ?? false);
+
+    const siteOrigin = new URL(SITE_URL).origin;
+    const detailLinks = extractMarkdownLinks(details);
+    const detailPaths = new Set<string>();
+    const brokenDetailPaths: string[] = [];
+
+    for (const href of detailLinks) {
+      const parsed = new URL(href);
+
+      if (parsed.origin !== siteOrigin) {
+        continue;
+      }
+
+      detailPaths.add(parsed.pathname);
+
+      if (!isResolvableSitePath(parsed.pathname)) {
+        brokenDetailPaths.push(parsed.pathname);
+      }
+    }
+
+    const requiredDetailPaths = [
+      "/pricing.md",
+      "/agencies.md",
+      "/roadmap.md",
+      "/specs/openapi.json",
+      "/docs/migrating",
+      "/docs/compare",
+    ];
+
+    const missingDetailPaths = requiredDetailPaths.filter(
+      (requiredPath) => !detailPaths.has(requiredPath)
+    );
+
+    const migrationSlugs = listMdxSlugs("migrating").filter(
+      (slug) => slug !== "index"
+    );
+
+    const compareSlugs = listMdxSlugs("compare").filter(
+      (slug) => slug !== "index"
+    );
+
+    const generatedCheck = inspectGeneratedLlmsTxtIfPresent(siteOrigin, [
+      ...requiredDetailPaths,
+      "/docs",
+      "/docs/reference",
+      ...migrationSlugs.map((slug) => `/docs/migrating/${slug}`),
+      ...compareSlugs.map((slug) => `/docs/compare/${slug}`),
+    ]);
+
+    expect({
+      brokenDetailPaths,
+      compareSlugs,
+      enabled,
+      generatedCheck,
+      hasPublicLlmsTxtShadow: existsSync(PUBLIC_LLMS_TXT_PATH),
+      missingDetailPaths,
+      missingMigrationGuides: ["mailchimp", "dittofeed", "aws-pinpoint"].filter(
+        (slug) => !migrationSlugs.includes(slug)
+      ),
+    }).toStrictEqual({
+      brokenDetailPaths: [],
+      compareSlugs: [
+        "beehiiv",
+        "kit",
+        "klaviyo",
+        "listmonk",
+        "mailchimp",
+        "mautic",
+        "notifuse",
+        "plunk",
+        "usesend",
+      ],
+      enabled: true,
+      generatedCheck: {
+        brokenGeneratedPaths: [],
+        hasSummaryQuote: true,
+        heading: "# Mailquilt",
+        missingGeneratedPaths: [],
+      },
+      hasPublicLlmsTxtShadow: false,
+      missingDetailPaths: [],
+      missingMigrationGuides: [],
+    });
+  });
+
+  it("avoids root-relative Markdown and HTML links to top-level non-/docs pages in MDX files and generated llms-full.txt", () => {
+    const offendingMdxLinks: string[] = [];
+
+    for (const filePath of collectMdxFiles(DOCS_CONTENT_DIR)) {
+      const relPath = nodePath.relative(DOCS_ROOT, filePath);
+      const content = readFileSync(filePath, "utf-8");
+
+      for (const href of extractMarkdownLinks(content)) {
+        if (isNonDocsTopLevelHref(href)) {
+          offendingMdxLinks.push(`${relPath} -> ${href}`);
+        }
+      }
+
+      for (const href of extractHtmlHrefs(content)) {
+        if (isNonDocsTopLevelHref(href)) {
+          offendingMdxLinks.push(`${relPath} -> ${href}`);
+        }
+      }
+    }
+
+    expect({
+      brokenLlmsFullLinks: inspectGeneratedLlmsFullTxtIfPresent(),
+      offendingMdxLinks,
+    }).toStrictEqual({
+      brokenLlmsFullLinks: [],
+      offendingMdxLinks: [],
+    });
+  });
+
+  it("keeps public/pricing.md in parity with PRICING constants in src/facts.ts", () => {
+    const pricingMd = readFileSync(PRICING_MD_PATH, "utf-8");
+
+    const requiredTokens = [
+      `$${PRICING.starterMonthly}/mo`,
+      `$${PRICING.starterAnnualYearly}/yr`,
+      `$${PRICING.proMonthly}/mo`,
+      `$${PRICING.proAnnualYearly}/yr`,
+      `$${PRICING.agencyMonthly}/mo`,
+      `$${PRICING.agencyAnnualYearly.toLocaleString("en-US")}/yr`,
+      `$${PRICING.scaleMonthly}/mo`,
+      `$${PRICING.scaleAnnualYearly.toLocaleString("en-US")}/yr`,
+      `+$${PRICING.extraOrgMonthly}`,
+      `+$${PRICING.extraBurstMonthly}`,
+      `+$${PRICING.scaleExtraBlockMonthly}`,
+      `${PRICING.trialDaysAtLaunch}-day`,
+      `${PRICING.rawEventRetentionMonths} months`,
+      `${PRICING.postCancelExportDays} days`,
+      `$${PRICING.eeBusinessYearly}/yr`,
+      `$${PRICING.eeAgencyYearly.toLocaleString("en-US")}/yr`,
+      `$${PRICING.eeEnterpriseStartingYearly.toLocaleString("en-US")}/yr`,
+    ];
+
+    const missingTokens = requiredTokens.filter(
+      (token) => !pricingMd.includes(token)
+    );
+
+    expect(missingTokens).toStrictEqual([]);
+  });
+
+  it("keeps public/roadmap.md shipped-vs-planned sections aligned with ROADMAP.md and ROADMAP_PHASES", () => {
+    const roadmapMd = readFileSync(ROADMAP_MD_PATH, "utf-8");
+    const rootRoadmap = readFileSync(ROOT_ROADMAP_PATH, "utf-8");
+
+    const publicSections = parseLevel2Sections(roadmapMd);
+    const rootSections = parseLevel2Sections(rootRoadmap);
+
+    const publicShipped = [
+      findSectionByPrefix(publicSections, "Phase 1 · Shipped"),
+      findSectionByPrefix(publicSections, "Phase 2 & Wave 1 · Shipped"),
+    ].join("\n");
+
+    const publicBuildingNext = findSectionByPrefix(
+      publicSections,
+      "Phase 2b · Building Next"
+    );
+
+    const publicPhase3 = findSectionByPrefix(publicSections, "Phase 3");
+    const publicPhase4 = findSectionByPrefix(publicSections, "Phase 4");
+
+    const publicNonGoals = findSectionByPrefix(
+      publicSections,
+      "Deliberate Non-Goals"
+    );
+
+    const rootP1 = findSectionByPrefix(rootSections, "P1:");
+    const rootP2 = findSectionByPrefix(rootSections, "P2 Core:");
+    const rootP2b = findSectionByPrefix(rootSections, "P2b:");
+
+    const [rootP2bShipped = "", rootP2bPlanned = ""] =
+      rootP2b.split("### Wave 2");
+
+    const rootShipped = [rootP1, rootP2, rootP2bShipped].join("\n");
+    const rootP3 = findSectionByPrefix(rootSections, "P3:");
+    const rootP4 = findSectionByPrefix(rootSections, "P4:");
+    const rootNotPlanned = findSectionByPrefix(rootSections, "Not planned");
+
+    const shippedCapabilities = [
+      "Automations v2",
+      "Verified Human CTR",
+      "ALTCHA",
+      "Sample-first",
+      "Transactional Messages API",
+      "Cloud Billing",
+    ];
+
+    const wave2PlannedCapabilities = [
+      "Lettermint",
+      "/mcp",
+      "@mailquilt/sdk",
+      "SMTP relay",
+    ];
+
+    const wave3PlannedCapabilities = [
+      "AWS SES Tenant Isolation",
+      "Multi-Org Health Dashboard",
+      "DPDPA",
+    ];
+
+    const phase3PlannedCapabilities = [
+      "WooCommerce",
+      "Shopify",
+      "Google Postmaster Tools v2",
+      "exit_on_reply",
+    ];
+
+    const phase4PlannedCapabilities = ["SAML 2.0", "SCIM", "offline signed"];
+
+    const allPlannedExclusiveCapabilities = [
+      ...wave2PlannedCapabilities,
+      ...wave3PlannedCapabilities,
+      ...phase3PlannedCapabilities,
+      ...phase4PlannedCapabilities,
+    ];
+
+    expect({
+      leakedIntoPublicShipped: allPlannedExclusiveCapabilities.filter((token) =>
+        includesIgnoreCase(publicShipped, token)
+      ),
+      leakedIntoRootShipped: allPlannedExclusiveCapabilities.filter((token) =>
+        includesIgnoreCase(rootShipped, token)
+      ),
+      missingNonGoalMarkers: ["PostgreSQL", "Provider"].filter(
+        (token) =>
+          !(
+            includesIgnoreCase(publicNonGoals, token) &&
+            includesIgnoreCase(rootNotPlanned, "ADR")
+          )
+      ),
+      missingPublicPhase3: phase3PlannedCapabilities.filter(
+        (token) => !includesIgnoreCase(publicPhase3, token)
+      ),
+      missingPublicPhase4: phase4PlannedCapabilities.filter(
+        (token) => !includesIgnoreCase(publicPhase4, token)
+      ),
+      missingPublicShipped: shippedCapabilities.filter(
+        (token) => !includesIgnoreCase(publicShipped, token)
+      ),
+      missingPublicWave2: wave2PlannedCapabilities.filter(
+        (token) => !includesIgnoreCase(publicBuildingNext, token)
+      ),
+      missingPublicWave3: wave3PlannedCapabilities.filter(
+        (token) => !includesIgnoreCase(publicBuildingNext, token)
+      ),
+      missingRootPhase3: phase3PlannedCapabilities.filter(
+        (token) => !includesIgnoreCase(rootP3, token)
+      ),
+      missingRootPhase4: phase4PlannedCapabilities.filter(
+        (token) => !includesIgnoreCase(rootP4, token)
+      ),
+      missingRootShipped: shippedCapabilities.filter(
+        (token) => !includesIgnoreCase(rootShipped, token)
+      ),
+      missingRootWave2And3: [
+        ...wave2PlannedCapabilities,
+        ...wave3PlannedCapabilities,
+      ].filter((token) => !includesIgnoreCase(rootP2bPlanned, token)),
+      phaseStates: ROADMAP_PHASES.map((phase) => ({
+        id: phase.id,
+        state: phase.state,
+      })),
+    }).toStrictEqual({
+      leakedIntoPublicShipped: [],
+      leakedIntoRootShipped: [],
+      missingNonGoalMarkers: [],
+      missingPublicPhase3: [],
+      missingPublicPhase4: [],
+      missingPublicShipped: [],
+      missingPublicWave2: [],
+      missingPublicWave3: [],
+      missingRootPhase3: [],
+      missingRootPhase4: [],
+      missingRootShipped: [],
+      missingRootWave2And3: [],
+      phaseStates: [
+        { id: "p1", state: "done" },
+        { id: "p2", state: "done" },
+        { id: "p2b", state: "next" },
+        { id: "p3", state: "planned" },
+        { id: "p4", state: "planned" },
+      ],
+    });
+  });
+});

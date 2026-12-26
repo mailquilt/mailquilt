@@ -1,0 +1,43 @@
+---
+title: Mailquilt vs Beehiiv
+description: Honest side-by-side comparison of Mailquilt v0.9.0 and Beehiiv covering publishing CMS and ad monetization vs. flat-price BYO-Provider email, automations, transactional API, and ownership.
+---
+
+**Beehiiv** is a vertically integrated newsletter publishing and monetization platform—combining a web CMS, referral program, ad network, Boosts marketplace, and paid subscriptions with managed email delivery, priced by subscriber count. **Mailquilt** is an open-source, flat-price email engine (Campaigns, Automations, and Transactional Messages) that runs on your own sending Provider and PostgreSQL—built for teams that own their website and monetization and refuse to pay a subscriber tax.
+
+## Feature comparison
+
+| Area | Mailquilt (`v0.9.0`) | Beehiiv |
+| --- | --- | --- |
+| **License & ownership** | AGPL-3.0 core + managed EU Cloud | Proprietary SaaS (Cloud only) |
+| **Pricing model** | Flat send-volume tiers ($19–$249/mo), unlimited Contacts, $0 self-hosted + wholesale Provider | Per-subscriber tiers (scaling up with subscriber count; ad network, Boosts, and advanced features gated to higher tiers) |
+| **Sending infrastructure** | Bring your own Provider (Amazon SES, Mailgun, Postmark, SendGrid, SMTP) | Managed Beehiiv sending infrastructure |
+| **Web publication CMS & archive** | Hosted signup pages today; server-rendered public web archive with RSS planned in Phase 2b Wave 2 | Full newsletter website CMS, custom themes, SEO pages, RSS, and audio/web post publishing |
+| **Monetization (ads, referrals, paid tiers)** | **Not planned** (deliberately excluded so Mailquilt stays focused on email and never takes a platform cut) | Built-in Ad Network, Boosts paid recommendations, referral program, and Stripe paid subscriptions |
+| **Automations & Events** | Visual acyclic DAG: 7 Triggers, 11 Steps (`send`, `wait`, `wait_for_event`, `branch`, `ab_split`, list/tag/field), `event.*` merge tags, Exit Goals, Events API, Incoming Webhooks | Newsletter automations (welcome drips, re-engagement, subscriber journeys on paid tiers) |
+| **Transactional email** | First-class Transactional Messages API on a dedicated priority queue | Not built for application transactional email |
+| **Deliverability controls** | Own Provider reputation, live DKIM/DMARC gate, Sample-first, `2.0%`/`0.08%` Auto-pause, per-ISP reports, Verified Human CTR | Managed deliverability with custom sending domain support on paid tiers |
+| **Multi-Organization / Agencies** | Isolated Organizations under one flat Agency plan ($149/mo for 5 Orgs + $15/extra Org) | Multiple publications available on higher plans; priced per combined subscriber tier |
+
+## Where Mailquilt is stronger
+
+- **No subscriber tax for large audiences:** A 100k–500k subscriber list costs a fraction of per-subscriber SaaS tiers when paired with Mailquilt Cloud (or self-hosted Docker) and Amazon SES ($0.10/1k).
+- **One stack for marketing, lifecycle, and transactional email:** SaaS companies, media sites running their own CMS (Ghost, WordPress, Astro, Next.js), and agencies get Campaigns, event-driven Automations v2, and a Transactional Messages API in one place.
+- **Full data and infrastructure ownership:** Inspectable AGPL-3.0 source code, Postgres-native data model, EU Cloud hosting, and zero risk of losing your sending reputation if you change platforms.
+- **Honest click metrics and deliverability guardrails:** Per-event NHI bot-click filtering (Verified Human CTR), Apple MPP open flags, per-ISP reporting, and automatic bounce/complaint pausing.
+
+## Where Beehiiv is stronger
+
+- **All-in-one media publishing and monetization:** If you want a hosted publication website, turnkey programmatic newsletter sponsors (Ad Network), paid acquisition/monetization via Boosts, built-in referral milestones, and paid newsletter paywalls in one login, Beehiiv is built specifically for that workflow.
+- **Zero infrastructure setup:** No AWS SES, Postmark, or SMTP account to connect before your first issue goes out.
+- **Polls and web-native newsletter features today:** Beehiiv ships native in-email polls and web posts today (Mailquilt plans a server-rendered web archive with RSS in Phase 2b Wave 2 and email polls in Phase 3).
+
+## Who should choose which
+
+- **Choose Beehiiv** if you are running a media/newsletter business that wants a hosted publication website, built-in sponsorship marketplace, referral engine, and paid subscriptions out of the box.
+- **Choose Mailquilt** if you already own your website or product, want flat-priced high-volume email plus event-driven Automations and Transactional Messages, or need EU/self-hosted ownership on your own Provider.
+
+## Next steps
+
+- Estimate your monthly bill on [Mailquilt Pricing](https://mailquilt.com/pricing).
+- Export your Beehiiv subscribers as CSV and import them via Mailquilt’s [CSV importer](/migrating) (a dedicated Beehiiv platform importer is scheduled for Phase 2b Wave 2).

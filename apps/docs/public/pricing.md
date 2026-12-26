@@ -6,6 +6,9 @@
 - Agencies overview: https://mailquilt.com/agencies
 - Public roadmap: https://mailquilt.com/roadmap
 - Documentation: https://mailquilt.com/docs
+- Platform comparisons: https://mailquilt.com/docs/compare
+- Machine-readable site index: https://mailquilt.com/llms.txt
+- OpenAPI 3.1 specification: https://mailquilt.com/specs/openapi.json
 - Source repository (AGPL-3.0): https://github.com/mailquilt/mailquilt
 
 ## Current Status
@@ -34,7 +37,7 @@ Mailquilt **v0.9.0** is live. Hosted Cloud plans start with a **14-day free tria
 | **License** | Managed service | AGPL-3.0 (optional commercial Business license in Phase 4) |
 
 - **Provider billing:** Email sending cost is paid directly to your connected Provider (Amazon SES at $0.10 per 1,000 emails, Mailgun, Postmark, SendGrid, or your SMTP relay) and never appears on a Mailquilt invoice.
-- **No surprise overages:** Starter upgrades cleanly to Pro ($49); Pro and Agency add predictable **+1M burst packs** (+$25/mo each, self-serve up to 10M/month); above 10M emails/month adds predictable **+10M capacity blocks** (+$150/mo each, with a quick one-time account check past 10M/mo).
+- **No surprise overages:** Starter upgrades cleanly to Pro ($49); Pro and Agency add predictable **+1M burst packs** (+$25/mo each, self-serve up to 10M/month); above 10M emails/month adds predictable **+10M capacity blocks** (+$150/mo each, with a quick one-time account check past 10M/mo). Accounts receive advance alerts at 80% and 100% plus a **10% soft buffer** so in-flight Campaigns, Transactional Messages, and active Automation sends finish cleanly instead of triggering surprise overage charges.
 - **No lifetime deals:** Hosted PostgreSQL storage, queue workers, and ongoing deliverability engineering have recurring costs.
 
 ## Example Monthly Cost Comparison (Weekly Sending, 4 Campaigns/Month via Amazon SES)
@@ -49,6 +52,6 @@ Mailquilt **v0.9.0** is live. Hosted Cloud plans start with a **14-day free tria
 
 ## Data Retention & Portability Policy
 
-- **13 months raw event retention:** Per-Contact delivery, open, click, and bounce events are retained for 13 months. Aggregate Campaign totals and Contact engagement summaries stay accessible while your plan is active.
+- **13 months raw event retention:** Per-Contact delivery, open, click, and bounce events are retained for 13 months on Cloud (configurable on self-hosted installs, including `forever`). Aggregate Campaign totals and Contact engagement summaries stay accessible while your plan is active.
 - **30 days read-only export after cancelling:** Cancelling leaves your Organization read-only for 30 days with full data export before permanent deletion.
-- **Self-hostable safety net:** The entire AGPL-3.0 core runs on Docker and PostgreSQL with no license key required — ideal for high-volume teams who want to run inside their own AWS VPC. Optional commercial self-host licenses (white-label, SSO/SAML, full audit log) are planned in Phase 4 ($599/yr Business for up to 3 Orgs, $1,499/yr Agency for up to 15 Orgs + $75/yr extra Org, Enterprise VPC from $4,999/yr, and custom Commercial OEM / SaaS redistribution licensing).
+- **Self-hostable safety net & Phase 4 `ee/` licensing:** The entire AGPL-3.0 core runs on Docker and PostgreSQL with no license key required—ideal for high-volume or regulated teams who want to run inside their own AWS VPC. Optional commercial self-host `ee/` licenses (white-label, SSO SAML 2.0 / OIDC & SCIM, immutable SIEM-exportable audit log, granular RBAC, approval workflows) are planned in Phase 4 with offline signed keys and graceful degradation (zero phone-home; core sending never stops on expiry): **$599/yr Business** (up to 3 Orgs), **$1,499/yr Agency** (up to 15 Orgs + $75/yr per extra Org), **Enterprise VPC starting at $4,999/yr** (including internal AGPL waiver), and custom **Commercial OEM / SaaS redistribution licensing starting at $10,000/yr**.

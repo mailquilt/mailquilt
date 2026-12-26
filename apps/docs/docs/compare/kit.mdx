@@ -1,0 +1,42 @@
+---
+title: Mailquilt vs Kit
+description: Honest side-by-side comparison of Mailquilt v0.9.0 and Kit (formerly ConvertKit) covering subscriber pricing, creator monetization tools, visual automations, transactional email, and migration.
+---
+
+**Kit** (formerly ConvertKit) is built specifically for independent creators—bundling email broadcasts and Visual Automations with a Creator Network (cross-recommendations), Sponsor Network, paid newsletters, and digital product sales, priced by subscriber count. **Mailquilt** deliberately skips creator monetization marketplaces (see our [Public Roadmap](https://mailquilt.com/roadmap)) to focus on flat-priced Campaigns, Automations, and Transactional Messages running on your own sending Provider under AGPL-3.0 or Mailquilt Cloud.
+
+## Feature comparison
+
+| Area | Mailquilt (`v0.9.0`) | Kit |
+| --- | --- | --- |
+| **License & ownership** | AGPL-3.0 core + managed EU Cloud | Proprietary SaaS (Cloud only) |
+| **Pricing model** | Flat send-volume tiers ($19–$249/mo), unlimited Contacts, $0 self-hosted + wholesale Provider | Per-subscriber tiers (with a free Newsletter plan up to 10k subscribers that restricts automation features and adds Kit branding/recommendations) |
+| **Sending infrastructure** | Bring your own Provider (Amazon SES, Mailgun, Postmark, SendGrid, SMTP) | Managed Kit sending infrastructure |
+| **Tags & Segments** | Flat Organization-scoped Tags (500/Org, 50/Contact) + live SQL-evaluated Segments (25 predicates over fields, Tags, Lists, Campaign activity, Contact dates, engagement, Events) | Tag-centric audience model + Segments |
+| **Automations** | Visual acyclic DAG: 7 Triggers (`list_joined`, `tag_added`, `link_clicked`, `event_recorded`, etc.), 11 Steps (`send`, `wait`, `wait_for_event`, `branch`, `ab_split`, list/tag/field), Exit Goals, dry-run simulator | Visual Automations + Rules + Sequences (paid Creator / Creator Pro plans) |
+| **Email design** | Visual block editor, MJML, raw HTML, starter gallery, 102 KiB Gmail clip meter, dark-mode preview | Clean creator-focused text/minimal newsletter editor + templates |
+| **Creator monetization & discovery** | **Not planned** (ad networks, paid subscription paywalls, and referral marketplaces are deliberately out of scope) | Built-in Creator Network recommendations, Sponsor Network, paid newsletters, tip jars, digital products |
+| **Transactional email** | Built-in Transactional Messages API on a dedicated high-priority queue | Marketing/newsletter only (no transactional API) |
+| **Landing pages & popups** | Hosted signup pages & embeddable forms (popups/landing pages planned in Phase 3) | Full landing page builder, modal/slide-in forms, and lead-magnet incentives |
+
+## Where Mailquilt is stronger
+
+- **Cost past 10,000–25,000 subscribers:** Kit’s paid subscriber tiers rise quickly as your audience grows. With Mailquilt Pro ($49/mo up to 1M emails) plus Amazon SES ($0.10/1k), a 100,000-subscriber newsletter sending weekly costs ~$89/mo total instead of hundreds per month.
+- **Full automation and API depth without tier gating:** Mailquilt includes Automations v2, `wait_for_event`, Exit-on-Event Goals, Events API, Incoming Webhooks, Transactional Messages, and unlimited team Members on every plan (and free self-hosted).
+- **Deliverability visibility and control:** Live DKIM/DMARC send gates, Sample-first sending, `2.0%`/`0.08%` Auto-pause, per-ISP deliverability reports, and Verified Human CTR (filtering scanner clicks from link triggers and reports).
+- **Multi-Organization agencies and SaaS teams:** Isolated Organizations under one login and a single stack covering both newsletters and app transactional email.
+
+## Where Kit is stronger
+
+- **Built-in audience growth and monetization:** If you rely on the Creator Network to trade subscriber recommendations, monetize via Kit’s Sponsor Network, or sell paid newsletters and digital products with zero external checkout code, Kit provides those natively.
+- **Zero-setup sending and generous starter free tier:** Solo creators under 10,000 subscribers who do not need multi-step automations can start on Kit’s free plan without configuring Amazon SES or DNS sending infrastructure.
+- **Turnkey landing pages and lead-magnet delivery:** Kit’s form/landing-page builder and automatic incentive downloads are mature today (Mailquilt’s DOI lead-magnet delivery is scheduled for Phase 2b Wave 3, and popups/landing pages for Phase 3).
+
+## Who should choose which
+
+- **Choose Kit** if you are an independent creator whose growth or revenue depends on Kit’s Creator Network, Sponsor Network, built-in paid newsletters, or turnkey landing pages.
+- **Choose Mailquilt** if you have outgrown per-subscriber pricing, want visual automations plus a transactional/events API without feature gates, manage multiple client Organizations, or want full control on your own Provider and PostgreSQL.
+
+## Migrating from Kit
+
+Mailquilt ships a dedicated **Kit CSV importer** (`sourcePlatform=kit`) that maps `active`, `cancelled`, `bounced`, and `complained` statuses into Subscriptions, Opt-outs, and non-removable Suppressions while importing comma-separated Tags and ISO-8601 dates. Follow [Switching from Kit](/migrating/kit).

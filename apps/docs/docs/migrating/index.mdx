@@ -1,19 +1,34 @@
 ---
 title: Migrating to Mailquilt
-description: Switch from Mailchimp, Kit, Substack, Sendy, or listmonk while preserving Subscriptions, Tags, custom fields, Opt-outs, and Suppressions.
+description: Switch from Mailchimp, Dittofeed, AWS Pinpoint, Kit, Substack, Sendy, or listmonk while preserving Subscriptions, Tags, custom fields, Opt-outs, and Suppressions.
 sidebar:
   label: Overview
 ---
 
-Mailquilt includes dedicated file-export importers for **Mailchimp**, **Kit**, **Substack**, **Sendy**, and **listmonk** (plus standard CSV), available in the dashboard under **Audience → Contacts → Import CSV** and through the HTTP API (`POST /api/organizations/:organizationId/contact-imports`).
+Mailquilt includes dedicated file-export importers for **Mailchimp**, **Kit**, **Substack**, **Sendy**, and **listmonk** (plus standard CSV), available in the dashboard under **Audience → Contacts → Import CSV** and through the HTTP API (`POST /api/organizations/:organizationId/contact-imports`), alongside step-by-step migration guides for **Dittofeed Cloud** and **AWS Pinpoint**.
 
 Unlike generic CSV uploads, platform importers preserve your audience’s consent and deliverability history—so unsubscribed Contacts, Opt-outs, hard bounces, and spam complaints are never accidentally re-emailed after you switch.
 
 <CardGroup cols={2}>
   <Card title="Switch from Mailchimp" href="/migrating/mailchimp" icon="mail">
-    Upload a full Mailchimp audience ZIP (or CSV) to import subscribed,
-    unsubscribed, cleaned bounces, non-subscribed Contacts, and Tags in one
-    pass.
+    Post-Bending Spoons migration guide: upload a full Mailchimp audience ZIP
+    (or CSV) preserving unsubscribes, cleaned bounces, merge fields, and Tags.
+  </Card>
+  <Card
+    title="Switch from Dittofeed"
+    href="/migrating/dittofeed"
+    icon="git-branch"
+  >
+    Dittofeed Cloud shutdown rescue guide with a concrete JSON journey →
+    Mailquilt Automation migration walkthrough on Postgres-only infrastructure.
+  </Card>
+  <Card
+    title="Switch from AWS Pinpoint"
+    href="/migrating/aws-pinpoint"
+    icon="cloud"
+  >
+    AWS Pinpoint EOS migration guide: keep your existing Amazon SES setup while
+    rebuilding endpoints, segments, journeys, and transactional sends.
   </Card>
   <Card title="Switch from Kit" href="/migrating/kit" icon="tag">
     Import a Kit subscriber CSV preserving active, cancelled, bounced, and

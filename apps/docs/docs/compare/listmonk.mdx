@@ -1,0 +1,45 @@
+---
+title: Mailquilt vs listmonk
+description: Honest side-by-side comparison of Mailquilt v0.9.0 and listmonk covering automations, email editing, provider bounce webhooks, multi-tenancy, resource footprint, and Cloud hosting.
+---
+
+**listmonk** is a widely respected, single-binary Go newsletter and mailing-list manager backed by PostgreSQL under AGPL-3.0. **Mailquilt** shares the same AGPL-3.0 + PostgreSQL + bring-your-own-Provider philosophy, and builds a full visual email studio, multi-step **Automations v2**, native multi-Provider bounce/complaint handling, deliverability guardrails, and multi-Organization isolation on top—plus an optional managed EU Cloud.
+
+## Feature comparison
+
+| Area | Mailquilt (`v0.9.0`) | listmonk |
+| --- | --- | --- |
+| **License** | AGPL-3.0 core (optional `ee/` commercial governance planned in Phase 4) | AGPL-3.0 |
+| **Runtime & database** | Docker (Bun 1.5) + PostgreSQL (optional Redis/PgBouncer for multi-replica) | Single Go binary + PostgreSQL |
+| **Managed Cloud** | Yes (Mailquilt Cloud on Hetzner EU, $19–$249/mo) | No official hosted Cloud (self-host only) |
+| **Sending providers** | Native API adapters for Amazon SES (with 1-click CloudFormation), Mailgun, Postmark, and SendGrid, plus SMTP | Generic SMTP (with bounce webhook/POP3/IMAP adapters) |
+| **Email editor** | Drag-and-drop Visual block editor, MJML, raw HTML, starter gallery, 102 KiB Gmail clip meter, preheader, dark-mode preview | WYSIWYG rich-text editor, raw HTML, Markdown |
+| **Automations** | Visual acyclic DAG builder: 7 Triggers, 11 Steps (`send`, `wait`, `wait_for_event`, `branch`, `ab_split`, list/tag/field steps), Exit Goals, dry-run simulator | No built-in visual automation/drip workflow builder |
+| **Segmentation** | Visual two-level SQL-evaluated Segments (25 predicates over fields, Tags, Lists, Campaign activity, Contact dates, engagement, address flags, Events) | Raw PostgreSQL expression queries over subscriber `attributes` JSONB |
+| **Deliverability guardrails** | Pre-send live DKIM/DMARC gate, Sample-first sending, `2.0%`/`0.08%` Auto-pause, per-ISP breakdown, Verified Human CTR, SES health polling & bounce-loop preflight | Manual DNS setup; basic bounce threshold blocking |
+| **Transactional API** | Dedicated priority queue, synchronous validation, 24h `Idempotency-Key`, separate Transactional default Provider, bounce/complaint matching | `POST /api/tx` transactional endpoint using templates |
+| **Multi-tenancy** | First-class isolated Organizations under one login (Contacts, Lists, Sending Domains, Provider Connections, Suppressions isolated per Org) | Single instance per deployment (role permissions, no hard tenant isolation across separate brands/clients) |
+| **Public web archive & RSS** | Planned in Phase 2b Wave 2 | Built-in public campaign archive and RSS feeds |
+
+## Where Mailquilt is stronger
+
+- **Visual Automations out of the box:** Welcome series, click-triggered follow-ups, event-driven SaaS onboarding (`event.*` merge tags, `wait_for_event`, Exit-on-Event Goals), and A/B splits run natively on Postgres and `pg-boss` without external workflow glue.
+- **Native Provider APIs and deliverability guardrails:** 1-click AWS CloudFormation SES setup, native Mailgun/Postmark/SendGrid adapters with signed bounce/complaint webhooks, live DKIM/DMARC blocking before sends, `2.0%` hard-bounce / `0.08%` complaint auto-pause, per-ISP reporting, and NHI bot-click filtering.
+- **Non-technical editing & segmentation:** Team members can design responsive emails visually (or in MJML) and build Segments without writing raw SQL expressions.
+- **Multi-Organization isolation and Cloud option:** Agencies and multi-brand teams can isolate client Organizations in one install—or run on Mailquilt Cloud without managing servers, TLS certificates, or upgrades.
+
+## Where listmonk is stronger
+
+- **Tiny resource footprint:** A single compiled Go binary using minimal RAM and CPU—hard to beat if you want the lightest possible self-hosted newsletter sender on a small VPS.
+- **Raw SQL subscriber queries:** Technical operators who prefer writing direct PostgreSQL JSONB queries over arbitrary nested subscriber attributes have full flexibility in listmonk.
+- **Built-in public campaign archive & RSS today:** listmonk already ships public campaign archives and RSS feeds; Mailquilt’s server-rendered public archive with RSS is scheduled for Phase 2b Wave 2.
+- **Mature community deployment ecosystem:** listmonk has years of battle-tested production deployments and community integrations.
+
+## Who should choose which
+
+- **Choose listmonk** if you want a minimal, self-hosted Go newsletter broadcaster, are comfortable writing raw HTML and SQL queries, and do not need visual automations, multi-tenant client isolation, or a managed Cloud.
+- **Choose Mailquilt** if you need visual automations, a modern block/MJML editor, automated pre-send DNS and bounce/complaint guardrails, multi-Organization isolation, or an optional managed EU Cloud—while keeping AGPL-3.0 and PostgreSQL.
+
+## Migrating from listmonk
+
+Mailquilt ships a dedicated **listmonk CSV importer** (`sourcePlatform=listmonk`) that preserves `enabled`, `disabled`, and `blocklisted` statuses and unpacks listmonk’s JSON `attributes` column into typed Contact custom fields. See [Switching from listmonk](/migrating/listmonk).

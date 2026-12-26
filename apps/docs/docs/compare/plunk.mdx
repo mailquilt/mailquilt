@@ -1,0 +1,44 @@
+---
+title: Mailquilt vs Plunk
+description: Honest side-by-side comparison of Mailquilt v0.9.0 and Plunk covering Provider lock-in (multi-Provider vs. SES-only), Cloud pricing at scale, automations, suppressions, and deliverability guardrails.
+---
+
+**Plunk** is a clean, developer-friendly AGPL-3.0 email platform built on **Amazon SES**—combining transactional sends, broadcasts, and event-triggered workflows with pay-as-you-go EU Cloud pricing (€0.001/email, 1,000 free/month) and a free self-hosted Docker option. **Mailquilt** is also AGPL-3.0 on Docker + PostgreSQL with an EU Cloud, but eliminates **Amazon SES lock-in** (supporting native SES, Mailgun, Postmark, SendGrid, and SMTP), uses **flat capacity pricing** that becomes far cheaper at higher send volumes, and adds deep deliverability guardrails, dynamic SQL Segments, and multi-Organization isolation.
+
+## Feature comparison
+
+| Area | Mailquilt (`v0.9.0`) | Plunk |
+| --- | --- | --- |
+| **License** | AGPL-3.0 core + EU Cloud | AGPL-3.0 + EU Cloud |
+| **Sending providers** | **Multi-Provider BYO:** native Amazon SES (1-click CloudFormation), Mailgun, Postmark, SendGrid, plus SMTP (EU-sovereign adapters Lettermint, Scaleway TEM, Sweego, Resend, Brevo planned in Phase 2b Wave 2) | **Amazon SES** (managed SES on Plunk Cloud; BYO Amazon SES on self-hosted) |
+| **Cloud pricing model** | Flat send-volume tiers ($19/mo 100k, $49/mo 1M, $149/mo Agency 5M pool, $249/mo Scale 10M) + your own Provider rate (e.g., $0.10/1k SES); 14-day cardless trial | Free up to 1,000 emails/mo (with Plunk badge); pay-as-you-go **€0.001/email** (~$1.00/1k) with $0 monthly base fee |
+| **Cloud cost at 1M emails/month** | **$149/mo** (Pro $49 + $100 SES wholesale) | **~€1,000/mo** (~$1,000+ at €0.001/email) |
+| **Cloud cost at 5,000 emails/month** | **$19.50/mo** (Starter $19 + $0.50 SES) or $0 self-hosted | **~€5/mo** (pay-as-you-go) |
+| **Automations** | Visual acyclic DAG: 7 Triggers, 11 Steps (`send`, `wait`, `wait_for_event`, `branch`, `ab_split`, list/tag/field), `event.*` merge tags, Exit-on-Event Goals, dry-run simulator | Event-triggered workflows with delays, conditions, and webhook actions |
+| **Segmentation & Lists** | Separate Lists (consent), Tags (classification), and live SQL-evaluated Segments (25 predicates across fields, Tags, Lists, Campaign activity, Contact dates, engagement, address flags, Events) | Contact properties, event history, and audience filtering |
+| **Suppressions & consent** | First-class Suppressions UI/API with monotonic hierarchy (`complaint` > `hard-bounce` > `soft-bounce` > `unsubscribed` > `manual`), Opt-outs, append-only consent ledger, immutable SHA-256 `consent_artifacts`, self-hosted ALTCHA | Automated unsubscribe and SES bounce handling |
+| **Deliverability guardrails** | Live pre-send DKIM/DMARC gate, Sample-first sending, `2.0%`/`0.08%` Auto-pause, per-ISP breakdown, Verified Human CTR, SES health polling & bounce-loop preflight | Managed sending on Cloud; standard SES configuration when self-hosted |
+| **Multi-Organization agencies** | Isolated Organizations under one login ($149/mo for 5 Orgs + $15/extra Org) | Project-based separation |
+
+## Where Mailquilt is stronger
+
+- **No Amazon SES lock-in:** If AWS denies SES production access or you prefer EU-sovereign/fast-start relays, Mailquilt already connects natively to Mailgun, Postmark, SendGrid, and any SMTP relay—not just SES.
+- **Dramatically cheaper on Cloud past ~50,000 emails/month:** Pay-as-you-go at €0.001/email is great at 5k emails/month, but costs ~€400/mo at 400k emails and ~€1,000/mo at 1M emails. Mailquilt Pro ($49/mo) plus wholesale Amazon SES ($0.10/1k) costs **$89/mo at 400k emails** and **$149/mo at 1M emails**.
+- **Execution-scoped Automations v2 and dry-run simulation:** `wait_for_event` correlated to the active Run, Exit-on-Event Goals, cryptographic `ab_split`, `event.*` merge tags, and a step-by-step dry-run simulator.
+- **Production deliverability and compliance depth:** Live DKIM/DMARC send gates, Sample-first sending, `2.0%`/`0.08%` Auto-pause, per-ISP metrics, Verified Human CTR, 50 recipient locales (4 RTL), § 5 DDG footers, and immutable `consent_artifacts`.
+
+## Where Plunk is stronger
+
+- **Very low volume on managed Cloud:** For side projects sending 1,000–20,000 emails/month on Cloud, Plunk’s free tier (1,000/mo) and $0-base pay-as-you-go pricing (€0.001/email) is cheaper than Mailquilt Starter ($19/mo) and requires no AWS SES setup on Cloud.
+- **Webhook action steps and inbound replies today:** Plunk includes workflow webhook actions and inbound reply tracking today; Mailquilt schedules generic Automation webhook actions and BYO Inbound Reply Intelligence for Phase 3.
+- **Simple developer onboarding:** Minimal concepts to learn if you only need an event-triggered SaaS email sender on SES.
+
+## Who should choose which
+
+- **Choose Plunk** if you are sending low monthly volume (under 20k emails/month) on managed Cloud without wanting to set up your own sending Provider, or specifically want Plunk’s minimalist event-email API.
+- **Choose Mailquilt** if you send 50k–10M+ emails/month, want freedom across Amazon SES, Mailgun, Postmark, SendGrid, and SMTP, need strict multi-Organization isolation, or want full visual Campaigns, dynamic SQL Segments, and deliverability guardrails.
+
+## Next steps
+
+- Estimate your monthly bill on [Mailquilt Pricing](https://mailquilt.com/pricing).
+- Explore [Provider Connections](/providers) and [Core Automations](/guides/automations).
