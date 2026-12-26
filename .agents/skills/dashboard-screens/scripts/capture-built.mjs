@@ -372,6 +372,7 @@ export const createDefaultCaptureFixtures = ({
   };
 
   const campaignReport = {
+    botClicks: 64,
     bounced: 8,
     clicked: 214,
     complained: 0,
@@ -379,6 +380,7 @@ export const createDefaultCaptureFixtures = ({
     failed: 2,
     feedbackTracked: true,
     hardBounced: 7,
+    humanClicked: 162,
     ispBreakdown: [
       {
         bounced: 1,
@@ -431,9 +433,29 @@ export const createDefaultCaptureFixtures = ({
         softBounced: 0,
       },
     ],
-    links: [],
+    links: [
+      {
+        botClicks: 38,
+        humanClicks: 138,
+        reviewClicks: 4,
+        totalClicks: 180,
+        uniqueClicks: 146,
+        uniqueHumanClicks: 118,
+        url: "https://roastery.example/spring-single-origin",
+      },
+      {
+        botClicks: 26,
+        humanClicks: 61,
+        reviewClicks: 2,
+        totalClicks: 89,
+        uniqueClicks: 74,
+        uniqueHumanClicks: 52,
+        url: "https://roastery.example/brew-guide",
+      },
+    ],
     opened: 682,
     opensInflatedByPrivacyProtection: true,
+    reviewClicks: 6,
     sent: 1_238,
     softBounced: 1,
     unsubscribed: 3,

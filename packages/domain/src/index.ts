@@ -1227,6 +1227,19 @@ export {
 export { isLikelyMachineOpen } from "./campaigns/machine-open.ts";
 
 export {
+  CLICK_BURST_MIN_DISTINCT_LINKS,
+  CLICK_BURST_WINDOW_MS,
+  ClickBotReasonSchema,
+  classifyClickEvent,
+} from "./delivery/nhi-classifier.ts";
+
+export type {
+  ClickBotReason,
+  ClickClassification,
+  ClickRequestSignals,
+} from "./delivery/nhi-classifier.ts";
+
+export {
   BillingIntervalSchema,
   BillingStatusSchema,
   billingUsagePeriodFor,

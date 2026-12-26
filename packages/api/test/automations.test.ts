@@ -351,13 +351,12 @@ layer(TestApp, { timeout: "3 minutes" })(
 
           const [clickUrl] = extractClickUrls(clickerWelcome?.email.html ?? "");
 
-          if (clickUrl === undefined) {
-            assert.fail("Expected tracked click URL");
-          }
+          yield* TestClock.adjust("10 seconds");
 
-          const clickResponse = yield* fetchWithClock(clickUrl, {
-            redirect: "manual",
-          });
+          const clickResponse = yield* fetchWithClock(
+            clickUrl ?? assert.fail("Expected tracked click URL"),
+            { redirect: "manual" }
+          );
 
           assert.strictEqual(clickResponse.status, 302);
           assert.strictEqual(

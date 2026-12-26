@@ -1,0 +1,563 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e6af0fec-6f98-4789-8d1c-f20c67cedcf3",
+  "prevIds": ["839d2e14-947f-435b-a7ef-45fc4175b062"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "automation_deliveries",
+        "human_clicked_at"
+      ],
+      "writes": [
+        "s|col|public.automation_deliveries.human_clicked_at",
+        "n|col|public.automation_deliveries.human_clicked_at",
+        "e|col|public.automation_deliveries.human_clicked_at"
+      ],
+      "reads": ["n|tbl|public.automation_deliveries", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "automation_deliveries",
+        "human_clicked_url_hashes"
+      ],
+      "writes": [
+        "s|col|public.automation_deliveries.human_clicked_url_hashes",
+        "n|col|public.automation_deliveries.human_clicked_url_hashes",
+        "e|col|public.automation_deliveries.human_clicked_url_hashes"
+      ],
+      "reads": ["n|tbl|public.automation_deliveries", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_link_clicks",
+        "human_clicks"
+      ],
+      "writes": [
+        "s|col|public.campaign_link_clicks.human_clicks",
+        "n|col|public.campaign_link_clicks.human_clicks",
+        "e|col|public.campaign_link_clicks.human_clicks"
+      ],
+      "reads": ["n|tbl|public.campaign_link_clicks", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_link_clicks",
+        "unique_human_clicks"
+      ],
+      "writes": [
+        "s|col|public.campaign_link_clicks.unique_human_clicks",
+        "n|col|public.campaign_link_clicks.unique_human_clicks",
+        "e|col|public.campaign_link_clicks.unique_human_clicks"
+      ],
+      "reads": ["n|tbl|public.campaign_link_clicks", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_link_clicks",
+        "bot_clicks"
+      ],
+      "writes": [
+        "s|col|public.campaign_link_clicks.bot_clicks",
+        "n|col|public.campaign_link_clicks.bot_clicks",
+        "e|col|public.campaign_link_clicks.bot_clicks"
+      ],
+      "reads": ["n|tbl|public.campaign_link_clicks", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_link_clicks",
+        "review_clicks"
+      ],
+      "writes": [
+        "s|col|public.campaign_link_clicks.review_clicks",
+        "n|col|public.campaign_link_clicks.review_clicks",
+        "e|col|public.campaign_link_clicks.review_clicks"
+      ],
+      "reads": ["n|tbl|public.campaign_link_clicks", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_recipient_link_clicks",
+        "first_human_clicked_at"
+      ],
+      "writes": [
+        "s|col|public.campaign_recipient_link_clicks.first_human_clicked_at",
+        "n|col|public.campaign_recipient_link_clicks.first_human_clicked_at",
+        "e|col|public.campaign_recipient_link_clicks.first_human_clicked_at"
+      ],
+      "reads": ["n|tbl|public.campaign_recipient_link_clicks", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_recipients",
+        "human_clicked_at"
+      ],
+      "writes": [
+        "s|col|public.campaign_recipients.human_clicked_at",
+        "n|col|public.campaign_recipients.human_clicked_at",
+        "e|col|public.campaign_recipients.human_clicked_at"
+      ],
+      "reads": ["n|tbl|public.campaign_recipients", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_totals",
+        "human_clicked"
+      ],
+      "writes": [
+        "s|col|public.campaign_totals.human_clicked",
+        "n|col|public.campaign_totals.human_clicked",
+        "e|col|public.campaign_totals.human_clicked"
+      ],
+      "reads": ["n|tbl|public.campaign_totals", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaign_totals", "bot_clicks"],
+      "writes": [
+        "s|col|public.campaign_totals.bot_clicks",
+        "n|col|public.campaign_totals.bot_clicks",
+        "e|col|public.campaign_totals.bot_clicks"
+      ],
+      "reads": ["n|tbl|public.campaign_totals", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_totals",
+        "review_clicks"
+      ],
+      "writes": [
+        "s|col|public.campaign_totals.review_clicks",
+        "n|col|public.campaign_totals.review_clicks",
+        "e|col|public.campaign_totals.review_clicks"
+      ],
+      "reads": ["n|tbl|public.campaign_totals", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "delivery_events",
+        "click_classification"
+      ],
+      "writes": [
+        "s|col|public.delivery_events.click_classification",
+        "n|col|public.delivery_events.click_classification",
+        "e|col|public.delivery_events.click_classification"
+      ],
+      "reads": ["n|tbl|public.delivery_events", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "delivery_events", "bot_score"],
+      "writes": [
+        "s|col|public.delivery_events.bot_score",
+        "n|col|public.delivery_events.bot_score",
+        "e|col|public.delivery_events.bot_score"
+      ],
+      "reads": ["n|tbl|public.delivery_events", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "delivery_events", "bot_reasons"],
+      "writes": [
+        "s|col|public.delivery_events.bot_reasons",
+        "n|col|public.delivery_events.bot_reasons",
+        "e|col|public.delivery_events.bot_reasons"
+      ],
+      "reads": ["n|tbl|public.delivery_events", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaign_link_clicks"],
+      "writes": [
+        "s|ck|public.campaign_link_clicks.campaign_link_clicks_human_counts_check",
+        "n|ck|public.campaign_link_clicks.campaign_link_clicks_human_counts_check",
+        "e|ck|public.campaign_link_clicks.campaign_link_clicks_human_counts_check",
+        "n|con|public.campaign_link_clicks.campaign_link_clicks_human_counts_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_link_clicks",
+        "n|sch|public",
+        "n|col|public.campaign_link_clicks.human_clicks",
+        "n|col|public.campaign_link_clicks.unique_human_clicks",
+        "n|col|public.campaign_link_clicks.bot_clicks",
+        "n|col|public.campaign_link_clicks.review_clicks"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaign_totals"],
+      "writes": [
+        "s|ck|public.campaign_totals.campaign_totals_click_classification_non_negative_check",
+        "n|ck|public.campaign_totals.campaign_totals_click_classification_non_negative_check",
+        "e|ck|public.campaign_totals.campaign_totals_click_classification_non_negative_check",
+        "n|con|public.campaign_totals.campaign_totals_click_classification_non_negative_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_totals",
+        "n|sch|public",
+        "n|col|public.campaign_totals.human_clicked",
+        "n|col|public.campaign_totals.clicked",
+        "n|col|public.campaign_totals.bot_clicks",
+        "n|col|public.campaign_totals.review_clicks"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "delivery_events"],
+      "writes": [
+        "s|ck|public.delivery_events.delivery_events_click_classification_check",
+        "n|ck|public.delivery_events.delivery_events_click_classification_check",
+        "e|ck|public.delivery_events.delivery_events_click_classification_check",
+        "n|con|public.delivery_events.delivery_events_click_classification_check"
+      ],
+      "reads": [
+        "n|tbl|public.delivery_events",
+        "n|sch|public",
+        "n|col|public.delivery_events.click_classification"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "delivery_events"],
+      "writes": [
+        "s|ck|public.delivery_events.delivery_events_bot_score_check",
+        "n|ck|public.delivery_events.delivery_events_bot_score_check",
+        "e|ck|public.delivery_events.delivery_events_bot_score_check",
+        "n|con|public.delivery_events.delivery_events_bot_score_check"
+      ],
+      "reads": [
+        "n|tbl|public.delivery_events",
+        "n|sch|public",
+        "n|col|public.delivery_events.bot_score"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "delivery_events"],
+      "writes": [
+        "s|ck|public.delivery_events.delivery_events_click_classification_pair_check",
+        "n|ck|public.delivery_events.delivery_events_click_classification_pair_check",
+        "e|ck|public.delivery_events.delivery_events_click_classification_pair_check",
+        "n|con|public.delivery_events.delivery_events_click_classification_pair_check"
+      ],
+      "reads": [
+        "n|tbl|public.delivery_events",
+        "n|sch|public",
+        "n|col|public.delivery_events.click_classification",
+        "n|col|public.delivery_events.bot_score",
+        "n|col|public.delivery_events.bot_reasons"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "human_clicked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_deliveries",
+        "name": "human_clicked_url_hashes",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "human_clicks",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "unique_human_clicks",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "bot_clicks",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "review_clicks",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipient_link_clicks",
+        "name": "first_human_clicked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "human_clicked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "human_clicked",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "bot_clicks",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "review_clicks",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "click_classification",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "bot_score",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "bot_reasons",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_link_clicks",
+        "name": "campaign_link_clicks_human_counts_check",
+        "value": "\"human_clicks\" >= 0 and \"unique_human_clicks\" >= 0 and \"unique_human_clicks\" <= \"human_clicks\" and \"bot_clicks\" >= 0 and \"review_clicks\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "campaign_totals_click_classification_non_negative_check",
+        "value": "\"human_clicked\" >= 0 and \"human_clicked\" <= \"clicked\" and \"bot_clicks\" >= 0 and \"review_clicks\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "delivery_events_click_classification_check",
+        "value": "\"click_classification\" is null or \"click_classification\" in ('human', 'review', 'bot')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "delivery_events_bot_score_check",
+        "value": "\"bot_score\" is null or (\"bot_score\" >= 0 and \"bot_score\" <= 100)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "delivery_events",
+        "name": "delivery_events_click_classification_pair_check",
+        "value": "(\"click_classification\" is null) = (\"bot_score\" is null) and (\"click_classification\" is null) = (\"bot_reasons\" is null)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

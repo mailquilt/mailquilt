@@ -1,4 +1,5 @@
 import type {
+  ClickBotReason,
   IncomingWebhookDeliveryOutcome,
   IncomingWebhookMapping,
   JsonValue,
@@ -1723,6 +1724,7 @@ export const campaignRecipients = pgTable(
     unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
     openedAt: timestamp("opened_at", { withTimezone: true }),
     clickedAt: timestamp("clicked_at", { withTimezone: true }),
+    humanClickedAt: timestamp("human_clicked_at", { withTimezone: true }),
   },
   (table) => [
     primaryKey({ columns: [table.campaignId, table.contactId] }),
@@ -1796,6 +1798,9 @@ export const campaignTotals = pgTable(
     unsubscribed: integer("unsubscribed").notNull().default(0),
     opened: integer("opened").notNull().default(0),
     clicked: integer("clicked").notNull().default(0),
+    humanClicked: integer("human_clicked").notNull().default(0),
+    botClicks: integer("bot_clicks").notNull().default(0),
+    reviewClicks: integer("review_clicks").notNull().default(0),
     updatedAt: updatedAt(),
   },
   (table) => [
@@ -1811,6 +1816,10 @@ export const campaignTotals = pgTable(
     check(
       "campaign_totals_sync_bounced_check",
       sql`${table.syncBounced} >= 0 and ${table.syncBounced} <= ${table.bounced}`
+    ),
+    check(
+      "campaign_totals_click_classification_non_negative_check",
+      sql`${table.humanClicked} >= 0 and ${table.humanClicked} <= ${table.clicked} and ${table.botClicks} >= 0 and ${table.reviewClicks} >= 0`
     ),
   ]
 );
@@ -1880,6 +1889,10 @@ export const campaignLinkClicks = pgTable(
     url: text("url").notNull(),
     totalClicks: integer("total_clicks").notNull().default(0),
     uniqueClicks: integer("unique_clicks").notNull().default(0),
+    humanClicks: integer("human_clicks").notNull().default(0),
+    uniqueHumanClicks: integer("unique_human_clicks").notNull().default(0),
+    botClicks: integer("bot_clicks").notNull().default(0),
+    reviewClicks: integer("review_clicks").notNull().default(0),
     updatedAt: updatedAt(),
   },
   (table) => [
@@ -1895,6 +1908,10 @@ export const campaignLinkClicks = pgTable(
     check(
       "campaign_link_clicks_counts_check",
       sql`${table.totalClicks} >= 0 and ${table.uniqueClicks} >= 0 and ${table.uniqueClicks} <= ${table.totalClicks}`
+    ),
+    check(
+      "campaign_link_clicks_human_counts_check",
+      sql`${table.humanClicks} >= 0 and ${table.uniqueHumanClicks} >= 0 and ${table.uniqueHumanClicks} <= ${table.humanClicks} and ${table.botClicks} >= 0 and ${table.reviewClicks} >= 0`
     ),
     check(
       "campaign_link_clicks_url_non_empty_check",
@@ -1928,6 +1945,9 @@ export const campaignRecipientLinkClicks = pgTable(
     firstClickedAt: timestamp("first_clicked_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    firstHumanClickedAt: timestamp("first_human_clicked_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     primaryKey({
@@ -2021,6 +2041,9 @@ export const deliveryEvents = pgTable(
     providerMessageId: text("provider_message_id"),
     url: text("url"),
     likelyMachineOpen: boolean("likely_machine_open"),
+    clickClassification: text("click_classification"),
+    botScore: integer("bot_score"),
+    botReasons: jsonb("bot_reasons").$type<readonly ClickBotReason[]>(),
     occurredAt: timestamp("occurred_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -2052,6 +2075,18 @@ export const deliveryEvents = pgTable(
     check(
       "delivery_events_owner_check",
       sql`(${table.campaignId} is not null and ${table.automationRunId} is null and ${table.automationStepId} is null) or (${table.campaignId} is null and ${table.automationRunId} is not null and ${table.automationStepId} is not null)`
+    ),
+    check(
+      "delivery_events_click_classification_check",
+      sql`${table.clickClassification} is null or ${table.clickClassification} in ('human', 'review', 'bot')`
+    ),
+    check(
+      "delivery_events_bot_score_check",
+      sql`${table.botScore} is null or (${table.botScore} >= 0 and ${table.botScore} <= 100)`
+    ),
+    check(
+      "delivery_events_click_classification_pair_check",
+      sql`(${table.clickClassification} is null) = (${table.botScore} is null) and (${table.clickClassification} is null) = (${table.botReasons} is null)`
     ),
   ]
 );
@@ -3160,6 +3195,11 @@ export const automationDeliveries = pgTable(
     humanOpenedAt: timestamp("human_opened_at", { withTimezone: true }),
     clickedAt: timestamp("clicked_at", { withTimezone: true }),
     clickedUrlHashes: text("clicked_url_hashes")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    humanClickedAt: timestamp("human_clicked_at", { withTimezone: true }),
+    humanClickedUrlHashes: text("human_clicked_url_hashes")
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),

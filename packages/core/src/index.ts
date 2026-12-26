@@ -937,6 +937,7 @@ export {
 export type { StoredObjectStream } from "./images/storage.ts";
 
 export {
+  canaryTrackingUrl,
   isTrackingHostAllowed,
   recordVerifiedClick,
   recordVerifiedOpen,
@@ -948,11 +949,15 @@ export {
 } from "./delivery/tracking.ts";
 
 export type {
+  ClickTrackingContext,
   OpenTrackingContext,
+  RecordedClickResult,
   RecordedOpenResult,
   RecordedTrackingEvent,
   TrackingEventInput,
 } from "./delivery/tracking.ts";
+
+export { makeClickBurstTracker } from "./delivery/tracking-burst.ts";
 
 export {
   makeTrackingDomainCache,

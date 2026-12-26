@@ -266,6 +266,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
         reportCalls += 1;
 
         return HttpResponse.json({
+          botClicks: 0,
           bounced: reportCalls === 1 ? 0 : 1,
           clicked: 0,
           complained: 0,
@@ -273,10 +274,12 @@ describe("pausing, resuming and cancelling a campaign", () => {
           failed: 1,
           feedbackTracked: true,
           hardBounced: reportCalls === 1 ? 0 : 1,
+          humanClicked: 0,
           ispBreakdown: [],
           links: [],
           opened: 0,
           opensInflatedByPrivacyProtection: false,
+          reviewClicks: 0,
           sent: 40,
           softBounced: 0,
           unsubscribed: 0,
@@ -323,6 +326,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
         reportCalls += 1;
 
         return HttpResponse.json({
+          botClicks: 0,
           bounced: 0,
           clicked: 0,
           complained: 0,
@@ -330,10 +334,12 @@ describe("pausing, resuming and cancelling a campaign", () => {
           failed: 0,
           feedbackTracked: true,
           hardBounced: 0,
+          humanClicked: 0,
           ispBreakdown: [],
           links: [],
           opened: 0,
           opensInflatedByPrivacyProtection: false,
+          reviewClicks: 0,
           sent: reportCalls === 1 ? 40 : 100,
           softBounced: 0,
           unsubscribed: 0,
@@ -372,6 +378,7 @@ describe("pausing, resuming and cancelling a campaign", () => {
         reportCalls += 1;
 
         return HttpResponse.json({
+          botClicks: 0,
           bounced: 0,
           clicked: 0,
           complained: 0,
@@ -379,10 +386,12 @@ describe("pausing, resuming and cancelling a campaign", () => {
           failed: 0,
           feedbackTracked: true,
           hardBounced: 0,
+          humanClicked: 0,
           ispBreakdown: [],
           links: [],
           opened: 0,
           opensInflatedByPrivacyProtection: false,
+          reviewClicks: 0,
           sent: reportCalls === 1 ? 40 : 100,
           softBounced: 0,
           unsubscribed: 0,

@@ -39,7 +39,7 @@ Inside **Send → Automations**, Mailquilt includes built-in authoring and verif
 | `tag_removed` | `tagId` is detached from a Contact | `tagId` |
 | `field_changed` | Custom field `fieldKey` changes (to any value when `value: null`, or to a specific scalar `value`) | `fieldKey`, `value` |
 | `event_recorded` | A non-deduplicated Contact Event with `eventName` is recorded via the [Events API or an Incoming Webhook](/guides/events-and-incoming-webhooks) | `eventName` |
-| `link_clicked` | A Contact clicks a tracked link (any link when `url: null`, or a specific normalized `http://`/`https://` URL) | `url` |
+| `link_clicked` | A Contact makes a verified human click on a tracked link (any link when `url: null`, or a specific normalized `http://`/`https://` URL); automated scanner and prefetch hits are filtered out without blocking subsequent human clicks | `url` |
 | `email_opened` | A Contact opens a tracked email | `excludeMachineOpens` (boolean) |
 
 ### Re-entry policies and loop guards
@@ -52,13 +52,23 @@ Every Trigger requires a `reEntry` policy:
 
 To prevent accidental cross-Automation loops, Tag and field updates triggered by Automation Steps carry a propagation counter capped at **5 hops** across Automations and never synchronously re-trigger their own Automation.
 
-<Callout type="warning" title="Apple Mail Privacy Protection and open triggers">
+<Callout
+  type="warning"
+  title="Apple Mail Privacy Protection, scanner filtering, and behavioral triggers"
+>
   Apple Mail Privacy Protection and corporate email scanners pre-fetch tracking
-  pixels automatically. Mailquilt flags likely machine opens (known image-proxy
-  User-Agents and sub-2-second post-send opens) and supports
+  pixels and scan links automatically. Mailquilt flags likely machine opens
+  (known image-proxy User-Agents and sub-2-second post-send opens) and supports
   `excludeMachineOpens: true` on `email_opened` triggers and `opened_step`
-  branches, but **link clicks (`link_clicked` / `clicked_step`) remain far more
-  reliable** than opens for behavioral branching.
+  branches. For clicks, Mailquilt classifies each click event independently
+  (`human`, `review`, or `bot`) and defaults `link_clicked` triggers and
+  `clicked_step` branches to verified `human` clicks only—so a corporate gateway
+  pre-scanning an email never misfires an Automation or blocks the real
+  recipient’s subsequent click. To catch multi-link scanner bursts that span
+  multiple flush ticks, clicks that are not already flagged as `bot` from
+  request headers wait in a brief 3-second settlement window before persisting
+  and firing `link_clicked` triggers (releasing immediately if a 3-link burst is
+  detected or during graceful shutdown).
 </Callout>
 
 ## Steps

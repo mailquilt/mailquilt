@@ -11,11 +11,14 @@ import {
 import type {
   AutomationRunId,
   CampaignId,
+  ClickBotReason,
+  ClickClassification,
+  ClickRequestSignals,
   ContactId,
   OrganizationId,
   StepId,
 } from "@repo/domain";
-import { Context, Effect, Option, Result, Schema } from "effect";
+import { Context, Effect, Option, Predicate, Result, Schema } from "effect";
 import type { DateTime } from "effect";
 import { Url } from "effect/http";
 
@@ -166,8 +169,10 @@ export type OpenTrackingTarget =
       readonly contactId: ContactId;
     };
 
-/** Whom a click tracking link identifies, plus the verified destination URL. */
+/** Whom a click tracking link identifies, plus the verified destination URL and optional DOM/canary metadata. */
 export type ClickTrackingTarget = OpenTrackingTarget & {
+  readonly canary?: boolean | undefined;
+  readonly linkIndex?: number | undefined;
   readonly url: string;
 };
 
@@ -175,6 +180,17 @@ export type ClickTrackingTarget = OpenTrackingTarget & {
 export interface OpenTrackingContext {
   readonly receivedAt?: DateTime.Utc;
   readonly userAgent?: string | null;
+}
+
+/** Optional request and burst metadata passed when recording a click event (ADR 0034). */
+export interface ClickTrackingContext {
+  readonly canary?: boolean | undefined;
+  readonly canaryCorrelated?: boolean | undefined;
+  readonly linkIndex?: number | undefined;
+  readonly receivedAt?: DateTime.Utc | undefined;
+  readonly recentDistinctLinkCount?: number | undefined;
+  readonly sequentialDomOrder?: boolean | undefined;
+  readonly signals?: ClickRequestSignals | undefined;
 }
 
 /** One verified open or click event ready for immediate or micro-batched persistence. */
@@ -186,8 +202,12 @@ export type TrackingEventInput =
       readonly userAgent: string | null;
     }
   | {
+      readonly canaryCorrelated?: boolean | undefined;
       readonly kind: "click";
       readonly receivedAt: DateTime.Utc;
+      readonly recentDistinctLinkCount?: number | undefined;
+      readonly sequentialDomOrder?: boolean | undefined;
+      readonly signals?: ClickRequestSignals | undefined;
       readonly target: ClickTrackingTarget;
     };
 
@@ -199,6 +219,9 @@ export type RecordedTrackingEvent =
       readonly likelyMachineOpen: boolean;
     }
   | {
+      readonly botReasons: readonly ClickBotReason[];
+      readonly botScore: number;
+      readonly classification: ClickClassification;
       readonly contactId: ContactId;
       readonly kind: "click";
       readonly url: string;
@@ -207,6 +230,14 @@ export type RecordedTrackingEvent =
 /** Result of recording an open event, carrying whether it matched machine-open heuristics. */
 export interface RecordedOpenResult {
   readonly likelyMachineOpen: boolean;
+  readonly recorded: boolean;
+}
+
+/** Result of recording a click event, carrying its per-event NHI classification (ADR 0034). */
+export interface RecordedClickResult {
+  readonly botReasons: readonly ClickBotReason[];
+  readonly botScore: number;
+  readonly classification: ClickClassification;
   readonly recorded: boolean;
 }
 
@@ -227,8 +258,9 @@ export class TrackingEvents extends Context.Service<
     readonly recordClick: (
       campaignId: CampaignId,
       contactId: ContactId,
-      url: string
-    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+      url: string,
+      context?: ClickTrackingContext
+    ) => Effect.Effect<RecordedClickResult, never, CurrentOrganizationTag>;
     readonly recordAutomationOpen?: (
       runId: AutomationRunId,
       stepId: StepId,
@@ -239,8 +271,9 @@ export class TrackingEvents extends Context.Service<
       runId: AutomationRunId,
       stepId: StepId,
       contactId: ContactId,
-      url: string
-    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+      url: string,
+      context?: ClickTrackingContext
+    ) => Effect.Effect<RecordedClickResult, never, CurrentOrganizationTag>;
     readonly recordBatch?: (
       events: readonly TrackingEventInput[]
     ) => Effect.Effect<
@@ -264,11 +297,30 @@ const AutomationOpenPayload = Schema.Tuple([
   ContactIdSchema,
 ]);
 
+const MAX_CLICK_LINK_INDEX = 10_000;
+
+const ClickMetaSchema = Schema.Struct({
+  c: Schema.optionalKey(Schema.Literal(1)),
+  i: Schema.optionalKey(
+    Schema.Int.check(
+      Schema.isBetween({ maximum: MAX_CLICK_LINK_INDEX, minimum: 0 })
+    )
+  ),
+});
+
 const CampaignClickTuple = Schema.Tuple([
   OrganizationIdSchema,
   CampaignIdSchema,
   ContactIdSchema,
   Schema.String,
+]);
+
+const CampaignClickWithMetaTuple = Schema.Tuple([
+  OrganizationIdSchema,
+  CampaignIdSchema,
+  ContactIdSchema,
+  Schema.String,
+  ClickMetaSchema,
 ]);
 
 const AutomationClickTuple = Schema.Tuple([
@@ -277,6 +329,15 @@ const AutomationClickTuple = Schema.Tuple([
   StepIdSchema,
   ContactIdSchema,
   Schema.String,
+]);
+
+const AutomationClickWithMetaTuple = Schema.Tuple([
+  OrganizationIdSchema,
+  AutomationRunIdSchema,
+  StepIdSchema,
+  ContactIdSchema,
+  Schema.String,
+  ClickMetaSchema,
 ]);
 
 const decodeCampaignOpenPayload =
@@ -288,8 +349,16 @@ const decodeAutomationOpenPayload = Schema.decodeUnknownEffect(
 
 const decodeCampaignClickTuple = Schema.decodeUnknownEffect(CampaignClickTuple);
 
+const decodeCampaignClickWithMetaTuple = Schema.decodeUnknownEffect(
+  CampaignClickWithMetaTuple
+);
+
 const decodeAutomationClickTuple =
   Schema.decodeUnknownEffect(AutomationClickTuple);
+
+const decodeAutomationClickWithMetaTuple = Schema.decodeUnknownEffect(
+  AutomationClickWithMetaTuple
+);
 
 /** Resolves the origin used for tracking links: `https://<trackingDomain>` if set, else `PublicPagesUrl`. */
 export const trackingOriginFor = (trackingDomain: string | null) =>
@@ -354,7 +423,33 @@ export const verifyOpenToken = (token: string) =>
     } satisfies OpenTrackingTarget;
   });
 
-/** Signs a click-tracking token containing the target IDs and validated destination URL. */
+const clickTokenMetaOf = (target: ClickTrackingTarget) => {
+  const validIndex =
+    target.linkIndex !== undefined &&
+    Number.isInteger(target.linkIndex) &&
+    target.linkIndex >= 0 &&
+    target.linkIndex <= MAX_CLICK_LINK_INDEX
+      ? target.linkIndex
+      : null;
+
+  const isCanary = target.canary === true;
+
+  if (isCanary && validIndex !== null) {
+    return { c: 1 as const, i: validIndex };
+  }
+
+  if (isCanary) {
+    return { c: 1 as const };
+  }
+
+  if (validIndex !== null) {
+    return { i: validIndex };
+  }
+
+  return null;
+};
+
+/** Signs a click-tracking token containing the target IDs, validated destination URL, and optional DOM/canary metadata. */
 export const signClickToken = (target: ClickTrackingTarget) =>
   Effect.gen(function* signClick() {
     const normalized = parseTrackableUrl(target.url);
@@ -364,25 +459,51 @@ export const signClickToken = (target: ClickTrackingTarget) =>
     }
 
     const tokens = yield* SignedTokens;
+    const meta = clickTokenMetaOf(target);
 
-    const payload =
+    const items: unknown[] =
       "campaignId" in target
-        ? JSON.stringify([
+        ? [
             target.organizationId,
             target.campaignId,
             target.contactId,
             normalized,
-          ])
-        : JSON.stringify([
+          ]
+        : [
             target.organizationId,
             target.automationRunId,
             target.automationStepId,
             target.contactId,
             normalized,
-          ]);
+          ];
 
-    return yield* tokens.sign("track-click", payload);
+    if (meta !== null) {
+      items.push(meta);
+    }
+
+    return yield* tokens.sign("track-click", JSON.stringify(items));
   });
+
+const asClickTrackingTarget = (target: ClickTrackingTarget) => target;
+
+const applyDecodedClickMeta = (
+  base: ClickTrackingTarget,
+  meta: { readonly c?: 1; readonly i?: number }
+) => {
+  if (meta.c === 1 && meta.i !== undefined) {
+    return asClickTrackingTarget({ ...base, canary: true, linkIndex: meta.i });
+  }
+
+  if (meta.c === 1) {
+    return asClickTrackingTarget({ ...base, canary: true });
+  }
+
+  if (meta.i !== undefined) {
+    return asClickTrackingTarget({ ...base, linkIndex: meta.i });
+  }
+
+  return base;
+};
 
 /**
  * Verifies a click-tracking token and strictly re-validates that its
@@ -417,12 +538,35 @@ export const verifyClickToken = (token: string) =>
         return yield* new InvalidToken();
       }
 
-      return {
+      return asClickTrackingTarget({
         campaignId,
         contactId,
         organizationId,
         url: normalized,
-      } satisfies ClickTrackingTarget;
+      });
+    }
+
+    if (parsed.length === 5 && Predicate.isObject(parsed[4])) {
+      const [organizationId, campaignId, contactId, rawUrl, meta] =
+        yield* decodeCampaignClickWithMetaTuple(parsed).pipe(
+          Effect.mapError(() => new InvalidToken())
+        );
+
+      const normalized = parseTrackableUrl(rawUrl);
+
+      if (normalized === null) {
+        return yield* new InvalidToken();
+      }
+
+      return applyDecodedClickMeta(
+        {
+          campaignId,
+          contactId,
+          organizationId,
+          url: normalized,
+        },
+        meta
+      );
     }
 
     if (parsed.length === 5) {
@@ -442,13 +586,43 @@ export const verifyClickToken = (token: string) =>
         return yield* new InvalidToken();
       }
 
-      return {
+      return asClickTrackingTarget({
         automationRunId,
         automationStepId,
         contactId,
         organizationId,
         url: normalized,
-      } satisfies ClickTrackingTarget;
+      });
+    }
+
+    if (parsed.length === 6) {
+      const [
+        organizationId,
+        automationRunId,
+        automationStepId,
+        contactId,
+        rawUrl,
+        meta,
+      ] = yield* decodeAutomationClickWithMetaTuple(parsed).pipe(
+        Effect.mapError(() => new InvalidToken())
+      );
+
+      const normalized = parseTrackableUrl(rawUrl);
+
+      if (normalized === null) {
+        return yield* new InvalidToken();
+      }
+
+      return applyDecodedClickMeta(
+        {
+          automationRunId,
+          automationStepId,
+          contactId,
+          organizationId,
+          url: normalized,
+        },
+        meta
+      );
     }
 
     return yield* new InvalidToken();
@@ -474,6 +648,23 @@ export const clickTrackingUrl = (
   Effect.gen(function* buildClickUrl() {
     const baseOrigin = yield* trackingOriginFor(trackingDomain);
     const token = yield* signClickToken(target);
+
+    return `${baseOrigin}/t/c?token=${token}`;
+  });
+
+/** Full URL for an optional same-host hidden canary link used to flag automated scanners (ADR 0034). */
+export const canaryTrackingUrl = (
+  target: OpenTrackingTarget,
+  trackingDomain: string | null
+) =>
+  Effect.gen(function* buildCanaryUrl() {
+    const baseOrigin = yield* trackingOriginFor(trackingDomain);
+
+    const token = yield* signClickToken({
+      ...target,
+      canary: true,
+      url: `${baseOrigin}/`,
+    });
 
     return `${baseOrigin}/t/c?token=${token}`;
   });
@@ -590,31 +781,55 @@ export const recordVerifiedOpen = (
     }
   });
 
-/** Records a verified click target in its Organization and evaluates `link_clicked` Automation Triggers. */
-export const recordVerifiedClick = (target: ClickTrackingTarget) =>
+/**
+ * Records a verified click target in its Organization and evaluates
+ * `link_clicked` Automation Triggers only when the event is classified as
+ * `"human"` (ADR 0034).
+ */
+export const recordVerifiedClick = (
+  target: ClickTrackingTarget,
+  context?: ClickTrackingContext
+) =>
   Effect.gen(function* recordClickTarget() {
     const tracking = yield* TrackingEvents;
 
-    let recorded: boolean;
+    const mergedContext: ClickTrackingContext = {
+      ...context,
+      canary: context?.canary ?? target.canary,
+      linkIndex: context?.linkIndex ?? target.linkIndex,
+    };
+
+    let result: RecordedClickResult;
 
     if ("campaignId" in target) {
-      recorded = yield* tracking
-        .recordClick(target.campaignId, target.contactId, target.url)
+      result = yield* tracking
+        .recordClick(
+          target.campaignId,
+          target.contactId,
+          target.url,
+          mergedContext
+        )
         .pipe(inOrganizationOf(target));
     } else if (tracking.recordAutomationClick === undefined) {
-      recorded = false;
+      result = {
+        botReasons: [],
+        botScore: 0,
+        classification: "human",
+        recorded: false,
+      };
     } else {
-      recorded = yield* tracking
+      result = yield* tracking
         .recordAutomationClick(
           target.automationRunId,
           target.automationStepId,
           target.contactId,
-          target.url
+          target.url,
+          mergedContext
         )
         .pipe(inOrganizationOf(target));
     }
 
-    if (recorded) {
+    if (result.recorded && result.classification === "human") {
       yield* emitAutomationTrigger({
         contactId: target.contactId,
         kind: "link_clicked",
@@ -678,6 +893,7 @@ export const rewriteLinksForTracking = (
 
     const parts: string[] = [];
     let cursor = 0;
+    let rewrittenIndex = 0;
 
     for (const tag of anchorTags) {
       const hrefAttr = tag.attributes.find((attr) => attr.name === "href");
@@ -701,6 +917,7 @@ export const rewriteLinksForTracking = (
           ? {
               campaignId: options.campaignId,
               contactId: options.contactId,
+              linkIndex: rewrittenIndex,
               organizationId: options.organizationId,
               url: normalized,
             }
@@ -708,9 +925,12 @@ export const rewriteLinksForTracking = (
               automationRunId: options.automationRunId,
               automationStepId: options.automationStepId,
               contactId: options.contactId,
+              linkIndex: rewrittenIndex,
               organizationId: options.organizationId,
               url: normalized,
             };
+
+      rewrittenIndex += 1;
 
       const trackedUrl = yield* clickTrackingUrl(
         clickTarget,
@@ -746,4 +966,20 @@ export const injectOpenPixel = (html: string, pixelUrl: string) => {
   return at === undefined
     ? `${html}${pixel}`
     : `${html.slice(0, at)}${pixel}${html.slice(at)}`;
+};
+
+/**
+ * Injects an optional visually hidden, screen-reader-ignored, non-focusable
+ * same-host canary link just before the last `</body>` (or at the end of
+ * `html`). Uses `display:none` and empty link text so `plainTextOf` strips it
+ * cleanly and it avoids Bayesian hidden-text spam triggers while still
+ * catching link-crawling security gateways (ADR 0034).
+ */
+export const injectCanaryLink = (html: string, canaryUrl: string) => {
+  const canary = `<a href="${escapeHtml(canaryUrl)}" data-mailquilt-canary="true" aria-hidden="true" tabindex="-1" style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all"></a>`;
+  const at = findLastClosingBodyIndex(html);
+
+  return at === undefined
+    ? `${html}${canary}`
+    : `${html.slice(0, at)}${canary}${html.slice(at)}`;
 };

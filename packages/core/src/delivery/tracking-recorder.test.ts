@@ -42,7 +42,13 @@ describe("makeTrackingRecorderBatchedLayer tenant isolation", () => {
 
               return [];
             }),
-          recordClick: () => Effect.succeed(true),
+          recordClick: () =>
+            Effect.succeed({
+              botReasons: [],
+              botScore: 0,
+              classification: "human" as const,
+              recorded: true,
+            }),
           recordOpen: () =>
             Effect.succeed({ likelyMachineOpen: false, recorded: true }),
         });

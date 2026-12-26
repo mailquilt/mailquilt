@@ -32,6 +32,7 @@ const CREATED_AT = DateTime.makeUnsafe("2026-11-01T09:00:00.000Z");
 
 const baseReport = (overrides: Partial<CampaignReport> = {}) =>
   ({
+    botClicks: 0,
     bounced: 0,
     clicked: 0,
     complained: 0,
@@ -39,10 +40,12 @@ const baseReport = (overrides: Partial<CampaignReport> = {}) =>
     failed: 0,
     feedbackTracked: true,
     hardBounced: 0,
+    humanClicked: 0,
     ispBreakdown: [],
     links: [],
     opened: 0,
     opensInflatedByPrivacyProtection: true,
+    reviewClicks: 0,
     sent: 100,
     softBounced: 0,
     unsubscribed: 0,

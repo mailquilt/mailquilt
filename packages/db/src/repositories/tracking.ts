@@ -1,13 +1,20 @@
 import { createHash } from "node:crypto";
 
-import { currentOrganizationId, TrackingEvents } from "@repo/core";
+import {
+  currentOrganizationId,
+  makeClickBurstTracker,
+  TrackingEvents,
+} from "@repo/core";
 import type {
+  ClickTrackingContext,
   OpenTrackingContext,
+  RecordedClickResult,
   RecordedOpenResult,
   RecordedTrackingEvent,
   TrackingEventInput,
 } from "@repo/core";
 import {
+  classifyClickEvent,
   classifyMailboxProvider,
   ContactIdSchema,
   isLikelyMachineOpen,
@@ -15,6 +22,9 @@ import {
 import type {
   AutomationRunId,
   CampaignId,
+  ClickBotReason,
+  ClickClassification,
+  ClickRequestSignals,
   ContactId,
   MailboxProvider,
   OrganizationId,
@@ -31,6 +41,7 @@ interface TrackingRecipientRow {
   readonly provider_message_id: string | null;
   readonly opened_at: Date | null;
   readonly clicked_at: Date | null;
+  readonly human_clicked_at: Date | null;
   readonly processed_at: Date | null;
 }
 
@@ -38,6 +49,7 @@ interface BatchCampaignRecipientRow {
   readonly campaign_id: string;
   readonly clicked_at: Date | null;
   readonly contact_id: string;
+  readonly human_clicked_at: Date | null;
   readonly opened_at: Date | null;
   readonly processed_at: Date | null;
   readonly provider_message_id: string | null;
@@ -48,6 +60,7 @@ interface LockedCampaignRecipientRow {
   readonly clicked_at: Date | null;
   readonly contact_id: string;
   readonly email: string | null;
+  readonly human_clicked_at: Date | null;
   readonly opened_at: Date | null;
 }
 
@@ -55,11 +68,14 @@ interface CampaignRecipientFlagUpdate {
   readonly campaign_id: CampaignId;
   readonly contact_id: ContactId;
   want_click: boolean;
+  want_human_click: boolean;
   want_open: boolean;
 }
 
 interface InsertedBatchLinkClickRow {
   readonly campaign_id: string;
+  readonly inserted_human: boolean;
+  readonly inserted_raw: boolean;
   readonly url_hash: string;
 }
 
@@ -68,12 +84,14 @@ interface TrackingAutomationDeliveryRow {
   readonly opened_at: Date | null;
   readonly human_opened_at: Date | null;
   readonly clicked_at: Date | null;
+  readonly human_clicked_at: Date | null;
   readonly sent_at: Date;
 }
 
 interface BatchAutomationDeliveryRow {
   readonly clicked_at: Date | null;
   readonly contact_id: string;
+  readonly human_clicked_at: Date | null;
   readonly human_opened_at: Date | null;
   readonly opened_at: Date | null;
   readonly provider_message_id: string | null;
@@ -85,6 +103,7 @@ interface BatchAutomationDeliveryRow {
 interface LockedAutomationDeliveryRow {
   readonly clicked_at: Date | null;
   readonly contact_id: string;
+  readonly human_clicked_at: Date | null;
   readonly human_opened_at: Date | null;
   readonly opened_at: Date | null;
   readonly run_id: string;
@@ -94,9 +113,11 @@ interface LockedAutomationDeliveryRow {
 interface AutomationDeliveryFlagUpdate {
   readonly click_url_hashes: Set<string>;
   readonly contact_id: ContactId;
+  readonly human_click_url_hashes: Set<string>;
   readonly run_id: AutomationRunId;
   readonly step_id: StepId;
   want_click: boolean;
+  want_human_click: boolean;
   want_human_open: boolean;
   want_open: boolean;
 }
@@ -104,7 +125,8 @@ interface AutomationDeliveryFlagUpdate {
 const MAX_STORED_CLICKED_URL_HASHES = 100;
 
 interface InsertedLinkClickRow {
-  readonly inserted: number;
+  readonly inserted_human: boolean;
+  readonly inserted_raw: boolean;
 }
 
 interface ContactEngagementDelta {
@@ -115,8 +137,11 @@ interface ContactEngagementDelta {
 }
 
 interface CampaignTotalsDelta {
+  botClicks: number;
   clicked: number;
+  humanClicked: number;
   opened: number;
+  reviewClicks: number;
 }
 
 interface CampaignIspClickDelta {
@@ -126,9 +151,13 @@ interface CampaignIspClickDelta {
 }
 
 interface LinkClickTotals {
+  botClicks: number;
   readonly campaignId: CampaignId;
+  humanClicks: number;
+  reviewClicks: number;
   totalClicks: number;
   uniqueClicks: number;
+  uniqueHumanClicks: number;
   readonly url: string;
   readonly urlHash: string;
 }
@@ -145,11 +174,17 @@ type CampaignTrackingEvent =
       readonly userAgent: string | null;
     }
   | {
+      readonly canaryCorrelated?: boolean | undefined;
       readonly kind: "click";
       readonly receivedAt: DateTime.Utc;
+      readonly recentDistinctLinkCount?: number | undefined;
+      readonly sequentialDomOrder?: boolean | undefined;
+      readonly signals?: ClickRequestSignals | undefined;
       readonly target: {
         readonly campaignId: CampaignId;
+        readonly canary?: boolean | undefined;
         readonly contactId: ContactId;
+        readonly linkIndex?: number | undefined;
         readonly organizationId: OrganizationId;
         readonly url: string;
       };
@@ -168,12 +203,18 @@ type AutomationTrackingEvent =
       readonly userAgent: string | null;
     }
   | {
+      readonly canaryCorrelated?: boolean | undefined;
       readonly kind: "click";
       readonly receivedAt: DateTime.Utc;
+      readonly recentDistinctLinkCount?: number | undefined;
+      readonly sequentialDomOrder?: boolean | undefined;
+      readonly signals?: ClickRequestSignals | undefined;
       readonly target: {
         readonly automationRunId: AutomationRunId;
         readonly automationStepId: StepId;
+        readonly canary?: boolean | undefined;
         readonly contactId: ContactId;
+        readonly linkIndex?: number | undefined;
         readonly organizationId: OrganizationId;
         readonly url: string;
       };
@@ -222,7 +263,13 @@ const getOrCreateCampaignDelta = (
     return existing;
   }
 
-  const fresh: CampaignTotalsDelta = { clicked: 0, opened: 0 };
+  const fresh: CampaignTotalsDelta = {
+    botClicks: 0,
+    clicked: 0,
+    humanClicked: 0,
+    opened: 0,
+    reviewClicks: 0,
+  };
 
   map.set(campaignId, fresh);
 
@@ -234,15 +281,21 @@ const markCampaignRecipientFlag = (
   key: string,
   campaignId: CampaignId,
   contactId: ContactId,
-  flag: "open" | "click"
+  flag:
+    | { readonly kind: "open" }
+    | { readonly human: boolean; readonly kind: "click" }
 ) => {
   const existing = updates.get(key);
 
   if (existing !== undefined) {
-    if (flag === "open") {
+    if (flag.kind === "open") {
       existing.want_open = true;
     } else {
       existing.want_click = true;
+
+      if (flag.human) {
+        existing.want_human_click = true;
+      }
     }
 
     return;
@@ -251,8 +304,9 @@ const markCampaignRecipientFlag = (
   updates.set(key, {
     campaign_id: campaignId,
     contact_id: contactId,
-    want_click: flag === "click",
-    want_open: flag === "open",
+    want_click: flag.kind === "click",
+    want_human_click: flag.kind === "click" && flag.human,
+    want_open: flag.kind === "open",
   });
 };
 
@@ -283,7 +337,8 @@ const updateCampaignRecipientFlags = (
           cr.contact_id,
           cr.email,
           cr.opened_at,
-          cr.clicked_at
+          cr.clicked_at,
+          cr.human_clicked_at
         from campaign_recipients cr
         join jsonb_to_recordset(${JSON.stringify(sortedTargets)}::jsonb) as t(
           campaign_id text,
@@ -300,6 +355,7 @@ const updateCampaignRecipientFlags = (
       readonly campaign_id: string;
       readonly contact_id: string;
       readonly set_click: boolean;
+      readonly set_human_click: boolean;
       readonly set_open: boolean;
     }[] = [];
 
@@ -315,7 +371,10 @@ const updateCampaignRecipientFlags = (
       const setOpen = target.want_open && row.opened_at === null;
       const setClick = target.want_click && row.clicked_at === null;
 
-      if (!setOpen && !setClick) {
+      const setHumanClick =
+        target.want_human_click && row.human_clicked_at === null;
+
+      if (!setOpen && !setClick && !setHumanClick) {
         continue;
       }
 
@@ -323,6 +382,7 @@ const updateCampaignRecipientFlags = (
         campaign_id: row.campaign_id,
         contact_id: row.contact_id,
         set_click: setClick,
+        set_human_click: setHumanClick,
         set_open: setOpen,
       });
 
@@ -359,6 +419,10 @@ const updateCampaignRecipientFlags = (
           existingIsp.clicked += 1;
         }
       }
+
+      if (setHumanClick) {
+        campaignDelta.humanClicked += 1;
+      }
     }
 
     if (toUpdate.length === 0) {
@@ -369,12 +433,14 @@ const updateCampaignRecipientFlags = (
       update campaign_recipients cr
       set
         opened_at = case when t.set_open then coalesce(cr.opened_at, now()) else cr.opened_at end,
-        clicked_at = case when t.set_click then coalesce(cr.clicked_at, now()) else cr.clicked_at end
+        clicked_at = case when t.set_click then coalesce(cr.clicked_at, now()) else cr.clicked_at end,
+        human_clicked_at = case when t.set_human_click then coalesce(cr.human_clicked_at, now()) else cr.human_clicked_at end
       from jsonb_to_recordset(${JSON.stringify(toUpdate)}::jsonb) as t(
         campaign_id text,
         contact_id text,
         set_open boolean,
-        set_click boolean
+        set_click boolean,
+        set_human_click boolean
       )
       where cr.organization_id = ${organization}
         and cr.campaign_id = t.campaign_id
@@ -390,7 +456,11 @@ const markAutomationDeliveryFlag = (
   contactId: ContactId,
   flag:
     | { readonly kind: "open"; readonly human: boolean }
-    | { readonly kind: "click"; readonly urlHash: string }
+    | {
+        readonly human: boolean;
+        readonly kind: "click";
+        readonly urlHash: string;
+      }
 ) => {
   const existing = updates.get(key);
 
@@ -404,6 +474,11 @@ const markAutomationDeliveryFlag = (
     } else {
       existing.want_click = true;
       existing.click_url_hashes.add(flag.urlHash);
+
+      if (flag.human) {
+        existing.want_human_click = true;
+        existing.human_click_url_hashes.add(flag.urlHash);
+      }
     }
 
     return;
@@ -413,9 +488,12 @@ const markAutomationDeliveryFlag = (
     click_url_hashes:
       flag.kind === "click" ? new Set([flag.urlHash]) : new Set(),
     contact_id: contactId,
+    human_click_url_hashes:
+      flag.kind === "click" && flag.human ? new Set([flag.urlHash]) : new Set(),
     run_id: runId,
     step_id: stepId,
     want_click: flag.kind === "click",
+    want_human_click: flag.kind === "click" && flag.human,
     want_human_open: flag.kind === "open" && flag.human,
     want_open: flag.kind === "open",
   });
@@ -448,7 +526,8 @@ const updateAutomationDeliveryFlags = (
           ad.contact_id,
           ad.opened_at,
           ad.human_opened_at,
-          ad.clicked_at
+          ad.clicked_at,
+          ad.human_clicked_at
         from automation_deliveries ad
         join jsonb_to_recordset(${JSON.stringify(sortedTargets)}::jsonb) as t(
           run_id text,
@@ -466,8 +545,10 @@ const updateAutomationDeliveryFlags = (
     const toUpdate: {
       readonly click_url_hashes: readonly string[];
       readonly contact_id: string;
+      readonly human_click_url_hashes: readonly string[];
       readonly run_id: string;
       readonly set_click: boolean;
+      readonly set_human_click: boolean;
       readonly set_human_open: boolean;
       readonly set_open: boolean;
       readonly step_id: string;
@@ -488,17 +569,31 @@ const updateAutomationDeliveryFlags = (
         target.want_human_open && row.human_opened_at === null;
 
       const setClick = target.want_click && row.clicked_at === null;
-      const hasUrlHashes = target.click_url_hashes.size > 0;
 
-      if (!setOpen && !setHumanOpen && !setClick && !hasUrlHashes) {
+      const setHumanClick =
+        target.want_human_click && row.human_clicked_at === null;
+
+      const hasUrlHashes = target.click_url_hashes.size > 0;
+      const hasHumanUrlHashes = target.human_click_url_hashes.size > 0;
+
+      if (
+        !setOpen &&
+        !setHumanOpen &&
+        !setClick &&
+        !setHumanClick &&
+        !hasUrlHashes &&
+        !hasHumanUrlHashes
+      ) {
         continue;
       }
 
       toUpdate.push({
         click_url_hashes: [...target.click_url_hashes],
         contact_id: row.contact_id,
+        human_click_url_hashes: [...target.human_click_url_hashes],
         run_id: row.run_id,
         set_click: setClick,
+        set_human_click: setHumanClick,
         set_human_open: setHumanOpen,
         set_open: setOpen,
         step_id: row.step_id,
@@ -528,6 +623,7 @@ const updateAutomationDeliveryFlags = (
         opened_at = case when t.set_open then coalesce(ad.opened_at, now()) else ad.opened_at end,
         human_opened_at = case when t.set_human_open then coalesce(ad.human_opened_at, now()) else ad.human_opened_at end,
         clicked_at = case when t.set_click then coalesce(ad.clicked_at, now()) else ad.clicked_at end,
+        human_clicked_at = case when t.set_human_click then coalesce(ad.human_clicked_at, now()) else ad.human_clicked_at end,
         clicked_url_hashes = case
           when array_length(t.click_url_hashes, 1) > 0
             and coalesce(cardinality(ad.clicked_url_hashes), 0) < ${MAX_STORED_CLICKED_URL_HASHES}
@@ -542,6 +638,21 @@ const updateAutomationDeliveryFlags = (
             ) deduped
           )
           else ad.clicked_url_hashes
+        end,
+        human_clicked_url_hashes = case
+          when array_length(t.human_click_url_hashes, 1) > 0
+            and coalesce(cardinality(ad.human_clicked_url_hashes), 0) < ${MAX_STORED_CLICKED_URL_HASHES}
+          then array(
+            select h
+            from (
+              select h, min(ord) as first_ord
+              from unnest(ad.human_clicked_url_hashes || t.human_click_url_hashes) with ordinality as u(h, ord)
+              group by h
+              order by first_ord asc
+              limit ${MAX_STORED_CLICKED_URL_HASHES}
+            ) deduped
+          )
+          else ad.human_clicked_url_hashes
         end
       from jsonb_to_recordset(${JSON.stringify(toUpdate)}::jsonb) as t(
         run_id text,
@@ -550,7 +661,9 @@ const updateAutomationDeliveryFlags = (
         set_open boolean,
         set_human_open boolean,
         set_click boolean,
-        click_url_hashes text[]
+        set_human_click boolean,
+        click_url_hashes text[],
+        human_click_url_hashes text[]
       )
       where ad.organization_id = ${organization}
         and ad.run_id = t.run_id
@@ -558,6 +671,217 @@ const updateAutomationDeliveryFlags = (
         and ad.contact_id = t.contact_id
     `);
   });
+
+const accumulateBatchLinkClick = (
+  recipientLinkPairs: Map<
+    string,
+    {
+      readonly campaign_id: CampaignId;
+      readonly contact_id: ContactId;
+      readonly url_hash: string;
+      want_human: boolean;
+    }
+  >,
+  linkTotalsByKey: Map<string, LinkClickTotals>,
+  input: {
+    readonly campaignId: CampaignId;
+    readonly classification: ClickClassification;
+    readonly contactId: ContactId;
+    readonly url: string;
+  }
+) => {
+  const isHuman = input.classification === "human";
+  const urlHash = hashTrackedUrl(input.url);
+  const recipientLinkKey = `${input.campaignId}:${input.contactId}:${urlHash}`;
+  const existingPair = recipientLinkPairs.get(recipientLinkKey);
+
+  if (existingPair === undefined) {
+    recipientLinkPairs.set(recipientLinkKey, {
+      campaign_id: input.campaignId,
+      contact_id: input.contactId,
+      url_hash: urlHash,
+      want_human: isHuman,
+    });
+  } else if (isHuman) {
+    existingPair.want_human = true;
+  }
+
+  const linkKey = `${input.campaignId}:${urlHash}`;
+  const existingLink = linkTotalsByKey.get(linkKey);
+
+  if (existingLink === undefined) {
+    linkTotalsByKey.set(linkKey, {
+      botClicks: input.classification === "bot" ? 1 : 0,
+      campaignId: input.campaignId,
+      humanClicks: isHuman ? 1 : 0,
+      reviewClicks: input.classification === "review" ? 1 : 0,
+      totalClicks: 1,
+      uniqueClicks: 0,
+      uniqueHumanClicks: 0,
+      url: input.url,
+      urlHash,
+    });
+
+    return;
+  }
+
+  existingLink.totalClicks += 1;
+
+  if (isHuman) {
+    existingLink.humanClicks += 1;
+  } else if (input.classification === "bot") {
+    existingLink.botClicks += 1;
+  } else {
+    existingLink.reviewClicks += 1;
+  }
+};
+
+const addClassificationTotalsDelta = (
+  campaignDeltas: Map<string, CampaignTotalsDelta>,
+  campaignId: CampaignId,
+  classification: ClickClassification
+) => {
+  if (classification === "bot") {
+    getOrCreateCampaignDelta(campaignDeltas, campaignId).botClicks += 1;
+  } else if (classification === "review") {
+    getOrCreateCampaignDelta(campaignDeltas, campaignId).reviewClicks += 1;
+  }
+};
+
+const upsertCampaignTotalsBatch = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  campaignDeltas: Map<string, CampaignTotalsDelta>
+) => {
+  if (campaignDeltas.size === 0) {
+    return Effect.void;
+  }
+
+  const sortedTotals = [...campaignDeltas.entries()]
+    .toSorted(([left], [right]) => compareStrings(left, right))
+    .map(([campaign_id, delta]) => ({
+      bot_clicks: delta.botClicks,
+      campaign_id,
+      clicked: delta.clicked,
+      human_clicked: delta.humanClicked,
+      opened: delta.opened,
+      review_clicks: delta.reviewClicks,
+    }));
+
+  return db
+    .execute(sql`
+      with deltas as (
+        select
+          x.campaign_id,
+          x.opened,
+          x.clicked,
+          x.human_clicked,
+          x.bot_clicks,
+          x.review_clicks
+        from jsonb_to_recordset(${JSON.stringify(sortedTotals)}::jsonb) as x(
+          campaign_id text,
+          opened int,
+          clicked int,
+          human_clicked int,
+          bot_clicks int,
+          review_clicks int
+        )
+        order by x.campaign_id asc
+      ),
+      updated as (
+        update campaign_totals as ct
+        set opened = ct.opened + d.opened,
+          clicked = ct.clicked + d.clicked,
+          human_clicked = ct.human_clicked + d.human_clicked,
+          bot_clicks = ct.bot_clicks + d.bot_clicks,
+          review_clicks = ct.review_clicks + d.review_clicks,
+          updated_at = now()
+        from deltas as d
+        where ct.campaign_id = d.campaign_id
+        returning ct.campaign_id
+      )
+      insert into campaign_totals (
+        organization_id,
+        campaign_id,
+        opened,
+        clicked,
+        human_clicked,
+        bot_clicks,
+        review_clicks
+      )
+      select
+        ${organization},
+        d.campaign_id,
+        d.opened,
+        greatest(d.clicked, d.human_clicked),
+        d.human_clicked,
+        d.bot_clicks,
+        d.review_clicks
+      from deltas as d
+      where not exists (
+        select 1 from updated as u where u.campaign_id = d.campaign_id
+      )
+      order by d.campaign_id asc
+      on conflict (campaign_id) do update
+        set opened = campaign_totals.opened + excluded.opened,
+          clicked = campaign_totals.clicked + coalesce(
+            (
+              select d.clicked
+              from deltas as d
+              where d.campaign_id = campaign_totals.campaign_id
+            ),
+            0
+          ),
+          human_clicked = campaign_totals.human_clicked + excluded.human_clicked,
+          bot_clicks = campaign_totals.bot_clicks + excluded.bot_clicks,
+          review_clicks = campaign_totals.review_clicks + excluded.review_clicks,
+          updated_at = now()
+    `)
+    .pipe(Effect.asVoid);
+};
+
+const upsertCampaignIspClicksBatch = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  campaignIspClickDeltas: Map<string, CampaignIspClickDelta>
+) => {
+  if (campaignIspClickDeltas.size === 0) {
+    return Effect.void;
+  }
+
+  const sortedIspClicks = [...campaignIspClickDeltas.values()]
+    .toSorted(
+      (left, right) =>
+        compareStrings(left.campaignId, right.campaignId) ||
+        compareStrings(left.mailboxProvider, right.mailboxProvider)
+    )
+    .map((delta) => ({
+      campaign_id: delta.campaignId,
+      clicked: delta.clicked,
+      mailbox_provider: delta.mailboxProvider,
+    }));
+
+  return db
+    .execute(sql`
+      insert into campaign_isp_totals (
+        organization_id,
+        campaign_id,
+        mailbox_provider,
+        clicked
+      )
+      select ${organization}, x.campaign_id, x.mailbox_provider, x.clicked
+      from jsonb_to_recordset(${JSON.stringify(sortedIspClicks)}::jsonb) as x(
+        campaign_id text,
+        mailbox_provider text,
+        clicked int
+      )
+      order by x.campaign_id asc, x.mailbox_provider asc
+      on conflict (organization_id, campaign_id, mailbox_provider) do update
+        set clicked = campaign_isp_totals.clicked + excluded.clicked,
+          updated_at = now()
+    `)
+    .pipe(Effect.asVoid);
+};
 
 const persistCampaignBatch = (
   db: EffectPgDatabase,
@@ -597,7 +921,8 @@ const persistCampaignBatch = (
           cr.provider_message_id,
           cr.processed_at,
           cr.opened_at,
-          cr.clicked_at
+          cr.clicked_at,
+          cr.human_clicked_at
         from campaign_recipients cr
         join jsonb_to_recordset(${JSON.stringify(sortedRecipients)}::jsonb) as t(
           campaign_id text,
@@ -620,7 +945,10 @@ const persistCampaignBatch = (
     );
 
     const deliveryRows: {
+      readonly bot_reasons: readonly ClickBotReason[] | null;
+      readonly bot_score: number | null;
       readonly campaign_id: CampaignId;
+      readonly click_classification: ClickClassification | null;
       readonly contact_id: ContactId;
       readonly kind: "opened" | "clicked";
       readonly likely_machine_open: boolean | null;
@@ -629,6 +957,7 @@ const persistCampaignBatch = (
     }[] = [];
 
     const recipientUpdates = new Map<string, CampaignRecipientFlagUpdate>();
+    const campaignDeltas = new Map<string, CampaignTotalsDelta>();
 
     const recipientLinkPairs = new Map<
       string,
@@ -636,6 +965,7 @@ const persistCampaignBatch = (
         readonly campaign_id: CampaignId;
         readonly contact_id: ContactId;
         readonly url_hash: string;
+        want_human: boolean;
       }
     >();
 
@@ -665,7 +995,10 @@ const persistCampaignBatch = (
         });
 
         deliveryRows.push({
+          bot_reasons: null,
+          bot_score: null,
           campaign_id: event.target.campaignId,
+          click_classification: null,
           contact_id: event.target.contactId,
           kind: "opened",
           likely_machine_open: likelyMachineOpen,
@@ -679,7 +1012,7 @@ const persistCampaignBatch = (
             recipientKey,
             event.target.campaignId,
             event.target.contactId,
-            "open"
+            { kind: "open" }
           );
         }
 
@@ -693,10 +1026,28 @@ const persistCampaignBatch = (
         continue;
       }
 
-      const urlHash = hashTrackedUrl(event.target.url);
+      const isCanary = event.target.canary === true;
+
+      const classified = classifyClickEvent({
+        canaryCorrelated: event.canaryCorrelated,
+        clickedAt: event.receivedAt,
+        isCanaryLink: isCanary,
+        recentDistinctLinkCount: event.recentDistinctLinkCount,
+        sentAt:
+          recipient.processed_at === null
+            ? null
+            : DateTime.fromDateUnsafe(recipient.processed_at),
+        sequentialDomOrder: event.sequentialDomOrder,
+        signals: event.signals,
+      });
+
+      const isHuman = classified.classification === "human";
 
       deliveryRows.push({
+        bot_reasons: classified.botReasons,
+        bot_score: classified.botScore,
         campaign_id: event.target.campaignId,
+        click_classification: classified.classification,
         contact_id: event.target.contactId,
         kind: "clicked",
         likely_machine_open: null,
@@ -704,41 +1055,40 @@ const persistCampaignBatch = (
         url: event.target.url,
       });
 
-      if (recipient.clicked_at === null) {
-        markCampaignRecipientFlag(
-          recipientUpdates,
-          recipientKey,
-          event.target.campaignId,
-          event.target.contactId,
-          "click"
-        );
-      }
+      addClassificationTotalsDelta(
+        campaignDeltas,
+        event.target.campaignId,
+        classified.classification
+      );
 
-      const recipientLinkKey = `${event.target.campaignId}:${event.target.contactId}:${urlHash}`;
+      if (!isCanary) {
+        if (
+          recipient.clicked_at === null ||
+          (isHuman && recipient.human_clicked_at === null)
+        ) {
+          markCampaignRecipientFlag(
+            recipientUpdates,
+            recipientKey,
+            event.target.campaignId,
+            event.target.contactId,
+            { human: isHuman, kind: "click" }
+          );
+        }
 
-      recipientLinkPairs.set(recipientLinkKey, {
-        campaign_id: event.target.campaignId,
-        contact_id: event.target.contactId,
-        url_hash: urlHash,
-      });
-
-      const linkKey = `${event.target.campaignId}:${urlHash}`;
-      const existingLink = linkTotalsByKey.get(linkKey);
-
-      if (existingLink === undefined) {
-        linkTotalsByKey.set(linkKey, {
+        accumulateBatchLinkClick(recipientLinkPairs, linkTotalsByKey, {
           campaignId: event.target.campaignId,
-          totalClicks: 1,
-          uniqueClicks: 0,
+          classification: classified.classification,
+          contactId: event.target.contactId,
           url: event.target.url,
-          urlHash,
         });
-      } else {
-        existingLink.totalClicks += 1;
+
+        engagement.touchedClick = true;
       }
 
-      engagement.touchedClick = true;
       recorded.push({
+        botReasons: classified.botReasons,
+        botScore: classified.botScore,
+        classification: classified.classification,
         contactId: event.target.contactId,
         kind: "click",
         url: event.target.url,
@@ -757,7 +1107,10 @@ const persistCampaignBatch = (
         kind,
         provider_message_id,
         url,
-        likely_machine_open
+        likely_machine_open,
+        click_classification,
+        bot_score,
+        bot_reasons
       )
       select
         ${organization},
@@ -766,18 +1119,23 @@ const persistCampaignBatch = (
         x.kind,
         x.provider_message_id,
         x.url,
-        x.likely_machine_open
+        x.likely_machine_open,
+        x.click_classification,
+        x.bot_score,
+        x.bot_reasons
       from jsonb_to_recordset(${JSON.stringify(deliveryRows)}::jsonb) as x(
         campaign_id text,
         contact_id text,
         kind text,
         provider_message_id text,
         url text,
-        likely_machine_open boolean
+        likely_machine_open boolean,
+        click_classification text,
+        bot_score int,
+        bot_reasons jsonb
       )
     `);
 
-    const campaignDeltas = new Map<string, CampaignTotalsDelta>();
     const campaignIspClickDeltas = new Map<string, CampaignIspClickDelta>();
 
     yield* updateCampaignRecipientFlags(
@@ -789,63 +1147,12 @@ const persistCampaignBatch = (
       engagementByContact
     );
 
-    if (campaignDeltas.size > 0) {
-      const sortedTotals = [...campaignDeltas.entries()]
-        .toSorted(([left], [right]) => compareStrings(left, right))
-        .map(([campaign_id, delta]) => ({
-          campaign_id,
-          clicked: delta.clicked,
-          opened: delta.opened,
-        }));
-
-      yield* db.execute(sql`
-        insert into campaign_totals (organization_id, campaign_id, opened, clicked)
-        select ${organization}, x.campaign_id, x.opened, x.clicked
-        from jsonb_to_recordset(${JSON.stringify(sortedTotals)}::jsonb) as x(
-          campaign_id text,
-          opened int,
-          clicked int
-        )
-        order by x.campaign_id asc
-        on conflict (campaign_id) do update
-          set opened = campaign_totals.opened + excluded.opened,
-            clicked = campaign_totals.clicked + excluded.clicked,
-            updated_at = now()
-      `);
-    }
-
-    if (campaignIspClickDeltas.size > 0) {
-      const sortedIspClicks = [...campaignIspClickDeltas.values()]
-        .toSorted(
-          (left, right) =>
-            compareStrings(left.campaignId, right.campaignId) ||
-            compareStrings(left.mailboxProvider, right.mailboxProvider)
-        )
-        .map((delta) => ({
-          campaign_id: delta.campaignId,
-          clicked: delta.clicked,
-          mailbox_provider: delta.mailboxProvider,
-        }));
-
-      yield* db.execute(sql`
-        insert into campaign_isp_totals (
-          organization_id,
-          campaign_id,
-          mailbox_provider,
-          clicked
-        )
-        select ${organization}, x.campaign_id, x.mailbox_provider, x.clicked
-        from jsonb_to_recordset(${JSON.stringify(sortedIspClicks)}::jsonb) as x(
-          campaign_id text,
-          mailbox_provider text,
-          clicked int
-        )
-        order by x.campaign_id asc, x.mailbox_provider asc
-        on conflict (organization_id, campaign_id, mailbox_provider) do update
-          set clicked = campaign_isp_totals.clicked + excluded.clicked,
-            updated_at = now()
-      `);
-    }
+    yield* upsertCampaignTotalsBatch(db, organization, campaignDeltas);
+    yield* upsertCampaignIspClicksBatch(
+      db,
+      organization,
+      campaignIspClickDeltas
+    );
 
     if (recipientLinkPairs.size > 0) {
       const sortedRecipientLinks = [...recipientLinkPairs.values()].toSorted(
@@ -861,28 +1168,49 @@ const persistCampaignBatch = (
             organization_id,
             campaign_id,
             contact_id,
-            url_hash
+            url_hash,
+            first_human_clicked_at
           )
           select
             ${organization},
             x.campaign_id,
             x.contact_id,
-            x.url_hash
+            x.url_hash,
+            case when x.want_human then now() else null end
           from jsonb_to_recordset(${JSON.stringify(sortedRecipientLinks)}::jsonb) as x(
             campaign_id text,
             contact_id text,
-            url_hash text
+            url_hash text,
+            want_human boolean
           )
           order by x.campaign_id asc, x.contact_id asc, x.url_hash asc
-          on conflict (organization_id, campaign_id, contact_id, url_hash) do nothing
-          returning campaign_id, url_hash
+          on conflict (organization_id, campaign_id, contact_id, url_hash) do update
+            set first_human_clicked_at = coalesce(
+              campaign_recipient_link_clicks.first_human_clicked_at,
+              excluded.first_human_clicked_at
+            )
+            where campaign_recipient_link_clicks.first_human_clicked_at is null
+              and excluded.first_human_clicked_at is not null
+          returning
+            campaign_id,
+            url_hash,
+            (xmax = 0) as inserted_raw,
+            (first_human_clicked_at is not null) as inserted_human
         `);
 
       for (const row of insertedLinks) {
         const entry = linkTotalsByKey.get(`${row.campaign_id}:${row.url_hash}`);
 
-        if (entry !== undefined) {
+        if (entry === undefined) {
+          continue;
+        }
+
+        if (row.inserted_raw) {
           entry.uniqueClicks += 1;
+        }
+
+        if (row.inserted_human) {
+          entry.uniqueHumanClicks += 1;
         }
       }
 
@@ -893,40 +1221,119 @@ const persistCampaignBatch = (
             compareStrings(left.urlHash, right.urlHash)
         )
         .map((entry) => ({
+          bot_clicks: entry.botClicks,
           campaign_id: entry.campaignId,
+          human_clicks: entry.humanClicks,
+          review_clicks: entry.reviewClicks,
           total_clicks: entry.totalClicks,
           unique_clicks: entry.uniqueClicks,
+          unique_human_clicks: entry.uniqueHumanClicks,
           url: entry.url,
           url_hash: entry.urlHash,
         }));
 
       yield* db.execute(sql`
+        with deltas as (
+          select
+            x.campaign_id,
+            x.url_hash,
+            x.url,
+            x.total_clicks,
+            x.unique_clicks,
+            x.human_clicks,
+            x.unique_human_clicks,
+            x.bot_clicks,
+            x.review_clicks
+          from jsonb_to_recordset(${JSON.stringify(sortedLinkTotals)}::jsonb) as x(
+            campaign_id text,
+            url_hash text,
+            url text,
+            total_clicks int,
+            unique_clicks int,
+            human_clicks int,
+            unique_human_clicks int,
+            bot_clicks int,
+            review_clicks int
+          )
+          order by x.campaign_id asc, x.url_hash asc
+        ),
+        updated as (
+          update campaign_link_clicks as clc
+          set total_clicks = clc.total_clicks + d.total_clicks,
+            unique_clicks = clc.unique_clicks + d.unique_clicks,
+            human_clicks = clc.human_clicks + d.human_clicks,
+            unique_human_clicks = clc.unique_human_clicks + d.unique_human_clicks,
+            bot_clicks = clc.bot_clicks + d.bot_clicks,
+            review_clicks = clc.review_clicks + d.review_clicks,
+            updated_at = now()
+          from deltas as d
+          where clc.organization_id = ${organization}
+            and clc.campaign_id = d.campaign_id
+            and clc.url_hash = d.url_hash
+          returning clc.campaign_id, clc.url_hash
+        )
         insert into campaign_link_clicks (
           organization_id,
           campaign_id,
           url_hash,
           url,
           total_clicks,
-          unique_clicks
+          unique_clicks,
+          human_clicks,
+          unique_human_clicks,
+          bot_clicks,
+          review_clicks
         )
         select
           ${organization},
-          x.campaign_id,
-          x.url_hash,
-          x.url,
-          x.total_clicks,
-          x.unique_clicks
-        from jsonb_to_recordset(${JSON.stringify(sortedLinkTotals)}::jsonb) as x(
-          campaign_id text,
-          url_hash text,
-          url text,
-          total_clicks int,
-          unique_clicks int
+          d.campaign_id,
+          d.url_hash,
+          d.url,
+          greatest(d.total_clicks, d.unique_clicks, d.human_clicks, d.unique_human_clicks),
+          greatest(d.unique_clicks, d.unique_human_clicks),
+          greatest(d.human_clicks, d.unique_human_clicks),
+          d.unique_human_clicks,
+          d.bot_clicks,
+          d.review_clicks
+        from deltas as d
+        where not exists (
+          select 1
+          from updated as u
+          where u.campaign_id = d.campaign_id
+            and u.url_hash = d.url_hash
         )
-        order by x.campaign_id asc, x.url_hash asc
+        order by d.campaign_id asc, d.url_hash asc
         on conflict (organization_id, campaign_id, url_hash) do update
-          set total_clicks = campaign_link_clicks.total_clicks + excluded.total_clicks,
-            unique_clicks = campaign_link_clicks.unique_clicks + excluded.unique_clicks,
+          set total_clicks = campaign_link_clicks.total_clicks + coalesce(
+              (
+                select d.total_clicks
+                from deltas as d
+                where d.campaign_id = campaign_link_clicks.campaign_id
+                  and d.url_hash = campaign_link_clicks.url_hash
+              ),
+              0
+            ),
+            unique_clicks = campaign_link_clicks.unique_clicks + coalesce(
+              (
+                select d.unique_clicks
+                from deltas as d
+                where d.campaign_id = campaign_link_clicks.campaign_id
+                  and d.url_hash = campaign_link_clicks.url_hash
+              ),
+              0
+            ),
+            human_clicks = campaign_link_clicks.human_clicks + coalesce(
+              (
+                select d.human_clicks
+                from deltas as d
+                where d.campaign_id = campaign_link_clicks.campaign_id
+                  and d.url_hash = campaign_link_clicks.url_hash
+              ),
+              0
+            ),
+            unique_human_clicks = campaign_link_clicks.unique_human_clicks + excluded.unique_human_clicks,
+            bot_clicks = campaign_link_clicks.bot_clicks + excluded.bot_clicks,
+            review_clicks = campaign_link_clicks.review_clicks + excluded.review_clicks,
             updated_at = now()
       `);
     }
@@ -978,7 +1385,8 @@ const persistAutomationBatch = (
           ad.sent_at,
           ad.opened_at,
           ad.human_opened_at,
-          ad.clicked_at
+          ad.clicked_at,
+          ad.human_clicked_at
         from automation_deliveries ad
         join jsonb_to_recordset(${JSON.stringify(sortedKeys)}::jsonb) as t(
           run_id text,
@@ -1005,6 +1413,9 @@ const persistAutomationBatch = (
     const deliveryRows: {
       readonly automation_run_id: AutomationRunId;
       readonly automation_step_id: StepId;
+      readonly bot_reasons: readonly ClickBotReason[] | null;
+      readonly bot_score: number | null;
+      readonly click_classification: ClickClassification | null;
       readonly contact_id: ContactId;
       readonly kind: "opened" | "clicked";
       readonly likely_machine_open: boolean | null;
@@ -1037,6 +1448,9 @@ const persistAutomationBatch = (
         deliveryRows.push({
           automation_run_id: event.target.automationRunId,
           automation_step_id: event.target.automationStepId,
+          bot_reasons: null,
+          bot_score: null,
+          click_classification: null,
           contact_id: event.target.contactId,
           kind: "opened",
           likely_machine_open: likelyMachineOpen,
@@ -1068,9 +1482,26 @@ const persistAutomationBatch = (
         continue;
       }
 
+      const isCanary = event.target.canary === true;
+
+      const classified = classifyClickEvent({
+        canaryCorrelated: event.canaryCorrelated,
+        clickedAt: event.receivedAt,
+        isCanaryLink: isCanary,
+        recentDistinctLinkCount: event.recentDistinctLinkCount,
+        sentAt: DateTime.fromDateUnsafe(delivery.sent_at),
+        sequentialDomOrder: event.sequentialDomOrder,
+        signals: event.signals,
+      });
+
+      const isHuman = classified.classification === "human";
+
       deliveryRows.push({
         automation_run_id: event.target.automationRunId,
         automation_step_id: event.target.automationStepId,
+        bot_reasons: classified.botReasons,
+        bot_score: classified.botScore,
+        click_classification: classified.classification,
         contact_id: event.target.contactId,
         kind: "clicked",
         likely_machine_open: null,
@@ -1078,17 +1509,27 @@ const persistAutomationBatch = (
         url: event.target.url,
       });
 
-      markAutomationDeliveryFlag(
-        deliveryUpdates,
-        deliveryKey,
-        event.target.automationRunId,
-        event.target.automationStepId,
-        event.target.contactId,
-        { kind: "click", urlHash: hashTrackedUrl(event.target.url) }
-      );
+      if (!isCanary) {
+        markAutomationDeliveryFlag(
+          deliveryUpdates,
+          deliveryKey,
+          event.target.automationRunId,
+          event.target.automationStepId,
+          event.target.contactId,
+          {
+            human: isHuman,
+            kind: "click",
+            urlHash: hashTrackedUrl(event.target.url),
+          }
+        );
 
-      engagement.touchedClick = true;
+        engagement.touchedClick = true;
+      }
+
       recorded.push({
+        botReasons: classified.botReasons,
+        botScore: classified.botScore,
+        classification: classified.classification,
         contactId: event.target.contactId,
         kind: "click",
         url: event.target.url,
@@ -1108,7 +1549,10 @@ const persistAutomationBatch = (
         kind,
         provider_message_id,
         url,
-        likely_machine_open
+        likely_machine_open,
+        click_classification,
+        bot_score,
+        bot_reasons
       )
       select
         ${organization},
@@ -1118,7 +1562,10 @@ const persistAutomationBatch = (
         x.kind,
         x.provider_message_id,
         x.url,
-        x.likely_machine_open
+        x.likely_machine_open,
+        x.click_classification,
+        x.bot_score,
+        x.bot_reasons
       from jsonb_to_recordset(${JSON.stringify(deliveryRows)}::jsonb) as x(
         automation_run_id text,
         automation_step_id text,
@@ -1126,7 +1573,10 @@ const persistAutomationBatch = (
         kind text,
         provider_message_id text,
         url text,
-        likely_machine_open boolean
+        likely_machine_open boolean,
+        click_classification text,
+        bot_score int,
+        bot_reasons jsonb
       )
     `);
 
@@ -1324,18 +1774,195 @@ export const TrackingEventsLive = Layer.effect(
         )
         .pipe(Effect.orDie);
 
+    const recordSingleCampaignLinkClick = (input: {
+      readonly botDelta: number;
+      readonly campaignId: CampaignId;
+      readonly contactId: ContactId;
+      readonly isHuman: boolean;
+      readonly organization: OrganizationId;
+      readonly reviewDelta: number;
+      readonly url: string;
+    }) =>
+      Effect.gen(function* upsertSingleLinkClick() {
+        const urlHash = hashTrackedUrl(input.url);
+
+        const { rows: insertedLinkClicks } =
+          yield* db.execute<InsertedLinkClickRow>(sql`
+            insert into campaign_recipient_link_clicks (
+              organization_id,
+              campaign_id,
+              contact_id,
+              url_hash,
+              first_human_clicked_at
+            )
+            values (
+              ${input.organization},
+              ${input.campaignId},
+              ${input.contactId},
+              ${urlHash},
+              ${input.isHuman ? sql`now()` : sql`null`}
+            )
+            on conflict (organization_id, campaign_id, contact_id, url_hash) do update
+              set first_human_clicked_at = coalesce(
+                campaign_recipient_link_clicks.first_human_clicked_at,
+                excluded.first_human_clicked_at
+              )
+              where campaign_recipient_link_clicks.first_human_clicked_at is null
+                and excluded.first_human_clicked_at is not null
+            returning
+              (xmax = 0) as inserted_raw,
+              (first_human_clicked_at is not null) as inserted_human
+          `);
+
+        const uniqueLinkDelta =
+          insertedLinkClicks[0]?.inserted_raw === true ? 1 : 0;
+
+        const uniqueHumanLinkDelta =
+          insertedLinkClicks[0]?.inserted_human === true ? 1 : 0;
+
+        const humanLinkDelta = input.isHuman ? 1 : 0;
+
+        const initialUniqueClicks = Math.max(
+          uniqueLinkDelta,
+          uniqueHumanLinkDelta
+        );
+
+        const initialHumanClicks = Math.max(
+          humanLinkDelta,
+          uniqueHumanLinkDelta
+        );
+
+        yield* db.execute(sql`
+          insert into campaign_link_clicks (
+            organization_id,
+            campaign_id,
+            url_hash,
+            url,
+            total_clicks,
+            unique_clicks,
+            human_clicks,
+            unique_human_clicks,
+            bot_clicks,
+            review_clicks
+          )
+          values (
+            ${input.organization},
+            ${input.campaignId},
+            ${urlHash},
+            ${input.url},
+            1,
+            ${initialUniqueClicks},
+            ${initialHumanClicks},
+            ${uniqueHumanLinkDelta},
+            ${input.botDelta},
+            ${input.reviewDelta}
+          )
+          on conflict (organization_id, campaign_id, url_hash) do update
+            set total_clicks = campaign_link_clicks.total_clicks + 1,
+              unique_clicks = campaign_link_clicks.unique_clicks + ${uniqueLinkDelta},
+              human_clicks = campaign_link_clicks.human_clicks + ${humanLinkDelta},
+              unique_human_clicks = campaign_link_clicks.unique_human_clicks + ${uniqueHumanLinkDelta},
+              bot_clicks = campaign_link_clicks.bot_clicks + ${input.botDelta},
+              review_clicks = campaign_link_clicks.review_clicks + ${input.reviewDelta},
+              updated_at = now()
+        `);
+      });
+
+    const applySingleCampaignClickCounters = (input: {
+      readonly botDelta: number;
+      readonly campaignId: CampaignId;
+      readonly contactId: ContactId;
+      readonly email: string | null;
+      readonly firstClick: boolean;
+      readonly firstHumanClick: boolean;
+      readonly organization: OrganizationId;
+      readonly reviewDelta: number;
+    }) =>
+      Effect.gen(function* updateSingleRecipientAndTotals() {
+        if (input.firstClick || input.firstHumanClick) {
+          yield* db.execute(sql`
+            update campaign_recipients
+            set clicked_at = coalesce(clicked_at, now()),
+              human_clicked_at = case
+                when ${input.firstHumanClick} then coalesce(human_clicked_at, now())
+                else human_clicked_at
+              end
+            where organization_id = ${input.organization}
+              and campaign_id = ${input.campaignId}
+              and contact_id = ${input.contactId}
+          `);
+        }
+
+        const clickedDelta = input.firstClick ? 1 : 0;
+        const humanClickedDelta = input.firstHumanClick ? 1 : 0;
+
+        if (
+          clickedDelta > 0 ||
+          humanClickedDelta > 0 ||
+          input.botDelta > 0 ||
+          input.reviewDelta > 0
+        ) {
+          const initialClicked = Math.max(clickedDelta, humanClickedDelta);
+
+          yield* db.execute(sql`
+            insert into campaign_totals (
+              organization_id,
+              campaign_id,
+              clicked,
+              human_clicked,
+              bot_clicks,
+              review_clicks
+            )
+            values (
+              ${input.organization},
+              ${input.campaignId},
+              ${initialClicked},
+              ${humanClickedDelta},
+              ${input.botDelta},
+              ${input.reviewDelta}
+            )
+            on conflict (campaign_id) do update
+              set clicked = campaign_totals.clicked + ${clickedDelta},
+                human_clicked = campaign_totals.human_clicked + ${humanClickedDelta},
+                bot_clicks = campaign_totals.bot_clicks + ${input.botDelta},
+                review_clicks = campaign_totals.review_clicks + ${input.reviewDelta},
+                updated_at = now()
+          `);
+        }
+
+        if (input.firstClick) {
+          const provider = classifyMailboxProvider(input.email);
+
+          yield* db.execute(sql`
+            insert into campaign_isp_totals (
+              organization_id,
+              campaign_id,
+              mailbox_provider,
+              clicked
+            )
+            values (${input.organization}, ${input.campaignId}, ${provider}, 1)
+            on conflict (organization_id, campaign_id, mailbox_provider) do update
+              set clicked = campaign_isp_totals.clicked + 1,
+                updated_at = now()
+          `);
+        }
+      });
+
     const recordCampaignClick = (
       organization: OrganizationId,
       campaignId: CampaignId,
       contactId: ContactId,
-      url: string
+      url: string,
+      context?: ClickTrackingContext
     ) =>
       db
         .transaction(() =>
           Effect.gen(function* recordCampaignClickTx() {
+            const clickedAt = context?.receivedAt ?? (yield* DateTime.now);
+
             // WARNING: locked so concurrent clicks only increment `campaign_totals`, `campaign_isp_totals`, `campaign_link_clicks.unique_clicks`, and `contact_engagement` counts once per recipient.
             const { rows } = yield* db.execute<TrackingRecipientRow>(sql`
-              select email, provider_message_id, opened_at, clicked_at, processed_at
+              select email, provider_message_id, opened_at, clicked_at, human_clicked_at, processed_at
               from campaign_recipients
               where organization_id = ${organization}
                 and campaign_id = ${campaignId}
@@ -1346,81 +1973,102 @@ export const TrackingEventsLive = Layer.effect(
             const [recipient] = rows;
 
             if (recipient === undefined) {
-              return false;
+              return {
+                botReasons: [],
+                botScore: 0,
+                classification: "human",
+                recorded: false,
+              } satisfies RecordedClickResult;
             }
 
+            const isCanary = context?.canary === true;
+
+            const classified = classifyClickEvent({
+              canaryCorrelated: context?.canaryCorrelated,
+              clickedAt,
+              isCanaryLink: isCanary,
+              recentDistinctLinkCount: context?.recentDistinctLinkCount,
+              sentAt:
+                recipient.processed_at === null
+                  ? null
+                  : DateTime.fromDateUnsafe(recipient.processed_at),
+              sequentialDomOrder: context?.sequentialDomOrder,
+              signals: context?.signals,
+            });
+
+            const isHuman = classified.classification === "human";
+            const botDelta = classified.classification === "bot" ? 1 : 0;
+            const reviewDelta = classified.classification === "review" ? 1 : 0;
+
             yield* db.execute(sql`
-              insert into delivery_events (organization_id, campaign_id, contact_id, kind, provider_message_id, url)
-              values (${organization}, ${campaignId}, ${contactId}, 'clicked', ${recipient.provider_message_id}, ${url})
+              insert into delivery_events (
+                organization_id,
+                campaign_id,
+                contact_id,
+                kind,
+                provider_message_id,
+                url,
+                click_classification,
+                bot_score,
+                bot_reasons
+              )
+              values (
+                ${organization},
+                ${campaignId},
+                ${contactId},
+                'clicked',
+                ${recipient.provider_message_id},
+                ${url},
+                ${classified.classification},
+                ${classified.botScore},
+                ${JSON.stringify(classified.botReasons)}::jsonb
+              )
             `);
+
+            if (isCanary) {
+              if (botDelta > 0) {
+                yield* db.execute(sql`
+                  insert into campaign_totals (organization_id, campaign_id, bot_clicks)
+                  values (${organization}, ${campaignId}, ${botDelta})
+                  on conflict (campaign_id) do update
+                    set bot_clicks = campaign_totals.bot_clicks + ${botDelta},
+                      updated_at = now()
+                `);
+              }
+
+              return {
+                botReasons: classified.botReasons,
+                botScore: classified.botScore,
+                classification: classified.classification,
+                recorded: true,
+              } satisfies RecordedClickResult;
+            }
 
             const firstClick = recipient.clicked_at === null;
 
-            if (firstClick) {
-              yield* db.execute(sql`
-                update campaign_recipients
-                set clicked_at = now()
-                where organization_id = ${organization}
-                  and campaign_id = ${campaignId}
-                  and contact_id = ${contactId}
-              `);
+            const firstHumanClick =
+              isHuman && recipient.human_clicked_at === null;
 
-              yield* db.execute(sql`
-                insert into campaign_totals (organization_id, campaign_id, clicked)
-                values (${organization}, ${campaignId}, 1)
-                on conflict (campaign_id) do update
-                  set clicked = campaign_totals.clicked + 1,
-                    updated_at = now()
-              `);
+            yield* applySingleCampaignClickCounters({
+              botDelta,
+              campaignId,
+              contactId,
+              email: recipient.email,
+              firstClick,
+              firstHumanClick,
+              organization,
+              reviewDelta,
+            });
 
-              const provider = classifyMailboxProvider(recipient.email);
-
-              yield* db.execute(sql`
-                insert into campaign_isp_totals (
-                  organization_id,
-                  campaign_id,
-                  mailbox_provider,
-                  clicked
-                )
-                values (${organization}, ${campaignId}, ${provider}, 1)
-                on conflict (organization_id, campaign_id, mailbox_provider) do update
-                  set clicked = campaign_isp_totals.clicked + 1,
-                    updated_at = now()
-              `);
-            }
-
-            const urlHash = hashTrackedUrl(url);
-
-            const { rows: insertedLinkClicks } =
-              yield* db.execute<InsertedLinkClickRow>(sql`
-                insert into campaign_recipient_link_clicks (
-                  organization_id,
-                  campaign_id,
-                  contact_id,
-                  url_hash
-                )
-                values (${organization}, ${campaignId}, ${contactId}, ${urlHash})
-                on conflict (organization_id, campaign_id, contact_id, url_hash) do nothing
-                returning 1 as inserted
-              `);
-
-            const uniqueLinkDelta = insertedLinkClicks.length > 0 ? 1 : 0;
-
-            yield* db.execute(sql`
-              insert into campaign_link_clicks (
-                organization_id,
-                campaign_id,
-                url_hash,
-                url,
-                total_clicks,
-                unique_clicks
-              )
-              values (${organization}, ${campaignId}, ${urlHash}, ${url}, 1, ${uniqueLinkDelta})
-              on conflict (organization_id, campaign_id, url_hash) do update
-                set total_clicks = campaign_link_clicks.total_clicks + 1,
-                  unique_clicks = campaign_link_clicks.unique_clicks + ${uniqueLinkDelta},
-                  updated_at = now()
-            `);
+            yield* recordSingleCampaignLinkClick({
+              botDelta,
+              campaignId,
+              contactId,
+              isHuman,
+              organization,
+              reviewDelta,
+              url,
+            });
 
             const delta = firstClick ? 1 : 0;
 
@@ -1439,7 +2087,12 @@ export const TrackingEventsLive = Layer.effect(
                   updated_at = now()
             `);
 
-            return true;
+            return {
+              botReasons: classified.botReasons,
+              botScore: classified.botScore,
+              classification: classified.classification,
+              recorded: true,
+            } satisfies RecordedClickResult;
           })
         )
         .pipe(Effect.orDie);
@@ -1552,14 +2205,17 @@ export const TrackingEventsLive = Layer.effect(
       runId: AutomationRunId,
       stepId: StepId,
       contactId: ContactId,
-      url: string
+      url: string,
+      context?: ClickTrackingContext
     ) =>
       db
         .transaction(() =>
           Effect.gen(function* recordAutomationClickTx() {
+            const clickedAt = context?.receivedAt ?? (yield* DateTime.now);
+
             const { rows } =
               yield* db.execute<TrackingAutomationDeliveryRow>(sql`
-                select provider_message_id, opened_at, human_opened_at, clicked_at, sent_at
+                select provider_message_id, opened_at, human_opened_at, clicked_at, human_clicked_at, sent_at
                 from automation_deliveries
                 where organization_id = ${organization}
                   and run_id = ${runId}
@@ -1571,8 +2227,27 @@ export const TrackingEventsLive = Layer.effect(
             const [delivery] = rows;
 
             if (delivery === undefined) {
-              return false;
+              return {
+                botReasons: [],
+                botScore: 0,
+                classification: "human",
+                recorded: false,
+              } satisfies RecordedClickResult;
             }
+
+            const isCanary = context?.canary === true;
+
+            const classified = classifyClickEvent({
+              canaryCorrelated: context?.canaryCorrelated,
+              clickedAt,
+              isCanaryLink: isCanary,
+              recentDistinctLinkCount: context?.recentDistinctLinkCount,
+              sentAt: DateTime.fromDateUnsafe(delivery.sent_at),
+              sequentialDomOrder: context?.sequentialDomOrder,
+              signals: context?.signals,
+            });
+
+            const isHuman = classified.classification === "human";
 
             yield* db.execute(sql`
               insert into delivery_events (
@@ -1582,7 +2257,10 @@ export const TrackingEventsLive = Layer.effect(
                 contact_id,
                 kind,
                 provider_message_id,
-                url
+                url,
+                click_classification,
+                bot_score,
+                bot_reasons
               )
               values (
                 ${organization},
@@ -1591,21 +2269,48 @@ export const TrackingEventsLive = Layer.effect(
                 ${contactId},
                 'clicked',
                 ${delivery.provider_message_id},
-                ${url}
+                ${url},
+                ${classified.classification},
+                ${classified.botScore},
+                ${JSON.stringify(classified.botReasons)}::jsonb
               )
             `);
 
+            if (isCanary) {
+              return {
+                botReasons: classified.botReasons,
+                botScore: classified.botScore,
+                classification: classified.classification,
+                recorded: true,
+              } satisfies RecordedClickResult;
+            }
+
             const firstClick = delivery.clicked_at === null;
+
+            const firstHumanClick =
+              isHuman && delivery.human_clicked_at === null;
+
             const urlHash = hashTrackedUrl(url);
 
             yield* db.execute(sql`
               update automation_deliveries
               set clicked_at = coalesce(clicked_at, now()),
+                human_clicked_at = case
+                  when ${firstHumanClick} then coalesce(human_clicked_at, now())
+                  else human_clicked_at
+                end,
                 clicked_url_hashes = case
                   when not (${urlHash} = any(clicked_url_hashes))
                     and coalesce(cardinality(clicked_url_hashes), 0) < ${MAX_STORED_CLICKED_URL_HASHES}
                   then array_append(clicked_url_hashes, ${urlHash})
                   else clicked_url_hashes
+                end,
+                human_clicked_url_hashes = case
+                  when ${isHuman}
+                    and not (${urlHash} = any(human_clicked_url_hashes))
+                    and coalesce(cardinality(human_clicked_url_hashes), 0) < ${MAX_STORED_CLICKED_URL_HASHES}
+                  then array_append(human_clicked_url_hashes, ${urlHash})
+                  else human_clicked_url_hashes
                 end
               where organization_id = ${organization}
                 and run_id = ${runId}
@@ -1629,15 +2334,21 @@ export const TrackingEventsLive = Layer.effect(
                   updated_at = now()
             `);
 
-            return true;
+            return {
+              botReasons: classified.botReasons,
+              botScore: classified.botScore,
+              classification: classified.classification,
+              recorded: true,
+            } satisfies RecordedClickResult;
           })
         )
         .pipe(Effect.orDie);
 
     const recordOrganizationBatch = (
       organization: OrganizationId,
-      events: readonly TrackingEventInput[]
+      rawEvents: readonly TrackingEventInput[]
     ) => {
+      const events = makeClickBurstTracker().annotateBatch(rawEvents);
       const campaignEvents: CampaignTrackingEvent[] = [];
       const automationEvents: AutomationTrackingEvent[] = [];
 
@@ -1664,14 +2375,22 @@ export const TrackingEventsLive = Layer.effect(
           }
         } else if ("campaignId" in event.target) {
           campaignEvents.push({
+            canaryCorrelated: event.canaryCorrelated,
             kind: "click",
             receivedAt: event.receivedAt,
+            recentDistinctLinkCount: event.recentDistinctLinkCount,
+            sequentialDomOrder: event.sequentialDomOrder,
+            signals: event.signals,
             target: event.target,
           });
         } else {
           automationEvents.push({
+            canaryCorrelated: event.canaryCorrelated,
             kind: "click",
             receivedAt: event.receivedAt,
+            recentDistinctLinkCount: event.recentDistinctLinkCount,
+            sequentialDomOrder: event.sequentialDomOrder,
+            signals: event.signals,
             target: event.target,
           });
         }
@@ -1724,7 +2443,7 @@ export const TrackingEventsLive = Layer.effect(
     };
 
     return {
-      recordAutomationClick: (runId, stepId, contactId, url) =>
+      recordAutomationClick: (runId, stepId, contactId, url, context) =>
         Effect.gen(function* recordAutoClick() {
           const organization = yield* currentOrganizationId;
 
@@ -1733,7 +2452,8 @@ export const TrackingEventsLive = Layer.effect(
             runId,
             stepId,
             contactId,
-            url
+            url,
+            context
           );
         }),
 
@@ -1757,7 +2477,7 @@ export const TrackingEventsLive = Layer.effect(
           return yield* recordOrganizationBatch(organization, events);
         }),
 
-      recordClick: (campaignId, contactId, url) =>
+      recordClick: (campaignId, contactId, url, context) =>
         Effect.gen(function* recordClick() {
           const organization = yield* currentOrganizationId;
 
@@ -1765,7 +2485,8 @@ export const TrackingEventsLive = Layer.effect(
             organization,
             campaignId,
             contactId,
-            url
+            url,
+            context
           );
         }),
 

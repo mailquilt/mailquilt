@@ -1574,7 +1574,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.report",
     {
       description:
-        "Returns delivery and engagement totals for a Campaign (`sent`, `failed`, `delivered`, `bounced`, `hardBounced`, `softBounced`, `complained`, `unsubscribed`, `opened`, `clicked`, `feedbackTracked`, and `opensInflatedByPrivacyProtection`), per-mailbox-provider breakdown (`ispBreakdown`), and per-link click aggregates (`links`, ordered by `uniqueClicks` descending, then `totalClicks` descending, then `url` ascending).",
+        "Returns delivery and engagement totals for a Campaign (`sent`, `failed`, `delivered`, `bounced`, `hardBounced`, `softBounced`, `complained`, `unsubscribed`, `opened`, `clicked`, `humanClicked`, `botClicks`, `reviewClicks`, `feedbackTracked`, and `opensInflatedByPrivacyProtection`), per-mailbox-provider breakdown (`ispBreakdown`), and per-link click aggregates (`links`, ordered by `uniqueHumanClicks` descending, then `uniqueClicks` descending, then `totalClicks` descending, then `url` ascending).",
       summary: "Get Campaign report",
     },
   ],

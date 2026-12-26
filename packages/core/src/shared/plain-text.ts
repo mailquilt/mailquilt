@@ -5,6 +5,7 @@ import type { FormatCallback } from "html-to-text";
 const ROMAN_LISTS = ["ol[type='i']", "ol[type='I']"];
 
 const HIDDEN = [
+  "[data-mailquilt-canary]",
   "[data-mailquilt-preheader]",
   "[style*='display:none']",
   "[style*='display: none']",

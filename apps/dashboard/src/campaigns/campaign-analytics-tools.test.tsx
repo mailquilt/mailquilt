@@ -68,6 +68,7 @@ const CONTACT_PAGE = {
 };
 
 const HEALTHY_REPORT = {
+  botClicks: 48,
   bounced: 14,
   clicked: 412,
   complained: 2,
@@ -75,10 +76,12 @@ const HEALTHY_REPORT = {
   failed: 0,
   feedbackTracked: true,
   hardBounced: 9,
+  humanClicked: 364,
   ispBreakdown: [],
   links: [],
   opened: 1184,
   opensInflatedByPrivacyProtection: true,
+  reviewClicks: 4,
   sent: 2604,
   softBounced: 5,
   unsubscribed: 11,
@@ -159,6 +162,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       ),
       http.get(REPORT, () =>
         HttpResponse.json({
+          botClicks: 0,
           bounced: 5,
           clicked: 0,
           complained: 0,
@@ -166,10 +170,12 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
           failed: 4,
           feedbackTracked: true,
           hardBounced: 4,
+          humanClicked: 0,
           ispBreakdown: [],
           links: [],
           opened: 0,
           opensInflatedByPrivacyProtection: false,
+          reviewClicks: 0,
           sent: 100,
           softBounced: 1,
           unsubscribed: 2,
@@ -211,6 +217,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       ),
       http.get(REPORT, () =>
         HttpResponse.json({
+          botClicks: 18,
           bounced: 3,
           clicked: 120,
           complained: 0,
@@ -218,10 +225,12 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
           failed: 4,
           feedbackTracked: false,
           hardBounced: 3,
+          humanClicked: 102,
           ispBreakdown: [],
           links: [],
           opened: 400,
           opensInflatedByPrivacyProtection: false,
+          reviewClicks: 0,
           sent: 1196,
           softBounced: 0,
           unsubscribed: 6,
@@ -360,9 +369,33 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
         HttpResponse.json({
           ...HEALTHY_REPORT,
           links: [
-            { totalClicks: 2412, uniqueClicks: 1318, url: primaryUrl },
-            { totalClicks: 59, uniqueClicks: 42, url: bareHttpUrl },
-            { totalClicks: 5, uniqueClicks: 3, url: UNSAFE_JAVASCRIPT_URL },
+            {
+              botClicks: 112,
+              humanClicks: 2296,
+              reviewClicks: 4,
+              totalClicks: 2412,
+              uniqueClicks: 1318,
+              uniqueHumanClicks: 1204,
+              url: primaryUrl,
+            },
+            {
+              botClicks: 0,
+              humanClicks: 59,
+              reviewClicks: 0,
+              totalClicks: 59,
+              uniqueClicks: 42,
+              uniqueHumanClicks: 42,
+              url: bareHttpUrl,
+            },
+            {
+              botClicks: 2,
+              humanClicks: 3,
+              reviewClicks: 0,
+              totalClicks: 5,
+              uniqueClicks: 3,
+              uniqueHumanClicks: 2,
+              url: UNSAFE_JAVASCRIPT_URL,
+            },
           ],
         })
       )
@@ -414,37 +447,37 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       headingRowText: heading.parentElement?.textContent,
       renderedRows,
     }).toStrictEqual({
-      columnHeaders: ["Link", "Unique", "Total"],
+      columnHeaders: ["Link", "Human unique", "Raw unique", "Raw total"],
       headingRowText: "Link clicks3",
       renderedRows: [
         {
-          counts: ["Unique1,318", "Total2,412"],
+          counts: ["Human unique1,204", "Raw unique1,318", "Raw total2,412"],
           hasDecorativeIcon: true,
           href: primaryUrl,
           plainTextTitle: null,
           rel: "noopener noreferrer",
           target: "_blank",
-          text: "fernhillcoffee.com/roasts/autumn-harvest-2026?utm_source=newsletter&utm_campaign=oct-drop (opens in a new tab)",
+          text: "fernhillcoffee.com/roasts/autumn-harvest-2026?utm_source=newsletter&utm_campaign=oct-drop (opens in a new tab)2,296 human total, 112 bot clicks filtered, 4 flagged for review",
           title: primaryUrl,
         },
         {
-          counts: ["Unique42", "Total59"],
+          counts: ["Human unique42", "Raw unique42", "Raw total59"],
           hasDecorativeIcon: true,
           href: bareHttpUrl,
           plainTextTitle: null,
           rel: "noopener noreferrer",
           target: "_blank",
-          text: "fernhillcoffee.com (opens in a new tab)",
+          text: "fernhillcoffee.com (opens in a new tab)59 human total",
           title: bareHttpUrl,
         },
         {
-          counts: ["Unique3", "Total5"],
+          counts: ["Human unique2", "Raw unique3", "Raw total5"],
           hasDecorativeIcon: false,
           href: null,
           plainTextTitle: UNSAFE_JAVASCRIPT_URL,
           rel: null,
           target: null,
-          text: UNSAFE_JAVASCRIPT_URL,
+          text: `${UNSAFE_JAVASCRIPT_URL}3 human total, 2 bot clicks filtered`,
           title: null,
         },
       ],
@@ -511,8 +544,12 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
           ...HEALTHY_REPORT,
           links: [
             {
+              botClicks: 0,
+              humanClicks: 12,
+              reviewClicks: 0,
               totalClicks: 12,
               uniqueClicks: 8,
+              uniqueHumanClicks: 8,
               url: "https://fernhillcoffee.com/tasting-room",
             },
           ],
@@ -904,6 +941,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       ),
       http.get(REPORT, () =>
         HttpResponse.json({
+          botClicks: 0,
           bounced: 10,
           clicked: 0,
           complained: 0,
@@ -911,6 +949,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
           failed: 10,
           feedbackTracked: false,
           hardBounced: 10,
+          humanClicked: 0,
           ispBreakdown: [
             {
               bounced: 0,
@@ -936,6 +975,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
           links: [],
           opened: 0,
           opensInflatedByPrivacyProtection: false,
+          reviewClicks: 0,
           sent: 770,
           softBounced: 0,
           unsubscribed: 0,

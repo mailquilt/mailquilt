@@ -46,6 +46,7 @@ import {
   CAMPAIGNS,
   campaignPageDefaults,
   DRAFT,
+  EMPTY_CAMPAIGN_REPORT,
   OFFERS,
   ORGANIZATION,
   POSTMARK,
@@ -2080,20 +2081,10 @@ describe("one campaign's page", () => {
       http.get(CAMPAIGN, () => HttpResponse.json(smallSentCampaign)),
       http.get(`${CAMPAIGN}/report`, () =>
         HttpResponse.json({
-          bounced: 0,
-          clicked: 0,
-          complained: 0,
+          ...EMPTY_CAMPAIGN_REPORT,
           delivered: 50,
-          failed: 0,
-          feedbackTracked: true,
-          hardBounced: 0,
-          ispBreakdown: [],
-          links: [],
-          opened: 0,
           opensInflatedByPrivacyProtection: false,
           sent: 50,
-          softBounced: 0,
-          unsubscribed: 0,
         })
       ),
       http.get(`${CAMPAIGN}/issues`, () =>

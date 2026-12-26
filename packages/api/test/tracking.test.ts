@@ -297,16 +297,13 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(report.opened, 1);
           assert.strictEqual(report.clicked, 1);
           assert.isTrue(report.opensInflatedByPrivacyProtection);
-          assert.deepStrictEqual(
-            report.links.map((link) => ({ ...link })),
-            [
-              {
-                totalClicks: 2,
-                uniqueClicks: 1,
-                url: "https://example.com/article?ref=mail&page=2",
-              },
-            ]
+          assert.strictEqual(report.links.length, 1);
+          assert.strictEqual(
+            report.links[0]?.url,
+            "https://example.com/article?ref=mail&page=2"
           );
+          assert.strictEqual(report.links[0]?.totalClicks, 2);
+          assert.strictEqual(report.links[0]?.uniqueClicks, 1);
 
           const refreshedContact = yield* client.contacts.get({
             params: { ...params, contactId: contact.id },
@@ -959,16 +956,16 @@ layer(makeTestApp({ trackingRecorder: "batched" }), { timeout: "2 minutes" })(
 
           assert.strictEqual(report.opened, 1);
           assert.strictEqual(report.clicked, 1);
-          assert.deepStrictEqual(
-            report.links.map((link) => ({ ...link })),
-            [
-              {
-                totalClicks: 2,
-                uniqueClicks: 1,
-                url: "https://example.com/batched-article",
-              },
-            ]
+          assert.strictEqual(report.humanClicked, 1);
+          assert.strictEqual(report.links.length, 1);
+          assert.strictEqual(
+            report.links[0]?.url,
+            "https://example.com/batched-article"
           );
+          assert.strictEqual(report.links[0]?.totalClicks, 2);
+          assert.strictEqual(report.links[0]?.uniqueClicks, 1);
+          assert.strictEqual(report.links[0]?.humanClicks, 2);
+          assert.strictEqual(report.links[0]?.uniqueHumanClicks, 1);
 
           const refreshedContact = yield* client.contacts.get({
             params: { ...params, contactId: contact.id },

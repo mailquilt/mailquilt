@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   AddressCheckSettingsSchema,
   AddressVerificationSettingsSchema,
+  ClickBotReasonSchema,
   ConsentArtifactPayloadSchema,
   ConsentUtmSchema,
   ContactFieldKey,
@@ -457,6 +458,14 @@ const JSONB_COLUMN_REGISTRY = {
         campaign: "spring",
         source: "newsletter",
       })
+    ),
+  },
+  "delivery_events.bot_reasons": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.NullOr(Schema.Array(ClickBotReasonSchema)), [
+        "prefetch_header",
+        "rapid_link_burst",
+      ])
     ),
   },
   "lists.signup_form_additional_list_ids": {

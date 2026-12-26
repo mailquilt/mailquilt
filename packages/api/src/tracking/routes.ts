@@ -164,6 +164,9 @@ const REDIRECT_HEADERS = {
   "X-Robots-Tag": "noindex",
 } as const;
 
+const CANARY_HTML =
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"></head><body></body></html>';
+
 const NOT_FOUND_HEADERS = {
   "Cache-Control": "no-store",
   "Content-Security-Policy": API_CSP,
@@ -264,13 +267,31 @@ const trackClick = Effect.gen(function* handleTrackClick() {
               const recorder = yield* TrackingRecorder;
               const receivedAt = yield* DateTime.now;
 
+              const signals = {
+                asn: request.headers["x-mailquilt-asn"] ?? null,
+                ja4: request.headers["x-mailquilt-ja4"] ?? null,
+                purpose: request.headers.purpose ?? null,
+                secPurpose: request.headers["sec-purpose"] ?? null,
+                userAgent: request.headers["user-agent"] ?? null,
+                xMoz: request.headers["x-moz"] ?? null,
+                xPurpose: request.headers["x-purpose"] ?? null,
+              };
+
               yield* recorder
-                .recordClick(target, { receivedAt })
+                .recordClick(target, { receivedAt, signals })
                 .pipe(
                   Effect.catchDefect((defect) =>
                     logTrackingFailure("click", Cause.die(defect))
                   )
                 );
+            }
+
+            if (target.canary === true) {
+              return HttpServerResponse.text(CANARY_HTML, {
+                contentType: "text/html; charset=utf-8",
+                headers: REDIRECT_HEADERS,
+                status: 200,
+              });
             }
 
             return HttpServerResponse.redirect(target.url, {

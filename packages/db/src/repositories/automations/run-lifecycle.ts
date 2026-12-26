@@ -1295,11 +1295,23 @@ export const makeRunLifecycleMethods = (deps: {
             const { rows } = yield* db
               .execute(sql`
                   select 1
-                  from automation_deliveries
-                  where organization_id = ${organization}
-                    and run_id = ${input.runId}
-                    and step_id = ${condition.stepId}
-                    and clicked_at is not null
+                  where exists (
+                    select 1
+                    from automation_deliveries
+                    where organization_id = ${organization}
+                      and run_id = ${input.runId}
+                      and step_id = ${condition.stepId}
+                      and human_clicked_at is not null
+                  )
+                  or exists (
+                    select 1
+                    from delivery_events
+                    where organization_id = ${organization}
+                      and automation_run_id = ${input.runId}
+                      and automation_step_id = ${condition.stepId}
+                      and kind = 'clicked'
+                      and coalesce(click_classification, 'human') = 'human'
+                  )
                   limit 1
                 `)
               .pipe(Effect.orDie);
@@ -1320,7 +1332,7 @@ export const makeRunLifecycleMethods = (deps: {
                   where organization_id = ${organization}
                     and run_id = ${input.runId}
                     and step_id = ${condition.stepId}
-                    and ${urlHash} = any(clicked_url_hashes)
+                    and ${urlHash} = any(human_clicked_url_hashes)
                 )
                 or exists (
                   select 1
@@ -1330,6 +1342,7 @@ export const makeRunLifecycleMethods = (deps: {
                     and automation_step_id = ${condition.stepId}
                     and kind = 'clicked'
                     and url = ${condition.url}
+                    and coalesce(click_classification, 'human') = 'human'
                 )
                 limit 1
               `)
