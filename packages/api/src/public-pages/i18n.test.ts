@@ -11,7 +11,7 @@ import { confirmedPage, confirmSubscriptionPage } from "../confirm/pages.ts";
 import { preferencesPage } from "../preferences/pages.ts";
 import { signupFormPage, submittedSignupPage } from "../signup/pages.ts";
 import { confirmPage, stoppedAllPage } from "../unsubscribe/pages.ts";
-import { PUBLIC_PAGES_COPY } from "./i18n.ts";
+import { PUBLIC_PAGES_COPY, SIGNUP_V2_COPY } from "./i18n.ts";
 import type { PublicPagesCopy } from "./i18n.ts";
 
 const RTL_LOCALES = new Set(["ar", "he", "fa", "ur"]);
@@ -74,6 +74,21 @@ describe("public pages 50-locale dictionary and rendering", () => {
           placeholderTokens(text),
           englishPlaceholders.get(path),
           `${locale}.${path} placeholders must match English`
+        );
+      }
+
+      const v2Entries = Object.entries(SIGNUP_V2_COPY[locale]);
+
+      assert.strictEqual(
+        v2Entries.length,
+        Object.keys(SIGNUP_V2_COPY.en).length
+      );
+
+      for (const [key, text] of v2Entries) {
+        assert.isAbove(
+          text.trim().length,
+          0,
+          `${locale}.signupV2.${key} must be non-empty`
         );
       }
     }

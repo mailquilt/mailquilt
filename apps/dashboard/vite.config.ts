@@ -298,6 +298,7 @@ const config = defineConfig({
       "^/legal/": DEV_API_URL,
       "^/onboarding-unsubscribe": DEV_API_URL,
       "^/preferences": DEV_API_URL,
+      "^/public-signup-altcha\\.": DEV_API_URL,
       "^/public-signup-typo\\.": DEV_API_URL,
       "^/subscribe": DEV_API_URL,
       "^/t/": DEV_API_URL,

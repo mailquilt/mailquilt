@@ -1,0 +1,813 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "839d2e14-947f-435b-a7ef-45fc4175b062",
+  "prevIds": ["5891b078-2de1-4267-9ee2-8f5f57a1050f"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "altcha_consumed_challenges"],
+      "writes": [
+        "s|tbl|public.altcha_consumed_challenges",
+        "n|tbl|public.altcha_consumed_challenges",
+        "e|tbl|public.altcha_consumed_challenges",
+        "n|rel|public.altcha_consumed_challenges",
+        "n|type|public.altcha_consumed_challenges",
+        "n|rel|public.altcha_consumed_challenges_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "consent_artifacts"],
+      "writes": [
+        "s|tbl|public.consent_artifacts",
+        "n|tbl|public.consent_artifacts",
+        "e|tbl|public.consent_artifacts",
+        "n|rel|public.consent_artifacts",
+        "n|type|public.consent_artifacts",
+        "n|rel|public.consent_artifacts_pkey",
+        "n|rel|public.consent_artifacts_organization_id_id_key",
+        "n|rel|public.consent_artifacts_organization_id_sha256_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_consent_events",
+        "consent_artifact_id"
+      ],
+      "writes": [
+        "s|col|public.contact_consent_events.consent_artifact_id",
+        "n|col|public.contact_consent_events.consent_artifact_id",
+        "e|col|public.contact_consent_events.consent_artifact_id"
+      ],
+      "reads": ["n|tbl|public.contact_consent_events", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "contact_consent_events", "utm"],
+      "writes": [
+        "s|col|public.contact_consent_events.utm",
+        "n|col|public.contact_consent_events.utm",
+        "e|col|public.contact_consent_events.utm"
+      ],
+      "reads": ["n|tbl|public.contact_consent_events", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "lists", "signup_form_fields"],
+      "writes": [
+        "s|col|public.lists.signup_form_fields",
+        "n|col|public.lists.signup_form_fields",
+        "e|col|public.lists.signup_form_fields"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "signup_form_redirect_url"
+      ],
+      "writes": [
+        "s|col|public.lists.signup_form_redirect_url",
+        "n|col|public.lists.signup_form_redirect_url",
+        "e|col|public.lists.signup_form_redirect_url"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "signup_form_additional_list_ids"
+      ],
+      "writes": [
+        "s|col|public.lists.signup_form_additional_list_ids",
+        "n|col|public.lists.signup_form_additional_list_ids",
+        "e|col|public.lists.signup_form_additional_list_ids"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "signup_form_capture_utm"
+      ],
+      "writes": [
+        "s|col|public.lists.signup_form_capture_utm",
+        "n|col|public.lists.signup_form_capture_utm",
+        "e|col|public.lists.signup_form_capture_utm"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "signup_form_spam_protection"
+      ],
+      "writes": [
+        "s|col|public.lists.signup_form_spam_protection",
+        "n|col|public.lists.signup_form_spam_protection",
+        "e|col|public.lists.signup_form_spam_protection"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "signup_form_consent_text"
+      ],
+      "writes": [
+        "s|col|public.lists.signup_form_consent_text",
+        "n|col|public.lists.signup_form_consent_text",
+        "e|col|public.lists.signup_form_consent_text"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "altcha_consumed_challenges",
+        "altcha_consumed_challenges_expires_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.altcha_consumed_challenges_expires_at_idx",
+        "n|idx|public.altcha_consumed_challenges_expires_at_idx",
+        "e|idx|public.altcha_consumed_challenges_expires_at_idx",
+        "n|rel|public.altcha_consumed_challenges_expires_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.altcha_consumed_challenges",
+        "n|sch|public",
+        "n|col|public.altcha_consumed_challenges.expires_at",
+        "n|col|public.altcha_consumed_challenges.challenge_hash"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_consent_events",
+        "contact_consent_events_organization_id_consent_artifact_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_consent_events_organization_id_consent_artifact_id_idx",
+        "n|idx|public.contact_consent_events_organization_id_consent_artifact_id_idx",
+        "e|idx|public.contact_consent_events_organization_id_consent_artifact_id_idx",
+        "n|rel|public.contact_consent_events_organization_id_consent_artifact_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.organization_id",
+        "n|col|public.contact_consent_events.consent_artifact_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "consent_artifacts"],
+      "writes": [
+        "s|fk|public.consent_artifacts.consent_artifacts_organization_fkey",
+        "n|fk|public.consent_artifacts.consent_artifacts_organization_fkey",
+        "e|fk|public.consent_artifacts.consent_artifacts_organization_fkey",
+        "n|con|public.consent_artifacts.consent_artifacts_organization_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.consent_artifacts",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.consent_artifacts.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "contact_consent_events"],
+      "writes": [
+        "s|fk|public.contact_consent_events.contact_consent_events_consent_artifact_fkey",
+        "n|fk|public.contact_consent_events.contact_consent_events_consent_artifact_fkey",
+        "e|fk|public.contact_consent_events.contact_consent_events_consent_artifact_fkey",
+        "n|con|public.contact_consent_events.contact_consent_events_consent_artifact_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|tbl|public.consent_artifacts",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.organization_id",
+        "n|col|public.contact_consent_events.consent_artifact_id",
+        "n|col|public.consent_artifacts.organization_id",
+        "n|col|public.consent_artifacts.id",
+        "e|uniqueness|public.consent_artifacts.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contact_consent_events"],
+      "writes": [
+        "s|ck|public.contact_consent_events.contact_consent_events_utm_object_check",
+        "n|ck|public.contact_consent_events.contact_consent_events_utm_object_check",
+        "e|ck|public.contact_consent_events.contact_consent_events_utm_object_check",
+        "n|con|public.contact_consent_events.contact_consent_events_utm_object_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.utm"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_signup_form_fields_array_check",
+        "n|ck|public.lists.lists_signup_form_fields_array_check",
+        "e|ck|public.lists.lists_signup_form_fields_array_check",
+        "n|con|public.lists.lists_signup_form_fields_array_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.signup_form_fields"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_signup_form_additional_list_ids_array_check",
+        "n|ck|public.lists.lists_signup_form_additional_list_ids_array_check",
+        "e|ck|public.lists.lists_signup_form_additional_list_ids_array_check",
+        "n|con|public.lists.lists_signup_form_additional_list_ids_array_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.signup_form_additional_list_ids"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_signup_form_redirect_url_check",
+        "n|ck|public.lists.lists_signup_form_redirect_url_check",
+        "e|ck|public.lists.lists_signup_form_redirect_url_check",
+        "n|con|public.lists.lists_signup_form_redirect_url_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.signup_form_redirect_url"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_signup_form_spam_protection_check",
+        "n|ck|public.lists.lists_signup_form_spam_protection_check",
+        "e|ck|public.lists.lists_signup_form_spam_protection_check",
+        "n|con|public.lists.lists_signup_form_spam_protection_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.signup_form_spam_protection"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_signup_form_consent_text_check",
+        "n|ck|public.lists.lists_signup_form_consent_text_check",
+        "e|ck|public.lists.lists_signup_form_consent_text_check",
+        "n|con|public.lists.lists_signup_form_consent_text_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.signup_form_consent_text"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "altcha_consumed_challenges",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "consent_artifacts",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "altcha_consumed_challenges",
+        "name": "challenge_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "altcha_consumed_challenges",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_artifacts",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_artifacts",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_artifacts",
+        "name": "sha256",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_artifacts",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_artifacts",
+        "name": "payload",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_artifacts",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "consent_artifact_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "utm",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "signup_form_fields",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "signup_form_redirect_url",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "signup_form_additional_list_ids",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "signup_form_capture_utm",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "signup_form_spam_protection",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'none'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "signup_form_consent_text",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "altcha_consumed_challenges",
+        "name": "altcha_consumed_challenges_expires_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "challenge_hash",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_consent_events_organization_id_consent_artifact_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "consent_artifact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_artifacts",
+        "name": "consent_artifacts_organization_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_consent_events_consent_artifact_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "consent_artifact_id"],
+        "schemaTo": "public",
+        "tableTo": "consent_artifacts",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "RESTRICT",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "altcha_consumed_challenges",
+        "name": "altcha_consumed_challenges_pkey",
+        "columns": ["challenge_hash"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_artifacts",
+        "name": "consent_artifacts_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_artifacts",
+        "name": "consent_artifacts_organization_id_id_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_artifacts",
+        "name": "consent_artifacts_organization_id_sha256_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "sha256"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_artifacts",
+        "name": "consent_artifacts_kind_check",
+        "value": "\"kind\" in ('signup_form', 'double_opt_in')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_artifacts",
+        "name": "consent_artifacts_sha256_check",
+        "value": "\"sha256\" ~ '^[a-f0-9]{64}$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_consent_events_utm_object_check",
+        "value": "\"utm\" is null or jsonb_typeof(\"utm\") = 'object'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_signup_form_fields_array_check",
+        "value": "jsonb_typeof(\"signup_form_fields\") = 'array'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_signup_form_additional_list_ids_array_check",
+        "value": "jsonb_typeof(\"signup_form_additional_list_ids\") = 'array'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_signup_form_redirect_url_check",
+        "value": "\"signup_form_redirect_url\" is null or (\"signup_form_redirect_url\" ~* '^https://[^/]' and char_length(\"signup_form_redirect_url\") <= 2048)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_signup_form_spam_protection_check",
+        "value": "\"signup_form_spam_protection\" in ('none', 'altcha')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_signup_form_consent_text_check",
+        "value": "\"signup_form_consent_text\" is null or (char_length(\"signup_form_consent_text\") > 0 and char_length(\"signup_form_consent_text\") <= 2000)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

@@ -147,6 +147,8 @@ export const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "SesSetupSessionNotFound",
   "SetupClosed",
   "SignInRequired",
+  "SignupFormInvalidAdditionalList",
+  "SignupFormInvalidField",
   "SignupFormSlugRequired",
   "SignupFormSlugTaken",
   "SubscriptionNotPending",

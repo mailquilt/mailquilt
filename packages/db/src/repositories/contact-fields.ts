@@ -166,24 +166,49 @@ export const ContactFieldsLive = Layer.effect(
         }),
 
       remove: (id) =>
-        Effect.gen(function* removeContactField() {
-          const organization = yield* currentOrganizationId;
+        db
+          .transaction(() =>
+            Effect.gen(function* removeContactField() {
+              const organization = yield* currentOrganizationId;
 
-          const [deleted] = yield* db
-            .delete(contactFields)
-            .where(
-              and(
-                eq(contactFields.organizationId, organization),
-                eq(contactFields.id, id)
-              )
-            )
-            .returning({ id: contactFields.id })
-            .pipe(Effect.orDie);
+              const [deleted] = yield* db
+                .delete(contactFields)
+                .where(
+                  and(
+                    eq(contactFields.organizationId, organization),
+                    eq(contactFields.id, id)
+                  )
+                )
+                .returning({ id: contactFields.id, key: contactFields.key })
+                .pipe(Effect.orDie);
 
-          if (deleted === undefined) {
-            return yield* new ContactFieldNotFound();
-          }
-        }),
+              if (deleted === undefined) {
+                return yield* new ContactFieldNotFound();
+              }
+
+              yield* db
+                .execute(sql`
+                  update lists
+                  set signup_form_fields = coalesce(
+                    (
+                      select jsonb_agg(elem)
+                      from jsonb_array_elements(signup_form_fields) as elem
+                      where elem->>'fieldKey' <> ${deleted.key}
+                    ),
+                    '[]'::jsonb
+                  ),
+                  updated_at = now()
+                  where organization_id = ${organization}
+                    and exists (
+                      select 1
+                      from jsonb_array_elements(signup_form_fields) as elem
+                      where elem->>'fieldKey' = ${deleted.key}
+                    )
+                `)
+                .pipe(Effect.orDie);
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       update: (id, name) =>
         Effect.gen(function* updateContactField() {

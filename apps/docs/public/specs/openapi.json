@@ -11000,11 +11000,21 @@
             }
           },
           "422": {
-            "description": "SignupFormSlugRequired",
+            "description": "SignupFormSlugRequired | SignupFormInvalidField | SignupFormInvalidAdditionalList",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SignupFormSlugRequiredEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SignupFormSlugRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SignupFormInvalidFieldEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SignupFormInvalidAdditionalListEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -11056,20 +11066,21 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "enabled": {
+                  "additionalListIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "maxItems": 10
+                  },
+                  "buttonLabel": {
+                    "type": "string"
+                  },
+                  "captureUtm": {
                     "type": "boolean"
                   },
-                  "slug": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "heading": {
+                  "consentText": {
                     "anyOf": [
                       {
                         "type": "string"
@@ -11089,8 +11100,69 @@
                       }
                     ]
                   },
-                  "buttonLabel": {
-                    "type": "string"
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "fieldKey": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "required": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["fieldKey", "label", "required"],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 20
+                  },
+                  "heading": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "redirectUrl": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "slug": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "spamProtection": {
+                    "type": "string",
+                    "enum": ["none", "altcha"]
                   },
                   "successMessage": {
                     "anyOf": [
@@ -38459,6 +38531,36 @@
         "additionalProperties": false,
         "description": "Signup Form Slug Taken schema."
       },
+      "SignupFormInvalidAdditionalListEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["SignupFormInvalidAdditionalList"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Signup Form Invalid Additional List schema."
+      },
+      "SignupFormInvalidFieldEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["SignupFormInvalidField"]
+          },
+          "fieldKey": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "fieldKey"],
+        "additionalProperties": false,
+        "description": "Signup Form Invalid Field schema."
+      },
       "SignupFormSlugRequiredEncoded": {
         "type": "object",
         "properties": {
@@ -38474,34 +38576,15 @@
       "SignupFormEncoded": {
         "type": "object",
         "properties": {
-          "listId": {
-            "type": "string",
-            "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          "additionalListIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "maxItems": 10
           },
-          "enabled": {
-            "type": "boolean"
-          },
-          "slug": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "heading": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "description": {
+          "altchaChallengeUrl": {
             "anyOf": [
               {
                 "type": "string"
@@ -38514,7 +38597,14 @@
           "buttonLabel": {
             "type": "string"
           },
-          "successMessage": {
+          "captchaMode": {
+            "type": "string",
+            "enum": ["turnstile", "honeypot", "altcha"]
+          },
+          "captureUtm": {
+            "type": "boolean"
+          },
+          "consentText": {
             "anyOf": [
               {
                 "type": "string"
@@ -38524,7 +38614,11 @@
               }
             ]
           },
-          "hostedUrl": {
+          "defaultCaptchaMode": {
+            "type": "string",
+            "enum": ["turnstile", "honeypot"]
+          },
+          "description": {
             "anyOf": [
               {
                 "type": "string"
@@ -38544,22 +38638,114 @@
               }
             ]
           },
-          "captchaMode": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fieldKey": {
+                  "type": "string"
+                },
+                "label": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "required": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["fieldKey", "label", "required"],
+              "additionalProperties": false
+            },
+            "maxItems": 20
+          },
+          "heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hostedUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "listId": {
             "type": "string",
-            "enum": ["turnstile", "honeypot"]
+            "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "redirectUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spamProtection": {
+            "type": "string",
+            "enum": ["none", "altcha"]
+          },
+          "successMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
-          "listId",
-          "enabled",
-          "slug",
-          "heading",
-          "description",
+          "additionalListIds",
+          "altchaChallengeUrl",
           "buttonLabel",
-          "successMessage",
-          "hostedUrl",
+          "captchaMode",
+          "captureUtm",
+          "consentText",
+          "defaultCaptchaMode",
+          "description",
           "embedHtml",
-          "captchaMode"
+          "enabled",
+          "fields",
+          "heading",
+          "hostedUrl",
+          "listId",
+          "redirectUrl",
+          "slug",
+          "spamProtection",
+          "successMessage"
         ],
         "additionalProperties": false,
         "description": "Public List signup form copy, enabled state, and published slug."
@@ -39202,6 +39388,12 @@
       "ContactGdprExportEncoded": {
         "type": "object",
         "properties": {
+          "consentArtifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsentArtifactEncoded"
+            }
+          },
           "consentEvents": {
             "type": "array",
             "items": {
@@ -39232,6 +39424,7 @@
           }
         },
         "required": [
+          "consentArtifacts",
           "consentEvents",
           "contact",
           "deliveryEvents",
@@ -39344,6 +39537,17 @@
               "opt_out_lifted"
             ]
           },
+          "consentArtifactId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^art_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "integer",
             "minimum": 1,
@@ -39410,20 +39614,259 @@
                 "type": "null"
               }
             ]
+          },
+          "utm": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "campaign": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "content": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "medium": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "referrer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "term": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "action",
+          "consentArtifactId",
           "id",
           "ipAddress",
           "listId",
           "listName",
           "occurredAt",
           "source",
-          "userAgent"
+          "userAgent",
+          "utm"
         ],
         "additionalProperties": false,
         "description": "Append-only consent audit entry recording a Contact's opt-in, opt-out, or Subscription transition."
+      },
+      "ConsentArtifactEncoded": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^art_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["signup_form", "double_opt_in"]
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "additionalLists": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "name"],
+                  "additionalProperties": false
+                }
+              },
+              "collectedFields": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "required": {
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": ["email", "text", "number", "date", "boolean"]
+                    }
+                  },
+                  "required": ["key", "label", "required", "type"],
+                  "additionalProperties": false
+                }
+              },
+              "confirmationEmail": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "body": {
+                        "type": "string"
+                      },
+                      "buttonLabel": {
+                        "type": "string"
+                      },
+                      "subject": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["body", "buttonLabel", "subject"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "consentText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["signup_form", "double_opt_in"]
+              },
+              "legalFooter": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "listId": {
+                "type": "string",
+                "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              "listName": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "en",
+                  "de",
+                  "fr",
+                  "fr-CA",
+                  "es",
+                  "it",
+                  "nl",
+                  "pt",
+                  "pt-BR",
+                  "pl",
+                  "cs",
+                  "sk",
+                  "hu",
+                  "ro",
+                  "ca",
+                  "sv",
+                  "nb",
+                  "da",
+                  "fi",
+                  "is",
+                  "et",
+                  "lv",
+                  "lt",
+                  "el",
+                  "bg",
+                  "hr",
+                  "sl",
+                  "sr",
+                  "uk",
+                  "ru",
+                  "tr",
+                  "ar",
+                  "he",
+                  "fa",
+                  "ur",
+                  "ja",
+                  "ko",
+                  "zh-CN",
+                  "zh-TW",
+                  "vi",
+                  "th",
+                  "id",
+                  "ms",
+                  "fil",
+                  "hi",
+                  "bn",
+                  "ta",
+                  "te",
+                  "mr",
+                  "af"
+                ]
+              },
+              "version": {
+                "type": "number",
+                "enum": [1]
+              }
+            },
+            "required": [
+              "additionalLists",
+              "collectedFields",
+              "confirmationEmail",
+              "consentText",
+              "kind",
+              "legalFooter",
+              "listId",
+              "listName",
+              "locale",
+              "version"
+            ],
+            "additionalProperties": false
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": ["createdAt", "id", "kind", "payload", "sha256"],
+        "additionalProperties": false,
+        "description": "Consent Artifact schema."
       },
       "ContactPageEncoded": {
         "type": "object",

@@ -2,18 +2,30 @@ import type {
   AddressCheckSettings,
   AddressFlag,
   ConsentProof,
+  ConsentUtm,
+  ContactFieldType,
   ContactId,
   ListId,
   ListNotFound,
   OrganizationId,
   RecipientLocale,
   SignupFormChallenge,
+  SignupFormEmbedAdditionalList,
+  SignupFormEmbedField,
+  SignupFormFieldConfig,
+  SignupFormInvalidAdditionalList,
+  SignupFormInvalidField,
   SignupFormSlugTaken,
+  SignupFormSpamProtection,
+  TypedContactFieldValue,
 } from "@repo/domain";
 import {
   CaptchaFailed,
   ContactEmail,
+  isValidIsoDate,
+  MAX_CONTACT_FIELD_TEXT_LENGTH,
   normalizeConsentIp,
+  normalizeConsentUtm,
   RateLimited,
   scrubConsentUserAgent,
   SignupForm,
@@ -21,6 +33,7 @@ import {
   SignupFormSlugRequired,
   suggestEmailTypo,
 } from "@repo/domain";
+import type { DateTime } from "effect";
 import { Context, Duration, Effect, Option, Schema } from "effect";
 
 import { Captcha } from "../account/captcha.ts";
@@ -37,6 +50,13 @@ import {
   currentOrganizationId,
 } from "../organizations/current-organization.ts";
 import { Queue } from "../queue/queue.ts";
+import {
+  ALTCHA_CHALLENGE_RATE_LIMIT,
+  ALTCHA_FIELD_NAME,
+  createAltchaChallenge,
+  SIGNUP_ALTCHA_SCRIPT_PATH,
+  verifyAltchaPayload,
+} from "../security/altcha.ts";
 import type { RateLimitRule } from "../security/rate-limiter.ts";
 import { RateLimiter } from "../security/rate-limiter.ts";
 import {
@@ -46,9 +66,11 @@ import {
 } from "./list-jobs.ts";
 import {
   InvalidSignupEmail,
+  InvalidSignupFields,
   SignupEmailTypo,
   SignupFormNotFound,
 } from "./signup-errors.ts";
+import type { SignupFieldErrorKind } from "./signup-errors.ts";
 import { SignupPageCache } from "./signup-page-cache.ts";
 
 const SIGNUP_FORM_RATE_LIMIT: RateLimitRule = {
@@ -60,38 +82,75 @@ const decodeEmail = Schema.decodeUnknownEffect(ContactEmail);
 
 /** Saved signup form settings for a List in Postgres. */
 export interface SavedSignupForm {
-  readonly listId: ListId;
-  readonly enabled: boolean;
-  readonly slug: string | null;
-  readonly heading: string | null;
-  readonly description: string | null;
+  readonly additionalListIds: readonly ListId[];
   readonly buttonLabel: string;
+  readonly captureUtm: boolean;
+  readonly consentText: string | null;
+  readonly description: string | null;
+  readonly enabled: boolean;
+  readonly fields: readonly SignupFormFieldConfig[];
+  readonly heading: string | null;
+  readonly listId: ListId;
+  readonly redirectUrl: string | null;
+  readonly resolvedAdditionalLists: readonly SignupFormEmbedAdditionalList[];
+  readonly resolvedFields: readonly SignupFormEmbedField[];
+  readonly slug: string | null;
+  readonly spamProtection: SignupFormSpamProtection;
   readonly successMessage: string | null;
 }
 
 /** What a member sends when saving a List's signup form settings. */
 export interface SignupFormChanges {
-  readonly enabled: boolean;
-  readonly slug: string | null;
-  readonly heading?: string | null | undefined;
-  readonly description?: string | null | undefined;
+  readonly additionalListIds?: readonly ListId[] | undefined;
   readonly buttonLabel?: string | undefined;
+  readonly captureUtm?: boolean | undefined;
+  readonly consentText?: string | null | undefined;
+  readonly description?: string | null | undefined;
+  readonly enabled: boolean;
+  readonly fields?: readonly SignupFormFieldConfig[] | undefined;
+  readonly heading?: string | null | undefined;
+  readonly redirectUrl?: string | null | undefined;
+  readonly slug: string | null;
+  readonly spamProtection?: SignupFormSpamProtection | undefined;
   readonly successMessage?: string | null | undefined;
+}
+
+/** One resolved custom field rendered on a public hosted signup page. */
+export interface PublicSignupFormField {
+  readonly fieldKey: string;
+  readonly label: string;
+  readonly required: boolean;
+  readonly type: ContactFieldType;
+}
+
+/** One resolved additional List checkbox rendered on a public hosted signup page. */
+export interface PublicSignupFormAdditionalList {
+  readonly doubleOptIn: boolean;
+  readonly id: ListId;
+  readonly name: string;
 }
 
 /** Public view of a published signup page, loaded by slug without a session. */
 export interface PublicSignupForm {
+  readonly additionalLists?:
+    | readonly PublicSignupFormAdditionalList[]
+    | undefined;
   readonly addressCheckSettings: AddressCheckSettings;
+  readonly buttonLabel: string;
+  readonly captureUtm?: boolean | undefined;
+  readonly consentText?: string | null | undefined;
+  readonly description: string | null;
+  readonly doubleOptIn: boolean;
+  readonly fields?: readonly PublicSignupFormField[] | undefined;
+  readonly heading: string | null;
   readonly listId: ListId;
+  readonly listName: string;
   readonly organizationId: OrganizationId;
   readonly organizationName: string;
   readonly recipientLocale?: RecipientLocale | undefined;
-  readonly listName: string;
-  readonly doubleOptIn: boolean;
+  readonly redirectUrl?: string | null | undefined;
   readonly slug: string;
-  readonly heading: string | null;
-  readonly description: string | null;
-  readonly buttonLabel: string;
+  readonly spamProtection?: SignupFormSpamProtection | undefined;
   readonly successMessage: string | null;
 }
 
@@ -111,18 +170,40 @@ export interface SignupAddressVerificationJob {
 /** Result of submitting a public signup form. */
 export interface SignupSubmissionResult {
   readonly doubleOptIn: boolean;
+  readonly redirectUrl: string | null;
   readonly slug: string;
+}
+
+/** Validated custom field values & additional list selections passed to `SignupForms.subscribe`. */
+export interface SignupSubscribeExtras {
+  readonly customFields?:
+    | Readonly<Record<string, TypedContactFieldValue>>
+    | undefined;
+  readonly selectedAdditionalListIds?: readonly ListId[] | undefined;
 }
 
 /** Inputs to submit a public signup form. */
 export interface SubmitSignupFormInput {
-  readonly slug: string;
-  readonly email: string;
+  readonly additionalListIds?: readonly string[] | undefined;
+  readonly altchaPayload?: string | undefined;
   readonly captchaToken: string;
+  readonly customFieldValues?: Readonly<Record<string, string>> | undefined;
+  readonly email: string;
   readonly honeypot: string;
   readonly keepEmail?: string | undefined;
   readonly remoteIp: string | null;
+  readonly slug: string;
   readonly userAgent?: string | null | undefined;
+  readonly utm?:
+    | {
+        readonly campaign?: string | null | undefined;
+        readonly content?: string | null | undefined;
+        readonly medium?: string | null | undefined;
+        readonly referrer?: string | null | undefined;
+        readonly source?: string | null | undefined;
+        readonly term?: string | null | undefined;
+      }
+    | undefined;
 }
 
 /**
@@ -143,13 +224,25 @@ export class SignupForms extends Context.Service<
       changes: SignupFormChanges
     ) => Effect.Effect<
       SavedSignupForm,
-      ListNotFound | SignupFormSlugTaken,
+      | ListNotFound
+      | SignupFormSlugTaken
+      | SignupFormInvalidField
+      | SignupFormInvalidAdditionalList,
       CurrentOrganization
     >;
     /** Loads an enabled signup page by slug (case-insensitive), or `None` if absent/disabled. */
     readonly findPublishedBySlug: (
       slug: string
     ) => Effect.Effect<Option.Option<PublicSignupForm>>;
+    /**
+     * Atomically records a verified ALTCHA challenge hash so it cannot be
+     * replayed before expiry. Returns `true` if newly consumed, `false` if
+     * already used.
+     */
+    readonly consumeAltchaChallenge?: (
+      challengeHash: string,
+      expiresAt: DateTime.Utc
+    ) => Effect.Effect<boolean>;
     /**
      * Records a public signup submission inside one transaction. Returns `None`
      * when the slug doesn't match an enabled signup form. Skips Suppressed
@@ -168,38 +261,84 @@ export class SignupForms extends Context.Service<
       ) => Effect.Effect<void>,
       onSubscribed?: (
         subscribed: PendingSignupSubscription
-      ) => Effect.Effect<void>
+      ) => Effect.Effect<void>,
+      extras?: SignupSubscribeExtras
     ) => Effect.Effect<Option.Option<SignupSubmissionResult>>;
   }
 >()("@repo/core/SignupForms") {}
 
+const resolveEmbedChallenge = (
+  saved: SavedSignupForm,
+  origin: string,
+  hostedUrl: string | null,
+  fallbackChallenge: SignupFormChallenge
+) => {
+  if (saved.spamProtection === "altcha" && hostedUrl !== null) {
+    return {
+      challengeUrl: `${hostedUrl}/challenge`,
+      fieldName: ALTCHA_FIELD_NAME,
+      kind: "altcha" as const,
+      scriptUrl: `${origin}${SIGNUP_ALTCHA_SCRIPT_PATH}`,
+    };
+  }
+
+  return fallbackChallenge;
+};
+
 const toSignupForm = (
   saved: SavedSignupForm,
   origin: string,
-  challenge: SignupFormChallenge
+  fallbackChallenge: SignupFormChallenge
 ) => {
   const hostedUrl =
     saved.slug === null
       ? null
       : `${origin}/subscribe/${encodeURIComponent(saved.slug)}`;
 
+  const effectiveChallenge = resolveEmbedChallenge(
+    saved,
+    origin,
+    hostedUrl,
+    fallbackChallenge
+  );
+
+  const altchaChallengeUrl =
+    saved.spamProtection === "altcha" && hostedUrl !== null
+      ? `${hostedUrl}/challenge`
+      : null;
+
+  const defaultCaptchaMode =
+    fallbackChallenge.kind === "turnstile" ? "turnstile" : "honeypot";
+
   return new SignupForm({
+    additionalListIds: saved.additionalListIds,
+    altchaChallengeUrl,
     buttonLabel: saved.buttonLabel,
-    captchaMode: challenge.kind,
+    captchaMode:
+      saved.spamProtection === "altcha" ? "altcha" : defaultCaptchaMode,
+    captureUtm: saved.captureUtm,
+    consentText: saved.consentText,
+    defaultCaptchaMode,
     description: saved.description,
     embedHtml:
       hostedUrl === null
         ? null
         : signupFormEmbedHtml({
             actionUrl: hostedUrl,
+            additionalLists: saved.resolvedAdditionalLists,
             buttonLabel: saved.buttonLabel,
-            challenge,
+            challenge: effectiveChallenge,
+            consentText: saved.consentText,
+            fields: saved.resolvedFields,
           }),
     enabled: saved.enabled,
+    fields: saved.fields,
     heading: saved.heading,
     hostedUrl,
     listId: saved.listId,
+    redirectUrl: saved.redirectUrl,
     slug: saved.slug,
+    spamProtection: saved.spamProtection,
     successMessage: saved.successMessage,
   });
 };
@@ -268,6 +407,21 @@ export interface PublicSignupPage {
   readonly challenge: SignupFormChallenge;
 }
 
+const resolvePublicChallenge = (
+  form: PublicSignupForm,
+  fallback: SignupFormChallenge
+) => {
+  if (form.spamProtection === "altcha") {
+    return {
+      challengeUrl: `/subscribe/${encodeURIComponent(form.slug)}/challenge`,
+      fieldName: ALTCHA_FIELD_NAME,
+      kind: "altcha" as const,
+    };
+  }
+
+  return fallback;
+};
+
 /** Loads a published signup page and its active bot-protection challenge. */
 export const publicSignupPage = (slug: string) =>
   Effect.gen(function* loadPublicSignupPage() {
@@ -283,7 +437,7 @@ export const publicSignupPage = (slug: string) =>
     }
 
     return {
-      challenge,
+      challenge: resolvePublicChallenge(found.value, challenge),
       form: found.value,
     } satisfies PublicSignupPage;
   });
@@ -318,12 +472,183 @@ export const publicSignupPageCached = (slug: string) =>
   });
 
 /**
+ * Issues a rate-limited, short-lived ALTCHA v1 proof-of-work challenge for a
+ * published signup form whose `spamProtection` is `"altcha"`.
+ */
+export const createPublicAltchaChallenge = (
+  slug: string,
+  remoteIp: string | null
+) =>
+  Effect.gen(function* issuePublicAltchaChallenge() {
+    const rateLimiter = yield* RateLimiter;
+    const ipKey = remoteIp?.trim() || "unknown";
+
+    const decision = yield* rateLimiter.consume(
+      `altcha-challenge:ip:${ipKey}`,
+      ALTCHA_CHALLENGE_RATE_LIMIT
+    );
+
+    if (!decision.allowed) {
+      return yield* new RateLimited({
+        retryAfterSeconds: Math.max(
+          1,
+          Math.ceil(Duration.toSeconds(decision.retryAfter))
+        ),
+      });
+    }
+
+    const loaded = yield* publicSignupPageCached(slug);
+
+    if (loaded.form.spamProtection !== "altcha") {
+      return yield* new SignupFormNotFound();
+    }
+
+    return yield* createAltchaChallenge();
+  });
+
+const parseSubmittedCustomFields = (
+  configuredFields: readonly PublicSignupFormField[],
+  rawValues: Readonly<Record<string, string>> | undefined
+) => {
+  const parsed: Record<string, TypedContactFieldValue> = {};
+  const fieldErrors: Record<string, SignupFieldErrorKind> = {};
+
+  for (const field of configuredFields) {
+    const raw = rawValues?.[field.fieldKey] ?? "";
+
+    if (field.type === "boolean") {
+      const normalized = raw.trim().toLowerCase();
+
+      if (normalized === "true" || normalized === "on" || normalized === "1") {
+        parsed[field.fieldKey] = { type: "boolean", value: true };
+      } else if (normalized === "false" || normalized === "0") {
+        if (field.required) {
+          fieldErrors[field.fieldKey] = "required";
+        } else {
+          parsed[field.fieldKey] = { type: "boolean", value: false };
+        }
+      } else if (field.required) {
+        fieldErrors[field.fieldKey] = "required";
+      }
+
+      continue;
+    }
+
+    const trimmed = raw.replaceAll("\u0000", "").trim();
+
+    if (trimmed === "") {
+      if (field.required) {
+        fieldErrors[field.fieldKey] = "required";
+      }
+
+      continue;
+    }
+
+    if (field.type === "text") {
+      if (trimmed.length > MAX_CONTACT_FIELD_TEXT_LENGTH) {
+        fieldErrors[field.fieldKey] = "too_long";
+      } else {
+        parsed[field.fieldKey] = { type: "text", value: trimmed };
+      }
+
+      continue;
+    }
+
+    if (field.type === "number") {
+      const num = Number(trimmed);
+
+      if (Number.isFinite(num)) {
+        parsed[field.fieldKey] = { type: "number", value: num };
+      } else {
+        fieldErrors[field.fieldKey] = "invalid_number";
+      }
+
+      continue;
+    }
+
+    if (isValidIsoDate(trimmed)) {
+      parsed[field.fieldKey] = { type: "date", value: trimmed };
+    } else {
+      fieldErrors[field.fieldKey] = "invalid_date";
+    }
+  }
+
+  return { fieldErrors, parsed };
+};
+
+const verifySignupSpamCheck = (
+  form: PublicSignupForm,
+  input: SubmitSignupFormInput
+) =>
+  Effect.gen(function* runSpamCheck() {
+    if (form.spamProtection === "altcha") {
+      if (input.honeypot.trim() !== "") {
+        return yield* new CaptchaFailed();
+      }
+
+      const signupForms = yield* SignupForms;
+
+      const consumeChallenge =
+        signupForms.consumeAltchaChallenge ?? (() => Effect.succeed(true));
+
+      const altchaPassed = yield* verifyAltchaPayload(
+        input.altchaPayload ?? "",
+        consumeChallenge
+      );
+
+      if (!altchaPassed) {
+        return yield* new CaptchaFailed();
+      }
+
+      return;
+    }
+
+    const captcha = yield* Captcha;
+
+    const passed = yield* captcha.verify({
+      honeypot: input.honeypot,
+      remoteIp: input.remoteIp,
+      token: input.captchaToken,
+    });
+
+    if (!passed) {
+      return yield* new CaptchaFailed();
+    }
+  });
+
+const filterSelectedAdditionalListIds = (
+  form: PublicSignupForm,
+  candidates: readonly string[] | undefined
+) => {
+  const allowedById = new Map<string, ListId>();
+
+  for (const item of form.additionalLists ?? []) {
+    allowedById.set(item.id, item.id);
+  }
+
+  const selected: ListId[] = [];
+  const seen = new Set<ListId>();
+
+  for (const candidate of candidates ?? []) {
+    const matched = allowedById.get(candidate);
+
+    if (matched !== undefined && !seen.has(matched)) {
+      seen.add(matched);
+      selected.push(matched);
+    }
+  }
+
+  return selected;
+};
+
+/**
  * Handles a public signup form submission: enforces the 10/minute/IP rate
  * limit, verifies the slug is published, validates the email address, checks
- * common domain typos before CAPTCHA so single-use Turnstile tokens aren't
- * burned, checks the active `Captcha` port (Turnstile or honeypot), and
- * subscribes the Contact while respecting double opt-in, Opt-outs and
- * Suppressions.
+ * common domain typos and configured custom fields before burning single-use
+ * challenges, verifies the active spam check (self-hosted ALTCHA, Turnstile,
+ * or honeypot), records immutable consent artifacts + optional UTMs, and
+ * subscribes the Contact to the primary List and any checked additional Lists
+ * while respecting double opt-in, Opt-outs and Suppressions.
  */
 export const submitSignupForm = (
   input: SubmitSignupFormInput,
@@ -360,9 +685,11 @@ export const submitSignupForm = (
       return yield* new SignupFormNotFound();
     }
 
+    const form = found.value;
+
     hooks?.onPageLoaded?.({
-      challenge: captcha.challenge,
-      form: found.value,
+      challenge: resolvePublicChallenge(form, captcha.challenge),
+      form,
     });
 
     const email = yield* decodeEmail(input.email).pipe(
@@ -379,28 +706,40 @@ export const submitSignupForm = (
       return yield* new SignupEmailTypo({ suggestion });
     }
 
-    const passed = yield* captcha.verify({
-      honeypot: input.honeypot,
-      remoteIp: input.remoteIp,
-      token: input.captchaToken,
-    });
+    const { fieldErrors, parsed: customFields } = parseSubmittedCustomFields(
+      form.fields ?? [],
+      input.customFieldValues
+    );
 
-    if (!passed) {
-      return yield* new CaptchaFailed();
+    if (Object.keys(fieldErrors).length > 0) {
+      return yield* new InvalidSignupFields({ fieldErrors });
     }
+
+    yield* verifySignupSpamCheck(form, input);
 
     const addressFlags = yield* checkContactEmail(
       email,
-      found.value.addressCheckSettings,
+      form.addressCheckSettings,
       "signup"
     );
 
     const queue = yield* Queue;
 
+    const utm: ConsentUtm | null =
+      form.captureUtm !== false && input.utm !== undefined
+        ? normalizeConsentUtm(input.utm)
+        : null;
+
     const proof: ConsentProof = {
       ipAddress: normalizeConsentIp(input.remoteIp),
       userAgent: scrubConsentUserAgent(input.userAgent),
+      utm,
     };
+
+    const selectedAdditionalListIds = filterSelectedAdditionalListIds(
+      form,
+      input.additionalListIds
+    );
 
     const subscribedTargets: PendingSignupSubscription[] = [];
 
@@ -432,7 +771,11 @@ export const submitSignupForm = (
       (subscribed) =>
         Effect.sync(() => {
           subscribedTargets.push(subscribed);
-        })
+        }),
+      {
+        customFields,
+        selectedAdditionalListIds,
+      }
     );
 
     if (Option.isNone(result)) {

@@ -58,6 +58,7 @@ describe("OriginIsolationMiddleware and AppOriginIsolationMiddleware", () => {
             EMAIL_LOGO_PATH,
             "/public-pages.0123456789ab.css",
             "/public-signup-typo.abcdef012345.js",
+            "/public-signup-altcha.abcdef012345.js",
           ];
 
           for (const path of sharedStaticPaths) {
@@ -70,6 +71,7 @@ describe("OriginIsolationMiddleware and AppOriginIsolationMiddleware", () => {
             "/public-pages.short.css",
             "/public-pages.zzzzzzzzzzzz.css",
             "/public-signup-typo.nothex123456.js",
+            "/public-signup-altcha.nothex123456.js",
             "/assets/app.js",
           ];
 

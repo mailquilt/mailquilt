@@ -1,20 +1,35 @@
 import { Confirmations, currentOrganizationId } from "@repo/core";
 import {
+  ContactFieldTypeSchema,
   EMPTY_CONSENT_PROOF,
   newSuppressionId,
   ProviderConnectionIdSchema,
+  resolveConfirmationEmailCopy,
   resolveRecipientLocale,
+  SignupFormFieldsSchema,
   SubscriptionStatusSchema,
 } from "@repo/domain";
-import { and, eq, sql } from "drizzle-orm";
+import type {
+  ConsentArtifactCollectedField,
+  ConsentArtifactPayload,
+} from "@repo/domain";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
+import { recordConsentArtifact } from "../helpers/consent-artifacts.ts";
 import { suppressAddressForFeedback } from "../helpers/suppression-rules.ts";
-import { contactConsentEvents, contacts } from "../schema.ts";
+import {
+  contactConsentEvents,
+  contactFields,
+  contacts,
+  lists,
+  organizations,
+} from "../schema.ts";
 
 const decodeStatus = Schema.decodeUnknownEffect(SubscriptionStatusSchema);
+const decodeFieldType = Schema.decodeUnknownSync(ContactFieldTypeSchema);
 
 interface ConfirmationRow {
   readonly organization_name: string;
@@ -132,8 +147,126 @@ export const ConfirmationsLive = Layer.effect(
                 return "unchanged" as const;
               }
 
+              const [listContext] = yield* db
+                .select({
+                  confirmationBody: lists.confirmationBody,
+                  confirmationButtonLabel: lists.confirmationButtonLabel,
+                  confirmationSubject: lists.confirmationSubject,
+                  consentText: lists.signupFormConsentText,
+                  fields: lists.signupFormFields,
+                  legalFooter: organizations.legalFooter,
+                  name: lists.name,
+                  recipientLocale: organizations.recipientLocale,
+                })
+                .from(lists)
+                .innerJoin(
+                  organizations,
+                  eq(organizations.id, lists.organizationId)
+                )
+                .where(
+                  and(
+                    eq(lists.organizationId, organization),
+                    eq(lists.id, listId)
+                  )
+                );
+
+              let doiArtifactId: string | null = null;
+
+              if (listContext !== undefined) {
+                const locale = resolveRecipientLocale(
+                  listContext.recipientLocale
+                );
+
+                const configuredFields = Option.getOrElse(
+                  Schema.decodeUnknownOption(SignupFormFieldsSchema)(
+                    listContext.fields
+                  ),
+                  () => []
+                );
+
+                const fieldKeys = configuredFields.map(
+                  (field) => field.fieldKey
+                );
+
+                const fieldDefs =
+                  fieldKeys.length === 0
+                    ? []
+                    : yield* db
+                        .select({
+                          key: contactFields.key,
+                          name: contactFields.name,
+                          type: contactFields.type,
+                        })
+                        .from(contactFields)
+                        .where(
+                          and(
+                            eq(contactFields.organizationId, organization),
+                            inArray(contactFields.key, fieldKeys)
+                          )
+                        );
+
+                const defByKey = new Map(
+                  fieldDefs.map((def) => [def.key, def])
+                );
+
+                const collectedFields: ConsentArtifactCollectedField[] = [
+                  {
+                    key: "email",
+                    label: "Email address",
+                    required: true,
+                    type: "email",
+                  },
+                  ...configuredFields.flatMap((field) => {
+                    const def = defByKey.get(field.fieldKey);
+
+                    if (def === undefined) {
+                      return [];
+                    }
+
+                    return [
+                      {
+                        key: def.key,
+                        label: field.label ?? def.name,
+                        required: field.required,
+                        type: decodeFieldType(def.type),
+                      },
+                    ];
+                  }),
+                ];
+
+                const localizedCopy = resolveConfirmationEmailCopy(
+                  {
+                    body: listContext.confirmationBody,
+                    buttonLabel: listContext.confirmationButtonLabel,
+                    subject: listContext.confirmationSubject,
+                  },
+                  locale
+                );
+
+                const payload: ConsentArtifactPayload = {
+                  additionalLists: [],
+                  collectedFields,
+                  confirmationEmail: localizedCopy,
+                  consentText: listContext.consentText,
+                  kind: "double_opt_in",
+                  legalFooter: listContext.legalFooter,
+                  listId,
+                  listName: listContext.name,
+                  locale,
+                  version: 1,
+                };
+
+                doiArtifactId = yield* recordConsentArtifact(
+                  db,
+                  random,
+                  organization,
+                  payload
+                );
+              }
+
               const events: {
                 readonly action: string;
+                readonly consentArtifactId: string | null;
                 readonly contactId: string;
                 readonly ipAddress: string | null;
                 readonly listId: string | null;
@@ -145,6 +278,7 @@ export const ConfirmationsLive = Layer.effect(
               if (outcome.did_lift) {
                 events.push({
                   action: "opt_out_lifted",
+                  consentArtifactId: null,
                   contactId,
                   ipAddress: proof.ipAddress,
                   listId: null,
@@ -156,6 +290,7 @@ export const ConfirmationsLive = Layer.effect(
                 for (const otherListId of outcome.unsubscribed_list_ids) {
                   events.push({
                     action: "unsubscribed",
+                    consentArtifactId: null,
                     contactId,
                     ipAddress: proof.ipAddress,
                     listId: otherListId,
@@ -168,6 +303,7 @@ export const ConfirmationsLive = Layer.effect(
 
               events.push({
                 action: "confirmed",
+                consentArtifactId: doiArtifactId,
                 contactId,
                 ipAddress: proof.ipAddress,
                 listId,

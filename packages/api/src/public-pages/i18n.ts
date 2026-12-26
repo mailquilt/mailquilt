@@ -1,3 +1,4 @@
+import type { SignupFieldErrorKind } from "@repo/core";
 import { DEFAULT_RECIPIENT_LOCALE } from "@repo/domain";
 import type { AddressFlag, RecipientLocale } from "@repo/domain";
 
@@ -6,10 +7,15 @@ import type { PublicPagesCopy } from "./i18n-types.ts";
 import { ASIA_AFRICA_COPY } from "./locales/asia-africa.ts";
 import { EUROPE_EAST_RTL_COPY } from "./locales/europe-east-rtl.ts";
 import { EUROPE_WEST_NORTH_COPY } from "./locales/europe-west-north.ts";
+import { SIGNUP_V2_COPY } from "./locales/signup-v2.ts";
 
 export { interpolateNodes, interpolateText } from "./i18n-types.ts";
 
+export { SIGNUP_V2_COPY } from "./locales/signup-v2.ts";
+
 export type { PublicPagesCopy } from "./i18n-types.ts";
+
+export type { SignupV2Copy } from "./locales/signup-v2.ts";
 
 /** Server-only dictionary of recipient-facing public-page copy for all 50 supported locales. */
 export const PUBLIC_PAGES_COPY: Readonly<
@@ -59,6 +65,33 @@ export const formatHeadingListNames = (
     count: names.length - MAX_HEADING_LISTS,
     shown: names.slice(0, MAX_HEADING_LISTS).join(", "),
   });
+};
+
+/** Returns the server-only Signup Form v2 & ALTCHA copy for `locale` (defaulting to `"en"`). */
+export const signupV2Copy = (
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => SIGNUP_V2_COPY[locale];
+
+/** Localized inline validation message for a Signup Form v2 custom field error. */
+export const signupFieldErrorForLocale = (
+  kind: SignupFieldErrorKind,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const copy = signupV2Copy(locale);
+
+  if (kind === "required") {
+    return copy.fieldRequiredError;
+  }
+
+  if (kind === "invalid_number") {
+    return copy.fieldInvalidNumberError;
+  }
+
+  if (kind === "invalid_date") {
+    return copy.fieldInvalidDateError;
+  }
+
+  return copy.fieldTooLongError;
 };
 
 /** Localized inline signup validation error message for a blocked `AddressFlag`. */

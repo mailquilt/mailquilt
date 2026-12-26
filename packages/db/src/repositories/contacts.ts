@@ -52,6 +52,7 @@ import { requireLists } from "../helpers/require-lists.ts";
 import { upsertSuppression } from "../helpers/suppression-rules.ts";
 import {
   campaigns,
+  consentArtifacts,
   contactConsentEvents,
   contactEngagement,
   contactEvents,
@@ -578,6 +579,7 @@ const loadConsentEventsForContact = (
   db
     .select({
       action: contactConsentEvents.action,
+      consentArtifactId: contactConsentEvents.consentArtifactId,
       id: contactConsentEvents.id,
       ipAddress: contactConsentEvents.ipAddress,
       listId: contactConsentEvents.listId,
@@ -585,6 +587,7 @@ const loadConsentEventsForContact = (
       occurredAt: contactConsentEvents.occurredAt,
       source: contactConsentEvents.source,
       userAgent: contactConsentEvents.userAgent,
+      utm: contactConsentEvents.utm,
     })
     .from(contactConsentEvents)
     .leftJoin(
@@ -609,6 +612,7 @@ const loadConsentEventsForContact = (
       Effect.map((rows) =>
         rows.map((row) => ({
           action: row.action,
+          consentArtifactId: row.consentArtifactId,
           id: row.id,
           ipAddress: row.ipAddress,
           listId: row.listId,
@@ -616,9 +620,61 @@ const loadConsentEventsForContact = (
           occurredAt: DateTime.fromDateUnsafe(row.occurredAt),
           source: row.source,
           userAgent: row.userAgent,
+          utm: row.utm,
         }))
       )
     );
+
+interface ConsentArtifactRow {
+  readonly createdAt: DateTime.Utc;
+  readonly id: string;
+  readonly kind: string;
+  readonly payload: unknown;
+  readonly sha256: string;
+}
+
+const EMPTY_CONSENT_ARTIFACTS: readonly ConsentArtifactRow[] = [];
+
+const loadConsentArtifactsByIds = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  artifactIds: readonly string[]
+) => {
+  const uniqueIds = [...new Set(artifactIds)];
+
+  if (uniqueIds.length === 0) {
+    return Effect.succeed(EMPTY_CONSENT_ARTIFACTS);
+  }
+
+  return db
+    .select({
+      createdAt: consentArtifacts.createdAt,
+      id: consentArtifacts.id,
+      kind: consentArtifacts.kind,
+      payload: consentArtifacts.payload,
+      sha256: consentArtifacts.sha256,
+    })
+    .from(consentArtifacts)
+    .where(
+      and(
+        eq(consentArtifacts.organizationId, organization),
+        inArray(consentArtifacts.id, uniqueIds)
+      )
+    )
+    .orderBy(asc(consentArtifacts.createdAt), asc(consentArtifacts.id))
+    .pipe(
+      Effect.orDie,
+      Effect.map((rows) =>
+        rows.map((row) => ({
+          createdAt: DateTime.fromDateUnsafe(row.createdAt),
+          id: row.id,
+          kind: row.kind,
+          payload: row.payload,
+          sha256: row.sha256,
+        }))
+      )
+    );
+};
 
 const loadContactEventsForContact = (
   db: EffectPgDatabase,
@@ -1320,7 +1376,20 @@ export const ContactsLive = Layer.effect(
               DateTime.now,
             ]);
 
+            const artifactIds = consentEvents
+              .map((event) => event.consentArtifactId)
+              .filter(
+                (artifactId): artifactId is string => artifactId !== null
+              );
+
+            const artifacts = yield* loadConsentArtifactsByIds(
+              db,
+              organization,
+              artifactIds
+            );
+
             return yield* decodeContactGdprExport({
+              consentArtifacts: artifacts,
               consentEvents,
               contact,
               deliveryEvents: deliveryEventsRows,

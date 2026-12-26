@@ -409,6 +409,19 @@ export { ContactDeliveryEvent } from "./contacts/contact.ts";
 export { ContactEngagement } from "./contacts/contact.ts";
 
 export {
+  canonicalizeConsentArtifactPayload,
+  ConsentArtifactPayloadSchema,
+  ConsentUtmSchema,
+  normalizeConsentUtm,
+} from "./contacts/consent-artifact.ts";
+
+export type {
+  ConsentArtifactCollectedField,
+  ConsentArtifactPayload,
+  ConsentUtm,
+} from "./contacts/consent-artifact.ts";
+
+export {
   ConsentEvent,
   EMPTY_CONSENT_PROOF,
   normalizeConsentIp,
@@ -540,6 +553,7 @@ export {
   AutomationVersionIdSchema,
   BillingAccountIdSchema,
   CampaignIdSchema,
+  ConsentArtifactIdSchema,
   ContactFieldIdSchema,
   ContactIdSchema,
   ContactImportIdSchema,
@@ -556,6 +570,7 @@ export {
   newAutomationVersionId,
   newBillingAccountId,
   newCampaignId,
+  newConsentArtifactId,
   newContactFieldId,
   newContactId,
   newContactImportId,
@@ -692,6 +707,8 @@ export {
   ListInUseIncomingWebhookSchema,
   ListInUseSegmentSchema,
   ListNotFound,
+  SignupFormInvalidAdditionalList,
+  SignupFormInvalidField,
   SignupFormSlugRequired,
   SignupFormSlugTaken,
 } from "./lists/list-errors.ts";
@@ -1054,17 +1071,33 @@ export type { SuppressionReason } from "./suppressions/suppression-reason.ts";
 export {
   DEFAULT_SIGNUP_CONFIRMATION_MESSAGE,
   DEFAULT_SIGNUP_SUCCESS_MESSAGE,
+  isValidHttpsRedirectUrl,
+  MAX_SIGNUP_FORM_ADDITIONAL_LISTS,
+  MAX_SIGNUP_FORM_FIELD_LABEL_LENGTH,
+  MAX_SIGNUP_FORM_FIELDS,
   SignupForm,
+  SignupFormAdditionalListIdsSchema,
   SignupFormButtonLabel,
+  SignupFormConsentText,
   SignupFormDescription,
   signupFormEmbedHtml,
+  SignupFormFieldLabel,
+  SignupFormFieldsSchema,
   SignupFormHeading,
   SignupFormInput,
+  SignupFormRedirectUrl,
   SignupFormSlug,
+  SignupFormSpamProtectionSchema,
   SignupFormSuccessMessage,
 } from "./lists/signup-form.ts";
 
-export type { SignupFormChallenge } from "./lists/signup-form.ts";
+export type {
+  SignupFormChallenge,
+  SignupFormEmbedAdditionalList,
+  SignupFormEmbedField,
+  SignupFormFieldConfig,
+  SignupFormSpamProtection,
+} from "./lists/signup-form.ts";
 
 export {
   OnboardingEmailPreferences,

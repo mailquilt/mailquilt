@@ -1,7 +1,16 @@
 import { currentOrganizationId, SignupForms } from "@repo/core";
-import type { PublicSignupForm, SavedSignupForm } from "@repo/core";
+import type {
+  PendingSignupSubscription,
+  PublicSignupForm,
+  PublicSignupFormAdditionalList,
+  PublicSignupFormField,
+  SavedSignupForm,
+  SignupAddressVerificationJob,
+  SignupFormChanges,
+} from "@repo/core";
 import {
   AddressCheckSettingsSchema,
+  ContactFieldTypeSchema,
   ContactIdSchema,
   EMPTY_CONSENT_PROOF,
   ListIdSchema,
@@ -9,17 +18,42 @@ import {
   newContactId,
   newSubscriptionId,
   OrganizationIdSchema,
+  resolveConfirmationEmailCopy,
   resolveRecipientLocale,
+  SignupFormAdditionalListIdsSchema,
+  SignupFormFieldsSchema,
+  SignupFormInvalidAdditionalList,
+  SignupFormInvalidField,
   SignupFormSlugTaken,
+  SignupFormSpamProtectionSchema,
 } from "@repo/domain";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
-import { Effect, Layer, Option, Schema } from "effect";
+import type {
+  ConsentArtifactCollectedField,
+  ConsentArtifactPayload,
+  ConsentProof,
+  ContactId,
+  ListId,
+  OrganizationId,
+  SignupFormEmbedAdditionalList,
+  SignupFormEmbedField,
+  SignupFormFieldConfig,
+  SignupFormSpamProtection,
+  TypedContactFieldValue,
+} from "@repo/domain";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
+import { recordConsentArtifact } from "../helpers/consent-artifacts.ts";
+import { toContactFieldValueRow } from "../helpers/contact-field-values.ts";
 import { isUniqueConstraintViolation } from "../helpers/pg-errors.ts";
 import {
+  altchaConsumedChallenges,
   contactConsentEvents,
+  contactFields,
+  contactFieldValues,
   contacts,
   integrations,
   lists,
@@ -29,22 +63,34 @@ import {
 } from "../schema.ts";
 
 interface SignupFormUpdateValues {
+  signupFormAdditionalListIds?: readonly ListId[];
   signupFormButtonLabel?: string;
+  signupFormCaptureUtm?: boolean;
+  signupFormConsentText?: string | null;
   signupFormDescription?: string | null;
   signupFormEnabled: boolean;
+  signupFormFields?: readonly SignupFormFieldConfig[];
   signupFormHeading?: string | null;
+  signupFormRedirectUrl?: string | null;
   signupFormSlug: string | null;
+  signupFormSpamProtection?: SignupFormSpamProtection;
   signupFormSuccessMessage?: string | null;
   updatedAt: ReturnType<typeof sql>;
 }
 
 const signupFormColumns = {
+  additionalListIds: lists.signupFormAdditionalListIds,
   buttonLabel: lists.signupFormButtonLabel,
+  captureUtm: lists.signupFormCaptureUtm,
+  consentText: lists.signupFormConsentText,
   description: lists.signupFormDescription,
   enabled: lists.signupFormEnabled,
+  fields: lists.signupFormFields,
   heading: lists.signupFormHeading,
   listId: lists.id,
+  redirectUrl: lists.signupFormRedirectUrl,
   slug: lists.signupFormSlug,
+  spamProtection: lists.signupFormSpamProtection,
   successMessage: lists.signupFormSuccessMessage,
 };
 
@@ -52,24 +98,507 @@ const decodeAddressCheckSettings = Schema.decodeUnknownSync(
   AddressCheckSettingsSchema
 );
 
-const toSavedSignupForm = (row: {
-  readonly listId: string;
-  readonly enabled: boolean;
-  readonly slug: string | null;
-  readonly heading: string | null;
-  readonly description: string | null;
-  readonly buttonLabel: string;
-  readonly successMessage: string | null;
-}) =>
+const decodeFieldType = Schema.decodeUnknownSync(ContactFieldTypeSchema);
+
+const decodeFieldsOption = Schema.decodeUnknownOption(SignupFormFieldsSchema);
+
+const decodeAdditionalListsOption = Schema.decodeUnknownOption(
+  SignupFormAdditionalListIdsSchema
+);
+
+const decodeSpamProtectionOption = Schema.decodeUnknownOption(
+  SignupFormSpamProtectionSchema
+);
+
+const EMPTY_FIELDS: readonly SignupFormFieldConfig[] = [];
+const EMPTY_LIST_IDS: readonly ListId[] = [];
+
+const resolveConfiguredFieldsAndLists = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId,
+  primaryListId: ListId,
+  configuredFields: readonly SignupFormFieldConfig[],
+  configuredAdditionalListIds: readonly ListId[]
+) =>
+  Effect.gen(function* resolveFormReferences() {
+    const fieldKeys = configuredFields.map((field) => field.fieldKey);
+
+    const fieldRows =
+      fieldKeys.length === 0
+        ? []
+        : yield* db
+            .select({
+              id: contactFields.id,
+              key: contactFields.key,
+              name: contactFields.name,
+              type: contactFields.type,
+            })
+            .from(contactFields)
+            .where(
+              and(
+                eq(contactFields.organizationId, organizationId),
+                inArray(contactFields.key, fieldKeys)
+              )
+            )
+            .pipe(Effect.orDie);
+
+    const fieldByKey = new Map(fieldRows.map((row) => [row.key, row]));
+
+    const resolvedFields: PublicSignupFormField[] = [];
+    const survivingFields: SignupFormFieldConfig[] = [];
+
+    for (const configured of configuredFields) {
+      const definition = fieldByKey.get(configured.fieldKey);
+
+      if (definition === undefined) {
+        continue;
+      }
+
+      survivingFields.push(configured);
+      resolvedFields.push({
+        fieldKey: definition.key,
+        label: configured.label ?? definition.name,
+        required: configured.required,
+        type: decodeFieldType(definition.type),
+      });
+    }
+
+    const candidateListIds = configuredAdditionalListIds.filter(
+      (id) => id !== primaryListId
+    );
+
+    const additionalRows =
+      candidateListIds.length === 0
+        ? []
+        : yield* db
+            .select({
+              doubleOptIn: lists.doubleOptIn,
+              id: lists.id,
+              name: lists.name,
+            })
+            .from(lists)
+            .where(
+              and(
+                eq(lists.organizationId, organizationId),
+                inArray(lists.id, candidateListIds)
+              )
+            )
+            .pipe(Effect.orDie);
+
+    const listById = new Map(additionalRows.map((row) => [row.id, row]));
+    const resolvedAdditionalLists: PublicSignupFormAdditionalList[] = [];
+    const survivingAdditionalListIds: ListId[] = [];
+
+    for (const candidateId of candidateListIds) {
+      const target = listById.get(candidateId);
+
+      if (target === undefined) {
+        continue;
+      }
+
+      const id = ListIdSchema.make(target.id);
+      survivingAdditionalListIds.push(id);
+      resolvedAdditionalLists.push({
+        doubleOptIn: target.doubleOptIn,
+        id,
+        name: target.name,
+      });
+    }
+
+    return {
+      fieldByKey,
+      resolvedAdditionalLists,
+      resolvedFields,
+      survivingAdditionalListIds,
+      survivingFields,
+    };
+  });
+
+const toSavedSignupForm = (
+  row: {
+    readonly additionalListIds: unknown;
+    readonly buttonLabel: string;
+    readonly captureUtm: boolean;
+    readonly consentText: string | null;
+    readonly description: string | null;
+    readonly enabled: boolean;
+    readonly fields: unknown;
+    readonly heading: string | null;
+    readonly listId: string;
+    readonly redirectUrl: string | null;
+    readonly slug: string | null;
+    readonly spamProtection: string;
+    readonly successMessage: string | null;
+  },
+  resolved: {
+    readonly resolvedAdditionalLists: readonly SignupFormEmbedAdditionalList[];
+    readonly resolvedFields: readonly SignupFormEmbedField[];
+    readonly survivingAdditionalListIds: readonly ListId[];
+    readonly survivingFields: readonly SignupFormFieldConfig[];
+  }
+) =>
   ({
+    additionalListIds: resolved.survivingAdditionalListIds,
     buttonLabel: row.buttonLabel,
+    captureUtm: row.captureUtm,
+    consentText: row.consentText,
     description: row.description,
     enabled: row.enabled,
+    fields: resolved.survivingFields,
     heading: row.heading,
     listId: ListIdSchema.make(row.listId),
+    redirectUrl: row.redirectUrl,
+    resolvedAdditionalLists: resolved.resolvedAdditionalLists,
+    resolvedFields: resolved.resolvedFields,
     slug: row.slug,
+    spamProtection: Option.getOrElse(
+      decodeSpamProtectionOption(row.spamProtection),
+      () => "none" as const
+    ),
     successMessage: row.successMessage,
   }) satisfies SavedSignupForm;
+
+const insertMissingSubmittedContactFields = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId,
+  contactId: string,
+  submittedFields: Readonly<Record<string, TypedContactFieldValue>>,
+  fieldByKey: ReadonlyMap<string, { readonly id: string }>
+) =>
+  Effect.gen(function* saveMissingSubmittedFields() {
+    for (const [fieldKey, typedValue] of Object.entries(submittedFields)) {
+      const definition = fieldByKey.get(fieldKey);
+
+      if (definition === undefined) {
+        continue;
+      }
+
+      const valueRow = toContactFieldValueRow(
+        organizationId,
+        contactId,
+        definition.id,
+        typedValue
+      );
+
+      yield* db
+        .insert(contactFieldValues)
+        .values(valueRow)
+        .onConflictDoNothing({
+          target: [contactFieldValues.contactId, contactFieldValues.fieldId],
+        })
+        .pipe(Effect.orDie);
+    }
+  });
+
+const buildSignupArtifactPayload = (params: {
+  readonly confirmationBody: string;
+  readonly confirmationButtonLabel: string;
+  readonly confirmationSubject: string;
+  readonly consentText: string | null;
+  readonly doubleOptIn: boolean;
+  readonly legalFooter: string | null;
+  readonly listId: ListId;
+  readonly listName: string;
+  readonly recipientLocale: string;
+  readonly resolvedAdditionalLists: readonly PublicSignupFormAdditionalList[];
+  readonly resolvedFields: readonly PublicSignupFormField[];
+}) => {
+  const locale = resolveRecipientLocale(params.recipientLocale);
+
+  const collectedFields: ConsentArtifactCollectedField[] = [
+    {
+      key: "email",
+      label: "Email address",
+      required: true,
+      type: "email",
+    },
+    ...params.resolvedFields.map((field) => ({
+      key: field.fieldKey,
+      label: field.label,
+      required: field.required,
+      type: field.type,
+    })),
+  ];
+
+  const localizedConfirmation = params.doubleOptIn
+    ? resolveConfirmationEmailCopy(
+        {
+          body: params.confirmationBody,
+          buttonLabel: params.confirmationButtonLabel,
+          subject: params.confirmationSubject,
+        },
+        locale
+      )
+    : null;
+
+  return {
+    additionalLists: params.resolvedAdditionalLists.map((item) => ({
+      id: item.id,
+      name: item.name,
+    })),
+    collectedFields,
+    confirmationEmail: localizedConfirmation,
+    consentText: params.consentText,
+    kind: "signup_form",
+    legalFooter: params.legalFooter,
+    listId: params.listId,
+    listName: params.listName,
+    locale,
+    version: 1,
+  } satisfies ConsentArtifactPayload;
+};
+
+const validateSignupFormChanges = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  listId: ListId,
+  changes: SignupFormChanges
+) =>
+  Effect.gen(function* checkChanges() {
+    if (changes.fields !== undefined && changes.fields.length > 0) {
+      const requestedKeys = changes.fields.map((field) => field.fieldKey);
+
+      const existingFields = yield* db
+        .select({ key: contactFields.key })
+        .from(contactFields)
+        .where(
+          and(
+            eq(contactFields.organizationId, organization),
+            inArray(contactFields.key, requestedKeys)
+          )
+        )
+        .for("key share")
+        .pipe(Effect.orDie);
+
+      const existingKeySet = new Set(existingFields.map((field) => field.key));
+
+      for (const key of requestedKeys) {
+        if (!existingKeySet.has(key)) {
+          return yield* new SignupFormInvalidField({ fieldKey: key });
+        }
+      }
+    }
+
+    if (
+      changes.additionalListIds !== undefined &&
+      changes.additionalListIds.length > 0
+    ) {
+      if (changes.additionalListIds.includes(listId)) {
+        return yield* new SignupFormInvalidAdditionalList({
+          detail:
+            "A list cannot include itself as an additional opt-in checkbox.",
+        });
+      }
+
+      const existingLists = yield* db
+        .select({ id: lists.id })
+        .from(lists)
+        .where(
+          and(
+            eq(lists.organizationId, organization),
+            inArray(lists.id, [...changes.additionalListIds])
+          )
+        )
+        .for("key share")
+        .pipe(Effect.orDie);
+
+      if (existingLists.length !== changes.additionalListIds.length) {
+        return yield* new SignupFormInvalidAdditionalList({
+          detail:
+            "One or more additional lists do not exist in this organization.",
+        });
+      }
+    }
+
+    if (changes.enabled && changes.slug !== null) {
+      const [conflict] = yield* db
+        .select({ id: lists.id })
+        .from(lists)
+        .where(
+          and(
+            ne(lists.id, listId),
+            eq(lists.signupFormEnabled, true),
+            sql`lower(${lists.signupFormSlug}) = lower(${changes.slug})`
+          )
+        )
+        .pipe(Effect.orDie);
+
+      if (conflict !== undefined) {
+        return yield* new SignupFormSlugTaken();
+      }
+    }
+  });
+
+const buildSignupFormUpdateValues = (changes: SignupFormChanges) => {
+  const values: SignupFormUpdateValues = {
+    signupFormEnabled: changes.enabled,
+    signupFormSlug: changes.slug,
+    updatedAt: sql`now()`,
+  };
+
+  if (changes.heading !== undefined) {
+    values.signupFormHeading = changes.heading;
+  }
+
+  if (changes.description !== undefined) {
+    values.signupFormDescription = changes.description;
+  }
+
+  if (changes.buttonLabel !== undefined) {
+    values.signupFormButtonLabel = changes.buttonLabel;
+  }
+
+  if (changes.successMessage !== undefined) {
+    values.signupFormSuccessMessage = changes.successMessage;
+  }
+
+  if (changes.fields !== undefined) {
+    values.signupFormFields = changes.fields;
+  }
+
+  if (changes.redirectUrl !== undefined) {
+    values.signupFormRedirectUrl = changes.redirectUrl;
+  }
+
+  if (changes.additionalListIds !== undefined) {
+    values.signupFormAdditionalListIds = changes.additionalListIds;
+  }
+
+  if (changes.captureUtm !== undefined) {
+    values.signupFormCaptureUtm = changes.captureUtm;
+  }
+
+  if (changes.spamProtection !== undefined) {
+    values.signupFormSpamProtection = changes.spamProtection;
+  }
+
+  if (changes.consentText !== undefined) {
+    values.signupFormConsentText = changes.consentText;
+  }
+
+  return values;
+};
+
+const subscribeTargetsWithArtifact = (input: {
+  readonly artifactPayload: ConsentArtifactPayload;
+  readonly contactId: string;
+  readonly db: EffectPgDatabase;
+  readonly onPending: (
+    pending: PendingSignupSubscription
+  ) => Effect.Effect<void>;
+  readonly onSubscribed:
+    | ((subscribed: PendingSignupSubscription) => Effect.Effect<void>)
+    | undefined;
+  readonly organizationId: OrganizationId;
+  readonly random: SecureRandom.SecureRandom["Service"];
+  readonly resolvedProof: ConsentProof;
+  readonly targetLists: readonly {
+    readonly doubleOptIn: boolean;
+    readonly id: ListId;
+  }[];
+}) =>
+  Effect.gen(function* insertTargetSubscriptions() {
+    const withRandom = Effect.provideService(
+      SecureRandom.SecureRandom,
+      input.random
+    );
+
+    let artifactId: string | null = null;
+    let insertedAny = false;
+
+    for (const target of input.targetLists) {
+      const subscriptionId = yield* withRandom(newSubscriptionId);
+
+      const [inserted] = yield* input.db
+        .insert(subscriptions)
+        .values({
+          consentSource: target.doubleOptIn ? null : "signup-form",
+          consentedAt: target.doubleOptIn ? null : sql`now()`,
+          contactId: input.contactId,
+          id: subscriptionId,
+          listId: target.id,
+          organizationId: input.organizationId,
+          status: target.doubleOptIn ? "pending" : "subscribed",
+        })
+        .onConflictDoNothing({
+          target: [subscriptions.listId, subscriptions.contactId],
+        })
+        .returning({ contactId: subscriptions.contactId })
+        .pipe(Effect.orDie);
+
+      if (inserted === undefined) {
+        continue;
+      }
+
+      insertedAny = true;
+
+      artifactId ??= yield* recordConsentArtifact(
+        input.db,
+        input.random,
+        input.organizationId,
+        input.artifactPayload
+      );
+
+      yield* input.db
+        .insert(contactConsentEvents)
+        .values({
+          action: "subscribed",
+          consentArtifactId: artifactId,
+          contactId: inserted.contactId,
+          ipAddress: input.resolvedProof.ipAddress,
+          listId: target.id,
+          organizationId: input.organizationId,
+          source: "signup-form",
+          userAgent: input.resolvedProof.userAgent,
+          utm: input.resolvedProof.utm ?? null,
+        })
+        .pipe(Effect.orDie);
+
+      if (target.doubleOptIn) {
+        yield* input.onPending({
+          contactId: ContactIdSchema.make(inserted.contactId),
+          listId: target.id,
+          organizationId: input.organizationId,
+        });
+      } else if (input.onSubscribed !== undefined) {
+        yield* input.onSubscribed({
+          contactId: ContactIdSchema.make(inserted.contactId),
+          listId: target.id,
+          organizationId: input.organizationId,
+        });
+      }
+    }
+
+    return insertedAny;
+  });
+
+const enqueueActiveAddressVerifier = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId,
+  contactId: ContactId,
+  onVerifyAddress: (job: SignupAddressVerificationJob) => Effect.Effect<void>
+) =>
+  Effect.gen(function* enqueueVerifierIfActive() {
+    const [activeVerifier] = yield* db
+      .select({ id: integrations.id })
+      .from(integrations)
+      .where(
+        and(
+          eq(integrations.organizationId, organizationId),
+          eq(integrations.kind, "address-verification"),
+          eq(integrations.enabled, true),
+          sql`(${integrations.settings}->>'runOnSignups')::boolean = true`
+        )
+      )
+      .pipe(Effect.orDie);
+
+    if (activeVerifier !== undefined) {
+      yield* onVerifyAddress({
+        contactId,
+        organizationId,
+      });
+    }
+  });
 
 /**
  * Signup form settings and public signup submissions in Postgres. Management
@@ -86,21 +615,43 @@ export const SignupFormsLive = Layer.effect(
     const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
 
     return {
+      consumeAltchaChallenge: (challengeHash, expiresAt) =>
+        db
+          .insert(altchaConsumedChallenges)
+          .values({
+            challengeHash,
+            expiresAt: DateTime.toDateUtc(expiresAt),
+          })
+          .onConflictDoNothing({
+            target: altchaConsumedChallenges.challengeHash,
+          })
+          .returning({ challengeHash: altchaConsumedChallenges.challengeHash })
+          .pipe(
+            Effect.map((rows) => rows.length > 0),
+            Effect.orDie
+          ),
+
       findPublishedBySlug: (slug) =>
         Effect.gen(function* findPublished() {
           const [row] = yield* db
             .select({
+              additionalListIds: lists.signupFormAdditionalListIds,
               addressCheckSettings: organizations.addressCheckSettings,
               buttonLabel: lists.signupFormButtonLabel,
+              captureUtm: lists.signupFormCaptureUtm,
+              consentText: lists.signupFormConsentText,
               description: lists.signupFormDescription,
               doubleOptIn: lists.doubleOptIn,
+              fields: lists.signupFormFields,
               heading: lists.signupFormHeading,
               listId: lists.id,
               listName: lists.name,
               organizationId: lists.organizationId,
               organizationName: organizations.name,
               recipientLocale: organizations.recipientLocale,
+              redirectUrl: lists.signupFormRedirectUrl,
               slug: lists.signupFormSlug,
+              spamProtection: lists.signupFormSpamProtection,
               successMessage: lists.signupFormSuccessMessage,
             })
             .from(lists)
@@ -121,20 +672,46 @@ export const SignupFormsLive = Layer.effect(
             return Option.none<PublicSignupForm>();
           }
 
+          const organizationId = OrganizationIdSchema.make(row.organizationId);
+          const listId = ListIdSchema.make(row.listId);
+
+          const resolved = yield* resolveConfiguredFieldsAndLists(
+            db,
+            organizationId,
+            listId,
+            Option.getOrElse(
+              decodeFieldsOption(row.fields),
+              () => EMPTY_FIELDS
+            ),
+            Option.getOrElse(
+              decodeAdditionalListsOption(row.additionalListIds),
+              () => EMPTY_LIST_IDS
+            )
+          );
+
           return Option.some<PublicSignupForm>({
+            additionalLists: resolved.resolvedAdditionalLists,
             addressCheckSettings: decodeAddressCheckSettings(
               row.addressCheckSettings
             ),
             buttonLabel: row.buttonLabel,
+            captureUtm: row.captureUtm,
+            consentText: row.consentText,
             description: row.description,
             doubleOptIn: row.doubleOptIn,
+            fields: resolved.resolvedFields,
             heading: row.heading,
-            listId: ListIdSchema.make(row.listId),
+            listId,
             listName: row.listName,
-            organizationId: OrganizationIdSchema.make(row.organizationId),
+            organizationId,
             organizationName: row.organizationName,
             recipientLocale: resolveRecipientLocale(row.recipientLocale),
+            redirectUrl: row.redirectUrl,
             slug: row.slug,
+            spamProtection: Option.getOrElse(
+              decodeSpamProtectionOption(row.spamProtection),
+              () => "none" as const
+            ),
             successMessage: row.successMessage,
           });
         }),
@@ -155,7 +732,21 @@ export const SignupFormsLive = Layer.effect(
             return yield* new ListNotFound();
           }
 
-          return toSavedSignupForm(row);
+          const resolved = yield* resolveConfiguredFieldsAndLists(
+            db,
+            organization,
+            listId,
+            Option.getOrElse(
+              decodeFieldsOption(row.fields),
+              () => EMPTY_FIELDS
+            ),
+            Option.getOrElse(
+              decodeAdditionalListsOption(row.additionalListIds),
+              () => EMPTY_LIST_IDS
+            )
+          );
+
+          return toSavedSignupForm(row, resolved);
         }),
 
       subscribe: (
@@ -165,7 +756,8 @@ export const SignupFormsLive = Layer.effect(
         onPending,
         proof,
         onVerifyAddress,
-        onSubscribed
+        onSubscribed,
+        extras
       ) =>
         db
           .transaction(() =>
@@ -174,9 +766,19 @@ export const SignupFormsLive = Layer.effect(
 
               const [list] = yield* db
                 .select({
+                  additionalListIds: lists.signupFormAdditionalListIds,
+                  confirmationBody: lists.confirmationBody,
+                  confirmationButtonLabel: lists.confirmationButtonLabel,
+                  confirmationSubject: lists.confirmationSubject,
+                  consentText: lists.signupFormConsentText,
                   doubleOptIn: lists.doubleOptIn,
+                  fields: lists.signupFormFields,
                   id: lists.id,
+                  legalFooter: organizations.legalFooter,
+                  name: lists.name,
                   organizationId: lists.organizationId,
+                  recipientLocale: organizations.recipientLocale,
+                  redirectUrl: lists.signupFormRedirectUrl,
                   slug: lists.signupFormSlug,
                 })
                 .from(lists)
@@ -218,13 +820,14 @@ export const SignupFormsLive = Layer.effect(
               if (suppressed !== undefined) {
                 return Option.some({
                   doubleOptIn: list.doubleOptIn,
+                  redirectUrl: list.redirectUrl,
                   slug: list.slug,
                 });
               }
 
               const candidateContactId = yield* withRandom(newContactId);
 
-              yield* db
+              const [insertedContact] = yield* db
                 .insert(contacts)
                 .values({
                   addressFlags: [...addressFlags],
@@ -233,7 +836,10 @@ export const SignupFormsLive = Layer.effect(
                   organizationId,
                 })
                 .onConflictDoNothing()
+                .returning({ id: contacts.id })
                 .pipe(Effect.orDie);
+
+              const isNewContact = insertedContact !== undefined;
 
               const [contact] = yield* db
                 .select({
@@ -253,82 +859,90 @@ export const SignupFormsLive = Layer.effect(
               if (contact === undefined || contact.optedOutAt !== null) {
                 return Option.some({
                   doubleOptIn: list.doubleOptIn,
+                  redirectUrl: list.redirectUrl,
                   slug: list.slug,
                 });
               }
 
-              const subscriptionId = yield* withRandom(newSubscriptionId);
+              const resolved = yield* resolveConfiguredFieldsAndLists(
+                db,
+                organizationId,
+                listId,
+                Option.getOrElse(
+                  decodeFieldsOption(list.fields),
+                  () => EMPTY_FIELDS
+                ),
+                Option.getOrElse(
+                  decodeAdditionalListsOption(list.additionalListIds),
+                  () => EMPTY_LIST_IDS
+                )
+              );
 
-              const [inserted] = yield* db
-                .insert(subscriptions)
-                .values({
-                  consentSource: list.doubleOptIn ? null : "signup-form",
-                  consentedAt: list.doubleOptIn ? null : sql`now()`,
-                  contactId: contact.id,
-                  id: subscriptionId,
-                  listId,
+              const artifactPayload = buildSignupArtifactPayload({
+                confirmationBody: list.confirmationBody,
+                confirmationButtonLabel: list.confirmationButtonLabel,
+                confirmationSubject: list.confirmationSubject,
+                consentText: list.consentText,
+                doubleOptIn: list.doubleOptIn,
+                legalFooter: list.legalFooter,
+                listId,
+                listName: list.name,
+                recipientLocale: list.recipientLocale,
+                resolvedAdditionalLists: resolved.resolvedAdditionalLists,
+                resolvedFields: resolved.resolvedFields,
+              });
+
+              const selectedAdditionalSet = new Set(
+                extras?.selectedAdditionalListIds
+              );
+
+              const targetLists = [
+                { doubleOptIn: list.doubleOptIn, id: listId },
+                ...resolved.resolvedAdditionalLists
+                  .filter((item) => selectedAdditionalSet.has(item.id))
+                  .map((item) => ({
+                    doubleOptIn: item.doubleOptIn,
+                    id: item.id,
+                  })),
+              ];
+
+              const insertedAny = yield* subscribeTargetsWithArtifact({
+                artifactPayload,
+                contactId: contact.id,
+                db,
+                onPending,
+                onSubscribed,
+                organizationId,
+                random,
+                resolvedProof,
+                targetLists,
+              });
+
+              if (
+                (isNewContact || insertedAny) &&
+                extras?.customFields !== undefined
+              ) {
+                yield* insertMissingSubmittedContactFields(
+                  db,
                   organizationId,
-                  status: list.doubleOptIn ? "pending" : "subscribed",
-                })
-                .onConflictDoNothing({
-                  target: [subscriptions.listId, subscriptions.contactId],
-                })
-                .returning({ contactId: subscriptions.contactId })
-                .pipe(Effect.orDie);
+                  contact.id,
+                  extras.customFields,
+                  resolved.fieldByKey
+                );
+              }
 
-              if (inserted !== undefined) {
-                yield* db
-                  .insert(contactConsentEvents)
-                  .values({
-                    action: "subscribed",
-                    contactId: inserted.contactId,
-                    ipAddress: resolvedProof.ipAddress,
-                    listId,
-                    organizationId,
-                    source: "signup-form",
-                    userAgent: resolvedProof.userAgent,
-                  })
-                  .pipe(Effect.orDie);
-
-                if (list.doubleOptIn) {
-                  yield* onPending({
-                    contactId: ContactIdSchema.make(inserted.contactId),
-                    listId,
-                    organizationId,
-                  });
-                } else if (onSubscribed !== undefined) {
-                  yield* onSubscribed({
-                    contactId: ContactIdSchema.make(inserted.contactId),
-                    listId,
-                    organizationId,
-                  });
-                }
-
-                if (onVerifyAddress !== undefined) {
-                  const [activeVerifier] = yield* db
-                    .select({ id: integrations.id })
-                    .from(integrations)
-                    .where(
-                      and(
-                        eq(integrations.organizationId, organizationId),
-                        eq(integrations.kind, "address-verification"),
-                        eq(integrations.enabled, true),
-                        sql`(${integrations.settings}->>'runOnSignups')::boolean = true`
-                      )
-                    )
-                    .pipe(Effect.orDie);
-
-                  if (activeVerifier !== undefined) {
-                    yield* onVerifyAddress({
-                      contactId: ContactIdSchema.make(inserted.contactId),
-                      organizationId,
-                    });
-                  }
-                }
+              if (insertedAny && onVerifyAddress !== undefined) {
+                yield* enqueueActiveAddressVerifier(
+                  db,
+                  organizationId,
+                  ContactIdSchema.make(contact.id),
+                  onVerifyAddress
+                );
               }
 
               return Option.some({
                 doubleOptIn: list.doubleOptIn,
+                redirectUrl: list.redirectUrl,
                 slug: list.slug,
               });
             })
@@ -356,49 +970,16 @@ export const SignupFormsLive = Layer.effect(
                 return yield* new ListNotFound();
               }
 
-              if (changes.enabled && changes.slug !== null) {
-                const [conflict] = yield* db
-                  .select({ id: lists.id })
-                  .from(lists)
-                  .where(
-                    and(
-                      ne(lists.id, listId),
-                      eq(lists.signupFormEnabled, true),
-                      sql`lower(${lists.signupFormSlug}) = lower(${changes.slug})`
-                    )
-                  )
-                  .pipe(Effect.orDie);
-
-                if (conflict !== undefined) {
-                  return yield* new SignupFormSlugTaken();
-                }
-              }
-
-              const values: SignupFormUpdateValues = {
-                signupFormEnabled: changes.enabled,
-                signupFormSlug: changes.slug,
-                updatedAt: sql`now()`,
-              };
-
-              if (changes.heading !== undefined) {
-                values.signupFormHeading = changes.heading;
-              }
-
-              if (changes.description !== undefined) {
-                values.signupFormDescription = changes.description;
-              }
-
-              if (changes.buttonLabel !== undefined) {
-                values.signupFormButtonLabel = changes.buttonLabel;
-              }
-
-              if (changes.successMessage !== undefined) {
-                values.signupFormSuccessMessage = changes.successMessage;
-              }
+              yield* validateSignupFormChanges(
+                db,
+                organization,
+                listId,
+                changes
+              );
 
               const [updated] = yield* db
                 .update(lists)
-                .set(values)
+                .set(buildSignupFormUpdateValues(changes))
                 .where(
                   and(
                     eq(lists.organizationId, organization),
@@ -421,7 +1002,21 @@ export const SignupFormsLive = Layer.effect(
                 return yield* new ListNotFound();
               }
 
-              return toSavedSignupForm(updated);
+              const resolved = yield* resolveConfiguredFieldsAndLists(
+                db,
+                organization,
+                listId,
+                Option.getOrElse(
+                  decodeFieldsOption(updated.fields),
+                  () => EMPTY_FIELDS
+                ),
+                Option.getOrElse(
+                  decodeAdditionalListsOption(updated.additionalListIds),
+                  () => EMPTY_LIST_IDS
+                )
+              );
+
+              return toSavedSignupForm(updated, resolved);
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),

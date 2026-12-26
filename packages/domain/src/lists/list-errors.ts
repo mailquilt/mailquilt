@@ -91,3 +91,19 @@ export class SignupFormSlugTaken extends Schema.TaggedError<SignupFormSlugTaken>
   "SignupFormSlugTaken",
   {}
 ) {}
+
+/** A signup form configuration references an unknown Contact custom field key. */
+export class SignupFormInvalidField extends Schema.TaggedError<SignupFormInvalidField>()(
+  "SignupFormInvalidField",
+  {
+    fieldKey: Schema.String,
+  }
+) {}
+
+/** A signup form configuration references a missing, foreign, or self additional List. */
+export class SignupFormInvalidAdditionalList extends Schema.TaggedError<SignupFormInvalidAdditionalList>()(
+  "SignupFormInvalidAdditionalList",
+  {
+    detail: Schema.String,
+  }
+) {}

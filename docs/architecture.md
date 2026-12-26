@@ -94,7 +94,7 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 | `db` | Vitest + Testcontainers (real Postgres): queries, migrations, partitions, cross-Organization isolation |
 | `providers` | Vitest with a fake `HttpClient` Layer and recorded responses; Mailpit as the SMTP server |
 | End to end | Playwright: first-run setup → add a Provider Connection, a List and Contacts → send a Campaign → email arrives in Mailpit, against the Docker image |
-| Security | CI suites for isolation, signed-token tampering and cross-purpose refusal across all 15 purposes, rate limits, 10-minute re-confirmation, SSRF blocking, Better Auth allow list, and suspension enforcement |
+| Security | CI suites for isolation, signed-token tampering and cross-purpose refusal across all 16 purposes, rate limits, 10-minute re-confirmation, SSRF blocking, Better Auth allow list, and suspension enforcement |
 
 ## Versions
 

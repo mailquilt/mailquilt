@@ -1215,6 +1215,17 @@ layer(IsolationApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const signupFormWithForeignAdditionalList = yield* outsider.lists
+            .updateSignupForm({
+              params: { ...params, listId: own.listId },
+              payload: {
+                additionalListIds: [target.listId],
+                enabled: false,
+                slug: null,
+              },
+            })
+            .pipe(Effect.flip);
+
           const listWithForeignConnection = yield* outsider.lists
             .create({
               params,
@@ -1278,6 +1289,10 @@ layer(IsolationApp, { timeout: "2 minutes" })(
           assert.strictEqual(deletedForeignList._tag, "ListNotFound");
           assert.strictEqual(foreignSignupForm._tag, "ListNotFound");
           assert.strictEqual(updatedForeignSignupForm._tag, "ListNotFound");
+          assert.strictEqual(
+            signupFormWithForeignAdditionalList._tag,
+            "SignupFormInvalidAdditionalList"
+          );
           assert.strictEqual(
             listWithForeignConnection._tag,
             "ProviderConnectionNotFound"
@@ -2226,6 +2241,19 @@ layer(IsolationApp, { timeout: "2 minutes" })(
             payload: { key: "secret_tier", name: "Secret Tier", type: "text" },
           });
 
+          const foreignSignupField = yield* outsider.lists
+            .updateSignupForm({
+              params: { ...params, listId: own.listId },
+              payload: {
+                enabled: false,
+                fields: [
+                  { fieldKey: "secret_tier", label: null, required: false },
+                ],
+                slug: null,
+              },
+            })
+            .pipe(Effect.flip);
+
           const getForeignContact = yield* outsider.contacts
             .get({ params: { ...params, contactId: target.contactId } })
             .pipe(Effect.flip);
@@ -2343,6 +2371,7 @@ layer(IsolationApp, { timeout: "2 minutes" })(
             filterByForeignFieldKey._tag,
             "ContactFieldNotFound"
           );
+          assert.strictEqual(foreignSignupField._tag, "SignupFormInvalidField");
           assert.strictEqual(searchForeignEmail.total, 0);
 
           const ownerContact = yield* owner.contacts.get({

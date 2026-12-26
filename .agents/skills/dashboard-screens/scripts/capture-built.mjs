@@ -81,6 +81,8 @@ export const createDefaultCaptureFixtures = ({
     },
   ];
 
+  const SECOND_LIST_ID = "lst_01h455vb4pex5vsknk084sn02r";
+
   const lists = [
     {
       confirmationEmail: {
@@ -95,14 +97,64 @@ export const createDefaultCaptureFixtures = ({
       lastImportedAt: nowIso,
       lastSentAt: nowIso,
       name: "Weekly Dispatch",
-      signupFormUrl: null,
+      signupFormUrl: "https://mail.mailquilt.app/subscribe/weekly-dispatch",
       subscriptions: {
         pending: 12,
         subscribed: 1_240,
         unsubscribed: 18,
       },
     },
+    {
+      confirmationEmail: {
+        body: "Confirm that you want to receive emails from this list. If you didn’t ask to join, you can ignore this email.",
+        buttonLabel: "Confirm subscription",
+        providerConnectionId: null,
+        subject: "Confirm your subscription",
+      },
+      createdAt: nowIso,
+      doubleOptIn: false,
+      id: SECOND_LIST_ID,
+      lastImportedAt: null,
+      lastSentAt: null,
+      name: "Product Releases",
+      signupFormUrl: null,
+      subscriptions: {
+        pending: 0,
+        subscribed: 410,
+        unsubscribed: 5,
+      },
+    },
   ];
+
+  const signupForm = {
+    additionalListIds: [SECOND_LIST_ID],
+    altchaChallengeUrl:
+      "https://mail.mailquilt.app/subscribe/weekly-dispatch/challenge",
+    buttonLabel: "Subscribe",
+    captchaMode: "altcha",
+    captureUtm: true,
+    consentText:
+      "I agree to receive Weekly Dispatch emails and understand I can unsubscribe at any time.",
+    defaultCaptchaMode: hosted ? "turnstile" : "honeypot",
+    description: "Roast notes, brewing guides, and seasonal drops.",
+    embedHtml:
+      '<form action="https://mail.mailquilt.app/subscribe/weekly-dispatch" method="post">\n  <label for="mailquilt-email">Email address</label>\n  <input id="mailquilt-email" type="email" name="email" autocomplete="email" required placeholder="you@example.com">\n  <div class="mq-altcha" data-challenge-url="https://mail.mailquilt.app/subscribe/weekly-dispatch/challenge" data-field-name="altcha"></div>\n  <button type="submit">Subscribe</button>\n</form>',
+    enabled: true,
+    fields: [
+      {
+        fieldKey: "roast_preference",
+        label: "Favorite roast",
+        required: true,
+      },
+    ],
+    heading: "Weekly Dispatch",
+    hostedUrl: "https://mail.mailquilt.app/subscribe/weekly-dispatch",
+    listId: DEFAULT_LIST_ID,
+    redirectUrl: "https://fernhillcoffee.com/welcome",
+    slug: "weekly-dispatch",
+    spamProtection: "altcha",
+    successMessage: "Check your email to confirm your subscription.",
+  };
 
   const tags = [
     {
@@ -710,6 +762,7 @@ export const createDefaultCaptureFixtures = ({
     segments,
     sendingDomains,
     sidebarCounts,
+    signupForm,
     suppressions: {
       next: null,
       previous: null,
@@ -987,6 +1040,27 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (p.endsWith("/lists")) {
       return json(route, fixtures.lists);
+    }
+
+    const listSignupFormMatch = /\/lists\/(lst_[a-z0-9]+)\/signup-form$/u.exec(
+      p
+    );
+
+    if (listSignupFormMatch) {
+      return json(route, {
+        ...fixtures.signupForm,
+        listId: listSignupFormMatch[1],
+      });
+    }
+
+    const listDetailMatch = /\/lists\/(lst_[a-z0-9]+)$/u.exec(p);
+
+    if (listDetailMatch) {
+      const requestedList =
+        fixtures.lists.find((item) => item.id === listDetailMatch[1]) ??
+        fixtures.lists[0];
+
+      return json(route, requestedList);
     }
 
     if (p.endsWith("/tags")) {

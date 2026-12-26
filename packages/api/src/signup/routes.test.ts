@@ -7,6 +7,7 @@ import {
   HoneypotCaptchaLive,
   Queue,
   RateLimiter,
+  signedTokensLayer,
   signupPageCacheLayer,
   SignupForms,
 } from "@repo/core";
@@ -17,12 +18,17 @@ import {
   OrganizationIdSchema,
 } from "@repo/domain";
 import { Effect, Layer, Option, Redacted } from "effect";
+import { Base64 } from "effect/encoding";
 import { HttpRouter } from "effect/http";
 
 import { authConfigLayer } from "../auth/config.ts";
 import { SecurityHeadersMiddleware } from "../security-headers.ts";
 import { SignupRoutes } from "./routes.ts";
 import { SIGNUP_TYPO_SCRIPT_PATH } from "./typo-script.ts";
+
+const TEST_ENCRYPTION_KEYS = Redacted.make(
+  `1:${Base64.encode(new Uint8Array(32).fill(7))}`
+);
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
@@ -84,6 +90,7 @@ const makeSignupTestHandler = (captchaPass = true) => {
       update: () => Effect.die("unused"),
     }),
     captchaLayer,
+    signedTokensLayer(TEST_ENCRYPTION_KEYS),
     signupPageCacheLayer(),
     makeScriptedDns()
   );

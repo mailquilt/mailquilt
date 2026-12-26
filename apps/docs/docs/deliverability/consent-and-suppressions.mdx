@@ -23,10 +23,12 @@ A **Contact** belongs to an **Organization** (unique per Organization, case-inse
 
 Every List can publish a hosted signup page at `/subscribe/<slug>` (and an embeddable form snippet): open **Audience → Lists → `<list>`** and click **Set up** (or **Edit**) in the **Signup form** section:
 
-- Protected by **Cloudflare Turnstile** when `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are configured, or a hidden honeypot field on self-hosted installs without Turnstile.
-- Rate-limited to **10 submissions per minute per client IP**.
-- **Non-destructive email typo hints:** Common consumer domain typos (such as `gmial.com`) prompt the visitor to fix or keep the address before CAPTCHA verification runs, so single-use Turnstile tokens are not wasted.
+- Collects email plus optional Organization custom fields (with query-parameter pre-fill), optional multi-list opt-in checkboxes, explicit consent wording, bounded UTM attribution, and optional validated `https://` post-signup redirects.
+- Protected by per-List **self-hosted ALTCHA proof-of-work** (zero third-party scripts, zero cookies, single-use replay prevention) or **Cloudflare Turnstile** when `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are configured, falling back to a hidden honeypot field on self-hosted installs without Turnstile.
+- Rate-limited to **10 submissions per minute per client IP** (and **30 ALTCHA challenges per minute per IP**).
+- **Non-destructive email typo hints:** Common consumer domain typos (such as `gmial.com`) prompt the visitor to fix or keep the address before CAPTCHA or ALTCHA verification runs, so single-use challenges are not wasted.
 - **Organization address checks:** Submissions run through the Organization's configured [Address Checks & Verification](/guides/address-checks-and-verification) policy (blocking or flagging invalid MX, disposable, or role addresses as configured).
+- **Immutable SHA-256 consent artifacts:** Every public signup and double opt-in confirmation links to a content-addressed `consent_artifacts` snapshot (`art_…`) freezing the exact form wording, itemized collected fields, localized confirmation email template, and legal footer, included automatically in per-Contact GDPR JSON exports.
 - Responses never reveal whether an email address is already subscribed, opted out, or Suppressed, and never re-subscribe an opted-out Contact.
 
 ## Unsubscribe, Preference Center, and Opt-out

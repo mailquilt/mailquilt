@@ -925,6 +925,30 @@ export const OperationalRetentionLive = Layer.effect(
 
           reachedLimit ||= verificationsResult.reachedLimit;
 
+          const altchaChallengesResult = yield* pruneTableInBoundedChunks(
+            () =>
+              executeDeleteChunk(sql`
+                with doomed as (
+                  select challenge_hash
+                  from altcha_consumed_challenges
+                  where expires_at < ${nowIso}::timestamptz
+                  order by expires_at asc, challenge_hash asc
+                  limit ${chunkSize}
+                  for update skip locked
+                ),
+                removed as (
+                  delete from altcha_consumed_challenges
+                  where challenge_hash in (select challenge_hash from doomed)
+                  returning 1
+                )
+                select count(*)::int as deleted from removed
+              `),
+            chunkSize,
+            maxChunks
+          );
+
+          reachedLimit ||= altchaChallengesResult.reachedLimit;
+
           return {
             automationDeliveries: automationDeliveriesDeleted,
             automationRunSteps: automationRunStepsDeleted,

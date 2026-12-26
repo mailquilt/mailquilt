@@ -774,6 +774,20 @@ export const lists = pgTable(
       .notNull()
       .default("Subscribe"),
     signupFormSuccessMessage: text("signup_form_success_message"),
+    signupFormFields: jsonb("signup_form_fields")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    signupFormRedirectUrl: text("signup_form_redirect_url"),
+    signupFormAdditionalListIds: jsonb("signup_form_additional_list_ids")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    signupFormCaptureUtm: boolean("signup_form_capture_utm")
+      .notNull()
+      .default(true),
+    signupFormSpamProtection: text("signup_form_spam_protection")
+      .notNull()
+      .default("none"),
+    signupFormConsentText: text("signup_form_consent_text"),
     lastImportedAt: timestamp("last_imported_at", { withTimezone: true }),
     lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
     createdAt: createdAt(),
@@ -797,6 +811,26 @@ export const lists = pgTable(
     check(
       "lists_signup_form_slug_lowercase_check",
       sql`${table.signupFormSlug} is null or ${table.signupFormSlug} = lower(${table.signupFormSlug})`
+    ),
+    check(
+      "lists_signup_form_fields_array_check",
+      sql`jsonb_typeof(${table.signupFormFields}) = 'array'`
+    ),
+    check(
+      "lists_signup_form_additional_list_ids_array_check",
+      sql`jsonb_typeof(${table.signupFormAdditionalListIds}) = 'array'`
+    ),
+    check(
+      "lists_signup_form_redirect_url_check",
+      sql`${table.signupFormRedirectUrl} is null or (${table.signupFormRedirectUrl} ~* '^https://[^/]' and char_length(${table.signupFormRedirectUrl}) <= 2048)`
+    ),
+    check(
+      "lists_signup_form_spam_protection_check",
+      sql`${table.signupFormSpamProtection} in ('none', 'altcha')`
+    ),
+    check(
+      "lists_signup_form_consent_text_check",
+      sql`${table.signupFormConsentText} is null or (char_length(${table.signupFormConsentText}) > 0 and char_length(${table.signupFormConsentText}) <= 2000)`
     ),
     // WARNING: the migration narrows this to `on delete set null (confirmation_provider_connection_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
     foreignKey({
@@ -869,6 +903,66 @@ export const subscriptions = pgTable(
 );
 
 /**
+ * Immutable, content-addressed consent proof snapshots (`art_…`), deduplicated
+ * per Organization by `(organization_id, sha256)` (ADR 0033). Referenced by
+ * `contact_consent_events` with `ON DELETE RESTRICT` so consent proof cannot
+ * be deleted while events point to it.
+ */
+export const consentArtifacts = pgTable(
+  "consent_artifacts",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    sha256: text("sha256").notNull(),
+    kind: text("kind").notNull(),
+    payload: jsonb("payload").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    unique("consent_artifacts_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    unique("consent_artifacts_organization_id_sha256_key").on(
+      table.organizationId,
+      table.sha256
+    ),
+    foreignKey({
+      columns: [table.organizationId],
+      foreignColumns: [organizations.id],
+      name: "consent_artifacts_organization_fkey",
+    }).onDelete("cascade"),
+    check(
+      "consent_artifacts_kind_check",
+      sql`${table.kind} in ('signup_form', 'double_opt_in')`
+    ),
+    check(
+      "consent_artifacts_sha256_check",
+      sql`${table.sha256} ~ '^[a-f0-9]{64}$'`
+    ),
+  ]
+);
+
+/**
+ * Single-use replay protection store for verified self-hosted ALTCHA
+ * proof-of-work challenges (ADR 0033). Expired rows are pruned periodically by
+ * `OperationalRetention`.
+ */
+export const altchaConsumedChallenges = pgTable(
+  "altcha_consumed_challenges",
+  {
+    challengeHash: text("challenge_hash").primaryKey(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index("altcha_consumed_challenges_expires_at_idx").on(
+      table.expiresAt,
+      table.challengeHash
+    ),
+  ]
+);
+
+/**
  * Append-only consent audit log per Contact. Each Subscription creation,
  * double opt-in confirmation, unsubscribe, and Opt-out set/lift writes one row
  * in the same transaction. Deleting a Contact cascades its consent events;
@@ -882,10 +976,12 @@ export const contactConsentEvents = pgTable(
     organizationId: text("organization_id").notNull(),
     contactId: text("contact_id").notNull(),
     listId: text("list_id"),
+    consentArtifactId: text("consent_artifact_id"),
     action: text("action").notNull(),
     source: text("source").notNull(),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
+    utm: jsonb("utm"),
     occurredAt: timestamp("occurred_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -901,6 +997,10 @@ export const contactConsentEvents = pgTable(
       table.organizationId,
       table.listId
     ),
+    index("contact_consent_events_organization_id_consent_artifact_id_idx").on(
+      table.organizationId,
+      table.consentArtifactId
+    ),
     foreignKey({
       columns: [table.organizationId, table.contactId],
       foreignColumns: [contacts.organizationId, contacts.id],
@@ -912,6 +1012,11 @@ export const contactConsentEvents = pgTable(
       foreignColumns: [lists.organizationId, lists.id],
       name: "contact_consent_events_list_fkey",
     }).onDelete("set null"),
+    foreignKey({
+      columns: [table.organizationId, table.consentArtifactId],
+      foreignColumns: [consentArtifacts.organizationId, consentArtifacts.id],
+      name: "contact_consent_events_consent_artifact_fkey",
+    }).onDelete("restrict"),
     check(
       "contact_consent_events_action_check",
       sql`${table.action} in ('subscribed', 'confirmed', 'unsubscribed', 'opted_out', 'opt_out_lifted')`
@@ -919,6 +1024,10 @@ export const contactConsentEvents = pgTable(
     check(
       "contact_consent_events_source_check",
       sql`${table.source} in ('signup-form', 'double-opt-in', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook')`
+    ),
+    check(
+      "contact_consent_events_utm_object_check",
+      sql`${table.utm} is null or jsonb_typeof(${table.utm}) = 'object'`
     ),
   ]
 );

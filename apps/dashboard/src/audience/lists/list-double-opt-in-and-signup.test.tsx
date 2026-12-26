@@ -49,16 +49,24 @@ const NEWS = {
 };
 
 const SIGNUP_FORM = {
+  additionalListIds: [],
+  altchaChallengeUrl: null,
   buttonLabel: "Subscribe",
   captchaMode: "honeypot",
+  captureUtm: true,
+  consentText: null,
+  defaultCaptchaMode: "honeypot",
   description: null,
   embedHtml:
     '<form action="https://pages.mailquilt.app/subscribe/roast-month" method="post"><button type="submit">Subscribe</button></form>',
   enabled: true,
+  fields: [],
   heading: null,
   hostedUrl: "https://pages.mailquilt.app/subscribe/roast-month",
   listId: LIST_ID,
+  redirectUrl: null,
   slug: "roast-month",
+  spamProtection: "none",
   successMessage: null,
 };
 
@@ -134,6 +142,12 @@ describe("List double opt-in and signup form pages", () => {
 
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
       http.get("*/api/organizations/:organizationId/lists/:listId", () =>
         HttpResponse.json(NEWS)
       ),
@@ -338,6 +352,12 @@ describe("List double opt-in and signup form pages", () => {
 
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
       http.get("*/api/organizations/:organizationId/lists/:listId", () =>
         HttpResponse.json(NEWS)
       ),
@@ -432,11 +452,17 @@ describe("List double opt-in and signup form pages", () => {
 
     await screen.findByText("Saved signup form");
     expect(savedPayload).toStrictEqual({
+      additionalListIds: [],
       buttonLabel: "Subscribe",
+      captureUtm: true,
+      consentText: null,
       description: null,
       enabled: false,
+      fields: [],
       heading: null,
+      redirectUrl: null,
       slug: null,
+      spamProtection: "none",
       successMessage: null,
     });
   });
@@ -533,6 +559,12 @@ describe("List double opt-in and signup form pages", () => {
   it("shows Open hosted page, symmetric Double opt-in link, unsaved toggle copy, and Turnstile embed note", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
       http.get("*/api/organizations/:organizationId/lists/:listId", () =>
         HttpResponse.json(NEWS)
       ),
@@ -542,6 +574,7 @@ describe("List double opt-in and signup form pages", () => {
           HttpResponse.json({
             ...SIGNUP_FORM,
             captchaMode: "turnstile",
+            defaultCaptchaMode: "turnstile",
             enabled: false,
           })
       )
@@ -598,6 +631,7 @@ describe("List double opt-in and signup form pages", () => {
           HttpResponse.json({
             ...SIGNUP_FORM,
             captchaMode: "turnstile",
+            defaultCaptchaMode: "turnstile",
             enabled: true,
           })
       )
@@ -739,6 +773,12 @@ describe("List double opt-in and signup form pages", () => {
 
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(`*/api/organizations/${ACME.id}/lists`, () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
       http.get(`*/api/organizations/${ACME.id}/lists/${LIST_ID}`, () =>
         HttpResponse.json(NEWS)
       ),
