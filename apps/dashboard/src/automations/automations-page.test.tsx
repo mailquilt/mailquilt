@@ -225,7 +225,7 @@ describe("automations index page", () => {
     expect(within(table).queryByText("New contact welcome")).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: "All" }));
-    fireEvent.change(screen.getByLabelText("Filter automations"), {
+    fireEvent.change(screen.getByLabelText("Search automations"), {
       target: { value: "welcome" },
     });
     expect(within(table).getByText("New contact welcome")).toBeTruthy();
