@@ -125,10 +125,12 @@ describe("Accept invitation page", () => {
 
         return HttpResponse.json({
           id: "org_01h455vb4pex5vsknk084sn02q",
+          legalFooter: null,
           name: "Fernhill Coffee",
           onboardingGoal: null,
           ownBillingAccount: false,
           postalAddress: null,
+          recipientLocale: "en",
           role: "admin",
           suspendedAt: null,
           suspendedReason: null,
@@ -193,10 +195,12 @@ describe("Accept invitation page", () => {
         return HttpResponse.json(
           {
             id: "org_01h455vb4pex5vsknk084sn02q",
+            legalFooter: null,
             name: "Fernhill Coffee",
             onboardingGoal: null,
             ownBillingAccount: false,
             postalAddress: null,
+            recipientLocale: "en",
             role: "admin",
             suspendedAt: null,
             suspendedReason: null,
@@ -368,10 +372,12 @@ describe("Accept invitation page", () => {
 
         return HttpResponse.json({
           id: "org_01h455vb4pex5vsknk084sn02q",
+          legalFooter: null,
           name: "Fernhill Coffee",
           onboardingGoal: null,
           ownBillingAccount: false,
           postalAddress: null,
+          recipientLocale: "en",
           role: "admin",
           suspendedAt: null,
           suspendedReason: null,
@@ -593,10 +599,12 @@ describe("Accept invitation page", () => {
 
         return HttpResponse.json({
           id: "org_01h455vb4pex5vsknk084sn02q",
+          legalFooter: null,
           name: "Fernhill Coffee",
           onboardingGoal: null,
           ownBillingAccount: false,
           postalAddress: null,
+          recipientLocale: "en",
           role: "admin",
           suspendedAt: null,
           suspendedReason: null,

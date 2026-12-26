@@ -5,6 +5,7 @@ import type {
   OnboardingGoal,
   Organization,
   OrganizationId,
+  RecipientLocale,
   Role,
   SidebarCounts,
   TrackingDomainCheck,
@@ -116,6 +117,15 @@ export class Organizations extends Context.Service<
     readonly updatePostalAddress: (
       postalAddress: string
     ) => Effect.Effect<
+      Organization,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /** Saves the recipient-facing locale and optional legal footer for the current Organization, rechecking acting admin/owner under lock. */
+    readonly updateRecipientSettings?: (settings: {
+      readonly legalFooter: string | null;
+      readonly recipientLocale: RecipientLocale;
+    }) => Effect.Effect<
       Organization,
       OrganizationNotFound | InsufficientRole,
       CurrentOrganization | CurrentUser
@@ -672,6 +682,31 @@ export const updatePostalAddress = (postalAddress: string) =>
         organizationId,
         properties: {},
       });
+    }
+
+    return updated;
+  });
+
+/** Saves the Organization's recipient-facing locale and optional legal footer (admin or owner). */
+export const updateRecipientSettings = (settings: {
+  readonly legalFooter: string | null;
+  readonly recipientLocale: RecipientLocale;
+}) =>
+  Effect.gen(function* saveRecipientSettings() {
+    const organizations = yield* Organizations;
+    const organizationId = yield* currentOrganizationId;
+
+    if (organizations.updateRecipientSettings === undefined) {
+      return yield* Effect.die(
+        new Error("Organizations.updateRecipientSettings is not implemented")
+      );
+    }
+
+    const updated = yield* organizations.updateRecipientSettings(settings);
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isSome(signupCache)) {
+      signupCache.value.invalidateOrganization(organizationId);
     }
 
     return updated;

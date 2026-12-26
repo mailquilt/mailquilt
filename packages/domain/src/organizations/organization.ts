@@ -1,5 +1,9 @@
 import { Schema } from "effect";
 
+import {
+  LegalFooter,
+  RecipientLocaleSchema,
+} from "../i18n/recipient-locales.ts";
 import { OrganizationIdSchema } from "../ids.ts";
 import {
   DnsHostSchema,
@@ -93,6 +97,10 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   name: OrganizationName,
   /** Where it can be reached by post, or `null` until a member adds it. Campaigns can't be sent without it. */
   postalAddress: Schema.NullOr(PostalAddress),
+  /** Recipient-facing BCP-47 locale for email footers, confirmation emails, and public pages. */
+  recipientLocale: RecipientLocaleSchema,
+  /** Optional statutory legal disclosure lines (such as a German § 5 DDG Impressum) appended to marketing and confirmation emails. */
+  legalFooter: Schema.NullOr(LegalFooter),
   /** Optional onboarding goal selected during setup, or `null` when skipped. */
   onboardingGoal: Schema.NullOr(OnboardingGoalSchema),
   /** Custom hostname used for open and click tracking URLs, or `null` when unset. Required on hosted installs to enable tracking. */

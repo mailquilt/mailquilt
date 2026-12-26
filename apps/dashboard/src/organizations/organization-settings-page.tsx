@@ -1,11 +1,21 @@
 import { Banner, Button, LinkButton } from "@cloudflare/kumo";
 import {
+  GERMAN_IMPRESSUM_TEMPLATE,
+  hasRole,
+  OptionalLegalFooter,
   OrganizationName,
   PostalAddress,
   RECENT_SIGN_IN_WINDOW_MINUTES,
-  hasRole,
+  RECIPIENT_LOCALE_CATALOG,
+  RECIPIENT_LOCALE_INFO,
+  RecipientLocaleSchema,
 } from "@repo/domain";
-import type { CampaignId, Organization, SecurityEventId } from "@repo/domain";
+import type {
+  CampaignId,
+  Organization,
+  RecipientLocale,
+  SecurityEventId,
+} from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import { Schema } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
@@ -20,7 +30,7 @@ import {
   RecentSignInDisclosure,
   RecentSignInErrorBanner,
 } from "../auth/recent-sign-in-notice.tsx";
-import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
+import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
@@ -31,6 +41,8 @@ import { BusyButton } from "../layout/busy-button.tsx";
 import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { UnderlineTabs } from "../layout/tabs.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -45,6 +57,7 @@ import {
   useDeleteOrganization,
   useUpdateOrganizationName,
   useUpdatePostalAddress,
+  useUpdateRecipientSettings,
 } from "./organizations.tsx";
 import {
   PostalAddressFooterPreview,
@@ -253,15 +266,13 @@ const PostalAddressSection = ({
     }
   }, [form, isDirty, synced.draft, update.isPending]);
 
-  const typed = useStore(form.store, (state) => state.values.postalAddress);
-
   if (!canManage) {
     return (
       <SettingsSection
         about="Anti-spam laws ask every marketing email to say where you can be reached by post, so each campaign ends with it."
         title="Postal address"
       >
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-2">
           {organization.postalAddress === null ? (
             <p className="text-sm text-kumo-subtle">
               No postal address set yet.
@@ -271,10 +282,6 @@ const PostalAddressSection = ({
               {organization.postalAddress}
             </p>
           )}
-          <PostalAddressFooterPreview
-            name={organization.name}
-            postalAddress={organization.postalAddress ?? ""}
-          />
           <p className="text-sm text-kumo-subtle">
             Only an organization owner or admin can change the postal address.
           </p>
@@ -324,14 +331,318 @@ const PostalAddressSection = ({
             />
           )}
         </form.Field>
-        <PostalAddressFooterPreview
-          name={organization.name}
-          postalAddress={typed}
-        />
         {update.isError ? (
           <Banner
             role="alert"
             title={postalAddressErrorMessage(update.error)}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </SettingsSection>
+  );
+};
+
+const formatLocaleLabel = (locale: RecipientLocale) => {
+  const info = RECIPIENT_LOCALE_INFO[locale];
+
+  return info.nativeName === info.englishName
+    ? info.nativeName
+    : `${info.nativeName} (${info.englishName})`;
+};
+
+const RECIPIENT_LOCALE_OPTIONS: readonly SearchablePickerOption[] =
+  RECIPIENT_LOCALE_CATALOG.map((entry) => ({
+    detail: entry.dir === "rtl" ? "RTL" : entry.code,
+    id: entry.code,
+    label: formatLocaleLabel(entry.code),
+    searchText: `${entry.nativeName} ${entry.englishName} ${entry.code}${entry.dir === "rtl" ? " rtl right-to-left" : ""}`,
+  }));
+
+const RecipientSettingsForm = Schema.Struct({
+  legalFooter: OptionalLegalFooter,
+  recipientLocale: RecipientLocaleSchema,
+});
+
+const recipientSettingsErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t save the recipient settings. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can change recipient language and legal footer settings.",
+    },
+  });
+
+const RecipientSettingsSection = ({
+  organization,
+}: {
+  readonly organization: Organization;
+}) => {
+  const canManage = hasRole(organization.role, "admin");
+  const update = useUpdateRecipientSettings(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const localeLabelId = useId();
+  const localeDescriptionId = useId();
+  const legalAreaRef = useRef<HTMLTextAreaElement>(null);
+
+  const synced = useSyncedDraft(
+    {
+      legalFooter: organization.legalFooter ?? "",
+      recipientLocale: organization.recipientLocale,
+    },
+    {
+      isEqual: (a, b) =>
+        a.recipientLocale === b.recipientLocale &&
+        a.legalFooter === b.legalFooter,
+      resetKey: organization.id,
+    }
+  );
+
+  const form = useForm({
+    defaultValues: synced.draft,
+    onSubmit: ({ value }) => {
+      if (update.isPending) {
+        return;
+      }
+
+      const decoded = Schema.decodeSync(RecipientSettingsForm)(value);
+
+      const normalizedLegalFooter =
+        decoded.legalFooter === "" ? null : decoded.legalFooter;
+
+      update.mutate(
+        {
+          legalFooter: normalizedLegalFooter,
+          recipientLocale: decoded.recipientLocale,
+        },
+        {
+          onSuccess: (saved) => {
+            const next = {
+              legalFooter: saved.legalFooter ?? "",
+              recipientLocale: saved.recipientLocale,
+            };
+
+            synced.markSaved(next);
+            form.reset(next);
+            toasts.add({ title: "Saved recipient language and legal footer" });
+          },
+        }
+      );
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(RecipientSettingsForm) },
+  });
+
+  const isDirty = useStore(form.store, (state) => state.isDirty);
+
+  useEffect(() => {
+    if (isDirty || update.isPending) {
+      return;
+    }
+
+    if (
+      form.state.values.recipientLocale !== synced.draft.recipientLocale ||
+      form.state.values.legalFooter !== synced.draft.legalFooter
+    ) {
+      form.reset(synced.draft);
+    }
+  }, [form, isDirty, synced.draft, update.isPending]);
+
+  const selectedLocale = useStore(
+    form.store,
+    (state) => state.values.recipientLocale
+  );
+
+  const typedLegalFooter = useStore(
+    form.store,
+    (state) => state.values.legalFooter
+  );
+
+  const selectedInfo = RECIPIENT_LOCALE_INFO[selectedLocale];
+
+  if (!canManage) {
+    const currentInfo = RECIPIENT_LOCALE_INFO[organization.recipientLocale];
+
+    return (
+      <SettingsSection
+        about="Sets the language and writing direction for email footers, confirmation emails, and public unsubscribe, preference, confirmation, and signup pages. Add optional regional disclosures such as a German § 5 DDG Impressum."
+        title="Recipient language & legal footer"
+      >
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-1">
+            <p className="text-xs font-medium text-kumo-subtle">
+              Recipient language
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-medium text-kumo-strong">
+                {formatLocaleLabel(organization.recipientLocale)}
+              </p>
+              {currentInfo.dir === "rtl" ? <SquareChip>RTL</SquareChip> : null}
+            </div>
+          </div>
+          <div className="flex flex-col gap-1">
+            <p className="text-xs font-medium text-kumo-subtle">
+              Legal footer / Impressum
+            </p>
+            {organization.legalFooter === null ? (
+              <p className="text-sm text-kumo-subtle">No legal footer set.</p>
+            ) : (
+              <p
+                className="text-sm whitespace-pre-line text-kumo-strong"
+                dir={currentInfo.dir}
+              >
+                {organization.legalFooter}
+              </p>
+            )}
+          </div>
+          <PostalAddressFooterPreview
+            caption="Localized campaign footer preview"
+            legalFooter={organization.legalFooter}
+            locale={organization.recipientLocale}
+            name={organization.name}
+            postalAddress={organization.postalAddress ?? ""}
+          />
+          <p className="text-sm text-kumo-subtle">
+            Only an organization owner or admin can change recipient language
+            and legal footer settings.
+          </p>
+        </div>
+      </SettingsSection>
+    );
+  }
+
+  return (
+    <SettingsSection
+      about="Sets the language and writing direction for email footers, confirmation emails, and public unsubscribe, preference, confirmation, and signup pages. Add optional regional disclosures such as a German § 5 DDG Impressum."
+      footer={
+        <BusyButton
+          busy={update.isPending}
+          busyLabel="Saving…"
+          form={formId}
+          type="submit"
+          variant="primary"
+        >
+          Save changes
+        </BusyButton>
+      }
+      title="Recipient language & legal footer"
+    >
+      <form
+        className="flex flex-col gap-5"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="text-base font-medium text-kumo-default"
+              id={localeLabelId}
+            >
+              Recipient language
+            </span>
+            {selectedInfo.dir === "rtl" ? <SquareChip>RTL</SquareChip> : null}
+          </div>
+          <p className="text-sm text-kumo-subtle" id={localeDescriptionId}>
+            {selectedInfo.dir === "rtl"
+              ? "Right-to-left layout is enabled for email footers, confirmation emails, and public pages."
+              : "Applies to recipient-facing emails and public pages. Does not change the dashboard language."}
+          </p>
+          <form.Field
+            listeners={{
+              onChange: () => {
+                if (update.isError) {
+                  update.reset();
+                }
+              },
+            }}
+            name="recipientLocale"
+          >
+            {(field) => (
+              <SearchablePicker
+                aria-describedby={localeDescriptionId}
+                aria-labelledby={localeLabelId}
+                contentClassName="w-[min(22rem,calc(100vw-2rem))]"
+                disabled={update.isPending}
+                emptyMessage="No matching languages"
+                itemPlural="languages"
+                itemSingular="language"
+                label="Recipient language"
+                mode="single"
+                name="recipientLocale"
+                onSelect={(nextId) => {
+                  const decoded = Schema.decodeUnknownSync(
+                    RecipientLocaleSchema
+                  )(nextId);
+
+                  field.handleChange(decoded);
+                }}
+                options={RECIPIENT_LOCALE_OPTIONS}
+                searchPlaceholder="Search 50 languages"
+                triggerClassName="w-full max-sm:h-11 pointer-coarse:h-11"
+                triggerValue={formatLocaleLabel(field.state.value)}
+                value={field.state.value}
+              />
+            )}
+          </form.Field>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <form.Field
+            listeners={{
+              onChange: () => {
+                if (update.isError) {
+                  update.reset();
+                }
+              },
+            }}
+            name="legalFooter"
+          >
+            {(field) => (
+              <FormField
+                areaRef={legalAreaRef}
+                description="Optional statutory disclosures appended beneath your postal address in marketing and confirmation emails (up to 2,000 characters). Leave empty to omit."
+                dir={selectedInfo.dir}
+                disabled={update.isPending}
+                field={field}
+                label="Legal footer / Impressum"
+                rows={5}
+              />
+            )}
+          </form.Field>
+          <div>
+            <Button
+              className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+              disabled={update.isPending}
+              onClick={() => {
+                if (update.isError) {
+                  update.reset();
+                }
+
+                form.setFieldValue("legalFooter", GERMAN_IMPRESSUM_TEMPLATE);
+                legalAreaRef.current?.focus();
+              }}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Insert § 5 DDG Impressum template
+            </Button>
+          </div>
+        </div>
+
+        <PostalAddressFooterPreview
+          caption="Localized campaign footer preview"
+          legalFooter={typedLegalFooter}
+          locale={selectedLocale}
+          name={organization.name}
+          postalAddress={organization.postalAddress ?? ""}
+        />
+        {update.isError ? (
+          <Banner
+            role="alert"
+            title={recipientSettingsErrorMessage(update.error)}
             variant="error"
           />
         ) : null}
@@ -722,6 +1033,7 @@ const SettingsTabPanel = ({
           organization={organization}
         />
         <PostalAddressSection organization={organization} />
+        <RecipientSettingsSection organization={organization} />
         <TrackingDomainSection
           hosted={hosted}
           organization={organization}

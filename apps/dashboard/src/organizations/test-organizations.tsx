@@ -37,10 +37,12 @@ export const TestOrganizationsProvider = ({
 
 export const ACME = {
   id: "org_01h455vb4pex5vsknk084sn02q",
+  legalFooter: null,
   name: "Acme Newsletter",
   onboardingGoal: null,
   ownBillingAccount: true,
   postalAddress: "14 Mill Lane\nBristol BS1 4XE",
+  recipientLocale: "en",
   role: "owner",
   suspendedAt: null,
   suspendedReason: null,
@@ -51,10 +53,12 @@ export const ACME = {
 
 export const BOLT = {
   id: "org_01h455vb4pex5vsknk084sn02r",
+  legalFooter: null,
   name: "Bolt Weekly",
   onboardingGoal: null,
   ownBillingAccount: true,
   postalAddress: null,
+  recipientLocale: "en",
   role: "owner",
   suspendedAt: null,
   suspendedReason: null,
@@ -65,10 +69,12 @@ export const BOLT = {
 
 export const LATE = {
   id: "org_01h455vb4pex5vsknk084sn02s",
+  legalFooter: null,
   name: "Late Gazette",
   onboardingGoal: null,
   ownBillingAccount: true,
   postalAddress: null,
+  recipientLocale: "en",
   role: "owner",
   suspendedAt: null,
   suspendedReason: null,

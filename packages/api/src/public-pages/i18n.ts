@@ -1,0 +1,92 @@
+import { DEFAULT_RECIPIENT_LOCALE } from "@repo/domain";
+import type { AddressFlag, RecipientLocale } from "@repo/domain";
+
+import { interpolateText } from "./i18n-types.ts";
+import type { PublicPagesCopy } from "./i18n-types.ts";
+import { ASIA_AFRICA_COPY } from "./locales/asia-africa.ts";
+import { EUROPE_EAST_RTL_COPY } from "./locales/europe-east-rtl.ts";
+import { EUROPE_WEST_NORTH_COPY } from "./locales/europe-west-north.ts";
+
+export { interpolateNodes, interpolateText } from "./i18n-types.ts";
+
+export type { PublicPagesCopy } from "./i18n-types.ts";
+
+/** Server-only dictionary of recipient-facing public-page copy for all 50 supported locales. */
+export const PUBLIC_PAGES_COPY: Readonly<
+  Record<RecipientLocale, PublicPagesCopy>
+> = {
+  ...EUROPE_WEST_NORTH_COPY,
+  ...EUROPE_EAST_RTL_COPY,
+  ...ASIA_AFRICA_COPY,
+};
+
+/** Returns the server-only public-page copy dictionary for `locale` (defaulting to `"en"`). */
+export const publicPagesCopy = (
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => PUBLIC_PAGES_COPY[locale];
+
+const MAX_HEADING_LISTS = 3;
+
+/** Joins one or more List names using the locale's conjunction, or returns the fallback phrase when empty. */
+export const formatListNames = (
+  names: readonly string[],
+  copy: PublicPagesCopy
+) => {
+  if (names.length === 0) {
+    return copy.common.theseEmails;
+  }
+
+  if (names.length === 1) {
+    return names[0] ?? "";
+  }
+
+  return interpolateText(copy.common.listAnd, {
+    a: names.slice(0, -1).join(", "),
+    b: names.at(-1) ?? "",
+  });
+};
+
+/** Joins up to `MAX_HEADING_LISTS` List names for page headings, collapsing extra Lists into a localized remainder count. */
+export const formatHeadingListNames = (
+  names: readonly string[],
+  copy: PublicPagesCopy
+) => {
+  if (names.length <= MAX_HEADING_LISTS) {
+    return formatListNames(names, copy);
+  }
+
+  return interpolateText(copy.common.listMore, {
+    count: names.length - MAX_HEADING_LISTS,
+    shown: names.slice(0, MAX_HEADING_LISTS).join(", "),
+  });
+};
+
+/** Localized inline signup validation error message for a blocked `AddressFlag`. */
+export const signupBlockedMessageForLocale = (
+  reason: AddressFlag,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const { signup } = publicPagesCopy(locale);
+
+  if (reason === "role") {
+    return signup.blockedRoleError;
+  }
+
+  if (reason === "disposable") {
+    return signup.blockedDisposableError;
+  }
+
+  if (reason === "no_mx") {
+    return signup.blockedNoMxError;
+  }
+
+  if (reason === "vendor-catch-all") {
+    return signup.blockedCatchAllError;
+  }
+
+  if (reason === "vendor-invalid") {
+    return signup.blockedInvalidError;
+  }
+
+  return signup.blockedUnknownError;
+};

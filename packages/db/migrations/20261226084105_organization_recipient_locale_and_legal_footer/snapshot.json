@@ -1,0 +1,118 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "1bad3ae6-bef7-4c8a-ae47-6cbaa99a28eb",
+  "prevIds": ["1f8917d7-690e-454e-aa38-50132499d0a2"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "recipient_locale"
+      ],
+      "writes": [
+        "s|col|public.organizations.recipient_locale",
+        "n|col|public.organizations.recipient_locale",
+        "e|col|public.organizations.recipient_locale"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "organizations", "legal_footer"],
+      "writes": [
+        "s|col|public.organizations.legal_footer",
+        "n|col|public.organizations.legal_footer",
+        "e|col|public.organizations.legal_footer"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_recipient_locale_check",
+        "n|ck|public.organizations.organizations_recipient_locale_check",
+        "e|ck|public.organizations.organizations_recipient_locale_check",
+        "n|con|public.organizations.organizations_recipient_locale_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.recipient_locale"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_legal_footer_check",
+        "n|ck|public.organizations.organizations_legal_footer_check",
+        "e|ck|public.organizations.organizations_legal_footer_check",
+        "n|con|public.organizations.organizations_legal_footer_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.legal_footer"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "recipient_locale",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'en'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "legal_footer",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_recipient_locale_check",
+        "value": "\"recipient_locale\" ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$' and char_length(\"recipient_locale\") <= 35",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_legal_footer_check",
+        "value": "\"legal_footer\" is null or (char_length(\"legal_footer\") > 0 and char_length(\"legal_footer\") <= 2000)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

@@ -103,19 +103,33 @@ describe("Organization settings", () => {
     expect(saves).toBe(0);
   });
 
-  it("shows how every campaign's footer reads with the address as it's typed", async () => {
+  it("renders one consolidated campaign footer preview on Settings and updates it after saving the postal address", async () => {
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.put(POSTAL_ADDRESS, () =>
+        HttpResponse.json({
+          ...BOLT,
+          postalAddress: "1 Main Street\n\nSpringfield",
+        })
+      )
     );
     renderWithOrganizations(<Page />);
 
-    const caption = await screen.findByText("How it ends every campaign");
+    const caption = await screen.findByText(
+      "Localized campaign footer preview"
+    );
+
+    expect(screen.queryByText("How it ends every campaign")).toBeNull();
+    expect(screen.getAllByRole("figure")).toHaveLength(1);
+
     const footer = caption.closest("figure") ?? caption;
 
     expect(footer.textContent).toContain("Your postal address goes here");
 
     await typeAddress("1 Main Street\n\nSpringfield");
+    save();
 
+    await screen.findByText("Saved the postal address");
     expect(footer.textContent).toContain(
       "Bolt Weekly, 1 Main Street, Springfield"
     );
@@ -141,7 +155,7 @@ describe("Organization settings", () => {
 
     await typeAddress("1 Main Street, Springfield");
 
-    expect(screen.queryByRole("alert")).toBeNull();
+    await expect.poll(() => screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows tracking domain summary states (not configured, awaiting CNAME, and DNS mismatch) linking to /settings/tracking-domain", async () => {
@@ -596,5 +610,195 @@ describe("Organization settings", () => {
       addressAfterSave: "2 New Lane",
       dirtyNameAfterRefetch: "Dirty Local Name",
     });
+  });
+
+  it("lets admins pick a recipient locale, insert the § 5 DDG Impressum template, preview RTL, and save", async () => {
+    const saved: unknown[] = [];
+
+    const RECIPIENT_SETTINGS = `*/api/organizations/${BOLT.id}/recipient-settings`;
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([
+          { ...BOLT, postalAddress: "Musterstraße 1\n10115 Berlin" },
+        ])
+      ),
+      http.put(RECIPIENT_SETTINGS, async ({ request }) => {
+        const body = await request.json();
+
+        saved.push(body);
+
+        return HttpResponse.json({
+          ...BOLT,
+          legalFooter: "Angaben gemäß § 5 DDG\nMusterfirma GmbH",
+          postalAddress: "Musterstraße 1\n10115 Berlin",
+          recipientLocale: "de",
+        });
+      })
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const section = await screen.findByRole("region", {
+      name: "Recipient language & legal footer",
+    });
+
+    fireEvent.click(
+      within(section).getByRole("button", { name: /Recipient language/u })
+    );
+
+    const search = await screen.findByRole("combobox", {
+      name: "Search recipient language",
+    });
+
+    fireEvent.change(search, { target: { value: "Arabic" } });
+    fireEvent.click(
+      await screen.findByRole("option", { name: /العربية \(Arabic\)/u })
+    );
+
+    const previewBox = section.querySelector<HTMLElement>("[lang='ar']");
+
+    expect({
+      rtlChip: within(section).getByText("RTL").textContent,
+      rtlDir: previewBox?.getAttribute("dir"),
+      rtlText: previewBox?.textContent?.includes("إلغاء الاشتراك"),
+    }).toStrictEqual({
+      rtlChip: "RTL",
+      rtlDir: "rtl",
+      rtlText: true,
+    });
+
+    fireEvent.click(
+      within(section).getByRole("button", { name: /Recipient language/u })
+    );
+
+    const searchDe = await screen.findByRole("combobox", {
+      name: "Search recipient language",
+    });
+
+    fireEvent.change(searchDe, { target: { value: "Deutsch" } });
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Deutsch \(German\)/u })
+    );
+
+    fireEvent.click(
+      within(section).getByRole("button", {
+        name: "Insert § 5 DDG Impressum template",
+      })
+    );
+
+    const legalInput = within(section).getByRole<HTMLTextAreaElement>(
+      "textbox",
+      { name: "Legal footer / Impressum" }
+    );
+
+    const templateValue = legalInput.value;
+
+    fireEvent.change(legalInput, {
+      target: { value: "  Angaben gemäß § 5 DDG\nMusterfirma GmbH  " },
+    });
+
+    const germanPreview = section.querySelector<HTMLElement>("[lang='de']");
+
+    fireEvent.click(
+      within(section).getByRole("button", { name: "Save changes" })
+    );
+
+    await screen.findByText("Saved recipient language and legal footer");
+
+    expect({
+      germanPreviewHasImpressum: germanPreview?.textContent?.includes(
+        "Angaben gemäß § 5 DDG"
+      ),
+      germanPreviewHasUnsub: germanPreview?.textContent?.includes("Abmelden"),
+      saved,
+      templateHasDdg: templateValue.includes("Angaben gemäß § 5 DDG"),
+    }).toStrictEqual({
+      germanPreviewHasImpressum: true,
+      germanPreviewHasUnsub: true,
+      saved: [
+        {
+          legalFooter: "Angaben gemäß § 5 DDG\nMusterfirma GmbH",
+          recipientLocale: "de",
+        },
+      ],
+      templateHasDdg: true,
+    });
+  });
+
+  it("shows read-only recipient language and legal footer for non-admin members", async () => {
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([
+          {
+            ...BOLT,
+            legalFooter: "Angaben gemäß § 5 DDG",
+            postalAddress: "1 High Street",
+            recipientLocale: "ar",
+            role: "member",
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const section = await screen.findByRole("region", {
+      name: "Recipient language & legal footer",
+    });
+
+    expect({
+      hasLegal: within(section).getAllByText("Angaben gemäß § 5 DDG").length,
+      hasLocale: within(section).getByText("العربية (Arabic)").textContent,
+      hasRoleNote: within(section).getByText(
+        "Only an organization owner or admin can change recipient language and legal footer settings."
+      ).textContent,
+      hasRtl: within(section).getByText("RTL").textContent,
+      hasSave: within(section).queryByRole("button", { name: "Save changes" }),
+      previewFigures: screen.getAllByRole("figure").length,
+    }).toStrictEqual({
+      hasLegal: 2,
+      hasLocale: "العربية (Arabic)",
+      hasRoleNote:
+        "Only an organization owner or admin can change recipient language and legal footer settings.",
+      hasRtl: "RTL",
+      hasSave: null,
+      previewFigures: 1,
+    });
+  });
+
+  it("shows a clear length error when the legal footer exceeds 2,000 characters", async () => {
+    let saves = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.put(`*/api/organizations/${BOLT.id}/recipient-settings`, () => {
+        saves += 1;
+
+        return HttpResponse.json(BOLT);
+      })
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const section = await screen.findByRole("region", {
+      name: "Recipient language & legal footer",
+    });
+
+    const legalInput = within(section).getByRole("textbox", {
+      name: "Legal footer / Impressum",
+    });
+
+    fireEvent.change(legalInput, {
+      target: { value: "a".repeat(2001) },
+    });
+    fireEvent.click(
+      within(section).getByRole("button", { name: "Save changes" })
+    );
+
+    const alert = await within(section).findByRole("alert");
+
+    expect(alert.textContent).toBe("Use at most 2000 characters.");
+    expect(saves).toBe(0);
   });
 });

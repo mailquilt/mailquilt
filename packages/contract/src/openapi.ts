@@ -226,6 +226,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.updateName",
   "organizations.updateOnboardingGoal",
   "organizations.updatePostalAddress",
+  "organizations.updateRecipientSettings",
   "organizations.updateTrackingDomain",
   "organizations.verifyTrackingDomain",
   "providerConnections.configureMailgunWebhooks",
@@ -502,6 +503,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Sets or updates the physical postal address included in every Campaign footer. Requires admin or owner role.",
       summary: "Update postal address",
+    },
+  ],
+  [
+    "organizations.updateRecipientSettings",
+    {
+      description:
+        "Sets the Organization's recipient-facing locale (for email footers, confirmation emails, and public pages) and optional statutory legal footer lines. Requires admin or owner role.",
+      summary: "Update recipient language and legal footer",
     },
   ],
   [

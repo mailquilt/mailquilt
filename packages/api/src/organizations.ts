@@ -12,6 +12,7 @@ import {
   updateOnboardingGoal,
   updateOrganizationName,
   updatePostalAddress,
+  updateRecipientSettings,
   updateTrackingDomain,
   verifyTrackingDomain,
 } from "@repo/core";
@@ -63,6 +64,12 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("updatePostalAddress", ({ params, payload }) =>
         updatePostalAddress(payload.postalAddress).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("updateRecipientSettings", ({ params, payload }) =>
+        updateRecipientSettings(payload).pipe(
           asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )

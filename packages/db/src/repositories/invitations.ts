@@ -12,6 +12,7 @@ import {
   newMemberId,
   Organization,
   PendingInvitation,
+  resolveRecipientLocale,
   TrackingDomainCheck,
   UserIdSchema,
 } from "@repo/domain";
@@ -253,9 +254,11 @@ export const InvitationsLive = Layer.effect(
                 .select({
                   billingAccountOwnerUserId: billingAccounts.ownerUserId,
                   id: organizations.id,
+                  legalFooter: organizations.legalFooter,
                   name: organizations.name,
                   onboardingGoal: organizations.onboardingGoal,
                   postalAddress: organizations.postalAddress,
+                  recipientLocale: organizations.recipientLocale,
                   suspendedAt: organizations.suspendedAt,
                   suspendedReason: organizations.suspendedReason,
                   trackingDomain: organizations.trackingDomain,
@@ -289,6 +292,9 @@ export const InvitationsLive = Layer.effect(
                 ...organization,
                 ownBillingAccount:
                   organization.billingAccountOwnerUserId === input.userId,
+                recipientLocale: resolveRecipientLocale(
+                  organization.recipientLocale
+                ),
                 role: row.role,
                 suspendedAt:
                   organization.suspendedAt === null
@@ -461,9 +467,11 @@ export const InvitationsLive = Layer.effect(
                 const [organization] = yield* db
                   .select({
                     id: organizations.id,
+                    legalFooter: organizations.legalFooter,
                     name: organizations.name,
                     onboardingGoal: organizations.onboardingGoal,
                     postalAddress: organizations.postalAddress,
+                    recipientLocale: organizations.recipientLocale,
                     suspendedAt: organizations.suspendedAt,
                     suspendedReason: organizations.suspendedReason,
                     trackingDomain: organizations.trackingDomain,
@@ -492,6 +500,9 @@ export const InvitationsLive = Layer.effect(
                 const decoded = yield* decodeOrganization({
                   ...organization,
                   ownBillingAccount: false,
+                  recipientLocale: resolveRecipientLocale(
+                    organization.recipientLocale
+                  ),
                   role: row.role,
                   suspendedAt:
                     organization.suspendedAt === null

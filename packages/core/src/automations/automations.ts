@@ -608,6 +608,8 @@ export const sendAutomationStepTest = (
         organization.postalAddress === null
           ? null
           : postalAddressLine(organization.name, organization.postalAddress),
+      legalFooter: organization.legalFooter,
+      locale: organization.recipientLocale,
       preferencesUrl: "#preferences-preview",
       unsubscribeUrl: "#unsubscribe-preview",
     };
@@ -793,6 +795,8 @@ const buildAutomationStepEmail = (
       contactId: run.contactId,
       email: claim.contactEmail,
       fields: claim.contactFields,
+      legalFooter: claim.legalFooter,
+      locale: claim.recipientLocale,
       organizationId,
       preferencesUrl: preferences,
       unsubscribeUrl: unsubscribe,

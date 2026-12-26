@@ -410,6 +410,7 @@ export {
   updateOnboardingGoal,
   updateOrganizationName,
   updatePostalAddress,
+  updateRecipientSettings,
   updateTrackingDomain,
 } from "./organizations/organizations.ts";
 

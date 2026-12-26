@@ -445,10 +445,12 @@ export const makeBillingAccountMethods = (deps: {
 
               const created = yield* decodeOrganization({
                 id,
+                legalFooter: null,
                 name,
                 onboardingGoal,
                 ownBillingAccount: true,
                 postalAddress: null,
+                recipientLocale: "en",
                 role: "owner",
                 suspendedAt: null,
                 suspendedReason: null,

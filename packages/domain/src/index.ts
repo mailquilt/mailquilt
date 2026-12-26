@@ -160,10 +160,31 @@ export {
 export type { AutoPauseReason } from "./campaigns/campaign-guardrails.ts";
 
 export {
+  normalizeLegalFooter,
   postalAddressLine,
+  withDocumentLocaleHtml,
   withFooterHtml,
   withFooterText,
 } from "./campaigns/campaign-footer.ts";
+
+export { RECIPIENT_CONFIRMATION_EMAIL_COPY } from "./i18n/confirmation-email-copy.ts";
+
+export { RECIPIENT_EMAIL_FOOTER_COPY } from "./i18n/email-footer-copy.ts";
+
+export {
+  DEFAULT_RECIPIENT_LOCALE,
+  GERMAN_IMPRESSUM_TEMPLATE,
+  LegalFooter,
+  OptionalLegalFooter,
+  RECIPIENT_LOCALE_CATALOG,
+  RECIPIENT_LOCALE_INFO,
+  RECIPIENT_LOCALES,
+  RecipientLocaleSchema,
+  resolveRecipientLocale,
+  textDirectionOf,
+} from "./i18n/recipient-locales.ts";
+
+export type { RecipientLocale } from "./i18n/recipient-locales.ts";
 
 export {
   scheduledInstant,
@@ -626,6 +647,7 @@ export {
   DEFAULT_CONFIRMATION_BODY,
   DEFAULT_CONFIRMATION_BUTTON_LABEL,
   DEFAULT_CONFIRMATION_SUBJECT,
+  resolveConfirmationEmailCopy,
 } from "./lists/confirmation-email.ts";
 
 /**

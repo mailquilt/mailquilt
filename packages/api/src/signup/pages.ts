@@ -4,13 +4,19 @@ import {
   TURNSTILE_SCRIPT_URL,
 } from "@repo/core";
 import type { PublicSignupForm } from "@repo/core";
-import {
-  DEFAULT_SIGNUP_CONFIRMATION_MESSAGE,
-  DEFAULT_SIGNUP_SUCCESS_MESSAGE,
+import { DEFAULT_RECIPIENT_LOCALE } from "@repo/domain";
+import type {
+  EmailTypoSuggestion,
+  RecipientLocale,
+  SignupFormChallenge,
 } from "@repo/domain";
-import type { EmailTypoSuggestion, SignupFormChallenge } from "@repo/domain";
 import { createElement as h, Fragment } from "react";
 
+import {
+  interpolateNodes,
+  interpolateText,
+  publicPagesCopy,
+} from "../public-pages/i18n.ts";
 import { page } from "../public-pages/shell.ts";
 import type { PublicPageFooter } from "../public-pages/shell.ts";
 import { SIGNUP_TYPO_SCRIPT_PATH } from "./typo-script.ts";
@@ -18,6 +24,8 @@ import { SIGNUP_TYPO_SCRIPT_PATH } from "./typo-script.ts";
 const TURNSTILE_HEAD = `<script src="${TURNSTILE_SCRIPT_URL}" async defer></script>`;
 
 const SIGNUP_TYPO_HEAD = `<script src="${SIGNUP_TYPO_SCRIPT_PATH}" defer></script>`;
+
+const DEFAULT_ENGLISH_BUTTON_LABEL = "Subscribe";
 
 /** Hosted signup page for a List, with Turnstile or a hidden honeypot field. */
 export const signupFormPage = ({
@@ -38,8 +46,17 @@ export const signupFormPage = ({
   readonly form: PublicSignupForm;
   readonly formError?: string | undefined;
   readonly typoSuggestion?: EmailTypoSuggestion | undefined;
-}) =>
-  page({
+}) => {
+  const locale = form.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+  const copy = publicPagesCopy(locale);
+
+  const buttonLabel =
+    locale !== DEFAULT_RECIPIENT_LOCALE &&
+    form.buttonLabel === DEFAULT_ENGLISH_BUTTON_LABEL
+      ? copy.signup.defaultButtonLabel
+      : form.buttonLabel;
+
+  return page({
     block: "empty",
     body: h(
       Fragment,
@@ -54,7 +71,7 @@ export const signupFormPage = ({
           h(
             "label",
             { className: "mq-signup-label", htmlFor: "signup-email" },
-            "Email address"
+            copy.signup.emailLabel
           ),
           h("input", {
             "aria-describedby":
@@ -68,7 +85,7 @@ export const signupFormPage = ({
             defaultValue: email ?? "",
             id: "signup-email",
             name: "email",
-            placeholder: "you@example.com",
+            placeholder: copy.signup.emailPlaceholder,
             required: true,
             type: "email",
           }),
@@ -101,7 +118,7 @@ export const signupFormPage = ({
               h(
                 "label",
                 null,
-                "Leave this field empty",
+                copy.signup.honeypotLabel,
                 h("input", {
                   autoComplete: "off",
                   name: challenge.fieldName,
@@ -124,13 +141,17 @@ export const signupFormPage = ({
         h(
           Button,
           { className: "mq-public-action", type: "submit", variant: "primary" },
-          form.buttonLabel
+          buttonLabel
         ),
         h(
           "div",
           {
             "aria-live": "polite",
             className: "mq-signup-typo-slot",
+            "data-did-you-mean": copy.signup.typoDidYouMean,
+            "data-keep": copy.signup.typoKeep,
+            "data-updated-to": copy.signup.typoUpdatedTo,
+            "data-use-domain": copy.signup.typoUseDomain,
             id: "signup-typo-slot",
           },
           typoSuggestion === undefined
@@ -151,9 +172,13 @@ export const signupFormPage = ({
                 h(
                   "span",
                   { className: "mq-signup-typo-text" },
-                  "Did you mean ",
-                  h("strong", null, typoSuggestion.suggested),
-                  "?"
+                  ...interpolateNodes(copy.signup.typoDidYouMean, {
+                    email: h(
+                      "strong",
+                      { dir: "ltr", key: "suggested" },
+                      typoSuggestion.suggested
+                    ),
+                  })
                 ),
                 h(
                   "div",
@@ -167,7 +192,9 @@ export const signupFormPage = ({
                       type: "submit",
                       value: "use_suggested",
                     },
-                    `Use ${typoSuggestion.suggestedDomain}`
+                    interpolateText(copy.signup.typoUseDomain, {
+                      domain: typoSuggestion.suggestedDomain,
+                    })
                   ),
                   h(
                     "button",
@@ -178,7 +205,7 @@ export const signupFormPage = ({
                       type: "submit",
                       value: "keep",
                     },
-                    "Keep"
+                    copy.signup.typoKeep
                   )
                 )
               )
@@ -190,9 +217,11 @@ export const signupFormPage = ({
         ? `${TURNSTILE_HEAD}${SIGNUP_TYPO_HEAD}`
         : SIGNUP_TYPO_HEAD,
     footer,
+    locale,
     sender: form.organizationName,
     title: form.heading ?? form.listName,
   });
+};
 
 /**
  * Confirmation page shown after submitting a signup form. Never reveals
@@ -202,9 +231,12 @@ export const submittedSignupPage = (
   form: PublicSignupForm,
   footer?: PublicPageFooter
 ) => {
+  const locale = form.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+  const copy = publicPagesCopy(locale);
+
   const defaultMessage = form.doubleOptIn
-    ? DEFAULT_SIGNUP_CONFIRMATION_MESSAGE
-    : DEFAULT_SIGNUP_SUCCESS_MESSAGE;
+    ? copy.signup.defaultSuccessDouble
+    : copy.signup.defaultSuccessSingle;
 
   const body = form.doubleOptIn
     ? h(
@@ -214,7 +246,9 @@ export const submittedSignupPage = (
         h(
           "p",
           null,
-          `Don’t see the email? Check your spam or junk folder. Confirmation links expire after ${CONFIRMATION_TOKEN_LIFETIME_DAYS} days.`
+          interpolateText(copy.signup.spamHint, {
+            days: CONFIRMATION_TOKEN_LIFETIME_DAYS,
+          })
         )
       )
     : h("p", null, form.successMessage ?? defaultMessage);
@@ -223,43 +257,68 @@ export const submittedSignupPage = (
     block: "full",
     body,
     footer,
+    locale,
     sender: form.organizationName,
-    tabTitle: "Submitted —",
-    title: form.doubleOptIn ? "Check your email" : "You’re subscribed",
+    tabTitle: copy.signup.submittedTabTitle,
+    title: form.doubleOptIn
+      ? copy.signup.submittedTitleDouble
+      : copy.signup.submittedTitleSingle,
   });
 };
 
 /** Shown when a signup slug doesn't exist or its signup form is unpublished. */
-export const notFoundSignupPage = (footer?: PublicPageFooter) =>
-  page({
+export const notFoundSignupPage = (
+  footer?: PublicPageFooter,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const copy = publicPagesCopy(locale);
+
+  return page({
     block: "empty",
-    body: h("p", null, "This signup page isn’t available."),
+    body: h("p", null, copy.signup.notFoundBody),
     footer,
-    title: "Signup page not found",
+    locale,
+    title: copy.signup.notFoundTitle,
   });
+};
 
 /** Shown when an IP exceeds the 10-per-minute signup form submission rate limit. */
-export const rateLimitedSignupPage = (footer?: PublicPageFooter) =>
-  page({
+export const rateLimitedSignupPage = (
+  footer?: PublicPageFooter,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const copy = publicPagesCopy(locale);
+
+  return page({
     block: "empty",
-    body: h("p", null, "Too many attempts. Please try again in a moment."),
+    body: h("p", null, copy.signup.rateLimitedBody),
     footer,
-    title: "Slow down a little",
+    locale,
+    title: copy.signup.rateLimitedTitle,
   });
+};
 
 /** Shown when an unexpected server error occurs while loading or submitting. */
-export const failedSignupPage = (action: string, footer?: PublicPageFooter) =>
-  page({
+export const failedSignupPage = (
+  action: string,
+  footer?: PublicPageFooter,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const copy = publicPagesCopy(locale);
+
+  return page({
     body: h(
       Fragment,
       null,
-      h("p", null, "Nothing changed. Try again in a moment."),
+      h("p", null, copy.common.nothingChanged),
       h(
         LinkButton,
         { className: "mq-public-action", href: action, variant: "primary" },
-        "Try again"
+        copy.common.tryAgain
       )
     ),
     footer,
-    title: "This page didn’t load",
+    locale,
+    title: copy.common.pageDidntLoad,
   });
+};

@@ -8,12 +8,14 @@ import type {
   ContactFields,
   ContactId,
   OrganizationId,
+  RecipientLocale,
   StepId,
 } from "@repo/domain";
 import {
   compileHtmlMergeTags,
   compileSubjectMergeTags,
   compileTextMergeTags,
+  DEFAULT_RECIPIENT_LOCALE,
   escapeHtml,
   findLastClosingBodyIndex,
   MAX_MERGE_TAG_HTML_LENGTH,
@@ -26,6 +28,7 @@ import {
   resolveCompiledHtmlMergeTag,
   resolveCompiledHtmlMergeTagValue,
   scanHtmlOpenTags,
+  withDocumentLocaleHtml,
   withFooterHtml,
   withFooterText,
 } from "@repo/domain";
@@ -926,6 +929,8 @@ const renderCompiledEmailForTarget = (
     readonly addressLine: string | null;
     readonly email: string;
     readonly fields: ContactFields;
+    readonly legalFooter?: string | null | undefined;
+    readonly locale?: RecipientLocale | undefined;
     readonly preferencesUrl: string;
     readonly trackingTarget: OpenTrackingTarget;
     readonly unsubscribeUrl: string;
@@ -1020,8 +1025,12 @@ const renderCompiledEmailForTarget = (
       }
     }
 
+    const locale = input.locale ?? DEFAULT_RECIPIENT_LOCALE;
+
     const footer = {
       addressLine: input.addressLine,
+      legalFooter: input.legalFooter,
+      locale,
       preferencesUrl: input.preferencesUrl,
       unsubscribeUrl: input.unsubscribeUrl,
     };
@@ -1041,13 +1050,13 @@ const renderCompiledEmailForTarget = (
 
     const insertion = `${footerHtml}${pixelHtml}`;
 
-    const html =
+    const mergedWithFooter =
       closingBodyIndex === undefined
         ? `${bodyHtml}${insertion}`
         : `${bodyHtml.slice(0, closingBodyIndex)}${insertion}${bodyHtml.slice(closingBodyIndex)}`;
 
     return {
-      html,
+      html: withDocumentLocaleHtml(mergedWithFooter, locale),
       subject,
       text: withFooterText(plainBody, footer),
     };
@@ -1066,6 +1075,8 @@ export const renderCompiledCampaignEmail = (
     readonly contactId: ContactId;
     readonly email: string;
     readonly fields: ContactFields;
+    readonly legalFooter?: string | null | undefined;
+    readonly locale?: RecipientLocale | undefined;
     readonly organizationId: OrganizationId;
     readonly preferencesUrl: string;
     readonly unsubscribeUrl: string;
@@ -1075,6 +1086,8 @@ export const renderCompiledCampaignEmail = (
     addressLine: input.addressLine,
     email: input.email,
     fields: input.fields,
+    legalFooter: input.legalFooter,
+    locale: input.locale,
     preferencesUrl: input.preferencesUrl,
     trackingTarget: {
       campaignId: input.campaignId,
@@ -1098,6 +1111,8 @@ export const renderCompiledAutomationEmail = (
     readonly contactId: ContactId;
     readonly email: string;
     readonly fields: ContactFields;
+    readonly legalFooter?: string | null | undefined;
+    readonly locale?: RecipientLocale | undefined;
     readonly organizationId: OrganizationId;
     readonly preferencesUrl: string;
     readonly unsubscribeUrl: string;
@@ -1107,6 +1122,8 @@ export const renderCompiledAutomationEmail = (
     addressLine: input.addressLine,
     email: input.email,
     fields: input.fields,
+    legalFooter: input.legalFooter,
+    locale: input.locale,
     preferencesUrl: input.preferencesUrl,
     trackingTarget: {
       automationRunId: input.automationRunId,

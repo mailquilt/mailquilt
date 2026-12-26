@@ -3,6 +3,7 @@ import type { ListId, SubscriptionStatus } from "@repo/domain";
 import {
   EMPTY_CONSENT_PROOF,
   ListIdSchema,
+  resolveRecipientLocale,
   SubscriptionStatusSchema,
 } from "@repo/domain";
 import { and, eq, sql } from "drizzle-orm";
@@ -15,6 +16,7 @@ const decodeStatus = Schema.decodeUnknownEffect(SubscriptionStatusSchema);
 
 interface PreferencesRow {
   readonly organization_name: string;
+  readonly recipient_locale: string;
   readonly email: string;
   readonly opted_out: boolean;
   readonly lists: readonly {
@@ -42,6 +44,7 @@ export const PreferencesLive = Layer.effect(
           const { rows } = yield* db.execute<PreferencesRow>(sql`
             select
               o.name as organization_name,
+              o.recipient_locale,
               c.email,
               c.opted_out_at is not null as opted_out,
               coalesce(
@@ -86,6 +89,7 @@ export const PreferencesLive = Layer.effect(
             lists,
             optedOut: row.opted_out,
             organizationName: row.organization_name,
+            recipientLocale: resolveRecipientLocale(row.recipient_locale),
           });
         }).pipe(Effect.orDie),
 

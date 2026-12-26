@@ -2,10 +2,12 @@ import {
   confirmationEmailHtml,
   confirmationEmailText,
   ContactIdSchema,
+  DEFAULT_RECIPIENT_LOCALE,
+  EMPTY_CONSENT_PROOF,
   ListIdSchema,
   OrganizationIdSchema,
   postalAddressLine,
-  EMPTY_CONSENT_PROOF,
+  resolveConfirmationEmailCopy,
 } from "@repo/domain";
 import type {
   ConsentProof,
@@ -13,6 +15,7 @@ import type {
   ListId,
   OrganizationId,
   ProviderConnectionId,
+  RecipientLocale,
   SubscriptionStatus,
 } from "@repo/domain";
 import {
@@ -75,6 +78,7 @@ export interface SubscriptionConfirmation {
   readonly email: string;
   readonly status: SubscriptionStatus;
   readonly optedOut: boolean;
+  readonly recipientLocale?: RecipientLocale | undefined;
 }
 
 /** What the confirmation page shows, with the path of the Contact's preferences page. */
@@ -87,6 +91,8 @@ export interface PendingConfirmation {
   readonly email: string;
   readonly organizationName: string;
   readonly postalAddress: string | null;
+  readonly legalFooter?: string | null | undefined;
+  readonly recipientLocale?: RecipientLocale | undefined;
   readonly listName: string;
   readonly subject: string;
   readonly body: string;
@@ -540,19 +546,32 @@ export const sendConfirmationEmail = (
         ? null
         : postalAddressLine(current.organizationName, current.postalAddress);
 
+    const locale = current.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+
+    const localizedCopy = resolveConfirmationEmailCopy(
+      {
+        body: current.body,
+        buttonLabel: current.buttonLabel,
+        subject: current.subject,
+      },
+      locale
+    );
+
     const content = {
       addressLine,
-      body: current.body,
-      buttonLabel: current.buttonLabel,
+      body: localizedCopy.body,
+      buttonLabel: localizedCopy.buttonLabel,
       confirmUrl,
+      legalFooter: current.legalFooter,
       listName: current.listName,
+      locale,
       organizationName: current.organizationName,
     };
 
     const email: Types.Mutable<OutgoingEmail> = {
       from: active.connection.from,
       html: confirmationEmailHtml(content),
-      subject: current.subject,
+      subject: localizedCopy.subject,
       text: confirmationEmailText(content),
       to: current.email,
     };
