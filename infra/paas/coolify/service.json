@@ -1,6 +1,6 @@
 {
   "category": "email",
-  "composeFile": "../../../compose.coolify.yaml",
+  "composeFile": "./mailquilt.yaml",
   "documentation": "https://mailquilt.com/docs/self-hosting/coolify",
   "healthcheckPath": "/health",
   "id": "mailquilt",

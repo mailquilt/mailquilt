@@ -1,48 +1,38 @@
+import { spawnSync } from "node:child_process";
 import {
   accessSync,
+  chmodSync,
   constants as fsConstants,
   existsSync,
-  readdirSync,
+  mkdirSync,
+  mkdtempSync,
   readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
 } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
 import { parseEncryptionKeys } from "@repo/core";
 import { Effect, Schema } from "effect";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
+import {
+  discoverServerEnvVars,
+  REPO_ROOT,
+  SELF_HOST_COMPOSE_VARS,
+} from "./env-manifest-helpers.ts";
+
 const PAAS_ROOT = path.join(REPO_ROOT, "infra", "paas");
+const CLOUDRON_START_SH = path.join(PAAS_ROOT, "cloudron", "start.sh");
 
 const EXPECTED_POSTGRES_IMAGE =
   "postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff";
 
 const EXPECTED_MAILQUILT_IMAGE_PREFIX = "ghcr.io/mailquilt/mailquilt:";
 const EXPECTED_STORAGE_MOUNT_PATH = "/var/lib/mailquilt/storage";
-
-const SELF_HOST_ESSENTIAL_VARS = new Set([
-  "APP_URL",
-  "AUTH_SECRET",
-  "BLOCK_PRIVATE_NETWORKS",
-  "CLIENT_IP_HEADER",
-  "DATABASE_URL",
-  "DISABLE_TELEMETRY",
-  "DISABLE_UPDATE_CHECK",
-  "DNS_SERVERS",
-  "ENCRYPTION_KEYS",
-  "EVENT_RETENTION_MONTHS",
-  "GITHUB_CLIENT_ID",
-  "GITHUB_CLIENT_SECRET",
-  "GOOGLE_CLIENT_ID",
-  "GOOGLE_CLIENT_SECRET",
-  "S3_ACCESS_KEY_ID",
-  "S3_BUCKET",
-  "S3_ENDPOINT",
-  "S3_REGION",
-  "S3_SECRET_ACCESS_KEY",
-  "TURNSTILE_SECRET_KEY",
-  "TURNSTILE_SITE_KEY",
-]);
 
 const PLATFORM_CONTROL_VARS = {
   cloudron: new Set([
@@ -57,39 +47,9 @@ const PLATFORM_CONTROL_VARS = {
   railway: new Set(["RAILWAY_RUN_UID"]),
 } as const;
 
-const CONFIG_LITERAL_RES = [
-  /Config\.(?:String|NonEmptyString|Boolean|Port|Redacted|Number|Integer|Url|Literal|Array)\(\s*"(?<name>[A-Z][A-Z0-9_]+)"/gu,
-  /Config\.schema\(\s*[^,]+,\s*"(?<name>[A-Z][A-Z0-9_]+)"/gu,
-  /\boptional(?:Trimmed|Redacted)\(\s*"(?<name>[A-Z][A-Z0-9_]+)"/gu,
-];
-
-const CONFIG_IDENT_RES = [
-  /Config\.(?:String|NonEmptyString|Boolean|Port|Redacted|Number|Integer|Url|Literal|Array)\(\s*(?<ident>[A-Z][A-Z0-9_]+)\s*\)/gu,
-  /Config\.schema\(\s*[^,]+,\s*(?<ident>[A-Z][A-Z0-9_]+)\s*\)/gu,
-];
-
-const CONFIG_MEMBER_RES = [
-  /Config\.(?:String|NonEmptyString|Boolean|Port|Redacted|Number|Integer|Url|Literal|Array)\(\s*(?<obj>[A-Za-z_][A-Za-z0-9_]*)\.(?<prop>[A-Za-z_][A-Za-z0-9_]*)\s*\)/gu,
-  /Config\.schema\(\s*[^,]+,\s*(?<obj>[A-Za-z_][A-Za-z0-9_]*)\.(?<prop>[A-Za-z_][A-Za-z0-9_]*)\s*\)/gu,
-];
-
-const CONFIG_TEMPLATE_RE =
-  /Config\.(?:String|NonEmptyString|Boolean|Port|Redacted|Number|Integer|Url|Literal|Array)\(\s*`\$\{(?<param>\w+)\}_(?<suffix>[A-Z0-9_]+)`\s*\)/gu;
-
-const CONST_STRING_RE =
-  /const\s+(?<name>[A-Z][A-Z0-9_]+)\s*=\s*"(?<value>[A-Z][A-Z0-9_]+)"/gu;
-
-const CONST_OBJECT_RE =
-  /const\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*\{(?<body>[^}]+)\}/gu;
-
-const OBJECT_ENTRY_RE =
-  /(?<key>[A-Za-z_][A-Za-z0-9_]*)\s*:\s*"(?<value>[A-Z][A-Z0-9_]+)"/gu;
-
-const UNION_ANNOTATION_RE =
-  /(?<param>\w+)\s*:\s*(?<union>"[A-Z0-9_]+"[^,)\n;]*)/gu;
-
-const QUOTED_LITERAL_RE = /"(?<literal>[A-Z0-9_]+)"/gu;
 const EXPORT_VAR_RE = /^export\s+(?<name>[A-Z][A-Z0-9_]+)=/gmu;
+const POSIX_DOT_SOURCE_RE = /^\s*\.\s+/mu;
+const EVAL_CALL_RE = /\beval\s+/u;
 
 const RAILWAY_SECRET_RE =
   /\$\{\{secret\((?<length>\d+)(?:,\s*"(?<alphabet>[^"]+)")?\)\}\}/gu;
@@ -307,201 +267,11 @@ const PikaPodsManifestSchema = Schema.Struct({
   website: Schema.String,
 });
 
-const listSourceFiles = (dir: string) => {
-  const results: string[] = [];
-  const stack = [dir];
-
-  while (stack.length > 0) {
-    const current = stack.pop();
-
-    if (!current) {
-      continue;
-    }
-
-    for (const entry of readdirSync(current, { withFileTypes: true })) {
-      if (
-        entry.name === "node_modules" ||
-        entry.name === "dist" ||
-        entry.name === ".turbo"
-      ) {
-        continue;
-      }
-
-      const fullPath = path.join(current, entry.name);
-
-      if (entry.isDirectory()) {
-        stack.push(fullPath);
-      } else if (
-        entry.name.endsWith(".ts") &&
-        !entry.name.endsWith(".test.ts")
-      ) {
-        results.push(fullPath);
-      }
-    }
-  }
-
-  return results;
-};
-
-const collectConstStrings = (source: string) => {
-  const result = new Map<string, string>();
-
-  for (const match of source.matchAll(CONST_STRING_RE)) {
-    const name = match.groups?.name;
-    const value = match.groups?.value;
-
-    if (name && value) {
-      result.set(name, value);
-    }
-  }
-
-  return result;
-};
-
-const collectConstObjects = (source: string) => {
-  const result = new Map<string, Map<string, string>>();
-
-  for (const match of source.matchAll(CONST_OBJECT_RE)) {
-    const objName = match.groups?.name;
-    const body = match.groups?.body;
-
-    if (!(objName && body)) {
-      continue;
-    }
-
-    const entries = new Map<string, string>();
-
-    for (const entryMatch of body.matchAll(OBJECT_ENTRY_RE)) {
-      const key = entryMatch.groups?.key;
-      const value = entryMatch.groups?.value;
-
-      if (key && value) {
-        entries.set(key, value);
-      }
-    }
-
-    if (entries.size > 0) {
-      result.set(objName, entries);
-    }
-  }
-
-  return result;
-};
-
-const collectUnionParams = (source: string) => {
-  const result = new Map<string, string[]>();
-
-  for (const match of source.matchAll(UNION_ANNOTATION_RE)) {
-    const param = match.groups?.param;
-    const union = match.groups?.union;
-
-    if (!(param && union) || !union.includes("|")) {
-      continue;
-    }
-
-    const literals: string[] = [];
-
-    for (const part of union.split("|")) {
-      const literalMatch = QUOTED_LITERAL_RE.exec(part.trim());
-
-      QUOTED_LITERAL_RE.lastIndex = 0;
-
-      if (literalMatch?.groups?.literal !== undefined) {
-        literals.push(literalMatch.groups.literal);
-      }
-    }
-
-    if (literals.length > 0) {
-      result.set(param, literals);
-    }
-  }
-
-  return result;
-};
-
-const addMatches = (
-  source: string,
-  regexes: readonly RegExp[],
-  found: Set<string>,
-  resolveMatch: (
-    groups: Record<string, string> | undefined
-  ) => string | undefined
-) => {
-  for (const regex of regexes) {
-    for (const match of source.matchAll(regex)) {
-      const resolved = resolveMatch(match.groups);
-
-      if (resolved) {
-        found.add(resolved);
-      }
-    }
-  }
-};
-
-const extractEnvVarsFromSource = (source: string) => {
-  const found = new Set<string>();
-  const constStrings = collectConstStrings(source);
-  const constObjects = collectConstObjects(source);
-  const unionParams = collectUnionParams(source);
-
-  addMatches(source, CONFIG_LITERAL_RES, found, (groups) => groups?.name);
-
-  addMatches(source, CONFIG_IDENT_RES, found, (groups) =>
-    groups?.ident ? constStrings.get(groups.ident) : undefined
-  );
-
-  addMatches(source, CONFIG_MEMBER_RES, found, (groups) =>
-    groups?.obj && groups.prop
-      ? constObjects.get(groups.obj)?.get(groups.prop)
-      : undefined
-  );
-
-  for (const match of source.matchAll(CONFIG_TEMPLATE_RE)) {
-    const param = match.groups?.param;
-    const suffix = match.groups?.suffix;
-
-    if (!(param && suffix)) {
-      continue;
-    }
-
-    for (const prefix of unionParams.get(param) ?? []) {
-      found.add(`${prefix}_${suffix}`);
-    }
-  }
-
-  return found;
-};
-
-const discoverKnownServerEnvVars = () => {
-  const roots = [path.join(REPO_ROOT, "apps", "server", "src")];
-  const packagesDir = path.join(REPO_ROOT, "packages");
-
-  for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) {
-      continue;
-    }
-
-    const srcDir = path.join(packagesDir, entry.name, "src");
-
-    if (existsSync(srcDir)) {
-      roots.push(srcDir);
-    }
-  }
-
-  const vars = new Set<string>();
-
-  for (const root of roots) {
-    for (const file of listSourceFiles(root)) {
-      const source = readFileSync(file, "utf-8");
-
-      for (const name of extractEnvVarsFromSource(source)) {
-        vars.add(name);
-      }
-    }
-  }
-
-  return vars;
-};
+const StartShCaptureSchema = Schema.Struct({
+  args: Schema.Array(Schema.String),
+  env: Schema.Record(Schema.String, Schema.String),
+  umask: Schema.String,
+});
 
 const normalizeComposeEnv = (
   env: (typeof ComposeServiceSchema.Type)["environment"]
@@ -633,8 +403,104 @@ const expandRailwaySecrets = (template: string) =>
     }
   );
 
+const createCloudronStartHarness = () => {
+  const rootDir = mkdtempSync(path.join(os.tmpdir(), "mailquilt-cloudron-"));
+  const dataDir = path.join(rootDir, "data");
+  const binDir = path.join(rootDir, "bin");
+  const captureFile = path.join(rootDir, "capture.json");
+  const chownLogFile = path.join(rootDir, "chown.log");
+
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+
+  const suExecShim = path.join(binDir, "su-exec");
+
+  writeFileSync(
+    suExecShim,
+    `#!/bin/sh
+set -eu
+UMASK_VALUE="$(umask)"
+export TEST_CAPTURED_UMASK="\${UMASK_VALUE}"
+exec "${process.execPath}" -e '
+  const fs = require("node:fs");
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined) env[k] = v;
+  }
+  fs.writeFileSync(
+    process.env.TEST_CAPTURE_FILE,
+    JSON.stringify({
+      args: process.argv.slice(1),
+      env,
+      umask: process.env.TEST_CAPTURED_UMASK,
+    })
+  );
+' "$@"
+`
+  );
+  chmodSync(suExecShim, 0o755);
+
+  const chownShim = path.join(binDir, "chown");
+
+  writeFileSync(
+    chownShim,
+    `#!/bin/sh
+set -eu
+printf '%s\\n' "$*" >> "${chownLogFile}"
+`
+  );
+  chmodSync(chownShim, 0o755);
+
+  const runStart = (
+    extraEnv: Record<string, string | undefined> = {},
+    args: readonly string[] = []
+  ) => {
+    const envEntries = new Map<string, string>([
+      ["CLOUDRON_APP_ORIGIN", "https://mail.example.com"],
+      ["CLOUDRON_DATA_DIR", dataDir],
+      ["CLOUDRON_POSTGRESQL_URL", "postgres://u:p@postgresql:5432/mailquilt"],
+      ["PATH", `${binDir}:${process.env.PATH ?? "/usr/bin:/bin"}`],
+      ["TEST_CAPTURE_FILE", captureFile],
+    ]);
+
+    for (const [key, value] of Object.entries(extraEnv)) {
+      if (value === undefined) {
+        envEntries.delete(key);
+      } else {
+        envEntries.set(key, value);
+      }
+    }
+
+    const result = spawnSync("sh", [CLOUDRON_START_SH, ...args], {
+      encoding: "utf-8",
+      env: Object.fromEntries(envEntries),
+    });
+
+    const captured = existsSync(captureFile)
+      ? Schema.decodeUnknownSync(StartShCaptureSchema)(
+          JSON.parse(readFileSync(captureFile, "utf-8"))
+        )
+      : undefined;
+
+    const chownCalls = existsSync(chownLogFile)
+      ? readFileSync(chownLogFile, "utf-8").trim().split("\n").filter(Boolean)
+      : [];
+
+    return { captured, chownCalls, result };
+  };
+
+  return {
+    cleanup: () => {
+      rmSync(rootDir, { force: true, recursive: true });
+    },
+    dataDir,
+    rootDir,
+    runStart,
+  };
+};
+
 describe("official 1-click PaaS deployment templates", () => {
-  const knownServerVars = discoverKnownServerEnvVars();
+  const knownServerVars = new Set(discoverServerEnvVars());
 
   it("keeps infra/paas/README.md indexed across all 5 PaaS targets", () => {
     const readme = readFileSync(path.join(PAAS_ROOT, "README.md"), "utf-8");
@@ -716,6 +582,7 @@ describe("official 1-click PaaS deployment templates", () => {
       )
     );
 
+    assert.strictEqual(serviceJson.composeFile, "./mailquilt.yaml");
     assert.strictEqual(serviceJson.port, 3000);
     assert.strictEqual(serviceJson.healthcheckPath, "/health");
     assert.strictEqual(serviceJson.image, "ghcr.io/mailquilt/mailquilt");
@@ -769,7 +636,7 @@ describe("official 1-click PaaS deployment templates", () => {
 
     assert.deepStrictEqual(
       [...composeEnv.keys()].toSorted(),
-      [...SELF_HOST_ESSENTIAL_VARS].toSorted()
+      [...SELF_HOST_COMPOSE_VARS].toSorted()
     );
     assertOnlyKnownEnvVars(
       Object.keys(template.config.env),
@@ -810,7 +677,7 @@ describe("official 1-click PaaS deployment templates", () => {
     assert.strictEqual(meta.id, "mailquilt");
   });
 
-  it("validates Cloudron CloudronManifest.json, Dockerfile, and start.sh", () => {
+  it("validates Cloudron CloudronManifest.json, Dockerfile, and start.sh static invariants", () => {
     const manifest = Schema.decodeUnknownSync(CloudronManifestSchema)(
       JSON.parse(
         readFileSync(
@@ -834,11 +701,9 @@ describe("official 1-click PaaS deployment templates", () => {
     assert.include(dockerfile, "EXPOSE 3000");
     assert.include(dockerfile, 'CMD ["/app/pkg/start.sh"]');
 
-    const startShPath = path.join(PAAS_ROOT, "cloudron", "start.sh");
+    accessSync(CLOUDRON_START_SH, fsConstants.X_OK);
 
-    accessSync(startShPath, fsConstants.X_OK);
-
-    const startSh = readFileSync(startShPath, "utf-8");
+    const startSh = readFileSync(CLOUDRON_START_SH, "utf-8");
 
     assert.include(startSh, "openssl rand -base64 32");
     assert.include(startSh, "ENCRYPTION_KEYS=1:");
@@ -850,6 +715,9 @@ describe("official 1-click PaaS deployment templates", () => {
       startSh,
       "exec su-exec bun:bun bun apps/server/dist/main.mjs"
     );
+    assert.notInclude(startSh, "chown bun:bun");
+    assert.notMatch(startSh, POSIX_DOT_SOURCE_RE);
+    assert.notMatch(startSh, EVAL_CALL_RE);
 
     const exportedVars = new Set<string>();
 
@@ -867,6 +735,209 @@ describe("official 1-click PaaS deployment templates", () => {
       "cloudron start.sh"
     );
     assert.notMatch(startSh, PLACEHOLDER_SECRET_RE);
+  });
+
+  it("generates Cloudron secrets atomically without chowning secrets.env or leaking umask 077", () => {
+    const harness = createCloudronStartHarness();
+
+    try {
+      const { captured, chownCalls, result } = harness.runStart();
+
+      assert.strictEqual(result.status, 0, result.stderr);
+      assert.isDefined(captured);
+      assert.deepStrictEqual(captured?.args, [
+        "bun:bun",
+        "bun",
+        "apps/server/dist/main.mjs",
+      ]);
+
+      const secretsPath = path.join(harness.dataDir, "secrets.env");
+
+      assert.isTrue(existsSync(secretsPath));
+      assert.strictEqual(statSync(secretsPath).mode % 0o1000, 0o600);
+      assert.notStrictEqual(captured?.umask, "0077");
+      assert.deepStrictEqual(chownCalls, [
+        `-R bun:bun ${path.join(harness.dataDir, "storage")}`,
+      ]);
+
+      const authSecret = captured?.env.AUTH_SECRET ?? "";
+      const encryptionKeys = captured?.env.ENCRYPTION_KEYS ?? "";
+
+      assert.isAtLeast(authSecret.length, 32);
+
+      const parsedKey = Effect.runSync(parseEncryptionKeys(encryptionKeys));
+
+      assert.strictEqual(parsedKey.newestVersion, 1);
+      assert.strictEqual(parsedKey.byVersion.get(1)?.byteLength, 32);
+      assert.strictEqual(
+        captured?.env.STORAGE_LOCAL_DIR,
+        path.join(harness.dataDir, "storage")
+      );
+      assert.strictEqual(captured?.env.APP_URL, "https://mail.example.com");
+      assert.strictEqual(captured?.env.CLIENT_IP_HEADER, "X-Real-IP");
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it("parses /app/data/env safely without shell expansion and rejects malformed entries", () => {
+    const harness = createCloudronStartHarness();
+
+    try {
+      const markerFile = path.join(harness.rootDir, "pwned-marker");
+      const envFile = path.join(harness.dataDir, "env");
+
+      writeFileSync(
+        envFile,
+        [
+          "# comment line",
+          "   # indented comment",
+          "",
+          `S3_SECRET_ACCESS_KEY="a$HOME $(touch ${markerFile}) \`touch ${markerFile}\`; touch ${markerFile}"\r`,
+          `export S3_ACCESS_KEY_ID='single $VAR \`id\`; spaces =='\r`,
+          "  export   DISABLE_TELEMETRY=true",
+          "DNS_SERVERS=1.1.1.1,8.8.8.8",
+          "S3_ENDPOINT=https://r2.example.com",
+        ].join("\n")
+      );
+
+      const { captured, result } = harness.runStart();
+
+      assert.strictEqual(result.status, 0, result.stderr);
+      assert.isFalse(existsSync(markerFile));
+      assert.strictEqual(
+        captured?.env.S3_SECRET_ACCESS_KEY,
+        `a$HOME $(touch ${markerFile}) \`touch ${markerFile}\`; touch ${markerFile}`
+      );
+      assert.strictEqual(
+        captured?.env.S3_ACCESS_KEY_ID,
+        "single $VAR `id`; spaces =="
+      );
+      assert.strictEqual(captured?.env.DISABLE_TELEMETRY, "true");
+      assert.strictEqual(captured?.env.DNS_SERVERS, "1.1.1.1,8.8.8.8");
+      assert.isUndefined(captured?.env.STORAGE_LOCAL_DIR);
+
+      writeFileSync(envFile, "lowercase_key=1\n");
+
+      const badKeyResult = harness.runStart();
+
+      assert.notStrictEqual(badKeyResult.result.status, 0);
+      assert.include(badKeyResult.result.stderr, "Invalid variable name");
+
+      writeFileSync(envFile, "NOT_A_KEY_VALUE_LINE\n");
+
+      const badLineResult = harness.runStart();
+
+      assert.notStrictEqual(badLineResult.result.status, 0);
+      assert.include(badLineResult.result.stderr, "expected KEY=VALUE");
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it("refuses symlinks on secrets.env, env, and storage", () => {
+    const harness = createCloudronStartHarness();
+
+    try {
+      const outsideTarget = path.join(harness.rootDir, "outside.env");
+
+      writeFileSync(outsideTarget, "DISABLE_TELEMETRY=true\n");
+
+      const envPath = path.join(harness.dataDir, "env");
+
+      symlinkSync(outsideTarget, envPath);
+
+      const envSymlinkResult = harness.runStart();
+
+      assert.notStrictEqual(envSymlinkResult.result.status, 0);
+      assert.include(envSymlinkResult.result.stderr, "Refusing symlink");
+
+      const syncEnvSymlinkResult = harness.runStart({}, ["sync-local-to-s3"]);
+
+      assert.notStrictEqual(syncEnvSymlinkResult.result.status, 0);
+      assert.include(syncEnvSymlinkResult.result.stderr, "Refusing symlink");
+      rmSync(envPath);
+
+      const secretsPath = path.join(harness.dataDir, "secrets.env");
+
+      symlinkSync(path.join(harness.rootDir, "dangling-target"), secretsPath);
+
+      const secretsSymlinkResult = harness.runStart();
+
+      assert.notStrictEqual(secretsSymlinkResult.result.status, 0);
+      assert.include(secretsSymlinkResult.result.stderr, "Refusing symlink");
+      rmSync(secretsPath);
+
+      const storagePath = path.join(harness.dataDir, "storage");
+
+      rmSync(storagePath, { force: true, recursive: true });
+      symlinkSync(harness.rootDir, storagePath);
+
+      const storageSymlinkResult = harness.runStart();
+
+      assert.notStrictEqual(storageSymlinkResult.result.status, 0);
+      assert.include(storageSymlinkResult.result.stderr, "Refusing symlink");
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it("percent-encodes Cloudron PostgreSQL credentials with URI-reserved chars and supports sync-local-to-s3", () => {
+    const harness = createCloudronStartHarness();
+
+    try {
+      const { captured, result } = harness.runStart({
+        CLOUDRON_POSTGRESQL_DATABASE: "mail/quilt",
+        CLOUDRON_POSTGRESQL_HOST: "postgresql",
+        CLOUDRON_POSTGRESQL_PASSWORD: "p@ss:w/rd?#% 1",
+        CLOUDRON_POSTGRESQL_PORT: "5432",
+        CLOUDRON_POSTGRESQL_URL:
+          "postgres://raw:raw@postgresql:5432/raw?sslmode=require",
+        CLOUDRON_POSTGRESQL_USERNAME: "user@name",
+      });
+
+      assert.strictEqual(result.status, 0, result.stderr);
+      assert.strictEqual(
+        captured?.env.DATABASE_URL,
+        "postgres://user%40name:p%40ss%3Aw%2Frd%3F%23%25%201@postgresql:5432/mail%2Fquilt?sslmode=require"
+      );
+
+      const badUrlResult = harness.runStart({
+        CLOUDRON_POSTGRESQL_URL: "http://not-postgres:5432/db",
+      });
+
+      assert.notStrictEqual(badUrlResult.result.status, 0);
+
+      writeFileSync(
+        path.join(harness.dataDir, "env"),
+        'S3_ENDPOINT="https://r2.example.com"\nS3_BUCKET=uploads\n'
+      );
+
+      const syncRun = harness.runStart(
+        {
+          CLOUDRON_APP_ORIGIN: undefined,
+          CLOUDRON_POSTGRESQL_URL: undefined,
+        },
+        ["sync-local-to-s3"]
+      );
+
+      assert.strictEqual(syncRun.result.status, 0, syncRun.result.stderr);
+      assert.deepStrictEqual(syncRun.captured?.args, [
+        "bun:bun",
+        "bun",
+        "apps/server/dist/main.mjs",
+        "sync-local-to-s3",
+        "--source",
+        path.join(harness.dataDir, "storage"),
+      ]);
+      assert.strictEqual(
+        syncRun.captured?.env.S3_ENDPOINT,
+        "https://r2.example.com"
+      );
+      assert.strictEqual(syncRun.captured?.env.S3_BUCKET, "uploads");
+    } finally {
+      harness.cleanup();
+    }
   });
 
   it("validates Railway railway.toml, template.json, and canonical base64 ENCRYPTION_KEYS generation", () => {
@@ -987,7 +1058,11 @@ describe("official 1-click PaaS deployment templates", () => {
 
     assert.deepStrictEqual(
       [...composeEnv.keys()].toSorted(),
-      [...SELF_HOST_ESSENTIAL_VARS].toSorted()
+      [...SELF_HOST_COMPOSE_VARS].toSorted()
+    );
+    assert.strictEqual(
+      composeEnv.get("CLIENT_IP_HEADER"),
+      `${"$"}{CLIENT_IP_HEADER:-}`
     );
 
     for (const secretName of [
@@ -1024,7 +1099,7 @@ describe("official 1-click PaaS deployment templates", () => {
 
     assert.deepStrictEqual(
       manifestEnvNames.toSorted(),
-      [...SELF_HOST_ESSENTIAL_VARS].toSorted()
+      [...SELF_HOST_COMPOSE_VARS].toSorted()
     );
     assertOnlyKnownEnvVars(
       manifestEnvNames,

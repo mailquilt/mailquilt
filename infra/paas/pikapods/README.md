@@ -34,7 +34,8 @@ AUTH_SECRET=$(openssl rand -base64 32)
 ENCRYPTION_KEYS=1:$(openssl rand -base64 32)
 POSTGRES_PASSWORD=$(openssl rand -hex 32)
 EOF
-docker compose -f infra/paas/pikapods/docker-compose.yml up -d
+chmod 600 .env
+docker compose --env-file .env -f infra/paas/pikapods/docker-compose.yml up -d
 ```
 
 Full setup and operational notes live at [mailquilt.com/docs/self-hosting/pikapods](https://mailquilt.com/docs/self-hosting/pikapods).

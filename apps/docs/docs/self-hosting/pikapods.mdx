@@ -51,8 +51,8 @@ You can run the exact PikaPods container contract—single Mailquilt container, 
 
   <Step title="Boot the reference pod stack">
     ```bash
-    docker compose -f infra/paas/pikapods/docker-compose.yml up -d
-    docker compose -f infra/paas/pikapods/docker-compose.yml ps
+    docker compose --env-file .env -f infra/paas/pikapods/docker-compose.yml up -d
+    docker compose --env-file .env -f infra/paas/pikapods/docker-compose.yml ps
     ```
 
     Wait until both `postgres` and `mailquilt` report `healthy`, then open `http://localhost:3000` (or your `https://` pod domain in production) to complete first-run setup.

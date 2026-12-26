@@ -8,7 +8,7 @@ Mailquilt ships an official [Cloudron](https://www.cloudron.io) package definiti
 ## How the Cloudron package works
 
 - **Addons (`CloudronManifest.json`):** Requests Cloudron's managed `postgresql` database (`CLOUDRON_POSTGRESQL_URL`) and `localstorage` persistent volume (`/app/data`), exposes HTTP port `3000`, and sets `healthCheckPath` to `/health`.
-- **First-boot secret generation (`start.sh`):** On initial start, `start.sh` generates `AUTH_SECRET` (`openssl rand -base64 32`) and `ENCRYPTION_KEYS` (`1:$(openssl rand -base64 32)`) and persists them to `/app/data/secrets.env` (`chmod 0600`) so they survive container updates and are included in Cloudron backups.
+- **First-boot secret generation (`start.sh`):** On initial start, `start.sh` generates `AUTH_SECRET` (`openssl rand -base64 32`) and `ENCRYPTION_KEYS` (`1:$(openssl rand -base64 32)`) atomically via a temporary file and persists them to `/app/data/secrets.env` (`root:root`, `0600`) so they survive container updates and are included in Cloudron backups without exposing the file to the runtime `bun` user. Both `/app/data/secrets.env` and `/app/data/env` refuse symlinks and are parsed strictly as `KEY=VALUE` lines without shell evaluation.
 - **Persistent image storage:** Sets `STORAGE_LOCAL_DIR=/app/data/storage` automatically unless `S3_ENDPOINT` is configured in `/app/data/env`, respecting Mailquilt's mutual-exclusion check between `S3_*` and `STORAGE_LOCAL_DIR`.
 - **Non-root runtime:** Drops privileges via `su-exec` to uid `1000` (`bun`) before launching Mailquilt, and directs `HOME` and `TMPDIR` to `/tmp` so nothing writes to the read-only container filesystem.
 
@@ -66,9 +66,11 @@ EVENT_RETENTION_MONTHS=24
   When you add `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, and
   `S3_SECRET_ACCESS_KEY` to `/app/data/env`, `start.sh` automatically skips
   setting `STORAGE_LOCAL_DIR` so Mailquilt switches to S3 without a startup
-  conflict. Run `sync-local-to-s3` from the Cloudron web terminal to copy
-  existing images from `/app/data/storage` into your bucket: `su-exec bun:bun
-  bun apps/server/dist/main.mjs sync-local-to-s3 /app/data/storage`.
+  conflict. Run `/app/pkg/start.sh sync-local-to-s3` from the Cloudron web
+  terminal to copy existing images from `/app/data/storage` into your bucket—it
+  safely loads `/app/data/env` (without shell evaluation) and executes `su-exec
+  bun:bun bun apps/server/dist/main.mjs sync-local-to-s3 --source
+  /app/data/storage`.
 </Callout>
 
 ## Operational notes

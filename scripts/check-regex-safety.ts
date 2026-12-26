@@ -90,12 +90,6 @@ const REGEX_SAFETY_ALLOWLIST: readonly AllowlistedRegex[] = [
     reason:
       "Leading '-' delimiter in (?:-[a-z]+)+ is disjoint from [a-z], so matching is O(n) and input is capped at 30 chars.",
   },
-  {
-    file: "packages/runtime-node/test/env-manifests.test.ts",
-    pattern: String.raw`(?<param>\w+)\s*:\s*(?<union>(?:"[A-Z0-9_]+"(?:\s*\|\s*"[A-Z0-9_]+")+))`,
-    reason:
-      "Test-only static source parser; '|' and '\"' delimiters are disjoint from [A-Z0-9_] and \\s, so repetitions cannot overlap.",
-  },
 ];
 
 interface ExtractedRegex {
