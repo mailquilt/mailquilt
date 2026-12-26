@@ -21,14 +21,14 @@ A follow-up audits **only files changed since an earlier audit**, mechanically v
    - **New imperative flags/guards** that break undo/redo, keyboard focus, CSP, cross-realm usage, or concurrent saves.
 
 4. **Recheck every earlier finding (`prior.tsv` — mechanically enforced by `check`):**
-   Launch one independent agent (not a slice reviewer of the new diff):
+   Launch an independent agent (not a slice reviewer of the new diff). If `prior.tsv` has more than ~40–50 rows, shard it into parallel batches of ~40–50 rows (`prior-1.txt`, `prior-2.txt`, ...) so no single agent loses focus:
    ```text
-   Recheck all earlier findings in <new-audit-dir>/prior.tsv (details in <old-audit-dir>/REPORT.md) against <repo path> at commit <commit>.
+   Recheck these earlier findings from <new-audit-dir>/prior.tsv (details in <old-audit-dir>/REPORT.md) against <repo path> at commit <commit>.
    Open the cited code (and wherever it moved) and judge each as fixed, partly, or still, quoting the code now there or stating what removed it.
-   Write one line per prior.tsv finding — `PRIOR <old-id>: <fixed|partly|still>: <evidence>` — to <new-audit-dir>/prior.txt.
+   Write one line per assigned prior.tsv finding — `PRIOR <old-id>: <fixed|partly|still>: <evidence>` — to <new-audit-dir>/prior-<batch>.txt (or prior.txt for a single batch).
    Also check earlier LESSON lines in <old-audit-dir>/lead.txt against the changed files; if a lesson's pattern returned, raise a normal FIND/CITE in <new-audit-dir>/notes/ (do not write L-<n> into PRIOR).
    Return only a line count.
    ```
-   Append `<new-audit-dir>/prior.txt` unchanged into `<new-audit-dir>/lead.txt`. `audit.py check` enforces `NO PRIOR` for any missing ID from `prior.tsv`.
+   Append all `<new-audit-dir>/prior*.txt` files unchanged into `<new-audit-dir>/lead.txt`. `audit.py check` enforces `NO PRIOR` for any missing ID from `prior.tsv`.
 
 5. **Area health & report:** update `AREA` lines for touched areas, run `audit.py check` until `PASS`, and run `audit.py report`. Summarize how many earlier findings are `fixed` / `partly` / `still`, whether any fix introduced a regression, and whether `Release gate: READY` is reached.

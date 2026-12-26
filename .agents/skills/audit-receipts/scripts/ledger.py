@@ -21,7 +21,7 @@ AREA_GATES = {"ready", "blocked"}
 AREA_HEALTH = {"strong", "solid", "debt", "risky"}
 
 ID = r"[A-Z][A-Z0-9]*-\d+"
-FINDING_ID_SHAPE = re.compile(r"^(?:S\d+|F\d+|P\d*|SYS|LEAD)-\d+$")
+FINDING_ID_SHAPE = re.compile(r"^(?:S\d+[A-Z]?|F\d+|P\d*|SYS|LEAD|T)-\d+$")
 LOC = r"(?P<path>[^:\n]+?):(?P<line>\d+)(?:-(?P<end>\d+))?"
 LIB = r"(?:(?P<pkg>(?:@[\w.-]+/)?[\w.-]+)@(?P<ver>\d[\w.+-]*)\s+)?"
 PATTERNS = {
@@ -235,7 +235,8 @@ def record(ledger, problems, kind, m, where):
             return
         ledger["finds"][m["id"]] = {"path": m["path"], "line": int(m["line"]), "sev": m["sev"], "cat": m["cat"], "claim": m["claim"].strip(), "where": where}
     elif kind == "CITE":
-        ledger["cites"][m["id"]].append((located(m), int(m["line"]), m["quote"], where))
+        end = int(m["end"]) if m["end"] else None
+        ledger["cites"][m["id"]].append((located(m), int(m["line"]), m["quote"], where, end))
     elif kind == "FIX":
         ledger["fixes"][m["id"]] = m["text"].strip()
     elif kind == "VERDICT":
@@ -243,7 +244,8 @@ def record(ledger, problems, kind, m, where):
     elif kind == "SEVERITY":
         ledger["severity"][m["id"]] = (m["sev"], m["text"].strip(), where)
     elif kind == "REFUTE":
-        ledger["refutes"][m["id"]].append((located(m), int(m["line"]), m["quote"], where))
+        end = int(m["end"]) if m["end"] else None
+        ledger["refutes"][m["id"]].append((located(m), int(m["line"]), m["quote"], where, end))
     elif kind == "PROOF":
         ledger["proofs"][m["id"]].append(m["text"].strip())
     elif kind == "DUP":

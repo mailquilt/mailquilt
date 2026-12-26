@@ -8,7 +8,7 @@ Stay read-only: don't edit, stage, commit, install, or touch the network. Write 
 
 1. **Open the exact file and line.** If the quoted code isn't there, mark `Refuted` with `REFUTE` quoting what's actually there.
 2. **Trace the real path across the whole repo:** callers, entry points, validators, types, earlier guards, and `decisions.md`/ADRs.
-3. **Check library/runtime behavior** from installed source (`REFUTE <id> <pkg>@<ver> <path>:<line>: <code>`) or a cheap temp-copy run. Running beats guessing.
+3. **Check library/runtime behavior** from installed source (`REFUTE <id> <pkg>@<ver> <path-inside-pkg>:<line>: <exact code>`, package-relative — never a `node_modules/...` prefix) or a cheap temp-copy run. Running beats guessing. On every `REFUTE` line, quote one exact verbatim line (or contiguous lines, no `...` ellipses) at the exact line or `start-end` range.
 4. **Judge consequence against the `BAR` points** ([severity.md](severity.md)): trigger, reach, who is affected.
 
 Assign **one** verdict:
@@ -29,7 +29,7 @@ Check both directions on documented-promise gaps: raise directly with `Understat
 
 ## Spot-check files (when present in your input file)
 
-Read each listed file whole and compare with the reviewer's `FILE` note:
+Read each listed file whole and compare with the reviewer's `FILE` note(s). Emit **one** `SPOT` line per sampled path (even if dual-reader notes are shown). Mark `wrong` for fabricated/unread coverage or a materially false safety claim (e.g., claiming a timeout, guard, or lock works when it is broken) — not merely because a separate `FIND` was refuted or a summary had a harmless count typo:
 
 ```text
 SPOT src/tax.py: accurate: note's "rounds half-even per line item" matches lines 12-30

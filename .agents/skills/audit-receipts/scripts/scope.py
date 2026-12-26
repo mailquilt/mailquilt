@@ -349,17 +349,55 @@ def churn(months, cwd):
 
 
 def hotspots(included, changes):
-    """Top tenth of runtime source files by churn * log2(size) * risk_weight (falling back to all files)."""
+    """Top tenth of runtime source files by churn * log2(size) * risk_weight, stratified across packages on multi-package repos."""
     pool = [f for f in included if not NON_HOTSPOT.search(f[0])] or included
+    if not pool:
+        return set()
 
     def score(item):
         path, lines = item
         weight = 1.5 if RISK_PATH.search(path) else 1.0
         return changes[path] * math.log2(lines + 2) * weight
 
-    ranked = sorted(pool, key=score, reverse=True)
-    hot_count = max(1, round(len(pool) * HOTSPOT_SHARE)) if pool else 0
-    return {p for p, _ in ranked[:hot_count] if changes[p] > 0}
+    eligible = [item for item in pool if changes[item[0]] > 0]
+    if not eligible:
+        return set()
+    hot_count = max(1, round(len(pool) * HOTSPOT_SHARE))
+    ranked = sorted(eligible, key=score, reverse=True)
+    if hot_count <= 1:
+        return {ranked[0][0]}
+
+    # Stratify across top-level packages/apps/folders so high-churn UI folders can't starve core/db packages to 0 hotspots.
+    # Measure package size against `pool` (all runtime files) so a large stable package with 1-2 recent edits still qualifies.
+    pool_by_pkg = defaultdict(list)
+    for item in pool:
+        pool_by_pkg[_package_prefix([item]) or "."].append(item)
+    by_pkg = defaultdict(list)
+    for item in ranked:
+        by_pkg[_package_prefix([item]) or "."].append(item)
+    if len(by_pkg) <= 1:
+        return {p for p, _ in ranked[:hot_count]}
+
+    total_pool_lines = sum(n for _, n in pool)
+    chosen = []
+    chosen_set = set()
+    pkg_order = sorted(by_pkg, key=lambda k: score(by_pkg[k][0]), reverse=True)
+    for pkg in pkg_order:
+        if len(chosen) >= hot_count:
+            break
+        pkg_pool = pool_by_pkg[pkg]
+        pkg_lines = sum(n for _, n in pkg_pool)
+        if len(pkg_pool) >= 3 or (total_pool_lines > 0 and pkg_lines / total_pool_lines >= 0.05):
+            top = by_pkg[pkg][0][0]
+            chosen.append(top)
+            chosen_set.add(top)
+    for path, _ in ranked:
+        if len(chosen) >= hot_count:
+            break
+        if path not in chosen_set:
+            chosen.append(path)
+            chosen_set.add(path)
+    return set(chosen)
 
 
 def slice_files(files, max_lines):
@@ -511,9 +549,12 @@ def write_prior(old, out):
         for fid in sorted(finds, key=finding_order):
             if fid in ledger["dups"] or refuted(ledger, fid):
                 continue
+            sev = final_severity(ledger, fid)
+            if sev == "nit":
+                continue
             find = finds[fid]
             clean_claim = " ".join(find["claim"].split())
-            handle.write(f"{fid}\t{find['path']}\t{find['line']}\t{final_severity(ledger, fid)}\t{clean_claim}\n")
+            handle.write(f"{fid}\t{find['path']}\t{find['line']}\t{sev}\t{clean_claim}\n")
             count += 1
     return count
 

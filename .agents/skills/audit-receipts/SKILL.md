@@ -3,7 +3,7 @@ name: audit-receipts
 description: Audits a codebase or subsystem against a concrete release bar with risk-weighted slicing, trust-boundary flows, adversarial code-cited verification, and an achievable binary Release Gate + Area Health rubric. Use when someone asks to audit, review, assess, rate, or health-check a repo, package, or service as a whole, wants to know if it is ready to ship or build on, asks for a full or deep review that isn't about one diff, or wants an earlier audit rechecked.
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
 ---
 
 # Audit receipts
@@ -76,7 +76,7 @@ If the user already authorized proceeding without waiting, use `gate` on repos >
 Write `<audit-dir>/map.md` from the repo's docs, manifests, and entry points:
 - system purpose, entry points, stores, external services, and **trust boundaries**
 - **the bar:** copy the project's release/merge bar into `<audit-dir>/lead.txt` and `map.md` as numbered `BAR B-1: <point> (<path:line>)` lines (or `BAR default` for [references/severity.md](references/severity.md))
-- project rules (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING`) and recorded decisions (ADRs) with paths
+- project rules (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING`), recorded decisions (ADRs), and key security/product/API contract docs with paths (especially under `--runtime-only`, so reviewers and sweepers can cross-check documented promises)
 - **Trust-boundary flows** (skipped in `quick`, and **0 flows whenever `scope` has only 1 slice** — the single slice reviewer already reads the entire repo): write **2–3** flows on 2–4 slices (or in `gate` mode), and **3–6** flows on >4 slices in `standard`/`deep`, formatted as `- F1. <open question?>` — never leading suspicions (e.g. *"Can one tenant read or mutate another tenant's data?"*, *"Can untrusted HTML/URLs bypass sanitization?"*)
 
 ### 3. Run deterministic tools and consumer checks
@@ -91,7 +91,7 @@ Run reviewers in parallel waves of **8–12 concurrent subagents** (reap finishe
 - **Strong model:** Hotspot slices, trust-boundary flows, `SYS` (Deep mode), and Step 5 verifiers.
 - **Fast/cheaper worker model** (strongly recommended whenever the host supports per-subagent models — cuts quota ~5–10× and latency ~3–4×): Cold slices, `[tests]` slices, and Step 7 sweepers.
 
-Give each reviewer only this filled brief:
+Run `python3 <skill-dir>/scripts/audit.py slices <audit-dir>` to inspect per-slice file lists and hotspot tags cleanly. Give each reviewer only this filled brief:
 
 ```text
 Audit <slice S3: file list from scope.tsv, or flow F2: its question> in <repo path> at commit <commit>.
@@ -107,14 +107,15 @@ In `deep` mode, also launch the mandatory system reviewer (`<skill-dir>/referenc
 
 ### 5. Deduplicate and verify independently
 
-1. Run `python3 <skill-dir>/scripts/audit.py dedupe-candidates <audit-dir>` and add `DUP <later> of <first>` to `lead.txt` for true duplicates (never merge a `bar`/`high` finding into a lower-severity or `Refuted` finding).
-2. Plan balanced verification groups (`~12` `medium+` findings each; globally capped spot checks in `standard`/`deep` only; pass `--verify-low` only if asked):
+1. Run `python3 <skill-dir>/scripts/audit.py check --pre-verify <audit-dir>` to catch missing returns, uncovered files, syntax issues, or bad `CITE` quotes before spending verifier quota.
+2. Run `python3 <skill-dir>/scripts/audit.py dedupe-candidates <audit-dir>` (same-file + cross-file citation overlaps) and add `DUP <later> of <first>` to `lead.txt` for true duplicates (never merge a `bar`/`high` finding into a lower-severity or `Refuted` finding).
+3. Plan balanced verification groups (`~12` `medium+` findings each; globally capped spot checks in `standard`/`deep` only; pass `--verify-low` only if asked):
 
 ```sh
 python3 <skill-dir>/scripts/audit.py verify-plan <audit-dir> --write-inputs
 ```
 
-3. Launch independent **strong-model** verifiers in waves of 8–12 (never an agent that raised those findings; pass only the input file, never reviewer reasoning or your opinion):
+4. Launch independent **strong-model** verifiers in waves of 8–12 (never an agent that raised those findings; pass only the input file, never reviewer reasoning or your opinion):
 
 ```text
 Verify the findings in <audit-dir>/inputs/<group>.txt from an audit of <repo path> at commit <commit>.
@@ -137,7 +138,7 @@ Fix everything reported (`NO RETURN`, `NOT COVERED`, `BAD CITE`, `BAD REFUTE`, `
    python3 <skill-dir>/scripts/audit.py sweep-plan <audit-dir> --write-inputs
    ```
    Hand each `inputs/SWEEP-<n>.txt` to a fresh agent (fast worker model works well) following [references/lessons.md](references/lessons.md), verify any new `P<n>-` findings, and write `LESSON` (or `NOLESSON`) + `<audit-dir>/lessons.diff` for recurring patterns.
-2. **Area Health & Release Gate** (replaces `/10` deductions — see [references/scoring.md](references/scoring.md)): add one `AREA` line per package/subsystem to `lead.txt`:
+2. **Area Health & Release Gate** (replaces `/10` deductions — see [references/scoring.md](references/scoring.md)): run `python3 <skill-dir>/scripts/audit.py summary <audit-dir>` (or `--sev bar,high,medium`) to list verified findings cleanly, then add one `AREA` line per package/subsystem to `lead.txt`:
    ```text
    AREA <name> <ready|blocked> <strong|solid|debt|risky>: <concise reason; blocked MUST cite verified bar ID(s)>
    ```
@@ -154,5 +155,5 @@ Never hand-edit `REPORT.md` — fix `lead.txt` and regenerate. Reply with the re
 ## Stopping rule and post-audit fixes
 
 - **Stop when `Release gate: READY` (`0` verified `bar` findings).** Never run back-to-back full-repo audits chasing lower-tier edge cases — depth creep produces diminishing returns and fix-induced regressions.
-- **When asked to fix findings:** fix root causes one at a time (never stack band-aid regex/flag patches), each with a regression test that fails before the fix.
+- **When asked to fix findings:** fix root causes one at a time (never stack band-aid regex/flag patches), adding a regression test that fails before the fix where the project maintains tests (respecting the repo's testing policy).
 - **To verify fixes before shipping:** run a `--since <old-dir>` follow-up ([references/follow-up.md](references/follow-up.md)) on changed files only, and use a diff-review workflow for future PRs.

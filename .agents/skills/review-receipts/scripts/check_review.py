@@ -58,7 +58,7 @@ NEEDS_DISPROOF = {"Refuted"}
 
 # Files nobody reviews line by line. Their change is still expected to be noticed in the diff.
 SKIPPED_FILES = re.compile(
-    r"(^|/)(vendor|vendored|third_party|node_modules|dist|build|out|coverage|__snapshots__)/"
+    r"(^|/)(vendor|vendored|third_party|node_modules|\.venv|venv|dist|build|out|coverage|__snapshots__)/"
     r"|\.(lock|min\.js|min\.css|map|snap|svg|png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf|eot|mp4|mp3|zip|gz|jar|wasm)$"
     r"|(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|go\.sum|Cargo\.lock|poetry\.lock|uv\.lock|Gemfile\.lock|composer\.lock|skills-lock\.json)$"
     r"|\.(pb|generated|gen)\.\w+$"
@@ -77,8 +77,8 @@ CANDIDATE_LINE = re.compile(r"^(?P<id>C\d+)\s+(?P<path>[^:\n]+?):(?P<line>\d+)(?
 OUTCOME_LINE = re.compile(
     r"^(?P<id>C\d+)\s+(?P<outcome>[A-Z][A-Za-z]+)(?:\s*\[(?P<conf>[^\]]*)\])?:?\s*(?P<text>.*)$"
 )
-CITE_LINE = re.compile(rf"^CITE\s+(?:(?P<id>C\d+)\s+)?{LIB}(?P<path>[^:\n]+?):(?P<line>\d+)(?:-\d+)?:\s?(?P<quote>.*)$")
-REFUTE_LINE = re.compile(rf"^REFUTE\s+(?:(?P<id>C\d+)\s+)?{LIB}(?P<path>[^:\n]+?):(?P<line>\d+)(?:-\d+)?:\s?(?P<quote>.*)$")
+CITE_LINE = re.compile(rf"^CITE\s+(?:(?P<id>C\d+)\s+)?{LIB}(?P<path>[^:\n]+?):(?P<line>\d+)(?:-(?P<end>\d+))?:\s?(?P<quote>.*)$")
+REFUTE_LINE = re.compile(rf"^REFUTE\s+(?:(?P<id>C\d+)\s+)?{LIB}(?P<path>[^:\n]+?):(?P<line>\d+)(?:-(?P<end>\d+))?:\s?(?P<quote>.*)$")
 DROP_PREFIX = re.compile(r"^(?:taste|uncheckable)\b:?\s*", re.IGNORECASE)
 WRAPPED_NOTE_START = re.compile(r"^(?:PASSES|FILE|CITE|REFUTE|C\d+)\s")
 SAFE_SKILL_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -229,23 +229,43 @@ def find_quote(lines, quote):
     return spans
 
 
-def distance(span, line):
-    """How many lines the span is from the cited line, or 0 if it covers it."""
+def distance(span, line, end_line=None):
+    """How many lines the span is from the cited line (or range), or 0 if it overlaps it."""
     first, last = span
-    return 0 if first <= line <= last else min(abs(first - line), abs(last - line))
+    end = end_line if end_line is not None and end_line >= line else line
+    if first <= end and last >= line:
+        return 0
+    return first - end if first > end else line - last
+
+
+def _strip_installed_prefix(pkg, inner):
+    """If a reviewer pasted a full workspace/store path (e.g. packages/api/node_modules/pkg/dist/a.js), trim to pkg-relative."""
+    norm = inner.replace("\\", "/")
+    for marker in (f"node_modules/{pkg}/", f"site-packages/{pkg}/"):
+        idx = norm.rfind(marker)
+        if idx >= 0 and (idx == 0 or norm[idx - 1] == "/"):
+            trimmed = norm[idx + len(marker):]
+            if trimmed:
+                return trimmed
+    return inner
 
 
 def installed_library_file(pkg, ver, inner):
-    """Locate an installed library file in node_modules (npm, pnpm, workspace) or a Python venv, or return None."""
+    """Locate an installed library file in node_modules (npm, pnpm, bun, workspace) or a Python venv, or return None."""
     if not pkg or not inner or ".." in Path(pkg).parts or Path(pkg).is_absolute():
         return None
     if ".." in Path(inner).parts or Path(inner).is_absolute():
         return None
+    inner = _strip_installed_prefix(pkg, inner)
+    if not inner or ".." in Path(inner).parts or Path(inner).is_absolute():
+        return None
     root = repo_root()
+    store_key = pkg.replace("/", "+")
     candidates = [root / "node_modules" / pkg]
-    candidates += sorted((root / "node_modules" / ".pnpm").glob(f"{pkg.replace('/', '+')}@{ver}*/node_modules/{pkg}"))
-    candidates += sorted(root.glob(f"packages/*/node_modules/{pkg}"))
-    candidates += sorted(root.glob(f"apps/*/node_modules/{pkg}"))
+    candidates += sorted((root / "node_modules" / ".pnpm").glob(f"{store_key}@{ver}*/node_modules/{pkg}"))
+    candidates += sorted((root / "node_modules" / ".bun").glob(f"{store_key}@{ver}*/node_modules/{pkg}"))
+    for container in ("packages", "apps", "services", "libs"):
+        candidates += sorted(root.glob(f"{container}/*/node_modules/{pkg}"))
     candidates += sorted(root.glob(f".venv/lib/python*/site-packages/{pkg}"))
     candidates += sorted(root.glob(f"venv/lib/python*/site-packages/{pkg}"))
     venv = os.environ.get("VIRTUAL_ENV")
@@ -269,7 +289,7 @@ def installed_library_file(pkg, ver, inner):
     return None
 
 
-def check_citation(path, line, quote, base, pkg=None, ver=None):
+def check_citation(path, line, quote, base, pkg=None, ver=None, end_line=None):
     """Returns (status, detail). NOT FOUND and WRONG LINE fail the check. OUTSIDE DIFF and UNCHECKED are warnings."""
     if not quote.strip():
         return "NOT FOUND", "no quote given, so this citation can't be checked"
@@ -291,9 +311,16 @@ def check_citation(path, line, quote, base, pkg=None, ver=None):
     if not spans:
         return "NOT FOUND", "that text isn't in the file"
 
-    first, last = min(spans, key=lambda span: distance(span, line))
-    if distance((first, last), line) > LINE_TOLERANCE:
-        return "WRONG LINE", f"the quote is at line {first}, not {line}"
+    if end_line is not None:
+        if end_line < line:
+            return "WRONG LINE", f"invalid line range {line}-{end_line}"
+        if end_line - line > MAX_QUOTE_LINES:
+            return "WRONG LINE", f"line range {line}-{end_line} is wider than {MAX_QUOTE_LINES} lines; cite the exact line"
+    end = end_line if end_line is not None else line
+    first, last = min(spans, key=lambda span: distance(span, line, end))
+    if distance((first, last), line, end) > LINE_TOLERANCE:
+        cited = f"{line}-{end}" if end != line else f"{line}"
+        return "WRONG LINE", f"the quote is at line {first}, not {cited}"
 
     if base and version == "current":
         changed = changed_lines(path, base)
@@ -334,7 +361,8 @@ def read_notes(rows, base):
             notes.covered.append(match["path"])
         elif match := CITE_LINE.match(row):
             place = f"{match['pkg']}@{match['ver']} {match['path']}" if match["pkg"] else match["path"]
-            status, detail = check_citation(match["path"], int(match["line"]), match["quote"], base, match["pkg"], match["ver"])
+            end = int(match["end"]) if match["end"] else None
+            status, detail = check_citation(match["path"], int(match["line"]), match["quote"], base, match["pkg"], match["ver"], end_line=end)
             target = match["id"] or current
             if target:
                 notes.cited.add(target)
@@ -344,7 +372,8 @@ def read_notes(rows, base):
                 notes.warnings.append(f"{status:<12} {place}:{match['line']}: {detail}")
         elif match := REFUTE_LINE.match(row):
             place = f"{match['pkg']}@{match['ver']} {match['path']}" if match["pkg"] else match["path"]
-            status, detail = check_citation(match["path"], int(match["line"]), match["quote"], base, match["pkg"], match["ver"])
+            end = int(match["end"]) if match["end"] else None
+            status, detail = check_citation(match["path"], int(match["line"]), match["quote"], base, match["pkg"], match["ver"], end_line=end)
             target = match["id"] or current
             if target:
                 notes.refuted.add(target)

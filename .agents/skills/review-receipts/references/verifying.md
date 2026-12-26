@@ -10,7 +10,7 @@ Stay read-only: don't edit, stage, commit, install, or touch the network. Confin
 
 1. **Open the cited file and line.** If the quoted/claimed code isn't there, mark `Refuted` with `REFUTE <id> path:line: <actual code>`.
 2. **Trace the real execution path across the repo.** Check callers, entry points, validators, types, and earlier guards.
-3. **Check installed library source or run a small temp-copy repro** when library/runtime behavior matters. Quote installed libraries as `CITE <id> <pkg>@<ver> <path>:<line>: <code>` (or `REFUTE ...`).
+3. **Check installed library source or run a small temp-copy repro** when library/runtime behavior matters. Quote installed libraries as `CITE <id> <pkg>@<ver> <path-inside-pkg>:<line>: <exact code>` (or `REFUTE ...`) using the package-relative path (never a `node_modules/...` prefix). On every `CITE`/`REFUTE`, quote one exact verbatim line or contiguous lines (no `...` ellipses) at the exact line or `start-end` range.
 4. **Compare with `<base>`** (`git show <base>:<file>`). Behavior already present in `<base>` and neither caused nor exposed by this change is `Preexisting`. New code copying a broken pattern counts as caused by this change.
 
 ## Outcomes and confidence rubric

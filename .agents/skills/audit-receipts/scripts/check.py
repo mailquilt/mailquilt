@@ -39,7 +39,8 @@ def check(args):
     """Prints every problem with the ledger, then PASS or FAIL with counts. Returns 1 on any problem."""
     folder = Path(args.dir)
     ledger, problems, source = build(folder)
-    problems = validate(ledger, problems, source)
+    pre_verify = getattr(args, "pre_verify", False)
+    problems = validate_pre_verify(ledger, problems, source) if pre_verify else validate(ledger, problems, source)
     for row in problems:
         print(row)
     for place in sorted(source.unchecked):
@@ -48,11 +49,21 @@ def check(args):
     verdicts = Counter(ledger["verdicts"][f][0] for f in finds if f in ledger["verdicts"] and f not in ledger["dups"])
     files = sum(1 for r in ledger["rows"] if r["slice"] != "excluded")
     noted = sum(1 for r in ledger["rows"] if r["slice"] != "excluded" and has_slice_note(ledger, r))
+    label = "PRE-VERIFY " if pre_verify else ""
     print(
-        f"{'FAIL' if problems else 'PASS'}: {noted}/{files} files noted, {len(finds)} findings "
+        f"{label}{'FAIL' if problems else 'PASS'}: {noted}/{files} files noted, {len(finds)} findings "
         f"({len(ledger['dups'])} duplicates; " + ", ".join(f"{v} {k}" for k, v in sorted(verdicts.items())) + f"), {len(problems)} problems"
     )
     return 1 if problems else 0
+
+
+def validate_pre_verify(ledger, problems, source):
+    """Structural checks to run after Step 4 (before verification): returns, file coverage, syntax, duplicates, citations."""
+    in_scope = {r["path"] for r in ledger["rows"]}
+    pre = list(problems) + note_problems(ledger)
+    for fid in sorted(ledger["finds"]):
+        pre += problems_with_finding(ledger, source, fid, in_scope, pre_verify=True)
+    return missing_returns(ledger) + pre
 
 
 def validate(ledger, problems, source):
@@ -163,7 +174,7 @@ def finding_problems(ledger, source):
     return problems
 
 
-def problems_with_finding(ledger, source, fid, in_scope):
+def problems_with_finding(ledger, source, fid, in_scope, pre_verify=False):
     finds = ledger["finds"]
     find = finds[fid]
     problems = []
@@ -190,9 +201,13 @@ def problems_with_finding(ledger, source, fid, in_scope):
     cites = ledger["cites"].get(fid, [])
     if not cites:
         problems.append(f"NO CITATION  {fid}: add a CITE line with the exact code")
-    for path, line, quote, where in cites:
-        if error := check_quote(source, path, line, quote):
+    for item in cites:
+        path, line, quote, where = item[:4]
+        end = item[4] if len(item) > 4 else None
+        if error := check_quote(source, path, line, quote, end_line=end):
             problems.append(f"BAD CITE     {fid} {path}:{line}: {error} ({where})")
+    if pre_verify:
+        return problems
     verdict = ledger["verdicts"].get(fid)
     if verdict is None:
         if find["sev"] in VERIFY_REQUIRED_SEVERITIES or final_severity(ledger, fid) in VERIFY_REQUIRED_SEVERITIES:
@@ -208,8 +223,10 @@ def problems_with_finding(ledger, source, fid, in_scope):
         refutes = ledger["refutes"].get(fid, [])
         if not refutes:
             problems.append(f"NO DISPROOF  {fid}: Refuted needs a REFUTE line quoting the code that disproves it; a judgment that it doesn't matter lowers its severity instead")
-        for path, line, quote, where in refutes:
-            if error := check_quote(source, path, line, quote):
+        for item in refutes:
+            path, line, quote, where = item[:4]
+            end = item[4] if len(item) > 4 else None
+            if error := check_quote(source, path, line, quote, end_line=end):
                 problems.append(f"BAD REFUTE   {fid} {path}:{line}: {error} ({where})")
     if name == "Overstated":
         new = ledger["severity"].get(fid)

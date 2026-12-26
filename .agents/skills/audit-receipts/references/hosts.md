@@ -12,7 +12,7 @@ The workflow relies on host capabilities (subagents and native waiting), never o
 
 ## Concurrency and cleanup
 
-- **Cap parallel waves at 8–12 subagents** (5–8 if timeouts occur). Never launch 50+ streaming subagents at once.
+- **Cap parallel waves at 8–12 subagents** (5–8 if timeouts occur). Never launch 50+ streaming subagents at once. On hosts with programmatic batch/workflow fan-out, running Steps 4, 5, and 7 through a wave-capped batch script keeps parent context clean.
 - **Reap finished subagents** after Steps 4, 5, and 7 on hosts where subagents remain alive until terminated (`kill` / `kill_all`).
 - **Resume cleanly:** if interrupted by a usage limit, run `audit.py check <audit-dir>` and resume from its `NO RETURN` / `NO VERDICT` lines — never restart.
 
@@ -22,8 +22,8 @@ Running every subagent on a flagship high-reasoning model burns quota fast. Conf
 
 | Role | Model tier | Why |
 | --- | --- | --- |
-| Lead, Flows (`F1`–`F8`), Hotspot slices, `SYS` reviewer, `medium+` verifiers | Strong / high-reasoning model | Finds and proves nearly all `bar` and `high` bugs |
-| Cold slices, `[tests]` slices, `SWEEP-*` agents, optional `--verify-low` batches | Faster / cheaper worker model | High-volume structured reading and grep sweeps; cuts cost 50–80% |
+| Lead, Flows (`F1`–`F8`), Hotspot slices (stratified across packages), `SYS` reviewer, `medium+` verifiers | Strong / high-reasoning model | Deepest reasoning on cross-system paths, highest-risk code per package, and verification |
+| Cold slices, `[tests]` slices, `SWEEP-*` agents, optional `--verify-low` batches | Faster / cheaper worker model | High-volume structured reading and grep sweeps; cuts cost 50–80% (for high-assurance audits, run the strong model on critical backend/data cold slices too) |
 
 ## Calibration across models
 
