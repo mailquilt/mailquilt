@@ -260,6 +260,17 @@
         "vitest": "catalog:",
       },
     },
+    "packages/sdk": {
+      "name": "@mailquilt/sdk",
+      "version": "0.10.0",
+      "devDependencies": {
+        "@repo/typescript-config": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/typescript-config": {
       "name": "@repo/typescript-config",
       "version": "0.0.0",
@@ -651,6 +662,8 @@
     "@mailquilt/editor": ["@mailquilt/editor@1.0.0", "", { "dependencies": { "@mailquilt/core": "1.0.0", "@mailquilt/renderer": "1.0.0", "lit": "^3.3.3", "prosemirror-commands": "^1.7.2", "prosemirror-keymap": "^1.2.3", "prosemirror-model": "^1.25.13", "prosemirror-state": "^1.4.4", "prosemirror-transform": "^1.13.0", "prosemirror-view": "~1.42.9" }, "peerDependencies": { "react": "*", "svelte": "*", "vue": "*" }, "optionalPeers": ["react", "svelte", "vue"] }, "sha512-mWmjcYI9w9U3XiCLM92fl9YSgwGktoOuCMTTs/ae/RGYYDLHcjMU8U1tktwllwc4WpvAyzU8/qw0btfCFJdpPA=="],
 
     "@mailquilt/renderer": ["@mailquilt/renderer@1.0.0", "", { "dependencies": { "@mailquilt/core": "1.0.0" } }, "sha512-TJk4jklSz0sM7Gp1vZDMO+E7CZwRgpDq7HVoQkfc0gZL3X422DTkSQwnXXPI5q/8byu2S1g224RAKUc/4gCE9g=="],
+
+    "@mailquilt/sdk": ["@mailquilt/sdk@workspace:packages/sdk"],
 
     "@mailquilt/templates": ["@mailquilt/templates@1.0.0", "", {}, "sha512-YNut5l2TkJlm/bDyAMUUa5Fb/5GpcHLTu9WTMGQIPkNwNUSaqz4Hzc6HcX1lSKX7DurMPi96KrDp1Z/WDMCflQ=="],
 

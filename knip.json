@@ -17,7 +17,8 @@
     "apps/dashboard/src/icons/icons.tsx": ["exports", "duplicates"],
     "apps/docs/src/facts.ts": ["exports", "types"],
     "oxfmt.config.mts": ["exports"],
-    "oxlint.config.mts": ["exports"]
+    "oxlint.config.mts": ["exports"],
+    "packages/sdk/src/webhooks.ts": ["duplicates"]
   },
   "workspaces": {
     ".": {
@@ -45,6 +46,9 @@
     },
     "packages/runtime-node": {
       "ignoreBinaries": ["openssl"]
+    },
+    "packages/sdk": {
+      "entry": ["scripts/generate.ts", "scripts/rewrite-dts.ts", "src/index.ts"]
     }
   }
 }

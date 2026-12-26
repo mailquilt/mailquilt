@@ -1,0 +1,33 @@
+{
+  "name": "@mailquilt/sdk",
+  "version": "0.10.0",
+  "description": "Zero-dependency TypeScript SDK generated deterministically from Mailquilt's OpenAPI 3.1 contract.",
+  "license": "MIT",
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && bun build src/index.ts --outdir dist --entry-naming '[name].mjs' --target=browser --format=esm && tsc -p tsconfig.build.json && bun scripts/rewrite-dts.ts",
+    "check-types": "bun check --no-script",
+    "generate": "bun scripts/generate.ts",
+    "test": "bun run build && bun --bun vitest run"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

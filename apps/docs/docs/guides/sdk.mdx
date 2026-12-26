@@ -1,0 +1,223 @@
+---
+title: TypeScript SDK (@mailquilt/sdk)
+description: Install and use the MIT-licensed, zero-dependency @mailquilt/sdk generated deterministically from Mailquilt's OpenAPI 3.1 contract, covering all 123 bearerAuth operations across 16 namespaces, binary uploads, idempotent retries, cursor pagination, and verifyWebhookSignature.
+sidebar:
+  label: TypeScript SDK
+---
+
+The official **Mailquilt TypeScript SDK** (`@mailquilt/sdk`) is published under the **MIT license** so commercial SaaS applications and proprietary backends can install and bundle it freely. It is generated deterministically from Mailquilt's OpenAPI 3.1 specification (`apps/docs/public/specs/openapi.json`) and scoped strictly to all **123 bearer-authenticated (`bearerAuth`) operations across 16 resource namespaces** and their **256 transitively referenced schemas** — keeping cookie-only browser session routes out of the API-key client.
+
+It ships with **zero external runtime dependencies** and relies strictly on standard Web APIs (`fetch`, `URL`, `URLSearchParams`, `AbortController`, `Headers`, `Blob`, and `crypto.subtle`), so it runs across Bun, Node 20+, Deno, browsers, and edge runtimes. Its published `.d.ts` declarations emit standard `.js` relative module specifiers for full compatibility with external TypeScript consumers without `allowImportingTsExtensions`.
+
+## Installation and Building
+
+Inside the monorepo workspace, `@mailquilt/sdk` lives at `packages/sdk`:
+
+```bash
+# Build ESM bundle and external-consumer-compatible .d.ts declarations into packages/sdk/dist
+bun --filter @mailquilt/sdk build
+
+# Run drift, binary upload, security, pagination, and webhook verification tests
+bun --filter @mailquilt/sdk test
+```
+
+## Quickstart
+
+Create one client per Organization (or omit `organizationId` and pass it per call when managing multiple Organizations):
+
+```ts
+import { createMailquiltClient } from "@mailquilt/sdk";
+
+const mailquilt = createMailquiltClient({
+  apiKey: process.env.MAILQUILT_API_KEY,
+  baseUrl: process.env.MAILQUILT_URL ?? "https://mail.example.com",
+  organizationId: process.env.MAILQUILT_ORG_ID,
+  maxRetries: 2,
+  timeoutMs: 30_000,
+});
+```
+
+- `baseUrl` is validated strictly (`http:` or `https:` only, no embedded credentials, no query parameters or hash fragments, trailing slashes stripped).
+- Every header surface (`apiKey`, `userAgent`, `idempotencyKey`, `contentType`, `defaultHeaders`, and per-request `headers`) rejects CR/LF/NUL control characters, and every path parameter and `rawRequest` path rejects traversal, delimiters, encoded slashes (`%2f`), and origin overrides before any request leaves the process.
+- When `organizationId` is set on the client, tenant-scoped operations automatically bind it unless you pass `{ organizationId: "org_..." }` on a specific call.
+
+## Typed Resource Namespaces (16 Tags, 123 Operations)
+
+All 16 bearer-authenticated namespaces are exposed directly on the client:
+
+- **Audience:** `contacts`, `lists`, `segments`, `tags`, `contactFields`, `contactImports`, `suppressions`, `events`
+- **Authoring & Sending:** `templates`, `contentBlocks`, `images`, `campaigns`, `automations`, `transactional`
+- **Analytics & Webhooks:** `analytics`, `outboundWebhooks`
+
+### Transactional Messages (with 24-hour idempotency, `sandbox: true`, and 0-day redaction)
+
+```ts
+const message = await mailquilt.transactional.send(
+  {
+    body: {
+      bodyRetentionDays: 0,
+      fromEmail: "receipts@example.com",
+      sandbox: false,
+      templateId: "tpl_01h455vb4pex5vsknk084sn02q",
+      to: "ada@example.com",
+      variables: { order_number: "1001" },
+    },
+  },
+  { idempotencyKey: "order-1001" }
+);
+```
+
+- Set `bodyRetentionDays: 0` to wipe `html`, `text`, and `attachments` immediately on terminal delivery. **Never place OTPs, password-reset tokens, or PHI in `subject`, since `subject` is retained in delivery metadata.**
+- Pass `sandbox: true` to validate templates (`requiredVariables`), Sending Domain DNS, attachments, and Suppressions without calling a Provider.
+
+### Segment-Compatible `/identify` & `/track` and Events
+
+```ts
+await mailquilt.contacts.identify({
+  body: {
+    email: "ada@example.com",
+    traits: { first_name: "Ada", plan: "pro" },
+  },
+});
+
+await mailquilt.events.track(
+  {
+    body: {
+      email: "ada@example.com",
+      event: "order.placed",
+      properties: { plan: "pro", seats: 3 },
+    },
+  },
+  { idempotencyKey: "order:1042" }
+);
+```
+
+### Binary Uploads (`contactImports.upload` and `images.upload`)
+
+The two non-JSON bearer-authenticated upload endpoints accept raw binary payloads (`Uint8Array | ArrayBuffer | Blob | string`) alongside an explicit typed `contentType` matching the OpenAPI MIME allowlist. The SDK transmits raw bytes with that exact `Content-Type` header and never `JSON.stringify`s them:
+
+```ts
+await mailquilt.contactImports.upload({
+  body: "email,first_name\nada@example.com,Ada\n",
+  contentType: "text/csv",
+  query: { filename: "subscribers.csv", sourcePlatform: "csv" },
+});
+
+await mailquilt.images.upload({
+  body: pngBytes,
+  contentType: "image/png",
+  query: { filename: "logo.png" },
+});
+```
+
+### Campaigns and Preflight
+
+```ts
+const count = await mailquilt.campaigns.countRecipients({
+  query: {
+    listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
+  },
+});
+
+const preflight = await mailquilt.campaigns.preflight({
+  campaignId: "cmp_01h455vb4pex5vsknk084sn02q",
+});
+```
+
+## Cursor Pagination (`paginateCursor`)
+
+Mailquilt uses ID-based keyset pagination (`next` on most collections and `nextCursor` on webhook delivery logs and Contact timelines). `paginateCursor` handles both conventions cleanly with cycle detection and a `maxPages` safety cap:
+
+```ts
+import { paginateCursor } from "@mailquilt/sdk";
+
+for await (const page of paginateCursor((after) =>
+  mailquilt.contacts.list({ query: { after } })
+)) {
+  for (const contact of page.contacts) {
+    console.log(contact.id, contact.email);
+  }
+}
+```
+
+## Safe Idempotency-Gated Retries
+
+`@mailquilt/sdk` retries transient HTTP responses (`408`, `429`, `502`, `503`, `504`) and transient network failures **only** when retrying cannot duplicate side effects:
+
+- **Idempotent methods (`GET`, `HEAD`, `OPTIONS`)** retry automatically up to `maxRetries` (default `2`), honoring clamped `Retry-After` (delta-seconds or HTTP-date, rejecting negative/NaN values) and jittered exponential backoff.
+- **Mutating methods (`POST`, `PUT`, `PATCH`, `DELETE`)** — including `transactional.send`, `transactional.sendBatch`, and `events.track` — are **never retried** unless you pass an explicit `idempotencyKey` in per-request options (or an `Idempotency-Key` header).
+- Pass `{ signal: controller.signal }` on any call to cancel both in-flight requests and retry backoff waits immediately with zero lingering timers.
+
+## Error Handling (`MailquiltApiError`, `isTag`, `hasErrorTag`)
+
+Non-2xx API responses throw a structured `MailquiltApiError` containing `status`, `code` (the typed Mailquilt `_tag` union `MailquiltErrorTag`), `message`, `details`, `requestId`, `retryAfterSeconds`, `method`, `path`, and `isRetryable`. The SDK scrubs any accidental `apiKey` echo and never embeds `apiKey` or `Authorization` headers in error properties or `toJSON()` output.
+
+```ts
+import { hasErrorTag, isMailquiltApiError } from "@mailquilt/sdk";
+
+try {
+  await mailquilt.templates.publish({
+    body: { expectedRevision: 3 },
+    templateId: "tpl_01h455vb4pex5vsknk084sn02q",
+  });
+} catch (error) {
+  if (hasErrorTag(error, "TemplateRevisionConflict")) {
+    console.error("Remote draft changed; re-fetch before publishing.");
+  } else if (
+    isMailquiltApiError(error) &&
+    error.isTag("TemplateVariablesInvalid")
+  ) {
+    console.error(error.code, error.details, error.requestId);
+  }
+  throw error;
+}
+```
+
+## Outbound Webhook Signature Verification (`verifyWebhookSignature`)
+
+Verify inbound Mailquilt Outbound Webhook requests using Web Crypto HMAC-SHA256 (`X-Mailquilt-Signature: t=<unix>,v1=<64-hex>` over `${timestamp}.${rawBody}`) with constant-time byte comparison, secret-rotation multi-`v1` support, and configurable replay-window tolerance (default ±300s, rejecting negative/NaN/future skew). Always pass the exact raw request body string or bytes — **never `JSON.stringify(req.body)`**:
+
+```ts
+import {
+  MAILQUILT_WEBHOOK_HEADERS,
+  verifyWebhookSignature,
+} from "@mailquilt/sdk";
+
+const rawBody = await request.text();
+
+const verification = await verifyWebhookSignature({
+  payload: rawBody,
+  secret: process.env.MAILQUILT_WEBHOOK_SECRET ?? "",
+  signatureHeader: request.headers.get(MAILQUILT_WEBHOOK_HEADERS.signature),
+  toleranceSeconds: 300,
+});
+
+if (!verification.ok) {
+  return new Response(`Invalid signature: ${verification.reason}`, {
+    status: 401,
+  });
+}
+```
+
+`verifyOutboundWebhookSignature` and `signOutboundWebhookPayload` remain exported as backward-compatible aliases for `verifyWebhookSignature` and `signWebhookPayload`.
+
+## Raw Escape Hatches
+
+- `client.request(operationId, params, options)` invokes any of the 123 bearer-authenticated operations by its exact OpenAPI `operationId` with full TypeScript inference.
+- `client.rawRequest({ method, path, query, body, contentType, responseType })` calls unauthenticated endpoints (such as `GET /health`), custom `FormData` uploads, or future routes while preserving authentication, origin/path safety, timeouts, error decoding, and retry safety.
+
+## Regenerating from OpenAPI
+
+Whenever Mailquilt's OpenAPI contract updates, regenerate the checked-in SDK types and operation descriptors and confirm zero drift:
+
+```bash
+bun --filter @mailquilt/sdk generate
+bun --filter @mailquilt/sdk build
+bun --filter @mailquilt/sdk test
+```
+
+## Next steps
+
+- [Official Agent Skills](/guides/agent-skills) — give coding agents verified MIT-licensed `SKILL.md` instructions for the REST API, SDK, CLI, and MCP server.
+- [Mailquilt CLI](/guides/cli) — manage GitOps Template sync and local webhook testing from your terminal.
+- [API Reference](/api-reference) — browse the full OpenAPI 3.1 contract and API key scopes.
