@@ -1,0 +1,15 @@
+{
+  "extends": "@repo/typescript-config/library.json",
+  "compilerOptions": {
+    "declaration": true,
+    "declarationMap": false,
+    "emitDeclarationOnly": true,
+    "lib": ["es2024", "DOM", "DOM.Iterable"],
+    "noEmit": false,
+    "outDir": "./dist",
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "./src",
+    "types": []
+  },
+  "include": ["src"]
+}
