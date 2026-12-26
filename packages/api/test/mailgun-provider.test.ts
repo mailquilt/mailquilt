@@ -52,7 +52,11 @@ const signMailgunWebhookBody = (
   });
 };
 
-const postMailgunWebhook = (url: string, body: string) =>
+const postMailgunWebhook = (
+  url: string,
+  body: string,
+  options: { readonly deliver?: boolean } = {}
+) =>
   Effect.gen(function* postWebhook() {
     const fetch = yield* AppFetch;
 
@@ -65,6 +69,10 @@ const postMailgunWebhook = (url: string, body: string) =>
     );
 
     assertWebhookSecurityHeaders(response.headers);
+
+    if (response.status === 200 && options.deliver !== false) {
+      yield* (yield* QueueWorker).deliverFeedback;
+    }
 
     return response.status;
   });

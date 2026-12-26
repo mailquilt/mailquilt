@@ -6,11 +6,9 @@ import {
 import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 
-import {
-  DeliveryFeedback,
-  notifyOwnersCampaignAutoPaused,
-} from "../../delivery/delivery-feedback.ts";
+import { ProcessProviderFeedback } from "../../delivery/provider-feedback-job.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
+import { Queue } from "../../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
 import { buildSendGridNotificationsUrl } from "./sendgrid-notifications-url.ts";
@@ -100,7 +98,7 @@ export const receiveSendGridNotification = (
   Effect.gen(function* receiveNotification() {
     const connections = yield* ProviderConnections;
     const sendgrid = yield* SendGridProvider;
-    const feedback = yield* DeliveryFeedback;
+    const queue = yield* Queue;
     const now = yield* DateTime.now;
 
     const loadWebhookKey =
@@ -165,18 +163,13 @@ export const receiveSendGridNotification = (
 
     const expiresAt = DateTime.addDuration(now, SENDGRID_REPLAY_LIFETIME);
 
-    const autoPausedCampaigns = yield* feedback
-      .recordBatch(
-        verified.items.map((item) => ({
+    yield* queue.enqueue([
+      new ProcessProviderFeedback({
+        items: verified.items.map((item) => ({
           feedback: item.feedback,
           message: { expiresAt, id: `sendgrid:${item.eventId}` },
-        }))
-      )
-      .pipe(inOrganizationOf(target));
-
-    for (const paused of autoPausedCampaigns) {
-      yield* notifyOwnersCampaignAutoPaused(paused).pipe(
-        inOrganizationOf(target)
-      );
-    }
+        })),
+        organizationId: target.organizationId,
+      }),
+    ]);
   });

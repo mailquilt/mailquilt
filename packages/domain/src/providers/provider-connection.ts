@@ -286,13 +286,38 @@ export const SesConfigurationSetName = Schema.Trim.check(
   })
 );
 
+/** AWS SES account enforcement status from SESv2 `GetAccount`. */
+export const SesEnforcementStatusSchema = Schema.Literals([
+  "HEALTHY",
+  "PROBATION",
+  "SHUTDOWN",
+]);
+
+export type SesEnforcementStatus = typeof SesEnforcementStatusSchema.Type;
+
+const SesBouncePreflightStatusSchema = Schema.Literals([
+  "pending",
+  "passed",
+  "failed",
+]);
+
+const SesBouncePreflight = Schema.Struct({
+  confirmedAt: Schema.NullOr(Schema.DateTimeUtc),
+  startedAt: Schema.DateTimeUtc,
+  status: SesBouncePreflightStatusSchema,
+});
+
 /** Which SES account an SES Provider Connection sends through. Holds no credentials. */
 export const SesAccount = Schema.Struct({
   authMode: SesAuthModeSchema,
+  bouncePreflight: Schema.NullOr(SesBouncePreflight),
   configurationSetName: Schema.NullOr(SesConfigurationSetName),
+  enforcementStatus: Schema.NullOr(SesEnforcementStatusSchema),
+  healthCheckedAt: Schema.NullOr(Schema.DateTimeUtc),
   productionAccessEnabled: Schema.NullOr(Schema.Boolean),
   region: SesRegion,
   roleArn: Schema.NullOr(AwsRoleArn),
+  sendingEnabled: Schema.NullOr(Schema.Boolean),
   snsConfirmedAt: Schema.NullOr(Schema.DateTimeUtc),
 });
 

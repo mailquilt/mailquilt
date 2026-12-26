@@ -1108,6 +1108,21 @@ export const providerConnections = pgTable(
     smtpWebhookSecret: text("smtp_webhook_secret"),
     smtpWebhookSecretKeyVersion: integer("smtp_webhook_secret_key_version"),
     sesProductionAccessEnabled: boolean("ses_production_access_enabled"),
+    sesEnforcementStatus: text("ses_enforcement_status"),
+    sesSendingEnabled: boolean("ses_sending_enabled"),
+    sesHealthCheckedAt: timestamp("ses_health_checked_at", {
+      withTimezone: true,
+    }),
+    sesHealthAlertedStatus: text("ses_health_alerted_status"),
+    sesBouncePreflightStatus: text("ses_bounce_preflight_status"),
+    sesBouncePreflightMessageId: text("ses_bounce_preflight_message_id"),
+    sesBouncePreflightStartedAt: timestamp("ses_bounce_preflight_started_at", {
+      withTimezone: true,
+    }),
+    sesBouncePreflightConfirmedAt: timestamp(
+      "ses_bounce_preflight_confirmed_at",
+      { withTimezone: true }
+    ),
     emailsPerMinute: integer("emails_per_minute"),
     defaultForCampaigns: boolean("default_for_campaigns")
       .notNull()
@@ -1139,6 +1154,36 @@ export const providerConnections = pgTable(
       "provider_connections_smtp_webhook_provider",
       sql`${table.provider} = 'smtp' or ${table.smtpWebhookSecret} is null`
     ),
+    check(
+      "provider_connections_ses_enforcement_status_check",
+      sql`${table.sesEnforcementStatus} is null or (${table.provider} = 'ses' and ${table.sesEnforcementStatus} in ('HEALTHY', 'PROBATION', 'SHUTDOWN'))`
+    ),
+    check(
+      "provider_connections_ses_health_alerted_status_check",
+      sql`${table.sesHealthAlertedStatus} is null or (${table.provider} = 'ses' and ${table.sesHealthAlertedStatus} in ('PROBATION', 'SHUTDOWN', 'SENDING_DISABLED'))`
+    ),
+    check(
+      "provider_connections_ses_health_provider_check",
+      sql`${table.provider} = 'ses' or (${table.sesSendingEnabled} is null and ${table.sesHealthCheckedAt} is null)`
+    ),
+    check(
+      "provider_connections_ses_bounce_preflight_status_check",
+      sql`${table.sesBouncePreflightStatus} is null or (${table.provider} = 'ses' and ${table.sesBouncePreflightStatus} in ('pending', 'passed', 'failed'))`
+    ),
+    check(
+      "provider_connections_ses_bounce_preflight_pair_check",
+      sql`(${table.sesBouncePreflightStatus} is null) = (${table.sesBouncePreflightStartedAt} is null) and ((${table.sesBouncePreflightStatus} is not null and ${table.sesBouncePreflightStatus} = 'passed') = (${table.sesBouncePreflightConfirmedAt} is not null))`
+    ),
+    check(
+      "provider_connections_ses_bounce_preflight_provider_check",
+      sql`${table.provider} = 'ses' or (${table.sesBouncePreflightMessageId} is null and ${table.sesBouncePreflightStartedAt} is null and ${table.sesBouncePreflightConfirmedAt} is null)`
+    ),
+    index("provider_connections_ses_preflight_message_id_idx")
+      .on(table.organizationId, table.sesBouncePreflightMessageId)
+      .where(sql`${table.sesBouncePreflightMessageId} is not null`),
+    index("provider_connections_ses_health_poll_idx")
+      .on(table.sesHealthCheckedAt, table.id)
+      .where(sql`${table.provider} = 'ses'`),
     uniqueIndex("provider_connections_default_for_campaigns_key")
       .on(table.organizationId)
       .where(sql`${table.defaultForCampaigns}`),

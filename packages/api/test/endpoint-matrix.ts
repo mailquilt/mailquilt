@@ -1137,6 +1137,15 @@ export const ENDPOINT_MATRIX = {
           params: { organizationId, providerConnectionId },
         }),
     },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-bounce-preflight":
+    {
+      access: "session-only",
+      role: "admin",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.runSesBouncePreflight({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-identities":
     {
       access: "session-only",

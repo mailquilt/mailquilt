@@ -8,11 +8,13 @@ import {
   StartScheduledCampaign,
 } from "../campaigns/campaign-jobs.ts";
 import { ProcessContactImport } from "../contacts/process-contact-import.ts";
+import { ProcessProviderFeedback } from "../delivery/provider-feedback-job.ts";
 import {
   SendConfirmationEmail,
   VerifySignupAddress,
 } from "../lists/list-jobs.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
+import { PollSesAccountHealth } from "../providers/ses/ses-health-job.ts";
 import { PollSmtpBounceMailbox } from "../providers/smtp/poll-smtp-bounce-mailbox.ts";
 import { SendTransactionalMessage } from "../transactional/send-transactional-message.ts";
 
@@ -24,9 +26,11 @@ import { SendTransactionalMessage } from "../transactional/send-transactional-me
 export const QueueMessageSchema = Schema.Union([
   AdvanceAutomationRun,
   EvaluateCampaignSample,
+  PollSesAccountHealth,
   PollSmtpBounceMailbox,
   PrepareCampaignSnapshot,
   ProcessContactImport,
+  ProcessProviderFeedback,
   SendCampaignBatch,
   SendConfirmationEmail,
   SendTransactionalMessage,

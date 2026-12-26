@@ -35,6 +35,7 @@ import {
   renderWithOrganizations,
   TestOrganizationsProvider,
 } from "../organizations/test-organizations.tsx";
+import { makeSesConnection } from "../providers/test-providers.ts";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { CampaignPage } from "./campaign-page.tsx";
@@ -1870,24 +1871,17 @@ describe("one campaign's page", () => {
   });
 
   it("shows a non-blocking Amazon SES Sandbox note with template copy and AWS console link", async () => {
-    const sesSandbox = {
+    const sesSandbox = makeSesConnection({
       createdAt: "2026-12-10T09:00:00.000Z",
-      defaultForCampaigns: true,
-      defaultForTransactional: true,
-      emailsPerMinute: null,
       from: { email: "news@acme.example", name: "Acme News" },
       id: POSTMARK.id,
       name: "Amazon SES (Oregon)",
-      provider: "ses",
       ses: {
-        authMode: "access-key",
-        configurationSetName: null,
         productionAccessEnabled: false,
         region: "us-west-2",
-        roleArn: null,
         snsConfirmedAt: "2026-12-10T09:05:00.000Z",
       },
-    };
+    });
 
     server.use(
       ...ready({ connections: [sesSandbox], recipients: 412 }),
@@ -1925,7 +1919,7 @@ describe("one campaign's page", () => {
 
     fireEvent.click(
       within(checklist).getByRole("button", {
-        name: "Copy AWS request template",
+        name: "Copy 5-part AWS brief",
       })
     );
 

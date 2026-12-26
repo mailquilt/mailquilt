@@ -52,11 +52,14 @@ import {
   useMakeTransactionalDefault,
   useProviderConnections,
 } from "./providers-api.ts";
+import { SesHealthAlertBanner } from "./ses-readiness.tsx";
 import {
   buildSesProductionAccessTemplate,
   copySesRequestTemplate,
+  isSesHealthDegraded,
   isSesSandboxConnection,
   sesAccountConsoleUrl,
+  sesHealthSummary,
 } from "./ses-sandbox.ts";
 import { TestEmailDialog } from "./test-email-dialog.tsx";
 
@@ -302,7 +305,7 @@ const ConnectionActions = ({
           </Button>
           <DropdownMenu>
             <DropdownMenu.Trigger
-              className="mq-press flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+              className="mq-press flex size-9.5 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
               ref={menuButton}
               render={
                 <button
@@ -558,6 +561,9 @@ const COLUMNS = helper.columns([
         connection.provider === "ses" &&
         connection.name.toLowerCase().includes("amazon ses");
 
+      const degradedSes =
+        connection.provider === "ses" ? sesHealthSummary(connection) : null;
+
       return (
         <span className="flex items-center gap-3 py-3.5 max-sm:py-0">
           <span
@@ -590,6 +596,18 @@ const COLUMNS = helper.columns([
                 </>
               )}
             </span>
+            {degradedSes === null ? null : (
+              <span
+                className={`hidden items-center gap-1.5 text-sm font-medium max-xl:inline-flex ${
+                  degradedSes.severity === "danger"
+                    ? "text-kumo-danger"
+                    : "text-(--mq-warning-text)"
+                }`}
+              >
+                <QuiltStatusBlock tone={degradedSes.severity} />
+                {degradedSes.rowLabel}
+              </span>
+            )}
             <FeedbackStatus canManage={canManage} connection={connection} />
           </span>
         </span>
@@ -625,21 +643,43 @@ const COLUMNS = helper.columns([
       const connection = getValue();
       const sandbox = isSesSandboxConnection(connection);
 
+      const degradedSes =
+        connection.provider === "ses" ? sesHealthSummary(connection) : null;
+
+      let statusLine: React.ReactNode = (
+        <span className="block text-sm text-kumo-subtle">
+          {rateOf(connection)}
+        </span>
+      );
+
+      if (degradedSes !== null) {
+        statusLine = (
+          <span
+            className={`inline-flex items-center gap-1.5 text-sm font-medium ${
+              degradedSes.severity === "danger"
+                ? "text-kumo-danger"
+                : "text-(--mq-warning-text)"
+            }`}
+          >
+            <QuiltStatusBlock tone={degradedSes.severity} />
+            {degradedSes.rowLabel}
+          </span>
+        );
+      } else if (sandbox) {
+        statusLine = (
+          <span className="inline-flex items-center gap-1.5 text-sm font-medium text-(--mq-warning-text)">
+            <QuiltStatusBlock tone="warn" />
+            Sandbox, 200/day
+          </span>
+        );
+      }
+
       return (
         <span className="block space-y-1 py-3.5">
           <span className="block">
             <Breakable value={sendsThrough(connection)} />
           </span>
-          {sandbox ? (
-            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-(--mq-warning-text)">
-              <QuiltStatusBlock tone="warn" />
-              Sandbox, 200/day
-            </span>
-          ) : (
-            <span className="block text-sm text-kumo-subtle">
-              {rateOf(connection)}
-            </span>
-          )}
+          {statusLine}
         </span>
       );
     },
@@ -737,17 +777,24 @@ const SesSandboxBanner = ({
   const domain = domainOf(primary.from.email);
   const snsConfigured = primary.ses.snsConfirmedAt !== null;
 
+  const bouncePreflightVerified =
+    primary.ses.bouncePreflight?.status === "passed";
+
   const template = buildSesProductionAccessTemplate({
+    bouncePreflightVerified,
     domain,
     organizationName: organization.name,
+    postalAddress: organization.postalAddress,
     region: primary.ses.region,
     snsConfigured,
   });
 
   const handleCopy = async () => {
     const ok = await copySesRequestTemplate({
+      bouncePreflightVerified,
       domain,
       organizationName: organization.name,
+      postalAddress: organization.postalAddress,
       region: primary.ses.region,
       snsConfigured,
       toasts,
@@ -764,8 +811,8 @@ const SesSandboxBanner = ({
     : `${primary.name} is in Sandbox mode`;
 
   const description = isMultiple
-    ? `${formatConnectionNames(connections)} can only deliver to verified addresses (200 emails/day). Request production access in AWS for each region to email subscribers.`
-    : "AWS only delivers to verified addresses (200 emails/day). Request production access in AWS to email subscribers.";
+    ? `${formatConnectionNames(connections)} can only deliver to verified addresses (200 emails/day). Request production access in AWS for each region (allow up to 96 hours; choose À-la-carte at $0.10/1k instead of AWS’s $0.16/1k Essentials default if you don’t need VDM).`
+    : "AWS only delivers to verified addresses (200 emails/day). Request production access in AWS (allow up to 96 hours; choose À-la-carte at $0.10/1k instead of AWS’s $0.16/1k Essentials default if you don’t need VDM).";
 
   return (
     <section
@@ -820,20 +867,20 @@ const SesSandboxBanner = ({
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
           <Button
-            className="h-9 max-sm:w-full max-sm:justify-center"
+            className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center"
             icon={copied ? CheckIcon : CopyIcon}
             onClick={() => {
-              handleCopy();
+              void handleCopy();
             }}
             size="base"
             type="button"
             variant="secondary"
           >
-            {copied ? "Copied" : "Copy AWS request template"}
+            {copied ? "Copied" : "Copy 5-part AWS brief"}
           </Button>
           {isMultiple ? null : (
             <LinkButton
-              className="h-9 max-sm:w-full max-sm:justify-center"
+              className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center"
               href={sesAccountConsoleUrl(primary.ses.region)}
               rel="noopener noreferrer"
               size="base"
@@ -852,7 +899,7 @@ const SesSandboxBanner = ({
       </div>
       <details className="mt-3 pl-6.5 max-sm:pl-0">
         <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center rounded-sm text-sm font-medium text-(--mq-warning-text) underline decoration-current/50 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
-          Preview request template
+          Preview 5-part AWS brief
         </summary>
         <pre className="mt-3 overflow-x-auto rounded-lg border border-(--mq-warning-border) bg-kumo-base p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
           {template}
@@ -940,6 +987,7 @@ export const ProvidersPage = ({
 
   const connected = connections.data ?? [];
   const canManage = hasRole(organization.role, "admin");
+  const degradedSesConnections = connected.filter(isSesHealthDegraded);
   const sandboxConnections = connected.filter(isSesSandboxConnection);
 
   const body = () => {
@@ -994,6 +1042,11 @@ export const ProvidersPage = ({
       }
     >
       {deleted}
+      {degradedSesConnections.length > 0 ? (
+        <div className="mb-4">
+          <SesHealthAlertBanner connections={degradedSesConnections} />
+        </div>
+      ) : null}
       <TableRegion bordered label="Providers">
         {body()}
       </TableRegion>

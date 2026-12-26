@@ -601,6 +601,37 @@ export const useSendTestEmail = (
       ),
   });
 
+/** Starts a guided bounce-loop simulator preflight check for an Amazon SES connection. */
+export const useRunSesBouncePreflight = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const queryClient = useQueryClient();
+  const changeConnections = useChangeConnections(organizationId);
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.providerConnections.runSesBouncePreflight({
+          params: { organizationId, providerConnectionId },
+        })
+      ),
+    onError: () => {
+      void queryClient.invalidateQueries({
+        queryKey: connectionsKey(organizationId),
+      });
+    },
+    onSuccess: (result) =>
+      changeConnections((connections) =>
+        connections.map((connection) =>
+          connection.id === result.connection.id
+            ? result.connection
+            : connection
+        )
+      ),
+  });
+};
+
 /**
  * The URL an SES connection's SNS topic posts its bounces and complaints
  * to. It doesn't change, so it's asked for once per page. Only an SES

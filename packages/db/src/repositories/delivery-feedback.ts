@@ -188,16 +188,17 @@ const makeFlags = (row: FeedbackTimestamps) =>
     softBounced: row.soft_bounced_at !== null,
   }) satisfies MutableFeedbackFlags;
 
+// WARNING: delivery-state transitions are strictly monotonic (`soft-bounce` < `hard-bounce` < `complaint`, matching `SUPPRESSION_REASON_RANK`), so out-of-order or duplicate replays never regress state or double-count metrics (ADR 0032).
 const alreadyRecordedFlags = (
   flags: MutableFeedbackFlags,
   kind: ProviderFeedbackKind
 ) => {
-  if (kind === "hard-bounce") {
-    return flags.hardBounced;
+  if (kind === "soft-bounce") {
+    return flags.softBounced || flags.hardBounced || flags.complained;
   }
 
-  if (kind === "soft-bounce") {
-    return flags.softBounced;
+  if (kind === "hard-bounce") {
+    return flags.hardBounced || flags.complained;
   }
 
   return flags.complained;
@@ -1555,6 +1556,53 @@ export const DeliveryFeedbackLive = Layer.effect(
         return autoPaused;
       });
 
+    const confirmSesBouncePreflights = (
+      organization: OrganizationId,
+      bounceCandidates: readonly string[]
+    ) =>
+      Effect.gen(function* confirmPreflights() {
+        if (bounceCandidates.length === 0) {
+          return 0;
+        }
+
+        const candidatePayload = JSON.stringify(bounceCandidates);
+
+        // WARNING: preflight probes target AWS's mailbox simulator (`bounce@simulator.amazonses.com`), so confirming them updates the connection's preflight and SNS status without polluting Contacts or adding an unremovable Suppression (ADR 0032).
+        const { rows } = yield* db.execute<{ readonly id: string }>(sql`
+          update provider_connections as pc
+          set
+            ses_bounce_preflight_status = 'passed',
+            ses_bounce_preflight_confirmed_at = coalesce(
+              pc.ses_bounce_preflight_confirmed_at,
+              now()
+            ),
+            settings = jsonb_set(
+              pc.settings,
+              '{snsConfirmedAt}',
+              to_jsonb(
+                coalesce(
+                  pc.settings->>'snsConfirmedAt',
+                  to_char(
+                    now() at time zone 'UTC',
+                    'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'
+                  )
+                )
+              )
+            ),
+            updated_at = now()
+          where pc.organization_id = ${organization}
+            and pc.provider = 'ses'
+            and pc.ses_bounce_preflight_status = 'pending'
+            and pc.ses_bounce_preflight_message_id in (
+              select value
+              from jsonb_array_elements_text(${candidatePayload}::jsonb) as c(value)
+            )
+          returning pc.id
+        `);
+
+        return rows.length;
+      });
+
     const recordBatchInTx = (
       organization: OrganizationId,
       items: readonly DeliveryFeedbackBatchItem[]
@@ -1580,6 +1628,7 @@ export const DeliveryFeedbackLive = Layer.effect(
         }
 
         const candidateSet = new Set<string>();
+        const bouncePreflightCandidates = new Set<string>();
 
         const confirmationKeyMap = new Map<
           string,
@@ -1604,9 +1653,21 @@ export const DeliveryFeedbackLive = Layer.effect(
               feedback.providerMessageId
             )) {
               candidateSet.add(candidate);
+
+              if (
+                feedback.kind === "hard-bounce" ||
+                feedback.kind === "soft-bounce"
+              ) {
+                bouncePreflightCandidates.add(candidate);
+              }
             }
           }
         }
+
+        const confirmedPreflights = yield* confirmSesBouncePreflights(
+          organization,
+          [...bouncePreflightCandidates]
+        );
 
         const bySource = yield* lookupMessageIdTargets(organization, [
           ...candidateSet,
@@ -1624,7 +1685,7 @@ export const DeliveryFeedbackLive = Layer.effect(
         );
 
         if (resolved.length === 0) {
-          return { autoPaused: [], recordedCount: 0 };
+          return { autoPaused: [], recordedCount: confirmedPreflights };
         }
 
         const locked = yield* lockMatchedRows(organization, resolved);
@@ -1644,7 +1705,10 @@ export const DeliveryFeedbackLive = Layer.effect(
           effects.suppressionEntries
         );
 
-        return { autoPaused, recordedCount: effects.recordedCount };
+        return {
+          autoPaused,
+          recordedCount: effects.recordedCount + confirmedPreflights,
+        };
       });
 
     const lockContactForUpdate = (

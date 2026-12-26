@@ -6,11 +6,9 @@ import {
 import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 
-import {
-  DeliveryFeedback,
-  notifyOwnersCampaignAutoPaused,
-} from "../../delivery/delivery-feedback.ts";
+import { ProcessProviderFeedback } from "../../delivery/provider-feedback-job.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
+import { Queue } from "../../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
 import { buildPostmarkNotificationsUrl } from "./postmark-notifications-url.ts";
@@ -96,7 +94,7 @@ export const receivePostmarkNotification = (
   Effect.gen(function* receiveNotification() {
     const connections = yield* ProviderConnections;
     const postmark = yield* PostmarkProvider;
-    const feedback = yield* DeliveryFeedback;
+    const queue = yield* Queue;
     const now = yield* DateTime.now;
 
     const loadWebhookKey =
@@ -155,25 +153,31 @@ export const receivePostmarkNotification = (
     const expiresAt = DateTime.addDuration(now, POSTMARK_REPLAY_LIFETIME);
 
     if (Option.isSome(verified.feedback)) {
-      const autoPaused = yield* feedback
-        .record({ expiresAt, id: verified.eventId }, verified.feedback.value)
-        .pipe(inOrganizationOf(target));
-
-      if (Option.isSome(autoPaused)) {
-        yield* notifyOwnersCampaignAutoPaused(autoPaused.value).pipe(
-          inOrganizationOf(target)
-        );
-      }
+      yield* queue.enqueue([
+        new ProcessProviderFeedback({
+          items: [
+            {
+              feedback: verified.feedback.value,
+              message: { expiresAt, id: verified.eventId },
+            },
+          ],
+          organizationId: target.organizationId,
+        }),
+      ]);
 
       return;
     }
 
     if (Option.isSome(verified.unsubscribe)) {
-      yield* feedback
-        .recordUnsubscribe(
-          { expiresAt, id: verified.eventId },
-          verified.unsubscribe.value
-        )
-        .pipe(inOrganizationOf(target));
+      yield* queue.enqueue([
+        new ProcessProviderFeedback({
+          items: [],
+          organizationId: target.organizationId,
+          unsubscribe: {
+            message: { expiresAt, id: verified.eventId },
+            unsubscribe: verified.unsubscribe.value,
+          },
+        }),
+      ]);
     }
   });

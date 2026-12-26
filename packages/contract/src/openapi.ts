@@ -247,6 +247,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "providerConnections.postmarkNotificationsUrl",
   "providerConnections.removeSmtpBounceMailbox",
   "providerConnections.removeSmtpWebhookSecret",
+  "providerConnections.runSesBouncePreflight",
   "providerConnections.saveMailgunSigningKey",
   "providerConnections.savePostmarkWebhookSecret",
   "providerConnections.saveSendGridPublicKey",
@@ -1272,6 +1273,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Sets this Provider Connection as the Organization's default for Transactional Messages. Requires admin or owner role and a sign-in within the last 10 minutes.",
       summary: "Set default Transactional Provider",
+    },
+  ],
+  [
+    "providerConnections.runSesBouncePreflight",
+    {
+      description:
+        "Sends a signed probe email through an Amazon SES Provider Connection to bounce@simulator.amazonses.com and records pending preflight state until the resulting SNS bounce lands in Mailquilt's feedback pipeline. Requires admin or owner role.",
+      summary: "Run SES bounce-loop preflight",
     },
   ],
   [

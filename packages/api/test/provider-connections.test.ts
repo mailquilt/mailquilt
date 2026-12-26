@@ -30,6 +30,19 @@ const SMTP = {
 
 const FROM = { email: "news@acme.example", name: "Acme News" };
 
+const EXPECTED_HEALTHY_SES = {
+  authMode: "access-key",
+  bouncePreflight: null,
+  configurationSetName: null,
+  enforcementStatus: "HEALTHY",
+  healthCheckedAt: null,
+  productionAccessEnabled: true,
+  region: "eu-west-1",
+  roleArn: null,
+  sendingEnabled: true,
+  snsConfirmedAt: null,
+};
+
 const smtpOf = (connection: ProviderConnection) =>
   connection.provider === "smtp"
     ? connection
@@ -536,16 +549,14 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
         const body = yield* Effect.promise(() => listed.text());
 
         assert.strictEqual(created.provider, "ses");
-        assert.deepStrictEqual(
-          created.provider === "ses" ? { ...created.ses } : undefined,
-          {
-            authMode: "access-key",
-            configurationSetName: null,
-            productionAccessEnabled: true,
-            region: "eu-west-1",
-            roleArn: null,
-            snsConfirmedAt: null,
-          }
+        assert.isNotNull(
+          created.provider === "ses" ? created.ses.healthCheckedAt : null
+        );
+        assert.deepStrictEqual<unknown>(
+          created.provider === "ses"
+            ? { ...created.ses, healthCheckedAt: null }
+            : undefined,
+          EXPECTED_HEALTHY_SES
         );
         assert.isNull(created.emailsPerMinute);
         assert.deepStrictEqual(
@@ -579,16 +590,9 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
         assert.strictEqual(email.to, "ada@example.com");
         assert.strictEqual(email.subject, TEST_EMAIL_SUBJECT);
         assert.include(email.text, "(Amazon SES, eu-west-1)");
-        assert.deepStrictEqual(
-          { ...settings.account },
-          {
-            authMode: "access-key",
-            configurationSetName: null,
-            productionAccessEnabled: true,
-            region: "eu-west-1",
-            roleArn: null,
-            snsConfirmedAt: null,
-          }
+        assert.deepStrictEqual<unknown>(
+          { ...settings.account, healthCheckedAt: null },
+          EXPECTED_HEALTHY_SES
         );
         assert.isTrue("accessKeyId" in settings.credentials);
 
@@ -612,15 +616,23 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
         const { client, params } = yield* owner;
         const sesOutbox = yield* SesOutbox;
 
-        yield* sesOutbox.setInspection({
+        const productionInspection = {
           canListIdentities: true,
+          enforcementStatus: "HEALTHY",
           identities: [],
-          max24HourSend: 200,
-          maxSendRate: 1,
-          productionAccessEnabled: false,
+          max24HourSend: 50_000,
+          maxSendRate: 14,
+          productionAccessEnabled: true,
           provider: "ses",
           sendingEnabled: true,
           sentLast24Hours: 0,
+        } as const;
+
+        yield* sesOutbox.setInspection({
+          ...productionInspection,
+          max24HourSend: 200,
+          maxSendRate: 1,
+          productionAccessEnabled: false,
         });
 
         try {
@@ -635,16 +647,7 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
             assert.strictEqual(created.ses.productionAccessEnabled, false);
           }
 
-          yield* sesOutbox.setInspection({
-            canListIdentities: true,
-            identities: [],
-            max24HourSend: 50_000,
-            maxSendRate: 14,
-            productionAccessEnabled: true,
-            provider: "ses",
-            sendingEnabled: true,
-            sentLast24Hours: 0,
-          });
+          yield* sesOutbox.setInspection(productionInspection);
 
           const renamed = yield* client.providerConnections.update({
             params: { ...params, providerConnectionId: created.id },
@@ -686,16 +689,7 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
             assert.strictEqual(refreshed.ses.productionAccessEnabled, true);
           }
         } finally {
-          yield* sesOutbox.setInspection({
-            canListIdentities: true,
-            identities: [],
-            max24HourSend: 50_000,
-            maxSendRate: 14,
-            productionAccessEnabled: true,
-            provider: "ses",
-            sendingEnabled: true,
-            sentLast24Hours: 0,
-          });
+          yield* sesOutbox.setInspection(productionInspection);
         }
       })
   );
@@ -1232,20 +1226,15 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
         assert.isDefined(item);
 
         if (item !== undefined) {
-          assert.isTrue(Object.hasOwn(item.ses, "authMode"));
-          assert.isTrue(Object.hasOwn(item.ses, "configurationSetName"));
-          assert.isTrue(Object.hasOwn(item.ses, "productionAccessEnabled"));
-          assert.isTrue(Object.hasOwn(item.ses, "region"));
-          assert.isTrue(Object.hasOwn(item.ses, "roleArn"));
-          assert.isTrue(Object.hasOwn(item.ses, "snsConfirmedAt"));
-          assert.deepStrictEqual(item.ses, {
-            authMode: "access-key",
-            configurationSetName: null,
-            productionAccessEnabled: true,
-            region: "eu-west-1",
-            roleArn: null,
-            snsConfirmedAt: null,
-          });
+          assert.deepStrictEqual(
+            Object.keys(item.ses).toSorted(),
+            Object.keys(EXPECTED_HEALTHY_SES).toSorted()
+          );
+          assert.isString(item.ses.healthCheckedAt);
+          assert.deepStrictEqual<unknown>(
+            { ...item.ses, healthCheckedAt: null },
+            EXPECTED_HEALTHY_SES
+          );
         }
       })
   );

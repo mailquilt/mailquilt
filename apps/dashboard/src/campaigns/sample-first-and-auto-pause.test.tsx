@@ -64,10 +64,14 @@ const SES_CONNECTION = {
   provider: "ses",
   ses: {
     authMode: "iam-role",
+    bouncePreflight: null,
     configurationSetName: "mailquilt-feedback",
+    enforcementStatus: null,
+    healthCheckedAt: null,
     productionAccessEnabled: null,
     region: "us-east-1",
     roleArn: "arn:aws:iam::123456789012:role/mailquilt-ses",
+    sendingEnabled: null,
     snsConfirmedAt: null,
   },
 };

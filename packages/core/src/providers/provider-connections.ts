@@ -23,7 +23,9 @@ import type {
   SendGridConnection,
   SendGridCredentials,
   SendGridWebhookSetupResult,
+  SesConnection,
   SesCredentials,
+  SesEnforcementStatus,
   SmtpConnection,
   SmtpCredentials,
   SmtpServer,
@@ -44,7 +46,10 @@ import {
   providerTestEmailContent,
   SENDGRID_WEBHOOK_SETUP_LIMIT,
   SendFailed,
+  SES_BOUNCE_PREFLIGHT_LIMIT,
+  SES_BOUNCE_SIMULATOR_ADDRESS,
   SES_IDENTITY_CREATE_LIMIT,
+  SesBouncePreflightResult,
   SesSetupSessionExpired,
   TEST_EMAIL_LIMIT,
   TestEmailSent,
@@ -87,8 +92,16 @@ import type { ProviderConnectionWithCredentials } from "./provider.ts";
 import type { SendBounced, SendDeferred } from "./send-errors.ts";
 import { buildSendGridNotificationsUrl } from "./sendgrid/sendgrid-notifications-url.ts";
 import { SendGridProvider } from "./sendgrid/sendgrid-provider.ts";
+import type {
+  DueSesHealthPoll,
+  DueSesHealthPollCursor,
+  SesHealthAlertKey,
+} from "./ses/ses-health.ts";
 import { SesProvider } from "./ses/ses-provider.ts";
-import type { SesAccountInput } from "./ses/ses-provider.ts";
+import type {
+  SesAccountHealthSnapshot,
+  SesAccountInput,
+} from "./ses/ses-provider.ts";
 import { SesSetupConfig } from "./ses/ses-setup-config.ts";
 import { ProviderSetupSessions } from "./ses/ses-setup-sessions.ts";
 import { SmtpProvider } from "./smtp/smtp-provider.ts";
@@ -513,6 +526,71 @@ export class ProviderConnections extends Context.Service<
       at: DateTime.Utc
     ) => Effect.Effect<void, never, CurrentOrganization>;
     /**
+     * Lists active SES Provider Connections across Organizations whose health
+     * check is older than `cutoff` (or never checked), ordered for keyset
+     * pagination.
+     */
+    readonly listSesDueForHealthPoll?: (
+      cutoff: DateTime.Utc,
+      limit: number,
+      after?: DueSesHealthPollCursor
+    ) => Effect.Effect<readonly DueSesHealthPoll[]>;
+    /**
+     * Persists a polled SESv2 `GetAccount` health snapshot and atomically
+     * decides whether Organization owners should receive a degradation alert
+     * (at most once per degraded status transition).
+     */
+    readonly recordSesAccountHealth?: (
+      id: ProviderConnectionId,
+      input: {
+        readonly alertKey: SesHealthAlertKey | null;
+        readonly checkedAt: DateTime.Utc;
+        readonly enforcementStatus: SesEnforcementStatus | null;
+        readonly productionAccessEnabled: boolean | null;
+        readonly sendingEnabled: boolean | null;
+      }
+    ) => Effect.Effect<
+      Option.Option<{
+        readonly connectionName: string;
+        readonly region: string;
+        readonly shouldAlert: boolean;
+      }>,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Stamps `ses_health_checked_at` without modifying existing enforcement,
+     * sending-enabled, production-access, or alert-deduplication state so
+     * unpollable SES connections (e.g. send-only IAM keys or unreadable
+     * credentials) rotate cleanly to the back of the hourly poll queue.
+     */
+    readonly touchSesHealthCheckedAt?: (
+      id: ProviderConnectionId,
+      checkedAt: DateTime.Utc
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
+     * Records that a guided SES bounce-loop simulator preflight probe was
+     * submitted to SES and is waiting for the resulting SNS bounce.
+     */
+    readonly recordSesBouncePreflightStarted?: (
+      id: ProviderConnectionId,
+      input: {
+        readonly messageId: string;
+        readonly startedAt: DateTime.Utc;
+      }
+    ) => Effect.Effect<
+      SesConnection,
+      ProviderConnectionNotFound,
+      CurrentOrganization
+    >;
+    /**
+     * Records that submitting a guided SES bounce-loop preflight probe failed.
+     */
+    readonly recordSesBouncePreflightFailed?: (
+      id: ProviderConnectionId,
+      startedAt: DateTime.Utc
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
      * Takes the connection's next free send slot, no earlier than `now`, and
      * moves it on by `interval`, in one statement, so emails through it are
      * at least `interval` apart however many batches send at once (ADR
@@ -560,6 +638,11 @@ const PROVIDER_INSPECT_RULE = {
 const SES_IDENTITY_CREATE_RULE = {
   max: SES_IDENTITY_CREATE_LIMIT.max,
   window: Duration.minutes(SES_IDENTITY_CREATE_LIMIT.minutes),
+};
+
+const SES_BOUNCE_PREFLIGHT_RULE = {
+  max: SES_BOUNCE_PREFLIGHT_LIMIT.max,
+  window: Duration.minutes(SES_BOUNCE_PREFLIGHT_LIMIT.minutes),
 };
 
 const MAILGUN_WEBHOOK_SETUP_RULE = {
@@ -634,33 +717,79 @@ const isAllowedCrossAccountRoleArn = (
   return accountId !== null && accountId !== hostedAwsAccountId.value;
 };
 
-const detectSesProductionAccess = (
+interface DetectedSesHealth {
+  readonly enforcementStatus: SesEnforcementStatus | null;
+  readonly healthCheckedAt: DateTime.Utc | null;
+  readonly productionAccessEnabled: boolean | null;
+  readonly sendingEnabled: boolean | null;
+}
+
+const EMPTY_DETECTED_SES_HEALTH: DetectedSesHealth = {
+  enforcementStatus: null,
+  healthCheckedAt: null,
+  productionAccessEnabled: null,
+  sendingEnabled: null,
+};
+
+const detectSesAccountHealth = (
   account: SesAccountInput,
-  credentials: typeof StoredSesCredentials.Type
+  credentials: typeof StoredSesCredentials.Type,
+  now: DateTime.Utc
 ) =>
-  Effect.gen(function* readSesSandboxStatus() {
+  Effect.gen(function* readSesHealthStatus() {
     const ses = yield* Effect.serviceOption(SesProvider);
 
-    if (Option.isNone(ses) || ses.value.productionAccessEnabled === undefined) {
-      return null;
+    if (Option.isNone(ses)) {
+      return EMPTY_DETECTED_SES_HEALTH;
+    }
+
+    if (ses.value.accountHealth !== undefined) {
+      const health = yield* ses.value
+        .accountHealth({ account, credentials })
+        .pipe(
+          Effect.orElseSucceed(() => Option.none<SesAccountHealthSnapshot>())
+        );
+
+      if (Option.isSome(health)) {
+        return {
+          enforcementStatus: health.value.enforcementStatus,
+          healthCheckedAt: now,
+          productionAccessEnabled: health.value.productionAccessEnabled,
+          sendingEnabled: health.value.sendingEnabled,
+        } satisfies DetectedSesHealth;
+      }
+
+      return EMPTY_DETECTED_SES_HEALTH;
+    }
+
+    if (ses.value.productionAccessEnabled === undefined) {
+      return EMPTY_DETECTED_SES_HEALTH;
     }
 
     const result = yield* ses.value
       .productionAccessEnabled({ account, credentials })
       .pipe(Effect.orElseSucceed(() => Option.none<boolean>()));
 
-    return Option.getOrNull(result);
+    return {
+      ...EMPTY_DETECTED_SES_HEALTH,
+      productionAccessEnabled: Option.getOrNull(result),
+    } satisfies DetectedSesHealth;
   });
 
-const resolveSesProductionAccessForCreate = (
+const resolveSesHealthForCreate = (
   connection: Extract<NewProviderConnection, { readonly provider: "ses" }>,
   setupSessions: typeof ProviderSetupSessions.Service,
   hostedAwsAccountId: Option.Option<string>,
   now: DateTime.Utc
 ) =>
-  Effect.gen(function* resolveCreateSesSandbox() {
+  Effect.gen(function* resolveCreateSesHealth() {
     if (connection.ses.productionAccessEnabled !== undefined) {
-      return connection.ses.productionAccessEnabled;
+      return {
+        enforcementStatus: connection.ses.enforcementStatus ?? null,
+        healthCheckedAt: connection.ses.healthCheckedAt ?? null,
+        productionAccessEnabled: connection.ses.productionAccessEnabled,
+        sendingEnabled: connection.ses.sendingEnabled ?? null,
+      } satisfies DetectedSesHealth;
     }
 
     if (
@@ -668,14 +797,15 @@ const resolveSesProductionAccessForCreate = (
       connection.ses.authMode === "access-key" &&
       connection.credentials !== undefined
     ) {
-      return yield* detectSesProductionAccess(
+      return yield* detectSesAccountHealth(
         connection.ses,
-        connection.credentials
+        connection.credentials,
+        now
       );
     }
 
     if (connection.setupSessionId === undefined) {
-      return null;
+      return EMPTY_DETECTED_SES_HEALTH;
     }
 
     const peekedSession = yield* setupSessions
@@ -690,7 +820,7 @@ const resolveSesProductionAccessForCreate = (
       !DateTime.isGreaterThanOrEqualTo(peekedSession.value.expiresAt, now) ||
       peekedSession.value.region !== connection.ses.region
     ) {
-      return null;
+      return EMPTY_DETECTED_SES_HEALTH;
     }
 
     if (
@@ -700,23 +830,28 @@ const resolveSesProductionAccessForCreate = (
       connection.ses.roleArn !== null &&
       isAllowedCrossAccountRoleArn(connection.ses.roleArn, hostedAwsAccountId)
     ) {
-      return yield* detectSesProductionAccess(connection.ses, {
-        authMode: "iam-role",
-        externalId: peekedSession.value.externalId.value,
-      });
+      return yield* detectSesAccountHealth(
+        connection.ses,
+        {
+          authMode: "iam-role",
+          externalId: peekedSession.value.externalId.value,
+        },
+        now
+      );
     }
 
     if (
       connection.ses.authMode === "access-key" &&
       connection.credentials !== undefined
     ) {
-      return yield* detectSesProductionAccess(
+      return yield* detectSesAccountHealth(
         connection.ses,
-        connection.credentials
+        connection.credentials,
+        now
       );
     }
 
-    return null;
+    return EMPTY_DETECTED_SES_HEALTH;
   });
 
 const prepareSendGridConnection = (
@@ -921,16 +1056,16 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
       );
     }
 
-    // WARNING: probe SES sandbox status before the transaction so no database lock is held across an outbound AWS HTTP request.
-    const detectedSesProductionAccess =
+    // WARNING: probe SES account health before the transaction so no database lock is held across an outbound AWS HTTP request.
+    const detectedSesHealth =
       connection.provider === "ses"
-        ? yield* resolveSesProductionAccessForCreate(
+        ? yield* resolveSesHealthForCreate(
             connection,
             setupSessions,
             setupConfig.hostedAwsAccountId,
             now
           )
-        : null;
+        : EMPTY_DETECTED_SES_HEALTH;
 
     const { created, detail } = yield* withSecurityEventTransaction(
       Effect.gen(function* createAndRecord() {
@@ -959,7 +1094,11 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
               provider: "ses",
               ses: {
                 ...connection.ses,
-                productionAccessEnabled: detectedSesProductionAccess,
+                enforcementStatus: detectedSesHealth.enforcementStatus,
+                healthCheckedAt: detectedSesHealth.healthCheckedAt,
+                productionAccessEnabled:
+                  detectedSesHealth.productionAccessEnabled,
+                sendingEnabled: detectedSesHealth.sendingEnabled,
                 snsConfirmedAt: null,
               },
             };
@@ -1008,7 +1147,11 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
                   configurationSetName:
                     connection.ses.configurationSetName ??
                     session.configurationSetName,
-                  productionAccessEnabled: detectedSesProductionAccess,
+                  enforcementStatus: detectedSesHealth.enforcementStatus,
+                  healthCheckedAt: detectedSesHealth.healthCheckedAt,
+                  productionAccessEnabled:
+                    detectedSesHealth.productionAccessEnabled,
+                  sendingEnabled: detectedSesHealth.sendingEnabled,
                   snsConfirmedAt: session.snsConfirmedAt,
                 },
               };
@@ -1030,7 +1173,11 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
                   configurationSetName:
                     connection.ses.configurationSetName ??
                     session.configurationSetName,
-                  productionAccessEnabled: detectedSesProductionAccess,
+                  enforcementStatus: detectedSesHealth.enforcementStatus,
+                  healthCheckedAt: detectedSesHealth.healthCheckedAt,
+                  productionAccessEnabled:
+                    detectedSesHealth.productionAccessEnabled,
+                  sendingEnabled: detectedSesHealth.sendingEnabled,
                   snsConfirmedAt: session.snsConfirmedAt,
                 },
               };
@@ -1175,16 +1322,22 @@ export const updateProviderConnection = (
       changes.ses.authMode === "access-key" &&
       changes.ses.productionAccessEnabled === undefined
     ) {
-      const productionAccessEnabled = yield* detectSesProductionAccess(
+      const now = yield* DateTime.now;
+
+      const health = yield* detectSesAccountHealth(
         changes.ses,
-        changes.credentials
+        changes.credentials,
+        now
       );
 
       resolvedChanges = {
         ...changes,
         ses: {
           ...changes.ses,
-          productionAccessEnabled,
+          enforcementStatus: health.enforcementStatus,
+          healthCheckedAt: health.healthCheckedAt,
+          productionAccessEnabled: health.productionAccessEnabled,
+          sendingEnabled: health.sendingEnabled,
         },
       };
     }
@@ -2155,4 +2308,87 @@ export const removeSmtpWebhookSigningSecret = (id: ProviderConnectionId) =>
     });
 
     return updated;
+  });
+
+/**
+ * Runs a guided bounce-loop simulator preflight check for an Amazon SES
+ * Provider Connection by sending a signed probe email to AWS's bounce
+ * simulator (`bounce@simulator.amazonses.com`, which works in Sandbox mode)
+ * and recording `pending` status until the resulting SNS bounce arrives in
+ * Mailquilt's feedback pipeline (ADR 0032).
+ */
+export const runSesBouncePreflight = (id: ProviderConnectionId) =>
+  Effect.gen(function* runBouncePreflight() {
+    yield* requireOrganizationNotSuspended;
+    const user = yield* CurrentUser;
+    const connections = yield* ProviderConnections;
+    const ses = yield* SesProvider;
+
+    const opened = yield* connections.withCredentials(id).pipe(
+      Effect.catchTag("CredentialsUnreadable", () =>
+        Effect.fail(
+          new SendFailed({
+            detail:
+              "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+            reason: "failed",
+          })
+        )
+      )
+    );
+
+    if (opened.provider !== "ses") {
+      return yield* new ProviderConnectionNotFoundError();
+    }
+
+    yield* consumeRateLimit(
+      `ses-bounce-preflight:user:${user.id}`,
+      SES_BOUNCE_PREFLIGHT_RULE
+    );
+
+    const now = yield* DateTime.now;
+
+    const sent = yield* ses
+      .send(
+        {
+          account: opened.connection.ses,
+          credentials: opened.credentials,
+        },
+        {
+          from: opened.connection.from,
+          subject: "Mailquilt bounce-loop preflight check",
+          text: [
+            "Automated bounce-loop preflight probe sent by Mailquilt to verify Amazon SES SNS bounce delivery.",
+            `Connection: ${opened.connection.name} (${opened.connection.ses.region})`,
+          ].join("\n"),
+          to: SES_BOUNCE_SIMULATOR_ADDRESS,
+        }
+      )
+      .pipe(
+        Effect.mapError((error) =>
+          error._tag === "SendDeferred" ? error.failed : error
+        ),
+        Effect.tapError(() =>
+          connections.recordSesBouncePreflightFailed === undefined
+            ? Effect.void
+            : connections.recordSesBouncePreflightFailed(id, now)
+        )
+      );
+
+    if (connections.recordSesBouncePreflightStarted === undefined) {
+      return yield* Effect.die(
+        new Error(
+          "ProviderConnections.recordSesBouncePreflightStarted is not wired"
+        )
+      );
+    }
+
+    const updated = yield* connections.recordSesBouncePreflightStarted(id, {
+      messageId: sent.messageId,
+      startedAt: now,
+    });
+
+    return new SesBouncePreflightResult({
+      connection: updated,
+      messageId: sent.messageId,
+    });
   });

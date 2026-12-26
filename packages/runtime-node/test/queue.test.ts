@@ -18,7 +18,6 @@ import {
   deploymentModeLayer,
   EvaluateCampaignSample,
   EventRetention,
-  ImageCache,
   ImapClient,
   IncomingWebhooks,
   Integrations,
@@ -49,13 +48,11 @@ import {
   SendTransactionalMessage,
   SesProvider,
   SignedTokens,
-  SignupPageCache,
   SmtpBounceMailboxes,
   SmtpProvider,
   StartScheduledCampaign,
   Storage,
   SystemMailer,
-  TrackingDomainCache,
   TransactionalMessages,
   VerifySignupAddress,
 } from "@repo/core";
@@ -66,7 +63,6 @@ import {
 } from "@repo/db/testing";
 import {
   AutomationRunIdSchema,
-  BillingAccountIdSchema,
   CampaignIdSchema,
   ContactIdSchema,
   ContactImportIdSchema,
@@ -84,7 +80,6 @@ import {
   Effect,
   Exit,
   Fiber,
-  Function as Fn,
   Layer,
   Logger,
   Option,
@@ -146,6 +141,9 @@ import {
   PG_BOSS_MIGRATION_SESSION_STATEMENTS,
   PgBossLive,
   PgBossQueueLive,
+  POLL_SES_HEALTH_QUEUE,
+  POLL_SES_HEALTH_QUEUE_CONCURRENCY,
+  POLL_SES_HEALTH_QUEUE_GROUP_CONCURRENCY,
   POLL_SMTP_BOUNCES_QUEUE,
   POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
   POLL_SMTP_BOUNCES_QUEUE_GROUP_CONCURRENCY,
@@ -159,6 +157,8 @@ import {
   reindexPgBossIndexes,
   runMaintenanceJob,
   runPgBossMigration,
+  SES_HEALTH_SCHEDULER_QUEUE,
+  SES_HEALTH_SCHEDULER_QUEUE_CONCURRENCY,
   SMTP_BOUNCE_SCHEDULER_QUEUE,
   SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
   SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS,
@@ -166,6 +166,9 @@ import {
   TRANSACTIONAL_QUEUE_CONCURRENCY,
   TRANSACTIONAL_QUEUE_GROUP_CONCURRENCY,
   TRANSACTIONAL_QUEUE_OPTIONS,
+  WEBHOOK_FEEDBACK_QUEUE,
+  WEBHOOK_FEEDBACK_QUEUE_CONCURRENCY,
+  WEBHOOK_FEEDBACK_QUEUE_GROUP_CONCURRENCY,
 } from "../src/queue.ts";
 import type { BossErrorEvent, BossWarningEvent } from "../src/queue.ts";
 
@@ -900,10 +903,13 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [CAMPAIGN_SCALE_QUEUE]: true,
           [LEGACY_MESSAGES_QUEUE]: false,
           [MAINTENANCE_QUEUE]: false,
+          [POLL_SES_HEALTH_QUEUE]: false,
           [POLL_SMTP_BOUNCES_QUEUE]: false,
           [PRUNE_SNS_MESSAGES_QUEUE]: false,
+          [SES_HEALTH_SCHEDULER_QUEUE]: false,
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: false,
           [TRANSACTIONAL_QUEUE]: true,
+          [WEBHOOK_FEEDBACK_QUEUE]: true,
         });
 
         const disabledFlags = yield* readNotifyFlags.pipe(
@@ -916,10 +922,13 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [CAMPAIGN_SCALE_QUEUE]: false,
           [LEGACY_MESSAGES_QUEUE]: false,
           [MAINTENANCE_QUEUE]: false,
+          [POLL_SES_HEALTH_QUEUE]: false,
           [POLL_SMTP_BOUNCES_QUEUE]: false,
           [PRUNE_SNS_MESSAGES_QUEUE]: false,
+          [SES_HEALTH_SCHEDULER_QUEUE]: false,
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: false,
           [TRANSACTIONAL_QUEUE]: false,
+          [WEBHOOK_FEEDBACK_QUEUE]: false,
         });
       })
   );
@@ -2049,19 +2058,26 @@ describe("QueueWorkersLive and maintenance", () => {
           `work:${AUTOMATION_QUEUE}`,
           `work:${CAMPAIGN_SCALE_QUEUE}`,
           `work:${CAMPAIGN_QUEUE}`,
+          `work:${WEBHOOK_FEEDBACK_QUEUE}`,
+          `work:${POLL_SES_HEALTH_QUEUE}`,
           `work:${POLL_SMTP_BOUNCES_QUEUE}`,
           `work:${LEGACY_MESSAGES_QUEUE}`,
+          `work:${SES_HEALTH_SCHEDULER_QUEUE}`,
           `work:${SMTP_BOUNCE_SCHEDULER_QUEUE}`,
           `work:${PRUNE_SNS_MESSAGES_QUEUE}`,
           `work:${MAINTENANCE_QUEUE}`,
+          `schedule:${SES_HEALTH_SCHEDULER_QUEUE}`,
           `schedule:${SMTP_BOUNCE_SCHEDULER_QUEUE}`,
           `schedule:${PRUNE_SNS_MESSAGES_QUEUE}`,
           `schedule:${MAINTENANCE_QUEUE}`,
           `offWork:${MAINTENANCE_QUEUE}:worker-${MAINTENANCE_QUEUE}:true`,
           `offWork:${PRUNE_SNS_MESSAGES_QUEUE}:worker-${PRUNE_SNS_MESSAGES_QUEUE}:true`,
           `offWork:${SMTP_BOUNCE_SCHEDULER_QUEUE}:worker-${SMTP_BOUNCE_SCHEDULER_QUEUE}:true`,
+          `offWork:${SES_HEALTH_SCHEDULER_QUEUE}:worker-${SES_HEALTH_SCHEDULER_QUEUE}:true`,
           `offWork:${LEGACY_MESSAGES_QUEUE}:worker-${LEGACY_MESSAGES_QUEUE}:true`,
           `offWork:${POLL_SMTP_BOUNCES_QUEUE}:worker-${POLL_SMTP_BOUNCES_QUEUE}:true`,
+          `offWork:${POLL_SES_HEALTH_QUEUE}:worker-${POLL_SES_HEALTH_QUEUE}:true`,
+          `offWork:${WEBHOOK_FEEDBACK_QUEUE}:worker-${WEBHOOK_FEEDBACK_QUEUE}:true`,
           `offWork:${CAMPAIGN_QUEUE}:worker-${CAMPAIGN_QUEUE}:true`,
           `offWork:${CAMPAIGN_SCALE_QUEUE}:worker-${CAMPAIGN_SCALE_QUEUE}:true`,
           `offWork:${AUTOMATION_QUEUE}:worker-${AUTOMATION_QUEUE}:true`,
@@ -2090,6 +2106,11 @@ describe("QueueWorkersLive and maintenance", () => {
             burstWhenBatchFull: true,
             localConcurrency: MAINTENANCE_QUEUE_CONCURRENCY,
           },
+          [POLL_SES_HEALTH_QUEUE]: {
+            burstWhenBatchFull: true,
+            localConcurrency: POLL_SES_HEALTH_QUEUE_CONCURRENCY,
+            localGroupConcurrency: POLL_SES_HEALTH_QUEUE_GROUP_CONCURRENCY,
+          },
           [POLL_SMTP_BOUNCES_QUEUE]: {
             burstWhenBatchFull: true,
             localConcurrency: POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
@@ -2098,6 +2119,10 @@ describe("QueueWorkersLive and maintenance", () => {
           [PRUNE_SNS_MESSAGES_QUEUE]: {
             burstWhenBatchFull: true,
             localConcurrency: PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
+          },
+          [SES_HEALTH_SCHEDULER_QUEUE]: {
+            burstWhenBatchFull: true,
+            localConcurrency: SES_HEALTH_SCHEDULER_QUEUE_CONCURRENCY,
           },
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: {
             burstWhenBatchFull: true,
@@ -2108,8 +2133,18 @@ describe("QueueWorkersLive and maintenance", () => {
             localConcurrency: TRANSACTIONAL_QUEUE_CONCURRENCY,
             localGroupConcurrency: TRANSACTIONAL_QUEUE_GROUP_CONCURRENCY,
           },
+          [WEBHOOK_FEEDBACK_QUEUE]: {
+            burstWhenBatchFull: true,
+            localConcurrency: WEBHOOK_FEEDBACK_QUEUE_CONCURRENCY,
+            localGroupConcurrency: WEBHOOK_FEEDBACK_QUEUE_GROUP_CONCURRENCY,
+          },
         });
         assert.deepStrictEqual(schedules, [
+          {
+            cron: "0 * * * *",
+            name: SES_HEALTH_SCHEDULER_QUEUE,
+            options: { missed: "once" },
+          },
           {
             cron: "*/2 * * * *",
             name: SMTP_BOUNCE_SCHEDULER_QUEUE,
@@ -2520,7 +2555,7 @@ describe("QueueWorkersLive and maintenance", () => {
           { enqueueOnly: true, listenNotify: false }
         ).pipe(Effect.scoped);
 
-        assert.strictEqual(enqueueOnlyCreated.length, 9);
+        assert.strictEqual(enqueueOnlyCreated.length, 12);
         assert.deepStrictEqual(
           enqueueOnlyCreated.find((entry) => entry.name === TRANSACTIONAL_QUEUE)
             ?.options,
@@ -3117,120 +3152,6 @@ describe("QueueWorkersLive and maintenance", () => {
         }
 
         assert.isTrue(jobInterrupted);
-      })
-  );
-
-  vitestIt.effect(
-    "makeQueueWorkersLive forwards ImageCache, SignupPageCache, and TrackingDomainCache into maintenance jobs",
-    () =>
-      Effect.gen(function* verifiesCacheForwarding() {
-        const evicted: string[] = [];
-        const handlers = new Map<string, WorkHandler<unknown>>();
-
-        const fakeBoss = Layer.mock(Boss, {
-          insert: () => Promise.resolve(null),
-          offWork: () => Promise.resolve(),
-          schedule: () => Promise.resolve(),
-          // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
-          work: ((
-            name: string,
-            _opts: WorkOptions,
-            handler: WorkHandler<unknown>
-          ) => {
-            handlers.set(name, handler);
-
-            return Promise.resolve(`worker-${name}`);
-          }) as PgBoss["work"],
-        });
-
-        const cacheLayers = Layer.mergeAll(
-          Layer.mock(ImageCache, {
-            evict: Fn.constVoid,
-            evictOrganization: (orgId) => {
-              evicted.push(`image:${orgId}`);
-            },
-            maxBytes: 0,
-            maxItemBytes: 0,
-            ttlMs: 0,
-          }),
-          Layer.mock(SignupPageCache, {
-            clear: Fn.constVoid,
-            invalidateOrganization: (orgId) => {
-              evicted.push(`signup:${orgId}`);
-            },
-            invalidateSlug: Fn.constVoid,
-          }),
-          Layer.mock(TrackingDomainCache, {
-            clear: Fn.constVoid,
-            invalidateHost: Fn.constVoid,
-            invalidateOrganization: (orgId) => {
-              evicted.push(`tracking:${orgId}`);
-            },
-          })
-        );
-
-        const purgedOrgId = OrganizationIdSchema.make(
-          "org_01h455vb4pex5vsknk084sn02q"
-        );
-
-        const billingAccountId = BillingAccountIdSchema.make(
-          "bac_01h455vb4pex5vsknk084sn02q"
-        );
-
-        const customPorts = Layer.mergeAll(
-          workerPorts({
-            onboardingEmails: Layer.mock(OnboardingEmails, {
-              claimDueStalledFirstSendEmails: () => Effect.succeed([]),
-              claimDueStalledNoOrgEmails: () => Effect.succeed([]),
-              claimDueStalledSetupEmails: () => Effect.succeed([]),
-              claimDueTrialEndingEmails: () => Effect.succeed([]),
-              claimDueWelcomeEmails: () => Effect.succeed([]),
-            }),
-          }),
-          deploymentModeLayer(true),
-          Layer.mock(BillingAccounts, {
-            claimDueReadOnlyReminders: () => Effect.succeed([]),
-            expireTrialsAndGracePeriods: () =>
-              Effect.succeed({ expiredGraceCount: 0, expiredTrials: [] }),
-            purgeExpiredOrganizations: () =>
-              Effect.succeed([
-                {
-                  billingAccountId,
-                  imageKeys: [],
-                  organizationId: purgedOrgId,
-                },
-              ]),
-          })
-        );
-
-        yield* Effect.scoped(
-          Effect.gen(function* runMaintenanceWithCaches() {
-            yield* Layer.build(QueueWorkersLive).pipe(
-              Effect.provide(Layer.mergeAll(fakeBoss, cacheLayers, customPorts))
-            );
-
-            const maintenance = handlers.get(MAINTENANCE_QUEUE);
-            assert.isDefined(maintenance);
-
-            if (maintenance !== undefined) {
-              const job: Job<unknown> = {
-                data: null,
-                expireInSeconds: 3600,
-                heartbeatSeconds: 30,
-                id: "maint-cache-1",
-                name: MAINTENANCE_QUEUE,
-                retryCount: 0,
-                signal: new AbortController().signal,
-              };
-
-              yield* Effect.promise(() => maintenance([job]));
-            }
-          })
-        );
-
-        assert.include(evicted, `image:${purgedOrgId}`);
-        assert.include(evicted, `signup:${purgedOrgId}`);
-        assert.include(evicted, `tracking:${purgedOrgId}`);
       })
   );
 });

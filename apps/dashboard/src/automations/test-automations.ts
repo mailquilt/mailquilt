@@ -95,10 +95,14 @@ export const CONNECTION_SES = {
   provider: "ses",
   ses: {
     authMode: "access-key",
+    bouncePreflight: null,
     configurationSetName: null,
+    enforcementStatus: null,
+    healthCheckedAt: null,
     productionAccessEnabled: null,
     region: "us-east-1",
     roleArn: null,
+    sendingEnabled: null,
     snsConfirmedAt: null,
   },
 };

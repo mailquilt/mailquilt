@@ -11,6 +11,7 @@ import {
 import type { AutoPauseReason } from "../campaigns/campaign-guardrails.ts";
 import { INVITATION_LIFETIME_DAYS } from "../organizations/invitation.ts";
 import type { Role } from "../organizations/organization.ts";
+import type { SesEnforcementStatus } from "../providers/provider-connection.ts";
 import { escapeHtml } from "../shared/html-scan.ts";
 
 /**
@@ -52,6 +53,13 @@ export const securityAlertEmailSubject = (
 /** The subject of an automatic Campaign pause alert sent to an Organization's owners. */
 export const campaignAutoPausedEmailSubject = (organizationName: string) =>
   `Campaign paused automatically in ${organizationName}`;
+
+/** The subject of an Amazon SES account health alert sent to an Organization's owners. */
+export const sesHealthAlertEmailSubject = (
+  organizationName: string,
+  connectionName: string
+) =>
+  `Action required: Amazon SES issue on ${connectionName} in ${organizationName}`;
 
 /** The subject of a payment-failure grace alert sent to a Billing Account's owners. */
 export const BILLING_PAYMENT_FAILED_EMAIL_SUBJECT =
@@ -794,6 +802,136 @@ export const campaignAutoPausedEmailContent = (input: {
       headingMuted: input.organizationName,
       note: "No further emails will be sent for this campaign unless a member reviews the report and resumes sending.",
       preheader: input.detail,
+      section: {
+        kind: "none",
+      },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
+  };
+};
+
+const sesHealthStatusLabel = (
+  enforcementStatus: SesEnforcementStatus | null,
+  sendingEnabled: boolean | null
+) => {
+  if (enforcementStatus === "SHUTDOWN") {
+    return "Account shutdown (sending disabled by AWS)";
+  }
+
+  if (sendingEnabled === false) {
+    return "Sending disabled on SES account";
+  }
+
+  if (enforcementStatus === "PROBATION") {
+    return "Account on probation";
+  }
+
+  return "Account health degraded";
+};
+
+const sesHealthActionGuidance = (
+  enforcementStatus: SesEnforcementStatus | null,
+  sendingEnabled: boolean | null
+) => {
+  if (enforcementStatus === "SHUTDOWN") {
+    return "AWS has disabled sending for this SES account in this region. Open the AWS SES Account dashboard to review the enforcement notice and submit a remediation case to AWS Support.";
+  }
+
+  if (sendingEnabled === false) {
+    return "Sending is currently turned off for this SES account in this region. Open the AWS SES Account dashboard to re-enable sending or review any AWS enforcement notice.";
+  }
+
+  if (enforcementStatus === "PROBATION") {
+    return "AWS placed this SES account on probation due to elevated bounce or complaint rates. Review recent campaigns, verify bounce and complaint suppression routing, and address the cause before AWS suspends sending.";
+  }
+
+  return "Open the AWS SES Account dashboard to inspect your account status in this region.";
+};
+
+/**
+ * Renders the HTML and plain-text parts of an Amazon SES account health alert
+ * email sent to an Organization's owners when `EnforcementStatus` enters
+ * `PROBATION` or `SHUTDOWN`, or `SendingEnabled` becomes `false`.
+ */
+export const sesHealthAlertEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly connectionName: string;
+  readonly enforcementStatus: SesEnforcementStatus | null;
+  readonly organizationName: string;
+  readonly providersUrl?: string | null | undefined;
+  readonly region: string;
+  readonly sendingEnabled: boolean | null;
+}) => {
+  const subject = sesHealthAlertEmailSubject(
+    input.organizationName,
+    input.connectionName
+  );
+
+  const statusLabel = sesHealthStatusLabel(
+    input.enforcementStatus,
+    input.sendingEnabled
+  );
+
+  const guidance = sesHealthActionGuidance(
+    input.enforcementStatus,
+    input.sendingEnabled
+  );
+
+  const rows: DetailRow[] = [
+    { emphasis: true, label: "Connection", value: input.connectionName },
+    { label: "AWS Region", value: input.region },
+    { emphasis: true, label: "SES status", value: statusLabel },
+    {
+      label: "Sending enabled",
+      value: input.sendingEnabled === false ? "No" : "Yes",
+    },
+  ];
+
+  const trimmedUrl = input.providersUrl?.trim() ?? "";
+
+  const safeProvidersHref =
+    trimmedUrl === "" ? null : safeActionHref(trimmedUrl);
+
+  const textLines = [
+    `Amazon SES account alert — ${input.organizationName}`,
+    "",
+    `Mailquilt detected an AWS SES account health issue on "${input.connectionName}" (${input.region}) in ${input.organizationName}:`,
+    "",
+    `Connection: ${input.connectionName}`,
+    `AWS Region: ${input.region}`,
+    `SES status: ${statusLabel}`,
+    `Sending enabled: ${input.sendingEnabled === false ? "No" : "Yes"}`,
+    "",
+    guidance,
+  ];
+
+  if (safeProvidersHref !== null) {
+    textLines.push("", "Open Providers in Mailquilt:", "", safeProvidersHref);
+  }
+
+  const actionHtml =
+    safeProvidersHref === null
+      ? ""
+      : renderActionSection({
+          buttonLabel: "Review provider connection",
+          kind: "action",
+          url: safeProvidersHref,
+        });
+
+  const bodyHtml = `${escapeHtml(
+    `Mailquilt detected an Amazon SES account health change on ${input.connectionName} (${input.region}) in ${input.organizationName}.`
+  )}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml,
+      heading: "Amazon SES alert",
+      headingMuted: input.organizationName,
+      note: guidance,
+      preheader: `${input.connectionName} (${input.region}): ${statusLabel}.`,
       section: {
         kind: "none",
       },

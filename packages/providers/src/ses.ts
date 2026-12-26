@@ -4,6 +4,7 @@ import { SendDeferred, SesProvider, SesSetupConfig } from "@repo/core";
 import type {
   HostedAwsCredentials,
   OutgoingEmail,
+  SesAccountHealthSnapshot,
   SesSettings,
 } from "@repo/core";
 import type {
@@ -156,14 +157,25 @@ const sendEmailRequest = (
 const Sent = Schema.Struct({ MessageId: Schema.String });
 
 const Account = Schema.Struct({
+  EnforcementStatus: Schema.optionalKey(Schema.String),
   ProductionAccessEnabled: Schema.optionalKey(Schema.Boolean),
-  SendQuota: Schema.Struct({
-    Max24HourSend: Schema.optionalKey(Schema.Number),
-    MaxSendRate: Schema.Number,
-    SentLast24Hours: Schema.optionalKey(Schema.Number),
-  }),
+  SendQuota: Schema.optionalKey(
+    Schema.Struct({
+      Max24HourSend: Schema.optionalKey(Schema.Number),
+      MaxSendRate: Schema.optionalKey(Schema.Number),
+      SentLast24Hours: Schema.optionalKey(Schema.Number),
+    })
+  ),
   SendingEnabled: Schema.optionalKey(Schema.Boolean),
 });
+
+const parseEnforcementStatus = (raw: string | undefined) => {
+  if (raw === "HEALTHY" || raw === "PROBATION" || raw === "SHUTDOWN") {
+    return raw;
+  }
+
+  return null;
+};
 
 const IdentityListResponse = Schema.Struct({
   EmailIdentities: Schema.optionalKey(
@@ -1118,6 +1130,30 @@ export const sesProviderLayer = Layer.effect(
       });
 
     return {
+      accountHealth: (settings) =>
+        request(settings, "GET", ACCOUNT_PATH).pipe(
+          Effect.flatMap((response) => {
+            if (response.status >= 200 && response.status < 300) {
+              return decodeBoundedJson(response, decodeAccountJson);
+            }
+
+            return drainResponse(response).pipe(
+              Effect.andThen(Effect.fail("non-ok" as const))
+            );
+          }),
+          Effect.map((account) =>
+            Option.some({
+              enforcementStatus: parseEnforcementStatus(
+                account.EnforcementStatus
+              ),
+              productionAccessEnabled: account.ProductionAccessEnabled ?? null,
+              sendingEnabled: account.SendingEnabled ?? null,
+            } satisfies SesAccountHealthSnapshot)
+          ),
+          Effect.timeout(REQUEST_TIMEOUT),
+          Effect.orElseSucceed(() => Option.none<SesAccountHealthSnapshot>())
+        ),
+
       createDomainIdentity: (settings, domain, mailFromSubdomain) =>
         Effect.gen(function* createDomainIdentity() {
           const response = yield* request(
@@ -1279,13 +1315,16 @@ export const sesProviderLayer = Layer.effect(
 
           return {
             canListIdentities,
+            enforcementStatus: parseEnforcementStatus(
+              account.EnforcementStatus
+            ),
             identities,
-            max24HourSend: account.SendQuota.Max24HourSend ?? 0,
-            maxSendRate: account.SendQuota.MaxSendRate,
+            max24HourSend: account.SendQuota?.Max24HourSend ?? 0,
+            maxSendRate: account.SendQuota?.MaxSendRate ?? 0,
             productionAccessEnabled: account.ProductionAccessEnabled ?? true,
             provider: "ses" as const,
             sendingEnabled: account.SendingEnabled ?? true,
-            sentLast24Hours: account.SendQuota.SentLast24Hours ?? 0,
+            sentLast24Hours: account.SendQuota?.SentLast24Hours ?? 0,
           } satisfies typeof SesAccountInspection.Type;
         }).pipe(
           Effect.catchTag("SendDeferred", (deferred) =>
@@ -1330,7 +1369,7 @@ export const sesProviderLayer = Layer.effect(
                   );
                 }),
                 Effect.map((account) =>
-                  Option.some(account.SendQuota.MaxSendRate).pipe(
+                  Option.fromUndefinedOr(account.SendQuota?.MaxSendRate).pipe(
                     Option.filter((value) => value > 0)
                   )
                 ),

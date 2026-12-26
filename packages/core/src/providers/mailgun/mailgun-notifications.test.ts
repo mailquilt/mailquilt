@@ -3,8 +3,11 @@ import { OrganizationIdSchema, ProviderConnectionIdSchema } from "@repo/domain";
 import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 
 import { DeliveryFeedback } from "../../delivery/delivery-feedback.ts";
+import { processProviderFeedback } from "../../delivery/provider-feedback-job.ts";
 import { SystemMailer } from "../../instance/system-mailer.ts";
 import { Organizations } from "../../organizations/organizations.ts";
+import { asQueuedFor, Queue } from "../../queue/queue.ts";
+import type { QueueMessage } from "../../queue/queue.ts";
 import { ProviderConnections } from "../provider-connections.ts";
 import { receiveMailgunNotification } from "./mailgun-notifications.ts";
 import { MailgunProvider } from "./mailgun-provider.ts";
@@ -50,13 +53,27 @@ const makeMailgunMock = (
       }),
   });
 
+const makeCapturingQueue = () => {
+  const queued: QueueMessage[] = [];
+
+  const layer = Layer.succeed(Queue, {
+    enqueue: (messages) =>
+      Effect.sync(() => {
+        queued.push(...messages);
+      }),
+  });
+
+  return { layer, queued };
+};
+
 describe("Mailgun notification webhook handler", () => {
   it.effect(
-    "claims signature token via claimMessage only for ignored events",
+    "enqueues signature replay claim for ignored events without touching DeliveryFeedback on the HTTP request",
     () =>
       Effect.gen(function* testIgnoredEvent() {
         const claimedIds: string[] = [];
         let recordCalls = 0;
+        const { layer: queueLayer, queued } = makeCapturingQueue();
 
         const feedbackMock = Layer.mock(DeliveryFeedback, {
           claimMessage: (message) =>
@@ -78,10 +95,31 @@ describe("Mailgun notification webhook handler", () => {
             Layer.mergeAll(
               makeConnectionsMock(),
               makeMailgunMock(Option.none()),
-              feedbackMock,
-              unusedAlertPorts
+              queueLayer
             )
           )
+        );
+
+        assert.strictEqual(claimedIds.length, 0);
+        assert.strictEqual(queued.length, 1);
+
+        const [job] = queued;
+        assert.strictEqual(job?._tag, "ProcessProviderFeedback");
+
+        if (job?._tag !== "ProcessProviderFeedback") {
+          return;
+        }
+
+        const feedbackJob = job;
+        assert.strictEqual(feedbackJob.items.length, 0);
+        assert.strictEqual(feedbackJob.additionalClaims?.length, 1);
+        assert.isTrue(
+          feedbackJob.additionalClaims?.[0]?.id.startsWith("mailgun-sig:")
+        );
+
+        yield* processProviderFeedback(feedbackJob).pipe(
+          asQueuedFor(feedbackJob),
+          Effect.provide(Layer.mergeAll(feedbackMock, unusedAlertPorts))
         );
 
         assert.strictEqual(claimedIds.length, 1);
@@ -91,12 +129,13 @@ describe("Mailgun notification webhook handler", () => {
   );
 
   it.effect(
-    "passes signature token inside additionalClaims to feedback.record instead of pre-committing via claimMessage",
+    "enqueues feedback + signature claim and passes additionalClaims to feedback.record in the worker",
     () =>
       Effect.gen(function* testFeedbackEventAtomicClaim() {
         let claimMessageCalls = 0;
         const recordedClaims: string[] = [];
         const recordedEventIds: string[] = [];
+        const { layer: queueLayer, queued } = makeCapturingQueue();
 
         const feedbackMock = Layer.mock(DeliveryFeedback, {
           claimMessage: () =>
@@ -127,10 +166,23 @@ describe("Mailgun notification webhook handler", () => {
                   providerMessageId: "<msg-1@mg.example>",
                 })
               ),
-              feedbackMock,
-              unusedAlertPorts
+              queueLayer
             )
           )
+        );
+
+        assert.strictEqual(recordedEventIds.length, 0);
+        assert.strictEqual(queued.length, 1);
+
+        const [feedbackJob] = queued;
+
+        if (feedbackJob?._tag !== "ProcessProviderFeedback") {
+          return;
+        }
+
+        yield* processProviderFeedback(feedbackJob).pipe(
+          asQueuedFor(feedbackJob),
+          Effect.provide(Layer.mergeAll(feedbackMock, unusedAlertPorts))
         );
 
         assert.strictEqual(claimMessageCalls, 0);
@@ -141,11 +193,12 @@ describe("Mailgun notification webhook handler", () => {
   );
 
   it.effect(
-    "does not commit the signature token before record fails transiently",
+    "does not commit the signature token before worker record fails transiently",
     () =>
       Effect.gen(function* testTransientFailurePreservesSignature() {
         const committedClaims = new Set<string>();
         let attempts = 0;
+        const { layer: queueLayer, queued } = makeCapturingQueue();
 
         const feedbackMock = Layer.mock(DeliveryFeedback, {
           claimMessage: (message) =>
@@ -174,27 +227,42 @@ describe("Mailgun notification webhook handler", () => {
             }),
         });
 
-        const layer = Layer.mergeAll(
-          makeConnectionsMock(),
-          makeMailgunMock(
-            Option.some({
-              kind: "hard-bounce",
-              providerMessageId: "<msg-retry@mg.example>",
-            })
-          ),
-          feedbackMock,
-          unusedAlertPorts
+        yield* receiveMailgunNotification(TARGET, "{}").pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              makeConnectionsMock(),
+              makeMailgunMock(
+                Option.some({
+                  kind: "hard-bounce",
+                  providerMessageId: "<msg-retry@mg.example>",
+                })
+              ),
+              queueLayer
+            )
+          )
         );
 
+        const [feedbackJob] = queued;
+
+        if (feedbackJob?._tag !== "ProcessProviderFeedback") {
+          return;
+        }
+
+        const workerLayer = Layer.mergeAll(feedbackMock, unusedAlertPorts);
+
         const firstExit = yield* Effect.exit(
-          receiveMailgunNotification(TARGET, "{}").pipe(Effect.provide(layer))
+          processProviderFeedback(feedbackJob).pipe(
+            asQueuedFor(feedbackJob),
+            Effect.provide(workerLayer)
+          )
         );
 
         assert.strictEqual(firstExit._tag, "Failure");
         assert.strictEqual(committedClaims.size, 0);
 
-        yield* receiveMailgunNotification(TARGET, "{}").pipe(
-          Effect.provide(layer)
+        yield* processProviderFeedback(feedbackJob).pipe(
+          asQueuedFor(feedbackJob),
+          Effect.provide(workerLayer)
         );
 
         assert.strictEqual(attempts, 2);

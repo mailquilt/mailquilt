@@ -831,26 +831,22 @@ describe("campaign sending and resume reliability", () => {
             Layer.mergeAll(
               commonBatchLayers,
               Layer.mock(Campaigns, {
-                claimBatch: (_id, ids) =>
-                  Effect.sync(() => {
-                    claimedBatchSizes.push(ids.length);
+                claimBatch: (_id, ids) => {
+                  claimedBatchSizes.push(ids.length);
 
-                    return new Map(
-                      ids.map(
-                        (contactId) => [contactId, "consents" as const] as const
-                      )
-                    );
-                  }),
+                  return Effect.succeed(
+                    new Map(ids.map((contactId) => [contactId, "consents"]))
+                  );
+                },
                 queuedBatch: () => Effect.succeed(Option.some(batch)),
-                recordOutcomesBatch: (_id, outcomes) =>
-                  Effect.sync(() => {
-                    recordedBatchSizes.push(outcomes.length);
+                recordOutcomesBatch: (_id, outcomes) => {
+                  recordedBatchSizes.push(outcomes.length);
 
-                    return {
-                      autoPaused: Option.none(),
-                      recordedSent: outcomes.filter((o) => "sent" in o).length,
-                    };
-                  }),
+                  return Effect.succeed({
+                    autoPaused: Option.none(),
+                    recordedSent: outcomes.filter((o) => "sent" in o).length,
+                  });
+                },
                 settleBatch: () => Effect.succeed({ unsettled: false }),
               }),
               Layer.mock(ProviderConnections, {
@@ -1154,10 +1150,14 @@ describe("campaign sending and resume reliability", () => {
             provider: "ses",
             ses: {
               authMode: "access-key",
+              bouncePreflight: null,
               configurationSetName: null,
+              enforcementStatus: null,
+              healthCheckedAt: null,
               productionAccessEnabled: true,
               region: "us-east-1",
               roleArn: null,
+              sendingEnabled: null,
               snsConfirmedAt: null,
             },
           }),
@@ -1192,26 +1192,22 @@ describe("campaign sending and resume reliability", () => {
             Layer.mergeAll(
               commonBatchLayers,
               Layer.mock(Campaigns, {
-                claimBatch: (_id, ids) =>
-                  Effect.sync(() => {
-                    claimedBatchSizes.push(ids.length);
+                claimBatch: (_id, ids) => {
+                  claimedBatchSizes.push(ids.length);
 
-                    return new Map(
-                      ids.map(
-                        (contactId) => [contactId, "consents" as const] as const
-                      )
-                    );
-                  }),
+                  return Effect.succeed(
+                    new Map(ids.map((contactId) => [contactId, "consents"]))
+                  );
+                },
                 queuedBatch: () => Effect.succeed(Option.some(batch)),
-                recordOutcomesBatch: (_id, outcomes) =>
-                  Effect.sync(() => {
-                    recordedBatchSizes.push(outcomes.length);
+                recordOutcomesBatch: (_id, outcomes) => {
+                  recordedBatchSizes.push(outcomes.length);
 
-                    return {
-                      autoPaused: Option.none(),
-                      recordedSent: outcomes.filter((o) => "sent" in o).length,
-                    };
-                  }),
+                  return Effect.succeed({
+                    autoPaused: Option.none(),
+                    recordedSent: outcomes.filter((o) => "sent" in o).length,
+                  });
+                },
                 settleBatch: () => Effect.succeed({ unsettled: false }),
               }),
               Layer.mock(ProviderConnections, {

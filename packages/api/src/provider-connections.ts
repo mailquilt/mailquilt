@@ -18,6 +18,7 @@ import {
   postmarkNotificationsUrl,
   removeSmtpBounceMailbox,
   removeSmtpWebhookSigningSecret,
+  runSesBouncePreflight,
   saveMailgunWebhookSigningKey,
   savePostmarkWebhookSecret,
   saveSendGridWebhookPublicKey,
@@ -42,6 +43,7 @@ import {
   PROVIDER_INSPECT_LIMIT,
   SENDGRID_WEBHOOK_SETUP_LIMIT,
   SendGridNotificationsUrl,
+  SES_BOUNCE_PREFLIGHT_LIMIT,
   SES_IDENTITY_CREATE_LIMIT,
   SES_SETUP_SESSION_LIMIT,
   SesNotificationsUrl,
@@ -215,6 +217,20 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
       )
       .handle("makeTransactionalDefault", ({ params }) =>
         makeTransactionalDefault(params.providerConnectionId).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("runSesBouncePreflight", ({ params }) =>
+        runSesBouncePreflight(params.providerConnectionId).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: SES_BOUNCE_PREFLIGHT_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
           asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )

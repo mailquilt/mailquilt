@@ -70,6 +70,12 @@ import {
   useSesNotificationsUrl,
   useSmtpNotificationsUrl,
 } from "./providers-api.ts";
+import {
+  SesBouncePreflightCard,
+  SesHealthAlertBanner,
+  SesProductionReadinessCard,
+  useSesBouncePreflightTimedOut,
+} from "./ses-readiness.tsx";
 import { SES_REGIONS } from "./ses-regions.ts";
 import {
   GenerateSecretAction,
@@ -459,7 +465,7 @@ const ManualWebhookKeyDrawer = ({
       onOpenChange(open);
     }}
   >
-    <Collapsible.DefaultTrigger className="w-full justify-between rounded-sm text-sm font-medium text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
+    <Collapsible.DefaultTrigger className="min-h-6 w-full justify-between rounded-sm text-sm font-medium text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
       {summary}
     </Collapsible.DefaultTrigger>
     <Collapsible.DefaultPanel>
@@ -511,15 +517,21 @@ const Step = ({
 
 const SES_SNS_POLL_MS = 15_000;
 
+const SES_PREFLIGHT_POLL_MS = 3000;
+
 const Steps = ({
   address,
   connection,
   onRefresh,
+  organization,
+  preflightTimedOut,
   refreshing,
 }: {
   address: ReturnType<typeof useSesNotificationsUrl>;
   connection: SesConnection;
   onRefresh: () => void;
+  organization: Organization;
+  preflightTimedOut: boolean;
   refreshing: boolean;
 }) => {
   const { configurationSetName, region, snsConfirmedAt } = connection.ses;
@@ -591,9 +603,27 @@ const Steps = ({
     </ol>
   );
 
+  const preflightAndReadiness = (
+    <div className="flex flex-col gap-6">
+      <SesBouncePreflightCard
+        connection={connection}
+        onRefresh={onRefresh}
+        organization={organization}
+        refreshing={refreshing}
+        timedOut={preflightTimedOut}
+      />
+      <SesProductionReadinessCard
+        connection={connection}
+        organization={organization}
+        preflightTimedOut={preflightTimedOut}
+      />
+    </div>
+  );
+
   if (snsConfirmedAt !== null) {
     return (
       <div className="flex flex-col gap-6">
+        <SesHealthAlertBanner connections={[connection]} />
         <section
           aria-labelledby="bounces-sns-confirmed"
           className="flex flex-col gap-2 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
@@ -620,8 +650,9 @@ const Steps = ({
             )}
           </p>
         </section>
+        {preflightAndReadiness}
         <Collapsible className="rounded-xl bg-kumo-base px-4 py-3 ring ring-kumo-hairline">
-          <Collapsible.DefaultTrigger className="w-full justify-between rounded-sm text-sm font-medium text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
+          <Collapsible.DefaultTrigger className="min-h-6 w-full justify-between rounded-sm text-sm font-medium text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
             Manual setup steps
           </Collapsible.DefaultTrigger>
           <Collapsible.DefaultPanel>
@@ -634,6 +665,7 @@ const Steps = ({
 
   return (
     <div className="flex flex-col gap-8">
+      <SesHealthAlertBanner connections={[connection]} />
       <section
         aria-labelledby="bounces-sns-pending"
         className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
@@ -675,6 +707,7 @@ const Steps = ({
         </p>
       </section>
       {manualSteps}
+      {preflightAndReadiness}
     </div>
   );
 };
@@ -1550,6 +1583,7 @@ const BouncesBody = ({
   onManualOpenChange,
   organization,
   postmarkAddress,
+  preflightTimedOut,
   sendGridAddress,
   sesAddress,
   smtpAddress,
@@ -1561,6 +1595,7 @@ const BouncesBody = ({
   onManualOpenChange: (open: boolean) => void;
   organization: Organization;
   postmarkAddress: ReturnType<typeof usePostmarkNotificationsUrl>;
+  preflightTimedOut: boolean;
   sendGridAddress: ReturnType<typeof useSendGridNotificationsUrl>;
   sesAddress: ReturnType<typeof useSesNotificationsUrl>;
   smtpAddress: ReturnType<typeof useSmtpNotificationsUrl>;
@@ -1616,6 +1651,8 @@ const BouncesBody = ({
           onRefresh={() => {
             void connections.refetch();
           }}
+          organization={organization}
+          preflightTimedOut={preflightTimedOut}
           refreshing={connections.isFetching}
         />
       );
@@ -1731,7 +1768,7 @@ export const BouncesPage = ({
   organization: Organization;
   providerConnectionId: ProviderConnectionId;
 }) => {
-  const [pollSesStatus, setPollSesStatus] = useState(false);
+  const [pollIntervalMs, setPollIntervalMs] = useState<number | false>(false);
 
   const [manualDrawerConnectionId, setManualDrawerConnectionId] =
     useState<ProviderConnectionId | null>(null);
@@ -1739,18 +1776,32 @@ export const BouncesPage = ({
   const manualDrawerOpen = manualDrawerConnectionId === providerConnectionId;
 
   const connections = useProviderConnections(organization.id, {
-    pollIntervalMs: pollSesStatus ? SES_SNS_POLL_MS : false,
+    pollIntervalMs,
   });
 
   const connection = connections.data?.find(
     (candidate) => candidate.id === providerConnectionId
   );
 
-  const shouldPollSes =
-    connection?.provider === "ses" && connection.ses.snsConfirmedAt === null;
+  const preflightTimedOut = useSesBouncePreflightTimedOut(
+    connection?.provider === "ses" ? connection.ses.bouncePreflight : null
+  );
 
-  if (pollSesStatus !== shouldPollSes) {
-    setPollSesStatus(shouldPollSes);
+  let nextPollIntervalMs: number | false = false;
+
+  if (connection?.provider === "ses") {
+    if (
+      connection.ses.bouncePreflight?.status === "pending" &&
+      !preflightTimedOut
+    ) {
+      nextPollIntervalMs = SES_PREFLIGHT_POLL_MS;
+    } else if (connection.ses.snsConfirmedAt === null) {
+      nextPollIntervalMs = SES_SNS_POLL_MS;
+    }
+  }
+
+  if (pollIntervalMs !== nextPollIntervalMs) {
+    setPollIntervalMs(nextPollIntervalMs);
   }
 
   const canManage = hasRole(organization.role, "admin");
@@ -1847,6 +1898,7 @@ export const BouncesPage = ({
           }}
           organization={organization}
           postmarkAddress={postmarkAddress}
+          preflightTimedOut={preflightTimedOut}
           sendGridAddress={sendGridAddress}
           sesAddress={sesAddress}
           smtpAddress={smtpAddress}

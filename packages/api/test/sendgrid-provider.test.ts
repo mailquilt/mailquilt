@@ -25,6 +25,7 @@ const postSendGridWebhook = (
   url: string,
   rawBody: Uint8Array,
   headers: {
+    readonly deliver?: boolean;
     readonly signature?: string;
     readonly timestamp?: string;
   }
@@ -59,6 +60,10 @@ const postSendGridWebhook = (
     );
 
     assertWebhookSecurityHeaders(response.headers);
+
+    if (response.status === 200 && headers.deliver !== false) {
+      yield* (yield* QueueWorker).deliverFeedback;
+    }
 
     return response.status;
   });

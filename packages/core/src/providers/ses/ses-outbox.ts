@@ -8,7 +8,7 @@ import { Context, DateTime, Effect, Layer, Option, Ref } from "effect";
 import type { OutgoingEmail } from "../provider-port.ts";
 import type { SendDeferred } from "../send-errors.ts";
 import { SesProvider } from "./ses-provider.ts";
-import type { SesSettings } from "./ses-provider.ts";
+import type { SesAccountHealthSnapshot, SesSettings } from "./ses-provider.ts";
 
 /** One email the recording SES Provider was asked to send, with the settings it was given, and when by the `Clock`. */
 export interface RecordedSesSend {
@@ -22,6 +22,7 @@ export const RECORDING_SES_MAX_SEND_RATE = 14;
 
 const DEFAULT_SES_INSPECTION: typeof SesAccountInspection.Type = {
   canListIdentities: true,
+  enforcementStatus: "HEALTHY",
   identities: [],
   max24HourSend: 50_000,
   maxSendRate: RECORDING_SES_MAX_SEND_RATE,
@@ -43,6 +44,9 @@ export class SesOutbox extends Context.Service<
       error: SendFailed | SendDeferred
     ) => Effect.Effect<void>;
     readonly failNextInspect: (error: SendFailed) => Effect.Effect<void>;
+    readonly setAccountHealth: (
+      health: Option.Option<SesAccountHealthSnapshot> | null
+    ) => Effect.Effect<void>;
     readonly setInspection: (
       inspection: typeof SesAccountInspection.Type
     ) => Effect.Effect<void>;
@@ -72,11 +76,30 @@ export const RecordingSesProviderLive = Layer.effectContext(
       DEFAULT_SES_INSPECTION
     );
 
+    const accountHealthOverride =
+      yield* Ref.make<Option.Option<SesAccountHealthSnapshot> | null>(null);
+
     const maxSendRate = yield* Ref.make(
       Option.some(RECORDING_SES_MAX_SEND_RATE)
     );
 
     return Context.make(SesProvider, {
+      accountHealth: () =>
+        Effect.gen(function* readAccountHealth() {
+          const override = yield* Ref.get(accountHealthOverride);
+
+          if (override !== null) {
+            return override;
+          }
+
+          const current = yield* Ref.get(inspection);
+
+          return Option.some({
+            enforcementStatus: current.enforcementStatus,
+            productionAccessEnabled: current.productionAccessEnabled,
+            sendingEnabled: current.sendingEnabled,
+          } satisfies SesAccountHealthSnapshot);
+        }),
       createDomainIdentity: (_settings, domain, mailFromSubdomain) =>
         Effect.succeed({
           dkimSelectors: ["tok1", "tok2", "tok3"],
@@ -123,6 +146,7 @@ export const RecordingSesProviderLive = Layer.effectContext(
           Ref.set(nextInspectFailure, Option.some(error)),
         failNextSend: (error) => Ref.set(nextFailure, Option.some(error)),
         sent: Effect.sync(() => [...sent]),
+        setAccountHealth: (value) => Ref.set(accountHealthOverride, value),
         setInspection: (value) => Ref.set(inspection, value),
         setMaxSendRate: (perSecond) => Ref.set(maxSendRate, perSecond),
       })

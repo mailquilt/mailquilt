@@ -6,13 +6,12 @@ import {
 import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
 import { Context, DateTime, Duration, Effect, Option, Schema } from "effect";
 
-import {
-  DeliveryFeedback,
-  notifyOwnersCampaignAutoPaused,
-} from "../../delivery/delivery-feedback.ts";
+import { DeliveryFeedback } from "../../delivery/delivery-feedback.ts";
 import type { SesFeedback } from "../../delivery/delivery-feedback.ts";
+import { ProcessProviderFeedback } from "../../delivery/provider-feedback-job.ts";
 import { PublicUrl } from "../../instance/instance-config.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
+import { Queue } from "../../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
 import { InvalidSnsMessage } from "./ses-errors.ts";
@@ -153,6 +152,7 @@ export const receiveSesNotification = (
     const feedback = yield* DeliveryFeedback;
     const connections = yield* ProviderConnections;
     const setupSessions = yield* ProviderSetupSessions;
+    const queue = yield* Queue;
     const now = yield* DateTime.now;
 
     const hasActiveConnection = yield* connections
@@ -221,14 +221,16 @@ export const receiveSesNotification = (
       message.type === "Notification" &&
       message.feedback._tag === "Some"
     ) {
-      const autoPaused = yield* feedback
-        .record({ expiresAt, id: message.id }, message.feedback.value)
-        .pipe(inOrganizationOf(target));
-
-      if (Option.isSome(autoPaused)) {
-        yield* notifyOwnersCampaignAutoPaused(autoPaused.value).pipe(
-          inOrganizationOf(target)
-        );
-      }
+      yield* queue.enqueue([
+        new ProcessProviderFeedback({
+          items: [
+            {
+              feedback: message.feedback.value,
+              message: { expiresAt, id: message.id },
+            },
+          ],
+          organizationId: target.organizationId,
+        }),
+      ]);
     }
   });

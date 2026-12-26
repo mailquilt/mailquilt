@@ -10,6 +10,7 @@ import {
   passwordResetEmailContent,
   securityAlertEmailContent,
   SendFailed,
+  sesHealthAlertEmailContent,
   systemMailerTestEmailContent,
   TEST_EMAIL_LIMIT,
   TestEmailSent,
@@ -22,6 +23,7 @@ import type {
   PlanVolumeLimitScope,
   ReadOnlyReminderDay,
   Role,
+  SesEnforcementStatus,
   UsageAlertThreshold,
 } from "@repo/domain";
 import type { DateTime } from "effect";
@@ -349,6 +351,38 @@ export const sendCampaignAutoPausedEmail = (input: {
       organizationName: input.organizationName,
       reason: input.reason,
       remaining: input.remaining,
+    });
+
+    yield* mailer.send({ ...rendered, to: input.to });
+  });
+
+/**
+ * Sends an Amazon SES account health degradation alert (`PROBATION`,
+ * `SHUTDOWN`, or `SendingEnabled: false`) to an Organization owner via the
+ * System Mailer.
+ */
+export const sendSesHealthAlertEmail = (input: {
+  readonly connectionName: string;
+  readonly enforcementStatus: SesEnforcementStatus | null;
+  readonly organizationName: string;
+  readonly region: string;
+  readonly sendingEnabled: boolean | null;
+  readonly to: string;
+}) =>
+  Effect.gen(function* sendSesHealthAlert() {
+    const mailer = yield* SystemMailer;
+    const appOrigin = yield* resolveAppOrigin;
+
+    const providersUrl = appOrigin === null ? null : `${appOrigin}/providers`;
+
+    const rendered = sesHealthAlertEmailContent({
+      appOrigin,
+      connectionName: input.connectionName,
+      enforcementStatus: input.enforcementStatus,
+      organizationName: input.organizationName,
+      providersUrl,
+      region: input.region,
+      sendingEnabled: input.sendingEnabled,
     });
 
     yield* mailer.send({ ...rendered, to: input.to });
