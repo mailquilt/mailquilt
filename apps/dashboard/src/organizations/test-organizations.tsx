@@ -36,6 +36,7 @@ export const TestOrganizationsProvider = ({
 };
 
 export const ACME = {
+  brandKit: null,
   id: "org_01h455vb4pex5vsknk084sn02q",
   legalFooter: null,
   name: "Acme Newsletter",
@@ -53,6 +54,7 @@ export const ACME = {
 } as const;
 
 export const BOLT = {
+  brandKit: null,
   id: "org_01h455vb4pex5vsknk084sn02r",
   legalFooter: null,
   name: "Bolt Weekly",
@@ -70,6 +72,7 @@ export const BOLT = {
 } as const;
 
 export const LATE = {
+  brandKit: null,
   id: "org_01h455vb4pex5vsknk084sn02s",
   legalFooter: null,
   name: "Late Gazette",

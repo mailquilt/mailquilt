@@ -9,7 +9,9 @@ import {
 import { MailAddress, Sender } from "../providers/provider-connection.ts";
 import { Count } from "../shared/count.ts";
 import {
+  CampaignFormatSchema,
   CampaignHtml,
+  CampaignMarkdown,
   CampaignPreheader,
   CampaignStatusSchema,
   CampaignSubject,
@@ -29,6 +31,7 @@ import {
   WarmupDailyLimit,
   WarmupDay,
 } from "./campaign-warmup.ts";
+import { UtmConfigSchema } from "./utm-config.ts";
 
 /**
  * A Campaign without its HTML, as a page of Campaigns lists it. `listIds`
@@ -68,6 +71,8 @@ export class CampaignSummary extends Schema.Class<CampaignSummary>(
   warmupCurrentDayLimit: Schema.NullOr(WarmupDailyLimit),
   trackOpens: Schema.Boolean,
   trackClicks: Schema.Boolean,
+  format: CampaignFormatSchema,
+  utmConfig: Schema.NullOr(UtmConfigSchema),
   status: CampaignStatusSchema,
   pauseReason: Schema.NullOr(CampaignPauseReasonSchema),
   pauseDetail: Schema.NullOr(CampaignPauseDetail),
@@ -130,6 +135,7 @@ export const CampaignPreviewRequest = Schema.Struct({
   email: Schema.optionalKey(MailAddress),
   fields: Schema.optionalKey(ContactFieldsSchema),
   html: Schema.optionalKey(CampaignHtml),
+  markdown: Schema.optionalKey(Schema.NullOr(CampaignMarkdown)),
   preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   subject: Schema.optionalKey(CampaignSubject),
 });
@@ -157,6 +163,7 @@ export const CampaignTestSendRequest = Schema.Struct({
   contactId: Schema.optionalKey(ContactIdSchema),
   fields: Schema.optionalKey(ContactFieldsSchema),
   html: Schema.optionalKey(CampaignHtml),
+  markdown: Schema.optionalKey(Schema.NullOr(CampaignMarkdown)),
   preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   subject: Schema.optionalKey(CampaignSubject),
   to: Schema.optionalKey(MailAddress),
@@ -164,9 +171,11 @@ export const CampaignTestSendRequest = Schema.Struct({
 
 /**
  * One email, holding its own copy of its content, sent once to a List, with
- * its HTML. See `CampaignSummary` for the other fields.
+ * its HTML (and Markdown source when `format` is `"markdown"`). See
+ * `CampaignSummary` for the other fields.
  */
 export class Campaign extends Schema.Class<Campaign>("Campaign")({
   ...CampaignSummary.fields,
   html: CampaignHtml,
+  markdown: Schema.NullOr(CampaignMarkdown),
 }) {}

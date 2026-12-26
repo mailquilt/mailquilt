@@ -9,6 +9,7 @@ import {
   listOrganizations,
   publishTrackingDomainToCloudflare,
   updateAddressCheckSettings,
+  updateBrandKit,
   updateOnboardingGoal,
   updateOrganizationName,
   updatePostalAddress,
@@ -77,6 +78,12 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("updateTransactionalSettings", ({ params, payload }) =>
         updateTransactionalSettings(payload).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("updateBrandKit", ({ params, payload }) =>
+        updateBrandKit(payload.brandKit).pipe(
           asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )

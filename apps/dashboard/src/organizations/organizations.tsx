@@ -1,4 +1,5 @@
 import type {
+  BrandKit,
   OnboardingGoal,
   Organization,
   OrganizationId,
@@ -934,6 +935,25 @@ export const useUpdateTransactionalSettings = (
         client.organizations.updateTransactionalSettings({
           params: { organizationId },
           payload: settings,
+        })
+      ),
+    onSuccess: (saved) => keep(saved),
+  });
+};
+
+/**
+ * Saves or clears the Organization's Brand Kit and updates the cached
+ * Organization immediately.
+ */
+export const useUpdateBrandKit = (organizationId: OrganizationId) => {
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: (brandKit: BrandKit | null) =>
+      callApi((client) =>
+        client.organizations.updateBrandKit({
+          params: { organizationId },
+          payload: { brandKit },
         })
       ),
     onSuccess: (saved) => keep(saved),

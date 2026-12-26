@@ -144,6 +144,7 @@ describe("starter template helpers", () => {
     });
 
     const parsed = Schema.decodeUnknownSync(TemplateDraft)(draft);
+    const parsedHtml = parsed.html ?? "";
     const serializedDocument = JSON.stringify(parsed.document);
 
     expect({
@@ -153,8 +154,8 @@ describe("starter template helpers", () => {
         "{{unsubscribe_url}}"
       ),
       format: parsed.format,
-      htmlHasFirstName: parsed.html.includes("{{first_name}}"),
-      htmlHasUnsubscribe: parsed.html.includes("{{unsubscribe_url}}"),
+      htmlHasFirstName: parsedHtml.includes("{{first_name}}"),
+      htmlHasUnsubscribe: parsedHtml.includes("{{unsubscribe_url}}"),
       subjectHasCompanyName:
         parsed.subject?.includes(organization.name) ?? false,
       subjectHasCompanyTag:
@@ -234,6 +235,7 @@ describe("TemplatesPage starter browser", () => {
             hasUnpublishedChanges: false,
             html: "<p>Saved</p>",
             id: CREATED_ID,
+            markdown: null,
             mjml: null,
             name: "Verify email",
             publishedVersionId: null,
@@ -315,7 +317,8 @@ describe("TemplatesPage starter browser", () => {
     });
 
     const parsed = Schema.decodeUnknownSync(TemplateDraft)(postedBody);
-    const parsedDoc = new DOMParser().parseFromString(parsed.html, "text/html");
+    const parsedHtml = parsed.html ?? "";
+    const parsedDoc = new DOMParser().parseFromString(parsedHtml, "text/html");
 
     const linkHrefs = [...parsedDoc.querySelectorAll("a")].map((link) =>
       link.getAttribute("href")
@@ -328,7 +331,7 @@ describe("TemplatesPage starter browser", () => {
         "{{verify_url}}"
       ),
       format: parsed.format,
-      htmlHasVerifyTag: parsed.html.includes("{{verify_url}}"),
+      htmlHasVerifyTag: parsedHtml.includes("{{verify_url}}"),
       name: parsed.name,
       subject: parsed.subject,
     }).toStrictEqual({

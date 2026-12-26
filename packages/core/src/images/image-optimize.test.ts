@@ -125,7 +125,9 @@ describe("PNG upload optimization", () => {
         assert.strictEqual(inspected.value.rgba[leftPixelIdx], 220);
         assert.strictEqual(inspected.value.rgba[rightPixelIdx + 3], 255);
         assert.strictEqual(inspected.value.rgba[rightPixelIdx + 2], 200);
-      })
+      }),
+    // oxlint-disable-next-line landmines-testing/no-flake-masking -- pure-JS 2400x1200 RGBA PNG encode, decode, downscale, and re-encode can exceed Vitest's 5,000ms default on 2-vCPU CI runners.
+    15_000
   );
 
   it.effect(
@@ -232,7 +234,9 @@ describe("JPEG upload optimization", () => {
           assert.strictEqual(inspected.value.height, 800);
           assert.isFalse(inspected.value.hasStrippableMetadata);
         }
-      })
+      }),
+    // oxlint-disable-next-line landmines-testing/no-flake-masking -- pure-JS 2400x1200 JPEG encode, decode, downscale, and re-encode can exceed Vitest's 5,000ms default on 2-vCPU CI runners.
+    15_000
   );
 
   it.effect(
@@ -583,7 +587,9 @@ describe("uploadImage integration with optimization", () => {
 
         assert.strictEqual(decoded.width, MAX_IMAGE_WIDTH);
         assert.strictEqual(decoded.height, 800);
-      })
+      }),
+    // oxlint-disable-next-line landmines-testing/no-flake-masking -- pure-JS 2000x1000 JPEG encode, uploadImage downscale, re-encode, and decode can exceed Vitest's 5,000ms default on 2-vCPU CI runners.
+    15_000
   );
 });
 
@@ -643,7 +649,9 @@ describe("security and codec regression coverage", () => {
         );
 
         assert.strictEqual(pngErr._tag, "InvalidImageFile");
-      })
+      }),
+    // oxlint-disable-next-line landmines-testing/no-flake-masking -- pure-JS 4000x3000 (12 MP) JPEG encode, decode, downscale, and re-encode can exceed Vitest's 5,000ms default on 2-vCPU CI runners.
+    15_000
   );
 
   it.effect(

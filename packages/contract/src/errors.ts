@@ -29,6 +29,8 @@ import {
   ContactImportNotStartable,
   ContactNotFound,
   ContactTagLimitReached,
+  ContentBlockLimitReached,
+  ContentBlockNotFound,
   CredentialsRequired,
   DatabaseUnreachable,
   DnsLookupFailed,
@@ -447,6 +449,16 @@ export const TemplateRevisionConflictError = TemplateRevisionConflict.pipe(
 /** The Template's editor document, MJML, or Campaign creation input is invalid. */
 export const InvalidTemplateContentError = InvalidTemplateContent.pipe(
   HttpApiSchema.status(422)
+);
+
+/** No Saved Content Block with this ID exists in the Organization. */
+export const ContentBlockNotFoundError = ContentBlockNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** The Organization already has the maximum number of Saved Content Blocks (100). */
+export const ContentBlockLimitReachedError = ContentBlockLimitReached.pipe(
+  HttpApiSchema.status(409)
 );
 
 /** Caller-supplied Transactional variables are missing required keys or fail declared Template types. */

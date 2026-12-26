@@ -1,0 +1,156 @@
+import { BrandKitSchema, Organization } from "@repo/domain";
+import type { ContentBlock } from "@repo/domain";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { Schema } from "effect";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it, vi } from "vitest";
+
+import { EmailPreflightCard } from "./campaigns/email-preflight-card.tsx";
+import { BrandKitTab } from "./organizations/brand-kit-tab.tsx";
+import {
+  ACME,
+  organizationsHandler,
+  renderWithOrganizations,
+} from "./organizations/test-organizations.tsx";
+import { InsertContentBlockButton } from "./templates/content-blocks-dialog.tsx";
+import { server } from "./test-setup.ts";
+
+const ORG = Schema.decodeSync(Organization)(ACME);
+
+describe("Content authoring UI", () => {
+  it("edits and saves Organization Brand Kit colors and footer address", async () => {
+    let savedPayload: { readonly brandKit: unknown } | undefined;
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.patch(
+        `*/api/organizations/${ACME.id}/brand-kit`,
+        async ({ request }) => {
+          const decoded = Schema.decodeUnknownSync(
+            Schema.Struct({ brandKit: Schema.NullOr(BrandKitSchema) })
+          )(await request.json());
+
+          savedPayload = decoded;
+
+          return HttpResponse.json({
+            ...ACME,
+            brandKit: decoded.brandKit,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(<BrandKitTab organization={ORG} />);
+
+    fireEvent.change(await screen.findByLabelText("Primary color"), {
+      target: { value: "#1F2937" },
+    });
+    fireEvent.change(screen.getByLabelText("Brand footer line (optional)"), {
+      target: { value: "Acme Co., Austin, TX" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save brand kit" }));
+
+    await expect(screen.findByText("Saved brand kit")).resolves.toBeDefined();
+    expect(savedPayload).toMatchObject({
+      brandKit: {
+        footerAddress: "Acme Co., Austin, TX",
+        primaryColor: "#1F2937",
+      },
+    });
+  });
+
+  it("lists saved blocks, creates a new block, and inserts a block in one click", async () => {
+    const blocks = [
+      {
+        category: "cta",
+        content: "[[Upgrade now]](https://acme.example/upgrade)",
+        createdAt: "2026-12-01T09:00:00.000Z",
+        format: "markdown",
+        id: "blk_01h455vb4pex5vsknk084sn02q",
+        name: "Upgrade CTA",
+        updatedAt: "2026-12-01T09:00:00.000Z",
+      },
+    ];
+
+    const onInsert = vi.fn<(block: ContentBlock, snippet: string) => void>();
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(`*/api/organizations/${ACME.id}/blocks`, () =>
+        HttpResponse.json([
+          ...blocks,
+          {
+            category: "custom",
+            content: '{"type":"text","text":"Visual block"}',
+            createdAt: "2026-12-01T09:00:00.000Z",
+            format: "visual",
+            id: "blk_01h455vb4pex5vsknk084sn02r",
+            name: "Visual Block",
+            updatedAt: "2026-12-01T09:00:00.000Z",
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(
+      <InsertContentBlockButton
+        defaultFormat="markdown"
+        onInsert={onInsert}
+        organizationId={ORG.id}
+        targetFormat="html"
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Insert block" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Saved content blocks",
+    });
+
+    await within(dialog).findByText("Upgrade CTA");
+
+    const [firstInsertButton, visualInsertButton] = within(dialog).getAllByRole(
+      "button",
+      {
+        name: "Insert",
+      }
+    );
+
+    expect(visualInsertButton?.hasAttribute("disabled")).toBeTruthy();
+
+    if (firstInsertButton !== undefined) {
+      fireEvent.click(firstInsertButton);
+    }
+
+    expect(onInsert).toHaveBeenCalledOnce();
+    expect(onInsert.mock.calls[0]?.[0]).toMatchObject({
+      id: "blk_01h455vb4pex5vsknk084sn02q",
+      name: "Upgrade CTA",
+    });
+    expect(onInsert.mock.calls[0]?.[1]).toMatch(
+      /href="[^"]*acme\.example\/upgrade"/u
+    );
+  });
+
+  it("surfaces live size, link, image, and spam warnings in EmailPreflightCard and allows collapsing", () => {
+    render(
+      <EmailPreflightCard
+        html='<p><a href="http://insecure.example">Click</a> <img src="https://cdn.acme.example/pic.png"></p>'
+        organization={ORG}
+        preheader={null}
+        subject="FREE MONEY NOW!!!"
+      />
+    );
+
+    expect(screen.getByText(/warnings found/u)).toBeDefined();
+    expect(screen.getByText(/Non-HTTPS/u)).toBeDefined();
+    expect(screen.getByText(/Images missing alt attribute/u)).toBeDefined();
+
+    const toggle = screen.getByRole("button", { expanded: true });
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText(/Non-HTTPS/u)).toBeNull();
+  });
+});

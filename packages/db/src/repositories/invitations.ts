@@ -2,6 +2,7 @@ import { currentOrganizationId, currentUserId, Invitations } from "@repo/core";
 import type { InvitationId, UserId } from "@repo/domain";
 import {
   AccountAlreadyExists,
+  BrandKitSchema,
   Invitation,
   InvitationAlreadyExists,
   InvitationEmailMismatch,
@@ -43,6 +44,8 @@ const decodeInvitation = Schema.decodeUnknownEffect(Invitation);
 const decodeInvitations = Schema.decodeUnknownEffect(Schema.Array(Invitation));
 
 const decodeInvitationPreview = Schema.decodeUnknownEffect(InvitationPreview);
+
+const decodeBrandKit = makeJsonbCodec(BrandKitSchema).decode;
 
 const decodePendingInvitations = Schema.decodeUnknownEffect(
   Schema.Array(PendingInvitation)
@@ -253,6 +256,7 @@ export const InvitationsLive = Layer.effect(
               const [organization] = yield* db
                 .select({
                   billingAccountOwnerUserId: billingAccounts.ownerUserId,
+                  brandKit: organizations.brandKit,
                   id: organizations.id,
                   legalFooter: organizations.legalFooter,
                   name: organizations.name,
@@ -290,8 +294,16 @@ export const InvitationsLive = Layer.effect(
                       organization.trackingDomainLastCheck
                     ).pipe(Effect.orDie);
 
+              const brandKit =
+                organization.brandKit === null
+                  ? null
+                  : yield* decodeBrandKit(organization.brandKit).pipe(
+                      Effect.orDie
+                    );
+
               return yield* decodeOrganization({
                 ...organization,
+                brandKit,
                 ownBillingAccount:
                   organization.billingAccountOwnerUserId === input.userId,
                 recipientLocale: resolveRecipientLocale(
@@ -468,6 +480,7 @@ export const InvitationsLive = Layer.effect(
 
                 const [organization] = yield* db
                   .select({
+                    brandKit: organizations.brandKit,
                     id: organizations.id,
                     legalFooter: organizations.legalFooter,
                     name: organizations.name,
@@ -501,8 +514,16 @@ export const InvitationsLive = Layer.effect(
                         organization.trackingDomainLastCheck
                       ).pipe(Effect.orDie);
 
+                const brandKit =
+                  organization.brandKit === null
+                    ? null
+                    : yield* decodeBrandKit(organization.brandKit).pipe(
+                        Effect.orDie
+                      );
+
                 const decoded = yield* decodeOrganization({
                   ...organization,
+                  brandKit,
                   ownBillingAccount: false,
                   recipientLocale: resolveRecipientLocale(
                     organization.recipientLocale

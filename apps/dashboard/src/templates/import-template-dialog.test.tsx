@@ -94,6 +94,7 @@ describe("ImportTemplateDialog on TemplatesPage", () => {
             format: report.format,
             html: report.html,
             id: IMPORTED_ID,
+            markdown: null,
             mjml: report.mjml,
             name: report.name,
             requiredVariables: [],

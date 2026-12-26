@@ -73,6 +73,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["campaigns.list", requireScope("campaigns:read")],
   ["campaigns.overview", requireScope("campaigns:read")],
   ["campaigns.pause", requireScope("campaigns:write")],
+  ["campaigns.preflight", requireScope("campaigns:read")],
   [
     "campaigns.preview",
     requireScope("campaigns:read", [
@@ -131,6 +132,20 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["contacts.timeline", requireScope("contacts:read")],
   ["contacts.unsubscribe", requireScope("contacts:write")],
   ["contacts.update", requireScope("contacts:write")],
+  [
+    "contentBlocks.create",
+    requireAnyScope("templates:write", "campaigns:write"),
+  ],
+  ["contentBlocks.get", requireAnyScope("templates:read", "campaigns:read")],
+  ["contentBlocks.list", requireAnyScope("templates:read", "campaigns:read")],
+  [
+    "contentBlocks.remove",
+    requireAnyScope("templates:write", "campaigns:write"),
+  ],
+  [
+    "contentBlocks.update",
+    requireAnyScope("templates:write", "campaigns:write"),
+  ],
   ["events.create", requireScope("events:write")],
   ["events.listForContact", requireScope("events:read")],
   ["events.listNames", requireScope("events:read")],
@@ -245,6 +260,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.publishTrackingDomainCloudflareDns",
   "organizations.sidebarCounts",
   "organizations.updateAddressCheckSettings",
+  "organizations.updateBrandKit",
   "organizations.updateName",
   "organizations.updateOnboardingGoal",
   "organizations.updatePostalAddress",
@@ -546,6 +562,61 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Sets the Organization's default Transactional Message body retention window (`0–365` days; `0` enables immediate redact-on-delivery for OTPs, password resets, and sensitive payloads while retaining delivery metadata). Requires admin or owner role.",
       summary: "Update transactional body retention",
+    },
+  ],
+  [
+    "organizations.updateBrandKit",
+    {
+      description:
+        "Sets or clears the Organization's Brand Kit (logo URL, hex colors, allowlisted email font stack, footer address, and up to 6 https:// social links) applied as defaults in Markdown and visual email renderers. Requires admin or owner role.",
+      summary: "Update Organization Brand Kit",
+    },
+  ],
+  [
+    "campaigns.preflight",
+    {
+      description:
+        "Runs deterministic, zero-external-fetch preflight checks (Gmail 102 KiB clipping size, link audit, image alt/ratio audit, spam heuristics, and Liquid syntax) against a Campaign or unsaved draft overrides.",
+      summary: "Run Campaign preflight audit",
+    },
+  ],
+  [
+    "contentBlocks.list",
+    {
+      description:
+        "Lists Saved Reusable Content Blocks (`blk_…`, up to 100 per Organization), newest first, optionally filtered by category.",
+      summary: "List Saved Content Blocks",
+    },
+  ],
+  [
+    "contentBlocks.create",
+    {
+      description:
+        "Creates a Saved Reusable Content Block (`blk_…`) up to 64 KiB and 100 blocks per Organization.",
+      summary: "Create a Saved Content Block",
+    },
+  ],
+  [
+    "contentBlocks.get",
+    {
+      description: "Returns a single Saved Reusable Content Block by ID.",
+      summary: "Get a Saved Content Block",
+    },
+  ],
+  [
+    "contentBlocks.update",
+    {
+      description:
+        "Updates a Saved Reusable Content Block's name, category, format, and content.",
+      summary: "Update a Saved Content Block",
+    },
+  ],
+  [
+    "contentBlocks.remove",
+    {
+      description:
+        "Deletes a Saved Reusable Content Block from the Organization.",
+      summary: "Delete a Saved Content Block",
     },
   ],
   [
@@ -2116,7 +2187,11 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "templates",
-    "Reusable visual, MJML, and raw HTML email designs copied independently into Campaigns.",
+    "Reusable visual, Markdown, MJML, and raw HTML email designs copied independently into Campaigns.",
+  ],
+  [
+    "contentBlocks",
+    "Organization-scoped Saved Reusable Content Blocks (`blk_…`) insertable into Templates and Campaigns in one click.",
   ],
   [
     "images",
@@ -2186,6 +2261,21 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     {
       description: "Hosted Billing Account identifier (`bac_…`).",
       example: `bac_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:blockId",
+    {
+      description: "Saved Content Block identifier (`blk_…`).",
+      example: `blk_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "query:category",
+    {
+      description:
+        "Optional Saved Content Block category filter (`header`, `footer`, `cta`, `callout`, `signature`, or `custom`).",
+      example: "cta",
     },
   ],
   [

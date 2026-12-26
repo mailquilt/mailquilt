@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   AddressCheckSettingsSchema,
   AddressVerificationSettingsSchema,
+  BrandKitSchema,
   CampaignWarmupRamp,
   ClickBotReasonSchema,
   ConsentArtifactPayloadSchema,
@@ -11,6 +12,7 @@ import {
   ContactImportMappingSchema,
   DEFAULT_ADDRESS_CHECK_SETTINGS,
   DEFAULT_ADDRESS_VERIFICATION_SETTINGS,
+  DEFAULT_BRAND_KIT,
   DomainName,
   EMPTY_CONTACT_IMPORT_PREVIEW_SUMMARY,
   EMPTY_INCOMING_WEBHOOK_MAPPING,
@@ -32,6 +34,7 @@ import {
   TemplateVariables,
   TransactionalAttachmentMetadata,
   TransactionalCustomHeaders,
+  UtmConfigSchema,
 } from "@repo/domain";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Schema } from "effect";
@@ -263,6 +266,19 @@ const JSONB_COLUMN_REGISTRY = {
       assert.isTrue(JSON.stringify(encoded).includes(TIMESTAMP_ISO));
     }),
   },
+  "campaigns.utm_config_json": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(UtmConfigSchema, {
+        campaign: "spring_launch",
+        content: "hero_cta",
+        enabled: true,
+        medium: "email",
+        overwriteExisting: false,
+        source: "newsletter",
+        term: null,
+      })
+    ),
+  },
   "campaigns.warmup_ramp_json": {
     roundTrip: Effect.asVoid(
       roundTripSchema(
@@ -408,6 +424,15 @@ const JSONB_COLUMN_REGISTRY = {
         AddressCheckSettingsSchema,
         DEFAULT_ADDRESS_CHECK_SETTINGS
       )
+    ),
+  },
+  "organizations.brand_kit_json": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(BrandKitSchema, {
+        ...DEFAULT_BRAND_KIT,
+        logoUrl: "https://cdn.example.com/logo.png",
+        socialLinks: [{ label: "Docs", url: "https://docs.example.com" }],
+      })
     ),
   },
   "organizations.tracking_domain_last_check": {

@@ -1,4 +1,5 @@
 import type {
+  BrandKit,
   Campaign,
   CampaignDeliveryIssuePage,
   CampaignDeliveryIssueType,
@@ -8,6 +9,7 @@ import type {
   CampaignNotFound,
   CampaignOverview,
   CampaignPage,
+  CampaignPreflightRequest,
   CampaignPreviewRequest,
   CampaignReport,
   CampaignStatus,
@@ -27,14 +29,19 @@ import type {
   SendFailureReason,
   Sender,
   TemplateFormat,
+  UtmConfig,
 } from "@repo/domain";
 import {
+  analyzeEmailPreflight,
+  applyUtmParametersToHtml,
   CampaignNotDraft,
   CampaignNotSending,
   CampaignPreview,
   normalizePreheaderText,
+  normalizeUtmConfig,
   postalAddressLine,
   ProviderConnectionNotFound,
+  renderMarkdownEmailHtml,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
   SAMPLE_FIRST_WAIT_MINUTES,
@@ -77,7 +84,7 @@ import {
   eventRetentionCutoff,
 } from "../delivery/event-retention.ts";
 import { processProviderFeedback } from "../delivery/provider-feedback-job.ts";
-import { DeploymentMode } from "../instance/instance-config.ts";
+import { DeploymentMode, PublicPagesUrl } from "../instance/instance-config.ts";
 import { sendConfirmationEmail } from "../lists/confirmations.ts";
 import { preferencesUrl } from "../lists/preferences-link.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
@@ -228,6 +235,7 @@ export interface CampaignBatch {
   readonly trackingDomainVerifiedAt: DateTime.Utc | null;
   readonly trackOpens: boolean;
   readonly trackClicks: boolean;
+  readonly utmConfig?: UtmConfig | null | undefined;
   readonly providerConnectionId: ProviderConnectionId | null;
   readonly recipients: readonly QueuedRecipient[];
 }
@@ -739,6 +747,70 @@ const requireCampaignReadyToSend = (
     yield* requireReadySendingDomain(campaign.from.email);
   });
 
+interface CampaignBrandKitState {
+  readonly brandKit: BrandKit | null;
+  readonly name: string | null;
+}
+
+const EMPTY_BRAND_KIT_STATE: CampaignBrandKitState = {
+  brandKit: null,
+  name: null,
+};
+
+const loadOptionalCampaignBrandKit = Effect.gen(
+  function* readOptionalCampaignBrandKit() {
+    const organizations = yield* Effect.serviceOption(Organizations);
+
+    if (
+      Option.isNone(organizations) ||
+      organizations.value.brandKitState === undefined
+    ) {
+      return EMPTY_BRAND_KIT_STATE;
+    }
+
+    const state = yield* organizations.value.brandKitState;
+
+    return Option.match(state, {
+      onNone: () => EMPTY_BRAND_KIT_STATE,
+      onSome: (value) => value,
+    });
+  }
+);
+
+const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
+  Effect.gen(function* normalizeCampaignDraft() {
+    const format = draft.format ?? "html";
+    const utmConfig = normalizeUtmConfig(draft.utmConfig);
+
+    if (
+      format === "markdown" &&
+      draft.markdown !== null &&
+      draft.markdown !== undefined
+    ) {
+      const brand = yield* loadOptionalCampaignBrandKit;
+
+      const html = renderMarkdownEmailHtml(draft.markdown, {
+        brandKit: brand.brandKit,
+        organizationName: brand.name,
+      });
+
+      return {
+        ...draft,
+        format: "markdown" as const,
+        html,
+        markdown: draft.markdown,
+        utmConfig,
+      } satisfies typeof CampaignDraft.Type;
+    }
+
+    return {
+      ...draft,
+      format: "html" as const,
+      markdown: null,
+      utmConfig,
+    } satisfies typeof CampaignDraft.Type;
+  });
+
 /** Creates a draft Campaign, recording whether it started from a Template for telemetry. */
 export const createCampaignWithOrigin = (
   draft: typeof CampaignDraft.Type,
@@ -752,9 +824,10 @@ export const createCampaignWithOrigin = (
       draft.trackOpens ?? false,
       draft.trackClicks ?? false
     );
+    const prepared = yield* prepareCampaignDraft(draft);
     const campaigns = yield* Campaigns;
     const { id: organizationId } = yield* CurrentOrganization;
-    const created = yield* campaigns.create(draft);
+    const created = yield* campaigns.create(prepared);
 
     yield* captureTelemetry({
       event: "campaign_created",
@@ -785,9 +858,10 @@ export const updateCampaign = (
       draft.trackOpens ?? false,
       draft.trackClicks ?? false
     );
+    const prepared = yield* prepareCampaignDraft(draft);
     const campaigns = yield* Campaigns;
 
-    return yield* campaigns.update(id, draft);
+    return yield* campaigns.update(id, prepared);
   });
 
 /** Deletes a draft Campaign in the Organization this request acts in. */
@@ -908,7 +982,8 @@ const renderPreviewParts = (
     readonly name: string;
     readonly postalAddress: string | null;
     readonly recipientLocale: RecipientLocale;
-  }
+  },
+  utmConfig?: UtmConfig | null
 ) => {
   const subject = renderMergeTagsSubject(subjectTemplate, context);
 
@@ -919,7 +994,8 @@ const renderPreviewParts = (
           renderMergeTagsSubject(preheaderTemplate, context)
         );
 
-  const bodyHtml = renderMergeTagsHtml(htmlTemplate, context);
+  const mergedHtml = renderMergeTagsHtml(htmlTemplate, context);
+  const bodyHtml = applyUtmParametersToHtml(mergedHtml, utmConfig);
   const bodyText = plainTextOf(bodyHtml);
 
   const addressLine =
@@ -941,6 +1017,31 @@ const renderPreviewParts = (
     subject,
     text: withFooterText(bodyText, footer),
   };
+};
+
+const resolvePreviewHtml = (
+  request: {
+    readonly html?: string | undefined;
+    readonly markdown?: string | null | undefined;
+  },
+  campaign: Pick<Campaign, "html">,
+  organization: {
+    readonly brandKit: BrandKit | null;
+    readonly name: string;
+  }
+) => {
+  if (request.html !== undefined) {
+    return request.html;
+  }
+
+  if (request.markdown !== undefined && request.markdown !== null) {
+    return renderMarkdownEmailHtml(request.markdown, {
+      brandKit: organization.brandKit,
+      organizationName: organization.name,
+    });
+  }
+
+  return campaign.html;
 };
 
 /**
@@ -968,12 +1069,57 @@ export const previewCampaign = (
     const rendered = renderPreviewParts(
       request.subject ?? campaign.subject,
       request.preheader === undefined ? campaign.preheader : request.preheader,
-      request.html ?? campaign.html,
+      resolvePreviewHtml(request, campaign, organization),
       context,
-      organization
+      organization,
+      campaign.utmConfig
     );
 
     return new CampaignPreview(rendered);
+  });
+
+/**
+ * Runs deterministic, zero-external-fetch preflight checks (Gmail 102 KiB clip
+ * size, link audit, image audit, spam heuristics, and Liquid syntax) against a
+ * Campaign or unsaved draft overrides.
+ */
+export const preflightCampaign = (
+  id: CampaignId,
+  request: typeof CampaignPreflightRequest.Type
+) =>
+  Effect.gen(function* runCampaignPreflight() {
+    const campaigns = yield* Campaigns;
+    const organizations = yield* Organizations;
+    const publicPages = yield* Effect.serviceOption(PublicPagesUrl);
+
+    const campaign = yield* campaigns.get(id);
+    const organization = yield* organizations.current;
+
+    const html = resolvePreviewHtml(request, campaign, organization);
+
+    const addressLine =
+      organization.postalAddress === null
+        ? null
+        : postalAddressLine(organization.name, organization.postalAddress);
+
+    return analyzeEmailPreflight({
+      addressLine,
+      hasSystemUnsubscribeFooter: true,
+      html,
+      legalFooter: organization.legalFooter,
+      locale: organization.recipientLocale,
+      preheader:
+        request.preheader === undefined
+          ? campaign.preheader
+          : request.preheader,
+      publicPagesOrigin: Option.isSome(publicPages)
+        ? publicPages.value.origin
+        : null,
+      subject: request.subject ?? campaign.subject,
+      trackClicks: request.trackClicks ?? campaign.trackClicks,
+      trackingDomain: organization.trackingDomain,
+      trackOpens: request.trackOpens ?? campaign.trackOpens,
+    });
   });
 
 /**
@@ -1019,9 +1165,10 @@ export const sendCampaignTest = (
     const rendered = renderPreviewParts(
       request.subject ?? campaign.subject,
       request.preheader === undefined ? campaign.preheader : request.preheader,
-      request.html ?? campaign.html,
+      resolvePreviewHtml(request, campaign, organization),
       context,
-      organization
+      organization,
+      campaign.utmConfig
     );
 
     const subject = rendered.subject.startsWith("[Test]")
@@ -1755,6 +1902,111 @@ const loadCampaignConnection = (
         })
       );
 
+const settleCampaignBatchWithRefill = (
+  message: SendCampaignBatch,
+  allowRefill: boolean
+) =>
+  Effect.gen(function* settleBatch() {
+    const campaigns = yield* Campaigns;
+    const queue = yield* Queue;
+    const scheduler = yield* Scheduler;
+    const now = yield* DateTime.now;
+
+    const evaluateAt = DateTime.addDuration(
+      now,
+      Duration.minutes(SAMPLE_FIRST_WAIT_MINUTES)
+    );
+
+    const lane = allowRefill
+      ? yield* resolveCampaignDispatchLane(message.organizationId, message.lane)
+      : undefined;
+
+    const enqueueNextBatch =
+      lane === undefined
+        ? undefined
+        : (nextBatch: number) =>
+            queue.enqueue(
+              batchMessages(
+                message.organizationId,
+                message.campaignId,
+                [nextBatch],
+                lane
+              )
+            );
+
+    const { completed, unsettled } = yield* campaigns.settleBatch(
+      message.campaignId,
+      message.batch,
+      DateTime.subtractDuration(now, CLAIM_EXPIRES_AFTER),
+      CUT_OFF,
+      evaluateAt,
+      (at) =>
+        scheduler.schedule(
+          new EvaluateCampaignSample({
+            campaignId: message.campaignId,
+            evaluateAt: at,
+            organizationId: message.organizationId,
+          }),
+          at
+        ),
+      enqueueNextBatch,
+      now,
+      (expectedDay, at) =>
+        scheduler.schedule(
+          new AdvanceCampaignWarmup({
+            campaignId: message.campaignId,
+            expectedDay,
+            organizationId: message.organizationId,
+            sliceAt: at,
+          }),
+          at
+        )
+    );
+
+    if (completed !== undefined && completed.provider !== null) {
+      yield* captureTelemetry({
+        dedupKey: message.campaignId,
+        event: "campaign_completed",
+        organizationId: message.organizationId,
+        properties: {
+          duration_bucket: bucketDurationMs(completed.durationMs),
+          failed_bucket: bucketCount(completed.failed),
+          had_failures: completed.failed > 0,
+          provider: completed.provider,
+          sent_bucket: bucketCount(completed.sent),
+        },
+      });
+    }
+
+    return unsettled;
+  });
+
+const compileBatchTemplate = (
+  organizationId: OrganizationId,
+  campaignId: CampaignId,
+  canTrack: boolean,
+  batch: {
+    readonly html: string;
+    readonly preheader: string | null;
+    readonly subject: string;
+    readonly trackClicks: boolean;
+    readonly trackingDomain: string | null;
+    readonly trackOpens: boolean;
+    readonly utmConfig?: UtmConfig | null | undefined;
+  }
+) =>
+  compileCampaignTemplate({
+    cacheKey: `campaign:${organizationId}:${campaignId}`,
+    canTrack,
+    html: batch.html,
+    preheader: batch.preheader,
+    subject: batch.subject,
+    trackClicks: batch.trackClicks,
+    trackingDomain: batch.trackingDomain,
+    trackOpens: batch.trackOpens,
+    utmConfig: batch.utmConfig ?? null,
+  });
+
 const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
   Effect.gen(function* sendBatch() {
     const organizations = yield* Organizations;
@@ -1768,84 +2020,9 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
     const campaigns = yield* Campaigns;
     const connections = yield* ProviderConnections;
-    const queue = yield* Queue;
-    const scheduler = yield* Scheduler;
 
     const settle = (allowRefill: boolean) =>
-      Effect.gen(function* settleBatch() {
-        const now = yield* DateTime.now;
-
-        const evaluateAt = DateTime.addDuration(
-          now,
-          Duration.minutes(SAMPLE_FIRST_WAIT_MINUTES)
-        );
-
-        const lane = allowRefill
-          ? yield* resolveCampaignDispatchLane(
-              message.organizationId,
-              message.lane
-            )
-          : undefined;
-
-        const enqueueNextBatch =
-          lane === undefined
-            ? undefined
-            : (nextBatch: number) =>
-                queue.enqueue(
-                  batchMessages(
-                    message.organizationId,
-                    message.campaignId,
-                    [nextBatch],
-                    lane
-                  )
-                );
-
-        const { completed, unsettled } = yield* campaigns.settleBatch(
-          message.campaignId,
-          message.batch,
-          DateTime.subtractDuration(now, CLAIM_EXPIRES_AFTER),
-          CUT_OFF,
-          evaluateAt,
-          (at) =>
-            scheduler.schedule(
-              new EvaluateCampaignSample({
-                campaignId: message.campaignId,
-                evaluateAt: at,
-                organizationId: message.organizationId,
-              }),
-              at
-            ),
-          enqueueNextBatch,
-          now,
-          (expectedDay, at) =>
-            scheduler.schedule(
-              new AdvanceCampaignWarmup({
-                campaignId: message.campaignId,
-                expectedDay,
-                organizationId: message.organizationId,
-                sliceAt: at,
-              }),
-              at
-            )
-        );
-
-        if (completed !== undefined && completed.provider !== null) {
-          yield* captureTelemetry({
-            dedupKey: message.campaignId,
-            event: "campaign_completed",
-            organizationId: message.organizationId,
-            properties: {
-              duration_bucket: bucketDurationMs(completed.durationMs),
-              failed_bucket: bucketCount(completed.failed),
-              had_failures: completed.failed > 0,
-              provider: completed.provider,
-              sent_bucket: bucketCount(completed.sent),
-            },
-          });
-        }
-
-        return unsettled;
-      });
+      settleCampaignBatchWithRefill(message, allowRefill);
 
     const found = yield* campaigns.queuedBatch(
       message.campaignId,
@@ -1877,16 +2054,12 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
     const { hosted } = yield* DeploymentMode;
     const canTrack = canTrackBatch(hosted, batch);
 
-    const compiledTemplate = yield* compileCampaignTemplate({
-      cacheKey: `campaign:${message.organizationId}:${message.campaignId}`,
+    const compiledTemplate = yield* compileBatchTemplate(
+      message.organizationId,
+      message.campaignId,
       canTrack,
-      html: batch.html,
-      preheader: batch.preheader,
-      subject: batch.subject,
-      trackClicks: batch.trackClicks,
-      trackingDomain: batch.trackingDomain,
-      trackOpens: batch.trackOpens,
-    });
+      batch
+    );
 
     const addressLine =
       batch.postalAddress === null

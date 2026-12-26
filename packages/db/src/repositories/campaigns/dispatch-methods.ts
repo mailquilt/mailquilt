@@ -54,6 +54,7 @@ import {
   suppressions,
 } from "../../schema.ts";
 import {
+  decodeUtmConfig,
   decodeWarmupRampJson,
   inOrganization,
   loadCampaignRecipientsConfig,
@@ -1029,6 +1030,7 @@ export const makeCampaignDispatchMethods = (deps: {
             trackingDomain: organizations.trackingDomain,
             trackingDomainVerifiedAt: organizations.trackingDomainVerifiedAt,
             trackOpens: campaigns.trackOpens,
+            utmConfig: campaigns.utmConfig,
           })
           .from(campaigns)
           .innerJoin(
@@ -1112,6 +1114,11 @@ export const makeCampaignDispatchMethods = (deps: {
               : campaign.organizationName;
         }
 
+        const utmConfig =
+          campaign.utmConfig === null
+            ? null
+            : yield* decodeUtmConfig(campaign.utmConfig).pipe(Effect.orDie);
+
         const baseBatch = {
           from: {
             email: campaign.fromEmail,
@@ -1139,6 +1146,7 @@ export const makeCampaignDispatchMethods = (deps: {
               ? null
               : DateTime.fromDateUnsafe(campaign.trackingDomainVerifiedAt),
           trackOpens: campaign.trackOpens,
+          utmConfig,
         };
 
         if (status !== "sending") {

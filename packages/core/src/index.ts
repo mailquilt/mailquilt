@@ -113,6 +113,7 @@ export {
   handleQueueMessage,
   listCampaigns,
   pauseCampaign,
+  preflightCampaign,
   previewCampaign,
   pruneExpiredCampaignRecipients,
   resumeCampaign,
@@ -149,6 +150,15 @@ export {
 } from "./campaigns/campaign-dispatch-lane.ts";
 
 export type { CampaignDispatchLane } from "./campaigns/campaign-dispatch-lane.ts";
+
+export {
+  ContentBlocks,
+  createContentBlock,
+  deleteContentBlock,
+  getContentBlock,
+  listContentBlocks,
+  updateContentBlock,
+} from "./templates/content-blocks.ts";
 
 export {
   createCampaignFromTemplate,
@@ -448,6 +458,7 @@ export {
   listOrganizations,
   Organizations,
   updateAddressCheckSettings,
+  updateBrandKit,
   updateOnboardingGoal,
   updateOrganizationName,
   updatePostalAddress,

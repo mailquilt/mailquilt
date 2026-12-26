@@ -7,6 +7,7 @@ import {
   TemplateDocument,
   TemplateFormatSchema,
   TemplateHtml,
+  TemplateMarkdown,
   TemplateMjml,
   TemplateName,
   TemplateRevision,
@@ -46,6 +47,7 @@ export class Template extends Schema.Class<Template>("Template")({
   ...TemplateSummary.fields,
   document: Schema.NullOr(TemplateDocument),
   mjml: Schema.NullOr(TemplateMjml),
+  markdown: Schema.NullOr(TemplateMarkdown),
   html: TemplateHtml,
   text: TemplateText,
   requiredVariables: TemplateVariables,
@@ -92,6 +94,7 @@ export class TemplateVersion extends Schema.Class<TemplateVersion>(
   ...TemplateVersionSummary.fields,
   document: Schema.NullOr(TemplateDocument),
   mjml: Schema.NullOr(TemplateMjml),
+  markdown: Schema.NullOr(TemplateMarkdown),
   html: TemplateHtml,
   text: TemplateText,
 }) {}

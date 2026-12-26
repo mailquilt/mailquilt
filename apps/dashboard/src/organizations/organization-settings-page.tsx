@@ -50,6 +50,7 @@ import { SettingsSection } from "../layout/settings-section.tsx";
 import { UnderlineTabs } from "../layout/tabs.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { AddressChecksTab } from "./address-checks-tab.tsx";
+import { BrandKitTab } from "./brand-kit-tab.tsx";
 import { IncomingWebhooksTab } from "./incoming-webhooks-tab.tsx";
 import {
   ApiKeysTab,
@@ -74,6 +75,7 @@ import { verifiedHttpsCopy } from "./tracking-domain-copy.ts";
 export type OrganizationSettingsTab =
   | "address-checks"
   | "api-keys"
+  | "brand-kit"
   | "general"
   | "incoming-webhooks"
   | "members"
@@ -85,6 +87,7 @@ const BASE_SETTINGS_TABS: readonly {
   readonly minRole?: "admin" | "owner";
 }[] = [
   { id: "general", label: "General" },
+  { id: "brand-kit", label: "Brand kit" },
   { id: "members", label: "Members" },
   { id: "api-keys", label: "API keys", minRole: "admin" },
   { id: "incoming-webhooks", label: "Incoming webhooks", minRole: "admin" },
@@ -1300,6 +1303,10 @@ const SettingsTabPanel = ({
         />
       </div>
     );
+  }
+
+  if (currentTab === "brand-kit") {
+    return <BrandKitTab organization={organization} />;
   }
 
   if (currentTab === "members") {

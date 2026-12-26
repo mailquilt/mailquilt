@@ -124,6 +124,7 @@ describe("Accept invitation page", () => {
         acceptedToken = ((await request.json()) as { token: string }).token;
 
         return HttpResponse.json({
+          brandKit: null,
           id: "org_01h455vb4pex5vsknk084sn02q",
           legalFooter: null,
           name: "Fernhill Coffee",
@@ -195,6 +196,7 @@ describe("Accept invitation page", () => {
 
         return HttpResponse.json(
           {
+            brandKit: null,
             id: "org_01h455vb4pex5vsknk084sn02q",
             legalFooter: null,
             name: "Fernhill Coffee",
@@ -373,6 +375,7 @@ describe("Accept invitation page", () => {
         acceptedToken = ((await request.json()) as { token: string }).token;
 
         return HttpResponse.json({
+          brandKit: null,
           id: "org_01h455vb4pex5vsknk084sn02q",
           legalFooter: null,
           name: "Fernhill Coffee",
@@ -601,6 +604,7 @@ describe("Accept invitation page", () => {
         acceptCalls += 1;
 
         return HttpResponse.json({
+          brandKit: null,
           id: "org_01h455vb4pex5vsknk084sn02q",
           legalFooter: null,
           name: "Fernhill Coffee",

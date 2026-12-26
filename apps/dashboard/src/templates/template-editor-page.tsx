@@ -31,6 +31,7 @@ import {
   MAX_TEMPLATE_CONTENT_BYTES,
   MAX_TEMPLATE_SOURCE_BYTES,
   MAX_TEMPLATE_TEXT_BYTES,
+  renderMarkdownEmailHtml,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
   TemplateDocument,
@@ -100,6 +101,7 @@ import {
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
 import { MAX_BELOW_SM_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
+import { InsertContentBlockButton } from "./content-blocks-dialog.tsx";
 import {
   isEditorElementDefined,
   loadMailquiltEditor,
@@ -154,6 +156,12 @@ const DEFAULT_MJML = `<mjml>
   </mj-body>
 </mjml>`;
 
+const DEFAULT_MARKDOWN = `# Hello {{ email }}
+
+Write your email in **Markdown**. Mailquilt renders it with your organization’s Brand Kit and generates the plain-text part automatically.
+
+[[Read more]](https://example.com)`;
+
 const PLACEHOLDER_TEMPLATE_ID = TemplateIdSchema.make(
   "tpl_00000000000000000000000000"
 );
@@ -190,6 +198,10 @@ const formatTradeoffNote = (format: TemplateFormat) => {
     return "Visual uses drag-and-drop blocks for layouts that work across email clients. Format locks once saved.";
   }
 
+  if (format === "markdown") {
+    return "Markdown renders clean responsive email HTML styled with your Brand Kit. Format locks once saved.";
+  }
+
   if (format === "mjml") {
     return "MJML compiles responsive email markup in your browser. Format locks once saved.";
   }
@@ -206,6 +218,10 @@ const EDITOR_STRINGS: MailquiltStrings = {
 const budgetTooltip = (format: TemplateFormat, mjmlHasError: boolean) => {
   if (format === "visual") {
     return `HTML up to ${MAX_HTML_KB} KB, visual document up to ${MAX_SOURCE_KB} KB, combined up to ${MAX_TEMPLATE_KB} KB.`;
+  }
+
+  if (format === "markdown") {
+    return `Markdown source up to ${MAX_SOURCE_KB} KB, rendered HTML up to ${MAX_HTML_KB} KB, combined up to ${MAX_TEMPLATE_KB} KB.`;
   }
 
   if (format === "mjml") {
@@ -421,6 +437,10 @@ const formatLabel = (format: TemplateFormat) => {
     return "Visual";
   }
 
+  if (format === "markdown") {
+    return "Markdown";
+  }
+
   return format === "mjml" ? "MJML" : "HTML";
 };
 
@@ -494,21 +514,27 @@ type BuildPayloadResult =
     };
 
 const buildTemplatePayload = async ({
+  brandKit,
   documentValue,
   editorElement,
   format,
   htmlSource,
+  markdownSource,
   mjmlSource,
   name,
+  organizationName,
   requiredVariables,
   subject,
 }: {
+  readonly brandKit: Organization["brandKit"];
   readonly documentValue: BlocksDocument;
   readonly editorElement: MailquiltEditor | null;
   readonly format: TemplateFormat;
   readonly htmlSource: string;
+  readonly markdownSource: string;
   readonly mjmlSource: string;
   readonly name: string;
+  readonly organizationName: string;
   readonly requiredVariables: readonly EditableTemplateVariable[];
   readonly subject: string;
 }) => {
@@ -635,6 +661,28 @@ const buildTemplatePayload = async ({
       requiredVariables: encodedRequiredVariables,
       subject: subjectOrNull,
     };
+  } else if (format === "markdown") {
+    if (markdownSource.trim() === "") {
+      return {
+        error: "Enter the email’s Markdown.",
+        kind: "validation",
+        ok: false,
+      } satisfies BuildPayloadResult;
+    }
+
+    const renderedHtml = renderMarkdownEmailHtml(markdownSource, {
+      brandKit,
+      organizationName,
+    });
+
+    candidate = {
+      format: "markdown",
+      html: renderedHtml,
+      markdown: markdownSource,
+      name: validName.success,
+      requiredVariables: encodedRequiredVariables,
+      subject: subjectOrNull,
+    };
   } else {
     if (htmlSource.trim() === "") {
       return {
@@ -692,7 +740,7 @@ const FormatSwitcher = ({
       aria-label="Template editor format"
       className="inline-flex h-8 items-center rounded-md bg-kumo-recessed p-0.5 ring ring-kumo-line max-sm:h-9 pointer-coarse:h-11"
     >
-      {(["visual", "mjml", "html"] as const).map((option) => (
+      {(["visual", "markdown", "mjml", "html"] as const).map((option) => (
         <button
           aria-pressed={format === option}
           className={`mq-press h-full cursor-pointer rounded px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus pointer-coarse:text-base ${
@@ -742,8 +790,15 @@ export const escapeHtmlAttribute = (value: string) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
 
-/** Builds an HTML or MJML image snippet with an escaped URL attribute. */
-export const imageMarkupForFormat = (format: "html" | "mjml", url: string) => {
+/** Builds an HTML, MJML, or Markdown image snippet with an escaped URL attribute. */
+export const imageMarkupForFormat = (
+  format: "html" | "markdown" | "mjml",
+  url: string
+) => {
+  if (format === "markdown") {
+    return `![Image](${url})`;
+  }
+
   const safeUrl = escapeHtmlAttribute(url);
 
   return format === "mjml"
@@ -793,7 +848,7 @@ const CodeTemplateAdvisoryNotices = ({
   organization,
   publicPagesOrigin,
 }: {
-  readonly format: "html" | "mjml";
+  readonly format: "html" | "markdown" | "mjml";
   readonly html: string;
   readonly mjmlError: string | null;
   readonly organization: Organization;
@@ -817,15 +872,34 @@ const CodeTemplateAdvisoryNotices = ({
   );
 };
 
+const resolveCodeSourceMeta = (
+  format: "html" | "markdown" | "mjml",
+  htmlSource: string,
+  markdownSource: string,
+  mjmlSource: string
+) => {
+  if (format === "mjml") {
+    return { activeSource: mjmlSource, sourceLabel: "MJML source" };
+  }
+
+  if (format === "markdown") {
+    return { activeSource: markdownSource, sourceLabel: "Markdown source" };
+  }
+
+  return { activeSource: htmlSource, sourceLabel: "HTML source" };
+};
+
 const CodeTemplatePane = ({
   compiledMjmlHtml,
   format,
   htmlSource,
+  markdownSource,
   mergeTags,
   mjmlError,
   mjmlSource,
   mjmlWarnings,
   onChangeHtml,
+  onChangeMarkdown,
   onChangeMjml,
   organization,
   publicPagesOrigin,
@@ -833,13 +907,15 @@ const CodeTemplatePane = ({
   uploadImage,
 }: {
   readonly compiledMjmlHtml: string;
-  readonly format: "html" | "mjml";
+  readonly format: "html" | "markdown" | "mjml";
   readonly htmlSource: string;
+  readonly markdownSource: string;
   readonly mergeTags: readonly MergeTagOption[];
   readonly mjmlError: string | null;
   readonly mjmlSource: string;
   readonly mjmlWarnings: readonly string[];
   readonly onChangeHtml: (value: string) => void;
+  readonly onChangeMarkdown: (value: string) => void;
   readonly onChangeMjml: (value: string) => void;
   readonly organization: Organization;
   readonly publicPagesOrigin?: string | null;
@@ -862,11 +938,17 @@ const CodeTemplatePane = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
   const selectionRafRef = useRef<number | null>(null);
-  const activeSourceRef = useRef(format === "mjml" ? mjmlSource : htmlSource);
+
+  const { activeSource, sourceLabel } = resolveCodeSourceMeta(
+    format,
+    htmlSource,
+    markdownSource,
+    mjmlSource
+  );
+
+  const activeSourceRef = useRef(activeSource);
   const formatRef = useRef(format);
   const picker = useContactPicker(organization.id);
-  const activeSource = format === "mjml" ? mjmlSource : htmlSource;
-  const sourceLabel = format === "mjml" ? "MJML source" : "HTML source";
   const chosenContact = picker.selectedContact;
 
   useEffect(() => {
@@ -902,10 +984,31 @@ const CodeTemplatePane = ({
     PREVIEW_DEBOUNCE_MS
   );
 
+  const debouncedMarkdownSource = useDebouncedValue(
+    markdownSource,
+    PREVIEW_DEBOUNCE_MS
+  );
+
   const debouncedSubject = useDebouncedValue(subject, PREVIEW_DEBOUNCE_MS);
 
-  const rawPreviewHtml =
-    format === "mjml" ? compiledMjmlHtml : debouncedHtmlSource;
+  const renderedMarkdownHtml = useMemo(
+    () =>
+      format === "markdown"
+        ? renderMarkdownEmailHtml(debouncedMarkdownSource, {
+            brandKit: organization.brandKit,
+            organizationName: organization.name,
+          })
+        : "",
+    [debouncedMarkdownSource, format, organization.brandKit, organization.name]
+  );
+
+  let rawPreviewHtml = debouncedHtmlSource;
+
+  if (format === "mjml") {
+    rawPreviewHtml = compiledMjmlHtml;
+  } else if (format === "markdown") {
+    rawPreviewHtml = renderedMarkdownHtml;
+  }
 
   const previewHtml = useMemo(() => {
     const merged = renderMergeTagsHtml(rawPreviewHtml, clientContext);
@@ -926,9 +1029,38 @@ const CodeTemplatePane = ({
   const handleSourceChange = (nextValue: string) => {
     if (format === "mjml") {
       onChangeMjml(nextValue);
+    } else if (format === "markdown") {
+      onChangeMarkdown(nextValue);
     } else {
       onChangeHtml(nextValue);
     }
+  };
+
+  const handleInsertBlockSnippet = (snippet: string) => {
+    const element = codeTextareaRef.current;
+
+    const { nextCursor, value } = insertTokenAtCursor(
+      activeSourceRef.current,
+      `\n${snippet}\n`,
+      element,
+      hasTextareaFocusedRef.current
+    );
+
+    handleSourceChange(value);
+
+    if (selectionRafRef.current !== null) {
+      cancelAnimationFrame(selectionRafRef.current);
+    }
+
+    selectionRafRef.current = requestAnimationFrame(() => {
+      selectionRafRef.current = null;
+      const target = codeTextareaRef.current;
+
+      if (target !== null && target.isConnected && target.value === value) {
+        target.focus({ preventScroll: true });
+        target.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
   };
 
   const handleImageFileSelected = async (
@@ -976,6 +1108,8 @@ const CodeTemplatePane = ({
 
       if (targetFormat === "mjml") {
         onChangeMjml(value);
+      } else if (targetFormat === "markdown") {
+        onChangeMarkdown(value);
       } else {
         onChangeHtml(value);
       }
@@ -1074,6 +1208,16 @@ const CodeTemplatePane = ({
                   </BusyButton>
                 </>
               )}
+              <InsertContentBlockButton
+                brandKit={organization.brandKit}
+                buttonClassName="h-8 shrink-0 whitespace-nowrap max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
+                defaultFormat={format === "markdown" ? "markdown" : "html"}
+                onInsert={(_block, snippet) =>
+                  handleInsertBlockSnippet(snippet)
+                }
+                organizationId={organization.id}
+                targetFormat={format}
+              />
               <MergeTagInsertPopover
                 currentValue={activeSource}
                 key={format}
@@ -1475,6 +1619,10 @@ const useMjmlCompiler = (
 const initialSourcesFor = (initial: Template | null) => ({
   compiledHtml: initial?.format === "mjml" ? initial.html : "",
   html: initial?.format === "html" ? initial.html : DEFAULT_HTML,
+  markdown:
+    initial?.format === "markdown" && initial.markdown !== null
+      ? initial.markdown
+      : DEFAULT_MARKDOWN,
   mjml:
     initial?.format === "mjml" && initial.mjml !== null
       ? initial.mjml
@@ -1730,23 +1878,29 @@ const exportVisualSnapshot = async (node: MailquiltEditor) => {
 };
 
 const useTemplateBudgetBytes = ({
+  brandKit,
   documentValue,
   editorRef,
   format,
   htmlSource,
   initial,
+  markdownSource,
   mjmlError,
   mjmlHtml,
   mjmlSource,
+  organizationName,
 }: {
+  readonly brandKit: Organization["brandKit"];
   readonly documentValue: BlocksDocument;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
   readonly format: TemplateFormat;
   readonly htmlSource: string;
   readonly initial: Template | null;
+  readonly markdownSource: string;
   readonly mjmlError: string | null;
   readonly mjmlHtml: string;
   readonly mjmlSource: string;
+  readonly organizationName: string;
 }) => {
   const [visualRendered, setVisualRendered] = useState({
     html: initial?.format === "visual" ? initial.html : "",
@@ -1868,6 +2022,33 @@ const useTemplateBudgetBytes = ({
       };
     }
 
+    if (format === "markdown") {
+      const renderedHtml = renderMarkdownEmailHtml(markdownSource, {
+        brandKit,
+        organizationName,
+      });
+
+      const text = estimatePlainText(renderedHtml);
+      const mdBytes = campaignHtmlBytes(markdownSource);
+      const htmlBytes = campaignHtmlBytes(renderedHtml);
+      const textBytes = campaignHtmlBytes(text);
+
+      const total = templateContentBytes({
+        html: renderedHtml,
+        markdown: markdownSource,
+        text,
+      });
+
+      return {
+        bytes: total,
+        overCap:
+          mdBytes > MAX_TEMPLATE_SOURCE_BYTES ||
+          htmlBytes > MAX_CAMPAIGN_HTML_BYTES ||
+          textBytes > MAX_TEMPLATE_TEXT_BYTES ||
+          total > MAX_TEMPLATE_CONTENT_BYTES,
+      };
+    }
+
     const rawDocument = decodeRawDocumentRecord(documentValue);
 
     const decodedDoc = Option.isSome(rawDocument)
@@ -1895,12 +2076,15 @@ const useTemplateBudgetBytes = ({
         total > MAX_TEMPLATE_CONTENT_BYTES,
     };
   }, [
+    brandKit,
     documentValue,
     format,
     htmlSource,
+    markdownSource,
     mjmlError,
     mjmlHtml,
     mjmlSource,
+    organizationName,
     visualRendered.html,
     visualRendered.text,
   ]);
@@ -1931,7 +2115,7 @@ const applyBuiltPreview = ({
   readonly warnings?: readonly string[];
 }) => {
   if (format === "mjml") {
-    mjml.setCompiledHtml(payload.html);
+    mjml.setCompiledHtml(payload.html ?? "");
     mjml.setWarnings(warnings ?? []);
     mjml.setError(null);
 
@@ -1943,7 +2127,7 @@ const applyBuiltPreview = ({
   }
 
   if (format === "visual") {
-    setVisualRendered({ html: payload.html, text: payload.text });
+    setVisualRendered({ html: payload.html ?? "", text: payload.text });
   }
 };
 
@@ -1959,6 +2143,7 @@ interface TemplateStudioDraft {
   readonly documentValue: BlocksDocument;
   readonly format: TemplateFormat;
   readonly htmlSource: string;
+  readonly markdownSource: string;
   readonly mjmlSource: string;
   readonly name: string;
   readonly requiredVariables: readonly EditableTemplateVariable[];
@@ -1973,6 +2158,7 @@ const templateStudioSnapshot = (values: TemplateStudioDraft) =>
     values.format === "visual" ? values.documentValue : null,
     values.format === "html" ? values.htmlSource : null,
     values.format === "mjml" ? values.mjmlSource : null,
+    values.format === "markdown" ? values.markdownSource : null,
     values.requiredVariables.map((item) => [
       item.key,
       item.type,
@@ -1994,6 +2180,7 @@ const studioDraftFromTemplate = (template: Template) => {
     documentValue: loadedDoc.ok ? loadedDoc.document : createEmail(),
     format: template.format,
     htmlSource: sources.html,
+    markdownSource: sources.markdown,
     mjmlSource: sources.mjml,
     name: template.name,
     requiredVariables: toEditableVariables(template.requiredVariables),
@@ -2137,10 +2324,15 @@ const fallbackWarningFor = (
   format: TemplateFormat,
   subject: string,
   mjmlSource: string,
-  htmlSource: string
+  htmlSource: string,
+  markdownSource: string
 ) => {
   if (format === "visual") {
     return literalFallbackWarning(subject, "", "HTML source");
+  }
+
+  if (format === "markdown") {
+    return literalFallbackWarning(subject, markdownSource, "Markdown source");
   }
 
   return literalFallbackWarning(
@@ -2204,6 +2396,7 @@ const TemplateStudio = ({
       documentValue: initialDoc.ok ? initialDoc.document : createEmail(),
       format: initialValues.format,
       htmlSource: initialSources.html,
+      markdownSource: initialSources.markdown,
       mjmlSource: initialSources.mjml,
       name: initialValues.name,
       requiredVariables: initialRequiredVariables,
@@ -2213,6 +2406,7 @@ const TemplateStudio = ({
       initialDoc,
       initialRequiredVariables,
       initialSources.html,
+      initialSources.markdown,
       initialSources.mjml,
       initialValues.format,
       initialValues.name,
@@ -2235,6 +2429,7 @@ const TemplateStudio = ({
     documentValue,
     format,
     htmlSource,
+    markdownSource,
     mjmlSource,
     name,
     requiredVariables,
@@ -2258,6 +2453,9 @@ const TemplateStudio = ({
   const setHtmlSource = (next: string) =>
     setDraft((current) => ({ ...current, htmlSource: next }));
 
+  const setMarkdownSource = (next: string) =>
+    setDraft((current) => ({ ...current, markdownSource: next }));
+
   const setMjmlSource = (next: string) =>
     setDraft((current) => ({ ...current, mjmlSource: next }));
 
@@ -2277,14 +2475,17 @@ const TemplateStudio = ({
   }, [initialDoc.ok, onDirtyChange, synced.isDirty]);
 
   const budget = useTemplateBudgetBytes({
+    brandKit: organization.brandKit,
     documentValue,
     editorRef,
     format,
     htmlSource,
     initial,
+    markdownSource,
     mjmlError: mjml.error,
     mjmlHtml: mjml.compiledHtml,
     mjmlSource,
+    organizationName: organization.name,
   });
 
   const mergeTags = useMemo(
@@ -2402,12 +2603,15 @@ const TemplateStudio = ({
       const submittedDraft = synced.draft;
 
       const built = await buildTemplatePayload({
+        brandKit: organization.brandKit,
         documentValue,
         editorElement: editorRef.current,
         format,
         htmlSource,
+        markdownSource,
         mjmlSource,
         name,
+        organizationName: organization.name,
         requiredVariables,
         subject,
       });
@@ -2471,12 +2675,15 @@ const TemplateStudio = ({
       const submittedDraft = synced.draft;
 
       const built = await buildTemplatePayload({
+        brandKit: organization.brandKit,
         documentValue,
         editorElement: editorRef.current,
         format,
         htmlSource,
+        markdownSource,
         mjmlSource,
         name,
+        organizationName: organization.name,
         requiredVariables,
         subject,
       });
@@ -2529,7 +2736,8 @@ const TemplateStudio = ({
     format,
     subject,
     mjmlSource,
-    htmlSource
+    htmlSource,
+    markdownSource
   );
 
   return (
@@ -2629,12 +2837,17 @@ const TemplateStudio = ({
           compiledMjmlHtml={mjml.compiledHtml}
           format={format}
           htmlSource={htmlSource}
+          markdownSource={markdownSource}
           mergeTags={mergeTags}
           mjmlError={mjml.error}
           mjmlSource={mjmlSource}
           mjmlWarnings={mjml.warnings}
           onChangeHtml={(value) => {
             setHtmlSource(value);
+            clearErrors();
+          }}
+          onChangeMarkdown={(value) => {
+            setMarkdownSource(value);
             clearErrors();
           }}
           onChangeMjml={(value) => {

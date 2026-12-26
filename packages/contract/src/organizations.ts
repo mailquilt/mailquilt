@@ -1,5 +1,6 @@
 import {
   AddressCheckSettingsSchema,
+  BrandKitSchema,
   CloudflareDnsApiToken,
   DomainName,
   LegalFooter,
@@ -167,6 +168,26 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         params: organizationParams,
         payload: Schema.Struct({
           bodyRetentionDays: TransactionalBodyRetentionDays,
+        }),
+        success: Organization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.patch(
+      "updateBrandKit",
+      "/organizations/:organizationId/brand-kit",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({
+          brandKit: Schema.NullOr(BrandKitSchema),
         }),
         success: Organization,
       }

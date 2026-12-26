@@ -88,6 +88,7 @@ const LISTS = [
 const CAMPAIGN_BASE = {
   excludedListIds: [],
   excludedSegmentIds: [],
+  format: "html",
   from: { email: "news@acme.example", name: "Acme" },
   listIds: [WEEKLY_LIST_ID],
   pauseDetail: null,
@@ -106,6 +107,7 @@ const CAMPAIGN_BASE = {
   sentAt: null,
   trackClicks: false,
   trackOpens: false,
+  utmConfig: null,
   warmupCurrentDayLimit: null,
   warmupDay: null,
   warmupDaySentCount: 0,
@@ -554,6 +556,7 @@ describe(HomeOverview, () => {
             ...CAMPAIGNS[1],
             html: "<p>Hello</p>",
             id: "cmp_01h455vb4pex5vsknk084sn09a",
+            markdown: null,
             subject: "New draft",
           },
           { status: 201 }

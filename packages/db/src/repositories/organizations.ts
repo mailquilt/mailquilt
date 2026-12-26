@@ -8,6 +8,7 @@ import {
 import {
   AddressCheckSettingsSchema,
   BillingStatusSchema,
+  BrandKitSchema,
   DEFAULT_RECIPIENT_LOCALE,
   DEFAULT_TRANSACTIONAL_BODY_RETENTION_DAYS,
   InstanceOrganization,
@@ -119,6 +120,12 @@ export const encodeTrackingDomainCheck = TrackingDomainCheckJson.encode;
 
 export const decodeTrackingDomainCheck = TrackingDomainCheckJson.decode;
 
+const BrandKitJson = makeJsonbCodec(BrandKitSchema);
+
+const encodeBrandKit = BrandKitJson.encode;
+
+const decodeBrandKit = BrandKitJson.decode;
+
 const decodeAddressCheckSettings = Schema.decodeUnknownEffect(
   AddressCheckSettingsSchema
 );
@@ -136,6 +143,7 @@ const toNullableUtc = (date: Date | null) =>
   date === null ? null : DateTime.fromDateUnsafe(date);
 
 const decodeOrganizationRow = (row: {
+  readonly brandKit: unknown;
   readonly id: string;
   readonly legalFooter: string | null;
   readonly name: string;
@@ -157,7 +165,11 @@ const decodeOrganizationRow = (row: {
         ? null
         : yield* decodeTrackingDomainCheck(row.trackingDomainLastCheck);
 
+    const brandKit =
+      row.brandKit === null ? null : yield* decodeBrandKit(row.brandKit);
+
     return yield* decodeOrganization({
+      brandKit,
       id: row.id,
       legalFooter: row.legalFooter,
       name: row.name,
@@ -177,6 +189,7 @@ const decodeOrganizationRow = (row: {
 
 const ORGANIZATION_COLUMNS = {
   billingAccountId: organizations.billingAccountId,
+  brandKit: organizations.brandKit,
   id: organizations.id,
   legalFooter: organizations.legalFooter,
   name: organizations.name,
@@ -252,6 +265,7 @@ export const OrganizationsLive = Layer.effect(
               });
 
               return yield* decodeOrganization({
+                brandKit: null,
                 id,
                 legalFooter: null,
                 name,
@@ -573,6 +587,82 @@ export const OrganizationsLive = Layer.effect(
                   }).pipe(Effect.orDie);
                 }
               )
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      brandKitState: Effect.gen(function* readBrandKitState() {
+        const organizationId = yield* currentOrganizationId;
+
+        const [row] = yield* db
+          .select({
+            brandKit: organizations.brandKit,
+            name: organizations.name,
+          })
+          .from(organizations)
+          .where(eq(organizations.id, organizationId))
+          .limit(1)
+          .pipe(Effect.orDie);
+
+        if (row === undefined) {
+          return Option.none();
+        }
+
+        const brandKit =
+          row.brandKit === null
+            ? null
+            : yield* decodeBrandKit(row.brandKit).pipe(Effect.orDie);
+
+        return Option.some({ brandKit, name: row.name });
+      }),
+
+      updateBrandKit: (brandKit) =>
+        Effect.gen(function* updateOrganizationBrandKit() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          const encodedBrandKit =
+            brandKit === null
+              ? null
+              : yield* encodeBrandKit(brandKit).pipe(Effect.orDie);
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateBrandKitInsideTransaction() {
+                // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [row] = yield* db
+                  .update(organizations)
+                  .set({
+                    brandKit: encodedBrandKit,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(eq(organizations.id, organizationId))
+                  .returning(ORGANIZATION_COLUMNS)
+                  .pipe(Effect.orDie);
+
+                if (row === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  row.billingAccountId,
+                  actorId
+                );
+
+                return yield* decodeOrganizationRow({
+                  ...row,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
+              })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),

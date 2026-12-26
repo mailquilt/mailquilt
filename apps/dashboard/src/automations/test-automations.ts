@@ -115,6 +115,7 @@ export const TEMPLATE_WELCOME = {
   hasUnpublishedChanges: false,
   html: "<h1>Welcome from template!</h1><p>Fresh beans await.</p>",
   id: "tpl_01h455vb4pex5vsknk084sn02q",
+  markdown: null,
   mjml: null,
   name: "Welcome minimal",
   publishedVersionId: null,

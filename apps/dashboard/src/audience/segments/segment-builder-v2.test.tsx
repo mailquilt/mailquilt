@@ -34,6 +34,7 @@ const SENT_CAMPAIGN = {
   createdAt: "2026-12-01T09:00:00.000Z",
   excludedListIds: [],
   excludedSegmentIds: [],
+  format: "html",
   from: { email: "news@acme.example", name: "Acme" },
   id: "cmp_01h455vb4pex5vsknk084sn02q",
   listIds: [WEEKLY_LIST.id],
@@ -55,6 +56,7 @@ const SENT_CAMPAIGN = {
   subject: "Spring launch",
   trackClicks: true,
   trackOpens: true,
+  utmConfig: null,
   warmupCurrentDayLimit: null,
   warmupDay: null,
   warmupDaySentCount: 0,
@@ -76,6 +78,7 @@ const OLDER_CAMPAIGN = {
   ...SENT_CAMPAIGN,
   html: "<p>Older campaign</p>",
   id: "cmp_01h455vb4pex5vsknk084sn02s",
+  markdown: null,
   subject: "Autumn archive",
 };
 

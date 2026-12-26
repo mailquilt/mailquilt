@@ -1615,6 +1615,245 @@
         "description": "Sets the Organization's default Transactional Message body retention window (`0–365` days; `0` enables immediate redact-on-delivery for OTPs, password resets, and sensitive payloads while retaining delivery metadata). Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/brand-kit": {
+      "patch": {
+        "tags": ["organizations"],
+        "operationId": "organizations.updateBrandKit",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "brandKit": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "accentColor": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "backgroundColor": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "fontFamily": {
+                            "type": "string",
+                            "enum": [
+                              "system-sans",
+                              "serif",
+                              "georgia",
+                              "helvetica",
+                              "monospace"
+                            ]
+                          },
+                          "footerAddress": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "logoUrl": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "primaryColor": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "socialLinks": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "label": {
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["label", "url"],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 6
+                          },
+                          "textColor": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "accentColor",
+                          "backgroundColor",
+                          "fontFamily",
+                          "footerAddress",
+                          "logoUrl",
+                          "primaryColor",
+                          "socialLinks",
+                          "textColor"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["brandKit"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update Organization Brand Kit",
+        "description": "Sets or clears the Organization's Brand Kit (logo URL, hex colors, allowlisted email font stack, footer address, and up to 6 https:// social links) applied as defaults in Markdown and visual email renderers. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/tracking-domain": {
       "put": {
         "tags": ["organizations"],
@@ -24154,6 +24393,21 @@
                       }
                     ]
                   },
+                  "format": {
+                    "type": "string",
+                    "enum": ["html", "markdown"]
+                  },
+                  "markdown": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "html": {
                     "type": "string",
                     "minLength": 1
@@ -24204,9 +24458,79 @@
                   },
                   "trackClicks": {
                     "type": "boolean"
+                  },
+                  "utmConfig": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "campaign": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "content": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "medium": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "overwriteExisting": {
+                            "type": "boolean"
+                          },
+                          "source": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "term": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
-                "required": ["subject", "from", "providerConnectionId", "html"],
+                "required": ["subject", "from", "providerConnectionId"],
                 "additionalProperties": false
               }
             }
@@ -24884,6 +25208,21 @@
                       }
                     ]
                   },
+                  "format": {
+                    "type": "string",
+                    "enum": ["html", "markdown"]
+                  },
+                  "markdown": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "html": {
                     "type": "string",
                     "minLength": 1
@@ -24934,9 +25273,79 @@
                   },
                   "trackClicks": {
                     "type": "boolean"
+                  },
+                  "utmConfig": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "campaign": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "content": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "medium": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "overwriteExisting": {
+                            "type": "boolean"
+                          },
+                          "source": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "term": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
-                "required": ["subject", "from", "providerConnectionId", "html"],
+                "required": ["subject", "from", "providerConnectionId"],
                 "additionalProperties": false
               }
             }
@@ -26648,6 +27057,17 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "markdown": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "preheader": {
                     "anyOf": [
                       {
@@ -26670,6 +27090,177 @@
         },
         "summary": "Preview a Campaign",
         "description": "Renders a Campaign's HTML, plain-text part, and subject with merge tags resolved (optionally for a specific Contact) and the required footer appended.\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope. Also requires the `contacts:read` scope when `contactId` is provided."
+      }
+    },
+    "/api/organizations/{organizationId}/campaigns/{campaignId}/preflight": {
+      "post": {
+        "tags": ["campaigns"],
+        "operationId": "campaigns.preflight",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "campaignId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Campaign identifier (`cmp_…`).",
+            "example": "cmp_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "EmailPreflightReport",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailPreflightReportEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | CampaignNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "html": {
+                    "type": "string"
+                  },
+                  "markdown": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "preheader": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "trackClicks": {
+                    "type": "boolean"
+                  },
+                  "trackOpens": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Run Campaign preflight audit",
+        "description": "Runs deterministic, zero-external-fetch preflight checks (Gmail 102 KiB clipping size, link audit, image alt/ratio audit, spam heuristics, and Liquid syntax) against a Campaign or unsaved draft overrides.\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/{campaignId}/test-send": {
@@ -26871,6 +27462,17 @@
                   "html": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "markdown": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "preheader": {
                     "anyOf": [
@@ -31080,7 +31682,7 @@
                   },
                   "format": {
                     "type": "string",
-                    "enum": ["visual", "html", "mjml"]
+                    "enum": ["visual", "html", "mjml", "markdown"]
                   },
                   "fromStarter": {
                     "type": "boolean"
@@ -31088,6 +31690,17 @@
                   "html": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "markdown": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "mjml": {
                     "anyOf": [
@@ -31161,7 +31774,7 @@
                     ]
                   }
                 },
-                "required": ["format", "html", "name"],
+                "required": ["format", "name"],
                 "additionalProperties": false
               }
             }
@@ -31648,7 +32261,7 @@
                   },
                   "format": {
                     "type": "string",
-                    "enum": ["visual", "html", "mjml"]
+                    "enum": ["visual", "html", "mjml", "markdown"]
                   },
                   "fromStarter": {
                     "type": "boolean"
@@ -31656,6 +32269,17 @@
                   "html": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "markdown": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "mjml": {
                     "anyOf": [
@@ -31734,7 +32358,7 @@
                     "maximum": 9007199254740991
                   }
                 },
-                "required": ["format", "html", "name"],
+                "required": ["format", "name"],
                 "additionalProperties": false
               }
             }
@@ -32809,6 +33433,76 @@
                   },
                   "trackClicks": {
                     "type": "boolean"
+                  },
+                  "utmConfig": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "campaign": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "content": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "medium": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "overwriteExisting": {
+                            "type": "boolean"
+                          },
+                          "source": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "term": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": ["from", "providerConnectionId"],
@@ -32820,6 +33514,711 @@
         },
         "summary": "Create Campaign from Template",
         "description": "Creates an independent draft Campaign copying the Template's rendered HTML (and default subject when omitted), with optional single-line `preheader`.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/blocks": {
+      "get": {
+        "tags": ["contentBlocks"],
+        "operationId": "contentBlocks.list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "header",
+                "footer",
+                "cta",
+                "callout",
+                "signature",
+                "custom"
+              ]
+            },
+            "required": false,
+            "description": "Optional Saved Content Block category filter (`header`, `footer`, `cta`, `callout`, `signature`, or `custom`).",
+            "example": "cta"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ContentBlockEncoded"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Saved Content Blocks",
+        "description": "Lists Saved Reusable Content Blocks (`blk_…`, up to 100 per Organization), newest first, optionally filtered by category.\n\nRequires a signed-in session or an Organization API key with the `templates:read` or `campaigns:read` scope."
+      },
+      "post": {
+        "tags": ["contentBlocks"],
+        "operationId": "contentBlocks.create",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "ContentBlock",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentBlockEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ContentBlockLimitReached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentBlockLimitReachedEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "header",
+                      "footer",
+                      "cta",
+                      "callout",
+                      "signature",
+                      "custom"
+                    ]
+                  },
+                  "content": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "format": {
+                    "type": "string",
+                    "enum": ["html", "markdown", "visual"]
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": ["category", "content", "format", "name"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Create a Saved Content Block",
+        "description": "Creates a Saved Reusable Content Block (`blk_…`) up to 64 KiB and 100 blocks per Organization.\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/blocks/{blockId}": {
+      "get": {
+        "tags": ["contentBlocks"],
+        "operationId": "contentBlocks.get",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "blockId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^blk_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Saved Content Block identifier (`blk_…`).",
+            "example": "blk_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ContentBlock",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentBlockEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContentBlockNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContentBlockNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get a Saved Content Block",
+        "description": "Returns a single Saved Reusable Content Block by ID.\n\nRequires a signed-in session or an Organization API key with the `templates:read` or `campaigns:read` scope."
+      },
+      "put": {
+        "tags": ["contentBlocks"],
+        "operationId": "contentBlocks.update",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "blockId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^blk_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Saved Content Block identifier (`blk_…`).",
+            "example": "blk_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ContentBlock",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentBlockEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContentBlockNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContentBlockNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "header",
+                      "footer",
+                      "cta",
+                      "callout",
+                      "signature",
+                      "custom"
+                    ]
+                  },
+                  "content": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "format": {
+                    "type": "string",
+                    "enum": ["html", "markdown", "visual"]
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": ["category", "content", "format", "name"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update a Saved Content Block",
+        "description": "Updates a Saved Reusable Content Block's name, category, format, and content.\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
+      },
+      "delete": {
+        "tags": ["contentBlocks"],
+        "operationId": "contentBlocks.remove",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "blockId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^blk_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Saved Content Block identifier (`blk_…`).",
+            "example": "blk_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContentBlockNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContentBlockNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete a Saved Content Block",
+        "description": "Deletes a Saved Reusable Content Block from the Organization.\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/images": {
@@ -36210,6 +37609,83 @@
         "additionalProperties": false,
         "description": "Cursor-paginated page of Image records with next/previous pagination cursors."
       },
+      "ContentBlockNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["ContentBlockNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Content Block does not exist in this scope."
+      },
+      "ContentBlockEncoded": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "header",
+              "footer",
+              "cta",
+              "callout",
+              "signature",
+              "custom"
+            ]
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": ["html", "markdown", "visual"]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^blk_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "content",
+          "createdAt",
+          "format",
+          "id",
+          "name",
+          "updatedAt"
+        ],
+        "additionalProperties": false,
+        "description": "Content Block schema."
+      },
+      "ContentBlockLimitReachedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["ContentBlockLimitReached"]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["_tag", "limit"],
+        "additionalProperties": false,
+        "description": "Content Block Limit Reached schema."
+      },
       "TrackingDomainRequiredEncoded": {
         "type": "object",
         "properties": {
@@ -36472,6 +37948,88 @@
           "trackClicks": {
             "type": "boolean"
           },
+          "format": {
+            "type": "string",
+            "enum": ["html", "markdown"]
+          },
+          "utmConfig": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "campaign": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "medium": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "overwriteExisting": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "term": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "campaign",
+                  "content",
+                  "enabled",
+                  "medium",
+                  "overwriteExisting",
+                  "source",
+                  "term"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -36599,6 +38157,17 @@
           "html": {
             "type": "string",
             "minLength": 1
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -36623,6 +38192,8 @@
           "warmupCurrentDayLimit",
           "trackOpens",
           "trackClicks",
+          "format",
+          "utmConfig",
           "status",
           "pauseReason",
           "pauseDetail",
@@ -36631,7 +38202,8 @@
           "createdAt",
           "sendingStartedAt",
           "sentAt",
-          "html"
+          "html",
+          "markdown"
         ],
         "additionalProperties": false,
         "description": "Full Campaign record including subject, content, audience Lists and Segments, schedule, and delivery state."
@@ -36709,7 +38281,7 @@
           },
           "format": {
             "type": "string",
-            "enum": ["visual", "html", "mjml"]
+            "enum": ["visual", "html", "mjml", "markdown"]
           },
           "subject": {
             "anyOf": [
@@ -36779,6 +38351,17 @@
               }
             ]
           },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "html": {
             "type": "string",
             "minLength": 1
@@ -36831,6 +38414,7 @@
           "updatedAt",
           "document",
           "mjml",
+          "markdown",
           "html",
           "text",
           "requiredVariables"
@@ -36856,7 +38440,7 @@
           },
           "format": {
             "type": "string",
-            "enum": ["visual", "html", "mjml"]
+            "enum": ["visual", "html", "mjml", "markdown"]
           },
           "subject": {
             "anyOf": [
@@ -36933,6 +38517,17 @@
               }
             ]
           },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "html": {
             "type": "string",
             "minLength": 1
@@ -36952,6 +38547,7 @@
           "createdAt",
           "document",
           "mjml",
+          "markdown",
           "html",
           "text"
         ],
@@ -37025,7 +38621,7 @@
           },
           "format": {
             "type": "string",
-            "enum": ["visual", "html", "mjml"]
+            "enum": ["visual", "html", "mjml", "markdown"]
           },
           "subject": {
             "anyOf": [
@@ -37300,7 +38896,7 @@
           },
           "format": {
             "type": "string",
-            "enum": ["visual", "html", "mjml"]
+            "enum": ["visual", "html", "mjml", "markdown"]
           },
           "subject": {
             "anyOf": [
@@ -39762,6 +41358,84 @@
                 "type": "null"
               }
             ]
+          },
+          "utmConfig": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "campaign": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "medium": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "overwriteExisting": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "term": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "campaign",
+                  "content",
+                  "enabled",
+                  "medium",
+                  "overwriteExisting",
+                  "source",
+                  "term"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -40297,6 +41971,76 @@
                 "type": "null"
               }
             ]
+          },
+          "utmConfig": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "campaign": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "medium": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "overwriteExisting": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "term": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["enabled"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -40451,6 +42195,148 @@
         "required": ["_tag"],
         "additionalProperties": false,
         "description": "Returned with `404` when the requested Campaign does not exist in this scope."
+      },
+      "EmailPreflightReportEncoded": {
+        "type": "object",
+        "properties": {
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string",
+                  "enum": ["size", "links", "images", "spam", "liquid"]
+                },
+                "code": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "sample": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": ["error", "warning", "info"]
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "category",
+                "code",
+                "detail",
+                "sample",
+                "severity",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "size": {
+            "type": "object",
+            "properties": {
+              "estimatedDeliveredBytes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "htmlBytes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "limitBytes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "status": {
+                "type": "string",
+                "enum": ["ok", "warning", "clipping"]
+              },
+              "warningBytes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "estimatedDeliveredBytes",
+              "htmlBytes",
+              "limitBytes",
+              "status",
+              "warningBytes"
+            ],
+            "additionalProperties": false
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pass", "warning", "fail"]
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "errorCount": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "imageCount": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "imagesMissingAlt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "infoCount": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "linkCount": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "warningCount": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "errorCount",
+              "imageCount",
+              "imagesMissingAlt",
+              "infoCount",
+              "linkCount",
+              "warningCount"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": ["issues", "score", "size", "status", "summary"],
+        "additionalProperties": false,
+        "description": "Email Preflight Report schema."
       },
       "CampaignPreviewEncoded": {
         "type": "object",
@@ -41175,6 +43061,88 @@
           "trackClicks": {
             "type": "boolean"
           },
+          "format": {
+            "type": "string",
+            "enum": ["html", "markdown"]
+          },
+          "utmConfig": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "campaign": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "medium": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "overwriteExisting": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "term": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "campaign",
+                  "content",
+                  "enabled",
+                  "medium",
+                  "overwriteExisting",
+                  "source",
+                  "term"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -41322,6 +43290,8 @@
           "warmupCurrentDayLimit",
           "trackOpens",
           "trackClicks",
+          "format",
+          "utmConfig",
           "status",
           "pauseReason",
           "pauseDetail",
@@ -47805,6 +49775,116 @@
             "maximum": 365,
             "description": "Transactional Message body retention window in days (0–365; 0 = immediate redact-on-delivery)."
           },
+          "brandKit": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "accentColor": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "backgroundColor": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fontFamily": {
+                    "type": "string",
+                    "enum": [
+                      "system-sans",
+                      "serif",
+                      "georgia",
+                      "helvetica",
+                      "monospace"
+                    ]
+                  },
+                  "footerAddress": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "logoUrl": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "primaryColor": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "socialLinks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["label", "url"],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 6
+                  },
+                  "textColor": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "accentColor",
+                  "backgroundColor",
+                  "fontFamily",
+                  "footerAddress",
+                  "logoUrl",
+                  "primaryColor",
+                  "socialLinks",
+                  "textColor"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "onboardingGoal": {
             "anyOf": [
               {
@@ -47949,6 +50029,7 @@
           "recipientLocale",
           "legalFooter",
           "transactionalBodyRetentionDays",
+          "brandKit",
           "onboardingGoal",
           "trackingDomain",
           "trackingDomainVerifiedAt",
@@ -49123,7 +51204,11 @@
     },
     {
       "name": "templates",
-      "description": "Reusable visual, MJML, and raw HTML email designs copied independently into Campaigns."
+      "description": "Reusable visual, Markdown, MJML, and raw HTML email designs copied independently into Campaigns."
+    },
+    {
+      "name": "contentBlocks",
+      "description": "Organization-scoped Saved Reusable Content Blocks (`blk_…`) insertable into Templates and Campaigns in one click."
     },
     {
       "name": "images",

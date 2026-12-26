@@ -1,0 +1,447 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Result, Schema } from "effect";
+import { Url } from "effect/http";
+
+import { analyzeEmailPreflight } from "./campaigns/email-preflight.ts";
+import {
+  applyUtmParametersToHtml,
+  applyUtmParametersToText,
+  applyUtmParametersToUrl,
+  normalizeUtmConfig,
+  UtmConfigInputSchema,
+} from "./campaigns/utm-config.ts";
+import {
+  BRAND_KIT_FONT_FAMILIES,
+  BrandKitSchema,
+  DEFAULT_BRAND_KIT,
+  resolveBrandKitStyles,
+} from "./organizations/brand-kit.ts";
+import { ContentBlockInput } from "./templates/content-block.ts";
+import {
+  renderMarkdownBodyHtml,
+  renderMarkdownEmailHtml,
+} from "./templates/markdown-email.ts";
+import { TemplateDraft } from "./templates/template-content.ts";
+
+describe(BrandKitSchema, () => {
+  it("accepts valid hex colors, https logo/social links, and allowlisted font stacks", () => {
+    const decoded = Schema.decodeUnknownSync(BrandKitSchema)({
+      accentColor: "#D4380F",
+      backgroundColor: "#f4f4f5",
+      fontFamily: "georgia",
+      footerAddress: "123 Main St, Austin, TX 78701",
+      logoUrl: "https://cdn.example.com/logo.png",
+      primaryColor: "#111113",
+      socialLinks: [
+        { label: "Website", url: "https://example.com" },
+        { label: "GitHub", url: "https://github.com/example" },
+      ],
+      textColor: "#18181b",
+    });
+
+    assert.strictEqual(decoded.fontFamily, "georgia");
+    assert.strictEqual(decoded.socialLinks.length, 2);
+
+    const styles = resolveBrandKitStyles(decoded);
+    assert.include(styles.fontStack, "Georgia");
+  });
+
+  it("accepts Mailquilt uploaded image paths for logoUrl and rejects unsafe protocols", () => {
+    const ok = Schema.decodeUnknownSync(BrandKitSchema)({
+      ...DEFAULT_BRAND_KIT,
+      logoUrl: "/images/organizations/org_123/img_456",
+    });
+
+    assert.strictEqual(ok.logoUrl, "/images/organizations/org_123/img_456");
+
+    const scriptScheme = ["java", "script:"].join("");
+
+    assert.throws(() =>
+      Schema.decodeUnknownSync(BrandKitSchema)({
+        ...DEFAULT_BRAND_KIT,
+        logoUrl: `${scriptScheme}alert(1)`,
+      })
+    );
+
+    assert.throws(() =>
+      Schema.decodeUnknownSync(BrandKitSchema)({
+        ...DEFAULT_BRAND_KIT,
+        primaryColor: "red",
+      })
+    );
+
+    assert.throws(() =>
+      Schema.decodeUnknownSync(BrandKitSchema)({
+        ...DEFAULT_BRAND_KIT,
+        socialLinks: [{ label: "Bad", url: "http://insecure.example.com" }],
+      })
+    );
+  });
+});
+
+describe(renderMarkdownEmailHtml, () => {
+  it("renders CommonMark-subset blocks, CTA buttons, tables, and Brand Kit styling safely", () => {
+    const md = [
+      '# Hello {{ first_name | default: "friend" }}',
+      "",
+      "Check **bold**, *italic*, ~~old~~, and `code`.",
+      "",
+      "[[Read the release notes]](https://example.com/releases)",
+      "",
+      "- Item one with [a link](https://example.com/docs)",
+      "- Item two",
+      "",
+      "| Plan | Price |",
+      "| --- | --- |",
+      "| Pro | $29 |",
+      "",
+      "> Built for reliable delivery.",
+      "",
+      '{% if plan == "pro" %}',
+      "Thanks for upgrading!",
+      "{% endif %}",
+    ].join("\n");
+
+    const html = renderMarkdownEmailHtml(md, {
+      brandKit: {
+        ...DEFAULT_BRAND_KIT,
+        accentColor: "#0f766e",
+        fontFamily: "helvetica",
+        logoUrl: "https://cdn.example.com/brand.png",
+        primaryColor: "#1e293b",
+        socialLinks: [{ label: "Docs", url: "https://docs.example.com" }],
+      },
+      organizationName: "Acme Mail",
+    });
+
+    assert.include(html, "https://cdn.example.com/brand.png");
+    assert.include(html, "#1e293b");
+    assert.include(html, "#0f766e");
+    assert.include(html, "Helvetica Neue");
+    assert.include(html, '{{ first_name | default: "friend" }}');
+    assert.include(html, '{% if plan == "pro" %}');
+    assert.include(html, "<strong>bold</strong>");
+    assert.include(html, "<em>italic</em>");
+    assert.include(html, "<del>old</del>");
+    assert.include(html, "<code");
+    assert.include(html, 'href="https://example.com/releases"');
+    assert.include(html, "<th");
+    assert.include(html, "<blockquote");
+    assert.include(html, "https://docs.example.com");
+  });
+
+  it("escapes raw HTML and strips dangerous URL schemes (XSS-safe)", () => {
+    const scriptScheme = ["java", "script:"].join("");
+
+    const md = [
+      '<script>alert("xss")</script>',
+      `[click](${scriptScheme}alert(1))`,
+      "![bad](data:image/svg+xml,<svg onload=alert(1)>)",
+      "[[bad cta]](vbscript:msgbox(1))",
+    ].join("\n\n");
+
+    const body = renderMarkdownBodyHtml(md);
+
+    assert.notInclude(body, "<script>");
+    assert.include(body, "&lt;script&gt;");
+    assert.notInclude(body, scriptScheme);
+    assert.notInclude(body, "vbscript:");
+    assert.notInclude(body, "data:image");
+  });
+
+  it("never breaks out of double-quoted HTML style attributes across any allowlisted font family", () => {
+    for (const fontFamily of BRAND_KIT_FONT_FAMILIES) {
+      const html = renderMarkdownEmailHtml("# Hello", {
+        brandKit: { ...DEFAULT_BRAND_KIT, fontFamily },
+        organizationName: "Acme",
+      });
+
+      const bodyMatch = /<body\s+style="(?<style>[^"]+)"/u.exec(html);
+      assert.isNotNull(bodyMatch);
+      assert.include(bodyMatch?.groups?.["style"] ?? "", "font-size:15px");
+      assert.include(bodyMatch?.groups?.["style"] ?? "", "color:#18181b");
+    }
+  });
+
+  it("escapes raw HTML hidden inside Liquid tags, blocks Liquid protocol breakout, and stays linear-time on pathological inputs", () => {
+    const scriptScheme = ["java", "script:"].join("");
+
+    const md = [
+      "{% if true %}<script>alert(1)</script>{% endif %}",
+      "{{ <script>alert(1)</script> }}",
+      '{{ "<img src=x onerror=alert(1)>" }}',
+      "{% <img src=x onerror=alert(1)> %}",
+      `[bad]({{missing}}${scriptScheme}alert(1))`,
+      `[[bad cta]]({{missing}}${scriptScheme}alert(1))`,
+      "[entity](&#106;avascript:alert(1))",
+      "[[Outer [inner](https://evil.example)]](https://safe.example)",
+      "{% if count < 5 %}",
+      "[Unsub]({{ unsubscribe_url }})",
+      "[Dynamic](https://safe.example/u/{{ slug }}?x=1)",
+      "{% endif %}",
+    ].join("\n\n");
+
+    const body = renderMarkdownBodyHtml(md);
+
+    assert.notInclude(body, "<script>");
+    assert.notInclude(body, "<img ");
+    assert.include(body, "&lt;script&gt;");
+    assert.include(body, "&lt;img src=x onerror=alert(1)&gt;");
+    assert.notInclude(body, scriptScheme);
+    assert.include(body, "{% if count < 5 %}");
+    assert.include(body, 'href="{{ unsubscribe_url }}"');
+    assert.include(body, 'href="https://safe.example/u/{{ slug }}?x=1"');
+    assert.notInclude(body, 'href="https://evil.example"');
+
+    const startedAt = Date.now();
+
+    const pathological = [
+      "[".repeat(40_000),
+      `${"[[".repeat(20_000)}]]`,
+      "![".repeat(20_000),
+      "[a](".repeat(15_000),
+    ].join("\n\n");
+
+    const renderedPathological = renderMarkdownBodyHtml(pathological);
+    const elapsedMs = Date.now() - startedAt;
+
+    assert.isAbove(renderedPathological.length, 0);
+    assert.isBelow(elapsedMs, 500);
+  });
+
+  it("validates TemplateDraft with format markdown", () => {
+    const draft = Schema.decodeUnknownSync(TemplateDraft)({
+      format: "markdown",
+      markdown: "# Welcome\n\nHello {{ email }}",
+      name: "Welcome Markdown",
+      subject: "Welcome!",
+    });
+
+    assert.strictEqual(draft.format, "markdown");
+    assert.isUndefined(draft.html);
+  });
+});
+
+describe(ContentBlockInput, () => {
+  it("validates markdown/html blocks and requires valid JSON for visual blocks", () => {
+    const mdBlock = Schema.decodeUnknownSync(ContentBlockInput)({
+      category: "cta",
+      content: "[[Get started]](https://example.com)",
+      format: "markdown",
+      name: "Primary CTA",
+    });
+
+    assert.strictEqual(mdBlock.category, "cta");
+
+    assert.throws(() =>
+      Schema.decodeUnknownSync(ContentBlockInput)({
+        category: "custom",
+        content: "not json",
+        format: "visual",
+        name: "Broken Visual",
+      })
+    );
+  });
+});
+
+describe("UTM parameter injection", () => {
+  const config = normalizeUtmConfig(
+    Schema.decodeUnknownSync(UtmConfigInputSchema)({
+      campaign: "spring_launch",
+      content: "hero_cta",
+      enabled: true,
+      medium: "email",
+      source: "newsletter",
+    })
+  );
+
+  it("appends UTM params while preserving existing query params, fragments, and existing utm_* params", () => {
+    const withExisting = applyUtmParametersToUrl(
+      "https://example.com/pricing?ref=nav&utm_source=partner#plans",
+      config
+    );
+
+    const parsed = Url.fromString(withExisting);
+    assert.isTrue(Result.isSuccess(parsed));
+
+    if (Result.isSuccess(parsed)) {
+      assert.strictEqual(parsed.success.searchParams.get("ref"), "nav");
+      assert.strictEqual(
+        parsed.success.searchParams.get("utm_source"),
+        "partner"
+      );
+      assert.strictEqual(
+        parsed.success.searchParams.get("utm_medium"),
+        "email"
+      );
+      assert.strictEqual(
+        parsed.success.searchParams.get("utm_campaign"),
+        "spring_launch"
+      );
+      assert.strictEqual(
+        parsed.success.searchParams.get("utm_content"),
+        "hero_cta"
+      );
+      assert.strictEqual(parsed.success.hash, "#plans");
+    }
+  });
+
+  it("overwrites existing utm_* params when overwriteExisting is true", () => {
+    const overwriteConfig = normalizeUtmConfig({
+      campaign: "spring",
+      enabled: true,
+      medium: "email",
+      overwriteExisting: true,
+      source: "mailquilt",
+    });
+
+    const updated = applyUtmParametersToUrl(
+      "https://example.com/?utm_source=old",
+      overwriteConfig
+    );
+
+    const parsedUpdated = Url.fromString(updated);
+    assert.isTrue(Result.isSuccess(parsedUpdated));
+
+    if (Result.isSuccess(parsedUpdated)) {
+      assert.strictEqual(
+        parsedUpdated.success.searchParams.get("utm_source"),
+        "mailquilt"
+      );
+    }
+  });
+
+  it("skips mailto, tel, anchors, and Mailquilt system unsubscribe/preferences links in HTML and text", () => {
+    const internalOrigins = new Set(["https://app.mailquilt.example"]);
+
+    const html = [
+      '<a href="https://example.com/post?id=7#top">Post</a>',
+      '<a href="mailto:help@example.com">Help</a>',
+      '<a href="tel:+15550100">Call</a>',
+      '<a href="#section-2">Jump</a>',
+      '<a href="https://app.mailquilt.example/unsubscribe?token=abc">Unsub</a>',
+      '<a href="https://app.mailquilt.example/preferences?token=abc">Prefs</a>',
+    ].join("\n");
+
+    const rewritten = applyUtmParametersToHtml(html, config, {
+      internalOrigins,
+    });
+
+    assert.include(
+      rewritten,
+      "https://example.com/post?id=7&amp;utm_source=newsletter&amp;utm_medium=email&amp;utm_campaign=spring_launch&amp;utm_content=hero_cta#top"
+    );
+    assert.include(rewritten, 'href="mailto:help@example.com"');
+    assert.include(rewritten, 'href="tel:+15550100"');
+    assert.include(rewritten, 'href="#section-2"');
+    assert.include(
+      rewritten,
+      'href="https://app.mailquilt.example/unsubscribe?token=abc"'
+    );
+    assert.include(
+      rewritten,
+      'href="https://app.mailquilt.example/preferences?token=abc"'
+    );
+
+    assert.strictEqual(
+      applyUtmParametersToUrl(
+        "https://app.mailquilt.example/onboarding-unsubscribe?token=xyz",
+        config,
+        { internalOrigins }
+      ),
+      "https://app.mailquilt.example/onboarding-unsubscribe?token=xyz"
+    );
+
+    const text =
+      "Visit https://example.com/post. Or unsubscribe at https://app.mailquilt.example/unsubscribe?token=abc";
+
+    const rewrittenText = applyUtmParametersToText(text, config, {
+      internalOrigins,
+    });
+
+    assert.include(rewrittenText, "utm_campaign=spring_launch");
+    assert.include(
+      rewrittenText,
+      "https://app.mailquilt.example/unsubscribe?token=abc"
+    );
+    assert.notInclude(rewrittenText, "token=abc&utm_source");
+  });
+});
+
+describe(analyzeEmailPreflight, () => {
+  it("flags size clipping, link issues, missing alt, spam phrases, and Liquid syntax errors", () => {
+    const report = analyzeEmailPreflight({
+      html: [
+        "<p>ACT NOW!!! Claim your 100% free prize.</p>",
+        '<a href="">Broken</a>',
+        '<a href="http://insecure.example.com">HTTP</a>',
+        '<a href="https://bit.ly/deal">Short</a>',
+        '<a href="not-a-valid-url">Bad</a>',
+        '<img src="https://cdn.example.com/hero.png" />',
+        "<p>{% if unclosed</p>",
+      ].join("\n"),
+      preheader: null,
+      subject: "ACT NOW!!! FREE MONEY",
+      text: "",
+    });
+
+    const codes = new Set(report.issues.map((item) => item.code));
+    assert.strictEqual(report.status, "fail");
+    assert.isTrue(codes.has("empty_href"));
+    assert.isTrue(codes.has("insecure_http_link"));
+    assert.isTrue(codes.has("url_shortener"));
+    assert.isTrue(codes.has("malformed_url"));
+    assert.isTrue(codes.has("missing_unsubscribe_link"));
+    assert.isTrue(codes.has("missing_image_alt"));
+    assert.isTrue(codes.has("all_caps_subject"));
+    assert.isTrue(codes.has("excessive_punctuation"));
+    assert.isTrue(codes.has("spam_trigger_phrases"));
+    assert.isTrue(codes.has("missing_preheader"));
+    assert.isTrue(codes.has("liquid_syntax_error"));
+  });
+
+  it("passes cleanly for a well-formed email and flags Gmail 102 KiB clipping", () => {
+    const clean = analyzeEmailPreflight({
+      hasSystemUnsubscribeFooter: true,
+      html: `<p>Welcome to our weekly engineering update. Here is a summary of everything we shipped this week across the platform and API.</p><p><a href="https://example.com/changelog">Read the changelog</a></p><img src="https://example.com/chart.png" alt="Delivery latency chart" />`,
+      preheader: "Weekly engineering update and changelog",
+      subject: "Weekly engineering update",
+    });
+
+    assert.strictEqual(clean.summary.errorCount, 0);
+    assert.strictEqual(clean.summary.warningCount, 0);
+    assert.strictEqual(clean.status, "pass");
+    assert.strictEqual(clean.score, 100);
+
+    const huge = analyzeEmailPreflight({
+      html: `<p>${"a".repeat(106_000)}</p>`,
+      preheader: "Long newsletter",
+      subject: "Long newsletter",
+    });
+
+    assert.strictEqual(huge.size.status, "clipping");
+    assert.isTrue(
+      huge.issues.some((issue) => issue.code === "gmail_clip_exceeded")
+    );
+  });
+
+  it("flags dangerous Liquid-in-href schemes, accepts uppercase MAILTO/TEL, and excludes canary links from link counts", () => {
+    const scriptScheme = ["java", "script:"].join("");
+
+    const report = analyzeEmailPreflight({
+      hasSystemUnsubscribeFooter: true,
+      html: [
+        `<p>Hello! <a href="${scriptScheme}alert('{{ first_name }}')">Bad</a></p>`,
+        '<p><a href="MAILTO:support@example.com">Email</a> <a href="TEL:+15550100">Call</a></p>',
+        '<a data-mailquilt-canary="true" href="https://example.com/canary"></a>',
+      ].join("\n"),
+      preheader: "Update",
+      subject: "Quick update",
+    });
+
+    const codes = new Set(report.issues.map((item) => item.code));
+    assert.isTrue(codes.has("unsafe_link_protocol"));
+    assert.isFalse(codes.has("malformed_url"));
+    assert.strictEqual(report.summary.linkCount, 3);
+  });
+});

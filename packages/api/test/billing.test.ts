@@ -2049,6 +2049,7 @@ layer(
       "POST /api/organizations/{organizationId}/billing/high-volume-verification-request",
       "POST /api/organizations/{organizationId}/billing/portal",
       "PUT /api/organizations/{organizationId}/billing/plan",
+      "POST /api/organizations/{organizationId}/campaigns/{campaignId}/preflight",
       "POST /api/organizations/{organizationId}/campaigns/{campaignId}/preview",
       "POST /api/organizations/{organizationId}/segments/preview",
     ]);

@@ -11,6 +11,7 @@ import {
 } from "../sending-domains/sending-domain.ts";
 import { Count } from "../shared/count.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
+import { BrandKitSchema } from "./brand-kit.ts";
 
 const MAX_NAME_LENGTH = 100;
 
@@ -127,6 +128,8 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   legalFooter: Schema.NullOr(LegalFooter),
   /** Default number of days (`0–365`) to retain rendered Transactional Message bodies and attachments before redaction (`0` = immediate redact-on-delivery). */
   transactionalBodyRetentionDays: TransactionalBodyRetentionDays,
+  /** Organization-level Brand Kit applied as defaults in Markdown and visual email renderers, or `null` when unset. */
+  brandKit: Schema.NullOr(BrandKitSchema),
   /** Optional onboarding goal selected during setup, or `null` when skipped. */
   onboardingGoal: Schema.NullOr(OnboardingGoalSchema),
   /** Custom hostname used for open and click tracking URLs, or `null` when unset. Required on hosted installs to enable tracking. */

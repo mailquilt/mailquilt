@@ -1,0 +1,684 @@
+import { Banner, Button, Input, Textarea } from "@cloudflare/kumo";
+import {
+  CONTENT_BLOCK_CATEGORIES,
+  CONTENT_BLOCK_FORMATS,
+  ContentBlockInput,
+  renderMarkdownBodyHtml,
+} from "@repo/domain";
+import type {
+  BrandKit,
+  ContentBlock,
+  ContentBlockCategory,
+  ContentBlockFormat,
+  OrganizationId,
+} from "@repo/domain";
+import { Result, Schema } from "effect";
+import { useId, useMemo, useRef, useState } from "react";
+
+import { matchApiError } from "../api-errors.ts";
+import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { SquareChip } from "../brand/quilt-block.tsx";
+import { LayoutIcon, PlusIcon, TrashIcon } from "../icons/icons.tsx";
+import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
+import { Tabs } from "../layout/tabs.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
+import {
+  useContentBlocks,
+  useCreateContentBlock,
+  useDeleteContentBlock,
+  useUpdateContentBlock,
+} from "./content-blocks-api.ts";
+
+const CATEGORY_LABELS: Readonly<Record<ContentBlockCategory, string>> = {
+  callout: "Callout",
+  cta: "CTA",
+  custom: "Custom",
+  footer: "Footer",
+  header: "Header",
+  signature: "Signature",
+};
+
+const CATEGORY_FILTER_ITEMS = {
+  all: "All categories",
+  ...CATEGORY_LABELS,
+} as const;
+
+type CategoryFilter = keyof typeof CATEGORY_FILTER_ITEMS;
+
+const CATEGORY_FILTER_KEYS: readonly CategoryFilter[] = [
+  "all",
+  ...CONTENT_BLOCK_CATEGORIES,
+];
+
+const FORMAT_LABELS: Readonly<Record<ContentBlockFormat, string>> = {
+  html: "HTML",
+  markdown: "Markdown",
+  visual: "Visual JSON",
+};
+
+const decodeContentBlockInput = Schema.decodeUnknownResult(ContentBlockInput);
+
+const FIELD_CLASS =
+  "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
+
+const blockErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Couldn’t save this content block. Check your connection and try again.",
+    overrides: {
+      BillingAccountReadOnly:
+        "This billing account is in read-only mode. Reactivate your plan to manage saved blocks.",
+      ContentBlockLimitReached:
+        "This organization already has 100 saved blocks. Delete an unused block before adding another.",
+    },
+  });
+
+type DialogMode = "insert" | "manage";
+
+type EditorTargetFormat = "html" | "markdown" | "mjml";
+
+const resolveBlockInsertionSnippet = (
+  block: Pick<ContentBlock, "content" | "format">,
+  targetFormat: EditorTargetFormat,
+  brandKit?: BrandKit | null
+) => {
+  if (block.format === "visual") {
+    return null;
+  }
+
+  if (targetFormat === "markdown") {
+    return block.format === "markdown" ? block.content : null;
+  }
+
+  if (block.format === "markdown") {
+    return renderMarkdownBodyHtml(block.content, brandKit);
+  }
+
+  return block.content;
+};
+
+const incompatibilityHintFor = (
+  blockFormat: ContentBlockFormat,
+  targetFormat: EditorTargetFormat
+) => {
+  if (blockFormat === "visual") {
+    return "Visual JSON blocks are only compatible with the visual editor.";
+  }
+
+  if (targetFormat === "markdown" && blockFormat === "html") {
+    return "Switch to HTML mode to insert HTML blocks.";
+  }
+
+  return null;
+};
+
+const BlockListSection = ({
+  blocks,
+  deletePending,
+  isLoading,
+  onDelete,
+  onEdit,
+  onInsert,
+  targetFormat,
+  totalCount,
+}: {
+  readonly blocks: readonly ContentBlock[];
+  readonly deletePending: boolean;
+  readonly isLoading: boolean;
+  readonly onDelete: (block: ContentBlock) => void;
+  readonly onEdit: (block: ContentBlock) => void;
+  readonly onInsert: (block: ContentBlock) => void;
+  readonly targetFormat: EditorTargetFormat;
+  readonly totalCount: number;
+}) => {
+  if (isLoading) {
+    return (
+      <p className="py-6 text-center text-sm text-kumo-subtle">
+        Loading saved blocks…
+      </p>
+    );
+  }
+
+  if (blocks.length === 0) {
+    return (
+      <div className="rounded-lg border border-kumo-hairline bg-kumo-recessed px-4 py-6 text-center">
+        <p className="text-sm font-medium text-kumo-strong">
+          {totalCount === 0 ? "No saved blocks yet" : "No matching blocks"}
+        </p>
+        <p className="mt-1 text-xs text-kumo-subtle">
+          {totalCount === 0
+            ? "Save a reusable header, CTA, or signature to insert it into any template or campaign."
+            : "Try a different search term or category."}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <ul className="max-h-72 divide-y divide-kumo-hairline overflow-y-auto rounded-lg border border-kumo-hairline bg-kumo-base">
+      {blocks.map((block) => {
+        const incompatibleHint = incompatibilityHintFor(
+          block.format,
+          targetFormat
+        );
+
+        return (
+          <li
+            className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-start sm:justify-between"
+            key={block.id}
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="truncate text-sm font-medium text-kumo-strong">
+                  {block.name}
+                </span>
+                <SquareChip>{CATEGORY_LABELS[block.category]}</SquareChip>
+                <SquareChip>{FORMAT_LABELS[block.format]}</SquareChip>
+              </div>
+              <pre className="mq-inline-mono max-h-12 overflow-hidden text-xs whitespace-pre-wrap text-kumo-subtle">
+                {block.content.slice(0, 140)}
+              </pre>
+              {incompatibleHint === null ? null : (
+                <p className="text-xs text-kumo-subtle">{incompatibleHint}</p>
+              )}
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              <Button
+                className="h-8 max-sm:h-10 max-sm:text-base pointer-coarse:h-10 pointer-coarse:text-base"
+                disabled={incompatibleHint !== null}
+                onClick={() => onInsert(block)}
+                size="sm"
+                type="button"
+                variant="primary"
+              >
+                Insert
+              </Button>
+              <Button
+                className="h-8 max-sm:h-10 max-sm:text-base pointer-coarse:h-10 pointer-coarse:text-base"
+                onClick={() => onEdit(block)}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Edit
+              </Button>
+              <Button
+                aria-label={`Delete ${block.name}`}
+                className="size-8 justify-center px-0 max-sm:size-10 pointer-coarse:size-10"
+                disabled={deletePending}
+                onClick={() => onDelete(block)}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                <TrashIcon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 text-kumo-danger"
+                />
+              </Button>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
+
+const BlockEditorSection = ({
+  category,
+  content,
+  editingId,
+  format,
+  name,
+  onCancelEdit,
+  onCategoryChange,
+  onContentChange,
+  onFormatChange,
+  onNameChange,
+  onSave,
+  saving,
+  validationError,
+}: {
+  readonly category: ContentBlockCategory;
+  readonly content: string;
+  readonly editingId: ContentBlock["id"] | null;
+  readonly format: ContentBlockFormat;
+  readonly name: string;
+  readonly onCancelEdit: () => void;
+  readonly onCategoryChange: (next: ContentBlockCategory) => void;
+  readonly onContentChange: (next: string) => void;
+  readonly onFormatChange: (next: ContentBlockFormat) => void;
+  readonly onNameChange: (next: string) => void;
+  readonly onSave: () => void;
+  readonly saving: boolean;
+  readonly validationError: string | null;
+}) => {
+  const nameId = useId();
+  const contentId = useId();
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-sm font-medium text-kumo-strong"
+          htmlFor={nameId}
+        >
+          Block name
+        </label>
+        <Input
+          aria-label="Block name"
+          className={FIELD_CLASS}
+          id={nameId}
+          onValueChange={onNameChange}
+          placeholder="Primary product CTA"
+          value={name}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <LabeledSelect
+          items={CATEGORY_LABELS}
+          label="Category"
+          onValueChange={(value) => {
+            const matched = CONTENT_BLOCK_CATEGORIES.find(
+              (cat) => cat === value
+            );
+
+            if (matched !== undefined) {
+              onCategoryChange(matched);
+            }
+          }}
+          value={category}
+        >
+          {CONTENT_BLOCK_CATEGORIES.map((cat) => (
+            <LabeledSelect.Option key={cat} value={cat}>
+              {CATEGORY_LABELS[cat]}
+            </LabeledSelect.Option>
+          ))}
+        </LabeledSelect>
+        <LabeledSelect
+          items={FORMAT_LABELS}
+          label="Format"
+          onValueChange={(value) => {
+            const matched = CONTENT_BLOCK_FORMATS.find((fmt) => fmt === value);
+
+            if (matched !== undefined) {
+              onFormatChange(matched);
+            }
+          }}
+          value={format}
+        >
+          {CONTENT_BLOCK_FORMATS.map((fmt) => (
+            <LabeledSelect.Option key={fmt} value={fmt}>
+              {FORMAT_LABELS[fmt]}
+            </LabeledSelect.Option>
+          ))}
+        </LabeledSelect>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-sm font-medium text-kumo-strong"
+          htmlFor={contentId}
+        >
+          Block content
+        </label>
+        <Textarea
+          className="min-h-36 w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg"
+          id={contentId}
+          onChange={(event) => onContentChange(event.target.value)}
+          placeholder={
+            format === "markdown"
+              ? "[[Get started]](https://example.com)"
+              : '<p><a href="https://example.com">Get started</a></p>'
+          }
+          value={content}
+        />
+      </div>
+
+      {validationError === null ? null : (
+        <p className="text-sm text-kumo-danger" role="alert">
+          {validationError}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+        {editingId === null ? null : (
+          <Button onClick={onCancelEdit} type="button" variant="secondary">
+            Cancel edit
+          </Button>
+        )}
+        <BusyButton
+          busy={saving}
+          busyLabel="Saving…"
+          onClick={onSave}
+          type="button"
+          variant="primary"
+        >
+          {editingId === null ? "Save block" : "Update block"}
+        </BusyButton>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Button + modal dialog letting members insert Saved Reusable Content Blocks
+ * (`blk_…`) into Template or Campaign editors in one click, or create, edit,
+ * and delete blocks without leaving the editor.
+ */
+export const InsertContentBlockButton = ({
+  brandKit,
+  buttonClassName,
+  defaultFormat = "markdown",
+  onInsert,
+  organizationId,
+  size = "sm",
+  targetFormat,
+}: {
+  readonly brandKit?: BrandKit | null;
+  readonly buttonClassName?: string;
+  readonly defaultFormat?: ContentBlockFormat;
+  readonly onInsert: (block: ContentBlock, snippet: string) => void;
+  readonly organizationId: OrganizationId;
+  readonly size?: "base" | "sm";
+  readonly targetFormat?: EditorTargetFormat;
+}) => {
+  const effectiveTargetFormat: EditorTargetFormat =
+    targetFormat ?? (defaultFormat === "markdown" ? "markdown" : "html");
+
+  const dialog = useDialog();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchInputId = useId();
+  const [mode, setMode] = useState<DialogMode>("insert");
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
+  const [search, setSearch] = useState("");
+  const [editingId, setEditingId] = useState<ContentBlock["id"] | null>(null);
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState<ContentBlockCategory>("cta");
+  const [format, setFormat] = useState<ContentBlockFormat>(defaultFormat);
+  const [content, setContent] = useState("");
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  const blocksQuery = useContentBlocks(organizationId, {
+    enabled: dialog.open,
+  });
+
+  const createBlock = useCreateContentBlock(organizationId);
+  const updateBlock = useUpdateContentBlock(organizationId);
+  const deleteBlock = useDeleteContentBlock(organizationId);
+  const toasts = useConfirmationToast();
+
+  const filteredBlocks = useMemo(() => {
+    const all = blocksQuery.data ?? [];
+    const needle = search.trim().toLowerCase();
+
+    return all.filter((block) => {
+      if (categoryFilter !== "all" && block.category !== categoryFilter) {
+        return false;
+      }
+
+      if (needle === "") {
+        return true;
+      }
+
+      return (
+        block.name.toLowerCase().includes(needle) ||
+        block.content.toLowerCase().includes(needle)
+      );
+    });
+  }, [blocksQuery.data, categoryFilter, search]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setName("");
+    setCategory("cta");
+    setFormat(defaultFormat);
+    setContent("");
+    setValidationError(null);
+  };
+
+  const startEdit = (block: ContentBlock) => {
+    setEditingId(block.id);
+    setName(block.name);
+    setCategory(block.category);
+    setFormat(block.format);
+    setContent(block.content);
+    setValidationError(null);
+    setMode("manage");
+  };
+
+  const handleSaveBlock = () => {
+    setValidationError(null);
+
+    const parsed = decodeContentBlockInput({
+      category,
+      content,
+      format,
+      name,
+    });
+
+    if (Result.isFailure(parsed)) {
+      setValidationError(
+        parsed.failure.message.split("\n")[0] ?? "Check the block fields."
+      );
+
+      return;
+    }
+
+    if (editingId !== null) {
+      updateBlock.mutate(
+        { blockId: editingId, payload: parsed.success },
+        {
+          onSuccess: (saved) => {
+            toasts.add({ title: `Saved block “${saved.name}”` });
+            resetForm();
+            setMode("insert");
+          },
+        }
+      );
+
+      return;
+    }
+
+    createBlock.mutate(parsed.success, {
+      onSuccess: (created) => {
+        toasts.add({ title: `Created block “${created.name}”` });
+        resetForm();
+        setMode("insert");
+      },
+    });
+  };
+
+  const saving = createBlock.isPending || updateBlock.isPending;
+
+  const mutationError =
+    createBlock.error ?? updateBlock.error ?? deleteBlock.error;
+
+  return (
+    <>
+      <Button
+        className={buttonClassName}
+        onClick={() => {
+          createBlock.reset();
+          updateBlock.reset();
+          deleteBlock.reset();
+          setValidationError(null);
+          setMode("insert");
+          dialog.setOpen(true);
+        }}
+        ref={triggerRef}
+        size={size}
+        type="button"
+        variant="secondary"
+      >
+        <LayoutIcon aria-hidden="true" className="size-3.5 shrink-0" />
+        Insert block
+      </Button>
+
+      <ActionDialog
+        busy={saving || deleteBlock.isPending}
+        description="Reuse saved headers, CTAs, callouts, and signatures across templates and campaigns."
+        dismissLabel="Close"
+        finalFocus={triggerRef}
+        key={dialog.key}
+        onExited={dialog.handleExited}
+        onOpenChange={dialog.handleOpenChange}
+        open={dialog.open}
+        title="Saved content blocks"
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Tabs
+              className="[&>div]:h-8 max-sm:[&>div]:h-9"
+              listClassName="h-8 ring ring-kumo-hairline max-sm:h-9"
+              onValueChange={(next) => {
+                if (next === "insert" || next === "manage") {
+                  createBlock.reset();
+                  updateBlock.reset();
+                  deleteBlock.reset();
+                  setMode(next);
+                  setValidationError(null);
+                }
+              }}
+              size="sm"
+              tabs={[
+                { label: "Insert block", value: "insert" },
+                {
+                  label: editingId === null ? "New block" : "Edit block",
+                  value: "manage",
+                },
+              ]}
+              value={mode}
+            />
+            {mode === "insert" ? (
+              <Button
+                className="h-8 max-sm:h-9"
+                onClick={() => {
+                  createBlock.reset();
+                  updateBlock.reset();
+                  deleteBlock.reset();
+                  resetForm();
+                  setMode("manage");
+                }}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                <PlusIcon aria-hidden="true" className="size-3.5 shrink-0" />
+                New block
+              </Button>
+            ) : null}
+          </div>
+
+          {mutationError === null ? null : (
+            <Banner
+              role="alert"
+              title={blockErrorMessage(mutationError)}
+              variant="error"
+            />
+          )}
+
+          {mode === "insert" ? (
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <label
+                    className="text-xs font-medium text-kumo-subtle"
+                    htmlFor={searchInputId}
+                  >
+                    Search
+                  </label>
+                  <Input
+                    aria-label="Filter saved blocks"
+                    className="h-9 w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                    id={searchInputId}
+                    onValueChange={setSearch}
+                    placeholder="Search blocks…"
+                    type="search"
+                    value={search}
+                  />
+                </div>
+                <LabeledSelect
+                  items={CATEGORY_FILTER_ITEMS}
+                  label="Category"
+                  onValueChange={(value) => {
+                    const matched = CATEGORY_FILTER_KEYS.find(
+                      (key) => key === value
+                    );
+
+                    if (matched !== undefined) {
+                      setCategoryFilter(matched);
+                    }
+                  }}
+                  value={categoryFilter}
+                >
+                  <LabeledSelect.Option value="all">
+                    All categories
+                  </LabeledSelect.Option>
+                  {CONTENT_BLOCK_CATEGORIES.map((cat) => (
+                    <LabeledSelect.Option key={cat} value={cat}>
+                      {CATEGORY_LABELS[cat]}
+                    </LabeledSelect.Option>
+                  ))}
+                </LabeledSelect>
+              </div>
+
+              <BlockListSection
+                blocks={filteredBlocks}
+                deletePending={deleteBlock.isPending}
+                isLoading={blocksQuery.isLoading}
+                onDelete={(block) => {
+                  deleteBlock.mutate(block.id, {
+                    onSuccess: () => {
+                      toasts.add({
+                        title: `Deleted block “${block.name}”`,
+                      });
+                    },
+                  });
+                }}
+                onEdit={startEdit}
+                onInsert={(block) => {
+                  const snippet = resolveBlockInsertionSnippet(
+                    block,
+                    effectiveTargetFormat,
+                    brandKit
+                  );
+
+                  if (snippet === null) {
+                    return;
+                  }
+
+                  onInsert(block, snippet);
+                  dialog.setOpen(false);
+                }}
+                targetFormat={effectiveTargetFormat}
+                totalCount={blocksQuery.data?.length ?? 0}
+              />
+            </div>
+          ) : (
+            <BlockEditorSection
+              category={category}
+              content={content}
+              editingId={editingId}
+              format={format}
+              name={name}
+              onCancelEdit={() => {
+                resetForm();
+                setMode("insert");
+              }}
+              onCategoryChange={setCategory}
+              onContentChange={setContent}
+              onFormatChange={setFormat}
+              onNameChange={setName}
+              onSave={handleSaveBlock}
+              saving={saving}
+              validationError={validationError}
+            />
+          )}
+        </div>
+      </ActionDialog>
+    </>
+  );
+};

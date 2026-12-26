@@ -48,6 +48,7 @@ const templateColumns = {
   ...summaryColumns,
   document: templates.document,
   html: templates.html,
+  markdown: templates.markdown,
   mjml: templates.mjml,
   requiredVariables: templates.requiredVariables,
   text: templates.text,
@@ -68,6 +69,7 @@ const versionColumns = {
   ...versionSummaryColumns,
   document: templateVersions.document,
   html: templateVersions.html,
+  markdown: templateVersions.markdown,
   mjml: templateVersions.mjml,
   text: templateVersions.text,
 };
@@ -88,6 +90,7 @@ interface SummaryRow {
 interface TemplateRow extends SummaryRow {
   readonly document: unknown;
   readonly html: string;
+  readonly markdown: string | null;
   readonly mjml: string | null;
   readonly requiredVariables: unknown;
   readonly text: string;
@@ -107,6 +110,7 @@ interface VersionSummaryRow {
 interface VersionRow extends VersionSummaryRow {
   readonly document: unknown;
   readonly html: string;
+  readonly markdown: string | null;
   readonly mjml: string | null;
   readonly text: string;
 }
@@ -128,6 +132,7 @@ const toTemplate = (row: TemplateRow) => ({
   ...toSummary(row),
   document: row.document === null ? null : row.document,
   html: row.html,
+  markdown: row.markdown,
   mjml: row.mjml,
   requiredVariables: row.requiredVariables,
   text: row.text,
@@ -148,6 +153,7 @@ const toVersion = (row: VersionRow) => ({
   ...toVersionSummary(row),
   document: row.document === null ? null : row.document,
   html: row.html,
+  markdown: row.markdown,
   mjml: row.mjml,
   text: row.text,
 });
@@ -185,6 +191,7 @@ export const TemplatesLive = Layer.effect(
               hasUnpublishedChanges: false,
               html: input.html,
               id,
+              markdown: input.markdown,
               mjml: input.mjml,
               name: input.name,
               organizationId,
@@ -473,6 +480,7 @@ export const TemplatesLive = Layer.effect(
                     format: locked.format,
                     html: locked.html,
                     id: versionId,
+                    markdown: locked.markdown,
                     mjml: locked.mjml,
                     note: options.note,
                     organizationId,
@@ -625,6 +633,7 @@ export const TemplatesLive = Layer.effect(
                       format: target.format,
                       html: target.html,
                       id: newVersionId,
+                      markdown: target.markdown,
                       mjml: target.mjml,
                       note: effectiveNote,
                       organizationId,
@@ -646,6 +655,7 @@ export const TemplatesLive = Layer.effect(
                   format: target.format,
                   hasUnpublishedChanges: nextHasUnpublishedChanges,
                   html: target.html,
+                  markdown: target.markdown,
                   mjml: target.mjml,
                   requiredVariables: target.requiredVariables,
                   revision: sql`${templates.revision} + 1`,
@@ -712,6 +722,7 @@ export const TemplatesLive = Layer.effect(
               format: input.format,
               hasUnpublishedChanges: sql`${templates.publishedVersionId} is not null`,
               html: input.html,
+              markdown: input.markdown,
               mjml: input.mjml,
               name: input.name,
               requiredVariables: input.requiredVariables,
