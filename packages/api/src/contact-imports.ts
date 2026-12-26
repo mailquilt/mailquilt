@@ -1,6 +1,5 @@
 import { MailquiltApi } from "@repo/contract";
 import {
-  asMemberOf,
   consumeRateLimit,
   countActiveContactImports,
   discardContactImport,
@@ -157,7 +156,7 @@ export const ContactImportsHandlers = HttpApiBuilder.group(
               retryAfterSeconds,
             })
           ),
-          asMemberOf(params.organizationId, "member"),
+          asWritableMemberOf(params.organizationId, "member"),
           signedIn
         )
       )

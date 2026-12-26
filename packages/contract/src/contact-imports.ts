@@ -114,6 +114,7 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           LiveImportFailedError,
         ],
