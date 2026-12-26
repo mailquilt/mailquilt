@@ -1,8 +1,15 @@
 import { LinkButton } from "@cloudflare/kumo/components/button";
 import { CONFIRMATION_TOKEN_LIFETIME_DAYS } from "@repo/core";
 import type { ConfirmationPage, SubscriptionConfirmation } from "@repo/core";
+import { DEFAULT_RECIPIENT_LOCALE } from "@repo/domain";
+import type { RecipientLocale } from "@repo/domain";
 import { createElement as h, Fragment } from "react";
 
+import {
+  interpolateNodes,
+  interpolateText,
+  publicPagesCopy,
+} from "../public-pages/i18n.ts";
 import {
   Email,
   ManagePreferences,
@@ -16,8 +23,11 @@ export const confirmSubscriptionPage = (
   confirmation: SubscriptionConfirmation,
   action: string,
   footer?: PublicPageFooter
-) =>
-  page({
+) => {
+  const locale = confirmation.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+  const copy = publicPagesCopy(locale);
+
+  return page({
     block: "empty",
     body: h(
       Fragment,
@@ -25,34 +35,46 @@ export const confirmSubscriptionPage = (
       h(
         "p",
         null,
-        `${confirmation.organizationName} will send ${confirmation.listName} to `,
-        h(Email, { address: confirmation.email }),
-        "."
+        ...interpolateNodes(copy.confirm.confirmBody, {
+          email: h(Email, { address: confirmation.email, key: "email" }),
+          list: confirmation.listName,
+          organization: confirmation.organizationName,
+        })
       ),
       confirmation.optedOut
         ? h(
             "p",
             null,
-            `You previously stopped all marketing email from ${confirmation.organizationName}. Confirming resumes ${confirmation.listName} only; other lists stay off.`
+            interpolateText(copy.confirm.confirmOptedOutNote, {
+              list: confirmation.listName,
+              organization: confirmation.organizationName,
+            })
           )
         : null,
       h(PostButton, {
         action,
-        label: "Confirm subscription",
+        label: copy.confirm.confirmButton,
         variant: "primary",
       })
     ),
     footer,
+    locale,
     sender: confirmation.organizationName,
-    title: `Confirm your subscription to ${confirmation.listName}?`,
+    title: interpolateText(copy.confirm.confirmTitle, {
+      list: confirmation.listName,
+    }),
   });
+};
 
 /** Says the Contact is subscribed to the List, and offers their preferences page. */
 export const confirmedPage = (
   confirmation: ConfirmationPage,
   footer?: PublicPageFooter
-) =>
-  page({
+) => {
+  const locale = confirmation.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+  const copy = publicPagesCopy(locale);
+
+  return page({
     block: "full",
     body: h(
       Fragment,
@@ -60,23 +82,32 @@ export const confirmedPage = (
       h(
         "p",
         null,
-        `${confirmation.organizationName} will send ${confirmation.listName} to `,
-        h(Email, { address: confirmation.email }),
-        "."
+        ...interpolateNodes(copy.confirm.confirmedBody, {
+          email: h(Email, { address: confirmation.email, key: "email" }),
+          list: confirmation.listName,
+          organization: confirmation.organizationName,
+        })
       ),
-      h(ManagePreferences, { href: confirmation.preferencesPath })
+      h(ManagePreferences, { href: confirmation.preferencesPath, locale })
     ),
     footer,
+    locale,
     sender: confirmation.organizationName,
-    title: `You’re subscribed to ${confirmation.listName}`,
+    title: interpolateText(copy.confirm.confirmedTitle, {
+      list: confirmation.listName,
+    }),
   });
+};
 
 /** Says the Contact already unsubscribed from the List, and offers their preferences page. */
 export const unsubscribedConfirmationPage = (
   confirmation: ConfirmationPage,
   footer?: PublicPageFooter
-) =>
-  page({
+) => {
+  const locale = confirmation.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+  const copy = publicPagesCopy(locale);
+
+  return page({
     block: "empty",
     body: h(
       Fragment,
@@ -84,57 +115,82 @@ export const unsubscribedConfirmationPage = (
       h(
         "p",
         null,
-        `${confirmation.organizationName} won’t send ${confirmation.listName} to `,
-        h(Email, { address: confirmation.email }),
-        ". You can subscribe again in your preferences."
+        ...interpolateNodes(copy.confirm.unsubscribedBody, {
+          email: h(Email, { address: confirmation.email, key: "email" }),
+          list: confirmation.listName,
+          organization: confirmation.organizationName,
+        })
       ),
-      h(ManagePreferences, { href: confirmation.preferencesPath })
+      h(ManagePreferences, { href: confirmation.preferencesPath, locale })
     ),
     footer,
+    locale,
     sender: confirmation.organizationName,
-    title: `You unsubscribed from ${confirmation.listName}`,
+    title: interpolateText(copy.confirm.unsubscribedTitle, {
+      list: confirmation.listName,
+    }),
   });
+};
 
 /** For a confirmation link that expired, was cut short, changed, or no longer names anyone. */
-export const brokenConfirmationLinkPage = (footer?: PublicPageFooter) =>
-  page({
+export const brokenConfirmationLinkPage = (
+  footer?: PublicPageFooter,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const copy = publicPagesCopy(locale);
+
+  return page({
     block: "empty",
     body: h(
       "p",
       null,
-      `Confirmation links expire after ${CONFIRMATION_TOKEN_LIFETIME_DAYS} days, and this one may have expired or been cut short when it was copied. Sign up again or contact the sender if you still want to join.`
+      interpolateText(copy.confirm.brokenLinkBody, {
+        days: CONFIRMATION_TOKEN_LIFETIME_DAYS,
+      })
     ),
     footer,
-    title: "This confirmation link doesn’t work",
+    locale,
+    title: copy.confirm.brokenLinkTitle,
   });
+};
 
 /** The step a failed confirmation page offers to try again. */
 export type ConfirmationStep = "load" | "confirm";
 
-const FAILED_TITLES: Readonly<Record<ConfirmationStep, string>> = {
-  confirm: "Confirming your subscription didn’t work",
-  load: "This page didn’t load",
+const failedTitleOf = (step: ConfirmationStep, locale: RecipientLocale) => {
+  const { common } = publicPagesCopy(locale);
+
+  return step === "load" ? common.pageDidntLoad : common.confirmFailed;
 };
 
 /** When the server failed. Nothing changed. Try again repeats the step. */
 export const failedConfirmationPage = (
   step: ConfirmationStep,
   action: string,
-  footer?: PublicPageFooter
-) =>
-  page({
+  footer?: PublicPageFooter,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const copy = publicPagesCopy(locale);
+
+  return page({
     body: h(
       Fragment,
       null,
-      h("p", null, "Nothing changed. Try again in a moment."),
+      h("p", null, copy.common.nothingChanged),
       step === "load"
         ? h(
             LinkButton,
             { className: "mq-public-action", href: action, variant: "primary" },
-            "Try again"
+            copy.common.tryAgain
           )
-        : h(PostButton, { action, label: "Try again", variant: "primary" })
+        : h(PostButton, {
+            action,
+            label: copy.common.tryAgain,
+            variant: "primary",
+          })
     ),
     footer,
-    title: FAILED_TITLES[step],
+    locale,
+    title: failedTitleOf(step, locale),
   });
+};

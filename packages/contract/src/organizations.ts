@@ -2,10 +2,12 @@ import {
   AddressCheckSettingsSchema,
   CloudflareDnsApiToken,
   DomainName,
+  LegalFooter,
   OnboardingGoalSchema,
   Organization,
   OrganizationName,
   PostalAddress,
+  RecipientLocaleSchema,
   SidebarCounts,
   TrackingDomainCloudflareDnsResult,
 } from "@repo/domain";
@@ -124,6 +126,27 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         ],
         params: organizationParams,
         payload: Schema.Struct({ postalAddress: PostalAddress }),
+        success: Organization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "updateRecipientSettings",
+      "/organizations/:organizationId/recipient-settings",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({
+          legalFooter: Schema.NullOr(LegalFooter),
+          recipientLocale: RecipientLocaleSchema,
+        }),
         success: Organization,
       }
     )

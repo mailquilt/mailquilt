@@ -54,6 +54,8 @@ export const appendPreviewFooter = (
     return replaceLast(
       withFooterHtml(html, {
         addressLine: ADDRESS_SLOT,
+        legalFooter: organization.legalFooter,
+        locale: organization.recipientLocale,
         preferencesUrl: "#",
         unsubscribeUrl: "#",
       }),
@@ -67,15 +69,17 @@ export const appendPreviewFooter = (
       organization.name,
       organization.postalAddress
     ),
+    legalFooter: organization.legalFooter,
+    locale: organization.recipientLocale,
     preferencesUrl: "#",
     unsubscribeUrl: "#",
   });
 };
 
 const hasRenderedAddressFooter = (html: string) => {
-  const withAddressUnsubscribePrefix = `<p style="margin:32px 0 0;${FOOTER_STYLE}">`;
-  const addressParagraphPrefix = `<p style="margin:6px 0 32px;${FOOTER_STYLE}">`;
-  const footerStart = html.lastIndexOf(withAddressUnsubscribePrefix);
+  const withAddressUnsubscribeMarker = `style="margin:32px 0 0;${FOOTER_STYLE}`;
+  const addressParagraphMarker = `style="margin:6px 0 `;
+  const footerStart = html.lastIndexOf(withAddressUnsubscribeMarker);
 
   if (footerStart === -1) {
     return false;
@@ -92,7 +96,7 @@ const hasRenderedAddressFooter = (html: string) => {
   return html
     .slice(afterParagraph)
     .trimStart()
-    .startsWith(addressParagraphPrefix);
+    .includes(addressParagraphMarker);
 };
 
 const withMissingAddressSlot = (html: string, organization: Organization) => {
@@ -104,17 +108,17 @@ const withMissingAddressSlot = (html: string, organization: Organization) => {
     return html;
   }
 
-  const noAddressFooterPrefix = `<p style="margin:32px 0 32px;${FOOTER_STYLE}">`;
-  const footerStart = html.lastIndexOf(noAddressFooterPrefix);
+  const noAddressFooterMarker = `style="margin:32px 0 32px;${FOOTER_STYLE}`;
+  const footerStart = html.lastIndexOf(noAddressFooterMarker);
 
   if (footerStart !== -1) {
     const footerEnd = html.indexOf("</p>", footerStart);
 
     if (footerEnd !== -1) {
       const afterParagraph = footerEnd + "</p>".length;
-      const adjustedPrefix = `<p style="margin:32px 0 0;${FOOTER_STYLE}">`;
+      const adjustedMarker = `style="margin:32px 0 0;${FOOTER_STYLE}`;
 
-      return `${html.slice(0, footerStart)}${adjustedPrefix}${html.slice(footerStart + noAddressFooterPrefix.length, afterParagraph)}${ADDRESS_SLOT_PARAGRAPH}${html.slice(afterParagraph)}`;
+      return `${html.slice(0, footerStart)}${adjustedMarker}${html.slice(footerStart + noAddressFooterMarker.length, afterParagraph)}${ADDRESS_SLOT_PARAGRAPH}${html.slice(afterParagraph)}`;
     }
   }
 

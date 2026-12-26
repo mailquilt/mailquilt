@@ -178,6 +178,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "organizations.updateName",
   "organizations.updateOnboardingGoal",
   "organizations.updatePostalAddress",
+  "organizations.updateRecipientSettings",
   "organizations.updateTrackingDomain",
   "organizations.verifyTrackingDomain",
   "providerConnections.configureMailgunWebhooks",

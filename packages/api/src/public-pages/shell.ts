@@ -1,9 +1,16 @@
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
-import { emailBreakPoints } from "@repo/domain";
+import {
+  DEFAULT_RECIPIENT_LOCALE,
+  emailBreakPoints,
+  textDirectionOf,
+} from "@repo/domain";
+import type { RecipientLocale } from "@repo/domain";
 import { Context } from "effect";
 import { createElement as h } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+
+import { interpolateText, publicPagesCopy } from "./i18n.ts";
 
 // WARNING: the dashboard's build publishes its minimal stylesheet, with Kumo and the Mailquilt theme, under this name (apps/dashboard/vite.config.ts); rename both together.
 const STYLESHEET = "/public-pages.css";
@@ -174,6 +181,7 @@ export const page = ({
   extraHead,
   footer,
   lead,
+  locale = DEFAULT_RECIPIENT_LOCALE,
   sender,
   tabTitle,
   title,
@@ -186,13 +194,17 @@ export const page = ({
   /** Operator-specific footer flags; defaults to hiding Cloud and abuse links. */
   readonly footer?: PublicPageFooter | undefined;
   readonly lead?: ReactNode;
+  /** Recipient-facing BCP-47 locale controlling `<html lang>` and `dir`. */
+  readonly locale?: RecipientLocale | undefined;
   readonly sender?: string;
   /** What the browser's tab says, and a screen reader reads first on load, when it isn't the title, such as what just changed. */
   readonly tabTitle?: string | undefined;
   readonly title: string;
-}) =>
-  [
-    '<!doctype html><html lang="en" data-theme="mailquilt"><head><meta charset="utf-8">',
+}) => {
+  const dir = textDirectionOf(locale);
+
+  return [
+    `<!doctype html><html lang="${locale}" dir="${dir}" data-theme="mailquilt"><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     '<meta name="robots" content="noindex">',
     renderToStaticMarkup(
@@ -240,22 +252,31 @@ export const page = ({
     ),
     "</html>",
   ].join("");
+};
 
 export const Email = ({ address }: { readonly address: string }) =>
   h(
     "span",
-    { className: "mq-public-email" },
+    { className: "mq-public-email", dir: "ltr" },
     ...emailBreakPoints(address).flatMap((part, index) =>
       index === 0 ? [part] : [h("wbr", { key: `break-${index}` }), part]
     )
   );
 
 /** Opens the Contact's preferences page, where they choose which Lists they get. */
-export const ManagePreferences = ({ href }: { readonly href: string }) => {
+export const ManagePreferences = ({
+  href,
+  locale = DEFAULT_RECIPIENT_LOCALE,
+}: {
+  readonly href: string;
+  readonly locale?: RecipientLocale | undefined;
+}) => {
+  const copy = publicPagesCopy(locale);
+
   const link: ReactNode = h(
     LinkButton,
     { href, variant: "secondary" },
-    "Manage preferences"
+    copy.common.managePreferences
   );
 
   return link;
@@ -264,19 +285,30 @@ export const ManagePreferences = ({ href }: { readonly href: string }) => {
 /** Offers the Opt-out: no more marketing email from the Organization. */
 export const StopAllForm = ({
   action,
+  locale = DEFAULT_RECIPIENT_LOCALE,
   organizationName,
 }: {
   readonly action: string;
+  readonly locale?: RecipientLocale | undefined;
   readonly organizationName: string;
-}) =>
-  h(
+}) => {
+  const copy = publicPagesCopy(locale);
+
+  return h(
     "form",
     { action, className: "mq-public-more", method: "post" },
     h(PageField),
-    h("p", null, `Don’t want any marketing email from ${organizationName}?`),
+    h(
+      "p",
+      null,
+      interpolateText(copy.common.stopAllPrompt, {
+        organization: organizationName,
+      })
+    ),
     h(
       Button,
       { type: "submit", variant: "secondary" },
-      "Stop all marketing email"
+      copy.common.stopAllButton
     )
   );
+};

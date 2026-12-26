@@ -1,7 +1,15 @@
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
 import type { ContactPreferences, PreferenceList } from "@repo/core";
+import { DEFAULT_RECIPIENT_LOCALE } from "@repo/domain";
+import type { RecipientLocale } from "@repo/domain";
 import { createElement as h, Fragment } from "react";
 
+import {
+  interpolateNodes,
+  interpolateText,
+  publicPagesCopy,
+} from "../public-pages/i18n.ts";
+import type { PublicPagesCopy } from "../public-pages/i18n.ts";
 import { Block, Email, page, StopAllForm } from "../public-pages/shell.ts";
 import type { PublicPageFooter } from "../public-pages/shell.ts";
 
@@ -45,14 +53,15 @@ const Notice = ({ text }: { readonly text: string }) =>
 const noticeText = (
   lists: readonly PreferenceList[],
   optedOut: boolean,
-  notice: PreferencesNotice | undefined
+  notice: PreferencesNotice | undefined,
+  copy: PublicPagesCopy
 ) => {
   if (notice === undefined) {
     return;
   }
 
   if (notice.change === "stopped") {
-    return optedOut ? "You’ve stopped all marketing email." : undefined;
+    return optedOut ? copy.preferences.noticeStopped : undefined;
   }
 
   const list = lists.find((candidate) => candidate.id === notice.listId);
@@ -62,38 +71,48 @@ const noticeText = (
   }
 
   if (notice.change === "subscribed" && list.status === "subscribed") {
-    return `You’re subscribed to ${list.name}.`;
+    return interpolateText(copy.preferences.noticeSubscribed, {
+      list: list.name,
+    });
   }
 
   if (notice.change === "unsubscribed" && list.status === "unsubscribed") {
-    return `You’re unsubscribed from ${list.name}.`;
+    return interpolateText(copy.preferences.noticeUnsubscribed, {
+      list: list.name,
+    });
   }
 };
 
-const statusOf = (list: PreferenceList, justChanged: boolean) => {
+const statusOf = (
+  list: PreferenceList,
+  justChanged: boolean,
+  copy: PublicPagesCopy
+) => {
   if (justChanged) {
     return list.status === "subscribed"
-      ? "Subscribed just now"
-      : "Unsubscribed just now";
+      ? copy.preferences.statusSubscribedNow
+      : copy.preferences.statusUnsubscribedNow;
   }
 
   if (list.status === "subscribed") {
-    return "You get these";
+    return copy.preferences.statusSubscribed;
   }
 
   if (list.status === "pending") {
-    return "Waiting for confirmation";
+    return copy.preferences.statusPending;
   }
 
-  return "You don’t get these";
+  return copy.preferences.statusUnsubscribed;
 };
 
 const ListRow = ({
   actions,
+  copy,
   justChanged,
   list,
 }: {
   readonly actions: PreferencesActions;
+  readonly copy: PublicPagesCopy;
   readonly justChanged: boolean;
   readonly list: PreferenceList;
 }) => {
@@ -110,7 +129,11 @@ const ListRow = ({
       "span",
       { className: "mq-list-text" },
       h("span", { className: "mq-list-name" }, list.name),
-      h("span", { className: "mq-list-status" }, statusOf(list, justChanged))
+      h(
+        "span",
+        { className: "mq-list-status" },
+        statusOf(list, justChanged, copy)
+      )
     ),
     h(
       "form",
@@ -122,11 +145,18 @@ const ListRow = ({
       h(
         Button,
         {
-          "aria-label": `${isSubscribed ? "Unsubscribe from" : "Subscribe to"} ${list.name}`,
+          "aria-label": interpolateText(
+            isSubscribed
+              ? copy.preferences.unsubscribeAriaLabel
+              : copy.preferences.subscribeAriaLabel,
+            { list: list.name }
+          ),
           type: "submit",
           variant: "secondary",
         },
-        isSubscribed ? "Unsubscribe" : "Subscribe"
+        isSubscribed
+          ? copy.preferences.unsubscribeButton
+          : copy.preferences.subscribeButton
       )
     )
   );
@@ -144,29 +174,29 @@ export const preferencesPage = (
   notice?: PreferencesNotice,
   footer?: PublicPageFooter
 ) => {
+  const locale = preferences.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+  const copy = publicPagesCopy(locale);
+
   const lists = preferences.lists.map((list) => ({
     ...list,
     status: preferences.optedOut ? ("unsubscribed" as const) : list.status,
   }));
 
-  const said = noticeText(lists, preferences.optedOut, notice);
+  const said = noticeText(lists, preferences.optedOut, notice, copy);
   const { organizationName } = preferences;
 
-  const intro = preferences.optedOut
-    ? h(
-        "p",
-        null,
-        `${organizationName} won’t send newsletters or offers to `,
-        h(Email, { address: preferences.email }),
-        ". Subscribe to a list to get that list again, and nothing else."
-      )
-    : h(
-        "p",
-        null,
-        `The lists ${organizationName} sends to `,
-        h(Email, { address: preferences.email }),
-        "."
-      );
+  const introTemplate = preferences.optedOut
+    ? copy.preferences.optedOutIntro
+    : copy.preferences.intro;
+
+  const intro = h(
+    "p",
+    null,
+    ...interpolateNodes(introTemplate, {
+      email: h(Email, { address: preferences.email, key: "email" }),
+      organization: organizationName,
+    })
+  );
 
   return page({
     body: h(
@@ -180,6 +210,7 @@ export const preferencesPage = (
         ...lists.map((list) =>
           h(ListRow, {
             actions,
+            copy,
             justChanged:
               said !== undefined &&
               notice !== undefined &&
@@ -192,7 +223,11 @@ export const preferencesPage = (
       ),
       preferences.optedOut
         ? null
-        : h(StopAllForm, { action: actions.stopAll, organizationName })
+        : h(StopAllForm, {
+            action: actions.stopAll,
+            locale,
+            organizationName,
+          })
     ),
     footer,
     lead: h(
@@ -206,11 +241,12 @@ export const preferencesPage = (
         })
       )
     ),
+    locale,
     sender: organizationName,
     tabTitle: notice?.change === "stopped" ? undefined : said,
     title: preferences.optedOut
-      ? "You’ve stopped all marketing email"
-      : "Choose what you get",
+      ? copy.preferences.optedOutTitle
+      : copy.preferences.title,
   });
 };
 
@@ -225,55 +261,62 @@ export const noListsPage = (
   notice?: PreferencesNotice,
   footer?: PublicPageFooter
 ) => {
+  const locale = preferences.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+  const copy = publicPagesCopy(locale);
   const { organizationName } = preferences;
-  const said = noticeText([], preferences.optedOut, notice);
+  const said = noticeText([], preferences.optedOut, notice, copy);
+
+  const bodyTemplate = preferences.optedOut
+    ? copy.preferences.noListsOptedOutIntro
+    : copy.preferences.noListsIntro;
 
   return page({
     block: preferences.optedOut ? "all" : "empty",
     body: h(
       Fragment,
       null,
-      preferences.optedOut
-        ? h(
-            "p",
-            null,
-            `${organizationName} won’t send newsletters or offers to `,
-            h(Email, { address: preferences.email }),
-            " again."
-          )
-        : h(
-            "p",
-            null,
-            `${organizationName} doesn’t send any lists to `,
-            h(Email, { address: preferences.email }),
-            "."
-          ),
+      h(
+        "p",
+        null,
+        ...interpolateNodes(bodyTemplate, {
+          email: h(Email, { address: preferences.email, key: "email" }),
+          organization: organizationName,
+        })
+      ),
       said === undefined ? null : h(Notice, { text: said }),
       preferences.optedOut
         ? null
-        : h(StopAllForm, { action: actions.stopAll, organizationName })
+        : h(StopAllForm, {
+            action: actions.stopAll,
+            locale,
+            organizationName,
+          })
     ),
     footer,
+    locale,
     sender: organizationName,
     tabTitle: notice?.change === "stopped" ? undefined : said,
     title: preferences.optedOut
-      ? "You’ve stopped all marketing email"
-      : "You’re not on any lists",
+      ? copy.preferences.optedOutTitle
+      : copy.preferences.noListsTitle,
   });
 };
 
 /** For a link that was cut short, changed, or no longer names anyone. */
-export const brokenPreferencesLinkPage = (footer?: PublicPageFooter) =>
-  page({
+export const brokenPreferencesLinkPage = (
+  footer?: PublicPageFooter,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const copy = publicPagesCopy(locale);
+
+  return page({
     block: "empty",
-    body: h(
-      "p",
-      null,
-      "It may have been cut short when it was copied. Open it again from the email, or use the link in a newer email from the same sender."
-    ),
+    body: h("p", null, copy.preferences.brokenLinkBody),
     footer,
-    title: "This preferences link doesn’t work",
+    locale,
+    title: copy.preferences.brokenLinkTitle,
   });
+};
 
 /** The step that failed on the preferences page. */
 export type PreferencesStep =
@@ -282,11 +325,22 @@ export type PreferencesStep =
   | "unsubscribe"
   | "stop marketing";
 
-const FAILED_TITLES: Readonly<Record<PreferencesStep, string>> = {
-  load: "This page didn’t load",
-  "stop marketing": "Stopping marketing email didn’t work",
-  subscribe: "Subscribing didn’t work",
-  unsubscribe: "Unsubscribing didn’t work",
+const failedTitleOf = (step: PreferencesStep, locale: RecipientLocale) => {
+  const { common } = publicPagesCopy(locale);
+
+  if (step === "load") {
+    return common.pageDidntLoad;
+  }
+
+  if (step === "stop marketing") {
+    return common.stopMarketingFailed;
+  }
+
+  if (step === "subscribe") {
+    return common.subscribeFailed;
+  }
+
+  return common.unsubscribeFailed;
 };
 
 /**
@@ -297,18 +351,21 @@ export const failedPreferencesPage = (
   step: PreferencesStep,
   action: string,
   list = "",
-  footer?: PublicPageFooter
-) =>
-  page({
+  footer?: PublicPageFooter,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const copy = publicPagesCopy(locale);
+
+  return page({
     body: h(
       Fragment,
       null,
-      h("p", null, "Nothing changed. Try again in a moment."),
+      h("p", null, copy.common.nothingChanged),
       step === "load"
         ? h(
             LinkButton,
             { className: "mq-public-action", href: action, variant: "primary" },
-            "Try again"
+            copy.common.tryAgain
           )
         : h(
             "form",
@@ -321,22 +378,27 @@ export const failedPreferencesPage = (
                 type: "submit",
                 variant: "primary",
               },
-              "Try again"
+              copy.common.tryAgain
             )
           )
     ),
     footer,
-    title: FAILED_TITLES[step],
+    locale,
+    title: failedTitleOf(step, locale),
   });
+};
 
 /** Shown when too many preference changes are submitted in a short window. */
-export const rateLimitedPreferencesPage = (footer?: PublicPageFooter) =>
-  page({
-    body: h(
-      "p",
-      null,
-      "Too many changes were submitted. Wait a moment, then try again."
-    ),
+export const rateLimitedPreferencesPage = (
+  footer?: PublicPageFooter,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const copy = publicPagesCopy(locale);
+
+  return page({
+    body: h("p", null, copy.preferences.rateLimitedBody),
     footer,
-    title: "Slow down for a moment",
+    locale,
+    title: copy.preferences.rateLimitedTitle,
   });
+};

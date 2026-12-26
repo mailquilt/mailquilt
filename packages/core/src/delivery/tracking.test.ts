@@ -719,10 +719,12 @@ describe(TrackingDomainCache, () => {
 
               return {
                 id: ORG_ID,
+                legalFooter: null,
                 name: "Acme",
                 onboardingGoal: null,
                 ownBillingAccount: false,
                 postalAddress: null,
+                recipientLocale: "en" as const,
                 role: "owner" as const,
                 suspendedAt: null,
                 suspendedReason: null,
@@ -760,29 +762,27 @@ describe(TrackingDomainCache, () => {
         );
 
         yield* Effect.gen(function* runInvalidationFlow() {
-          assert.isTrue(
-            yield* isTrackingHostAllowed(TARGET, "track.acme.example")
-          );
-          assert.isTrue(yield* isTlsDomainAllowed("track.acme.example"));
+          const host = "track.acme.example";
+
+          assert.isTrue(yield* isTrackingHostAllowed(TARGET, host));
+          assert.isTrue(yield* isTlsDomainAllowed(host));
           assert.strictEqual(orgLookups, 1);
           assert.strictEqual(tlsLookups, 1);
 
           yield* suspendOrganization(ORG_ID, "Abuse");
 
-          assert.isFalse(yield* isTlsDomainAllowed("track.acme.example"));
+          assert.isFalse(yield* isTlsDomainAllowed(host));
           assert.strictEqual(tlsLookups, 2);
 
           yield* unsuspendOrganization(ORG_ID);
 
-          assert.isTrue(yield* isTlsDomainAllowed("track.acme.example"));
+          assert.isTrue(yield* isTlsDomainAllowed(host));
           assert.strictEqual(tlsLookups, 3);
 
           yield* updateTrackingDomain(null);
 
-          assert.isFalse(
-            yield* isTrackingHostAllowed(TARGET, "track.acme.example")
-          );
-          assert.isFalse(yield* isTlsDomainAllowed("track.acme.example"));
+          assert.isFalse(yield* isTrackingHostAllowed(TARGET, host));
+          assert.isFalse(yield* isTlsDomainAllowed(host));
           assert.strictEqual(orgLookups, 2);
           assert.strictEqual(tlsLookups, 4);
         }).pipe(Effect.provide(env));

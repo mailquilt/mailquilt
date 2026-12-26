@@ -8,6 +8,7 @@ import type {
   ConsentProof,
   ContactId,
   ListId,
+  RecipientLocale,
   SubscriptionStatus,
 } from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
@@ -33,6 +34,7 @@ export interface ContactPreferences {
   readonly optedOut: boolean;
   /** Only the Lists the Contact has a Subscription to, whatever its status, by name. */
   readonly lists: readonly PreferenceList[];
+  readonly recipientLocale?: RecipientLocale | undefined;
 }
 
 /**

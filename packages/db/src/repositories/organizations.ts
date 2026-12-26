@@ -8,6 +8,7 @@ import {
 import {
   AddressCheckSettingsSchema,
   BillingStatusSchema,
+  DEFAULT_RECIPIENT_LOCALE,
   InstanceOrganization,
   newMemberId,
   newOrganizationId,
@@ -134,10 +135,12 @@ const toNullableUtc = (date: Date | null) =>
 
 const decodeOrganizationRow = (row: {
   readonly id: string;
+  readonly legalFooter: string | null;
   readonly name: string;
   readonly onboardingGoal: string | null;
   readonly ownBillingAccount: boolean;
   readonly postalAddress: string | null;
+  readonly recipientLocale: string;
   readonly role: string;
   readonly suspendedAt: Date | null;
   readonly suspendedReason: string | null;
@@ -153,10 +156,12 @@ const decodeOrganizationRow = (row: {
 
     return yield* decodeOrganization({
       id: row.id,
+      legalFooter: row.legalFooter,
       name: row.name,
       onboardingGoal: row.onboardingGoal,
       ownBillingAccount: row.ownBillingAccount,
       postalAddress: row.postalAddress,
+      recipientLocale: row.recipientLocale,
       role: row.role,
       suspendedAt: toNullableUtc(row.suspendedAt),
       suspendedReason: row.suspendedReason,
@@ -169,9 +174,11 @@ const decodeOrganizationRow = (row: {
 const ORGANIZATION_COLUMNS = {
   billingAccountId: organizations.billingAccountId,
   id: organizations.id,
+  legalFooter: organizations.legalFooter,
   name: organizations.name,
   onboardingGoal: organizations.onboardingGoal,
   postalAddress: organizations.postalAddress,
+  recipientLocale: organizations.recipientLocale,
   suspendedAt: organizations.suspendedAt,
   suspendedReason: organizations.suspendedReason,
   trackingDomain: organizations.trackingDomain,
@@ -241,10 +248,12 @@ export const OrganizationsLive = Layer.effect(
 
               return yield* decodeOrganization({
                 id,
+                legalFooter: null,
                 name,
                 onboardingGoal,
                 ownBillingAccount: false,
                 postalAddress: null,
+                recipientLocale: DEFAULT_RECIPIENT_LOCALE,
                 role: "owner",
                 suspendedAt: null,
                 suspendedReason: null,
@@ -443,6 +452,53 @@ export const OrganizationsLive = Layer.effect(
                 const [row] = yield* db
                   .update(organizations)
                   .set({ postalAddress, updatedAt: sql`now()` })
+                  .where(eq(organizations.id, organizationId))
+                  .returning(ORGANIZATION_COLUMNS)
+                  .pipe(Effect.orDie);
+
+                if (row === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  row.billingAccountId,
+                  actorId
+                );
+
+                return yield* decodeOrganizationRow({
+                  ...row,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      updateRecipientSettings: ({ legalFooter, recipientLocale }) =>
+        Effect.gen(function* updateRecipientSettings() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateRecipientSettingsInsideTransaction() {
+                // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [row] = yield* db
+                  .update(organizations)
+                  .set({
+                    legalFooter,
+                    recipientLocale,
+                    updatedAt: sql`now()`,
+                  })
                   .where(eq(organizations.id, organizationId))
                   .returning(ORGANIZATION_COLUMNS)
                   .pipe(Effect.orDie);

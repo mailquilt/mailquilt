@@ -9,14 +9,22 @@ import {
   TURNSTILE_RESPONSE_FIELD,
 } from "@repo/core";
 import type { PublicSignupPage } from "@repo/core";
-import { addressBlockedSignupMessage } from "@repo/domain";
-import type { AddressFlag, EmailTypoSuggestion } from "@repo/domain";
+import { DEFAULT_RECIPIENT_LOCALE } from "@repo/domain";
+import type {
+  AddressFlag,
+  EmailTypoSuggestion,
+  RecipientLocale,
+} from "@repo/domain";
 import { Cause, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, UrlParams } from "effect/http";
 import type { HttpServerResponse } from "effect/http";
 
 import { AuthConfig } from "../auth/config.ts";
 import { clientIpFromHeaderOrPeer } from "../client-ip.ts";
+import {
+  publicPagesCopy,
+  signupBlockedMessageForLocale,
+} from "../public-pages/i18n.ts";
 import {
   precompressText,
   servePrecompressedAsset,
@@ -194,15 +202,18 @@ const renderFormError = (
   request: HttpServerRequest.HttpServerRequest,
   slug: string,
   email: string,
-  options: {
+  errorFor: (locale: RecipientLocale) => {
     readonly emailError?: string | undefined;
     readonly formError?: string | undefined;
   },
   footer: PublicPageFooter,
   loadedPage?: PublicSignupPage
 ) => {
-  const render = ({ challenge, form }: PublicSignupPage) =>
-    signupHtmlPage(
+  const render = ({ challenge, form }: PublicSignupPage) => {
+    const locale = form.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+    const options = errorFor(locale);
+
+    return signupHtmlPage(
       signupFormPage({
         action: pathOf(form.slug),
         challenge,
@@ -214,6 +225,7 @@ const renderFormError = (
       }),
       { status: 400, turnstile: challenge.kind === "turnstile" }
     );
+  };
 
   if (loadedPage !== undefined) {
     return Effect.succeed(render(loadedPage));
@@ -260,10 +272,8 @@ const renderTypoSuggestion = (
   );
 };
 
-const signupBlockedMessage = (reason: AddressFlag) =>
-  reason === "role"
-    ? "Shared or team email addresses (like info@ or support@) aren’t accepted. Please use a personal email address."
-    : addressBlockedSignupMessage(reason);
+const signupBlockedMessage = (reason: AddressFlag, locale: RecipientLocale) =>
+  signupBlockedMessageForLocale(reason, locale);
 
 const submit = Effect.gen(function* handleSignupSubmit() {
   const slug = yield* slugParam;
@@ -323,7 +333,9 @@ const submit = Effect.gen(function* handleSignupSubmit() {
         request,
         slug,
         email,
-        { emailError: "Enter an email address like name@example.com." },
+        (locale) => ({
+          emailError: publicPagesCopy(locale).signup.invalidEmailError,
+        }),
         footer,
         loadedPage
       )
@@ -336,7 +348,9 @@ const submit = Effect.gen(function* handleSignupSubmit() {
         request,
         slug,
         email,
-        { emailError: signupBlockedMessage(blocked.reason) },
+        (locale) => ({
+          emailError: signupBlockedMessage(blocked.reason, locale),
+        }),
         footer,
         loadedPage
       )
@@ -346,7 +360,9 @@ const submit = Effect.gen(function* handleSignupSubmit() {
         request,
         slug,
         email,
-        { formError: "We couldn’t verify your submission. Please try again." },
+        (locale) => ({
+          formError: publicPagesCopy(locale).signup.captchaFailedError,
+        }),
         footer,
         loadedPage
       )

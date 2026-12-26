@@ -21,6 +21,7 @@ import type {
   OrganizationSuspended,
   PostalAddressRequired,
   ProviderConnectionId,
+  RecipientLocale,
   ScheduleRequest,
   SegmentNotFound,
   SendFailureReason,
@@ -212,6 +213,8 @@ export interface CampaignBatch {
   readonly organizationName: string;
   /** `null` only for a Campaign that started sending before Organizations had one. */
   readonly postalAddress: string | null;
+  readonly legalFooter?: string | null | undefined;
+  readonly recipientLocale?: RecipientLocale | undefined;
   readonly trackingDomain: string | null;
   readonly trackingDomainVerifiedAt: DateTime.Utc | null;
   readonly trackOpens: boolean;
@@ -861,8 +864,10 @@ const renderPreviewParts = (
     readonly fields: ContactFields;
   },
   organization: {
+    readonly legalFooter: string | null;
     readonly name: string;
     readonly postalAddress: string | null;
+    readonly recipientLocale: RecipientLocale;
   }
 ) => {
   const subject = renderMergeTagsSubject(subjectTemplate, context);
@@ -876,6 +881,8 @@ const renderPreviewParts = (
 
   const footer = {
     addressLine,
+    legalFooter: organization.legalFooter,
+    locale: organization.recipientLocale,
     preferencesUrl: null,
     unsubscribeUrl: null,
   };
@@ -1949,6 +1956,8 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           contactId: recipient.contactId,
           email: recipient.email,
           fields: recipient.fields,
+          legalFooter: batch.legalFooter,
+          locale: batch.recipientLocale,
           organizationId: message.organizationId,
           preferencesUrl: preferences,
           unsubscribeUrl: unsubscribe,

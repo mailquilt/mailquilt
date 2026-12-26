@@ -3,6 +3,7 @@ import type {
   Organization,
   OrganizationId,
   ProviderConnection,
+  RecipientLocale,
   SendingDomain,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -858,6 +859,45 @@ export const useUpdatePostalAddress = (organizationId: OrganizationId) => {
         client.organizations.updatePostalAddress({
           params: { organizationId },
           payload: { postalAddress },
+        })
+      ),
+    onSuccess: async (saved) => {
+      await keep(saved);
+      void queryClient.invalidateQueries({
+        predicate: (query) => {
+          const [root, orgId, area, scope, , kind] = query.queryKey;
+
+          return (
+            root === "organizations" &&
+            orgId === organizationId &&
+            area === "campaigns" &&
+            scope === "one" &&
+            kind === "preview"
+          );
+        },
+      });
+    },
+  });
+};
+
+/**
+ * Saves the Organization's recipient-facing locale and optional statutory
+ * legal footer, updating the cached Organization and refreshing campaign
+ * previews immediately.
+ */
+export const useUpdateRecipientSettings = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: (settings: {
+      readonly legalFooter: string | null;
+      readonly recipientLocale: RecipientLocale;
+    }) =>
+      callApi((client) =>
+        client.organizations.updateRecipientSettings({
+          params: { organizationId },
+          payload: settings,
         })
       ),
     onSuccess: async (saved) => {

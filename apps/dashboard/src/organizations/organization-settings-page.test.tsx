@@ -597,4 +597,157 @@ describe("Organization settings", () => {
       dirtyNameAfterRefetch: "Dirty Local Name",
     });
   });
+
+  it("lets admins pick a recipient locale, insert the § 5 DDG Impressum template, preview RTL, and save", async () => {
+    const saved: unknown[] = [];
+
+    const RECIPIENT_SETTINGS = `*/api/organizations/${BOLT.id}/recipient-settings`;
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([
+          { ...BOLT, postalAddress: "Musterstraße 1\n10115 Berlin" },
+        ])
+      ),
+      http.put(RECIPIENT_SETTINGS, async ({ request }) => {
+        const body = await request.json();
+
+        saved.push(body);
+
+        return HttpResponse.json({
+          ...BOLT,
+          legalFooter: "Angaben gemäß § 5 DDG\nMusterfirma GmbH",
+          postalAddress: "Musterstraße 1\n10115 Berlin",
+          recipientLocale: "de",
+        });
+      })
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const section = await screen.findByRole("region", {
+      name: "Recipient language & legal footer",
+    });
+
+    fireEvent.click(
+      within(section).getByRole("button", { name: /Recipient language/u })
+    );
+
+    const search = await screen.findByRole("combobox", {
+      name: "Search recipient language",
+    });
+
+    fireEvent.change(search, { target: { value: "Arabic" } });
+    fireEvent.click(
+      await screen.findByRole("option", { name: /العربية \(Arabic\)/u })
+    );
+
+    const previewBox = section.querySelector<HTMLElement>("[lang='ar']");
+
+    expect({
+      rtlChip: within(section).getByText("RTL").textContent,
+      rtlDir: previewBox?.getAttribute("dir"),
+      rtlText: previewBox?.textContent?.includes("إلغاء الاشتراك"),
+    }).toStrictEqual({
+      rtlChip: "RTL",
+      rtlDir: "rtl",
+      rtlText: true,
+    });
+
+    fireEvent.click(
+      within(section).getByRole("button", { name: /Recipient language/u })
+    );
+
+    const searchDe = await screen.findByRole("combobox", {
+      name: "Search recipient language",
+    });
+
+    fireEvent.change(searchDe, { target: { value: "Deutsch" } });
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Deutsch \(German\)/u })
+    );
+
+    fireEvent.click(
+      within(section).getByRole("button", {
+        name: "Insert § 5 DDG Impressum template",
+      })
+    );
+
+    const legalInput = within(section).getByRole<HTMLTextAreaElement>(
+      "textbox",
+      { name: "Legal footer / Impressum" }
+    );
+
+    const templateValue = legalInput.value;
+
+    fireEvent.change(legalInput, {
+      target: { value: "  Angaben gemäß § 5 DDG\nMusterfirma GmbH  " },
+    });
+
+    const germanPreview = section.querySelector<HTMLElement>("[lang='de']");
+
+    fireEvent.click(
+      within(section).getByRole("button", { name: "Save changes" })
+    );
+
+    await screen.findByText("Saved recipient language and legal footer");
+
+    expect({
+      germanPreviewHasImpressum: germanPreview?.textContent?.includes(
+        "Angaben gemäß § 5 DDG"
+      ),
+      germanPreviewHasUnsub: germanPreview?.textContent?.includes("Abmelden"),
+      saved,
+      templateHasDdg: templateValue.includes("Angaben gemäß § 5 DDG"),
+    }).toStrictEqual({
+      germanPreviewHasImpressum: true,
+      germanPreviewHasUnsub: true,
+      saved: [
+        {
+          legalFooter: "Angaben gemäß § 5 DDG\nMusterfirma GmbH",
+          recipientLocale: "de",
+        },
+      ],
+      templateHasDdg: true,
+    });
+  });
+
+  it("shows read-only recipient language and legal footer for non-admin members", async () => {
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([
+          {
+            ...BOLT,
+            legalFooter: "Angaben gemäß § 5 DDG",
+            postalAddress: "1 High Street",
+            recipientLocale: "ar",
+            role: "member",
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const section = await screen.findByRole("region", {
+      name: "Recipient language & legal footer",
+    });
+
+    expect({
+      hasLegal: within(section).getAllByText("Angaben gemäß § 5 DDG").length,
+      hasLocale: within(section).getByText("العربية (Arabic)").textContent,
+      hasRoleNote: within(section).getByText(
+        "Only an organization owner or admin can change recipient language and legal footer settings."
+      ).textContent,
+      hasRtl: within(section).getByText("RTL").textContent,
+      hasSave: within(section).queryByRole("button", { name: "Save changes" }),
+    }).toStrictEqual({
+      hasLegal: 2,
+      hasLocale: "العربية (Arabic)",
+      hasRoleNote:
+        "Only an organization owner or admin can change recipient language and legal footer settings.",
+      hasRtl: "RTL",
+      hasSave: null,
+    });
+  });
 });

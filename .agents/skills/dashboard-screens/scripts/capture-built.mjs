@@ -50,10 +50,12 @@ export const createDefaultCaptureFixtures = ({
   const organizations = [
     {
       id: DEFAULT_ORG_ID,
+      legalFooter: null,
       name: "Fernhill Coffee",
       onboardingGoal: null,
       ownBillingAccount: true,
       postalAddress: "412 Cedar Lane, Portland, OR 97205",
+      recipientLocale: "en",
       role: "owner",
       suspendedAt: null,
       suspendedReason: null,
@@ -63,10 +65,12 @@ export const createDefaultCaptureFixtures = ({
     },
     {
       id: SECOND_ORG_ID,
+      legalFooter: null,
       name: "Alder Roasters",
       onboardingGoal: null,
       ownBillingAccount: true,
       postalAddress: "880 NW Flanders St, Portland, OR 97209",
+      recipientLocale: "en",
       role: "owner",
       suspendedAt: null,
       suspendedReason: null,

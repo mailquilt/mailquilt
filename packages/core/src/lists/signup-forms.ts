@@ -6,6 +6,7 @@ import type {
   ListId,
   ListNotFound,
   OrganizationId,
+  RecipientLocale,
   SignupFormChallenge,
   SignupFormSlugTaken,
 } from "@repo/domain";
@@ -84,6 +85,7 @@ export interface PublicSignupForm {
   readonly listId: ListId;
   readonly organizationId: OrganizationId;
   readonly organizationName: string;
+  readonly recipientLocale?: RecipientLocale | undefined;
   readonly listName: string;
   readonly doubleOptIn: boolean;
   readonly slug: string;

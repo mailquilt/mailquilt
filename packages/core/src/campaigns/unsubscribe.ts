@@ -12,6 +12,7 @@ import type {
   ConsentProof,
   ContactId,
   OrganizationId,
+  RecipientLocale,
   StepId,
 } from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
@@ -50,6 +51,7 @@ export interface Unsubscription {
   readonly optOutOnUnsubscribe: boolean;
   readonly subscribed: boolean;
   readonly optedOut: boolean;
+  readonly recipientLocale?: RecipientLocale | undefined;
 }
 
 type UnsubscribeConsentSource =

@@ -82,6 +82,7 @@ export const FormField = ({
         autoComplete={inputProps.autoComplete}
         className={`${className ?? ""} ${TEXT_SAFARI_WONT_ZOOM_INTO}`}
         description={description}
+        dir={inputProps.dir}
         disabled={disabled}
         error={error}
         id={inputProps.id}

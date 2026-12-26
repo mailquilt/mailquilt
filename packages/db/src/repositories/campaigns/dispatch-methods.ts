@@ -17,6 +17,7 @@ import {
   evaluateSampleHealth,
   normalizeSenderName,
   ProviderConnectionIdSchema,
+  resolveRecipientLocale,
 } from "@repo/domain";
 import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -719,9 +720,11 @@ export const makeCampaignDispatchMethods = (deps: {
             fromEmail: campaigns.fromEmail,
             fromName: campaigns.fromName,
             html: campaigns.html,
+            legalFooter: organizations.legalFooter,
             organizationName: organizations.name,
             postalAddress: organizations.postalAddress,
             providerConnectionId: campaigns.providerConnectionId,
+            recipientLocale: organizations.recipientLocale,
             replyTo: campaigns.replyTo,
             status: campaigns.status,
             subject: campaigns.subject,
@@ -749,12 +752,14 @@ export const makeCampaignDispatchMethods = (deps: {
             name: normalizeSenderName(campaign.fromName),
           },
           html: campaign.html,
+          legalFooter: campaign.legalFooter,
           organizationName: campaign.organizationName,
           postalAddress: campaign.postalAddress,
           providerConnectionId:
             campaign.providerConnectionId === null
               ? null
               : ProviderConnectionIdSchema.make(campaign.providerConnectionId),
+          recipientLocale: resolveRecipientLocale(campaign.recipientLocale),
           replyTo: campaign.replyTo,
           status,
           subject: campaign.subject,

@@ -1,7 +1,16 @@
 import { LinkButton } from "@cloudflare/kumo/components/button";
 import type { UnsubscribePage } from "@repo/core";
+import { DEFAULT_RECIPIENT_LOCALE } from "@repo/domain";
+import type { RecipientLocale } from "@repo/domain";
 import { createElement as h, Fragment } from "react";
 
+import {
+  formatHeadingListNames,
+  formatListNames,
+  interpolateNodes,
+  interpolateText,
+  publicPagesCopy,
+} from "../public-pages/i18n.ts";
 import {
   Email,
   ManagePreferences,
@@ -11,31 +20,6 @@ import {
 } from "../public-pages/shell.ts";
 import type { PublicPageFooter } from "../public-pages/shell.ts";
 
-const MAX_HEADING_LISTS = 3;
-
-const listsOf = (names: readonly string[]) => {
-  if (names.length === 0) {
-    return "these emails";
-  }
-
-  if (names.length === 1) {
-    return names[0] ?? "";
-  }
-
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
-};
-
-const headingListsOf = (names: readonly string[]) => {
-  if (names.length <= MAX_HEADING_LISTS) {
-    return listsOf(names);
-  }
-
-  const shown = names.slice(0, MAX_HEADING_LISTS).join(", ");
-  const remaining = names.length - MAX_HEADING_LISTS;
-
-  return `${shown}, and ${remaining} more`;
-};
-
 /** Asks whether to unsubscribe. Nothing changes until the button is pressed. */
 export const confirmPage = (
   unsubscription: UnsubscribePage,
@@ -43,8 +27,10 @@ export const confirmPage = (
   stopAllAction: string,
   footer?: PublicPageFooter
 ) => {
-  const headingLists = headingListsOf(unsubscription.listNames);
-  const allLists = listsOf(unsubscription.listNames);
+  const locale = unsubscription.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+  const copy = publicPagesCopy(locale);
+  const headingLists = formatHeadingListNames(unsubscription.listNames, copy);
+  const allLists = formatListNames(unsubscription.listNames, copy);
 
   return page({
     block: "full",
@@ -54,20 +40,30 @@ export const confirmPage = (
       h(
         "p",
         null,
-        `${unsubscription.organizationName} will stop sending ${allLists} to `,
-        h(Email, { address: unsubscription.email }),
-        "."
+        ...interpolateNodes(copy.unsubscribe.confirmBody, {
+          email: h(Email, { address: unsubscription.email, key: "email" }),
+          lists: allLists,
+          organization: unsubscription.organizationName,
+        })
       ),
-      h(PostButton, { action, label: "Unsubscribe", variant: "primary" }),
-      h(ManagePreferences, { href: unsubscription.preferencesPath }),
+      h(PostButton, {
+        action,
+        label: copy.unsubscribe.unsubscribeButton,
+        variant: "primary",
+      }),
+      h(ManagePreferences, { href: unsubscription.preferencesPath, locale }),
       h(StopAllForm, {
         action: stopAllAction,
+        locale,
         organizationName: unsubscription.organizationName,
       })
     ),
     footer,
+    locale,
     sender: unsubscription.organizationName,
-    title: `Unsubscribe from ${headingLists}?`,
+    title: interpolateText(copy.unsubscribe.confirmTitle, {
+      lists: headingLists,
+    }),
   });
 };
 
@@ -76,8 +72,11 @@ export const confirmOptOutPage = (
   unsubscription: UnsubscribePage,
   action: string,
   footer?: PublicPageFooter
-) =>
-  page({
+) => {
+  const locale = unsubscription.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+  const copy = publicPagesCopy(locale);
+
+  return page({
     block: "full",
     body: h(
       Fragment,
@@ -85,25 +84,37 @@ export const confirmOptOutPage = (
       h(
         "p",
         null,
-        `${unsubscription.organizationName} will stop sending marketing email to `,
-        h(Email, { address: unsubscription.email }),
-        ". Emails about an order or your account may still arrive."
+        ...interpolateNodes(copy.unsubscribe.confirmOptOutBody, {
+          email: h(Email, { address: unsubscription.email, key: "email" }),
+          organization: unsubscription.organizationName,
+        })
       ),
-      h(PostButton, { action, label: "Unsubscribe", variant: "primary" }),
-      h(ManagePreferences, { href: unsubscription.preferencesPath })
+      h(PostButton, {
+        action,
+        label: copy.unsubscribe.unsubscribeButton,
+        variant: "primary",
+      }),
+      h(ManagePreferences, { href: unsubscription.preferencesPath, locale })
     ),
     footer,
+    locale,
     sender: unsubscription.organizationName,
-    title: `Unsubscribe from ${unsubscription.organizationName}?`,
+    title: interpolateText(copy.unsubscribe.confirmOptOutTitle, {
+      organization: unsubscription.organizationName,
+    }),
   });
+};
 
 /** Says the Campaign's targeted Lists were later deleted, while still offering preferences and the Opt-out. */
 export const noActiveListsPage = (
   unsubscription: UnsubscribePage,
   stopAllAction: string,
   footer?: PublicPageFooter
-) =>
-  page({
+) => {
+  const locale = unsubscription.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+  const copy = publicPagesCopy(locale);
+
+  return page({
     block: "empty",
     body: h(
       Fragment,
@@ -111,28 +122,35 @@ export const noActiveListsPage = (
       h(
         "p",
         null,
-        `The list this email was sent to is no longer active, so ${unsubscription.organizationName} won’t send emails from it to `,
-        h(Email, { address: unsubscription.email }),
-        " again."
+        ...interpolateNodes(copy.unsubscribe.noActiveListsBody, {
+          email: h(Email, { address: unsubscription.email, key: "email" }),
+          organization: unsubscription.organizationName,
+        })
       ),
-      h(ManagePreferences, { href: unsubscription.preferencesPath }),
+      h(ManagePreferences, { href: unsubscription.preferencesPath, locale }),
       h(StopAllForm, {
         action: stopAllAction,
+        locale,
         organizationName: unsubscription.organizationName,
       })
     ),
     footer,
+    locale,
     sender: unsubscription.organizationName,
-    title: "No active list to unsubscribe from",
+    title: copy.unsubscribe.noActiveListsTitle,
   });
+};
 
 /** Says the Contact is off the Campaign's Lists, and offers their preferences and the Opt-out. */
 export const unsubscribedPage = (
   unsubscription: UnsubscribePage,
   stopAllAction: string,
   footer?: PublicPageFooter
-) =>
-  page({
+) => {
+  const locale = unsubscription.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+  const copy = publicPagesCopy(locale);
+
+  return page({
     block: "empty",
     body: h(
       Fragment,
@@ -140,27 +158,35 @@ export const unsubscribedPage = (
       h(
         "p",
         null,
-        `${unsubscription.organizationName} won’t send ${listsOf(unsubscription.listNames)} to `,
-        h(Email, { address: unsubscription.email }),
-        " again."
+        ...interpolateNodes(copy.unsubscribe.unsubscribedBody, {
+          email: h(Email, { address: unsubscription.email, key: "email" }),
+          lists: formatListNames(unsubscription.listNames, copy),
+          organization: unsubscription.organizationName,
+        })
       ),
-      h(ManagePreferences, { href: unsubscription.preferencesPath }),
+      h(ManagePreferences, { href: unsubscription.preferencesPath, locale }),
       h(StopAllForm, {
         action: stopAllAction,
+        locale,
         organizationName: unsubscription.organizationName,
       })
     ),
     footer,
+    locale,
     sender: unsubscription.organizationName,
-    title: "You’re unsubscribed",
+    title: copy.unsubscribe.unsubscribedTitle,
   });
+};
 
 /** Says the Contact has an Opt-out, and offers their preferences, where they can lift it. */
 export const stoppedAllPage = (
   unsubscription: UnsubscribePage,
   footer?: PublicPageFooter
-) =>
-  page({
+) => {
+  const locale = unsubscription.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+  const copy = publicPagesCopy(locale);
+
+  return page({
     block: "all",
     body: h(
       Fragment,
@@ -168,37 +194,53 @@ export const stoppedAllPage = (
       h(
         "p",
         null,
-        `${unsubscription.organizationName} won’t send newsletters or offers to `,
-        h(Email, { address: unsubscription.email }),
-        " again. Emails about an order or your account may still arrive."
+        ...interpolateNodes(copy.unsubscribe.stoppedAllBody, {
+          email: h(Email, { address: unsubscription.email, key: "email" }),
+          organization: unsubscription.organizationName,
+        })
       ),
-      h(ManagePreferences, { href: unsubscription.preferencesPath })
+      h(ManagePreferences, { href: unsubscription.preferencesPath, locale })
     ),
     footer,
+    locale,
     sender: unsubscription.organizationName,
-    title: `You won’t get marketing email from ${unsubscription.organizationName}`,
+    title: interpolateText(copy.unsubscribe.stoppedAllTitle, {
+      organization: unsubscription.organizationName,
+    }),
   });
+};
 
 /** For a link that was cut short, changed, or no longer names anyone. */
-export const brokenLinkPage = (footer?: PublicPageFooter) =>
-  page({
+export const brokenLinkPage = (
+  footer?: PublicPageFooter,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const copy = publicPagesCopy(locale);
+
+  return page({
     block: "empty",
-    body: h(
-      "p",
-      null,
-      "It may have been cut short when it was copied. Open it again from the email, or use the unsubscribe link in a newer email from the same sender."
-    ),
+    body: h("p", null, copy.unsubscribe.brokenLinkBody),
     footer,
-    title: "This unsubscribe link doesn’t work",
+    locale,
+    title: copy.unsubscribe.brokenLinkTitle,
   });
+};
 
 /** The step a failed page offers to try again. */
 export type FailedStep = "load" | "unsubscribe" | "stop marketing";
 
-const FAILED_TITLES: Readonly<Record<FailedStep, string>> = {
-  load: "This page didn’t load",
-  "stop marketing": "Stopping marketing email didn’t work",
-  unsubscribe: "Unsubscribing didn’t work",
+const failedTitleOf = (step: FailedStep, locale: RecipientLocale) => {
+  const { common } = publicPagesCopy(locale);
+
+  if (step === "load") {
+    return common.pageDidntLoad;
+  }
+
+  if (step === "stop marketing") {
+    return common.stopMarketingFailed;
+  }
+
+  return common.unsubscribeFailed;
 };
 
 /**
@@ -209,21 +251,30 @@ const FAILED_TITLES: Readonly<Record<FailedStep, string>> = {
 export const failedPage = (
   step: FailedStep,
   action: string,
-  footer?: PublicPageFooter
-) =>
-  page({
+  footer?: PublicPageFooter,
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  const copy = publicPagesCopy(locale);
+
+  return page({
     body: h(
       Fragment,
       null,
-      h("p", null, "Nothing changed. Try again in a moment."),
+      h("p", null, copy.common.nothingChanged),
       step === "load"
         ? h(
             LinkButton,
             { className: "mq-public-action", href: action, variant: "primary" },
-            "Try again"
+            copy.common.tryAgain
           )
-        : h(PostButton, { action, label: "Try again", variant: "primary" })
+        : h(PostButton, {
+            action,
+            label: copy.common.tryAgain,
+            variant: "primary",
+          })
     ),
     footer,
-    title: FAILED_TITLES[step],
+    locale,
+    title: failedTitleOf(step, locale),
   });
+};

@@ -1064,14 +1064,18 @@ const SendStepPreviewFrame = ({
 
     return withFooterText(renderMergeTagsText(text, clientContext), {
       addressLine,
+      legalFooter: organization.legalFooter,
+      locale: organization.recipientLocale,
       preferencesUrl: "#",
       unsubscribeUrl: "#",
     });
   }, [
     clientContext,
     format,
+    organization.legalFooter,
     organization.name,
     organization.postalAddress,
+    organization.recipientLocale,
     text,
   ]);
 

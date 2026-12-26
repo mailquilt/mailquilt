@@ -1286,6 +1286,200 @@
         "description": "Sets or updates the physical postal address included in every Campaign footer. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/recipient-settings": {
+      "put": {
+        "tags": ["organizations"],
+        "operationId": "organizations.updateRecipientSettings",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "legalFooter": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recipientLocale": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "de",
+                      "fr",
+                      "fr-CA",
+                      "es",
+                      "it",
+                      "nl",
+                      "pt",
+                      "pt-BR",
+                      "pl",
+                      "cs",
+                      "sk",
+                      "hu",
+                      "ro",
+                      "ca",
+                      "sv",
+                      "nb",
+                      "da",
+                      "fi",
+                      "is",
+                      "et",
+                      "lv",
+                      "lt",
+                      "el",
+                      "bg",
+                      "hr",
+                      "sl",
+                      "sr",
+                      "uk",
+                      "ru",
+                      "tr",
+                      "ar",
+                      "he",
+                      "fa",
+                      "ur",
+                      "ja",
+                      "ko",
+                      "zh-CN",
+                      "zh-TW",
+                      "vi",
+                      "th",
+                      "id",
+                      "ms",
+                      "fil",
+                      "hi",
+                      "bn",
+                      "ta",
+                      "te",
+                      "mr",
+                      "af"
+                    ]
+                  }
+                },
+                "required": ["legalFooter", "recipientLocale"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update recipient language and legal footer",
+        "description": "Sets the Organization's recipient-facing locale (for email footers, confirmation emails, and public pages) and optional statutory legal footer lines. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/tracking-domain": {
       "put": {
         "tags": ["organizations"],
@@ -39714,6 +39908,71 @@
               }
             ]
           },
+          "recipientLocale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "fr-CA",
+              "es",
+              "it",
+              "nl",
+              "pt",
+              "pt-BR",
+              "pl",
+              "cs",
+              "sk",
+              "hu",
+              "ro",
+              "ca",
+              "sv",
+              "nb",
+              "da",
+              "fi",
+              "is",
+              "et",
+              "lv",
+              "lt",
+              "el",
+              "bg",
+              "hr",
+              "sl",
+              "sr",
+              "uk",
+              "ru",
+              "tr",
+              "ar",
+              "he",
+              "fa",
+              "ur",
+              "ja",
+              "ko",
+              "zh-CN",
+              "zh-TW",
+              "vi",
+              "th",
+              "id",
+              "ms",
+              "fil",
+              "hi",
+              "bn",
+              "ta",
+              "te",
+              "mr",
+              "af"
+            ]
+          },
+          "legalFooter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "onboardingGoal": {
             "anyOf": [
               {
@@ -39855,6 +40114,8 @@
           "id",
           "name",
           "postalAddress",
+          "recipientLocale",
+          "legalFooter",
           "onboardingGoal",
           "trackingDomain",
           "trackingDomainVerifiedAt",

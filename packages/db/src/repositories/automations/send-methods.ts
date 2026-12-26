@@ -4,6 +4,7 @@ import type {
   SendStepClaimResult,
   SendStepPreflightResult,
 } from "@repo/core";
+import { resolveRecipientLocale } from "@repo/domain";
 import type {
   AutomationId,
   AutomationTrigger,
@@ -38,8 +39,10 @@ interface ClaimSendSnapshot {
   readonly existing_step_status: string | null;
   readonly has_trigger_list_sub: boolean;
   readonly is_suppressed: boolean;
+  readonly org_legal_footer: string | null;
   readonly org_name: string;
   readonly org_postal_address: string | null;
+  readonly org_recipient_locale: string;
   readonly org_suspended_at: Date | null;
   readonly org_tracking_domain: string | null;
   readonly org_tracking_domain_verified_at: Date | null;
@@ -203,8 +206,10 @@ export const makeSendMethods = (deps: {
           with org as materialized (
             select
               id,
+              legal_footer,
               name,
               postal_address,
+              recipient_locale,
               suspended_at,
               tracking_domain,
               tracking_domain_verified_at
@@ -227,8 +232,10 @@ export const makeSendMethods = (deps: {
             for update of ar
           )
           select
+            o.legal_footer as org_legal_footer,
             o.name as org_name,
             o.postal_address as org_postal_address,
+            o.recipient_locale as org_recipient_locale,
             o.suspended_at as org_suspended_at,
             o.tracking_domain as org_tracking_domain,
             o.tracking_domain_verified_at as org_tracking_domain_verified_at,
@@ -503,8 +510,12 @@ export const makeSendMethods = (deps: {
                 _tag: "claimed",
                 contactEmail,
                 contactFields: contactFieldsMap.get(input.contactId) ?? {},
+                legalFooter: readySnapshot.org_legal_footer,
                 organizationName: readySnapshot.org_name,
                 postalAddress: readySnapshot.org_postal_address,
+                recipientLocale: resolveRecipientLocale(
+                  readySnapshot.org_recipient_locale
+                ),
                 trackingDomain: readySnapshot.org_tracking_domain,
                 trackingDomainVerifiedAt: toNullableUtc(
                   readySnapshot.org_tracking_domain_verified_at

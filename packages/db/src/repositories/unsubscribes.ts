@@ -1,5 +1,5 @@
 import { currentOrganizationId, Unsubscribes } from "@repo/core";
-import { EMPTY_CONSENT_PROOF } from "@repo/domain";
+import { EMPTY_CONSENT_PROOF, resolveRecipientLocale } from "@repo/domain";
 import type {
   AutomationRunId,
   CampaignId,
@@ -15,6 +15,7 @@ import { contactConsentEvents, contacts } from "../schema.ts";
 
 interface UnsubscriptionRow {
   readonly organization_name: string;
+  readonly recipient_locale: string;
   readonly email: string;
   readonly list_names: readonly string[];
   readonly opt_out_on_unsubscribe: boolean;
@@ -29,6 +30,7 @@ interface UnsubscribeRecipientRow {
 
 interface AutomationUnsubscriptionRow {
   readonly organization_name: string;
+  readonly recipient_locale: string;
   readonly email: string;
   readonly trigger_list_id: string | null;
   readonly trigger_list_name: string | null;
@@ -176,6 +178,7 @@ export const UnsubscribesLive = Layer.effect(
       db.execute<AutomationUnsubscriptionRow>(sql`
         select
           o.name as organization_name,
+          o.recipient_locale,
           c.email,
           case
             when av.trigger->>'kind' = 'list_joined' then av.trigger->>'listId'
@@ -219,6 +222,7 @@ export const UnsubscribesLive = Layer.effect(
           const { rows } = yield* db.execute<UnsubscriptionRow>(sql`
             select
               o.name as organization_name,
+              o.recipient_locale,
               c.email,
               array(
                 select l.name from campaign_lists cl
@@ -263,6 +267,7 @@ export const UnsubscribesLive = Layer.effect(
             optOutOnUnsubscribe: row.opt_out_on_unsubscribe,
             optedOut: row.opted_out,
             organizationName: row.organization_name,
+            recipientLocale: resolveRecipientLocale(row.recipient_locale),
             subscribed: row.subscribed,
           }));
         }).pipe(Effect.orDie),
@@ -472,6 +477,7 @@ export const UnsubscribesLive = Layer.effect(
               optOutOnUnsubscribe: !isListTriggered,
               optedOut: row.opted_out,
               organizationName: row.organization_name,
+              recipientLocale: resolveRecipientLocale(row.recipient_locale),
               subscribed:
                 isListTriggered &&
                 row.trigger_subscription_status !== "unsubscribed",

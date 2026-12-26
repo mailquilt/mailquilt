@@ -1467,6 +1467,18 @@ export const ENDPOINT_MATRIX = {
         payload: { postalAddress: "14 Mill Lane, Bristol" },
       }),
   },
+  "PUT /api/organizations/:organizationId/recipient-settings": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.organizations.updateRecipientSettings({
+        params: { organizationId },
+        payload: {
+          legalFooter: "Angaben gemäß § 5 DDG",
+          recipientLocale: "de",
+        },
+      }),
+  },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId":
     {
       access: "session-only",

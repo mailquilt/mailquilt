@@ -9,6 +9,7 @@ import {
   newContactId,
   newSubscriptionId,
   OrganizationIdSchema,
+  resolveRecipientLocale,
   SignupFormSlugTaken,
 } from "@repo/domain";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
@@ -98,6 +99,7 @@ export const SignupFormsLive = Layer.effect(
               listName: lists.name,
               organizationId: lists.organizationId,
               organizationName: organizations.name,
+              recipientLocale: organizations.recipientLocale,
               slug: lists.signupFormSlug,
               successMessage: lists.signupFormSuccessMessage,
             })
@@ -131,6 +133,7 @@ export const SignupFormsLive = Layer.effect(
             listName: row.listName,
             organizationId: OrganizationIdSchema.make(row.organizationId),
             organizationName: row.organizationName,
+            recipientLocale: resolveRecipientLocale(row.recipientLocale),
             slug: row.slug,
             successMessage: row.successMessage,
           });

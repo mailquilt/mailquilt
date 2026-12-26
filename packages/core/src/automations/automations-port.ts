@@ -28,6 +28,7 @@ import type {
   ContactFields,
   ContactId,
   ContactNotFound,
+  RecipientLocale,
   EventId,
   EventPropertiesRecord,
   ListId,
@@ -152,8 +153,10 @@ export type SendStepClaimResult =
       readonly _tag: "claimed";
       readonly contactEmail: string;
       readonly contactFields: ContactFields;
+      readonly legalFooter?: string | null | undefined;
       readonly organizationName: string;
       readonly postalAddress: string | null;
+      readonly recipientLocale?: RecipientLocale | undefined;
       readonly trackingDomain: string | null;
       readonly trackingDomainVerifiedAt: DateTime.Utc | null;
     }

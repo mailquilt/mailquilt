@@ -368,6 +368,10 @@ export const organizations = pgTable(
     ),
     /** Where it can be reached by post; every Campaign ends with it. `null` until a member adds it. */
     postalAddress: text("postal_address"),
+    /** Recipient-facing BCP-47 locale for email footers, confirmation emails, and public pages. */
+    recipientLocale: text("recipient_locale").notNull().default("en"),
+    /** Optional statutory legal disclosure text appended to marketing and confirmation emails. */
+    legalFooter: text("legal_footer"),
     /** Optional onboarding goal picked during setup, or `null` when skipped. */
     onboardingGoal: text("onboarding_goal"),
     /** Custom hostname for open and click tracking links, or `null` when unset. */
@@ -404,6 +408,14 @@ export const organizations = pgTable(
     check(
       "organizations_onboarding_goal_check",
       sql`${table.onboardingGoal} is null or ${table.onboardingGoal} in ('migrate_list', 'start_newsletter', 'client_brands', 'transactional_api')`
+    ),
+    check(
+      "organizations_recipient_locale_check",
+      sql`${table.recipientLocale} ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$' and char_length(${table.recipientLocale}) <= 35`
+    ),
+    check(
+      "organizations_legal_footer_check",
+      sql`${table.legalFooter} is null or (char_length(${table.legalFooter}) > 0 and char_length(${table.legalFooter}) <= 2000)`
     ),
     check(
       "organizations_suspension_pair_check",

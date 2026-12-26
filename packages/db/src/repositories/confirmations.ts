@@ -3,6 +3,7 @@ import {
   EMPTY_CONSENT_PROOF,
   newSuppressionId,
   ProviderConnectionIdSchema,
+  resolveRecipientLocale,
   SubscriptionStatusSchema,
 } from "@repo/domain";
 import { and, eq, sql } from "drizzle-orm";
@@ -21,12 +22,15 @@ interface ConfirmationRow {
   readonly email: string;
   readonly status: string;
   readonly opted_out: boolean;
+  readonly recipient_locale: string;
 }
 
 interface PendingConfirmationRow {
   readonly email: string;
   readonly organization_name: string;
   readonly postal_address: string | null;
+  readonly legal_footer: string | null;
+  readonly recipient_locale: string;
   readonly list_name: string;
   readonly subject: string;
   readonly body: string;
@@ -190,6 +194,7 @@ export const ConfirmationsLive = Layer.effect(
           const { rows } = yield* db.execute<ConfirmationRow>(sql`
             select
               o.name as organization_name,
+              o.recipient_locale,
               l.name as list_name,
               c.email,
               s.status,
@@ -214,6 +219,7 @@ export const ConfirmationsLive = Layer.effect(
             listName: row.list_name,
             optedOut: row.opted_out,
             organizationName: row.organization_name,
+            recipientLocale: resolveRecipientLocale(row.recipient_locale),
             status: yield* decodeStatus(row.status),
           });
         }).pipe(Effect.orDie),
@@ -227,6 +233,8 @@ export const ConfirmationsLive = Layer.effect(
               c.email,
               o.name as organization_name,
               o.postal_address,
+              o.legal_footer,
+              o.recipient_locale,
               l.name as list_name,
               l.confirmation_subject as subject,
               l.confirmation_body as body,
@@ -261,6 +269,7 @@ export const ConfirmationsLive = Layer.effect(
             body: row.body,
             buttonLabel: row.button_label,
             email: row.email,
+            legalFooter: row.legal_footer,
             listName: row.list_name,
             organizationName: row.organization_name,
             postalAddress: row.postal_address,
@@ -268,6 +277,7 @@ export const ConfirmationsLive = Layer.effect(
               row.provider_connection_id === null
                 ? null
                 : ProviderConnectionIdSchema.make(row.provider_connection_id),
+            recipientLocale: resolveRecipientLocale(row.recipient_locale),
             subject: row.subject,
           }));
         }).pipe(Effect.orDie),

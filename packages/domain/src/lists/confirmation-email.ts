@@ -1,5 +1,12 @@
 import { Schema } from "effect";
 
+import { normalizeLegalFooter } from "../campaigns/campaign-footer.ts";
+import { RECIPIENT_CONFIRMATION_EMAIL_COPY } from "../i18n/confirmation-email-copy.ts";
+import {
+  DEFAULT_RECIPIENT_LOCALE,
+  textDirectionOf,
+} from "../i18n/recipient-locales.ts";
+import type { RecipientLocale } from "../i18n/recipient-locales.ts";
 import { ProviderConnectionIdSchema } from "../ids.ts";
 import { escapeHtml } from "../shared/html-scan.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
@@ -80,6 +87,39 @@ export const ConfirmationEmailInput = Schema.Struct({
   ),
 });
 
+/**
+ * Resolves a List's confirmation email copy for `locale`: any field still set
+ * to the built-in English default is translated to `locale`, while custom text
+ * written by the member is preserved verbatim.
+ */
+export const resolveConfirmationEmailCopy = (
+  input: {
+    readonly body: string;
+    readonly buttonLabel: string;
+    readonly subject: string;
+  },
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => {
+  if (locale === DEFAULT_RECIPIENT_LOCALE) {
+    return input;
+  }
+
+  const localized = RECIPIENT_CONFIRMATION_EMAIL_COPY[locale];
+
+  return {
+    body:
+      input.body === DEFAULT_CONFIRMATION_BODY ? localized.body : input.body,
+    buttonLabel:
+      input.buttonLabel === DEFAULT_CONFIRMATION_BUTTON_LABEL
+        ? localized.buttonLabel
+        : input.buttonLabel,
+    subject:
+      input.subject === DEFAULT_CONFIRMATION_SUBJECT
+        ? localized.subject
+        : input.subject,
+  };
+};
+
 /** What a confirmation email renders from. */
 export interface ConfirmationEmailContent {
   readonly organizationName: string;
@@ -88,6 +128,8 @@ export interface ConfirmationEmailContent {
   readonly buttonLabel: string;
   readonly confirmUrl: string;
   readonly addressLine: string | null;
+  readonly legalFooter?: string | null | undefined;
+  readonly locale?: RecipientLocale | undefined;
 }
 
 const PARAGRAPH_BREAK = /\r?\n(?:\s*\r?\n)+/u;
@@ -109,32 +151,48 @@ const renderParagraphs = (body: string) =>
 
 /**
  * The HTML part of a double opt-in confirmation email. Every user-entered
- * string is escaped.
+ * string is escaped, and `lang`/`dir` attributes match the Organization's
+ * recipient locale.
  */
 export const confirmationEmailHtml = (content: ConfirmationEmailContent) => {
+  const locale = content.locale ?? DEFAULT_RECIPIENT_LOCALE;
+  const dir = textDirectionOf(locale);
+  const copy = RECIPIENT_CONFIRMATION_EMAIL_COPY[locale];
   const escapedUrl = escapeHtml(content.confirmUrl);
+  const legalLines = normalizeLegalFooter(content.legalFooter);
+
+  const rtlContainerStyle =
+    dir === "rtl" ? "direction:rtl;text-align:right;" : "";
 
   const address =
     content.addressLine === null
       ? ""
       : `<p style="margin:24px 0 0;${FONT}font-size:13px;line-height:1.5;color:#52525b">${escapeHtml(content.addressLine)}</p>`;
 
+  const legal =
+    legalLines === null
+      ? ""
+      : `<p style="margin:${content.addressLine === null ? "24px" : "8px"} 0 0;${FONT}font-size:13px;line-height:1.5;color:#52525b">${legalLines.map(escapeHtml).join("<br>")}</p>`;
+
   return [
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"></head>',
-    `<body style="margin:0;padding:32px 16px;background:#ffffff;${FONT}color:#111113">`,
-    '<div style="max-width:560px;margin:0 auto">',
+    `<!doctype html><html lang="${locale}" dir="${dir}"><head><meta charset="utf-8"></head>`,
+    `<body dir="${dir}" style="margin:0;padding:32px 16px;background:#ffffff;${FONT}color:#111113">`,
+    `<div style="max-width:560px;margin:0 auto;${rtlContainerStyle}">`,
     `<p style="margin:0 0 8px;${FONT}font-size:14px;line-height:1.4;color:#52525b">${escapeHtml(content.organizationName)}</p>`,
     `<h1 style="margin:0 0 20px;${FONT}font-size:22px;line-height:1.3;color:#111113">${escapeHtml(content.listName)}</h1>`,
     renderParagraphs(content.body),
     `<p style="margin:24px 0"><a href="${escapedUrl}" style="display:inline-block;padding:12px 20px;background:#111113;color:#ffffff;text-decoration:none;border-radius:6px;${FONT}font-size:15px;font-weight:600">${escapeHtml(content.buttonLabel)}</a></p>`,
-    `<p style="margin:16px 0 0;${FONT}font-size:13px;line-height:1.5;color:#52525b;word-break:break-all">Or open this link in your browser:<br><a href="${escapedUrl}" style="color:#52525b">${escapedUrl}</a></p>`,
+    `<p style="margin:16px 0 0;${FONT}font-size:13px;line-height:1.5;color:#52525b;word-break:break-all">${escapeHtml(copy.browserLinkHint)}<br><a href="${escapedUrl}" style="color:#52525b;direction:ltr;unicode-bidi:embed">${escapedUrl}</a></p>`,
     address,
+    legal,
     "</div></body></html>",
   ].join("");
 };
 
 /** The plain-text part of a double opt-in confirmation email. */
 export const confirmationEmailText = (content: ConfirmationEmailContent) => {
+  const legalLines = normalizeLegalFooter(content.legalFooter);
+
   const parts = [
     `${content.organizationName} — ${content.listName}`,
     "",
@@ -146,6 +204,10 @@ export const confirmationEmailText = (content: ConfirmationEmailContent) => {
 
   if (content.addressLine !== null) {
     parts.push("", content.addressLine);
+  }
+
+  if (legalLines !== null) {
+    parts.push("", legalLines.join("\n"));
   }
 
   return parts.join("\n");
