@@ -5,6 +5,7 @@ import {
   deleteTemplate,
   getTemplate,
   getTemplateVersion,
+  importTemplate,
   listTemplates,
   listTemplateVersions,
   publishTemplate,
@@ -42,6 +43,14 @@ export const TemplatesHandlers = HttpApiBuilder.group(
       )
       .handle("create", ({ params, payload }) =>
         createTemplate(payload).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: TEMPLATE_WRITE_SCOPE,
+          })
+        )
+      )
+      .handle("import", ({ params, payload }) =>
+        importTemplate(payload).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: TEMPLATE_WRITE_SCOPE,

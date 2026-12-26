@@ -151,6 +151,7 @@ export {
   deleteTemplate,
   getTemplate,
   getTemplateVersion,
+  importTemplate,
   listTemplates,
   listTemplateVersions,
   publishTemplate,

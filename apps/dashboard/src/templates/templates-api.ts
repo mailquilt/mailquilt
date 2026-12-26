@@ -10,6 +10,8 @@ import type {
   Template,
   TemplateDraft,
   TemplateId,
+  TemplateImportRequest,
+  TemplateImportResult,
   TemplateSummary,
   TemplateUpdateDraft,
   TemplateVersionId,
@@ -183,6 +185,36 @@ export const useCreateTemplate = (organizationId: OrganizationId) => {
         queryClient,
         templateKey(organizationId, created.id),
         created
+      );
+      void queryClient.invalidateQueries({
+        queryKey: pagesKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: allTemplatesKey(organizationId),
+      });
+      invalidateSidebarCounts(queryClient, organizationId);
+    },
+  });
+};
+
+/** Imports an HTML or MJML Template (dry-run or save) and updates the query cache on save. */
+export const useImportTemplate = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: typeof TemplateImportRequest.Type) =>
+      callApi((client) =>
+        client.templates.import({ params: { organizationId }, payload })
+      ),
+    onSuccess: async (result: TemplateImportResult) => {
+      if (result.template === null) {
+        return;
+      }
+
+      await updateQueryData(
+        queryClient,
+        templateKey(organizationId, result.template.id),
+        result.template
       );
       void queryClient.invalidateQueries({
         queryKey: pagesKey(organizationId),

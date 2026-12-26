@@ -1443,3 +1443,23 @@ export {
 } from "./billing/billing-errors.ts";
 
 export type { PlanVolumeLimitScope } from "./billing/billing-errors.ts";
+
+export {
+  importTemplateSource,
+  TemplateImportReport,
+  TemplateImportRequest,
+  TemplateImportResult,
+} from "./templates/template-importer.ts";
+
+/**
+ * Required by `@repo/contract` declaration portability for `TemplateImportReport.warnings`.
+ *
+ * @public
+ */
+export { TemplateImportWarning } from "./templates/template-importer.ts";
+
+export type {
+  TemplateImportDetectedPlatform,
+  TemplateImportFormat,
+  TemplateImportPlatform,
+} from "./templates/template-importer.ts";

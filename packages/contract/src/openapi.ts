@@ -166,6 +166,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["templates.createCampaign", requireScope("campaigns:write")],
   ["templates.get", requireAnyScope("templates:read", "campaigns:read")],
   ["templates.getVersion", requireAnyScope("templates:read", "campaigns:read")],
+  ["templates.import", requireAnyScope("templates:write", "campaigns:write")],
   ["templates.list", requireAnyScope("templates:read", "campaigns:read")],
   [
     "templates.listVersions",
@@ -1745,6 +1746,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Creates a reusable Template storing its editor document or source alongside rendered HTML and generated plain text (up to 256 KiB rendered HTML, 512 KiB visual document or MJML source, 256 KiB plain text, and 900 KiB combined UTF-8 JSON within the 1 MiB content-route JSON body limit).",
       summary: "Create a Template",
+    },
+  ],
+  [
+    "templates.import",
+    {
+      description:
+        "Sanitizes and converts legacy Mailchimp, Klaviyo, or generic HTML/MJML template source into Mailquilt's Liquid syntax (up to 256 KiB HTML or 512 KiB MJML within the 1 MiB content-route JSON body limit). Supports `dryRun: true` to inspect conversion warnings without creating a Template, or save mode returning both the created draft Template and the conversion report.",
+      summary: "Import an HTML or MJML Template",
     },
   ],
   [

@@ -904,4 +904,133 @@ layer(TestApp, { timeout: "120 seconds" })("templates", (it) => {
         }
       })
   );
+
+  it.effect(
+    "imports Mailchimp HTML and MJML templates in dry-run and save modes with >64 KiB body support and sanitization",
+    () =>
+      Effect.gen(function* testTemplateMigrationImport() {
+        const cookie = yield* signedInPerson;
+        const client = yield* clientWithCookie(cookie);
+
+        const organization = yield* client.organizations.create({
+          payload: { name: "Import Migration Org" },
+        });
+
+        const params = { organizationId: organization.id };
+
+        const mailchimpHtml = `<!DOCTYPE html>
+<html>
+<head><title>Welcome *|FNAME|*</title><script>alert(1)</script></head>
+<body>
+  <div class="mcnPreviewText" style="display:none;max-height:0;overflow:hidden;">Sneak peek</div>
+  <img src="https://mcusercontent.com/org/hero.png" alt="Hero" />
+  <p>Hello *|TITLE:FNAME|*!</p>
+  <a href="*|UNSUB|*">Unsubscribe</a>
+  <p>*|MC:TOC|*</p>
+</body>
+</html>`;
+
+        const preview = yield* client.templates.import({
+          params,
+          payload: {
+            dryRun: true,
+            format: "html",
+            platform: "auto",
+            source: mailchimpHtml,
+          },
+        });
+
+        assert.isNull(preview.template);
+        assert.strictEqual(preview.report.detectedPlatform, "mailchimp");
+        assert.strictEqual(preview.report.name, "Welcome {{ first_name }}");
+        assert.strictEqual(preview.report.subject, "Welcome {{ first_name }}");
+        assert.strictEqual(preview.report.preheader, "Sneak peek");
+        assert.strictEqual(preview.report.strippedElementCount, 1);
+        assert.strictEqual(preview.report.externalImageCount, 1);
+        assert.strictEqual(preview.report.convertedTagCount, 2);
+        assert.notInclude(preview.report.html, "<script>");
+
+        const beforeSave = yield* client.templates.list({ params, query: {} });
+
+        assert.strictEqual(beforeSave.total, 0);
+
+        const savedHtml = yield* client.templates.import({
+          params,
+          payload: {
+            dryRun: false,
+            format: "html",
+            name: "Imported Welcome",
+            platform: "mailchimp",
+            source: mailchimpHtml,
+          },
+        });
+
+        assert.isNotNull(savedHtml.template);
+        assert.strictEqual(savedHtml.template?.name, "Imported Welcome");
+        assert.strictEqual(savedHtml.template?.format, "html");
+        assert.include(
+          savedHtml.template?.html ?? "",
+          "{{ first_name | capitalize }}"
+        );
+        assert.include(savedHtml.template?.text ?? "", "Hello");
+
+        const largeMjml = `<mjml><mj-head><mj-title>Big MJML</mj-title></mj-head><mj-body><mj-section><mj-column><mj-text>${"a".repeat(80 * 1024)} {{ person.first_name }}</mj-text></mj-column></mj-section></mj-body></mjml>`;
+
+        const savedMjml = yield* client.templates.import({
+          params,
+          payload: {
+            format: "mjml",
+            platform: "klaviyo",
+            source: largeMjml,
+          },
+        });
+
+        assert.isNotNull(savedMjml.template);
+        assert.strictEqual(savedMjml.template?.format, "mjml");
+        assert.include(savedMjml.template?.mjml ?? "", "{{ first_name }}");
+
+        const emptyAfterSanitize = yield* Effect.flip(
+          client.templates.import({
+            params,
+            payload: {
+              format: "html",
+              source: "<script>alert(1)</script>",
+            },
+          })
+        );
+
+        assert.strictEqual(emptyAfterSanitize._tag, "InvalidTemplateContent");
+
+        const oversizedCombinedDryRun = yield* Effect.flip(
+          client.templates.import({
+            params,
+            payload: {
+              compiledHtml: `<p>${"b".repeat(220 * 1024)}</p>`,
+              dryRun: true,
+              format: "mjml",
+              source: `<mjml><mj-body><mj-text>${"a".repeat(500 * 1024)}</mj-text></mj-body></mjml>`,
+            },
+          })
+        );
+
+        assert.strictEqual(
+          oversizedCombinedDryRun._tag,
+          "InvalidTemplateContent"
+        );
+
+        const over1M = yield* request(
+          "POST",
+          `/api/organizations/${params.organizationId}/templates/import`,
+          {
+            body: {
+              format: "html",
+              source: `<p>${"z".repeat(1025 * 1024)}</p>`,
+            },
+            headers: { cookie },
+          }
+        );
+
+        assert.strictEqual(over1M.status, 413);
+      })
+  );
 });
