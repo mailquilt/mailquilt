@@ -39,8 +39,10 @@ const LIST_CLASS_NAME_PROP = /\blistClassName\s*=/u;
 const SMALL_INPUT_SIZE =
   /\bsize\s*=\s*(?:"(?:sm|xs)"|'(?:sm|xs)'|\{\s*["'](?:sm|xs)["']\s*\})/u;
 
-const TOUCH_TEXT_LG = /\bmax-sm:text-lg\b/u;
-const TOUCH_HEIGHT_11 = /\b(?:max-sm|pointer-coarse):h-11\b/u;
+const MAX_SM_TEXT_LG = /\bmax-sm:text-lg\b/u;
+const MAX_SM_HEIGHT_11 = /\bmax-sm:h-11\b/u;
+const POINTER_COARSE_TEXT_LG = /\bpointer-coarse:text-lg\b/u;
+const POINTER_COARSE_HEIGHT_11 = /\bpointer-coarse:h-11\b/u;
 
 const CARD_APPEARANCE =
   /\bappearance\s*=\s*(?:"card"|'card'|\{\s*["']card["']\s*\})/u;
@@ -327,18 +329,25 @@ describe("Dashboard design-system invariants", () => {
     expect(violations).toStrictEqual([]);
   });
 
-  it("sets an explicit 44px touch height on every small <Input> using max-sm:text-lg (preventing 16px clipping)", () => {
+  it("pairs each touch text-lg variant on small <Input>s with its matching 44px touch height (preventing 16px clipping)", () => {
     const violations: string[] = [];
 
     for (const file of readDashboardSourceFiles()) {
       const code = file.content.replaceAll(JS_COMMENTS, "");
 
       for (const { tag } of extractOpeningTags(code, KUMO_INPUT_TAG_START)) {
-        if (
-          SMALL_INPUT_SIZE.test(tag) &&
-          TOUCH_TEXT_LG.test(tag) &&
-          !TOUCH_HEIGHT_11.test(tag)
-        ) {
+        if (!SMALL_INPUT_SIZE.test(tag)) {
+          continue;
+        }
+
+        const missingMaxSmHeight =
+          MAX_SM_TEXT_LG.test(tag) && !MAX_SM_HEIGHT_11.test(tag);
+
+        const missingPointerCoarseHeight =
+          POINTER_COARSE_TEXT_LG.test(tag) &&
+          !POINTER_COARSE_HEIGHT_11.test(tag);
+
+        if (missingMaxSmHeight || missingPointerCoarseHeight) {
           violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
         }
       }

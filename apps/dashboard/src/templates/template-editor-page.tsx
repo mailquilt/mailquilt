@@ -1297,7 +1297,7 @@ const StudioTopBar = ({
   const copyIdButton =
     savedId === null ? null : (
       <InlineCopyText
-        className="h-8 shrink-0 rounded-md bg-kumo-control px-2.5 text-xs font-medium text-kumo-strong ring-1 ring-kumo-line hover:bg-kumo-tint max-sm:h-9 [&_svg]:opacity-100"
+        className="h-8 shrink-0 rounded-md bg-kumo-control px-2.5 text-xs font-medium text-kumo-strong ring-1 ring-kumo-line hover:bg-kumo-tint max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base [&_svg]:opacity-100 pointer-coarse:[&>span]:text-base"
         labels={{
           copied: "Copied",
           copyAction: `Copy template ID ${savedId}`,
@@ -1348,7 +1348,7 @@ const StudioTopBar = ({
           <BusyButton
             busy={saving}
             busyLabel="Saving…"
-            className="h-8 shrink-0 max-sm:h-11 max-sm:text-base pointer-coarse:h-11"
+            className="h-8 shrink-0 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
             onClick={onSave}
             size="sm"
             type="button"

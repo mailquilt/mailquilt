@@ -868,7 +868,7 @@ const DetailHeaderActions = ({
           <BusyButton
             busy={pausing}
             busyLabel="Pausing…"
-            className="hidden h-8 max-sm:h-11 max-sm:text-base sm:inline-flex"
+            className="hidden h-8 sm:inline-flex"
             onClick={onPause}
             size="sm"
             type="button"
@@ -1377,7 +1377,7 @@ const AutomationViewTabs = ({
   return (
     <div
       aria-label="Automation views"
-      className="mq-auto-tabs h-8"
+      className="mq-auto-tabs h-8 max-sm:h-11"
       role="tablist"
     >
       <button
