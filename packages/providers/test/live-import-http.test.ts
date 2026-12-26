@@ -168,7 +168,11 @@ describe(nodePinnedHttpsRequest, () => {
             vendorLabel: "listmonk",
           });
 
-          assert.deepStrictEqual(ok, { body: '{"ok":true}', status: 200 });
+          assert.deepStrictEqual(ok, {
+            body: '{"ok":true}',
+            contentType: "application/json",
+            status: 200,
+          });
         } finally {
           yield* server.close();
         }
