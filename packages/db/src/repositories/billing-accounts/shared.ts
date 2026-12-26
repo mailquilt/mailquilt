@@ -12,6 +12,9 @@ import {
   organizationLimitFor,
   perOrganizationMonthlySendLimitFor,
   PlanSchema,
+  planSupportsExtraBurstBlocks,
+  planSupportsExtraOrganizations,
+  planSupportsExtraVolumeBlocks,
   READ_ONLY_RETENTION_DAYS,
 } from "@repo/domain";
 import type { BillingStatus, Plan, ReadOnlyReminderDay } from "@repo/domain";
@@ -84,6 +87,7 @@ export interface RawBillingAccountRow {
   readonly billingInterval: string;
   readonly createdAt: Date;
   readonly deleteAfter: Date | null;
+  readonly extraBurstBlocks: number;
   readonly extraOrganizations: number;
   readonly extraVolumeBlocks: number;
   readonly firstSendAt: Date | null;
@@ -114,6 +118,7 @@ export const buildBillingAccountPayload = (
 
     const limitsInput = {
       betaMonthlyLimit: row.betaMonthlyLimit,
+      extraBurstBlocks: row.extraBurstBlocks,
       extraVolumeBlocks: row.extraVolumeBlocks,
       plan,
       status,
@@ -124,6 +129,7 @@ export const buildBillingAccountPayload = (
       billingInterval: row.billingInterval,
       createdAt: DateTime.fromDateUnsafe(row.createdAt),
       deleteAfter: toNullableUtc(row.deleteAfter),
+      extraBurstBlocks: row.extraBurstBlocks,
       extraOrganizations: row.extraOrganizations,
       extraVolumeBlocks: row.extraVolumeBlocks,
       firstSendAt: toNullableUtc(row.firstSendAt),
@@ -163,6 +169,7 @@ export const buildBillingAccountPayload = (
 export const redactBillingAccountPayloadForNonOwner = <
   T extends {
     readonly betaMonthlyLimit: number | null;
+    readonly extraBurstBlocks: number;
     readonly extraOrganizations: number;
     readonly extraVolumeBlocks: number;
     readonly firstSendAt: DateTime.Utc | null;
@@ -184,14 +191,15 @@ export const redactBillingAccountPayloadForNonOwner = <
     return payload;
   }
 
-  const preserveSingleOrgScaleVolume =
-    payload.plan === "scale" &&
+  const preserveSingleOrgAddOns =
+    payload.plan !== "agency" &&
     payload.perOrganizationMonthlySendLimit === null &&
     payload.organizationCount <= 1;
 
-  const monthlySendLimit = preserveSingleOrgScaleVolume
+  const monthlySendLimit = preserveSingleOrgAddOns
     ? monthlySendLimitFor({
         betaMonthlyLimit: payload.betaMonthlyLimit,
+        extraBurstBlocks: payload.extraBurstBlocks,
         extraVolumeBlocks: payload.extraVolumeBlocks,
         plan: payload.plan,
         status: payload.status,
@@ -199,6 +207,7 @@ export const redactBillingAccountPayloadForNonOwner = <
     : (payload.perOrganizationMonthlySendLimit ??
       monthlySendLimitFor({
         betaMonthlyLimit: payload.betaMonthlyLimit,
+        extraBurstBlocks: 0,
         extraVolumeBlocks: 0,
         plan: payload.plan,
         status: payload.status,
@@ -206,10 +215,9 @@ export const redactBillingAccountPayloadForNonOwner = <
 
   return {
     ...payload,
+    extraBurstBlocks: preserveSingleOrgAddOns ? payload.extraBurstBlocks : 0,
     extraOrganizations: 0,
-    extraVolumeBlocks: preserveSingleOrgScaleVolume
-      ? payload.extraVolumeBlocks
-      : 0,
+    extraVolumeBlocks: preserveSingleOrgAddOns ? payload.extraVolumeBlocks : 0,
     firstSendAt: null,
     highVolumeVerificationRequestedAt: null,
     highVolumeVerifiedAt: null,
@@ -257,10 +265,16 @@ export const dueReminderDayFor = (readOnlySince: Date, now: DateTime.Utc) => {
 export const normalizedAddOnsForPlan = (
   plan: Plan,
   extraOrganizations: number,
+  extraBurstBlocks: number,
   extraVolumeBlocks: number
 ) => ({
-  extraOrganizations: plan === "agency" ? extraOrganizations : 0,
-  extraVolumeBlocks: plan === "pro" ? 0 : extraVolumeBlocks,
+  extraBurstBlocks: planSupportsExtraBurstBlocks(plan) ? extraBurstBlocks : 0,
+  extraOrganizations: planSupportsExtraOrganizations(plan)
+    ? extraOrganizations
+    : 0,
+  extraVolumeBlocks: planSupportsExtraVolumeBlocks(plan)
+    ? extraVolumeBlocks
+    : 0,
 });
 
 export const betaUpdateFor = (
@@ -452,6 +466,7 @@ export const makeBillingSharedQueries = (db: EffectPgDatabase) => {
 
       const limits = {
         betaMonthlyLimit: accountRow.betaMonthlyLimit,
+        extraBurstBlocks: accountRow.extraBurstBlocks,
         extraVolumeBlocks: accountRow.extraVolumeBlocks,
         plan,
         status,

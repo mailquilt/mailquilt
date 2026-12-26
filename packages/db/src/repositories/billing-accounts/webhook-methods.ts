@@ -168,10 +168,11 @@ export const makeBillingWebhookMethods = (deps: {
       const nextInterval = event.billingInterval ?? target.billingInterval;
 
       const nextAddOns = isFreshCheckoutActivation
-        ? { extraOrganizations: 0, extraVolumeBlocks: 0 }
+        ? { extraBurstBlocks: 0, extraOrganizations: 0, extraVolumeBlocks: 0 }
         : normalizedAddOnsForPlan(
             nextPlan,
             target.extraOrganizations,
+            target.extraBurstBlocks,
             target.extraVolumeBlocks
           );
 
@@ -186,6 +187,7 @@ export const makeBillingWebhookMethods = (deps: {
                 betaMonthlyLimit: null,
                 billingInterval: nextInterval,
                 deleteAfter: null,
+                extraBurstBlocks: nextAddOns.extraBurstBlocks,
                 extraOrganizations: nextAddOns.extraOrganizations,
                 extraVolumeBlocks: nextAddOns.extraVolumeBlocks,
                 graceEndsAt: null,
@@ -199,6 +201,7 @@ export const makeBillingWebhookMethods = (deps: {
               }
             : {
                 billingInterval: nextInterval,
+                extraBurstBlocks: nextAddOns.extraBurstBlocks,
                 extraOrganizations: nextAddOns.extraOrganizations,
                 extraVolumeBlocks: nextAddOns.extraVolumeBlocks,
                 plan: nextPlan,

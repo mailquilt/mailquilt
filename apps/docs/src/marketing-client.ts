@@ -468,7 +468,8 @@ const initHomeEconomics = (signal: AbortSignal) => {
     }
 
     if (scaleNoteEl) {
-      scaleNoteEl.hidden = bill.planTier !== "scale";
+      scaleNoteEl.hidden =
+        bill.planTier !== "scale" && bill.extraBurstBlocks === 0;
     }
 
     if (barMq && barCombined) {
@@ -746,35 +747,72 @@ const initPricingCalculators = (signal: AbortSignal) => {
       ...billingRoot.querySelectorAll<HTMLButtonElement>("[data-cycle]"),
     ];
 
-    const billingLive = document.querySelector<HTMLElement>(
-      "[data-billing-live]"
-    );
+    const syncPlanCards = (isAnnual: boolean) => {
+      const prices: readonly (readonly [string, string])[] = [
+        [
+          '[data-plan-price="starter"]',
+          `$${isAnnual ? PRICING.starterAnnualMonthly : PRICING.starterMonthly}`,
+        ],
+        [
+          '[data-plan-price="pro"]',
+          `$${isAnnual ? PRICING.proAnnualMonthly : PRICING.proMonthly}`,
+        ],
+        [
+          '[data-plan-price="scale"]',
+          `$${isAnnual ? PRICING.scaleAnnualMonthly : PRICING.scaleMonthly}`,
+        ],
+        [
+          '[data-plan-price="agency"]',
+          `$${isAnnual ? PRICING.agencyAnnualMonthly : PRICING.agencyMonthly}`,
+        ],
+      ];
 
-    const proPrice = document.querySelector<HTMLElement>(
-      '[data-plan-price="pro"]'
-    );
+      for (const [selector, text] of prices) {
+        setText(document, selector, text);
+      }
 
-    const scalePrice = document.querySelector<HTMLElement>(
-      '[data-plan-price="scale"]'
-    );
+      for (const unit of document.querySelectorAll<HTMLElement>(
+        "[data-plan-unit]"
+      )) {
+        unit.textContent = isAnnual ? "/ mo billed annually" : "/ mo";
+      }
 
-    const agencyPrice = document.querySelector<HTMLElement>(
-      '[data-plan-price="agency"]'
-    );
-
-    const units = [
-      ...document.querySelectorAll<HTMLElement>("[data-plan-unit]"),
-    ];
-
-    const proSub = document.querySelector<HTMLElement>('[data-plan-sub="pro"]');
-
-    const scaleSub = document.querySelector<HTMLElement>(
-      '[data-plan-sub="scale"]'
-    );
-
-    const agencySub = document.querySelector<HTMLElement>(
-      '[data-plan-sub="agency"]'
-    );
+      setText(
+        document,
+        '[data-plan-sub="starter"]',
+        isAnnual
+          ? `$${PRICING.starterAnnualYearly}/yr (${PRICING.annualMonthsFree} months free) · ${PRICING.trialDaysAtLaunch}-day free trial`
+          : `${PRICING.trialDaysAtLaunch}-day free trial · No credit card required`
+      );
+      setText(
+        document,
+        '[data-plan-sub="pro"]',
+        isAnnual
+          ? `$${PRICING.proAnnualYearly}/yr (${PRICING.annualMonthsFree} months free) · Includes ${PRICING.proIncludedOrgs} Orgs`
+          : `${PRICING.trialDaysAtLaunch}-day free trial · Includes ${PRICING.proIncludedOrgs} Orgs`
+      );
+      setText(
+        document,
+        '[data-plan-sub="scale"]',
+        isAnnual
+          ? `$${PRICING.scaleAnnualYearly.toLocaleString("en-US")}/yr (${PRICING.annualMonthsFree} months free) · Priority throughput`
+          : `${PRICING.trialDaysAtLaunch}-day free trial · Priority throughput`
+      );
+      setText(
+        document,
+        '[data-plan-sub="agency"]',
+        isAnnual
+          ? `$${PRICING.agencyAnnualYearly.toLocaleString("en-US")}/yr for ${PRICING.agencyIncludedOrgs} Orgs + $${PRICING.agencyAnnualExtraOrgYearly}/yr per extra Org`
+          : `${PRICING.trialDaysAtLaunch}-day free trial · Includes ${PRICING.agencyIncludedOrgs} Orgs (+$${PRICING.agencyExtraOrgMonthly}/mo extra)`
+      );
+      setText(
+        document,
+        "[data-billing-live]",
+        isAnnual
+          ? `Annual billing selected: Starter $${PRICING.starterAnnualMonthly} per month ($${PRICING.starterAnnualYearly}/year), Pro $${PRICING.proAnnualMonthly} per month ($${PRICING.proAnnualYearly}/year), Agency $${PRICING.agencyAnnualMonthly} per month ($${PRICING.agencyAnnualYearly.toLocaleString("en-US")}/year for ${PRICING.agencyIncludedOrgs} Organizations), Scale $${PRICING.scaleAnnualMonthly} per month ($${PRICING.scaleAnnualYearly.toLocaleString("en-US")}/year).`
+          : `Monthly billing selected: Starter $${PRICING.starterMonthly} per month, Pro $${PRICING.proMonthly} per month, Agency $${PRICING.agencyMonthly} per month for ${PRICING.agencyIncludedOrgs} Organizations, Scale $${PRICING.scaleMonthly} per month.`
+      );
+    };
 
     for (const button of buttons) {
       button.addEventListener("click", () => {
@@ -784,52 +822,7 @@ const initPricingCalculators = (signal: AbortSignal) => {
           candidate.setAttribute("aria-pressed", String(candidate === button));
         }
 
-        if (proPrice) {
-          proPrice.textContent = state.isAnnual
-            ? `$${PRICING.proAnnualMonthly}`
-            : `$${PRICING.proMonthly}`;
-        }
-
-        if (scalePrice) {
-          scalePrice.textContent = state.isAnnual
-            ? `$${PRICING.scaleAnnualMonthly}`
-            : `$${PRICING.scaleMonthly}`;
-        }
-
-        if (agencyPrice) {
-          agencyPrice.textContent = state.isAnnual
-            ? `$${PRICING.agencyAnnualMonthly}`
-            : `$${PRICING.agencyMonthly}`;
-        }
-
-        for (const unit of units) {
-          unit.textContent = state.isAnnual ? "/ mo billed annually" : "/ mo";
-        }
-
-        if (proSub) {
-          proSub.textContent = state.isAnnual
-            ? `$${PRICING.proAnnualYearly}/yr (${PRICING.annualMonthsFree} months free) · ${PRICING.trialDaysAtLaunch}-day free trial`
-            : `${PRICING.trialDaysAtLaunch}-day free trial · No credit card required`;
-        }
-
-        if (scaleSub) {
-          scaleSub.textContent = state.isAnnual
-            ? `$${PRICING.scaleAnnualYearly.toLocaleString("en-US")}/yr (${PRICING.annualMonthsFree} months free) · ${PRICING.trialDaysAtLaunch}-day free trial`
-            : `${PRICING.trialDaysAtLaunch}-day free trial · No credit card required`;
-        }
-
-        if (agencySub) {
-          agencySub.textContent = state.isAnnual
-            ? `$${PRICING.agencyAnnualYearly}/yr for ${PRICING.agencyIncludedOrgs} Orgs + $${PRICING.agencyAnnualExtraOrgYearly}/yr per extra Org · ${PRICING.trialDaysAtLaunch}-day free trial`
-            : `${PRICING.trialDaysAtLaunch}-day free trial · Includes ${PRICING.agencyIncludedOrgs} Orgs (+$${PRICING.agencyExtraOrgMonthly}/mo per extra Org)`;
-        }
-
-        if (billingLive) {
-          billingLive.textContent = state.isAnnual
-            ? `Annual billing selected: Pro $${PRICING.proAnnualMonthly} per month ($${PRICING.proAnnualYearly}/year), Scale $${PRICING.scaleAnnualMonthly} per month ($${PRICING.scaleAnnualYearly.toLocaleString("en-US")}/year), Agency $${PRICING.agencyAnnualMonthly} per month ($${PRICING.agencyAnnualYearly}/year for ${PRICING.agencyIncludedOrgs} Organizations).`
-            : `Monthly billing selected: Pro $${PRICING.proMonthly} per month, Scale $${PRICING.scaleMonthly} per month, Agency $${PRICING.agencyMonthly} per month for ${PRICING.agencyIncludedOrgs} Organizations.`;
-        }
-
+        syncPlanCards(state.isAnnual);
         syncReceipt(false);
       });
     }
@@ -840,6 +833,7 @@ const formatAgencyFeeBreakdown = (
   agencyPlanMonthly: number,
   agencyPlanAnnualYearly: number,
   extraOrganizations: number,
+  extraBurstBlocks: number,
   extraCapacityBlocks: number,
   annual: boolean
 ) => {
@@ -852,6 +846,14 @@ const formatAgencyFeeBreakdown = (
   if (extraOrganizations > 0) {
     parts.push(
       `${extraOrganizations} extra × $${PRICING.agencyExtraOrgMonthly}`
+    );
+  }
+
+  if (extraBurstBlocks > 0) {
+    const burstWord = extraBurstBlocks === 1 ? "burst" : "bursts";
+
+    parts.push(
+      `${extraBurstBlocks} extra 1M ${burstWord} × $${PRICING.extraBurstMonthly}`
     );
   }
 
@@ -870,22 +872,35 @@ const formatAgencyFeeBreakdown = (
   return `$${agencyPlanMonthly} Agency fee (${parts.join(" + ")})`;
 };
 
-const formatAgencyExtraBlockNote = (annual: boolean) => {
-  if (annual) {
-    const annualMonthlyRate = Math.round(
-      PRICING.scaleExtraBlockAnnualYearly / 12
-    );
+const formatAgencyExtraBlockNote = (
+  extraBurstBlocks: number,
+  extraCapacityBlocks: number,
+  annual: boolean
+) => {
+  const burstRate = annual
+    ? `+$${Math.round(PRICING.extraBurstAnnualYearly / 12)}/mo ($${PRICING.extraBurstAnnualYearly}/yr)`
+    : `+$${PRICING.extraBurstMonthly}/mo`;
 
-    return ` Includes +$${annualMonthlyRate}/mo ($${PRICING.scaleExtraBlockAnnualYearly.toLocaleString("en-US")}/yr) per extra ${PRICING.scaleExtraBlockLabel} block above ${PRICING.scaleMaxMonthlyLabel}.`;
+  const capacityRate = annual
+    ? `+$${Math.round(PRICING.scaleExtraBlockAnnualYearly / 12)}/mo ($${PRICING.scaleExtraBlockAnnualYearly.toLocaleString("en-US")}/yr)`
+    : `+$${PRICING.scaleExtraBlockMonthly}/mo`;
+
+  if (extraBurstBlocks > 0 && extraCapacityBlocks > 0) {
+    return ` Includes ${capacityRate} per extra ${PRICING.scaleExtraBlockLabel} block and ${burstRate} per extra ${PRICING.extraBurstLabel} burst pack above ${PRICING.agencyMaxMonthlyLabel}.`;
   }
 
-  return ` Includes +$${PRICING.scaleExtraBlockMonthly}/mo per extra ${PRICING.scaleExtraBlockLabel} block above ${PRICING.scaleMaxMonthlyLabel}.`;
+  if (extraBurstBlocks > 0) {
+    return ` Includes ${burstRate} per extra ${PRICING.extraBurstLabel} burst pack above ${PRICING.agencyMaxMonthlyLabel}.`;
+  }
+
+  return ` Includes ${capacityRate} per extra ${PRICING.scaleExtraBlockLabel} block above ${PRICING.agencyMaxMonthlyLabel}.`;
 };
 
 const formatAgencyLiveSummary = ({
   annual,
   annualSavings,
   combinedMonthly,
+  extraBurstBlocks,
   extraCapacityBlocks,
   organizations,
   proRate,
@@ -894,6 +909,7 @@ const formatAgencyLiveSummary = ({
   annual: boolean;
   annualSavings: number;
   combinedMonthly: number;
+  extraBurstBlocks: number;
   extraCapacityBlocks: number;
   organizations: number;
   proRate: number;
@@ -902,19 +918,37 @@ const formatAgencyLiveSummary = ({
   const orgFullWord = organizations === 1 ? "Organization" : "Organizations";
 
   const savingsSummary = showProNote
-    ? `for 1 to 2 Organizations, Mailquilt Pro ($${proRate}/mo per Organization) is lower`
+    ? `for 1 to 2 Organizations, Mailquilt Pro ($${proRate}/mo includes ${PRICING.proIncludedOrgs} Organizations) is lower`
     : `retaining about $${annualSavings.toLocaleString("en-US")} per year`;
+
+  const extraBurstRate = annual
+    ? Math.round(PRICING.extraBurstAnnualYearly / 12)
+    : PRICING.extraBurstMonthly;
 
   const extraBlockRate = annual
     ? Math.round(PRICING.scaleExtraBlockAnnualYearly / 12)
     : PRICING.scaleExtraBlockMonthly;
 
-  const blockWord = extraCapacityBlocks === 1 ? "block" : "blocks";
+  const addOnParts: string[] = [];
+
+  if (extraBurstBlocks > 0) {
+    const burstWord = extraBurstBlocks === 1 ? "pack" : "packs";
+
+    addOnParts.push(
+      `${extraBurstBlocks} extra ${PRICING.extraBurstLabel} burst ${burstWord} (+$${extraBurstRate}/mo each)`
+    );
+  }
+
+  if (extraCapacityBlocks > 0) {
+    const blockWord = extraCapacityBlocks === 1 ? "block" : "blocks";
+
+    addOnParts.push(
+      `${extraCapacityBlocks} extra ${PRICING.scaleExtraBlockLabel} capacity ${blockWord} (+$${extraBlockRate}/mo each)`
+    );
+  }
 
   const blockNote =
-    extraCapacityBlocks > 0
-      ? ` Includes ${extraCapacityBlocks} extra ${PRICING.scaleExtraBlockLabel} capacity ${blockWord} (+$${extraBlockRate}/mo each).`
-      : "";
+    addOnParts.length > 0 ? ` Includes ${addOnParts.join(" and ")}.` : "";
 
   return `Estimated agency total $${combinedMonthly.toLocaleString("en-US")} per month across ${organizations} ${orgFullWord}, ${savingsSummary}.${blockNote}`;
 };
@@ -969,6 +1003,7 @@ const initAgencyCalculator = (signal: AbortSignal) => {
         result.agencyPlanMonthly,
         result.agencyPlanAnnualYearly,
         result.extraOrganizations,
+        result.extraBurstBlocks,
         result.extraCapacityBlocks,
         agencyState.annual
       );
@@ -991,8 +1026,13 @@ const initAgencyCalculator = (signal: AbortSignal) => {
     }
 
     if (extraBlockEl) {
-      extraBlockEl.hidden = result.extraCapacityBlocks === 0;
-      extraBlockEl.textContent = formatAgencyExtraBlockNote(agencyState.annual);
+      extraBlockEl.hidden =
+        result.extraBurstBlocks === 0 && result.extraCapacityBlocks === 0;
+      extraBlockEl.textContent = formatAgencyExtraBlockNote(
+        result.extraBurstBlocks,
+        result.extraCapacityBlocks,
+        agencyState.annual
+      );
     }
 
     if (platformEl) {
@@ -1011,7 +1051,7 @@ const initAgencyCalculator = (signal: AbortSignal) => {
 
     if (noSaveEl) {
       noSaveEl.hidden = !showProNote;
-      noSaveEl.textContent = `Running 1–2 Organizations? Mailquilt Pro ($${proRate}/mo per Organization) fits smaller setups better than Agency.`;
+      noSaveEl.textContent = `Running 1–2 Organizations? Mailquilt Pro ($${proRate}/mo includes ${PRICING.proIncludedOrgs} Organizations) fits smaller setups better than Agency.`;
     }
 
     if (liveEl && announce) {
@@ -1019,6 +1059,7 @@ const initAgencyCalculator = (signal: AbortSignal) => {
         annual: agencyState.annual,
         annualSavings: result.annualSavings,
         combinedMonthly: result.combinedMonthly,
+        extraBurstBlocks: result.extraBurstBlocks,
         extraCapacityBlocks: result.extraCapacityBlocks,
         organizations: agencyState.organizations,
         proRate,

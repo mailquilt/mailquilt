@@ -52,29 +52,48 @@ export const parseHttpsUrl = (
 
 export const PRICING = {
   agencyAnnualExtraOrgYearly: 150,
-  agencyAnnualMonthly: 83,
-  agencyAnnualYearly: 990,
+  agencyAnnualMonthly: 124,
+  agencyAnnualYearly: 1490,
   agencyExtraOrgMonthly: 15,
   agencyIncludedOrgs: 5,
-  agencyMonthly: 99,
+  agencyMaxMonthlyEmails: 5_000_000,
+  agencyMaxMonthlyLabel: "5M emails/month",
+  agencyMonthly: 149,
   annualMonthsFree: 2,
   betaMonthlyPrice: 0,
+  eeAgencyYearly: 1499,
+  eeBusinessYearly: 599,
+  eeEnterpriseStartingYearly: 4999,
+  extraBurstAnnualYearly: 250,
+  extraBurstEmails: 1_000_000,
+  extraBurstLabel: "1M emails/month",
+  extraBurstMonthly: 25,
+  extraOrgAnnualYearly: 150,
+  extraOrgMonthly: 15,
   postCancelExportDays: 30,
-  proAnnualMonthly: 33,
-  proAnnualYearly: 390,
+  proAnnualMonthly: 41,
+  proAnnualYearly: 490,
+  proIncludedOrgs: 2,
   proMaxMonthlyEmails: 1_000_000,
   proMaxMonthlyLabel: "1M emails/month",
-  proMonthly: 39,
+  proMonthly: 49,
   rawEventRetentionMonths: 13,
-  scaleAnnualMonthly: 124,
-  scaleAnnualYearly: 1490,
+  scaleAnnualMonthly: 208,
+  scaleAnnualYearly: 2490,
   scaleExtraBlockAnnualYearly: 1500,
   scaleExtraBlockEmails: 10_000_000,
   scaleExtraBlockLabel: "10M emails/month",
   scaleExtraBlockMonthly: 150,
+  scaleIncludedOrgs: 3,
   scaleMaxMonthlyEmails: 10_000_000,
   scaleMaxMonthlyLabel: "10M emails/month",
-  scaleMonthly: 149,
+  scaleMonthly: 249,
+  starterAnnualMonthly: 16,
+  starterAnnualYearly: 190,
+  starterIncludedOrgs: 1,
+  starterMaxMonthlyEmails: 100_000,
+  starterMaxMonthlyLabel: "100k emails/month",
+  starterMonthly: 19,
   trialDaysAtLaunch: 14,
 } as const;
 
@@ -214,21 +233,66 @@ export const calculateHeroCampaignCost = (contacts: number) => {
   };
 };
 
-const countExtraCapacityBlocks = (emailsK: number) => {
-  const includedScaleK = PRICING.scaleMaxMonthlyEmails / 1000;
+const PRO_BURST_SWITCH_TO_SCALE_K = 5000;
 
-  if (emailsK <= includedScaleK) {
+const countExtraCapacityBlocks = (emailsK: number, includedK: number) => {
+  if (emailsK <= includedK) {
     return 0;
   }
 
   const blockK = PRICING.scaleExtraBlockEmails / 1000;
 
-  return Math.ceil((emailsK - includedScaleK) / blockK);
+  return Math.ceil((emailsK - includedK) / blockK);
+};
+
+const countAgencySendAddOns = (emailsK: number) => {
+  const includedK = PRICING.agencyMaxMonthlyEmails / 1000;
+
+  if (emailsK <= includedK) {
+    return { extraBurstBlocks: 0, extraCapacityBlocks: 0 };
+  }
+
+  const excessK = emailsK - includedK;
+  const blockK = PRICING.scaleExtraBlockEmails / 1000;
+  const burstK = PRICING.extraBurstEmails / 1000;
+  let extraCapacityBlocks = Math.floor(excessK / blockK);
+  const remainderK = excessK % blockK;
+
+  if (remainderK === 0) {
+    return { extraBurstBlocks: 0, extraCapacityBlocks };
+  }
+
+  const burstCount = Math.ceil(remainderK / burstK);
+
+  if (
+    burstCount * PRICING.extraBurstMonthly >=
+    PRICING.scaleExtraBlockMonthly
+  ) {
+    extraCapacityBlocks += 1;
+
+    return { extraBurstBlocks: 0, extraCapacityBlocks };
+  }
+
+  return { extraBurstBlocks: burstCount, extraCapacityBlocks };
 };
 
 const resolveSingleOrgPlan = (emailsK: number, annual: boolean) => {
+  if (emailsK <= PRICING.starterMaxMonthlyEmails / 1000) {
+    return {
+      extraBurstBlocks: 0,
+      extraCapacityBlocks: 0,
+      planAnnualYearly: PRICING.starterAnnualYearly,
+      planMonthly: annual
+        ? PRICING.starterAnnualMonthly
+        : PRICING.starterMonthly,
+      planName: "Mailquilt Starter",
+      planTier: "starter" as const,
+    };
+  }
+
   if (emailsK <= PRICING.proMaxMonthlyEmails / 1000) {
     return {
+      extraBurstBlocks: 0,
       extraCapacityBlocks: 0,
       planAnnualYearly: PRICING.proAnnualYearly,
       planMonthly: annual ? PRICING.proAnnualMonthly : PRICING.proMonthly,
@@ -237,7 +301,34 @@ const resolveSingleOrgPlan = (emailsK: number, annual: boolean) => {
     };
   }
 
-  const extraCapacityBlocks = countExtraCapacityBlocks(emailsK);
+  if (emailsK <= PRO_BURST_SWITCH_TO_SCALE_K) {
+    const burstK = PRICING.extraBurstEmails / 1000;
+
+    const extraBurstBlocks = Math.ceil(
+      (emailsK - PRICING.proMaxMonthlyEmails / 1000) / burstK
+    );
+
+    const monthlyTotal =
+      PRICING.proMonthly + extraBurstBlocks * PRICING.extraBurstMonthly;
+
+    const annualYearlyTotal =
+      PRICING.proAnnualYearly +
+      extraBurstBlocks * PRICING.extraBurstAnnualYearly;
+
+    return {
+      extraBurstBlocks,
+      extraCapacityBlocks: 0,
+      planAnnualYearly: annualYearlyTotal,
+      planMonthly: annual ? Math.round(annualYearlyTotal / 12) : monthlyTotal,
+      planName: `Mailquilt Pro (+${extraBurstBlocks}M burst)`,
+      planTier: "pro" as const,
+    };
+  }
+
+  const extraCapacityBlocks = countExtraCapacityBlocks(
+    emailsK,
+    PRICING.scaleMaxMonthlyEmails / 1000
+  );
 
   const monthlyTotal =
     PRICING.scaleMonthly + extraCapacityBlocks * PRICING.scaleExtraBlockMonthly;
@@ -247,6 +338,7 @@ const resolveSingleOrgPlan = (emailsK: number, annual: boolean) => {
     extraCapacityBlocks * PRICING.scaleExtraBlockAnnualYearly;
 
   return {
+    extraBurstBlocks: 0,
     extraCapacityBlocks,
     planAnnualYearly: annualYearlyTotal,
     planMonthly: annual ? Math.round(annualYearlyTotal / 12) : monthlyTotal,
@@ -284,6 +376,7 @@ export const calculateSingleOrgBill = (input: {
     emailsCompactLabel: formatCompactEmails(emailsK),
     emailsFullLabel: formatFullEmailsPerMonth(emailsK),
     emailsK,
+    extraBurstBlocks: plan.extraBurstBlocks,
     extraCapacityBlocks: plan.extraCapacityBlocks,
     planAnnualYearly: plan.planAnnualYearly,
     planMonthly: plan.planMonthly,
@@ -312,27 +405,42 @@ export const calculateAgencyMargin = (input: {
 
   const totalContactsK = input.organizations * input.avgContactsK;
   const emailsK = totalContactsK * 4;
-  const extraCapacityBlocks = countExtraCapacityBlocks(emailsK);
+
+  const { extraBurstBlocks, extraCapacityBlocks } =
+    countAgencySendAddOns(emailsK);
 
   const agencyPlanAnnualYearly =
     PRICING.agencyAnnualYearly +
     extraOrganizations * PRICING.agencyAnnualExtraOrgYearly +
+    extraBurstBlocks * PRICING.extraBurstAnnualYearly +
     extraCapacityBlocks * PRICING.scaleExtraBlockAnnualYearly;
 
   const agencyPlanMonthly = annual
     ? Math.round(agencyPlanAnnualYearly / 12)
     : PRICING.agencyMonthly +
       extraOrganizations * PRICING.agencyExtraOrgMonthly +
+      extraBurstBlocks * PRICING.extraBurstMonthly +
       extraCapacityBlocks * PRICING.scaleExtraBlockMonthly;
 
   const perOrgMonthly = Math.round(agencyPlanMonthly / input.organizations);
 
-  const proPlanMonthlyPerOrg = annual
-    ? PRICING.proAnnualMonthly
-    : PRICING.proMonthly;
+  const proExtraOrgs = Math.max(
+    0,
+    input.organizations - PRICING.proIncludedOrgs
+  );
+
+  const proAlternativeMonthly = annual
+    ? Math.round(
+        (PRICING.proAnnualYearly +
+          proExtraOrgs * PRICING.extraOrgAnnualYearly) /
+          12
+      )
+    : PRICING.proMonthly + proExtraOrgs * PRICING.extraOrgMonthly;
 
   const proIsCheaper =
-    agencyPlanMonthly > input.organizations * proPlanMonthlyPerOrg;
+    input.organizations <= PRICING.proIncludedOrgs &&
+    emailsK <= PRICING.proMaxMonthlyEmails / 1000 &&
+    agencyPlanMonthly > proAlternativeMonthly;
 
   const sesCost = Math.round(emailsK * PROVIDER_RATES.ses.ratePerThousand);
   const combinedMonthly = agencyPlanMonthly + sesCost;
@@ -354,6 +462,7 @@ export const calculateAgencyMargin = (input: {
     contactsLabel: formatCompactContacts(totalContactsK),
     emailsK,
     emailsLabel: formatCompactEmails(emailsK),
+    extraBurstBlocks,
     extraCapacityBlocks,
     extraOrganizations,
     perOrgMonthly,
@@ -437,12 +546,12 @@ export const PRICING_FAQS = [
   },
   {
     answer:
-      "Never. Every plan includes unlimited Contacts and zero per-email markup. Pro ($39/mo) covers up to 1M emails/month, and Scale ($149/mo) covers up to 10M emails/month on Mailquilt Cloud — adding predictable $150/mo capacity blocks per extra 10M emails/month above that, with advance outreach instead of surprise overage fees.",
+      "Never. Every plan includes unlimited Contacts and zero per-email markup. Starter ($19/mo) covers up to 100k emails/month, Pro ($49/mo) covers up to 1M emails/month (+$25/mo per +1M burst pack), Agency ($149/mo) covers 5M emails/month pooled across 5 Organizations, and Scale ($249/mo) covers up to 10M emails/month (+$150/mo per extra 10M block) — with advance alerts and a 10% soft buffer instead of surprise overage fees.",
     question: "Is there a Contact limit or surprise overage fee?",
   },
   {
     answer:
-      "No. Pro ($39/mo) includes every core feature: visual, MJML, and raw HTML Templates, Sending Domain DNS checks, Suppressions, Tags, Segments, Automations, Transactional Messages, REST API, and unlimited Members. Scale adds higher sending capacity (up to 10M/mo, plus $150/mo per extra 10M block) and priority throughput, and Agency bundles multiple isolated Organizations ($99/mo for 5 Orgs + $15/mo per extra Org).",
+      "No. Every Cloud plan from Starter ($19/mo) up includes every core feature: visual, MJML, and raw HTML Templates, Sending Domain DNS checks, Suppressions, Tags, Segments, Automations, Transactional Messages, REST API, and unlimited Members. Higher plans add more Organizations, monthly send capacity (+1M burst packs and +10M blocks), and priority sending throughput on Scale.",
     question: "Are deliverability or core features gated to higher plans?",
   },
   {
@@ -511,7 +620,7 @@ export const CLOUD_VS_SELF_HOST_ROWS: readonly CloudVsSelfHostRow[] = [
   },
   {
     cloud:
-      "Pro $39/mo (1M), Scale $149/mo (10M, +$150/10M), Agency $99/mo (5 Orgs + $15/extra); 14-day trial",
+      "Starter $19/mo (100k), Pro $49/mo (1M, 2 Orgs), Agency $149/mo (5M pool, 5 Orgs), Scale $249/mo (10M, 3 Orgs); 14-day trial",
     label: "Pricing & send limits",
     selfHosted: "$0 — no Mailquilt send caps or contact limits",
   },

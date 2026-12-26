@@ -47,6 +47,8 @@ const BILLING_ACCOUNT_ID = BillingAccountIdSchema.make(
 
 const DEFAULT_CONFIG: CreemBillingConfig = {
   addOns: {
+    extraBurstAnnual: "prod_extra_burst_yr",
+    extraBurstMonthly: "prod_extra_burst_mo",
     extraOrganizationAnnual: "prod_extra_org_yr",
     extraOrganizationMonthly: "prod_extra_org_mo",
     extraVolumeAnnual: "prod_extra_vol_yr",
@@ -60,6 +62,8 @@ const DEFAULT_CONFIG: CreemBillingConfig = {
     proMonthly: "prod_pro_mo",
     scaleAnnual: "prod_scale_yr",
     scaleMonthly: "prod_scale_mo",
+    starterAnnual: "prod_starter_yr",
+    starterMonthly: "prod_starter_mo",
   },
   webhookSecret: Redacted.make(WEBHOOK_SECRET),
 };
@@ -250,6 +254,7 @@ describe("Creem BillingProvider adapter", () => {
         yield* billing.updateSubscription({
           billingAccountId: BILLING_ACCOUNT_ID,
           billingInterval: "monthly",
+          extraBurstBlocks: 1,
           extraOrganizations: 3,
           extraVolumeBlocks: 2,
           plan: "agency",
@@ -306,11 +311,13 @@ describe("Creem BillingProvider adapter", () => {
           items: [
             { product_id: "prod_agency_mo", units: 1 },
             { product_id: "prod_extra_org_mo", units: 3 },
+            { product_id: "prod_extra_burst_mo", units: 1 },
             { product_id: "prod_extra_vol_mo", units: 2 },
           ],
           metadata: {
             billingAccountId: BILLING_ACCOUNT_ID,
             billingInterval: "monthly",
+            extraBurstBlocks: 1,
             extraOrganizations: 3,
             extraVolumeBlocks: 2,
             plan: "agency",
@@ -332,6 +339,7 @@ describe("Creem BillingProvider adapter", () => {
           .updateSubscription({
             billingAccountId: BILLING_ACCOUNT_ID,
             billingInterval: "monthly",
+            extraBurstBlocks: 0,
             extraOrganizations: 2,
             extraVolumeBlocks: 0,
             plan: "agency",
@@ -345,6 +353,7 @@ describe("Creem BillingProvider adapter", () => {
           .updateSubscription({
             billingAccountId: BILLING_ACCOUNT_ID,
             billingInterval: "annual",
+            extraBurstBlocks: 0,
             extraOrganizations: 1,
             extraVolumeBlocks: 0,
             plan: "agency",
@@ -354,10 +363,25 @@ describe("Creem BillingProvider adapter", () => {
 
         assert.strictEqual(missingOrgAnnual._tag, "BillingNotConfigured");
 
+        const missingBurstMonthly = yield* billing
+          .updateSubscription({
+            billingAccountId: BILLING_ACCOUNT_ID,
+            billingInterval: "monthly",
+            extraBurstBlocks: 1,
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            plan: "pro",
+            providerSubscriptionId: "sub_missing_burst_mo",
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(missingBurstMonthly._tag, "BillingNotConfigured");
+
         const missingVolumeMonthly = yield* billing
           .updateSubscription({
             billingAccountId: BILLING_ACCOUNT_ID,
             billingInterval: "monthly",
+            extraBurstBlocks: 0,
             extraOrganizations: 0,
             extraVolumeBlocks: 1,
             plan: "scale",
@@ -371,6 +395,7 @@ describe("Creem BillingProvider adapter", () => {
           .updateSubscription({
             billingAccountId: BILLING_ACCOUNT_ID,
             billingInterval: "annual",
+            extraBurstBlocks: 0,
             extraOrganizations: 0,
             extraVolumeBlocks: 2,
             plan: "agency",
@@ -389,6 +414,7 @@ describe("Creem BillingProvider adapter", () => {
         yield* billing.updateSubscription({
           billingAccountId: BILLING_ACCOUNT_ID,
           billingInterval: "monthly",
+          extraBurstBlocks: 0,
           extraOrganizations: 0,
           extraVolumeBlocks: 0,
           plan: "scale",

@@ -45,6 +45,7 @@ interface PendingUsageDelta {
   latestNow: DateTime.Utc;
   readonly limits: {
     readonly betaMonthlyLimit: number | null;
+    readonly extraBurstBlocks: number;
     readonly extraVolumeBlocks: number;
     readonly plan: Plan;
     readonly status: BillingStatus;
@@ -66,6 +67,7 @@ export interface CachedBillingGuard {
   readonly hasUsageSnapshot: boolean;
   readonly limits: {
     readonly betaMonthlyLimit: number | null;
+    readonly extraBurstBlocks: number;
     readonly extraVolumeBlocks: number;
     readonly plan: Plan;
     readonly status: BillingStatus;
@@ -417,6 +419,7 @@ export const makeBillingUsageFlusher = (deps: {
 
         const limits = {
           betaMonthlyLimit: account.betaMonthlyLimit,
+          extraBurstBlocks: account.extraBurstBlocks,
           extraVolumeBlocks: account.extraVolumeBlocks,
           plan,
           status,
@@ -974,6 +977,7 @@ export const makeBillingUsageFlusher = (deps: {
 
           const limits = {
             betaMonthlyLimit: account.betaMonthlyLimit,
+            extraBurstBlocks: account.extraBurstBlocks,
             extraVolumeBlocks: account.extraVolumeBlocks,
             plan,
             status,

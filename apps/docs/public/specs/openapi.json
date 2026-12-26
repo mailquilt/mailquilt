@@ -2345,6 +2345,10 @@
                     "type": "string",
                     "enum": ["monthly", "annual"]
                   },
+                  "extraBurstBlocks": {
+                    "type": "number",
+                    "enum": [0]
+                  },
                   "extraOrganizations": {
                     "type": "number",
                     "enum": [0]
@@ -2355,7 +2359,7 @@
                   },
                   "plan": {
                     "type": "string",
-                    "enum": ["pro", "scale", "agency"]
+                    "enum": ["starter", "pro", "scale", "agency"]
                   }
                 },
                 "required": ["billingInterval", "plan"],
@@ -2658,6 +2662,11 @@
                     "type": "string",
                     "enum": ["monthly", "annual"]
                   },
+                  "extraBurstBlocks": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
                   "extraOrganizations": {
                     "type": "integer",
                     "minimum": 0,
@@ -2670,7 +2679,7 @@
                   },
                   "plan": {
                     "type": "string",
-                    "enum": ["pro", "scale", "agency"]
+                    "enum": ["starter", "pro", "scale", "agency"]
                   }
                 },
                 "required": [
@@ -2686,7 +2695,7 @@
           "required": true
         },
         "summary": "Update billing Plan and add-ons",
-        "description": "Updates an active hosted subscription's Plan, billing interval, extra Organizations, or extra 10M send-volume blocks (Billing Account owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Updates an active hosted subscription's Plan, billing interval, extra Organizations, extra 1M burst packs, or extra 10M send-volume blocks (Billing Account owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/billing/high-volume-verification-request": {
@@ -30725,6 +30734,11 @@
               }
             ]
           },
+          "extraBurstBlocks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
           "extraOrganizations": {
             "type": "integer",
             "minimum": 0,
@@ -30833,7 +30847,7 @@
           },
           "plan": {
             "type": "string",
-            "enum": ["pro", "scale", "agency"]
+            "enum": ["starter", "pro", "scale", "agency"]
           },
           "provider": {
             "anyOf": [
@@ -30911,6 +30925,7 @@
           "billingInterval",
           "createdAt",
           "deleteAfter",
+          "extraBurstBlocks",
           "extraOrganizations",
           "extraVolumeBlocks",
           "firstSendAt",
@@ -32534,7 +32549,7 @@
           },
           "plan": {
             "type": "string",
-            "enum": ["pro", "scale", "agency"]
+            "enum": ["starter", "pro", "scale", "agency"]
           },
           "scope": {
             "type": "string",
@@ -40309,6 +40324,11 @@
               }
             ]
           },
+          "extraBurstBlocks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
           "extraOrganizations": {
             "type": "integer",
             "minimum": 0,
@@ -40414,7 +40434,7 @@
           },
           "plan": {
             "type": "string",
-            "enum": ["pro", "scale", "agency"]
+            "enum": ["starter", "pro", "scale", "agency"]
           },
           "provider": {
             "anyOf": [
@@ -40467,6 +40487,7 @@
           "billingInterval",
           "createdAt",
           "deleteAfter",
+          "extraBurstBlocks",
           "extraOrganizations",
           "extraVolumeBlocks",
           "firstSendAt",
@@ -40702,7 +40723,7 @@
           },
           "plan": {
             "type": "string",
-            "enum": ["pro", "scale", "agency"]
+            "enum": ["starter", "pro", "scale", "agency"]
           },
           "status": {
             "type": "string",
@@ -40823,7 +40844,7 @@
     },
     {
       "name": "billing",
-      "description": "Hosted Billing Accounts (`bac_…`), Plans (`pro`, `scale`, `agency`), checkout/portal sessions, and add-on management."
+      "description": "Hosted Billing Accounts (`bac_…`), Plans (`starter`, `pro`, `agency`, `scale`), checkout/portal sessions, and add-on management."
     },
     {
       "name": "apiKeys",

@@ -12,6 +12,8 @@ const FULL_CREEM_ENV = {
   CREEM_API_KEY: "creem_test_key_123",
   CREEM_PRODUCT_AGENCY_ANNUAL: "prod_agency_yr",
   CREEM_PRODUCT_AGENCY_MONTHLY: "prod_agency_mo",
+  CREEM_PRODUCT_EXTRA_BURST_ANNUAL: "prod_extra_burst_yr",
+  CREEM_PRODUCT_EXTRA_BURST_MONTHLY: "prod_extra_burst_mo",
   CREEM_PRODUCT_EXTRA_ORG_ANNUAL: "prod_extra_org_yr",
   CREEM_PRODUCT_EXTRA_ORG_MONTHLY: "prod_extra_org_mo",
   CREEM_PRODUCT_EXTRA_VOLUME_ANNUAL: "prod_extra_vol_yr",
@@ -20,6 +22,8 @@ const FULL_CREEM_ENV = {
   CREEM_PRODUCT_PRO_MONTHLY: "prod_pro_mo",
   CREEM_PRODUCT_SCALE_ANNUAL: "prod_scale_yr",
   CREEM_PRODUCT_SCALE_MONTHLY: "prod_scale_mo",
+  CREEM_PRODUCT_STARTER_ANNUAL: "prod_starter_yr",
+  CREEM_PRODUCT_STARTER_MONTHLY: "prod_starter_mo",
   CREEM_WEBHOOK_SECRET: "whsec_test_123",
 } as const;
 
@@ -50,6 +54,8 @@ describe("BillingProviderFromEnv startup validation", () => {
           agencyAnnual: undefined,
           agencyMonthly: undefined,
           apiKey: undefined,
+          extraBurstAnnual: undefined,
+          extraBurstMonthly: undefined,
           extraOrganizationAnnual: undefined,
           extraOrganizationMonthly: undefined,
           extraVolumeAnnual: undefined,
@@ -58,6 +64,8 @@ describe("BillingProviderFromEnv startup validation", () => {
           proMonthly: undefined,
           scaleAnnual: undefined,
           scaleMonthly: undefined,
+          starterAnnual: undefined,
+          starterMonthly: undefined,
           webhookSecret: undefined,
         });
 
@@ -86,8 +94,18 @@ describe("BillingProviderFromEnv startup validation", () => {
         const { CREEM_PRODUCT_AGENCY_ANNUAL: _agencyYr, ...withoutAgencyYr } =
           FULL_CREEM_ENV;
 
+        const {
+          CREEM_PRODUCT_STARTER_MONTHLY: _starterMo,
+          ...withoutStarterMo
+        } = FULL_CREEM_ENV;
+
         const { CREEM_PRODUCT_EXTRA_ORG_ANNUAL: _extraOrgYr, ...halfExtraOrg } =
           FULL_CREEM_ENV;
+
+        const {
+          CREEM_PRODUCT_EXTRA_BURST_ANNUAL: _extraBurstYr,
+          ...halfExtraBurst
+        } = FULL_CREEM_ENV;
 
         const {
           CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY: _extraVolMo,
@@ -98,7 +116,9 @@ describe("BillingProviderFromEnv startup validation", () => {
           { CREEM_API_KEY: "creem_test_only" },
           withoutSecret,
           withoutAgencyYr,
+          withoutStarterMo,
           halfExtraOrg,
+          halfExtraBurst,
           halfExtraVolume,
         ];
 

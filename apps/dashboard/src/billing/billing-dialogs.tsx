@@ -1,11 +1,18 @@
 import { Banner, Button, Input } from "@cloudflare/kumo";
 import {
   excessOrganizationsAfterCheckout,
+  ExtraBurstBlocks,
   ExtraOrganizations,
   ExtraVolumeBlocks,
+  HIGH_VOLUME_VERIFICATION_THRESHOLD,
+  includedOrganizationsForPlan,
   monthlySendLimitFor,
   organizationLimitFor,
   perOrganizationMonthlySendLimitFor,
+  planSupportsExtraBurstBlocks,
+  planSupportsExtraOrganizations,
+  planSupportsExtraVolumeBlocks,
+  requiresHighVolumeVerification,
   softBufferLimitFor,
 } from "@repo/domain";
 import type {
@@ -38,16 +45,16 @@ import {
   billingTotalBreakdown,
   initialEligiblePlan,
   intervalLabel,
+  isPlanSelectableForCheckout,
   navigateToBillingUrl,
   planDefinition,
 } from "./billing-plans.ts";
 import { PlanChooser } from "./plan-chooser.tsx";
 
 const MAX_EXTRA_ORGANIZATIONS = 1000;
+const MAX_EXTRA_BURST_BLOCKS = 100;
 const MAX_EXTRA_VOLUME_BLOCKS = 100;
-const AGENCY_BASE_ORGANIZATIONS = 5;
-const INCLUDED_HIGH_VOLUME_SENDS = 10_000_000;
-const EXTRA_BLOCK_SENDS = 10_000_000;
+const EXTRA_BURST_SENDS = 1_000_000;
 const NON_NEGATIVE_DIGITS = /^\d+$/u;
 
 const decodeFieldIssue = Schema.decodeUnknownOption(
@@ -123,6 +130,7 @@ const QuantityStepperField = ({
               inputRef.current?.focus();
             }
           }}
+          size="lg"
           type="button"
           variant="secondary"
         >
@@ -132,7 +140,7 @@ const QuantityStepperField = ({
           aria-describedby={describedBy}
           aria-invalid={error ? true : undefined}
           aria-labelledby={labelId}
-          className="h-10 min-w-0 flex-1 text-center tabular-nums max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+          className="min-w-0 flex-1 text-center tabular-nums max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
           id={inputId}
           inputMode="numeric"
           name={name}
@@ -140,6 +148,7 @@ const QuantityStepperField = ({
           onChange={(event) => onChange(event.target.value)}
           ref={inputRef}
           required
+          size="lg"
           value={value}
         />
         <Button
@@ -155,6 +164,7 @@ const QuantityStepperField = ({
               inputRef.current?.focus();
             }
           }}
+          size="lg"
           type="button"
           variant="secondary"
         >
@@ -185,9 +195,22 @@ const parseNonNegativeInt = (raw: string) => {
   return Number.isSafeInteger(parsed) ? parsed : null;
 };
 
+const formatRemovedAddOnList = (parts: readonly string[]) => {
+  if (parts.length <= 1) {
+    return parts[0] ?? "";
+  }
+
+  if (parts.length === 2) {
+    return `${parts[0]} and ${parts[1]}`;
+  }
+
+  return `${parts.slice(0, -1).join(", ")}, and ${parts.at(-1)}`;
+};
+
 const resolveRemovedAddOnsWarning = (input: {
   readonly account: BillingAccount;
   readonly isCheckoutFlow: boolean;
+  readonly nextExtraBurstBlocks: number;
   readonly nextExtraOrganizations: number;
   readonly nextExtraVolumeBlocks: number;
   readonly nextMonthlySendLimit: number;
@@ -203,6 +226,11 @@ const resolveRemovedAddOnsWarning = (input: {
     input.account.extraOrganizations - input.nextExtraOrganizations
   );
 
+  const removedExtraBurstBlocks = Math.max(
+    0,
+    input.account.extraBurstBlocks - input.nextExtraBurstBlocks
+  );
+
   const removedExtraVolumeBlocks = Math.max(
     0,
     input.account.extraVolumeBlocks - input.nextExtraVolumeBlocks
@@ -216,6 +244,12 @@ const resolveRemovedAddOnsWarning = (input: {
     );
   }
 
+  if (removedExtraBurstBlocks > 0) {
+    parts.push(
+      `${formatCount(removedExtraBurstBlocks)} extra +1M burst ${removedExtraBurstBlocks === 1 ? "pack" : "packs"}`
+    );
+  }
+
   if (removedExtraVolumeBlocks > 0) {
     parts.push(
       `${formatCount(removedExtraVolumeBlocks)} extra +10M volume ${removedExtraVolumeBlocks === 1 ? "block" : "blocks"}`
@@ -226,17 +260,24 @@ const resolveRemovedAddOnsWarning = (input: {
     return null;
   }
 
-  let description = `Extra volume blocks are reset to 0 immediately (prorated through Creem). New allowance: ${formatCount(input.nextMonthlySendLimit)} emails/month.`;
+  const removedSendAddOns =
+    removedExtraBurstBlocks > 0 || removedExtraVolumeBlocks > 0;
 
-  if (removedExtraOrganizations > 0 && removedExtraVolumeBlocks > 0) {
-    description = `These add-ons are reset to 0 immediately (prorated through Creem). New limits: ${formatCount(input.nextOrgLimit)} ${input.nextOrgLimit === 1 ? "organization" : "organizations"} and ${formatCount(input.nextMonthlySendLimit)} emails/month.`;
+  let description = `Extra send add-ons are adjusted immediately (prorated through Creem). New allowance: ${formatCount(input.nextMonthlySendLimit)} emails/month.`;
+
+  if (removedExtraOrganizations > 0 && removedSendAddOns) {
+    description = `These add-ons are adjusted immediately (prorated through Creem). New limits: ${formatCount(input.nextOrgLimit)} ${input.nextOrgLimit === 1 ? "organization" : "organizations"} and ${formatCount(input.nextMonthlySendLimit)} emails/month.`;
   } else if (removedExtraOrganizations > 0) {
     description = `Extra organizations are reset to 0 immediately (prorated through Creem). New limit: ${formatCount(input.nextOrgLimit)} ${input.nextOrgLimit === 1 ? "organization" : "organizations"}.`;
+  } else if (removedExtraBurstBlocks > 0 && removedExtraVolumeBlocks === 0) {
+    description = `Extra +1M burst packs are adjusted immediately (prorated through Creem). New allowance: ${formatCount(input.nextMonthlySendLimit)} emails/month.`;
+  } else if (removedExtraVolumeBlocks > 0 && removedExtraBurstBlocks === 0) {
+    description = `Extra volume blocks are reset to 0 immediately (prorated through Creem). New allowance: ${formatCount(input.nextMonthlySendLimit)} emails/month.`;
   }
 
   return {
     description,
-    title: `Switching to ${input.planName} removes ${parts.join(" and ")}`,
+    title: `Switching to ${input.planName} removes ${formatRemovedAddOnList(parts)}`,
   };
 };
 
@@ -326,7 +367,10 @@ const resolveReactivationExcessWarning = (input: {
   readonly organizationCount: number;
   readonly selectedPlan: Plan;
 }) => {
-  if (!input.isCheckoutFlow || input.selectedPlan !== "agency") {
+  if (
+    !input.isCheckoutFlow ||
+    !planSupportsExtraOrganizations(input.selectedPlan)
+  ) {
     return { excessOrgsAfterCheckout: 0, warning: null };
   }
 
@@ -339,13 +383,16 @@ const resolveReactivationExcessWarning = (input: {
     return { excessOrgsAfterCheckout: 0, warning: null };
   }
 
+  const includedOrgs = includedOrganizationsForPlan(input.selectedPlan);
+  const planName = planDefinition(input.selectedPlan).name;
+
   const orgWord =
     excessOrgsAfterCheckout === 1 ? "organization" : "organizations";
 
   return {
     excessOrgsAfterCheckout,
     warning: {
-      description: `${formatCount(excessOrgsAfterCheckout)} ${orgWord} above the 5-organization Agency base limit will stay read-only after checkout (with sending paused) until you add extra organizations under Add-ons.`,
+      description: `${formatCount(excessOrgsAfterCheckout)} ${orgWord} above the ${formatCount(includedOrgs)}-organization ${planName} base limit will stay read-only after checkout (with sending paused) until you add extra organizations under Add-ons.`,
       title:
         excessOrgsAfterCheckout === 1
           ? "1 organization stays read-only after checkout"
@@ -365,6 +412,66 @@ const resolveChangePlanActionLabel = (
   return unchanged ? "Done" : "Update plan";
 };
 
+const resolveNextPlanAddOns = (
+  account: BillingAccount,
+  selectedPlan: Plan,
+  isCheckoutFlow: boolean
+) => {
+  if (isCheckoutFlow) {
+    return {
+      nextExtraBurstBlocks: 0,
+      nextExtraOrganizations: 0,
+      nextExtraVolumeBlocks: 0,
+    };
+  }
+
+  const nextExtraOrganizations = planSupportsExtraOrganizations(selectedPlan)
+    ? account.extraOrganizations
+    : 0;
+
+  const nextExtraVolumeBlocks = planSupportsExtraVolumeBlocks(selectedPlan)
+    ? account.extraVolumeBlocks
+    : 0;
+
+  let nextExtraBurstBlocks = planSupportsExtraBurstBlocks(selectedPlan)
+    ? account.extraBurstBlocks
+    : 0;
+
+  if (
+    nextExtraBurstBlocks > 0 &&
+    account.highVolumeVerifiedAt === null &&
+    requiresHighVolumeVerification({
+      extraBurstBlocks: nextExtraBurstBlocks,
+      extraVolumeBlocks: nextExtraVolumeBlocks,
+      plan: selectedPlan,
+    })
+  ) {
+    const baseWithoutBursts = monthlySendLimitFor({
+      betaMonthlyLimit: null,
+      extraBurstBlocks: 0,
+      extraVolumeBlocks: nextExtraVolumeBlocks,
+      plan: selectedPlan,
+      status: "active",
+    });
+
+    const maxSelfServeBursts = Math.max(
+      0,
+      Math.floor(
+        (HIGH_VOLUME_VERIFICATION_THRESHOLD - baseWithoutBursts) /
+          EXTRA_BURST_SENDS
+      )
+    );
+
+    nextExtraBurstBlocks = Math.min(nextExtraBurstBlocks, maxSelfServeBursts);
+  }
+
+  return {
+    nextExtraBurstBlocks,
+    nextExtraOrganizations,
+    nextExtraVolumeBlocks,
+  };
+};
+
 /** Computes derived totals, validation errors, and downgrade warnings for the Change plan dialog. */
 export const resolveChangePlanState = (
   account: BillingAccount,
@@ -376,16 +483,15 @@ export const resolveChangePlanState = (
     !account.hasProviderSubscription ||
     (account.status !== "active" && account.status !== "past_due");
 
-  const nextExtraOrganizations =
-    !isCheckoutFlow && selectedPlan === "agency"
-      ? account.extraOrganizations
-      : 0;
-
-  const nextExtraVolumeBlocks =
-    !isCheckoutFlow && selectedPlan !== "pro" ? account.extraVolumeBlocks : 0;
+  const {
+    nextExtraBurstBlocks,
+    nextExtraOrganizations,
+    nextExtraVolumeBlocks,
+  } = resolveNextPlanAddOns(account, selectedPlan, isCheckoutFlow);
 
   const nextTotal = billingTotalBreakdown({
     billingInterval: selectedInterval,
+    extraBurstBlocks: nextExtraBurstBlocks,
     extraOrganizations: nextExtraOrganizations,
     extraVolumeBlocks: nextExtraVolumeBlocks,
     plan: selectedPlan,
@@ -404,13 +510,14 @@ export const resolveChangePlanState = (
   const planName = planDefinition(selectedPlan).name;
 
   const orgLimitError =
-    (!isCheckoutFlow || selectedPlan !== "agency") &&
+    (!isCheckoutFlow || !planSupportsExtraOrganizations(selectedPlan)) &&
     account.organizationCount > nextOrgLimit
       ? `This billing account has ${formatCount(account.organizationCount)} organizations, which exceeds the ${formatCount(nextOrgLimit)}-organization limit for ${planName}.`
       : null;
 
   const nextMonthlySendLimit = monthlySendLimitFor({
     betaMonthlyLimit: null,
+    extraBurstBlocks: nextExtraBurstBlocks,
     extraVolumeBlocks: nextExtraVolumeBlocks,
     plan: selectedPlan,
     status: "active",
@@ -418,6 +525,7 @@ export const resolveChangePlanState = (
 
   const nextPerOrgLimit = perOrganizationMonthlySendLimitFor({
     betaMonthlyLimit: null,
+    extraBurstBlocks: nextExtraBurstBlocks,
     extraVolumeBlocks: nextExtraVolumeBlocks,
     plan: selectedPlan,
     status: "active",
@@ -426,6 +534,7 @@ export const resolveChangePlanState = (
   const removedAddOnsWarning = resolveRemovedAddOnsWarning({
     account,
     isCheckoutFlow,
+    nextExtraBurstBlocks,
     nextExtraOrganizations,
     nextExtraVolumeBlocks,
     nextMonthlySendLimit,
@@ -454,7 +563,9 @@ export const resolveChangePlanState = (
   const showAddOnNote =
     isCheckoutFlow &&
     excessOrgsAfterCheckout === 0 &&
-    (account.extraOrganizations > 0 || account.extraVolumeBlocks > 0);
+    (account.extraOrganizations > 0 ||
+      account.extraBurstBlocks > 0 ||
+      account.extraVolumeBlocks > 0);
 
   return {
     actionLabel,
@@ -465,6 +576,7 @@ export const resolveChangePlanState = (
       ? "Mailquilt couldn’t start checkout. Check your connection, then try again."
       : "Mailquilt couldn’t update your plan. Check your connection, then try again.",
     isCheckoutFlow,
+    nextExtraBurstBlocks,
     nextExtraOrganizations,
     nextExtraVolumeBlocks,
     nextTotal,
@@ -514,11 +626,25 @@ export const ChangePlanDialog = ({
     null
   );
 
-  const defaultEligiblePlan =
+  const isCheckoutAccount =
+    !account.hasProviderSubscription ||
+    (account.status !== "active" && account.status !== "past_due");
+
+  const defaultPlanFitsAccount =
     defaultPlan !== undefined &&
-    (account.organizationCount <= 1 || defaultPlan === "agency")
-      ? defaultPlan
-      : initialEligiblePlan(account);
+    (isCheckoutAccount
+      ? isPlanSelectableForCheckout(defaultPlan, account.organizationCount)
+      : account.organizationCount <=
+        organizationLimitFor(
+          defaultPlan,
+          planSupportsExtraOrganizations(defaultPlan)
+            ? account.extraOrganizations
+            : 0
+        ));
+
+  const defaultEligiblePlan = defaultPlanFitsAccount
+    ? defaultPlan
+    : initialEligiblePlan(account);
 
   const selectedPlan = pickedPlan ?? defaultEligiblePlan;
   const selectedInterval = pickedInterval ?? defaultInterval;
@@ -561,6 +687,7 @@ export const ChangePlanDialog = ({
       checkout.mutate(
         {
           billingInterval: selectedInterval,
+          extraBurstBlocks: 0,
           extraOrganizations: 0,
           extraVolumeBlocks: 0,
           plan: selectedPlan,
@@ -582,6 +709,7 @@ export const ChangePlanDialog = ({
     update.mutate(
       {
         billingInterval: selectedInterval,
+        extraBurstBlocks: state.nextExtraBurstBlocks,
         extraOrganizations: state.nextExtraOrganizations,
         extraVolumeBlocks: state.nextExtraVolumeBlocks,
         plan: selectedPlan,
@@ -650,8 +778,8 @@ export const ChangePlanDialog = ({
           </div>
           {state.showAddOnNote ? (
             <p className="text-xs text-pretty text-kumo-subtle">
-              Extra organizations or +10M volume blocks can be added after
-              checkout under Add-ons.
+              Extra organizations, +1M burst packs, or +10M volume blocks can be
+              added after checkout under Add-ons.
             </p>
           ) : null}
         </div>
@@ -738,7 +866,7 @@ export const extraOrganizationsSchema = (minExtra: number) =>
     ),
   });
 
-/** Dialog for adjusting the Agency extra-organization count. */
+/** Dialog for adjusting the extra-organization count on Pro, Agency, or Scale. */
 export const AdjustExtraOrganizationsDialog = ({
   account,
   finalFocus,
@@ -758,11 +886,10 @@ export const AdjustExtraOrganizationsDialog = ({
   const toasts = useConfirmationToast();
   const formId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const baseOrganizations = includedOrganizationsForPlan(account.plan);
+  const planName = planDefinition(account.plan).name;
 
-  const minExtra = Math.max(
-    0,
-    account.organizationCount - AGENCY_BASE_ORGANIZATIONS
-  );
+  const minExtra = Math.max(0, account.organizationCount - baseOrganizations);
 
   const form = useForm({
     defaultValues: { count: String(account.extraOrganizations) },
@@ -780,13 +907,14 @@ export const AdjustExtraOrganizationsDialog = ({
       update.mutate(
         {
           billingInterval: account.billingInterval,
+          extraBurstBlocks: account.extraBurstBlocks,
           extraOrganizations: parsed,
           extraVolumeBlocks: account.extraVolumeBlocks,
           plan: account.plan,
         },
         {
           onSuccess: () => {
-            const totalOrgs = AGENCY_BASE_ORGANIZATIONS + parsed;
+            const totalOrgs = baseOrganizations + parsed;
 
             toasts.add({
               description: `${formatCount(totalOrgs)} total organizations included`,
@@ -831,6 +959,7 @@ export const AdjustExtraOrganizationsDialog = ({
 
   const previewTotal = billingTotalBreakdown({
     billingInterval: account.billingInterval,
+    extraBurstBlocks: account.extraBurstBlocks,
     extraOrganizations: previewExtra,
     extraVolumeBlocks: account.extraVolumeBlocks,
     plan: account.plan,
@@ -840,7 +969,7 @@ export const AdjustExtraOrganizationsDialog = ({
     <ActionDialog
       actionLabel="Save organizations"
       busy={update.isPending}
-      description="Agency includes 5 isolated organizations. Add or remove extra organizations at $15/month ($150/year) each, prorated through Creem."
+      description={`${planName} includes ${formatCount(baseOrganizations)} isolated ${baseOrganizations === 1 ? "organization" : "organizations"}. Add or remove extra organizations at $15/month ($150/year) each, prorated through Creem.`}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={inputRef}
@@ -891,7 +1020,7 @@ export const AdjustExtraOrganizationsDialog = ({
               <p className="text-sm leading-snug text-pretty">
                 You currently have {formatCount(account.organizationCount)}{" "}
                 organizations, which exceeds the{" "}
-                {formatCount(AGENCY_BASE_ORGANIZATIONS + parsedCount)}
+                {formatCount(baseOrganizations + parsedCount)}
                 -organization limit. Keep at least {formatCount(
                   minExtra
                 )} extra{" "}
@@ -903,8 +1032,9 @@ export const AdjustExtraOrganizationsDialog = ({
         <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm max-sm:grid-cols-1 max-sm:gap-y-0.5">
           <dt className="text-kumo-subtle">Total organizations</dt>
           <dd className="text-base font-medium text-kumo-strong tabular-nums">
-            {formatCount(AGENCY_BASE_ORGANIZATIONS + previewExtra)} (5 base +{" "}
-            {formatCount(previewExtra)} extra)
+            {formatCount(baseOrganizations + previewExtra)} (
+            {formatCount(baseOrganizations)} base + {formatCount(previewExtra)}{" "}
+            extra)
           </dd>
           <dt className="text-kumo-subtle">Updated total</dt>
           <dd className="text-base font-medium text-kumo-strong tabular-nums">
@@ -918,6 +1048,263 @@ export const AdjustExtraOrganizationsDialog = ({
             title={billingActionErrorMessage(
               update.error,
               "Mailquilt couldn’t update extra organizations. Check your connection, then try again."
+            )}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+/** Validation schema for extra +1M burst packs. */
+export const extraBurstBlocksSchema = (maxBlocks = MAX_EXTRA_BURST_BLOCKS) =>
+  Schema.Struct({
+    blocks: Schema.String.check(
+      Schema.makeFilter(
+        (raw) => {
+          const parsed = parseNonNegativeInt(raw);
+
+          if (parsed === null || parsed > maxBlocks) {
+            return false;
+          }
+
+          return Schema.is(ExtraBurstBlocks)(parsed);
+        },
+        {
+          message:
+            maxBlocks < MAX_EXTRA_BURST_BLOCKS
+              ? `Enter a whole number between 0 and ${formatCount(maxBlocks)} (capacity past 10M/month requires one-time verification).`
+              : "Enter a whole number between 0 and 100.",
+        }
+      )
+    ),
+  });
+
+/** Dialog for adjusting extra 1M/month burst packs on Pro and Agency accounts. */
+export const AdjustBurstBlocksDialog = ({
+  account,
+  finalFocus,
+  onExited,
+  onOpenChange,
+  open,
+  organizationId,
+  usage = null,
+}: {
+  readonly account: BillingAccount;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly organizationId: OrganizationId;
+  readonly usage?: OrganizationBillingUsage | null;
+}) => {
+  const update = useUpdateBillingPlan(organizationId);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const baseSendsWithoutBursts = monthlySendLimitFor({
+    betaMonthlyLimit: null,
+    extraBurstBlocks: 0,
+    extraVolumeBlocks: account.extraVolumeBlocks,
+    plan: account.plan,
+    status: "active",
+  });
+
+  const maxSelfServeBlocks = Math.max(
+    account.extraBurstBlocks,
+    Math.floor(
+      Math.max(0, HIGH_VOLUME_VERIFICATION_THRESHOLD - baseSendsWithoutBursts) /
+        EXTRA_BURST_SENDS
+    )
+  );
+
+  const maxBlocks =
+    account.highVolumeVerifiedAt === null
+      ? Math.min(MAX_EXTRA_BURST_BLOCKS, maxSelfServeBlocks)
+      : MAX_EXTRA_BURST_BLOCKS;
+
+  const form = useForm({
+    defaultValues: { blocks: String(account.extraBurstBlocks) },
+    onSubmit: ({ value }) => {
+      if (update.isPending) {
+        return;
+      }
+
+      const parsed = parseNonNegativeInt(value.blocks);
+
+      if (parsed === null) {
+        return;
+      }
+
+      update.mutate(
+        {
+          billingInterval: account.billingInterval,
+          extraBurstBlocks: parsed,
+          extraOrganizations: account.extraOrganizations,
+          extraVolumeBlocks: account.extraVolumeBlocks,
+          plan: account.plan,
+        },
+        {
+          onSuccess: () => {
+            const totalSends = monthlySendLimitFor({
+              betaMonthlyLimit: null,
+              extraBurstBlocks: parsed,
+              extraVolumeBlocks: account.extraVolumeBlocks,
+              plan: account.plan,
+              status: "active",
+            });
+
+            toasts.add({
+              description: `Monthly send cap is now ${formatCount(totalSends)} emails/month`,
+              title: "Updated burst send capacity",
+            });
+            onOpenChange(false);
+          },
+        }
+      );
+    },
+    validators: {
+      onSubmit: Schema.toStandardSchemaV1(extraBurstBlocksSchema(maxBlocks)),
+    },
+  });
+
+  const { reset: resetUpdate } = update;
+  const wasOpenRef = useRef(open);
+  const syncedBlocksRef = useRef(account.extraBurstBlocks);
+
+  useEffect(() => {
+    const closing = wasOpenRef.current && !open;
+
+    const accountChangedWhileClosed =
+      !wasOpenRef.current &&
+      syncedBlocksRef.current !== account.extraBurstBlocks;
+
+    if (closing || accountChangedWhileClosed) {
+      form.reset({ blocks: String(account.extraBurstBlocks) });
+      syncedBlocksRef.current = account.extraBurstBlocks;
+    }
+
+    if (closing) {
+      resetUpdate();
+    }
+
+    wasOpenRef.current = open;
+  }, [account.extraBurstBlocks, form, open, resetUpdate]);
+
+  const rawBlocks = useStore(form.store, (state) => state.values.blocks);
+  const parsedBlocks = parseNonNegativeInt(rawBlocks);
+  const previewBlocks = parsedBlocks ?? account.extraBurstBlocks;
+
+  const previewTotal = billingTotalBreakdown({
+    billingInterval: account.billingInterval,
+    extraBurstBlocks: previewBlocks,
+    extraOrganizations: account.extraOrganizations,
+    extraVolumeBlocks: account.extraVolumeBlocks,
+    plan: account.plan,
+  });
+
+  const previewSends = monthlySendLimitFor({
+    betaMonthlyLimit: null,
+    extraBurstBlocks: previewBlocks,
+    extraVolumeBlocks: account.extraVolumeBlocks,
+    plan: account.plan,
+    status: "active",
+  });
+
+  const previewSoftBufferLimit = softBufferLimitFor(previewSends);
+
+  const currentSentCount =
+    usage === null ? null : (usage.combinedSentCount ?? usage.sentCount);
+
+  const reducingVolume =
+    previewBlocks < account.extraBurstBlocks && currentSentCount !== null;
+
+  let usageWarningMessage: string | null = null;
+
+  if (reducingVolume && currentSentCount >= previewSoftBufferLimit) {
+    usageWarningMessage = `You’ve already sent ${formatCount(currentSentCount)} emails this billing period, which is at or above the ${formatCount(previewSoftBufferLimit)} soft buffer (${formatCount(previewSends)} allowance + 10% buffer). New or scheduled campaigns, transactional emails, active automations, and double opt-in confirmations will be blocked until the next billing period.`;
+  } else if (reducingVolume && currentSentCount >= previewSends) {
+    usageWarningMessage = `You’ve already sent ${formatCount(currentSentCount)} emails this billing period, which has reached the ${formatCount(previewSends)} monthly allowance. Starting or scheduling new campaigns will be paused while transactional emails and active automations continue through the 10% soft buffer up to ${formatCount(previewSoftBufferLimit)} emails until the next billing period.`;
+  }
+
+  const stepperDescription =
+    account.highVolumeVerifiedAt === null
+      ? `Adds 1,000,000 emails/month per pack (up to 10,000,000/month self-serve without verification).`
+      : `Number of additional 1M/month burst packs above your ${formatCount(baseSendsWithoutBursts)} allowance.`;
+
+  return (
+    <ActionDialog
+      actionLabel="Save burst packs"
+      busy={update.isPending}
+      description="Each burst pack adds 1,000,000 emails/month at $25/month ($250/year), prorated through Creem."
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={inputRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Extra send volume (+1M burst packs)"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field
+          listeners={{
+            onChange: () => {
+              if (update.isError) {
+                update.reset();
+              }
+            },
+          }}
+          name="blocks"
+        >
+          {(field) => (
+            <QuantityStepperField
+              busy={update.isPending}
+              description={stepperDescription}
+              error={firstFieldErrorMessage(field.state.meta.errors)}
+              inputRef={inputRef}
+              label="Extra 1M burst packs"
+              max={maxBlocks}
+              min={0}
+              name={field.name}
+              onBlur={field.handleBlur}
+              onChange={field.handleChange}
+              value={field.state.value}
+            />
+          )}
+        </form.Field>
+        <div aria-live="polite" className="empty:hidden">
+          {usageWarningMessage === null ? null : (
+            <Banner icon={<WarningIcon />} variant="alert">
+              <p className="text-sm leading-snug text-pretty">
+                {usageWarningMessage}
+              </p>
+            </Banner>
+          )}
+        </div>
+        <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm max-sm:grid-cols-1 max-sm:gap-y-0.5">
+          <dt className="text-kumo-subtle">Monthly allowance</dt>
+          <dd className="text-base font-medium text-kumo-strong tabular-nums">
+            {formatCount(previewSends)} emails/month
+          </dd>
+          <dt className="text-kumo-subtle">Updated total</dt>
+          <dd className="text-base font-medium text-kumo-strong tabular-nums">
+            {previewTotal.formattedTotal}
+          </dd>
+        </dl>
+        {update.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={billingActionErrorMessage(
+              update.error,
+              "Mailquilt couldn’t update burst packs. Check your connection, then try again."
             )}
             variant="error"
           />
@@ -970,6 +1357,14 @@ export const AdjustVolumeBlocksDialog = ({
   const formId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const baseSendsWithoutVolumeBlocks = monthlySendLimitFor({
+    betaMonthlyLimit: null,
+    extraBurstBlocks: account.extraBurstBlocks,
+    extraVolumeBlocks: 0,
+    plan: account.plan,
+    status: "active",
+  });
+
   const form = useForm({
     defaultValues: { blocks: String(account.extraVolumeBlocks) },
     onSubmit: ({ value }) => {
@@ -986,14 +1381,20 @@ export const AdjustVolumeBlocksDialog = ({
       update.mutate(
         {
           billingInterval: account.billingInterval,
+          extraBurstBlocks: account.extraBurstBlocks,
           extraOrganizations: account.extraOrganizations,
           extraVolumeBlocks: parsed,
           plan: account.plan,
         },
         {
           onSuccess: () => {
-            const totalSends =
-              INCLUDED_HIGH_VOLUME_SENDS + parsed * EXTRA_BLOCK_SENDS;
+            const totalSends = monthlySendLimitFor({
+              betaMonthlyLimit: null,
+              extraBurstBlocks: account.extraBurstBlocks,
+              extraVolumeBlocks: parsed,
+              plan: account.plan,
+              status: "active",
+            });
 
             toasts.add({
               description: `Monthly send cap is now ${formatCount(totalSends)} emails/month`,
@@ -1038,13 +1439,19 @@ export const AdjustVolumeBlocksDialog = ({
 
   const previewTotal = billingTotalBreakdown({
     billingInterval: account.billingInterval,
+    extraBurstBlocks: account.extraBurstBlocks,
     extraOrganizations: account.extraOrganizations,
     extraVolumeBlocks: previewBlocks,
     plan: account.plan,
   });
 
-  const previewSends =
-    INCLUDED_HIGH_VOLUME_SENDS + previewBlocks * EXTRA_BLOCK_SENDS;
+  const previewSends = monthlySendLimitFor({
+    betaMonthlyLimit: null,
+    extraBurstBlocks: account.extraBurstBlocks,
+    extraVolumeBlocks: previewBlocks,
+    plan: account.plan,
+    status: "active",
+  });
 
   const previewSoftBufferLimit = softBufferLimitFor(previewSends);
 
@@ -1094,7 +1501,7 @@ export const AdjustVolumeBlocksDialog = ({
           {(field) => (
             <QuantityStepperField
               busy={update.isPending}
-              description="Number of additional 10M/month blocks above your included 10,000,000 allowance."
+              description={`Number of additional 10M/month blocks above your ${formatCount(baseSendsWithoutVolumeBlocks)} allowance.`}
               error={firstFieldErrorMessage(field.state.meta.errors)}
               inputRef={inputRef}
               label="Extra 10M blocks"

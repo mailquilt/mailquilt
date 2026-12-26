@@ -240,4 +240,42 @@ describe("shared billing banner copy helpers", () => {
         "Bolt Weekly monthly send cap reached, new campaigns are paused",
     });
   });
+
+  it("attributes detailed soft-buffer copy to the billing account on multi-org Pro accounts", () => {
+    const proAccount = buildBillingAccount({
+      monthlySendLimit: 1_000_000,
+      organizationCount: 2,
+      organizationLimit: 2,
+      perOrganizationMonthlySendLimit: null,
+      plan: "pro",
+      status: "active",
+    });
+
+    const alert = resolveUsageAlert(
+      proAccount,
+      buildBillingUsage({
+        monthlyAllowance: 1_000_000,
+        sentCount: 1_035_000,
+        softBufferLimit: 1_100_000,
+      })
+    );
+
+    if (alert === null) {
+      throw new Error("Expected 100% soft-buffer usage alert");
+    }
+
+    const copy = formatUsageAlertCopy({
+      account: proAccount,
+      alert,
+      detailed: true,
+      organizationName: "Bolt Weekly",
+    });
+
+    expect(copy.description).toContain(
+      "Your billing account reached 1,000,000 of 1,000,000 included sends."
+    );
+    expect(copy.description).toContain(
+      "Applies to all 2 organizations on this billing account."
+    );
+  });
 });

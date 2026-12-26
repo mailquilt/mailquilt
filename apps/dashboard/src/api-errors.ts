@@ -1,4 +1,7 @@
-import { RECENT_SIGN_IN_WINDOW_MINUTES } from "@repo/domain";
+import {
+  planSupportsExtraOrganizations,
+  RECENT_SIGN_IN_WINDOW_MINUTES,
+} from "@repo/domain";
 import type { Plan, Role } from "@repo/domain";
 import { Predicate } from "effect";
 
@@ -8,6 +11,7 @@ const PLAN_LABELS: Record<Plan, string> = {
   agency: "Agency",
   pro: "Pro",
   scale: "Scale",
+  starter: "Starter",
 };
 
 const COMMON_API_ERROR_TAGS = [
@@ -64,16 +68,23 @@ export const rateLimitedMessage = (error: Error) => {
   return "Too many requests. Wait a moment and try again.";
 };
 
-const defaultOrganizationLimitNextStep = (plan: Plan | null) => {
-  if (plan === "agency") {
-    return "Go to Billing to add extra organizations.";
+const defaultOrganizationLimitNextStep = (
+  plan: Plan | null,
+  status?: string
+) => {
+  if (status === "trialing" || status === "beta") {
+    return "Go to Billing to choose a paid plan for more organizations.";
   }
 
   if (plan === null) {
     return "Go to Billing to upgrade or add extra organizations.";
   }
 
-  return "Go to Billing to upgrade to Agency for more organizations.";
+  if (planSupportsExtraOrganizations(plan)) {
+    return "Go to Billing to add extra organizations.";
+  }
+
+  return "Go to Billing to upgrade for more organizations.";
 };
 
 /**
@@ -83,11 +94,15 @@ const defaultOrganizationLimitNextStep = (plan: Plan | null) => {
  */
 export const organizationLimitReachedMessage = (
   error: Error,
-  nextStep: (plan: Plan | null) => string = defaultOrganizationLimitNextStep
+  nextStep: (
+    plan: Plan | null,
+    status?: string
+  ) => string = defaultOrganizationLimitNextStep
 ) => {
   if (
     Predicate.hasProperty(error, "plan") &&
-    (error.plan === "pro" ||
+    (error.plan === "starter" ||
+      error.plan === "pro" ||
       error.plan === "scale" ||
       error.plan === "agency") &&
     Predicate.hasProperty(error, "limit") &&
@@ -100,11 +115,11 @@ export const organizationLimitReachedMessage = (
 
     if (Predicate.hasProperty(error, "status")) {
       if (error.status === "trialing") {
-        return `Your free trial limit of ${limitLabel} ${orgNoun} has been reached. ${nextStep(error.plan)}`;
+        return `Your free trial limit of ${limitLabel} ${orgNoun} has been reached. ${nextStep(error.plan, "trialing")}`;
       }
 
       if (error.status === "beta") {
-        return `Your beta account limit of ${limitLabel} ${orgNoun} has been reached. ${nextStep(error.plan)}`;
+        return `Your beta account limit of ${limitLabel} ${orgNoun} has been reached. ${nextStep(error.plan, "beta")}`;
       }
     }
 

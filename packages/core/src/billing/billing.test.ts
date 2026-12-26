@@ -39,6 +39,7 @@ const makeAccountRecord = (isBillingAccountOwner: boolean) => ({
     billingInterval: "monthly",
     createdAt: NOW,
     deleteAfter: null,
+    extraBurstBlocks: 0,
     extraOrganizations: 0,
     extraVolumeBlocks: 0,
     firstSendAt: null,
@@ -49,12 +50,12 @@ const makeAccountRecord = (isBillingAccountOwner: boolean) => ({
     highVolumeVerifiedAt: NOW,
     id: BILLING_ACCOUNT_ID,
     isBillingAccountOwner,
-    monthlySendLimit: 10_000_000,
+    monthlySendLimit: 5_000_000,
     organizationCount: isBillingAccountOwner ? 2 : 1,
     organizationLimit: 5,
     organizationReadOnly: false,
     ownerUserId: isBillingAccountOwner ? OWNER_ID : null,
-    perOrganizationMonthlySendLimit: 1_000_000,
+    perOrganizationMonthlySendLimit: null,
     plan: "agency",
     provider: "creem",
     readOnlySince: null,
@@ -125,6 +126,7 @@ describe("billing use-case rollback and guards", () => {
 
         const err = yield* updateBillingPlan({
           billingInterval: "annual",
+          extraBurstBlocks: 2,
           extraOrganizations: 2,
           extraVolumeBlocks: 0,
           plan: "agency",
@@ -133,8 +135,10 @@ describe("billing use-case rollback and guards", () => {
         assert.strictEqual(err._tag, "BillingPlanChangeNotAllowed");
         assert.strictEqual(providerCalls.length, 2);
         assert.strictEqual(providerCalls[0]?.billingInterval, "annual");
+        assert.strictEqual(providerCalls[0]?.extraBurstBlocks, 2);
         assert.strictEqual(providerCalls[0]?.extraOrganizations, 2);
         assert.strictEqual(providerCalls[1]?.billingInterval, "monthly");
+        assert.strictEqual(providerCalls[1]?.extraBurstBlocks, 0);
         assert.strictEqual(providerCalls[1]?.extraOrganizations, 0);
       })
   );

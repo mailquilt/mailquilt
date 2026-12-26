@@ -967,23 +967,27 @@ export const billingReadOnlyReminderEmailContent = (input: {
 
 const usageUpgradeRecommendation = (
   plan: Plan,
-  scope: "account" | "organization",
+  _scope: "account" | "organization",
   status: BillingStatus
 ) => {
   if (status === "trialing") {
-    return "Choose a paid plan (starting with Pro at 1M emails/month) from Billing settings to keep sending.";
+    return "Choose a paid plan (starting with Starter at 100,000 emails/month or Pro at 1M emails/month) from Billing settings to keep sending.";
   }
 
   if (status === "beta") {
     return "This account is on a comped beta limit. Contact support or choose a paid plan from Billing settings if you need higher monthly volume.";
   }
 
-  if (plan === "agency" && scope === "organization") {
-    return "This organization has a fixed 1M emails/month cap on the Agency plan. Extra +10M capacity blocks only raise the combined Agency pool and do not lift this per-organization limit; move this organization to a dedicated Scale plan (10M emails/month) or contact support if it needs higher monthly volume.";
+  if (plan === "starter") {
+    return "Upgrade to Pro (1M emails/month) from Billing settings whenever you're ready.";
   }
 
   if (plan === "pro") {
-    return "Upgrade to Scale (10M emails/month) from Billing settings whenever you're ready.";
+    return "Add a +$25/mo (+1M emails/month) burst pack or upgrade to Scale (10M emails/month) from Billing settings whenever you're ready.";
+  }
+
+  if (plan === "agency") {
+    return "Add a +$25/mo (+1M emails/month) burst pack or +$150/mo (+10M emails/month) capacity block from Billing settings whenever you're ready.";
   }
 
   return "Add a +$150/mo (+10M emails/month) capacity block from Billing settings whenever you're ready.";
@@ -1092,7 +1096,7 @@ export const billingUsageAlertEmailContent = (input: {
       note:
         input.plan === "agency" && input.scope === "organization"
           ? "Mailquilt never silently auto-charges overages. Any plan change only applies when confirmed by the billing account owner in Billing settings."
-          : "Mailquilt never silently auto-charges overages. Plan upgrades and +10M capacity blocks only apply when confirmed by an owner in Billing settings.",
+          : "Mailquilt never silently auto-charges overages. Plan upgrades, +1M burst packs, and +10M capacity blocks only apply when confirmed by an owner in Billing settings.",
       preheader: `${sentLabel} of ${allowanceLabel} emails sent in this billing period.`,
       section: {
         kind: "none",

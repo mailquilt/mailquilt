@@ -233,6 +233,7 @@ export const billingAccounts = pgTable(
     plan: text("plan").notNull().default("pro"),
     billingInterval: text("billing_interval").notNull().default("monthly"),
     status: text("status").notNull().default("trialing"),
+    extraBurstBlocks: integer("extra_burst_blocks").notNull().default(0),
     extraOrganizations: integer("extra_organizations").notNull().default(0),
     extraVolumeBlocks: integer("extra_volume_blocks").notNull().default(0),
     betaMonthlyLimit: integer("beta_monthly_limit"),
@@ -270,7 +271,7 @@ export const billingAccounts = pgTable(
     ),
     check(
       "billing_accounts_plan_check",
-      sql`${table.plan} in ('pro', 'scale', 'agency')`
+      sql`${table.plan} in ('starter', 'pro', 'scale', 'agency')`
     ),
     check(
       "billing_accounts_billing_interval_check",
@@ -282,7 +283,11 @@ export const billingAccounts = pgTable(
     ),
     check(
       "billing_accounts_extra_organizations_check",
-      sql`${table.extraOrganizations} >= 0 and (${table.plan} = 'agency' or ${table.extraOrganizations} = 0)`
+      sql`${table.extraOrganizations} >= 0 and (${table.plan} in ('pro', 'scale', 'agency') or ${table.extraOrganizations} = 0)`
+    ),
+    check(
+      "billing_accounts_extra_burst_blocks_check",
+      sql`${table.extraBurstBlocks} >= 0 and (${table.plan} in ('pro', 'agency') or ${table.extraBurstBlocks} = 0)`
     ),
     check(
       "billing_accounts_extra_volume_blocks_check",

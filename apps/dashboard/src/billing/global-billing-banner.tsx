@@ -1,4 +1,5 @@
 import { LinkButton } from "@cloudflare/kumo";
+import { planSupportsExtraOrganizations } from "@repo/domain";
 import type {
   BillingAccount,
   Organization,
@@ -35,8 +36,16 @@ import {
 import type { UsageAlert, UsageCtaKind } from "./billing-usage.ts";
 
 const globalUsage100ActionLabel = (kind: UsageCtaKind) => {
+  if (kind === "upgrade-to-pro") {
+    return "Upgrade to Pro";
+  }
+
   if (kind === "upgrade-to-scale") {
     return "Upgrade to Scale";
+  }
+
+  if (kind === "add-burst-block") {
+    return "Add +1M burst";
   }
 
   if (kind === "choose-trial-plan") {
@@ -654,7 +663,9 @@ const HostedOrganizationBillingBanner = ({
   ) {
     return (
       <OrganizationLimitBanner
-        canAddExtraOrgs={isOwner && account.plan === "agency"}
+        canAddExtraOrgs={
+          isOwner && planSupportsExtraOrganizations(account.plan)
+        }
         notice={notice}
       />
     );

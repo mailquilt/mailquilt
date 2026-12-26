@@ -13,8 +13,13 @@ export const BillingProviderKindSchema = Schema.Literals(["creem"]);
 
 export type BillingProviderKind = typeof BillingProviderKindSchema.Type;
 
-/** Public hosted Mailquilt Cloud Plans (`docs/pricing-research.md`, ADR 0028). */
-export const PlanSchema = Schema.Literals(["pro", "scale", "agency"]);
+/** Public hosted Mailquilt Cloud Plans (`docs/product.md`, ADR 0028). */
+export const PlanSchema = Schema.Literals([
+  "starter",
+  "pro",
+  "scale",
+  "agency",
+]);
 
 export type Plan = typeof PlanSchema.Type;
 
@@ -54,11 +59,15 @@ const READ_ONLY_REMINDER_DAYS = [1, 23, 29] as const;
 
 export type ReadOnlyReminderDay = (typeof READ_ONLY_REMINDER_DAYS)[number];
 
-const PRO_INCLUDED_ORGANIZATIONS = 1;
+const STARTER_INCLUDED_ORGANIZATIONS = 1;
 
-const SCALE_INCLUDED_ORGANIZATIONS = 1;
+const PRO_INCLUDED_ORGANIZATIONS = 2;
+
+const SCALE_INCLUDED_ORGANIZATIONS = 3;
 
 const AGENCY_INCLUDED_ORGANIZATIONS = 5;
+
+const STARTER_MONTHLY_SEND_LIMIT = 100_000;
 
 const PRO_MONTHLY_SEND_LIMIT = 1_000_000;
 
@@ -66,11 +75,14 @@ const DEFAULT_BETA_MONTHLY_SEND_LIMIT = 1_000_000;
 
 const SCALE_MONTHLY_SEND_LIMIT = 10_000_000;
 
-const AGENCY_PER_ORG_MONTHLY_SEND_LIMIT = 1_000_000;
+const AGENCY_POOL_MONTHLY_SEND_LIMIT = 5_000_000;
 
-const AGENCY_POOL_MONTHLY_SEND_LIMIT = 10_000_000;
+const EXTRA_BURST_BLOCK_SENDS = 1_000_000;
 
 const EXTRA_VOLUME_BLOCK_SENDS = 10_000_000;
+
+/** Monthly send capacity above which one-time high-volume account verification is required. */
+export const HIGH_VOLUME_VERIFICATION_THRESHOLD = 10_000_000;
 
 const SOFT_BUFFER_NUMERATOR = 11;
 
@@ -83,11 +95,13 @@ export type UsageAlertThreshold = (typeof USAGE_ALERT_THRESHOLDS)[number];
 
 const MAX_EXTRA_ORGANIZATIONS = 1000;
 
+const MAX_EXTRA_BURST_BLOCKS = 100;
+
 const MAX_EXTRA_VOLUME_BLOCKS = 100;
 
 const MAX_BETA_MONTHLY_LIMIT = 1_000_000_000;
 
-/** Valid count of extra Organizations above the Agency 5-Org bundle. */
+/** Valid count of extra Organizations above a Plan's included Organization count. */
 export const ExtraOrganizations = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0, {
     message: "Extra organizations cannot be negative.",
@@ -97,7 +111,17 @@ export const ExtraOrganizations = Schema.Int.check(
   })
 );
 
-/** Valid count of extra 10M/mo send-volume blocks above the included 10M allowance. */
+/** Valid count of extra +1M/mo burst send-volume packs on Pro and Agency Plans. */
+export const ExtraBurstBlocks = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0, {
+    message: "Extra burst packs cannot be negative.",
+  }),
+  Schema.isLessThanOrEqualTo(MAX_EXTRA_BURST_BLOCKS, {
+    message: `Use at most ${MAX_EXTRA_BURST_BLOCKS} extra 1M burst packs.`,
+  })
+);
+
+/** Valid count of extra +10M/mo send-volume blocks on Scale and Agency Plans. */
 export const ExtraVolumeBlocks = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0, {
     message: "Extra volume blocks cannot be negative.",
@@ -117,7 +141,20 @@ export const BetaMonthlyLimit = Schema.Int.check(
   })
 );
 
-const includedOrganizationsForPlan = (plan: Plan) => {
+/** Whether `plan` allows purchasing extra Organizations (+$15/mo or +$150/yr each). */
+export const planSupportsExtraOrganizations = (plan: Plan) =>
+  plan === "pro" || plan === "scale" || plan === "agency";
+
+/** Whether `plan` allows purchasing +1M/mo burst packs (+$25/mo or +$250/yr each). */
+export const planSupportsExtraBurstBlocks = (plan: Plan) =>
+  plan === "pro" || plan === "agency";
+
+/** Whether `plan` allows purchasing +10M/mo capacity blocks (+$150/mo or +$1,500/yr each). */
+export const planSupportsExtraVolumeBlocks = (plan: Plan) =>
+  plan === "scale" || plan === "agency";
+
+/** Base Organizations included on `plan` before `extraOrganizations`. */
+export const includedOrganizationsForPlan = (plan: Plan) => {
   if (plan === "agency") {
     return AGENCY_INCLUDED_ORGANIZATIONS;
   }
@@ -126,7 +163,11 @@ const includedOrganizationsForPlan = (plan: Plan) => {
     return SCALE_INCLUDED_ORGANIZATIONS;
   }
 
-  return PRO_INCLUDED_ORGANIZATIONS;
+  if (plan === "pro") {
+    return PRO_INCLUDED_ORGANIZATIONS;
+  }
+
+  return STARTER_INCLUDED_ORGANIZATIONS;
 };
 
 /** Total Organizations allowed under a Billing Account's Plan, status, and add-ons. */
@@ -137,7 +178,7 @@ export const organizationLimitFor = (
 ) => {
   const planLimit =
     includedOrganizationsForPlan(plan) +
-    (plan === "agency" ? extraOrganizations : 0);
+    (planSupportsExtraOrganizations(plan) ? extraOrganizations : 0);
 
   return status === "trialing" || status === "beta"
     ? Math.max(TRIAL_ORGANIZATION_LIMIT, planLimit)
@@ -156,6 +197,7 @@ export const excessOrganizationsAfterCheckout = (
 /** Effective combined monthly send limit for a Billing Account (`beta` defaults to 1M/mo when unset). */
 export const monthlySendLimitFor = (account: {
   readonly betaMonthlyLimit: number | null;
+  readonly extraBurstBlocks?: number | undefined;
   readonly extraVolumeBlocks: number;
   readonly plan: Plan;
   readonly status: BillingStatus;
@@ -168,17 +210,43 @@ export const monthlySendLimitFor = (account: {
     return account.betaMonthlyLimit ?? DEFAULT_BETA_MONTHLY_SEND_LIMIT;
   }
 
-  if (account.plan === "pro") {
-    return PRO_MONTHLY_SEND_LIMIT;
+  if (account.plan === "starter") {
+    return STARTER_MONTHLY_SEND_LIMIT;
   }
 
-  const base =
-    account.plan === "scale"
-      ? SCALE_MONTHLY_SEND_LIMIT
-      : AGENCY_POOL_MONTHLY_SEND_LIMIT;
+  const burstBlocks = account.extraBurstBlocks ?? 0;
 
-  return base + account.extraVolumeBlocks * EXTRA_VOLUME_BLOCK_SENDS;
+  if (account.plan === "pro") {
+    return PRO_MONTHLY_SEND_LIMIT + burstBlocks * EXTRA_BURST_BLOCK_SENDS;
+  }
+
+  if (account.plan === "scale") {
+    return (
+      SCALE_MONTHLY_SEND_LIMIT +
+      account.extraVolumeBlocks * EXTRA_VOLUME_BLOCK_SENDS
+    );
+  }
+
+  return (
+    AGENCY_POOL_MONTHLY_SEND_LIMIT +
+    burstBlocks * EXTRA_BURST_BLOCK_SENDS +
+    account.extraVolumeBlocks * EXTRA_VOLUME_BLOCK_SENDS
+  );
 };
+
+/** Whether the resulting paid monthly send allowance crosses the >10M/month verification gate. */
+export const requiresHighVolumeVerification = (input: {
+  readonly extraBurstBlocks: number;
+  readonly extraVolumeBlocks: number;
+  readonly plan: Plan;
+}) =>
+  monthlySendLimitFor({
+    betaMonthlyLimit: null,
+    extraBurstBlocks: input.extraBurstBlocks,
+    extraVolumeBlocks: input.extraVolumeBlocks,
+    plan: input.plan,
+    status: "active",
+  }) > HIGH_VOLUME_VERIFICATION_THRESHOLD;
 
 /** 110% soft-buffer send ceiling granted to Transactional Messages and active Automations. */
 export const softBufferLimitFor = (allowance: number) =>
@@ -241,31 +309,24 @@ export const billingUsagePeriodFor = (
   };
 };
 
-/** Effective per-Organization monthly send cap (`null` when governed solely by the combined pool). */
-export const perOrganizationMonthlySendLimitFor = (account: {
+/** Effective per-Organization monthly send cap (`null` across all hosted Plans; Organizations share the Billing Account pool). */
+export const perOrganizationMonthlySendLimitFor = (_account: {
   readonly betaMonthlyLimit: number | null;
+  readonly extraBurstBlocks?: number | undefined;
   readonly extraVolumeBlocks: number;
   readonly plan: Plan;
   readonly status: BillingStatus;
-}) => {
-  if (account.status === "trialing" || account.status === "beta") {
-    return null;
-  }
-
-  if (account.plan === "agency") {
-    return AGENCY_PER_ORG_MONTHLY_SEND_LIMIT;
-  }
-
-  return null;
-};
+}) => null;
 
 /**
  * Request payload for starting a hosted Plan checkout session.
- * Add-ons (`extraOrganizations`, `extraVolumeBlocks`) are applied after
- * checkout through `PUT /billing/plan`, so checkout only accepts `0` or omitted.
+ * Add-ons (`extraOrganizations`, `extraBurstBlocks`, `extraVolumeBlocks`) are
+ * applied after checkout through `PUT /billing/plan`, so checkout only accepts
+ * `0` or omitted.
  */
 export const CreateBillingCheckoutInput = Schema.Struct({
   billingInterval: BillingIntervalSchema,
+  extraBurstBlocks: Schema.optionalKey(Schema.Literal(0)),
   extraOrganizations: Schema.optionalKey(Schema.Literal(0)),
   extraVolumeBlocks: Schema.optionalKey(Schema.Literal(0)),
   plan: PlanSchema,
@@ -274,6 +335,7 @@ export const CreateBillingCheckoutInput = Schema.Struct({
 /** Request payload for updating an active hosted Plan or add-on quantities. */
 export const UpdateBillingPlanInput = Schema.Struct({
   billingInterval: BillingIntervalSchema,
+  extraBurstBlocks: Schema.optionalKey(ExtraBurstBlocks),
   extraOrganizations: ExtraOrganizations,
   extraVolumeBlocks: ExtraVolumeBlocks,
   plan: PlanSchema,

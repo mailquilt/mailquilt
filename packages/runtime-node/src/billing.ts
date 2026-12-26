@@ -10,6 +10,8 @@ export interface CreemBillingEnv {
   readonly agencyAnnual: string | undefined;
   readonly agencyMonthly: string | undefined;
   readonly apiKey: string | undefined;
+  readonly extraBurstAnnual: string | undefined;
+  readonly extraBurstMonthly: string | undefined;
   readonly extraOrganizationAnnual: string | undefined;
   readonly extraOrganizationMonthly: string | undefined;
   readonly extraVolumeAnnual: string | undefined;
@@ -18,6 +20,8 @@ export interface CreemBillingEnv {
   readonly proMonthly: string | undefined;
   readonly scaleAnnual: string | undefined;
   readonly scaleMonthly: string | undefined;
+  readonly starterAnnual: string | undefined;
+  readonly starterMonthly: string | undefined;
   readonly webhookSecret: string | undefined;
 }
 
@@ -25,6 +29,23 @@ const trimOptional = (value: string | undefined) => {
   const trimmed = value?.trim() ?? "";
 
   return trimmed === "" ? undefined : trimmed;
+};
+
+interface AddOnPair {
+  readonly annual: string | undefined;
+  readonly annualName: string;
+  readonly monthly: string | undefined;
+  readonly monthlyName: string;
+}
+
+const findPartialAddOnError = (pairs: readonly AddOnPair[]) => {
+  for (const pair of pairs) {
+    if ((pair.monthly === undefined) !== (pair.annual === undefined)) {
+      return `Set both ${pair.monthlyName} and ${pair.annualName}, or neither.`;
+    }
+  }
+
+  return null;
 };
 
 /**
@@ -36,6 +57,8 @@ export const parseOptionalCreemBillingConfig = (env: CreemBillingEnv) => {
   const required = [
     ["CREEM_API_KEY", trimOptional(env.apiKey)],
     ["CREEM_WEBHOOK_SECRET", trimOptional(env.webhookSecret)],
+    ["CREEM_PRODUCT_STARTER_MONTHLY", trimOptional(env.starterMonthly)],
+    ["CREEM_PRODUCT_STARTER_ANNUAL", trimOptional(env.starterAnnual)],
     ["CREEM_PRODUCT_PRO_MONTHLY", trimOptional(env.proMonthly)],
     ["CREEM_PRODUCT_PRO_ANNUAL", trimOptional(env.proAnnual)],
     ["CREEM_PRODUCT_SCALE_MONTHLY", trimOptional(env.scaleMonthly)],
@@ -46,15 +69,37 @@ export const parseOptionalCreemBillingConfig = (env: CreemBillingEnv) => {
 
   const extraOrgMonthly = trimOptional(env.extraOrganizationMonthly);
   const extraOrgAnnual = trimOptional(env.extraOrganizationAnnual);
+  const extraBurstMonthly = trimOptional(env.extraBurstMonthly);
+  const extraBurstAnnual = trimOptional(env.extraBurstAnnual);
   const extraVolumeMonthly = trimOptional(env.extraVolumeMonthly);
   const extraVolumeAnnual = trimOptional(env.extraVolumeAnnual);
 
+  const addOnPairs: readonly AddOnPair[] = [
+    {
+      annual: extraOrgAnnual,
+      annualName: "CREEM_PRODUCT_EXTRA_ORG_ANNUAL",
+      monthly: extraOrgMonthly,
+      monthlyName: "CREEM_PRODUCT_EXTRA_ORG_MONTHLY",
+    },
+    {
+      annual: extraBurstAnnual,
+      annualName: "CREEM_PRODUCT_EXTRA_BURST_ANNUAL",
+      monthly: extraBurstMonthly,
+      monthlyName: "CREEM_PRODUCT_EXTRA_BURST_MONTHLY",
+    },
+    {
+      annual: extraVolumeAnnual,
+      annualName: "CREEM_PRODUCT_EXTRA_VOLUME_ANNUAL",
+      monthly: extraVolumeMonthly,
+      monthlyName: "CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY",
+    },
+  ];
+
   const anySet =
     required.some(([, value]) => value !== undefined) ||
-    extraOrgMonthly !== undefined ||
-    extraOrgAnnual !== undefined ||
-    extraVolumeMonthly !== undefined ||
-    extraVolumeAnnual !== undefined;
+    addOnPairs.some(
+      (pair) => pair.monthly !== undefined || pair.annual !== undefined
+    );
 
   if (!anySet) {
     return Effect.succeed(Option.none<CreemBillingConfig>());
@@ -72,28 +117,17 @@ export const parseOptionalCreemBillingConfig = (env: CreemBillingEnv) => {
     );
   }
 
-  if ((extraOrgMonthly === undefined) !== (extraOrgAnnual === undefined)) {
-    return Effect.die(
-      new Error(
-        "Set both CREEM_PRODUCT_EXTRA_ORG_MONTHLY and CREEM_PRODUCT_EXTRA_ORG_ANNUAL, or neither."
-      )
-    );
-  }
+  const partialAddOnError = findPartialAddOnError(addOnPairs);
 
-  if (
-    (extraVolumeMonthly === undefined) !==
-    (extraVolumeAnnual === undefined)
-  ) {
-    return Effect.die(
-      new Error(
-        "Set both CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY and CREEM_PRODUCT_EXTRA_VOLUME_ANNUAL, or neither."
-      )
-    );
+  if (partialAddOnError !== null) {
+    return Effect.die(new Error(partialAddOnError));
   }
 
   return Effect.succeed(
     Option.some({
       addOns: {
+        extraBurstAnnual,
+        extraBurstMonthly,
         extraOrganizationAnnual: extraOrgAnnual,
         extraOrganizationMonthly: extraOrgMonthly,
         extraVolumeAnnual,
@@ -101,12 +135,14 @@ export const parseOptionalCreemBillingConfig = (env: CreemBillingEnv) => {
       },
       apiKey: Redacted.make(required[0][1] ?? ""),
       products: {
-        agencyAnnual: required[7][1] ?? "",
-        agencyMonthly: required[6][1] ?? "",
-        proAnnual: required[3][1] ?? "",
-        proMonthly: required[2][1] ?? "",
-        scaleAnnual: required[5][1] ?? "",
-        scaleMonthly: required[4][1] ?? "",
+        agencyAnnual: required[9][1] ?? "",
+        agencyMonthly: required[8][1] ?? "",
+        proAnnual: required[5][1] ?? "",
+        proMonthly: required[4][1] ?? "",
+        scaleAnnual: required[7][1] ?? "",
+        scaleMonthly: required[6][1] ?? "",
+        starterAnnual: required[3][1] ?? "",
+        starterMonthly: required[2][1] ?? "",
       },
       webhookSecret: Redacted.make(required[1][1] ?? ""),
     } satisfies CreemBillingConfig)
@@ -126,6 +162,14 @@ export const BillingProviderFromEnv = Layer.unwrap(
 
     const webhookSecret = yield* Config.option(
       Config.Redacted("CREEM_WEBHOOK_SECRET")
+    ).pipe(Effect.orDie);
+
+    const starterMonthly = yield* Config.option(
+      Config.String("CREEM_PRODUCT_STARTER_MONTHLY")
+    ).pipe(Effect.orDie);
+
+    const starterAnnual = yield* Config.option(
+      Config.String("CREEM_PRODUCT_STARTER_ANNUAL")
     ).pipe(Effect.orDie);
 
     const proMonthly = yield* Config.option(
@@ -160,6 +204,14 @@ export const BillingProviderFromEnv = Layer.unwrap(
       Config.String("CREEM_PRODUCT_EXTRA_ORG_ANNUAL")
     ).pipe(Effect.orDie);
 
+    const extraBurstMonthly = yield* Config.option(
+      Config.String("CREEM_PRODUCT_EXTRA_BURST_MONTHLY")
+    ).pipe(Effect.orDie);
+
+    const extraBurstAnnual = yield* Config.option(
+      Config.String("CREEM_PRODUCT_EXTRA_BURST_ANNUAL")
+    ).pipe(Effect.orDie);
+
     const extraVolumeMonthly = yield* Config.option(
       Config.String("CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY")
     ).pipe(Effect.orDie);
@@ -172,6 +224,8 @@ export const BillingProviderFromEnv = Layer.unwrap(
       agencyAnnual: Option.getOrUndefined(agencyAnnual),
       agencyMonthly: Option.getOrUndefined(agencyMonthly),
       apiKey: apiKey.pipe(Option.map(Redacted.value), Option.getOrUndefined),
+      extraBurstAnnual: Option.getOrUndefined(extraBurstAnnual),
+      extraBurstMonthly: Option.getOrUndefined(extraBurstMonthly),
       extraOrganizationAnnual: Option.getOrUndefined(extraOrganizationAnnual),
       extraOrganizationMonthly: Option.getOrUndefined(extraOrganizationMonthly),
       extraVolumeAnnual: Option.getOrUndefined(extraVolumeAnnual),
@@ -180,6 +234,8 @@ export const BillingProviderFromEnv = Layer.unwrap(
       proMonthly: Option.getOrUndefined(proMonthly),
       scaleAnnual: Option.getOrUndefined(scaleAnnual),
       scaleMonthly: Option.getOrUndefined(scaleMonthly),
+      starterAnnual: Option.getOrUndefined(starterAnnual),
+      starterMonthly: Option.getOrUndefined(starterMonthly),
       webhookSecret: webhookSecret.pipe(
         Option.map(Redacted.value),
         Option.getOrUndefined

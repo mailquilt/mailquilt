@@ -211,9 +211,7 @@ describe(GlobalBillingBanner, () => {
       screen.findByText("Monthly send cap reached, new campaigns are paused")
     ).resolves.toBeDefined();
     expect(
-      screen
-        .getByRole("link", { name: "Upgrade to Scale" })
-        .getAttribute("href")
+      screen.getByRole("link", { name: "Add +1M burst" }).getAttribute("href")
     ).toBe("/billing");
     expect(
       screen.queryByRole("button", { name: "Dismiss usage warning" })

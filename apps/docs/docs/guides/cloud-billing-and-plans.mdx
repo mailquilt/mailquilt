@@ -1,6 +1,6 @@
 ---
 title: Cloud Billing & Plans
-description: How Mailquilt Cloud Billing Accounts, Pro/Scale/Agency Plans, 14-day trials with 7-day extensions, volume soft buffers, and self-hosted bypass work.
+description: How Mailquilt Cloud Billing Accounts, Starter/Pro/Agency/Scale Plans, 14-day trials with 7-day extensions, volume soft buffers, and self-hosted bypass work.
 ---
 
 Mailquilt Cloud uses flat, predictable **Plan** pricing with **no core feature gating**, **unlimited Contacts and Members**, and **zero per-email markup**. You connect your own sending Provider (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP) and pay wholesale delivery rates directly to your Provider.
@@ -19,10 +19,10 @@ Mailquilt Cloud uses flat, predictable **Plan** pricing with **no core feature g
 
 On Mailquilt Cloud (`MAILQUILT_HOSTED=true`), billing attaches to a **Billing Account (`bac_…`)** rather than directly to a single Organization:
 
-- **Pro and Scale (1:1):** Creating your first Organization on Mailquilt Cloud automatically creates a 14-day `trialing` Billing Account linked to it (allowing up to **2 Organizations** during the trial so teams and agencies can evaluate multi-Organization isolation).
-- **Agency (N:1):** One Billing Account owns **5 included isolated Organizations** (plus optional extra Organizations) under one Creem invoice and one combined send pool.
-- **Strict tenant isolation preserved:** Even when multiple client Organizations share an Agency Billing Account, every Organization keeps complete data isolation—zero shared Contacts, Lists, Tags, Segments, Templates, Campaigns, Automations, or Provider Credentials.
-- **Scoped usage visibility:** Any Member of an Organization can view billing status ([GET /organizations/:organizationId/billing](/reference/billing/billing-get)). On Agency Plans, the Billing Account owner sees the per-Organization `organizationBreakdown` across all Organizations in the account, while a Member invited to one client Organization sees only Organizations they belong to. Only the **Billing Account owner** (who must also be an Organization owner) can open checkout, open the customer portal, change Plans, extend a trial, or request high-volume verification.
+- **Starter (1:1):** Creating your first Organization on Mailquilt Cloud automatically creates a 14-day `trialing` Billing Account linked to it (allowing up to **2 Organizations** during the trial so teams and agencies can evaluate multi-Organization isolation). Starter covers 1 Organization up to 100,000 emails/month.
+- **Pro, Scale, and Agency (N:1):** One Billing Account owns all included isolated Organizations (**2** on Pro, **3** on Scale, **5** on Agency) plus optional extra Organizations under one Creem invoice and one shared monthly send pool.
+- **Strict tenant isolation preserved:** Even when multiple Organizations share a Billing Account, every Organization keeps complete data isolation—zero shared Contacts, Lists, Tags, Segments, Templates, Campaigns, Automations, or Provider Credentials.
+- **Scoped usage visibility:** Any Member of an Organization can view billing status ([GET /organizations/:organizationId/billing](/reference/billing/billing-get)). On multi-Organization accounts, the Billing Account owner sees the per-Organization `organizationBreakdown` across all Organizations in the account, while a Member invited to one Organization sees only Organizations they belong to. Only the **Billing Account owner** (who must also be an Organization owner) can open checkout, open the customer portal, change Plans, extend a trial, or request high-volume verification.
 
 ## Plans and allowances
 
@@ -30,12 +30,14 @@ Annual billing includes **2 months free** (`10 × monthly`).
 
 | Plan | Monthly | Annual | Included Organizations | Monthly send allowance | Campaign queue lane |
 | --- | --- | --- | --- | --- | --- |
-| **Pro** | **$39/mo** | **$390/yr** | 1 Organization | **1,000,000** sends/month | Standard (`send-campaign`) |
-| **Scale** | **$149/mo** | **$1,490/yr** | 1 Organization | **10,000,000** sends/month, plus optional **+10M blocks** at **$150/mo** ($1,500/yr) each (up to 100 extra blocks) | Priority (`send-campaign-scale`) |
-| **Agency** | **$99/mo** + **$15/mo** per extra Org | **$990/yr** + **$150/yr** per extra Org | **5 isolated Organizations** (up to 1,000 extra Organizations) | **1,000,000** sends/month per Organization and **10,000,000** sends/month combined, plus optional **+10M combined blocks** at **$150/mo** ($1,500/yr) each | Standard (`send-campaign`) |
+| **Starter** | **$19/mo** | **$190/yr** | 1 Organization | **100,000** sends/month | Standard (`send-campaign`) |
+| **Pro** | **$49/mo** | **$490/yr** | **2 Organizations** (+$15/mo or +$150/yr each extra) | **1,000,000** sends/month, plus optional **+1M burst packs** at **$25/mo** ($250/yr) each | Standard (`send-campaign`) |
+| **Agency** | **$149/mo** | **$1,490/yr** | **5 isolated Organizations** (+$15/mo or +$150/yr each extra, up to 1,000 extra) | **5,000,000** sends/month shared pool, plus optional **+1M burst packs** ($25/mo) and **+10M blocks** ($150/mo) | Standard (`send-campaign`) |
+| **Scale** | **$249/mo** | **$2,490/yr** | **3 Organizations** (+$15/mo or +$150/yr each extra) | **10,000,000** sends/month, plus optional **+10M blocks** at **$150/mo** ($1,500/yr) each (up to 100 extra blocks) | Priority (`send-campaign-scale`) |
 
-- Extra Organizations (`extraOrganizations`) are available only on **Agency** (`409 BillingPlanChangeNotAllowed` on Pro/Scale).
-- Extra 10M/month volume blocks (`extraVolumeBlocks`) are available on **Scale** and **Agency** (`409 BillingPlanChangeNotAllowed` on Pro) and require one-time high-volume verification (see [High-volume verification (`>10M/month`)](#high-volume-verification-10mmonth)).
+- Extra Organizations (`extraOrganizations`) are available on **Pro**, **Agency**, and **Scale** (`409 BillingPlanChangeNotAllowed` on Starter).
+- Extra 1M/month burst packs (`extraBurstBlocks`) are available on **Pro** and **Agency** (`409 BillingPlanChangeNotAllowed` on Starter/Scale) and work self-serve up to **10,000,000** sends/month without verification.
+- Extra 10M/month volume blocks (`extraVolumeBlocks`) are available on **Scale** and **Agency** (`409 BillingPlanChangeNotAllowed` on Starter/Pro). Any add-on combination pushing monthly capacity above **10,000,000** sends/month requires one-time high-volume verification (see [High-volume verification (`>10M/month`)](#high-volume-verification-10mmonth)).
 - Downgrading to a Plan whose `organizationLimit` is smaller than your current `organizationCount` is refused with `409 BillingPlanChangeNotAllowed` until excess Organizations are removed.
 
 ## Billing lifecycle states
@@ -63,9 +65,9 @@ Eligibility rules (violations return `409 TrialExtensionNotEligible`):
 
 ### Reactivating a `read_only` Billing Account
 
-Starting checkout (`POST /api/organizations/:organizationId/billing/checkout`) returns a `read_only` Billing Account to `active`, clears `readOnlySince` and `deleteAfter`, and resets `extraOrganizations` and `extraVolumeBlocks` to `0`.
+Starting checkout (`POST /api/organizations/:organizationId/billing/checkout`) returns a `read_only` Billing Account to `active`, clears `readOnlySince` and `deleteAfter`, and resets `extraOrganizations`, `extraBurstBlocks`, and `extraVolumeBlocks` to `0`.
 
-For **Agency** accounts with more than 5 Organizations, Organizations beyond the 5-Organization base limit stay read-only (with active sends paused) until the Billing Account owner re-adds `extraOrganizations` via `PUT /api/organizations/:organizationId/billing/plan` (or under **Add-ons** in **Billing**).
+For multi-Organization Plans (**Pro**, **Agency**, and **Scale**), Organizations beyond the plan’s base limit (2 on Pro, 3 on Scale, 5 on Agency) stay read-only (with active sends paused) until the Billing Account owner re-adds `extraOrganizations` via `PUT /api/organizations/:organizationId/billing/plan` (or under **Add-ons** in **Billing**).
 
 ## Monthly send-volume metering, alerts, and soft buffers
 
@@ -80,9 +82,9 @@ Mailquilt meters accepted sends atomically in PostgreSQL (`billing_usage_periods
 
 ### Owner alerts at 80% and 100%
 
-When accepted sends cross **80%** or **100%** of the active allowance (an Agency Organization’s 1M/month cap or the Billing Account’s combined allowance), Mailquilt atomically claims the threshold once per period and sends an alert email via the System Mailer linking directly to `/billing`.
+When accepted sends cross **80%** or **100%** of the active monthly allowance, Mailquilt atomically claims the threshold once per period and sends an alert email via the System Mailer linking directly to `/billing`.
 
-- **Who gets notified:** Account-wide and combined-pool alerts (plus payment-failure, cancellation, and Day 1/23/29 deletion reminders) go strictly to the **Billing Account owner**. Agency per-Organization 1M/month alerts also notify that Organization’s owners.
+- **Who gets notified:** Account-wide and shared-pool alerts (plus payment-failure, cancellation, and Day 1/23/29 deletion reminders) go strictly to the **Billing Account owner**.
 - **Upgrading resets thresholds:** Moving to a higher allowance clears alert flags for thresholds that are now below your new cap.
 
 ### In-flight Campaigns and the 10% soft buffer
@@ -95,16 +97,16 @@ When accepted sends cross **80%** or **100%** of the active allowance (an Agency
 | **Active Automation Send Steps** | Allowed inside soft buffer | Allowed inside soft buffer | Send Step fails with `PlanVolumeLimitReached` |
 | **Double opt-in confirmations** | Allowed inside soft buffer | Allowed inside soft buffer | Blocked |
 
-On **Agency** Plans, per-Organization caps (1M / 1.1M soft buffer) and the combined pool (10M + extra blocks / 110% soft buffer) are enforced independently: if Client Organization A reaches 1M sends, only Client Organization A is capped for new Campaigns while Client Organization B continues sending within the combined pool.
+On **Agency** (and multi-Organization Pro/Scale) accounts, Organizations share the Billing Account’s monthly pool with no per-Organization send wall—so an anchor client can use the full pool without hitting a fixed per-Organization ceiling, while keeping Contacts, Lists, Suppressions, Sending Domains, and Provider Connections strictly isolated.
 
 ## High-volume verification (`>10M/month`)
 
-Before purchasing extra 10M/month send-volume blocks (`extraVolumeBlocks > 0`) on Scale or Agency, a Billing Account must complete a one-time high-volume check:
+Before configuring add-ons that push monthly capacity past **10,000,000** sends/month (for example, any `+10M` block on Scale or Agency, or `+1M` burst packs past 10M/month on Pro or Agency), a Billing Account must complete a one-time high-volume check:
 
-1. Attempting a Plan upgrade (`PUT /api/organizations/:organizationId/billing/plan`) with `extraVolumeBlocks > 0` before verification returns `409 HighVolumeVerificationRequired`.
+1. Attempting a Plan update (`PUT /api/organizations/:organizationId/billing/plan`) whose resulting monthly allowance exceeds `10,000,000` before verification returns `409 HighVolumeVerificationRequired`. Adding `+1M` burst packs while staying at or under `10,000,000` emails/month works self-serve without waiting.
 2. The Billing Account owner (who must also be an Organization owner) requests verification from **Billing** (`/billing`, or `POST /api/organizations/:organizationId/billing/high-volume-verification-request`), which idempotently stamps `highVolumeVerificationRequestedAt`.
 3. An Instance admin reviews pending accounts (`GET /api/instance/billing-accounts`) and marks the account verified (`PUT /api/instance/billing-accounts/:billingAccountId/high-volume-verification`), setting `highVolumeVerifiedAt`. Mailquilt emails the Billing Account owner when verification is approved, declined, or revoked.
-4. Once verified, the Billing Account owner can add 10M/month blocks cleanly through `PUT /api/organizations/:organizationId/billing/plan`.
+4. Once verified, the Billing Account owner can scale past 10M/month cleanly through `PUT /api/organizations/:organizationId/billing/plan`.
 
 ## Operator & Creem internals
 
@@ -123,7 +125,7 @@ Mailquilt Cloud uses **Creem** for checkout, customer billing portal, invoicing,
   - Atomically records `(provider, event_id)` in `billing_webhook_events` inside the same database transaction as the Billing Account update, so replayed webhooks return `200 { "status": "duplicate" }` without duplicating state changes or emails.
   - Handles `checkout.completed`, `subscription.active`, `subscription.paid`, `subscription.update`, `subscription.past_due`, `subscription.payment_failed`, `subscription.canceled`, `subscription.expired`, and `subscription.unpaid`.
 - **Outbound hardening:** Outbound Creem API requests target only `https://api.creem.io` (or `https://test-api.creem.io` for `creem_test_` API keys), pass through `OutboundGuard`, refuse HTTP redirects (`redirect: "manual"`), enforce a 15-second timeout and 128 KiB response cap, validate HTTPS checkout/portal URLs, and never leak `CREEM_API_KEY` or `CREEM_WEBHOOK_SECRET` in error messages.
-- **Configuration:** Hosted operators set all required `CREEM_*` environment variables together (`CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET`, and the 6 Plan product IDs) plus optional paired add-on product IDs; see the [Configuration Reference](/self-hosting/configuration#hosted-mode-billing-and-aws-cloudformation-overrides).
+- **Configuration:** Hosted operators set all required `CREEM_*` environment variables together (`CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET`, and the 8 Plan product IDs) plus optional paired add-on product IDs; see the [Configuration Reference](/self-hosting/configuration#hosted-mode-billing-and-aws-cloudformation-overrides).
 
 ### Self-hosted bypass (`MAILQUILT_HOSTED=false`)
 

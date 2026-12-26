@@ -13,6 +13,8 @@ const CREEM_WEBHOOK_SECRET = "whsec_hosted_billing_test_secret";
 
 export const CREEM_CONFIG = {
   addOns: {
+    extraBurstAnnual: "prod_extra_burst_yr",
+    extraBurstMonthly: "prod_extra_burst_mo",
     extraOrganizationAnnual: "prod_extra_org_yr",
     extraOrganizationMonthly: "prod_extra_org_mo",
     extraVolumeAnnual: "prod_extra_vol_yr",
@@ -26,6 +28,8 @@ export const CREEM_CONFIG = {
     proMonthly: "prod_pro_mo",
     scaleAnnual: "prod_scale_yr",
     scaleMonthly: "prod_scale_mo",
+    starterAnnual: "prod_starter_yr",
+    starterMonthly: "prod_starter_mo",
   },
   webhookSecret: Redacted.make(CREEM_WEBHOOK_SECRET),
 };
@@ -112,6 +116,7 @@ export interface CreemTestWebhookPayload {
     readonly id?: string;
     readonly metadata?: {
       readonly billingAccountId?: string | undefined;
+      readonly extraBurstBlocks?: number | undefined;
       readonly extraOrganizations?: number | undefined;
       readonly extraVolumeBlocks?: number | undefined;
     };

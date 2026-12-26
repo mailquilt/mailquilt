@@ -135,7 +135,7 @@ describe("/billing route and legacy /settings?tab=billing redirect", () => {
       "Billing"
     );
     expect(screen.queryByRole("tablist")).toBeNull();
-    expect(screen.getByText("$39/month")).toBeDefined();
+    expect(screen.getByText("$49/month")).toBeDefined();
   });
 
   it("redirects legacy /settings?tab=billing&checkout=success to /billing, confirms checkout, and cleans ?checkout=success", async () => {
@@ -190,7 +190,7 @@ describe("/billing route and legacy /settings?tab=billing redirect", () => {
         screen.queryByText("Confirming your checkout with Creem…")
       ).toBeNull();
     });
-    expect(screen.getByText("$39/month")).toBeDefined();
+    expect(screen.getByText("$49/month")).toBeDefined();
   });
 
   it("shows LoadFailed instead of redirecting when /api/instance fails transiently on /billing", async () => {

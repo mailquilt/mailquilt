@@ -196,41 +196,55 @@ describe("system email rendering", () => {
     assert.notInclude(rendered.html, "<a ");
   });
 
-  it("branches billing usage guidance across Agency org/account, Pro, Scale, trialing, and beta", () => {
+  it("branches billing usage guidance across Starter, Pro, Agency, Scale, trialing, and beta", () => {
+    const starter = billingUsageAlertEmailContent({
+      allowance: 100_000,
+      appOrigin: "https://app.mailquilt.example",
+      billingUrl: "https://app.mailquilt.example/billing",
+      organizationName: "Client <One>",
+      plan: "starter",
+      scope: "account",
+      sentCount: 85_000,
+      softBufferLimit: 110_000,
+      status: "active",
+      threshold: 80,
+    });
+
+    assert.notInclude(starter.html, "<One>");
+    assert.include(starter.text, "Upgrade to Pro (1M emails/month)");
+
     const agencyOrg = billingUsageAlertEmailContent({
-      allowance: 1_000_000,
+      allowance: 5_000_000,
       appOrigin: "https://app.mailquilt.example",
       billingUrl: "https://app.mailquilt.example/billing",
       organizationName: "Client <One>",
       plan: "agency",
       scope: "organization",
-      sentCount: 850_000,
-      softBufferLimit: 1_100_000,
+      sentCount: 4_250_000,
+      softBufferLimit: 5_500_000,
       status: "active",
       threshold: 80,
     });
 
     assert.notInclude(agencyOrg.html, "<One>");
     assert.include(agencyOrg.html, "Client &lt;One&gt;");
-    assert.include(agencyOrg.text, "fixed 1M emails/month cap");
-    assert.include(agencyOrg.text, "do not lift this per-organization limit");
-    assert.include(agencyOrg.text, "dedicated Scale plan");
-    assert.notInclude(agencyOrg.text, "+$150/mo");
-    assert.notInclude(agencyOrg.html, "+$150/mo");
+    assert.include(agencyOrg.text, "+$25/mo (+1M emails/month)");
+    assert.include(agencyOrg.text, "+$150/mo (+10M emails/month)");
 
     const agencyAccount = billingUsageAlertEmailContent({
-      allowance: 10_000_000,
+      allowance: 5_000_000,
       appOrigin: "https://app.mailquilt.example",
       billingUrl: "https://app.mailquilt.example/billing",
       organizationName: "Client One",
       plan: "agency",
       scope: "account",
-      sentCount: 8_500_000,
-      softBufferLimit: 11_000_000,
+      sentCount: 4_250_000,
+      softBufferLimit: 5_500_000,
       status: "active",
       threshold: 80,
     });
 
+    assert.include(agencyAccount.text, "+$25/mo (+1M emails/month)");
     assert.include(agencyAccount.text, "+$150/mo (+10M emails/month)");
 
     const pro = billingUsageAlertEmailContent({
@@ -246,7 +260,8 @@ describe("system email rendering", () => {
       threshold: 80,
     });
 
-    assert.include(pro.text, "Upgrade to Scale (10M emails/month)");
+    assert.include(pro.text, "+$25/mo (+1M emails/month)");
+    assert.include(pro.text, "upgrade to Scale (10M emails/month)");
 
     const scale = billingUsageAlertEmailContent({
       allowance: 10_000_000,

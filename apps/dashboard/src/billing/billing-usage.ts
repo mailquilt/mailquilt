@@ -1,4 +1,8 @@
-import { hasReachedUsageThreshold } from "@repo/domain";
+import {
+  hasReachedUsageThreshold,
+  planSupportsExtraBurstBlocks,
+  requiresHighVolumeVerification,
+} from "@repo/domain";
 import type {
   BillingAccount,
   OrganizationBillingUsage,
@@ -46,11 +50,13 @@ export interface UsageAlert {
 
 /** Action target for a 1-click usage upgrade or verification CTA. */
 export type UsageCtaKind =
+  | "add-burst-block"
   | "add-volume-block"
   | "choose-paid-plan"
   | "choose-trial-plan"
   | "request-verification"
   | "review-billing"
+  | "upgrade-to-pro"
   | "upgrade-to-scale";
 
 interface UsageCta {
@@ -353,9 +359,7 @@ export const resolveUsageAlert = (
 
 /**
  * Resolves the 1-click CTA for 80% and 100% usage banners based on alert
- * scope, plan, owner role, and `>10M` verification status. On Agency accounts,
- * per-Organization 1M caps cannot be raised by `+10M` pool blocks, so
- * `scope === "organization"` always returns `"review-billing"`.
+ * scope, plan, owner role, and `>10M` verification status.
  */
 export const resolveUsageCta = (input: {
   readonly account: BillingAccount;
@@ -386,18 +390,37 @@ export const resolveUsageCta = (input: {
     } satisfies UsageCta;
   }
 
-  if (account.plan === "pro") {
+  if (account.plan === "starter") {
     return {
-      kind: "upgrade-to-scale",
-      label: "Upgrade to Scale",
+      kind: "upgrade-to-pro",
+      label: "Upgrade to Pro",
+    } satisfies UsageCta;
+  }
+
+  if (
+    planSupportsExtraBurstBlocks(account.plan) &&
+    !requiresHighVolumeVerification({
+      extraBurstBlocks: account.extraBurstBlocks + 1,
+      extraVolumeBlocks: account.extraVolumeBlocks,
+      plan: account.plan,
+    })
+  ) {
+    return {
+      kind: "add-burst-block",
+      label: "Add +1M burst",
     } satisfies UsageCta;
   }
 
   if (account.highVolumeVerifiedAt !== null) {
-    return {
-      kind: "add-volume-block",
-      label: "Add 10M block",
-    } satisfies UsageCta;
+    return account.plan === "pro"
+      ? ({
+          kind: "add-burst-block",
+          label: "Add +1M burst",
+        } satisfies UsageCta)
+      : ({
+          kind: "add-volume-block",
+          label: "Add 10M block",
+        } satisfies UsageCta);
   }
 
   const requestedAt =
@@ -438,9 +461,15 @@ const formatUsage80Copy = (input: {
   } else if (account.status === "beta") {
     nextStep =
       "review your plan before reaching 100% so new campaigns aren’t paused.";
+  } else if (account.plan === "starter") {
+    nextStep =
+      "upgrade to Pro before reaching 100% so new campaigns aren’t paused.";
   } else if (account.plan === "pro") {
     nextStep =
-      "upgrade to Scale before reaching 100% so new campaigns aren’t paused.";
+      "add a +1M burst pack or upgrade to Scale before reaching 100% so new campaigns aren’t paused.";
+  } else if (account.plan === "agency") {
+    nextStep =
+      "add a +1M burst pack or +10M volume block before reaching 100% so new campaigns aren’t paused.";
   }
 
   const description = `${formatCount(alert.sentCount)} of ${formatCount(alert.allowance)} emails sent through ${alert.periodEndShort}. Mailquilt never auto-charges for overages; ${nextStep}`;
@@ -449,7 +478,10 @@ const formatUsage80Copy = (input: {
 };
 
 const formatUsage100Copy = (input: {
-  readonly account: Pick<BillingAccount, "plan" | "status">;
+  readonly account: Pick<
+    BillingAccount,
+    "organizationCount" | "plan" | "status"
+  >;
   readonly alert: UsageAlert;
   readonly detailed?: boolean;
   readonly organizationName: string;
@@ -488,7 +520,8 @@ const formatUsage100Copy = (input: {
 
   if (detailed && alert.bufferUsed > 0 && alert.bufferSize > 0) {
     const subject =
-      account.plan === "agency" && alert.scope === "account"
+      (account.plan === "agency" || account.organizationCount > 1) &&
+      alert.scope === "account"
         ? "Your billing account"
         : organizationName;
 

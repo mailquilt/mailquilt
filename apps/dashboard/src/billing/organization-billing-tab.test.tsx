@@ -31,68 +31,25 @@ import {
   TEST_BILLING_USER as TEST_ACCOUNT,
 } from "./test-billing.ts";
 
-const AGENCY_BREAKDOWN_10 = [
-  {
-    allowance: 1_000_000,
-    organizationId: "org_01h455vb4pex5vsknk084sn02r",
-    organizationName: "Fernhill Coffee",
-    sentCount: 962_400,
-  },
-  {
-    allowance: 1_000_000,
-    organizationId: "org_01h455vb4pex5vsknk084sn02s",
-    organizationName: "Harbor & Loom",
-    sentCount: 918_100,
-  },
-  {
-    allowance: 1_000_000,
-    organizationId: "org_01h455vb4pex5vsknk084sn02t",
-    organizationName: "Kestrel Press",
-    sentCount: 894_500,
-  },
-  {
-    allowance: 1_000_000,
-    organizationId: "org_01h455vb4pex5vsknk084sn02v",
-    organizationName: "Solstice Goods",
-    sentCount: 871_000,
-  },
-  {
-    allowance: 1_000_000,
-    organizationId: "org_01h455vb4pex5vsknk084sn02w",
-    organizationName: "Bramble Audio",
-    sentCount: 846_200,
-  },
-  {
-    allowance: 1_000_000,
-    organizationId: "org_01h455vb4pex5vsknk084sn02x",
-    organizationName: "Cinder Roasters",
-    sentCount: 812_000,
-  },
-  {
-    allowance: 1_000_000,
-    organizationId: "org_01h455vb4pex5vsknk084sn02y",
-    organizationName: "Tidewater Books",
-    sentCount: 790_500,
-  },
-  {
-    allowance: 1_000_000,
-    organizationId: "org_01h455vb4pex5vsknk084sn02z",
-    organizationName: "Northwind Bikes",
-    sentCount: 785_300,
-  },
-  {
-    allowance: 1_000_000,
-    organizationId: "org_01h455vb4pex5vsknk084sn030",
-    organizationName: "Redwood Ceramic",
-    sentCount: 780_000,
-  },
-  {
-    allowance: 1_000_000,
-    organizationId: "org_01h455vb4pex5vsknk084sn031",
-    organizationName: "Oakhaven Tea",
-    sentCount: 760_000,
-  },
-] as const;
+const AGENCY_BREAKDOWN_10 = (
+  [
+    ["org_01h455vb4pex5vsknk084sn02r", "Fernhill Coffee", 962_400],
+    ["org_01h455vb4pex5vsknk084sn02s", "Harbor & Loom", 918_100],
+    ["org_01h455vb4pex5vsknk084sn02t", "Kestrel Press", 894_500],
+    ["org_01h455vb4pex5vsknk084sn02v", "Solstice Goods", 871_000],
+    ["org_01h455vb4pex5vsknk084sn02w", "Bramble Audio", 846_200],
+    ["org_01h455vb4pex5vsknk084sn02x", "Cinder Roasters", 812_000],
+    ["org_01h455vb4pex5vsknk084sn02y", "Tidewater Books", 790_500],
+    ["org_01h455vb4pex5vsknk084sn02z", "Northwind Bikes", 785_300],
+    ["org_01h455vb4pex5vsknk084sn030", "Redwood Ceramic", 780_000],
+    ["org_01h455vb4pex5vsknk084sn031", "Oakhaven Tea", 760_000],
+  ] as const
+).map(([organizationId, organizationName, sentCount]) => ({
+  allowance: 1_000_000,
+  organizationId,
+  organizationName,
+  sentCount,
+}));
 
 const renderSettingsBilling = ({
   checkoutConfirming = false,
@@ -213,7 +170,7 @@ describe("Organization Billing tab", () => {
     await expect(
       screen.findByRole("region", { name: "Plan" })
     ).resolves.toBeDefined();
-    expect(screen.getByText("$39/month")).toBeDefined();
+    expect(screen.getByText("$49/month")).toBeDefined();
   });
 
   it("renders the 14-day free trial with Monthly/Annual toggle and starts checkout", async () => {
@@ -249,22 +206,25 @@ describe("Organization Billing tab", () => {
     await expect(screen.findByText("14-day free trial")).resolves.toBeDefined();
 
     const monthlyPrices = {
-      extraOrg: screen.getByText(/\+\$15\/month each extra/u).textContent,
+      extraOrg: screen.getAllByText(/\+\$15\/month each extra/u)[0]
+        ?.textContent,
       extraVolume: screen.getByText(/\+\$150\/month per 10M block/u)
         .textContent,
-      starter: screen.getByText("$39/month").textContent,
+      pro: screen.getByText("$49/month").textContent,
+      starter: screen.getByText("$19/month").textContent,
     };
 
     fireEvent.click(screen.getByLabelText("Annual (2 months free)"));
     expect({
-      annualExtraOrg: screen.getByText(/\+\$150\/year each extra/u).textContent,
+      annualExtraOrg: screen.getAllByText(/\+\$150\/year each extra/u)[0]
+        ?.textContent,
       annualExtraVolume: screen.getByText(/\+\$1,500\/year per 10M block/u)
         .textContent,
-      annualScale: screen.getByText("$1,490/year").textContent,
+      annualScale: screen.getByText("$2,490/year").textContent,
       monthlyPrices,
     }).toMatchObject({
-      annualScale: "$1,490/year",
-      monthlyPrices: { starter: "$39/month" },
+      annualScale: "$2,490/year",
+      monthlyPrices: { pro: "$49/month", starter: "$19/month" },
     });
 
     fireEvent.click(screen.getByText("Scale"));
@@ -290,13 +250,14 @@ describe("Organization Billing tab", () => {
         HttpResponse.json({
           billingAccount: {
             ...baseAccount,
+            extraBurstBlocks: 0,
             extraOrganizations: 5,
             extraVolumeBlocks: 0,
             highVolumeVerifiedAt: null,
-            monthlySendLimit: 10_000_000,
+            monthlySendLimit: 5_000_000,
             organizationCount: 10,
             organizationLimit: 10,
-            perOrganizationMonthlySendLimit: 1_000_000,
+            perOrganizationMonthlySendLimit: null,
             plan: "agency",
             status: "active",
           },
@@ -316,12 +277,13 @@ describe("Organization Billing tab", () => {
           billingAccount: {
             ...baseAccount,
             billingInterval: body.billingInterval,
+            extraBurstBlocks: body.extraBurstBlocks ?? 0,
             extraOrganizations: body.extraOrganizations,
             extraVolumeBlocks: body.extraVolumeBlocks,
-            monthlySendLimit: 10_000_000,
+            monthlySendLimit: 5_000_000,
             organizationCount: 10,
             organizationLimit: 5 + body.extraOrganizations,
-            perOrganizationMonthlySendLimit: 1_000_000,
+            perOrganizationMonthlySendLimit: null,
             plan: body.plan,
             status: "active",
           },
@@ -336,7 +298,7 @@ describe("Organization Billing tab", () => {
 
     const planRegion = await screen.findByRole("region", { name: "Plan" });
 
-    expect(within(planRegion).getByText("$174/month")).toBeDefined();
+    expect(within(planRegion).getByText("$224/month")).toBeDefined();
     expect(planRegion.textContent).toContain(
       "10 of 10 included (5 base + 5 extra)"
     );
@@ -344,11 +306,15 @@ describe("Organization Billing tab", () => {
     const addOnsRegion = screen.getByRole("region", { name: "Add-ons" });
 
     expect(
-      within(addOnsRegion).getAllByRole("button", { name: "Adjust" })
-    ).toHaveLength(1);
+      within(addOnsRegion).getByRole("button", {
+        name: "Adjust extra organizations",
+      })
+    ).toBeDefined();
 
     fireEvent.click(
-      within(addOnsRegion).getByRole("button", { name: "Adjust" })
+      within(addOnsRegion).getByRole("button", {
+        name: "Adjust extra organizations",
+      })
     );
 
     const dialog = await screen.findByRole("dialog", {
@@ -364,6 +330,7 @@ describe("Organization Billing tab", () => {
 
     await expect(saved.promise).resolves.toStrictEqual({
       billingInterval: "monthly",
+      extraBurstBlocks: 0,
       extraOrganizations: 7,
       extraVolumeBlocks: 0,
       plan: "agency",
@@ -418,13 +385,14 @@ describe("Organization Billing tab", () => {
 
     expect(liveRegion).not.toBeNull();
     expect(liveRegion?.textContent).toBe("");
-    expect(within(dialog).getAllByText("$390/year")).toHaveLength(2);
+    expect(within(dialog).getAllByText("$490/year")).toHaveLength(2);
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Update plan" })
     );
 
     await expect(saved.promise).resolves.toStrictEqual({
       billingInterval: "annual",
+      extraBurstBlocks: 0,
       extraOrganizations: 0,
       extraVolumeBlocks: 0,
       plan: "pro",
@@ -480,7 +448,9 @@ describe("Organization Billing tab", () => {
 
     expect(addOnsRegion.textContent).toContain("Verified for high-volume");
     fireEvent.click(
-      within(addOnsRegion).getByRole("button", { name: "Adjust" })
+      within(addOnsRegion).getByRole("button", {
+        name: "Adjust +10M volume blocks",
+      })
     );
 
     const dialog = await screen.findByRole("dialog", {
@@ -496,6 +466,7 @@ describe("Organization Billing tab", () => {
 
     await expect(saved.promise).resolves.toStrictEqual({
       billingInterval: "monthly",
+      extraBurstBlocks: 0,
       extraOrganizations: 0,
       extraVolumeBlocks: 2,
       plan: "scale",
@@ -614,6 +585,7 @@ describe("Organization Billing tab", () => {
 
     await expect(requested.promise).resolves.toStrictEqual({
       billingInterval: "monthly",
+      extraBurstBlocks: 0,
       extraOrganizations: 0,
       extraVolumeBlocks: 0,
       plan: "pro",
@@ -650,7 +622,7 @@ describe("Organization Billing tab", () => {
       "textContent",
       "Mailquilt couldn’t reach the billing provider. Wait a moment, then try again."
     );
-    expect(screen.getByText("$39/month")).toBeDefined();
+    expect(screen.getByText("$49/month")).toBeDefined();
   });
 
   it("shows Export your data to non-owner admins in read_only mode without Reactivate controls", async () => {
@@ -723,7 +695,9 @@ describe("Organization Billing tab", () => {
     const addOnsRegion = await screen.findByRole("region", { name: "Add-ons" });
 
     fireEvent.click(
-      within(addOnsRegion).getByRole("button", { name: "Adjust" })
+      within(addOnsRegion).getByRole("button", {
+        name: "Adjust extra organizations",
+      })
     );
 
     const orgsDialog = await screen.findByRole("dialog", {
@@ -747,7 +721,7 @@ describe("Organization Billing tab", () => {
       name: "Change plan",
     });
 
-    expect(within(planDialog).getByText("$174/month")).toBeDefined();
+    expect(within(planDialog).getByText("$224/month")).toBeDefined();
     expect(planDialog.textContent).toContain("5 extra organizations");
   });
 
@@ -790,8 +764,8 @@ describe("Organization Billing tab", () => {
     });
 
     expect(reactivateRegion.textContent).toContain("Checkout total");
-    expect(reactivateRegion.textContent).toContain("$99/month");
-    expect(reactivateRegion.textContent).not.toContain("$279/month");
+    expect(reactivateRegion.textContent).toContain("$149/month");
+    expect(reactivateRegion.textContent).not.toContain("$329/month");
     expect(reactivateRegion.textContent).toMatch(
       /1 organization stays read-only after checkout.*above the 5-organization Agency base limit will remain read-only/u
     );
@@ -802,6 +776,7 @@ describe("Organization Billing tab", () => {
 
     await expect(requested.promise).resolves.toStrictEqual({
       billingInterval: "monthly",
+      extraBurstBlocks: 0,
       extraOrganizations: 0,
       extraVolumeBlocks: 0,
       plan: "agency",
@@ -843,7 +818,7 @@ describe("Organization Billing tab", () => {
     await expect(screen.findByText("Beta (comped)")).resolves.toBeDefined();
 
     const hasBetaAllowance =
-      screen.queryByText("Up to 2,500,000 emails/month") !== null;
+      screen.queryByText(/Up to 2,500,000 emails\/month/u) !== null;
 
     fireEvent.click(screen.getByRole("button", { name: "Choose a paid plan" }));
 
@@ -854,12 +829,12 @@ describe("Organization Billing tab", () => {
     expect({
       hasBetaAllowance,
       hasCheckoutTotal: dialog.textContent?.includes("Checkout total") ?? false,
-      hasOldTotal: dialog.textContent?.includes("$279/month") ?? false,
+      hasOldTotal: dialog.textContent?.includes("$329/month") ?? false,
       hasReadOnlyWarning:
         /1 organization stays read-only after checkout.*above the 5-organization Agency base limit will stay read-only/u.test(
           dialog.textContent ?? ""
         ),
-      monthlyPriceCount: within(dialog).getAllByText("$99/month").length,
+      monthlyPriceCount: within(dialog).getAllByText("$149/month").length,
     }).toStrictEqual({
       hasBetaAllowance: true,
       hasCheckoutTotal: true,
@@ -874,6 +849,7 @@ describe("Organization Billing tab", () => {
 
     await expect(requested.promise).resolves.toStrictEqual({
       billingInterval: "monthly",
+      extraBurstBlocks: 0,
       extraOrganizations: 0,
       extraVolumeBlocks: 0,
       plan: "agency",
@@ -938,11 +914,13 @@ describe("Organization Billing tab", () => {
       hasIncludedUsed: true,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Upgrade to Scale" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add +1M burst" }));
 
-    const dialog = await screen.findByRole("dialog", { name: "Change plan" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Extra send volume (+1M burst packs)",
+    });
 
-    expect(within(dialog).getAllByText("$149/month")).toHaveLength(2);
+    expect(within(dialog).getByLabelText("Extra 1M burst packs")).toBeDefined();
   });
 
   it("renders Agency 80% warning and paginated Usage by organization with focus handoff", async () => {
@@ -1150,9 +1128,7 @@ describe("Organization Billing tab", () => {
 
     const section = screen.getByRole("region", { name: "Monthly sends" });
 
-    expect(section.textContent).toContain(
-      "+10M pool blocks raise the combined pool only, not per-organization caps"
-    );
+    expect(section.textContent).toContain("per-organization cap");
   });
 
   it("names Your billing account when an Agency combined pool hits 100% with active soft buffer", async () => {
@@ -1161,13 +1137,14 @@ describe("Organization Billing tab", () => {
         HttpResponse.json(
           billingPayload(
             {
+              extraBurstBlocks: 5,
               extraOrganizations: 5,
               extraVolumeBlocks: 0,
               highVolumeVerifiedAt: "2026-12-05T00:00:00.000Z",
               monthlySendLimit: 10_000_000,
               organizationCount: 10,
               organizationLimit: 10,
-              perOrganizationMonthlySendLimit: 1_000_000,
+              perOrganizationMonthlySendLimit: null,
               plan: "agency",
               status: "active",
             },
@@ -1179,12 +1156,12 @@ describe("Organization Billing tab", () => {
                 combinedSentCount: 10_250_000,
                 combinedSoftBufferLimit: 11_000_000,
                 highVolumeVerificationRequestedAt: null,
-                monthlyAllowance: 1_000_000,
+                monthlyAllowance: 10_000_000,
                 organizationBreakdown: AGENCY_BREAKDOWN_10,
                 periodEnd: "2027-01-01T00:00:00.000Z",
                 periodStart: "2026-12-01T00:00:00.000Z",
                 sentCount: 962_400,
-                softBufferLimit: 1_100_000,
+                softBufferLimit: 11_000_000,
               },
             }
           )
@@ -1355,18 +1332,18 @@ describe("Organization Billing tab", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Change plan" });
 
-    fireEvent.click(within(dialog).getByText("Pro"));
+    fireEvent.click(within(dialog).getByText("Starter"));
 
     const liveRegion = dialog.querySelector('[aria-live="polite"]');
 
     expect(liveRegion?.textContent).toContain(
-      "Switching to Pro removes 2 extra organizations and 1 extra +10M volume block"
+      "Switching to Starter removes 2 extra organizations and 1 extra +10M volume block"
     );
     expect(liveRegion?.textContent).toContain(
       "Current usage has reached the target plan’s soft buffer"
     );
     expect(liveRegion?.textContent).toMatch(
-      /2,500,000.*1,100,000.*double opt-in confirmations.*blocked until the next billing period/u
+      /2,500,000.*110,000.*double opt-in confirmations.*blocked until the next billing period/u
     );
   });
 
@@ -1502,7 +1479,9 @@ describe("Organization Billing tab", () => {
 
     renderSettingsBilling();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Adjust" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Adjust +10M volume blocks" })
+    );
 
     const dialog = await screen.findByRole("dialog", {
       name: "Extra send volume (+10M blocks)",
@@ -1582,7 +1561,9 @@ describe("Organization Billing tab", () => {
 
     renderSettingsBilling();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Adjust" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Adjust +10M volume blocks" })
+    );
 
     const hardStopDialog = await screen.findByRole("dialog", {
       name: "Extra send volume (+10M blocks)",
@@ -1621,7 +1602,9 @@ describe("Organization Billing tab", () => {
 
     renderSettingsBilling();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Adjust" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Adjust extra organizations" })
+    );
 
     const dialog = await screen.findByRole("dialog", {
       name: "Extra organizations",
@@ -1959,7 +1942,7 @@ describe("trial extension CTA", () => {
     expect(screen.getByRole("button", { name: "Extend 7 days" })).toBeDefined();
   });
 
-  it("preselects Agency for 2-org trials and focuses an enabled radio when jumping to Choose a plan", async () => {
+  it("preselects Pro for 2-org trials while disabling Starter and focuses an enabled radio when jumping to Choose a plan", async () => {
     server.use(
       http.get(BILLING_URL, () =>
         HttpResponse.json(
@@ -1971,7 +1954,7 @@ describe("trial extension CTA", () => {
               monthlySendLimit: 10_000,
               organizationCount: 2,
               organizationLimit: 2,
-              plan: "pro",
+              plan: "starter",
               status: "trialing",
               trialEndsAt: "2026-12-24T12:00:00.000Z",
             },
@@ -1998,19 +1981,19 @@ describe("trial extension CTA", () => {
 
     renderSettingsBilling();
 
-    const agencyRadio = await screen.findByRole("radio", {
-      name: /Agency/u,
-    });
-
-    const proRadio = screen.getByRole("radio", {
+    const proRadio = await screen.findByRole("radio", {
       name: /Pro/u,
     });
 
-    expect(agencyRadio.getAttribute("aria-checked")).toBe("true");
-    expect(proRadio.getAttribute("aria-disabled")).toBe("true");
+    const starterRadio = screen.getByRole("radio", {
+      name: /Starter/u,
+    });
+
+    expect(proRadio.getAttribute("aria-checked")).toBe("true");
+    expect(starterRadio.getAttribute("aria-disabled")).toBe("true");
 
     fireEvent.click(screen.getByRole("button", { name: "Choose a plan" }));
-    expect(document.activeElement).not.toBe(proRadio);
+    expect(document.activeElement).not.toBe(starterRadio);
     expect(document.activeElement?.hasAttribute("disabled")).toBeFalsy();
     expect(document.activeElement?.getAttribute("aria-disabled")).toBeNull();
   });
@@ -2164,13 +2147,13 @@ describe("trial extension CTA", () => {
       expect(addOnsRegion.textContent).toContain("4 active");
     });
 
-    const [adjustOrgsButton, adjustVolumeButton] = within(
-      addOnsRegion
-    ).getAllByRole("button", { name: "Adjust" });
+    const adjustOrgsButton = within(addOnsRegion).getByRole("button", {
+      name: "Adjust extra organizations",
+    });
 
-    if (adjustOrgsButton === undefined || adjustVolumeButton === undefined) {
-      throw new Error("Expected both Adjust buttons");
-    }
+    const adjustVolumeButton = within(addOnsRegion).getByRole("button", {
+      name: "Adjust +10M volume blocks",
+    });
 
     fireEvent.click(adjustOrgsButton);
 

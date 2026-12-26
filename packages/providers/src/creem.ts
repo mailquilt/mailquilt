@@ -45,7 +45,7 @@ const MAX_RESPONSE_BYTES = 128 * 1024;
 
 const HEX_64 = /^[0-9a-f]{64}$/iu;
 
-/** Creem product IDs for the three Mailquilt Cloud Plans across monthly and annual intervals. */
+/** Creem product IDs for the four Mailquilt Cloud Plans across monthly and annual intervals. */
 export interface CreemPlanProducts {
   readonly agencyAnnual: string;
   readonly agencyMonthly: string;
@@ -53,9 +53,13 @@ export interface CreemPlanProducts {
   readonly proMonthly: string;
   readonly scaleAnnual: string;
   readonly scaleMonthly: string;
+  readonly starterAnnual: string;
+  readonly starterMonthly: string;
 }
 
 interface CreemAddOnProducts {
+  readonly extraBurstAnnual?: string | undefined;
+  readonly extraBurstMonthly?: string | undefined;
   readonly extraOrganizationAnnual?: string | undefined;
   readonly extraOrganizationMonthly?: string | undefined;
   readonly extraVolumeAnnual?: string | undefined;
@@ -95,6 +99,7 @@ interface CreemUpgradeRequestBody {
   readonly metadata: {
     readonly billingAccountId: BillingAccountId;
     readonly billingInterval: BillingInterval;
+    readonly extraBurstBlocks: number;
     readonly extraOrganizations: number;
     readonly extraVolumeBlocks: number;
     readonly plan: Plan;
@@ -188,6 +193,12 @@ const productIdForPlan = (
     return interval === "annual" ? products.scaleAnnual : products.scaleMonthly;
   }
 
+  if (plan === "starter") {
+    return interval === "annual"
+      ? products.starterAnnual
+      : products.starterMonthly;
+  }
+
   return interval === "annual" ? products.proAnnual : products.proMonthly;
 };
 
@@ -198,6 +209,8 @@ interface ResolvedPlanInfo {
 
 const reversePlanLookup = (products: CreemPlanProducts) =>
   new Map<string, ResolvedPlanInfo>([
+    [products.starterMonthly, { billingInterval: "monthly", plan: "starter" }],
+    [products.starterAnnual, { billingInterval: "annual", plan: "starter" }],
     [products.proMonthly, { billingInterval: "monthly", plan: "pro" }],
     [products.proAnnual, { billingInterval: "annual", plan: "pro" }],
     [products.scaleMonthly, { billingInterval: "monthly", plan: "scale" }],
@@ -326,6 +339,7 @@ const classifyWebhookEvent = (
       billingAccountId: fields.billingAccountId,
       billingInterval: fields.billingInterval,
       eventId,
+      extraBurstBlocks: activationTag === "checkout_completed" ? 0 : null,
       extraOrganizations: activationTag === "checkout_completed" ? 0 : null,
       extraVolumeBlocks: activationTag === "checkout_completed" ? 0 : null,
       occurredAt,
@@ -557,6 +571,7 @@ export const creemBillingProviderLayer = (config: CreemBillingConfig) =>
       const addOnItemsFor = (
         billingInterval: BillingInterval,
         extraOrganizations: number,
+        extraBurstBlocks: number,
         extraVolumeBlocks: number
       ) => {
         const items: {
@@ -580,6 +595,25 @@ export const creemBillingProviderLayer = (config: CreemBillingConfig) =>
           items.push({
             product_id: extraOrgProductId,
             units: extraOrganizations,
+          });
+        }
+
+        const extraBurstProductId =
+          billingInterval === "annual"
+            ? config.addOns?.extraBurstAnnual
+            : config.addOns?.extraBurstMonthly;
+
+        if (extraBurstBlocks > 0) {
+          if (
+            extraBurstProductId === undefined ||
+            extraBurstProductId.trim() === ""
+          ) {
+            return Effect.fail(new BillingNotConfigured());
+          }
+
+          items.push({
+            product_id: extraBurstProductId,
+            units: extraBurstBlocks,
           });
         }
 
@@ -689,6 +723,7 @@ export const creemBillingProviderLayer = (config: CreemBillingConfig) =>
             const addOnItems = yield* addOnItemsFor(
               input.billingInterval,
               input.extraOrganizations,
+              input.extraBurstBlocks,
               input.extraVolumeBlocks
             );
 
@@ -697,6 +732,7 @@ export const creemBillingProviderLayer = (config: CreemBillingConfig) =>
               metadata: {
                 billingAccountId: input.billingAccountId,
                 billingInterval: input.billingInterval,
+                extraBurstBlocks: input.extraBurstBlocks,
                 extraOrganizations: input.extraOrganizations,
                 extraVolumeBlocks: input.extraVolumeBlocks,
                 plan: input.plan,

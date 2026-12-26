@@ -46,26 +46,38 @@ const assertIsolatedAgencyMemberView = (
   billing: OrganizationBilling,
   orgId: OrganizationId
 ) => {
-  const memberBreakdownIds = (billing.usage?.organizationBreakdown ?? []).map(
+  const { billingAccount: account, usage } = billing;
+
+  assert.isNotNull(account);
+  assert.isNotNull(usage);
+
+  if (account === null || usage === null) {
+    return;
+  }
+
+  const memberBreakdownIds = (usage.organizationBreakdown ?? []).map(
     (item) => item.organizationId
   );
 
   assert.deepStrictEqual(memberBreakdownIds, [orgId]);
-  assert.strictEqual(billing.billingAccount?.isBillingAccountOwner, false);
-  assert.isNull(billing.billingAccount?.ownerUserId);
-  assert.strictEqual(billing.billingAccount?.organizationCount, 1);
-  assert.strictEqual(billing.billingAccount?.organizationLimit, 1);
-  assert.strictEqual(billing.billingAccount?.organizationReadOnly, false);
-  assert.strictEqual(billing.billingAccount?.extraOrganizations, 0);
-  assert.strictEqual(billing.billingAccount?.extraVolumeBlocks, 0);
-  assert.strictEqual(billing.billingAccount?.monthlySendLimit, 1_000_000);
-  assert.isNull(billing.billingAccount?.firstSendAt);
-  assert.isNull(billing.billingAccount?.highVolumeVerificationRequestedAt);
-  assert.isNull(billing.billingAccount?.highVolumeVerifiedAt);
-  assert.isNull(billing.usage?.highVolumeVerificationRequestedAt);
-  assert.isNull(billing.usage?.combinedAllowance);
-  assert.isNull(billing.usage?.combinedSentCount);
-  assert.isNull(billing.usage?.combinedSoftBufferLimit);
+  assert.strictEqual(account.isBillingAccountOwner, false);
+  assert.isNull(account.ownerUserId);
+  assert.strictEqual(account.organizationCount, 1);
+  assert.strictEqual(account.organizationLimit, 1);
+  assert.strictEqual(account.organizationReadOnly, false);
+  assert.strictEqual(account.extraBurstBlocks, 0);
+  assert.strictEqual(account.extraOrganizations, 0);
+  assert.strictEqual(account.extraVolumeBlocks, 0);
+  assert.strictEqual(account.monthlySendLimit, 5_000_000);
+  assert.isNull(account.firstSendAt);
+  assert.isNull(account.highVolumeVerificationRequestedAt);
+  assert.isNull(account.highVolumeVerifiedAt);
+  assert.isNull(usage.alert80SentAt);
+  assert.isNull(usage.alert100SentAt);
+  assert.isNull(usage.highVolumeVerificationRequestedAt);
+  assert.isNull(usage.combinedAllowance);
+  assert.isNull(usage.combinedSentCount);
+  assert.isNull(usage.combinedSoftBufferLimit);
 };
 
 const clientWithClockCookie = (cookie: string) =>
@@ -1094,9 +1106,9 @@ layer(
     );
 
     test.effect(
-      "enforces Agency per-Org (1M / 1.1M) and combined (10M / 11M) caps and scopes per-Org breakdown strictly under ADR 0007",
+      "enforces Agency shared pool (5M / 5.5M) without a 1M per-Org wall and scopes per-Org breakdown strictly under ADR 0007",
       () =>
-        Effect.gen(function* testAgencyDualCapsAndIsolation() {
+        Effect.gen(function* testAgencySharedPoolAndIsolation() {
           const startMs = yield* TestClock.withLive(Clock.currentTimeMillis);
           yield* TestClock.setTime(startMs);
 
@@ -1173,15 +1185,15 @@ layer(
           });
 
           assert.strictEqual(agencyBilling.billingAccount?.plan, "agency");
-          assert.strictEqual(agencyBilling.usage?.monthlyAllowance, 1_000_000);
-          assert.strictEqual(agencyBilling.usage?.softBufferLimit, 1_100_000);
-          assert.strictEqual(
-            agencyBilling.usage?.combinedAllowance,
-            10_000_000
+          assert.isNull(
+            agencyBilling.billingAccount?.perOrganizationMonthlySendLimit
           );
+          assert.strictEqual(agencyBilling.usage?.monthlyAllowance, 5_000_000);
+          assert.strictEqual(agencyBilling.usage?.softBufferLimit, 5_500_000);
+          assert.strictEqual(agencyBilling.usage?.combinedAllowance, 5_000_000);
           assert.strictEqual(
             agencyBilling.usage?.combinedSoftBufferLimit,
-            11_000_000
+            5_500_000
           );
 
           const ownerBreakdownIds = (
@@ -1226,8 +1238,34 @@ layer(
             organizationId: org1Setup.org.id,
             periodEnd,
             periodStart,
-            sentCount: 1_000_000,
+            sentCount: 2_500_000,
           });
+
+          const org1OverOneMillionCampaign =
+            yield* agencyOwner.campaigns.create({
+              params: org1Setup.params,
+              payload: {
+                excludedListIds: [],
+                from: {
+                  email: `news@${org1Setup.domain}`,
+                  name: "Agency Client One",
+                },
+                html: "<p>Org 1 anchor client</p>",
+                listIds: [org1Setup.list.id],
+                providerConnectionId: org1Setup.connection.id,
+                subject: "Org 1 anchor client",
+              },
+            });
+
+          const org1SentOverOneMillion = yield* agencyOwner.campaigns.send({
+            params: {
+              campaignId: org1OverOneMillionCampaign.id,
+              organizationId: org1Setup.org.id,
+            },
+          });
+
+          assert.strictEqual(org1SentOverOneMillion.status, "sending");
+          yield* drainAllQueued;
 
           const org1Campaign = yield* agencyOwner.campaigns.create({
             params: org1Setup.params,
@@ -1237,115 +1275,12 @@ layer(
                 email: `news@${org1Setup.domain}`,
                 name: "Agency Client One",
               },
-              html: "<p>Org 1 capped</p>",
+              html: "<p>Org 1 pool capped</p>",
               listIds: [org1Setup.list.id],
               providerConnectionId: org1Setup.connection.id,
-              subject: "Org 1 capped",
+              subject: "Org 1 pool capped",
             },
           });
-
-          const org1CapErr = yield* agencyOwner.campaigns
-            .send({
-              params: {
-                campaignId: org1Campaign.id,
-                organizationId: org1Setup.org.id,
-              },
-            })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(org1CapErr._tag, "PlanVolumeLimitReached");
-
-          if (org1CapErr._tag === "PlanVolumeLimitReached") {
-            assert.strictEqual(org1CapErr.scope, "organization");
-            assert.strictEqual(org1CapErr.allowance, 1_000_000);
-            assert.strictEqual(org1CapErr.limit, 1_000_000);
-          }
-
-          const clientOwnerOrgCapErr = yield* clientOnlyOwner.client.campaigns
-            .send({
-              params: {
-                campaignId: org1Campaign.id,
-                organizationId: org1Setup.org.id,
-              },
-            })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(
-            clientOwnerOrgCapErr._tag,
-            "PlanVolumeLimitReached"
-          );
-
-          if (clientOwnerOrgCapErr._tag === "PlanVolumeLimitReached") {
-            assert.strictEqual(clientOwnerOrgCapErr.scope, "organization");
-            assert.strictEqual(clientOwnerOrgCapErr.allowance, 1_000_000);
-            assert.strictEqual(clientOwnerOrgCapErr.limit, 1_000_000);
-            assert.strictEqual(clientOwnerOrgCapErr.sentCount, 1_000_000);
-          }
-
-          const org2Campaign = yield* agencyOwner.campaigns.create({
-            params: org2Setup.params,
-            payload: {
-              excludedListIds: [],
-              from: {
-                email: `news@${org2Setup.domain}`,
-                name: "Agency Client Two",
-              },
-              html: "<p>Org 2 ok</p>",
-              listIds: [org2Setup.list.id],
-              providerConnectionId: org2Setup.connection.id,
-              subject: "Org 2 ok",
-            },
-          });
-
-          const org2Sent = yield* agencyOwner.campaigns.send({
-            params: {
-              campaignId: org2Campaign.id,
-              organizationId: org2Setup.org.id,
-            },
-          });
-
-          assert.strictEqual(org2Sent.status, "sending");
-          yield* drainAllQueued;
-
-          const org1TrxOk = yield* agencyOwner.transactional.send({
-            headers: {},
-            params: org1Setup.params,
-            payload: {
-              html: "<p>Org 1 trx buffer</p>",
-              subject: "Org 1 trx buffer",
-              to: ContactEmail.make(uniqueEmail()),
-            },
-          });
-
-          assert.strictEqual(org1TrxOk.status, "queued");
-          yield* drainAllQueued;
-
-          yield* seedUsageRow({
-            billingAccountId,
-            organizationId: org1Setup.org.id,
-            periodEnd,
-            periodStart,
-            sentCount: 1_100_000,
-          });
-
-          const org1TrxBlocked = yield* agencyOwner.transactional
-            .send({
-              headers: {},
-              params: org1Setup.params,
-              payload: {
-                html: "<p>Org 1 trx over 110%</p>",
-                subject: "Org 1 trx over 110%",
-                to: ContactEmail.make(uniqueEmail()),
-              },
-            })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(org1TrxBlocked._tag, "PlanVolumeLimitReached");
-
-          if (org1TrxBlocked._tag === "PlanVolumeLimitReached") {
-            assert.strictEqual(org1TrxBlocked.scope, "organization");
-            assert.strictEqual(org1TrxBlocked.limit, 1_100_000);
-          }
 
           yield* seedUsageRow({
             billingAccountId,
@@ -1360,7 +1295,7 @@ layer(
             organizationId: org2Setup.org.id,
             periodEnd,
             periodStart,
-            sentCount: 9_500_000,
+            sentCount: 4_500_000,
           });
 
           const org1CombinedBlocked = yield* agencyOwner.campaigns
@@ -1379,8 +1314,8 @@ layer(
 
           if (org1CombinedBlocked._tag === "PlanVolumeLimitReached") {
             assert.strictEqual(org1CombinedBlocked.scope, "account");
-            assert.strictEqual(org1CombinedBlocked.allowance, 10_000_000);
-            assert.strictEqual(org1CombinedBlocked.limit, 10_000_000);
+            assert.strictEqual(org1CombinedBlocked.allowance, 5_000_000);
+            assert.strictEqual(org1CombinedBlocked.limit, 5_000_000);
           }
 
           const clientOwnerCombinedBlocked =
@@ -1418,12 +1353,29 @@ layer(
           assert.strictEqual(org1CombinedTrxOk.status, "queued");
           yield* drainAllQueued;
 
+          const ownerAfterCombinedAlerts = yield* agencyOwner.billing.get({
+            params: org1Setup.params,
+          });
+
+          assert.isNotNull(ownerAfterCombinedAlerts.usage?.alert80SentAt);
+          assert.isNotNull(ownerAfterCombinedAlerts.usage?.alert100SentAt);
+
+          const clientAfterCombinedAlerts =
+            yield* clientOnlyOwner.client.billing.get({
+              params: org1Setup.params,
+            });
+
+          assertIsolatedAgencyMemberView(
+            clientAfterCombinedAlerts,
+            org1Setup.org.id
+          );
+
           yield* seedUsageRow({
             billingAccountId,
             organizationId: org2Setup.org.id,
             periodEnd,
             periodStart,
-            sentCount: 10_500_000,
+            sentCount: 5_000_000,
           });
 
           const org1CombinedTrxBlocked = yield* agencyOwner.transactional
@@ -1445,7 +1397,7 @@ layer(
 
           if (org1CombinedTrxBlocked._tag === "PlanVolumeLimitReached") {
             assert.strictEqual(org1CombinedTrxBlocked.scope, "account");
-            assert.strictEqual(org1CombinedTrxBlocked.limit, 11_000_000);
+            assert.strictEqual(org1CombinedTrxBlocked.limit, 5_500_000);
           }
 
           const apiKeyCombinedTrxBlocked = yield* org1ApiKeyClient.transactional

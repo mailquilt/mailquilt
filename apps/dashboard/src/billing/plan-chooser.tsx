@@ -1,5 +1,5 @@
 import { Radio } from "@cloudflare/kumo";
-import { PlanSchema } from "@repo/domain";
+import { PlanSchema, planSupportsExtraOrganizations } from "@repo/domain";
 import type { BillingInterval, Plan } from "@repo/domain";
 import { Schema } from "effect";
 import { useId } from "react";
@@ -69,7 +69,7 @@ const BillingIntervalToggle = ({
 
 /**
  * Hosted Plan picker combining the Monthly/Annual cadence toggle with Kumo's
- * card `Radio.Group` for Pro, Scale, and Agency.
+ * card `Radio.Group` for Starter, Pro, Agency, and Scale.
  */
 export const PlanChooser = ({
   disabled = false,
@@ -108,12 +108,13 @@ export const PlanChooser = ({
         const price = formatPlanPrice(def.id, interval);
 
         const tooManyOrgs =
-          organizationCount > def.includedOrganizations && def.id !== "agency";
+          !planSupportsExtraOrganizations(def.id) &&
+          organizationCount > def.includedOrganizations;
 
         const baseDescription = planDescription(def.id, interval);
 
         const description = tooManyOrgs
-          ? `${baseDescription}. Requires 1 organization (this billing account currently has ${organizationCount}).`
+          ? `${baseDescription}. Requires ${def.includedOrganizations} ${def.includedOrganizations === 1 ? "organization" : "organizations"} (this billing account currently has ${organizationCount}).`
           : baseDescription;
 
         return (

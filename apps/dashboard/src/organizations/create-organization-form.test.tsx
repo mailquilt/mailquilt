@@ -248,7 +248,7 @@ describe("create organization form", () => {
 
     await expect(
       screen.findByText(
-        "Your Pro plan limit of 1 organization has been reached. Contact support to upgrade to Agency or adjust your plan limit."
+        "Your Pro plan limit of 1 organization has been reached. Contact support to add extra organizations."
       )
     ).resolves.toBeDefined();
     expect(
@@ -302,7 +302,7 @@ describe("create organization form", () => {
 
     await expect(
       screen.findByText(
-        "Your Pro plan limit of 1 organization has been reached. Go to Billing to upgrade to Agency for more organizations."
+        "Your Pro plan limit of 1 organization has been reached. Go to Billing to add extra organizations."
       )
     ).resolves.toBeDefined();
     expect(
