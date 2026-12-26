@@ -597,9 +597,7 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
           "grace@example.com",
         ]);
 
-        const outbox = yield* SmtpOutbox;
-
-        const email = (yield* outbox.sent).find(
+        const email = (yield* (yield* SmtpOutbox).sent).find(
           (send) =>
             send.email.to === "ada@example.com" &&
             send.email.subject === campaign.subject
@@ -610,6 +608,7 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
         assert.deepStrictEqual(rest, {
           from: CONTENT.from,
           replyTo: CONTENT.replyTo,
+          stream: "broadcast",
           subject: campaign.subject,
           to: "ada@example.com",
         });

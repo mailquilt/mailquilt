@@ -85,6 +85,14 @@ const ROUTE_POLICY = new Map<
     { kind: "rate-limited", marker: "receiveIncomingWebhook" },
   ],
   [
+    "webhooks/lettermint.ts",
+    {
+      kind: "exempt",
+      reason:
+        "HMAC-SHA256 signed Lettermint webhook with replay-ID deduplication",
+    },
+  ],
+  [
     "webhooks/mailgun.ts",
     {
       kind: "exempt",
