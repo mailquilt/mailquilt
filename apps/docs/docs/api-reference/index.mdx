@@ -90,6 +90,8 @@ Each API key only accesses operations whose required scopes it holds. Operations
 | `transactional:read` | List Transactional Messages (`transactional.list`) and read delivery status and timestamps for one Transactional Message (`GET .../transactional/:messageId`) |
 | `automations:read` | List and read Automations, read Run step histories (`automations.getRunSteps`), read per-step counts (`automations.getStepCounts`), list Automation Runs (`automations.listRuns`, also requires `contacts:read`), and simulate Automations (`automations.simulate`, also requires `contacts:read`) |
 | `automations:write` | Create, update, delete draft, publish, pause, resume, archive, and send test emails for (`automations.testSend`) Automations |
+| `webhooks:read` | List and read Outbound Webhook endpoints (`outboundWebhooks.list`, `outboundWebhooks.get`) and inspect Outbound Webhook deliveries (`outboundWebhooks.listDeliveries`) |
+| `webhooks:write` | Create, update, rotate signing secrets for, send signed test pings to, and delete Outbound Webhook endpoints, and retry failed Outbound Webhook deliveries (`outboundWebhooks.retryDelivery`) |
 
 #### Multi-scope operations at a glance
 
@@ -113,6 +115,7 @@ The following 99 dashboard operations require a signed-in browser session (`cook
 - **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST .../provider-connections/inspect`), setting the Campaign or Transactional default, configuring native provider webhooks and SMTP bounce mailboxes or feedback webhook secrets, creating SES domain identities and Postmark Broadcast streams, creating and reading SES setup sessions, and sending provider test emails.
 - **Integrations**: Reading, connecting, updating, rotating API keys for, and disconnecting optional customer-owned third-party integrations (ZeroBounce, MillionVerifier, and Bouncer address verification).
 - **Incoming Webhooks**: Listing, reading, creating, updating, rotating signing secrets for, deleting, listing captured samples, and listing delivery diagnostic logs (`incomingWebhooks.listDeliveries`) for Incoming Webhooks.
+- **Operations (admin/owner UI only)**: Listing and retrying Incoming Provider Webhook deliveries (`operations.listIncomingWebhooks`, `operations.retryIncomingWebhook`), and listing and safely retrying failed or paused Organization jobs (`operations.listFailedJobs`, `operations.retryFailedJob`). These `operations.*` endpoints are session-only for signed-in human admins and owners and reject API keys with `401 SignInRequired`.
 - **Sending Domains**: Listing, reading, adding, updating DKIM selectors or return path, checking, previewing or applying Cloudflare DNS records, and removing Sending Domains.
 - **Members and Invitations**: Listing Members, changing roles, removing Members, and listing, creating, resending, revoking, or accepting invitations as a signed-in user (`invitations.accept`, `invitations.listPending`, `invitations.acceptPending`).
 - **API Keys and Security Events**: Listing, creating, and revoking API keys, and viewing Organization security events.
@@ -134,23 +137,25 @@ These 5 operations require neither an API key nor a browser session:
 
 Every Organization-scoped endpoint names the Organization in its path (`/api/organizations/:organizationId/…`). IDs follow the [TypeID](https://github.com/jetify-com/typeid) format (a resource prefix plus a UUIDv7 encoded in 26 lowercase Crockford base32 characters):
 
-| Prefix | Resource             | Prefix | Resource                  |
-| ------ | -------------------- | ------ | ------------------------- |
-| `org_` | Organization         | `cmp_` | Campaign                  |
-| `mem_` | Member               | `tpl_` | Template                  |
-| `inv_` | Invitation           | `tpv_` | Template Version          |
-| `key_` | API Key              | `img_` | Image                     |
-| `cnt_` | Contact              | `pcn_` | Provider Connection       |
-| `fld_` | Contact custom field | `pss_` | Provider Setup Session    |
-| `imp_` | Contact CSV import   | `sdm_` | Sending Domain            |
-| `lst_` | List                 | `sup_` | Suppression               |
-| `seg_` | Segment              | `sec_` | Security Event            |
-| `int_` | Integration          | `tag_` | Tag                       |
-| `evt_` | Contact Event        | `trx_` | Transactional Message     |
-| `whs_` | Webhook Sample       | `whk_` | Incoming Webhook          |
-| `aut_` | Automation           | `whd_` | Incoming Webhook Delivery |
-| `aur_` | Automation Run       | `auv_` | Automation Version        |
-| `bac_` | Billing Account      | `art_` | Consent Artifact          |
+| Prefix | Resource                  | Prefix | Resource                  |
+| ------ | ------------------------- | ------ | ------------------------- |
+| `org_` | Organization              | `cmp_` | Campaign                  |
+| `mem_` | Member                    | `tpl_` | Template                  |
+| `inv_` | Invitation                | `tpv_` | Template Version          |
+| `key_` | API Key                   | `img_` | Image                     |
+| `cnt_` | Contact                   | `pcn_` | Provider Connection       |
+| `fld_` | Contact custom field      | `pss_` | Provider Setup Session    |
+| `imp_` | Contact CSV import        | `sdm_` | Sending Domain            |
+| `lst_` | List                      | `sup_` | Suppression               |
+| `seg_` | Segment                   | `sec_` | Security Event            |
+| `int_` | Integration               | `tag_` | Tag                       |
+| `evt_` | Contact Event             | `trx_` | Transactional Message     |
+| `whs_` | Webhook Sample            | `whk_` | Incoming Webhook          |
+| `aut_` | Automation                | `whd_` | Incoming Webhook Delivery |
+| `aur_` | Automation Run            | `auv_` | Automation Version        |
+| `bac_` | Billing Account           | `art_` | Consent Artifact          |
+| `owh_` | Outbound Webhook          | `owd_` | Outbound Webhook Delivery |
+| `pwd_` | Provider Webhook Delivery |        |                           |
 
 ### Cursor pagination
 

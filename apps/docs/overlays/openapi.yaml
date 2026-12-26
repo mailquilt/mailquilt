@@ -62,6 +62,12 @@ actions:
   - target: $.tags[?@.name=='incomingWebhooks']
     update:
       x-displayName: Incoming Webhooks
+  - target: $.tags[?@.name=='outboundWebhooks']
+    update:
+      x-displayName: Outbound Webhooks
+  - target: $.tags[?@.name=='operations']
+    update:
+      x-displayName: Operations
   - target: $.tags[?@.name=='securityEvents']
     update:
       x-displayName: Security Events

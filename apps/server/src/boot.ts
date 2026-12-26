@@ -59,6 +59,7 @@ import {
   makePostgresDataPortsLive,
   migrateOnBoot,
   noRedirectFetchHttpClientLayer,
+  OutboundWebhookSenderLive,
   PostmarkProviderLive,
   QueueConfigFromEnv,
   QueueWorkersLive,
@@ -205,6 +206,7 @@ const BaseConfigLive = Layer.mergeAll(
   LiveContactImporterLive,
   MailgunProviderLive,
   MetricsConfigFromEnv,
+  OutboundWebhookSenderLive,
   PasswordBreachCheckerLive,
   PostmarkProviderLive,
   QueueConfigFromEnv,
@@ -258,7 +260,7 @@ const AsyncSystemMailerLive = SystemMailerAfterResponding.pipe(
   Layer.provide(SystemMailerLive)
 );
 
-// WARNING: layer makePgBossLive above BillingAccountsBatchedOverrideLive, AsyncSystemMailerLive/SystemMailerLive, and Postgres data ports (ApiKeysBatchedLive, AutomationsBatchedLive) so pg-boss stops before batched flushers and the System Mailer close on SIGTERM. TrackingRecorderBatchedLive stays above makePgBossLive because flushing tracking events enqueues automation triggers.
+// WARNING: layer makePgBossLive above BillingAccountsBatchedOverrideLive, AsyncSystemMailerLive/SystemMailerLive, and Postgres data ports (ApiKeysBatchedLive, AutomationsBatchedLive, OutboundWebhooksLive) so pg-boss stops before batched flushers and the System Mailer close on SIGTERM. TrackingRecorderBatchedLive stays above makePgBossLive because flushing tracking events enqueues automation triggers and outbound webhooks.
 const AllRuntimePortsLive = Layer.mergeAll(
   BillingCampaignDispatchLaneLive,
   makeRateLimiterPrunerLive(),

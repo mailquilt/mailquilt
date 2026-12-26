@@ -7,8 +7,12 @@ import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
-import { ProcessProviderFeedback } from "../../delivery/provider-feedback-job.ts";
+import {
+  ProcessProviderFeedback,
+  ProcessProviderFeedbackJson,
+} from "../../delivery/provider-feedback-job.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
+import { recordIncomingProviderWebhook } from "../../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { encodeUtf8 } from "../../shared/utf8.ts";
@@ -207,15 +211,42 @@ export const receiveMailgunNotification = (
       },
     ];
 
+    const jobPayload = new ProcessProviderFeedback(
+      signatureClaim === undefined
+        ? { items, organizationId: target.organizationId }
+        : {
+            additionalClaims: [signatureClaim],
+            items,
+            organizationId: target.organizationId,
+          }
+    );
+
+    const deliveryIdOpt = yield* recordIncomingProviderWebhook({
+      detail: "Accepted 1 Mailgun feedback event.",
+      eventCount: 1,
+      httpStatus: 200,
+      provider: "mailgun",
+      providerConnectionId: target.providerConnectionId,
+      retryPayload: Schema.encodeSync(ProcessProviderFeedbackJson)(jobPayload),
+      status: "accepted",
+    }).pipe(inOrganizationOf(target));
+
     yield* queue.enqueue([
-      new ProcessProviderFeedback(
-        signatureClaim === undefined
-          ? { items, organizationId: target.organizationId }
-          : {
-              additionalClaims: [signatureClaim],
-              items,
-              organizationId: target.organizationId,
-            }
-      ),
+      Option.isSome(deliveryIdOpt)
+        ? new ProcessProviderFeedback(
+            signatureClaim === undefined
+              ? {
+                  items,
+                  organizationId: target.organizationId,
+                  providerWebhookDeliveryId: deliveryIdOpt.value,
+                }
+              : {
+                  additionalClaims: [signatureClaim],
+                  items,
+                  organizationId: target.organizationId,
+                  providerWebhookDeliveryId: deliveryIdOpt.value,
+                }
+          )
+        : jobPayload,
     ]);
   });

@@ -39,6 +39,8 @@ export const API_KEY_SCOPES = [
   "transactional:read",
   "automations:read",
   "automations:write",
+  "webhooks:read",
+  "webhooks:write",
 ] as const;
 
 /** One permission scope on an Organization's API key. */

@@ -1,4 +1,5 @@
 import type {
+  FailedJobNotRetryable,
   OrganizationSuspended,
   ProviderConnectionId,
   ProviderConnectionNotFound,
@@ -34,6 +35,7 @@ import {
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
+import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import type {
   OutgoingAttachment,
@@ -231,6 +233,24 @@ export class TransactionalMessages extends Context.Service<
       | ProviderConnectionNotFound
       | TemplateNotFound
       | RecipientSuppressed,
+      CurrentOrganization
+    >;
+    /**
+     * Atomically locks `sourceMessageId` `FOR UPDATE`, verifies it is still
+     * `failed` and has not already been replayed, then inserts and enqueues
+     * the single replay row inside one Postgres transaction.
+     */
+    readonly replayOnceAndEnqueue?: (
+      sourceMessageId: TransactionalMessageId,
+      record: NewTransactionalMessageRecord,
+      enqueue: (id: TransactionalMessageId) => Effect.Effect<void>
+    ) => Effect.Effect<
+      TransactionalMessageAccepted,
+      | OrganizationSuspended
+      | ProviderConnectionNotFound
+      | TemplateNotFound
+      | RecipientSuppressed
+      | FailedJobNotRetryable,
       CurrentOrganization
     >;
     /**
@@ -854,6 +874,14 @@ export const deliverTransactionalMessage = (
             return DateTime.now.pipe(
               Effect.flatMap((at) =>
                 messages.recordFailed(row.id, error.failed, at)
+              ),
+              Effect.andThen(
+                enqueueOutboundWebhookEvent("transactional.failed", {
+                  messageId: row.id,
+                  reason: error.failed.reason,
+                  subject: row.subject,
+                  to: row.toEmail,
+                })
               )
             );
           }
@@ -862,18 +890,43 @@ export const deliverTransactionalMessage = (
             return DateTime.now.pipe(
               Effect.flatMap((at) =>
                 messages.recordFailed(row.id, error.failed, at, error.kind)
+              ),
+              Effect.andThen(
+                enqueueOutboundWebhookEvent("transactional.failed", {
+                  messageId: row.id,
+                  reason: error.failed.reason,
+                  subject: row.subject,
+                  to: row.toEmail,
+                })
               )
             );
           }
 
           return DateTime.now.pipe(
-            Effect.flatMap((at) => messages.recordFailed(row.id, error, at))
+            Effect.flatMap((at) => messages.recordFailed(row.id, error, at)),
+            Effect.andThen(
+              enqueueOutboundWebhookEvent("transactional.failed", {
+                messageId: row.id,
+                reason: error.reason,
+                subject: row.subject,
+                to: row.toEmail,
+              })
+            )
           );
         },
         onSuccess: (sent) =>
           DateTime.now.pipe(
             Effect.flatMap((at) =>
               messages.recordSent(row.id, sent.messageId, at)
+            ),
+            Effect.andThen(
+              enqueueOutboundWebhookEvent("transactional.sent", {
+                messageId: row.id,
+                provider: active.provider,
+                providerMessageId: sent.messageId,
+                subject: row.subject,
+                to: row.toEmail,
+              })
             ),
             Effect.andThen(
               recordHostedAcceptedSends(

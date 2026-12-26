@@ -3,9 +3,15 @@ import {
   CampaignIdSchema,
   ContactIdSchema,
   OrganizationIdSchema,
+  OutboundWebhookDeliveryIdSchema,
+  OutboundWebhookIdSchema,
 } from "@repo/domain";
+import type { OutboundWebhookEvent } from "@repo/domain";
 import { DateTime, Duration, Effect, Layer } from "effect";
 
+import { OutboundWebhooks } from "../outbound-webhooks/outbound-webhooks.ts";
+import type { OutboundWebhookPayload } from "../outbound-webhooks/outbound-webhooks.ts";
+import { Queue } from "../queue/queue.ts";
 import {
   makeTrackingRecorderBatchedLayer,
   TrackingRecorder,
@@ -96,6 +102,171 @@ describe("makeTrackingRecorderBatchedLayer tenant isolation", () => {
 
         assert.strictEqual(orgBEvents.length, 1);
         assert.strictEqual(orgAEvents.length, 2);
+      })
+  );
+
+  it.effect(
+    "emits email.opened and human email.clicked outbound webhooks via cached activeSubscribedEvents while skipping bot clicks and unsubscribed orgs",
+    () =>
+      Effect.gen(function* verifyBatchedOutboundWebhooks() {
+        const emittedEvents: {
+          readonly eventType: OutboundWebhookEvent;
+          readonly payload: OutboundWebhookPayload;
+        }[] = [];
+
+        const enqueuedCount: number[] = [];
+        let activeCheckCalls = 0;
+
+        const trackingLayer = Layer.succeed(TrackingEvents, {
+          recordBatch: (events) =>
+            Effect.succeed(
+              events.map((event) =>
+                event.kind === "open"
+                  ? {
+                      campaignId:
+                        "campaignId" in event.target
+                          ? event.target.campaignId
+                          : undefined,
+                      contactId: event.target.contactId,
+                      kind: "open" as const,
+                      likelyMachineOpen: false,
+                    }
+                  : {
+                      botReasons: [],
+                      botScore: event.target.canary === true ? 100 : 0,
+                      campaignId:
+                        "campaignId" in event.target
+                          ? event.target.campaignId
+                          : undefined,
+                      classification:
+                        event.target.canary === true
+                          ? ("bot" as const)
+                          : ("human" as const),
+                      contactId: event.target.contactId,
+                      kind: "click" as const,
+                      url: event.target.url,
+                    }
+              )
+            ),
+          recordClick: () =>
+            Effect.succeed({
+              botReasons: [],
+              botScore: 0,
+              classification: "human" as const,
+              recorded: true,
+            }),
+          recordOpen: () =>
+            Effect.succeed({ likelyMachineOpen: false, recorded: true }),
+        });
+
+        const webhooksLayer = Layer.mock(OutboundWebhooks, {
+          activeSubscribedEvents: (events) =>
+            Effect.sync(() => {
+              activeCheckCalls += 1;
+
+              return new Set(events);
+            }),
+          createDeliveriesForEvent: (eventType, payload, onCreated) =>
+            Effect.gen(function* captureDelivery() {
+              emittedEvents.push({ eventType, payload });
+
+              const entries = [
+                {
+                  deliveryId: OutboundWebhookDeliveryIdSchema.make(
+                    "owd_01h455vb4pex5vsknk084sn02q"
+                  ),
+                  webhookId: OutboundWebhookIdSchema.make(
+                    "owh_01h455vb4pex5vsknk084sn02q"
+                  ),
+                },
+              ];
+
+              yield* onCreated(entries);
+
+              return entries.length;
+            }),
+        });
+
+        const queueLayer = Layer.mock(Queue, {
+          enqueue: (messages) =>
+            Effect.sync(() => {
+              enqueuedCount.push(messages.length);
+            }),
+        });
+
+        const recorderLayer = makeTrackingRecorderBatchedLayer({
+          batchSize: 10,
+          clickSettleWindowMs: 0,
+          flushInterval: Duration.minutes(5),
+        }).pipe(
+          Layer.provide(
+            Layer.mergeAll(trackingLayer, webhooksLayer, queueLayer)
+          )
+        );
+
+        yield* Effect.gen(function* runOpenAndClicks() {
+          const recorder = yield* TrackingRecorder;
+
+          yield* recorder.recordOpen(
+            {
+              campaignId: CAMP_A,
+              contactId: CONTACT_A,
+              organizationId: ORG_A,
+            },
+            { receivedAt: NOW }
+          );
+
+          yield* recorder.recordClick(
+            {
+              campaignId: CAMP_A,
+              contactId: CONTACT_A,
+              organizationId: ORG_A,
+              url: "https://example.com/pricing",
+            },
+            { receivedAt: NOW }
+          );
+
+          yield* recorder.recordClick(
+            {
+              campaignId: CAMP_A,
+              canary: true,
+              contactId: CONTACT_A,
+              organizationId: ORG_A,
+              url: "https://example.com/canary",
+            },
+            { receivedAt: NOW }
+          );
+
+          yield* recorder.flush;
+
+          yield* recorder.recordOpen(
+            {
+              campaignId: CAMP_A,
+              contactId: CONTACT_A,
+              organizationId: ORG_A,
+            },
+            { receivedAt: NOW }
+          );
+
+          yield* recorder.flush;
+        }).pipe(Effect.provide(recorderLayer), Effect.scoped);
+
+        assert.strictEqual(activeCheckCalls, 1);
+        assert.deepStrictEqual(
+          emittedEvents.map((entry) => entry.eventType),
+          ["email.opened", "email.clicked", "email.opened"]
+        );
+        assert.deepStrictEqual(emittedEvents[0]?.payload.data, {
+          campaignId: CAMP_A,
+          contactId: CONTACT_A,
+          likelyMachineOpen: false,
+        });
+        assert.deepStrictEqual(emittedEvents[1]?.payload.data, {
+          campaignId: CAMP_A,
+          contactId: CONTACT_A,
+          url: "https://example.com/pricing",
+        });
+        assert.strictEqual(enqueuedCount.length, 3);
       })
   );
 });

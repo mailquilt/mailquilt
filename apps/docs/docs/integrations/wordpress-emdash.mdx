@@ -1,0 +1,126 @@
+---
+title: WordPress & EmDash
+description: Connect WordPress sites and EmDash publications to Mailquilt using embeddable signup forms, /identify, /track, Incoming Webhooks, and the Transactional Messages API.
+---
+
+Whether you run a **WordPress** site (WooCommerce, Gravity Forms, WPForms, Fluent Forms) or an **EmDash** site/publication, you can connect subscriber signups, member updates, and transactional emails directly to Mailquilt without installing an unmaintained vendor plugin.
+
+## Pattern 1: Embeddable signup forms (zero code)
+
+For newsletter opt-ins on WordPress blocks or EmDash layouts:
+
+1. In Mailquilt, open **Audience → Lists**, choose your target List, enable **Double opt-in** if desired, and configure the **Signup form** (Mailquilt protects forms with built-in self-hosted ALTCHA proof-of-work and records verifiable consent artifacts).
+2. Copy the hosted form link or embeddable HTML snippet from the List’s **Signup form** tab and drop it into a WordPress Custom HTML block or EmDash page template.
+
+See [Contacts, Lists & Signup Forms](/guides/contacts-lists-and-signup-forms) for customization options.
+
+## Pattern 2: WordPress form & WooCommerce hooks → `/identify` and `/track`
+
+From a WordPress plugin snippet (`wp_remote_post`) or a form builder’s built-in **Webhooks** add-on (WPForms, Gravity Forms, Fluent Forms), call Mailquilt’s `/identify` or `/track` endpoint with a scoped `mq_…` API key (`contacts:write`, `lists:write`, `events:write`):
+
+```php
+<?php
+// Triggered after a WooCommerce order completes.
+add_action('woocommerce_order_status_completed', function ($order_id) {
+    $order = wc_get_order($order_id);
+    if (!$order) {
+        return;
+    }
+
+    $org_id = MAILQUILT_ORG_ID;
+    $base   = rtrim(MAILQUILT_BASE_URL, '/');
+
+    wp_remote_post("{$base}/api/organizations/{$org_id}/identify", [
+        'timeout' => 5,
+        'headers' => [
+            'Authorization' => 'Bearer ' . MAILQUILT_API_KEY,
+            'Content-Type'  => 'application/json',
+        ],
+        'body' => wp_json_encode([
+            'email'  => $order->get_billing_email(),
+            'userId' => (string) $order->get_customer_id(),
+            'traits' => [
+                'first_name' => $order->get_billing_first_name(),
+                'last_name'  => $order->get_billing_last_name(),
+            ],
+        ]),
+    ]);
+
+    wp_remote_post("{$base}/api/organizations/{$org_id}/track", [
+        'timeout' => 5,
+        'headers' => [
+            'Authorization' => 'Bearer ' . MAILQUILT_API_KEY,
+            'Content-Type'  => 'application/json',
+        ],
+        'body' => wp_json_encode([
+            'email'      => $order->get_billing_email(),
+            'event'      => 'Order Completed',
+            'messageId'  => "wc-order-{$order_id}",
+            'properties' => [
+                'order_id' => (string) $order_id,
+                'total'    => (float) $order->get_total(),
+                'currency' => $order->get_currency(),
+            ],
+        ]),
+    ]);
+});
+```
+
+<Callout type="note" title="Sending WordPress transactional mail">
+  WordPress plugins such as WP Mail SMTP, FluentSMTP, or Post SMTP can send
+  transactional mail directly through Mailquilt’s optional authenticated
+  [Drop-in SMTP Relay](/guides/smtp-relay) using a scoped `transactional:send`
+  API key, or you can hook `pre_wp_mail` to call the HTTP API (`POST
+  /api/organizations/:organizationId/transactional/send`) directly. Both paths
+  deliver through your configured [Provider Connection](/providers) (Amazon SES,
+  Postmark, Mailgun, SendGrid, Lettermint, or SMTP) with full suppression checks
+  and delivery logs.
+</Callout>
+
+## Pattern 3: EmDash server hooks & webhooks
+
+In **EmDash** (Astro / edge / TypeScript server routes), use `fetch()` inside your signup, checkout, or publishing handlers to call Mailquilt:
+
+```ts
+export const syncMemberToMailquilt = async (
+  env: {
+    MAILQUILT_BASE_URL: string;
+    MAILQUILT_ORG_ID: string;
+    MAILQUILT_API_KEY: string;
+    MAILQUILT_LIST_ID: string;
+  },
+  member: { id: string; email: string; name: string; tier: string }
+) => {
+  const response = await fetch(
+    `${env.MAILQUILT_BASE_URL}/api/organizations/${env.MAILQUILT_ORG_ID}/identify`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.MAILQUILT_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        email: member.email,
+        userId: member.id,
+        traits: {
+          first_name: member.name,
+          plan_tier: member.tier,
+        },
+        listIds: [env.MAILQUILT_LIST_ID],
+      }),
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Mailquilt identify failed: ${response.status}`);
+  }
+};
+```
+
+### Syncing unsubscribes back to WordPress or EmDash
+
+To reflect email unsubscribes or bounces inside WordPress user meta or EmDash’s database:
+
+1. Expose an HTTPS webhook route on your WordPress REST API (`/wp-json/site/v1/mailquilt`) or EmDash Worker (`/api/webhooks/mailquilt`).
+2. Add it under **Settings → Outbound webhooks** subscribed to `contact.unsubscribed`, `contact.opted_out`, `email.bounced`, and `email.complained`.
+3. Verify `X-Mailquilt-Signature` using the one-time `whsec_…` secret (see [Integrations Overview](/integrations#verifying-outbound-webhook-signatures)) and update your local user preference flag.

@@ -6,8 +6,12 @@ import {
 import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 
-import { ProcessProviderFeedback } from "../../delivery/provider-feedback-job.ts";
+import {
+  ProcessProviderFeedback,
+  ProcessProviderFeedbackJson,
+} from "../../delivery/provider-feedback-job.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
+import { recordIncomingProviderWebhook } from "../../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
@@ -163,13 +167,33 @@ export const receiveSendGridNotification = (
 
     const expiresAt = DateTime.addDuration(now, SENDGRID_REPLAY_LIFETIME);
 
+    const items = verified.items.map((item) => ({
+      feedback: item.feedback,
+      message: { expiresAt, id: `sendgrid:${item.eventId}` },
+    }));
+
+    const jobPayload = new ProcessProviderFeedback({
+      items,
+      organizationId: target.organizationId,
+    });
+
+    const deliveryIdOpt = yield* recordIncomingProviderWebhook({
+      detail: `Accepted ${items.length} SendGrid feedback ${items.length === 1 ? "event" : "events"}.`,
+      eventCount: items.length,
+      httpStatus: 200,
+      provider: "sendgrid",
+      providerConnectionId: target.providerConnectionId,
+      retryPayload: Schema.encodeSync(ProcessProviderFeedbackJson)(jobPayload),
+      status: "accepted",
+    }).pipe(inOrganizationOf(target));
+
     yield* queue.enqueue([
-      new ProcessProviderFeedback({
-        items: verified.items.map((item) => ({
-          feedback: item.feedback,
-          message: { expiresAt, id: `sendgrid:${item.eventId}` },
-        })),
-        organizationId: target.organizationId,
-      }),
+      Option.isSome(deliveryIdOpt)
+        ? new ProcessProviderFeedback({
+            items,
+            organizationId: target.organizationId,
+            providerWebhookDeliveryId: deliveryIdOpt.value,
+          })
+        : jobPayload,
     ]);
   });

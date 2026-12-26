@@ -54,6 +54,9 @@ import {
   maintainContactEventPartitions,
   maintainDeliveryEventPartitions,
   maintainOnboardingLifecycleEmails,
+  OutboundWebhookDeliveryDeferred,
+  OutboundWebhooks,
+  OutboundWebhookSender,
   pruneAbandonedContactImports,
   pruneExpiredCampaignRecipients,
   pruneExpiredContactEventIdempotencyKeys,
@@ -84,7 +87,10 @@ import {
   TelemetrySnapshot,
   TrackingDomainCache,
 } from "@repo/core";
-import { MIN_EMAILS_PER_MINUTE } from "@repo/domain";
+import {
+  MAX_OUTBOUND_WEBHOOK_ATTEMPTS,
+  MIN_EMAILS_PER_MINUTE,
+} from "@repo/domain";
 import type { OrganizationId } from "@repo/domain";
 import { SEND_TIMEOUT_SECONDS } from "@repo/providers/smtp";
 import { SQL } from "bun";
@@ -131,6 +137,8 @@ export const CAMPAIGN_SCALE_QUEUE = "send-campaign-scale";
 export const CAMPAIGN_QUEUE = "send-campaign";
 
 export const WEBHOOK_FEEDBACK_QUEUE = "webhook-feedback";
+
+export const OUTBOUND_WEBHOOKS_QUEUE = "outbound-webhooks";
 
 export const POLL_SES_HEALTH_QUEUE = "poll-ses-health";
 
@@ -185,6 +193,10 @@ export const POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY = 2;
 export const WEBHOOK_FEEDBACK_QUEUE_CONCURRENCY = 8;
 
 export const WEBHOOK_FEEDBACK_QUEUE_GROUP_CONCURRENCY = 4;
+
+export const OUTBOUND_WEBHOOKS_QUEUE_CONCURRENCY = 8;
+
+export const OUTBOUND_WEBHOOKS_QUEUE_GROUP_CONCURRENCY = 4;
 
 export const POLL_SES_HEALTH_QUEUE_CONCURRENCY = 2;
 
@@ -309,6 +321,16 @@ export const WEBHOOK_FEEDBACK_QUEUE_OPTIONS = {
   retryLimit: QUEUE_RETRIES,
 };
 
+export const OUTBOUND_WEBHOOKS_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
+  expireInSeconds: TRANSACTIONAL_EXPIRES_IN_SECONDS,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(MAX_OUTBOUND_WEBHOOK_ATTEMPTS - 1),
+  retryLimit: MAX_OUTBOUND_WEBHOOK_ATTEMPTS - 1,
+};
+
 export const POLL_SES_HEALTH_QUEUE_OPTIONS = {
   deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
@@ -353,7 +375,11 @@ const decodeMessage = Schema.decodeUnknownEffect(QueueMessageSchema);
 const isDeferred = (cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause);
 
-  return error instanceof BatchDeferred || error instanceof BatchStillSending;
+  return (
+    error instanceof BatchDeferred ||
+    error instanceof BatchStillSending ||
+    error instanceof OutboundWebhookDeliveryDeferred
+  );
 };
 
 const isTagged = Schema.is(Schema.Struct({ _tag: Schema.String }));
@@ -931,6 +957,7 @@ const toUpdateQueueOptions = (
     | (typeof CAMPAIGN_SCALE_QUEUE_OPTIONS & { readonly notify: boolean })
     | (typeof CAMPAIGN_QUEUE_OPTIONS & { readonly notify: boolean })
     | (typeof WEBHOOK_FEEDBACK_QUEUE_OPTIONS & { readonly notify: boolean })
+    | (typeof OUTBOUND_WEBHOOKS_QUEUE_OPTIONS & { readonly notify: boolean })
     | typeof CAMPAIGN_QUEUE_OPTIONS
     | typeof MAINTENANCE_QUEUE_OPTIONS
     | typeof POLL_SES_HEALTH_QUEUE_OPTIONS
@@ -1013,6 +1040,10 @@ export const acquireBoss = <T extends BossLifecycle>(
         [
           WEBHOOK_FEEDBACK_QUEUE,
           { ...WEBHOOK_FEEDBACK_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [
+          OUTBOUND_WEBHOOKS_QUEUE,
+          { ...OUTBOUND_WEBHOOKS_QUEUE_OPTIONS, notify: listenNotify },
         ],
         [POLL_SES_HEALTH_QUEUE, POLL_SES_HEALTH_QUEUE_OPTIONS],
         [SES_HEALTH_SCHEDULER_QUEUE, SES_HEALTH_SCHEDULER_QUEUE_OPTIONS],
@@ -1287,6 +1318,10 @@ const queueFor = (
     return Effect.succeed(WEBHOOK_FEEDBACK_QUEUE);
   }
 
+  if (message._tag === "DeliverOutboundWebhook") {
+    return Effect.succeed(OUTBOUND_WEBHOOKS_QUEUE);
+  }
+
   if (message._tag === "PollSesAccountHealth") {
     return Effect.succeed(POLL_SES_HEALTH_QUEUE);
   }
@@ -1418,6 +1453,7 @@ export const PgBossQueueLive = Layer.effectContext(
           CAMPAIGN_SCALE_QUEUE,
           CAMPAIGN_QUEUE,
           WEBHOOK_FEEDBACK_QUEUE,
+          OUTBOUND_WEBHOOKS_QUEUE,
           POLL_SES_HEALTH_QUEUE,
           POLL_SMTP_BOUNCES_QUEUE,
         ] as const;
@@ -2207,6 +2243,24 @@ export const makeQueueWorkersLive = (options?: {
         );
       }
 
+      const outboundWebhooks = yield* Effect.serviceOption(OutboundWebhooks);
+
+      if (Option.isSome(outboundWebhooks)) {
+        ports = Context.add(ports, OutboundWebhooks, outboundWebhooks.value);
+      }
+
+      const outboundWebhookSender = yield* Effect.serviceOption(
+        OutboundWebhookSender
+      );
+
+      if (Option.isSome(outboundWebhookSender)) {
+        ports = Context.add(
+          ports,
+          OutboundWebhookSender,
+          outboundWebhookSender.value
+        );
+      }
+
       const run = Effect.runPromiseWith(ports);
 
       yield* createDeliveryEventPartitions;
@@ -2363,6 +2417,14 @@ export const makeQueueWorkersLive = (options?: {
         localGroupConcurrency: Math.min(
           WEBHOOK_FEEDBACK_QUEUE_GROUP_CONCURRENCY,
           WEBHOOK_FEEDBACK_QUEUE_CONCURRENCY
+        ),
+      });
+      yield* registerMessageWorker(OUTBOUND_WEBHOOKS_QUEUE, {
+        burstWhenBatchFull: true,
+        localConcurrency: OUTBOUND_WEBHOOKS_QUEUE_CONCURRENCY,
+        localGroupConcurrency: Math.min(
+          OUTBOUND_WEBHOOKS_QUEUE_GROUP_CONCURRENCY,
+          OUTBOUND_WEBHOOKS_QUEUE_CONCURRENCY
         ),
       });
       yield* registerMessageWorker(POLL_SES_HEALTH_QUEUE, {

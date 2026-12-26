@@ -2,7 +2,7 @@ import {
   CLICK_BURST_MIN_DISTINCT_LINKS,
   classifyClickEvent,
 } from "@repo/domain";
-import type { OrganizationId } from "@repo/domain";
+import type { OrganizationId, OutboundWebhookEvent } from "@repo/domain";
 import {
   Cause,
   Clock,
@@ -25,6 +25,10 @@ import {
 import { Automations } from "../automations/automations-port.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
+import {
+  enqueueOutboundWebhookEvent,
+  OutboundWebhooks,
+} from "../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../queue/queue.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import {
@@ -65,6 +69,45 @@ const DROP_LOG_COOLDOWN_MS = 30_000;
 const QUEUE_COMPACT_HEAD_THRESHOLD = 1024;
 
 const TRACKING_TRIGGER_KINDS = ["email_opened", "link_clicked"] as const;
+
+const TRACKING_WEBHOOK_EVENTS = [
+  "email.opened",
+  "email.clicked",
+] as const satisfies readonly OutboundWebhookEvent[];
+
+const trackingTargetFields = (event: RecordedTrackingEvent) => {
+  if (event.campaignId !== undefined) {
+    return { campaignId: event.campaignId };
+  }
+
+  if (event.automationRunId !== undefined) {
+    return { automationRunId: event.automationRunId };
+  }
+
+  return {};
+};
+
+const hasMatchingAutomationTrigger = (
+  recorded: readonly RecordedTrackingEvent[],
+  cached: ReadonlySet<string>
+) =>
+  cached.size > 0 &&
+  recorded.some((event) =>
+    event.kind === "open"
+      ? cached.has("email_opened")
+      : event.classification === "human" && cached.has("link_clicked")
+  );
+
+const hasMatchingWebhookEvent = (
+  recorded: readonly RecordedTrackingEvent[],
+  cached: ReadonlySet<OutboundWebhookEvent>
+) =>
+  cached.size > 0 &&
+  recorded.some((event) =>
+    event.kind === "open"
+      ? cached.has("email.opened")
+      : event.classification === "human" && cached.has("email.clicked")
+  );
 
 /** Optional tuning parameters for `makeTrackingRecorderBatchedLayer`. */
 export interface TrackingRecorderBatchOptions {
@@ -600,6 +643,7 @@ export const makeTrackingRecorderBatchedLayer = (
     Effect.gen(function* makeBatchedRecorder() {
       const tracking = yield* TrackingEvents;
       const automations = yield* Effect.serviceOption(Automations);
+      const outboundWebhooks = yield* Effect.serviceOption(OutboundWebhooks);
       const queue = yield* Effect.serviceOption(Queue);
 
       const maxBufferSize = Math.max(
@@ -758,6 +802,14 @@ export const makeTrackingRecorderBatchedLayer = (
         }
       >();
 
+      const activeWebhookEventsCache = new Map<
+        OrganizationId,
+        {
+          readonly events: ReadonlySet<OutboundWebhookEvent>;
+          readonly expiresAtMs: number;
+        }
+      >();
+
       const triggerQueue =
         makeBoundedFifoQueue<TriggerTask>(maxTriggerQueueSize);
 
@@ -833,6 +885,52 @@ export const makeTrackingRecorderBatchedLayer = (
         });
       };
 
+      const getCachedActiveWebhookEvents = (
+        organizationId: OrganizationId,
+        nowMs: number
+      ) => {
+        const entry = activeWebhookEventsCache.get(organizationId);
+
+        if (entry === undefined) {
+          return;
+        }
+
+        if (nowMs >= entry.expiresAtMs) {
+          activeWebhookEventsCache.delete(organizationId);
+
+          return;
+        }
+
+        activeWebhookEventsCache.delete(organizationId);
+        activeWebhookEventsCache.set(organizationId, entry);
+
+        return entry.events;
+      };
+
+      const setCachedActiveWebhookEvents = (
+        organizationId: OrganizationId,
+        events: ReadonlySet<OutboundWebhookEvent>,
+        nowMs: number
+      ) => {
+        if (activeWebhookEventsCache.has(organizationId)) {
+          activeWebhookEventsCache.delete(organizationId);
+        } else if (
+          activeWebhookEventsCache.size >=
+          ACTIVE_TRIGGER_KINDS_CACHE_MAX_ENTRIES
+        ) {
+          const oldestKey = activeWebhookEventsCache.keys().next().value;
+
+          if (oldestKey !== undefined) {
+            activeWebhookEventsCache.delete(oldestKey);
+          }
+        }
+
+        activeWebhookEventsCache.set(organizationId, {
+          events,
+          expiresAtMs: nowMs + ACTIVE_TRIGGER_KINDS_CACHE_TTL_MS,
+        });
+      };
+
       const persistSingleFallback = (
         organizationId: OrganizationId,
         events: readonly TrackingEventInput[]
@@ -872,6 +970,7 @@ export const makeTrackingRecorderBatchedLayer = (
                 recorded.push(
                   "campaignId" in event.target
                     ? {
+                        campaignId: event.target.campaignId,
                         contactId: event.target.contactId,
                         kind: "open",
                         likelyMachineOpen: result.likelyMachineOpen,
@@ -927,6 +1026,7 @@ export const makeTrackingRecorderBatchedLayer = (
                     ? {
                         botReasons: result.botReasons,
                         botScore: result.botScore,
+                        campaignId: event.target.campaignId,
                         classification: result.classification,
                         contactId: event.target.contactId,
                         kind: "click",
@@ -953,101 +1053,85 @@ export const makeTrackingRecorderBatchedLayer = (
           Effect.provideService(CurrentOrganization, { id: organizationId })
         );
 
-      const emitTriggersForOrganization = (
+      const emitOutboundWebhooksForOrganization = (
         organizationId: OrganizationId,
         recorded: readonly RecordedTrackingEvent[]
       ) =>
-        Effect.gen(function* dispatchRecordedTriggers() {
+        Effect.gen(function* dispatchRecordedOutboundWebhooks() {
           if (
             recorded.length === 0 ||
-            Option.isNone(automations) ||
+            Option.isNone(outboundWebhooks) ||
             Option.isNone(queue)
           ) {
             return;
           }
 
-          yield* wakeDeliveryWaitsForBatch(
-            organizationId,
-            recorded,
-            automations.value,
-            queue.value
-          );
+          let activeEvents: ReadonlySet<OutboundWebhookEvent> | null = null;
 
-          let activeKinds: ReadonlySet<string> | null = null;
-
-          const hasDeliveryInteraction = recorded.some(
-            (event) =>
-              event.automationRunId !== undefined &&
-              (event.kind === "open" || event.classification === "human")
-          );
-
-          if (
-            !hasDeliveryInteraction &&
-            automations.value.activeTriggerKinds !== undefined
-          ) {
+          if (outboundWebhooks.value.activeSubscribedEvents !== undefined) {
             const nowMs = yield* Clock.currentTimeMillis;
 
-            const cached = getCachedActiveTriggerKinds(organizationId, nowMs);
+            const cached = getCachedActiveWebhookEvents(organizationId, nowMs);
 
             if (cached === undefined) {
-              const loaded = yield* automations.value
-                .activeTriggerKinds(TRACKING_TRIGGER_KINDS)
+              const loaded = yield* outboundWebhooks.value
+                .activeSubscribedEvents(TRACKING_WEBHOOK_EVENTS)
                 .pipe(
                   Effect.provideService(CurrentOrganization, {
                     id: organizationId,
                   })
                 );
 
-              setCachedActiveTriggerKinds(
+              setCachedActiveWebhookEvents(
                 organizationId,
                 loaded,
                 yield* Clock.currentTimeMillis
               );
 
-              activeKinds = loaded;
+              activeEvents = loaded;
             } else {
-              activeKinds = cached;
+              activeEvents = cached;
             }
 
-            if (activeKinds.size === 0) {
+            if (activeEvents.size === 0) {
               return;
             }
           }
 
           for (const event of recorded) {
             if (event.kind === "open") {
-              if (activeKinds !== null && !activeKinds.has("email_opened")) {
+              if (activeEvents !== null && !activeEvents.has("email.opened")) {
                 continue;
               }
 
-              yield* emitAutomationTrigger({
+              yield* enqueueOutboundWebhookEvent("email.opened", {
                 contactId: event.contactId,
-                kind: "email_opened",
                 likelyMachineOpen: event.likelyMachineOpen,
+                ...trackingTargetFields(event),
               }).pipe(
                 Effect.provideService(CurrentOrganization, {
                   id: organizationId,
                 }),
-                Effect.provideService(Automations, automations.value),
+                Effect.provideService(OutboundWebhooks, outboundWebhooks.value),
                 Effect.provideService(Queue, queue.value)
               );
             } else {
               if (
                 event.classification !== "human" ||
-                (activeKinds !== null && !activeKinds.has("link_clicked"))
+                (activeEvents !== null && !activeEvents.has("email.clicked"))
               ) {
                 continue;
               }
 
-              yield* emitAutomationTrigger({
+              yield* enqueueOutboundWebhookEvent("email.clicked", {
                 contactId: event.contactId,
-                kind: "link_clicked",
                 url: event.url,
+                ...trackingTargetFields(event),
               }).pipe(
                 Effect.provideService(CurrentOrganization, {
                   id: organizationId,
                 }),
-                Effect.provideService(Automations, automations.value),
+                Effect.provideService(OutboundWebhooks, outboundWebhooks.value),
                 Effect.provideService(Queue, queue.value)
               );
             }
@@ -1055,11 +1139,132 @@ export const makeTrackingRecorderBatchedLayer = (
         }).pipe(
           catchNonInterruptCause((cause) =>
             Effect.logError(
-              "Emitting automation triggers for tracking events failed",
+              "Emitting outbound webhooks for tracking events failed",
               scrubLogText(Cause.pretty(cause))
             )
           )
         );
+
+      const emitTriggersForOrganization = (
+        organizationId: OrganizationId,
+        recorded: readonly RecordedTrackingEvent[]
+      ) =>
+        Effect.gen(function* dispatchRecordedTriggers() {
+          if (recorded.length === 0 || Option.isNone(queue)) {
+            return;
+          }
+
+          if (Option.isSome(automations)) {
+            yield* Effect.gen(function* dispatchAutomationTriggers() {
+              yield* wakeDeliveryWaitsForBatch(
+                organizationId,
+                recorded,
+                automations.value,
+                queue.value
+              );
+
+              let activeKinds: ReadonlySet<string> | null = null;
+
+              const hasDeliveryInteraction = recorded.some(
+                (event) =>
+                  event.automationRunId !== undefined &&
+                  (event.kind === "open" || event.classification === "human")
+              );
+
+              if (
+                !hasDeliveryInteraction &&
+                automations.value.activeTriggerKinds !== undefined
+              ) {
+                const nowMs = yield* Clock.currentTimeMillis;
+
+                const cached = getCachedActiveTriggerKinds(
+                  organizationId,
+                  nowMs
+                );
+
+                if (cached === undefined) {
+                  const loaded = yield* automations.value
+                    .activeTriggerKinds(TRACKING_TRIGGER_KINDS)
+                    .pipe(
+                      Effect.provideService(CurrentOrganization, {
+                        id: organizationId,
+                      })
+                    );
+
+                  setCachedActiveTriggerKinds(
+                    organizationId,
+                    loaded,
+                    yield* Clock.currentTimeMillis
+                  );
+
+                  activeKinds = loaded;
+                } else {
+                  activeKinds = cached;
+                }
+
+                if (activeKinds.size === 0) {
+                  return;
+                }
+              }
+
+              for (const event of recorded) {
+                if (event.kind === "open") {
+                  if (
+                    activeKinds !== null &&
+                    !activeKinds.has("email_opened")
+                  ) {
+                    continue;
+                  }
+
+                  yield* emitAutomationTrigger({
+                    contactId: event.contactId,
+                    kind: "email_opened",
+                    likelyMachineOpen: event.likelyMachineOpen,
+                  }).pipe(
+                    Effect.provideService(CurrentOrganization, {
+                      id: organizationId,
+                    }),
+                    Effect.provideService(Automations, automations.value),
+                    Effect.provideService(Queue, queue.value)
+                  );
+                } else {
+                  if (
+                    event.classification !== "human" ||
+                    (activeKinds !== null && !activeKinds.has("link_clicked"))
+                  ) {
+                    continue;
+                  }
+
+                  yield* emitAutomationTrigger({
+                    contactId: event.contactId,
+                    kind: "link_clicked",
+                    url: event.url,
+                  }).pipe(
+                    Effect.provideService(CurrentOrganization, {
+                      id: organizationId,
+                    }),
+                    Effect.provideService(Automations, automations.value),
+                    Effect.provideService(Queue, queue.value)
+                  );
+                }
+              }
+            }).pipe(
+              catchNonInterruptCause((cause) =>
+                Effect.logError(
+                  "Emitting automation triggers for tracking events failed",
+                  scrubLogText(Cause.pretty(cause))
+                )
+              )
+            );
+          }
+
+          if (Option.isSome(outboundWebhooks)) {
+            yield* emitOutboundWebhooksForOrganization(
+              organizationId,
+              recorded
+            );
+          }
+        });
 
       const maybeLogDroppedTriggers = Effect.gen(
         function* logTriggerQueueDrop() {
@@ -1084,48 +1289,71 @@ export const makeTrackingRecorderBatchedLayer = (
         }
       );
 
+      const shouldEnqueueAutomations = (
+        organizationId: OrganizationId,
+        recorded: readonly RecordedTrackingEvent[],
+        nowMs: number
+      ) => {
+        if (Option.isNone(automations)) {
+          return false;
+        }
+
+        const hasDeliveryInteraction = recorded.some(
+          (event) =>
+            event.automationRunId !== undefined &&
+            (event.kind === "open" || event.classification === "human")
+        );
+
+        if (
+          hasDeliveryInteraction ||
+          automations.value.activeTriggerKinds === undefined
+        ) {
+          return true;
+        }
+
+        const cached = getCachedActiveTriggerKinds(organizationId, nowMs);
+
+        return (
+          cached === undefined || hasMatchingAutomationTrigger(recorded, cached)
+        );
+      };
+
+      const shouldEnqueueWebhooks = (
+        organizationId: OrganizationId,
+        recorded: readonly RecordedTrackingEvent[],
+        nowMs: number
+      ) => {
+        if (Option.isNone(outboundWebhooks)) {
+          return false;
+        }
+
+        if (outboundWebhooks.value.activeSubscribedEvents === undefined) {
+          return true;
+        }
+
+        const cached = getCachedActiveWebhookEvents(organizationId, nowMs);
+
+        return (
+          cached === undefined || hasMatchingWebhookEvent(recorded, cached)
+        );
+      };
+
       const enqueueTriggersForOrganization = (
         organizationId: OrganizationId,
         recorded: readonly RecordedTrackingEvent[]
       ) =>
         Effect.gen(function* queueOrgTriggers() {
-          if (
-            recorded.length === 0 ||
-            Option.isNone(automations) ||
-            Option.isNone(queue)
-          ) {
+          if (recorded.length === 0 || Option.isNone(queue)) {
             return;
           }
 
-          const hasDeliveryInteraction = recorded.some(
-            (event) =>
-              event.automationRunId !== undefined &&
-              (event.kind === "open" || event.classification === "human")
-          );
+          const nowMs = yield* Clock.currentTimeMillis;
 
           if (
-            !hasDeliveryInteraction &&
-            automations.value.activeTriggerKinds !== undefined
+            !shouldEnqueueAutomations(organizationId, recorded, nowMs) &&
+            !shouldEnqueueWebhooks(organizationId, recorded, nowMs)
           ) {
-            const nowMs = yield* Clock.currentTimeMillis;
-            const cached = getCachedActiveTriggerKinds(organizationId, nowMs);
-
-            if (cached !== undefined) {
-              if (cached.size === 0) {
-                return;
-              }
-
-              const hasMatching = recorded.some((event) =>
-                event.kind === "open"
-                  ? cached.has("email_opened")
-                  : event.classification === "human" &&
-                    cached.has("link_clicked")
-              );
-
-              if (!hasMatching) {
-                return;
-              }
-            }
+            return;
           }
 
           if (
@@ -1360,13 +1588,15 @@ export const makeTrackingRecorderBatchedLayer = (
         }
       });
 
-      const hasAutomations = Option.isSome(automations) && Option.isSome(queue);
+      const hasBackgroundDispatch =
+        Option.isSome(queue) &&
+        (Option.isSome(automations) || Option.isSome(outboundWebhooks));
 
       yield* Effect.acquireRelease(
         Effect.gen(function* startFlusherFibers() {
           const triggerFibers: Fiber.Fiber<void>[] = [];
 
-          if (hasAutomations) {
+          if (hasBackgroundDispatch) {
             for (
               let index = 0;
               index < TRIGGER_WORKER_CONCURRENCY;

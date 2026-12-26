@@ -6,8 +6,12 @@ import {
 import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 
-import { ProcessProviderFeedback } from "../../delivery/provider-feedback-job.ts";
+import {
+  ProcessProviderFeedback,
+  ProcessProviderFeedbackJson,
+} from "../../delivery/provider-feedback-job.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
+import { recordIncomingProviderWebhook } from "../../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
@@ -153,31 +157,74 @@ export const receivePostmarkNotification = (
     const expiresAt = DateTime.addDuration(now, POSTMARK_REPLAY_LIFETIME);
 
     if (Option.isSome(verified.feedback)) {
+      const jobPayload = new ProcessProviderFeedback({
+        items: [
+          {
+            feedback: verified.feedback.value,
+            message: { expiresAt, id: verified.eventId },
+          },
+        ],
+        organizationId: target.organizationId,
+      });
+
+      const deliveryIdOpt = yield* recordIncomingProviderWebhook({
+        detail: "Accepted 1 Postmark feedback event.",
+        eventCount: 1,
+        httpStatus: 200,
+        provider: "postmark",
+        providerConnectionId: target.providerConnectionId,
+        retryPayload: Schema.encodeSync(ProcessProviderFeedbackJson)(
+          jobPayload
+        ),
+        status: "accepted",
+      }).pipe(inOrganizationOf(target));
+
       yield* queue.enqueue([
-        new ProcessProviderFeedback({
-          items: [
-            {
-              feedback: verified.feedback.value,
-              message: { expiresAt, id: verified.eventId },
-            },
-          ],
-          organizationId: target.organizationId,
-        }),
+        Option.isSome(deliveryIdOpt)
+          ? new ProcessProviderFeedback({
+              items: jobPayload.items,
+              organizationId: target.organizationId,
+              providerWebhookDeliveryId: deliveryIdOpt.value,
+            })
+          : jobPayload,
       ]);
 
       return;
     }
 
     if (Option.isSome(verified.unsubscribe)) {
+      const unsubscribeEntry = {
+        message: { expiresAt, id: verified.eventId },
+        unsubscribe: verified.unsubscribe.value,
+      };
+
+      const jobPayload = new ProcessProviderFeedback({
+        items: [],
+        organizationId: target.organizationId,
+        unsubscribe: unsubscribeEntry,
+      });
+
+      const deliveryIdOpt = yield* recordIncomingProviderWebhook({
+        detail: "Accepted Postmark unsubscribe feedback.",
+        eventCount: 1,
+        httpStatus: 200,
+        provider: "postmark",
+        providerConnectionId: target.providerConnectionId,
+        retryPayload: Schema.encodeSync(ProcessProviderFeedbackJson)(
+          jobPayload
+        ),
+        status: "accepted",
+      }).pipe(inOrganizationOf(target));
+
       yield* queue.enqueue([
-        new ProcessProviderFeedback({
-          items: [],
-          organizationId: target.organizationId,
-          unsubscribe: {
-            message: { expiresAt, id: verified.eventId },
-            unsubscribe: verified.unsubscribe.value,
-          },
-        }),
+        Option.isSome(deliveryIdOpt)
+          ? new ProcessProviderFeedback({
+              items: [],
+              organizationId: target.organizationId,
+              providerWebhookDeliveryId: deliveryIdOpt.value,
+              unsubscribe: unsubscribeEntry,
+            })
+          : jobPayload,
       ]);
     }
   });

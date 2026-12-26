@@ -319,6 +319,27 @@ const seedTenantTables = (
       insert into incoming_webhook_samples (id, organization_id, webhook_id, payload, size_bytes, expires_at)
       values (${`whs_${prefix}_1`}, ${organizationId}, ${`whk_${prefix}_1`}, '{"email":"a@example.com"}'::jsonb, 25, now() + interval '24 hours')
     `;
+    yield* sql`
+      insert into outbound_webhooks (id, organization_id, url, description, events, enabled, secret_sealed, secret_key_version)
+      values (${`owh_${prefix}_1`}, ${organizationId}, 'https://hooks.example.com/events', 'CRM sync', array['contact.created'], true, 'sealed-secret', 1)
+    `;
+    yield* sql`
+      insert into outbound_webhook_deliveries (id, organization_id, webhook_id, event_type, payload, status, attempt_count, max_attempts)
+      select
+        ${`owd_${prefix}_`} || lpad(g::text, 5, '0'),
+        ${organizationId},
+        ${`owh_${prefix}_1`},
+        'contact.created',
+        '{"event":"contact.created"}'::jsonb,
+        'delivered',
+        1,
+        5
+      from generate_series(1, ${highVolumeCount}) as g
+    `;
+    yield* sql`
+      insert into provider_webhook_deliveries (id, organization_id, provider_connection_id, provider, status, http_status, event_count, detail)
+      values (${`pwd_${prefix}_1`}, ${organizationId}, ${connectionId}, 'ses', 'processed', 200, 1, 'Processed 1 feedback event.')
+    `;
     const automationId = `aut_${prefix}_1`;
     const versionId = `auv_${prefix}_1`;
 
@@ -482,6 +503,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             "security_events",
             "contact_import_rows",
             "transactional_messages",
+            "outbound_webhook_deliveries",
           ] as const;
 
           yield* Effect.gen(function* seedBothOrgs() {
@@ -567,6 +589,9 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly transactional_messages: number;
                 readonly incoming_webhooks: number;
                 readonly incoming_webhook_samples: number;
+                readonly outbound_webhooks: number;
+                readonly outbound_webhook_deliveries: number;
+                readonly provider_webhook_deliveries: number;
               }>`
               select
                 (select count(*)::int from organizations where id = ${ORG_ID}) as organizations,
@@ -611,7 +636,10 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from templates where organization_id = ${ORG_ID}) as templates,
                 (select count(*)::int from transactional_messages where organization_id = ${ORG_ID}) as transactional_messages,
                 (select count(*)::int from incoming_webhooks where organization_id = ${ORG_ID}) as incoming_webhooks,
-                (select count(*)::int from incoming_webhook_samples where organization_id = ${ORG_ID}) as incoming_webhook_samples
+                (select count(*)::int from incoming_webhook_samples where organization_id = ${ORG_ID}) as incoming_webhook_samples,
+                (select count(*)::int from outbound_webhooks where organization_id = ${ORG_ID}) as outbound_webhooks,
+                (select count(*)::int from outbound_webhook_deliveries where organization_id = ${ORG_ID}) as outbound_webhook_deliveries,
+                (select count(*)::int from provider_webhook_deliveries where organization_id = ${ORG_ID}) as provider_webhook_deliveries
             `;
 
               const [orgBCounts] = yield* sql<{
@@ -632,6 +660,9 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly transactional_messages: number;
                 readonly incoming_webhooks: number;
                 readonly incoming_webhook_samples: number;
+                readonly outbound_webhooks: number;
+                readonly outbound_webhook_deliveries: number;
+                readonly provider_webhook_deliveries: number;
               }>`
               select
                 (select count(*)::int from organizations where id = ${OTHER_ORG_ID}) as organizations,
@@ -650,7 +681,10 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from contact_import_rows where organization_id = ${OTHER_ORG_ID}) as contact_import_rows,
                 (select count(*)::int from transactional_messages where organization_id = ${OTHER_ORG_ID}) as transactional_messages,
                 (select count(*)::int from incoming_webhooks where organization_id = ${OTHER_ORG_ID}) as incoming_webhooks,
-                (select count(*)::int from incoming_webhook_samples where organization_id = ${OTHER_ORG_ID}) as incoming_webhook_samples
+                (select count(*)::int from incoming_webhook_samples where organization_id = ${OTHER_ORG_ID}) as incoming_webhook_samples,
+                (select count(*)::int from outbound_webhooks where organization_id = ${OTHER_ORG_ID}) as outbound_webhooks,
+                (select count(*)::int from outbound_webhook_deliveries where organization_id = ${OTHER_ORG_ID}) as outbound_webhook_deliveries,
+                (select count(*)::int from provider_webhook_deliveries where organization_id = ${OTHER_ORG_ID}) as provider_webhook_deliveries
             `;
 
               return { batches, orgACounts, orgBCounts };
@@ -711,8 +745,11 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             lists: 0,
             members: 0,
             organizations: 0,
+            outbound_webhook_deliveries: 0,
+            outbound_webhooks: 0,
             provider_connections: 0,
             provider_setup_sessions: 0,
+            provider_webhook_deliveries: 0,
             security_events: 0,
             send_slots: 0,
             sending_domains: 0,
@@ -740,6 +777,9 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             incoming_webhook_samples: 1,
             incoming_webhooks: 1,
             organizations: 1,
+            outbound_webhook_deliveries: 3,
+            outbound_webhooks: 1,
+            provider_webhook_deliveries: 1,
             transactional_messages: 3,
           });
         }),

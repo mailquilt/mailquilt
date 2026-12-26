@@ -1,5 +1,6 @@
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { Mac, SecureRandom } from "effect/crypto";
+import { Hex } from "effect/encoding";
 
 import { encodeUtf8 } from "../shared/utf8.ts";
 
@@ -204,5 +205,33 @@ export const verifySharedSecretSha256 = (
     }
 
     return yield* mac.verify(key, expectedTag, encodeUtf8(provided));
+  }).pipe(Effect.orDie);
+};
+
+/**
+ * Computes a lowercase hex HMAC-SHA-256 signature over `payload` using
+ * `secret` via Bun's native `CryptoHasher` fast path with a WebCrypto `Mac`
+ * fallback elsewhere.
+ */
+export const signHmacSha256Hex = (
+  secret: Redacted.Redacted<string>,
+  payload: string
+) => {
+  if (bunCryptoHasher !== undefined) {
+    const Hasher = bunCryptoHasher;
+
+    return Effect.sync(() =>
+      Hex.encode(
+        new Hasher("sha256", secretBytesFor(secret)).update(payload).digest()
+      )
+    );
+  }
+
+  return Effect.gen(function* signHmac() {
+    const mac = getMacService();
+    const key = yield* hmacKeyFor(secret);
+    const bytes = yield* mac.sign(key, encodeUtf8(payload));
+
+    return Hex.encode(bytes);
   }).pipe(Effect.orDie);
 };

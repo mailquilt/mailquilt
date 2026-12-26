@@ -202,6 +202,15 @@ const API_KEY_SCOPE_GROUPS: readonly ApiKeyScopeGroup[] = [
         description: "Check transactional email delivery status.",
         scope: "transactional:read",
       },
+      {
+        description: "View outbound webhook endpoints and delivery logs.",
+        scope: "webhooks:read",
+      },
+      {
+        description:
+          "Create, edit, delete, test, rotate secrets, and retry outbound webhooks.",
+        scope: "webhooks:write",
+      },
     ],
   },
 ];

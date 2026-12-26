@@ -53,6 +53,8 @@ import type {
   LettermintProvider,
   LiveContactImporter,
   MailgunProvider,
+  OutboundWebhookDeliveryDeferred,
+  OutboundWebhookSender,
   PasswordBreachChecker,
   PostmarkProvider,
   Queue,
@@ -78,6 +80,7 @@ import type {
   LettermintOutbox,
   LiveContactImporterOutbox,
   MailgunOutbox,
+  OutboundWebhookSenderOutbox,
   PostmarkOutbox,
   SendGridOutbox,
   SesOutbox,
@@ -96,6 +99,7 @@ import {
   RecordingLettermintProviderLive,
   RecordingLiveContactImporterLive,
   RecordingMailgunProviderLive,
+  RecordingOutboundWebhookSenderLive,
   RecordingPostmarkProviderLive,
   RecordingSendGridProviderLive,
   RecordingSesProviderLive,
@@ -179,6 +183,8 @@ type Fakes =
   | ImapOutbox
   | LiveContactImporter
   | LiveContactImporterOutbox
+  | OutboundWebhookSender
+  | OutboundWebhookSenderOutbox
   | SmtpProvider
   | SmtpOutbox
   | SesProvider
@@ -398,16 +404,19 @@ export const QueueWorker = Context.Service<{
   readonly deliver: (
     message: QueueMessage,
     attempt?: number
-  ) => Effect.Effect<void, BatchDeferred | BatchStillSending>;
+  ) => Effect.Effect<
+    void,
+    BatchDeferred | BatchStillSending | OutboundWebhookDeliveryDeferred
+  >;
   /** Handles every queued message that's due by the `Clock`, and any they queue, until none are left. Returns what it handled. */
   readonly deliverAll: Effect.Effect<
     readonly QueueMessage[],
-    BatchDeferred | BatchStillSending
+    BatchDeferred | BatchStillSending | OutboundWebhookDeliveryDeferred
   >;
   /** Handles only due `ProcessProviderFeedback` messages without touching other queued jobs (e.g. in-flight Campaign batches). */
   readonly deliverFeedback: Effect.Effect<
     readonly QueueMessage[],
-    BatchDeferred | BatchStillSending
+    BatchDeferred | BatchStillSending | OutboundWebhookDeliveryDeferred
   >;
   /** Dispatches due hourly SES `GetAccount` health poll jobs into the in-process queue. */
   readonly dispatchSesHealthPolls: Effect.Effect<number>;
@@ -596,6 +605,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           RecordingAddressVerifierLive,
           RecordingImapClientLive,
           RecordingLiveContactImporterLive,
+          RecordingOutboundWebhookSenderLive,
           RecordingSmtpProviderLive,
           RecordingSesProviderLive,
           RecordingMailgunProviderLive,

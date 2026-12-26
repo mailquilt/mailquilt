@@ -3769,7 +3769,9 @@
                           "transactional:send",
                           "transactional:read",
                           "automations:read",
-                          "automations:write"
+                          "automations:write",
+                          "webhooks:read",
+                          "webhooks:write"
                         ]
                       }
                     ],
@@ -3796,7 +3798,9 @@
                         "transactional:send",
                         "transactional:read",
                         "automations:read",
-                        "automations:write"
+                        "automations:write",
+                        "webhooks:read",
+                        "webhooks:write"
                       ]
                     }
                   }
@@ -22713,6 +22717,2020 @@
         "description": "Returns up to the 20 most recent delivery diagnostic entries (`processed`, `captured`, `skipped`, `auth_failed`, or `invalid_json`) without secrets, signatures, or raw payload bodies. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/outbound-webhooks": {
+      "get": {
+        "tags": ["outboundWebhooks"],
+        "operationId": "outboundWebhooks.list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OutboundWebhookEncoded"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Outbound Webhooks",
+        "description": "Lists all configured Outbound Webhook endpoints for the Organization (signing secrets are never returned). Requires admin or owner role (or a scoped API key).\n\nRequires a signed-in session or an Organization API key with the `webhooks:read` scope."
+      },
+      "post": {
+        "tags": ["outboundWebhooks"],
+        "operationId": "outboundWebhooks.create",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "CreatedOutboundWebhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedOutboundWebhookEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "OutboundWebhookLimitReached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhookLimitReachedEncoded"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "OutboundWebhookUrlBlocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhookUrlBlockedEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "events": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "contact.created",
+                          "contact.unsubscribed",
+                          "contact.opted_out",
+                          "campaign.completed",
+                          "campaign.paused",
+                          "transactional.sent",
+                          "transactional.failed",
+                          "transactional.bounced",
+                          "transactional.complained",
+                          "email.bounced",
+                          "email.complained",
+                          "email.opened",
+                          "email.clicked"
+                        ]
+                      }
+                    ],
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "contact.created",
+                        "contact.unsubscribed",
+                        "contact.opted_out",
+                        "campaign.completed",
+                        "campaign.paused",
+                        "transactional.sent",
+                        "transactional.failed",
+                        "transactional.bounced",
+                        "transactional.complained",
+                        "email.bounced",
+                        "email.complained",
+                        "email.opened",
+                        "email.clicked"
+                      ]
+                    }
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": ["events", "url"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Create an Outbound Webhook",
+        "description": "Creates an HTTPS-only Outbound Webhook endpoint (up to 10 per Organization), validates the host through the outbound guard, seals a generated `whsec_…` HMAC-SHA256 signing secret at rest, and returns the secret once.\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/outbound-webhooks/deliveries": {
+      "get": {
+        "tags": ["outboundWebhooks"],
+        "operationId": "outboundWebhooks.listDeliveries",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^owd_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false,
+            "description": "Forward pagination cursor (last item ID from the previous page); returns the next page of older records. Cannot be combined with `before`.",
+            "example": "owd_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^owd_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false,
+            "description": "Backward pagination cursor (first item ID from the current page); returns the previous page of newer records. Cannot be combined with `after`.",
+            "example": "owd_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "outboundWebhookId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^owh_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false,
+            "description": "Filter Outbound Webhook deliveries to a single endpoint (`owh_…`).",
+            "example": "owh_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["pending", "delivered", "retrying", "failed"]
+            },
+            "required": false,
+            "description": "Filter Outbound Webhook deliveries by status (`pending`, `delivered`, `retrying`, or `failed`).",
+            "example": "failed"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OutboundWebhookDeliveryPage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhookDeliveryPageEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Outbound Webhook deliveries",
+        "description": "Lists cursor-paginated Outbound Webhook delivery attempts for the Organization, filterable by endpoint or status, with scrubbed HTTP status codes and response snippets.\n\nRequires a signed-in session or an Organization API key with the `webhooks:read` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/outbound-webhooks/deliveries/{outboundDeliveryId}/retry": {
+      "post": {
+        "tags": ["outboundWebhooks"],
+        "operationId": "outboundWebhooks.retryDelivery",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "outboundDeliveryId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^owd_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Outbound Webhook delivery identifier (`owd_…`).",
+            "example": "owd_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OutboundWebhookDelivery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhookDeliveryEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | OutboundWebhookDeliveryNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OutboundWebhookDeliveryNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "OutboundWebhookDeliveryNotRetryable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhookDeliveryNotRetryableEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Retry a failed Outbound Webhook delivery",
+        "description": "Safely re-enqueues a failed Outbound Webhook delivery with a fresh retry budget.\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/outbound-webhooks/{outboundWebhookId}": {
+      "get": {
+        "tags": ["outboundWebhooks"],
+        "operationId": "outboundWebhooks.get",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "outboundWebhookId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^owh_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Outbound Webhook endpoint identifier (`owh_…`).",
+            "example": "owh_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OutboundWebhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhookEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | OutboundWebhookNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OutboundWebhookNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get an Outbound Webhook",
+        "description": "Returns one Outbound Webhook endpoint without its signing secret.\n\nRequires a signed-in session or an Organization API key with the `webhooks:read` scope."
+      },
+      "put": {
+        "tags": ["outboundWebhooks"],
+        "operationId": "outboundWebhooks.update",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "outboundWebhookId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^owh_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Outbound Webhook endpoint identifier (`owh_…`).",
+            "example": "owh_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OutboundWebhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhookEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | OutboundWebhookNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OutboundWebhookNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "OutboundWebhookUrlBlocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhookUrlBlockedEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "events": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "contact.created",
+                          "contact.unsubscribed",
+                          "contact.opted_out",
+                          "campaign.completed",
+                          "campaign.paused",
+                          "transactional.sent",
+                          "transactional.failed",
+                          "transactional.bounced",
+                          "transactional.complained",
+                          "email.bounced",
+                          "email.complained",
+                          "email.opened",
+                          "email.clicked"
+                        ]
+                      }
+                    ],
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "contact.created",
+                        "contact.unsubscribed",
+                        "contact.opted_out",
+                        "campaign.completed",
+                        "campaign.paused",
+                        "transactional.sent",
+                        "transactional.failed",
+                        "transactional.bounced",
+                        "transactional.complained",
+                        "email.bounced",
+                        "email.complained",
+                        "email.opened",
+                        "email.clicked"
+                      ]
+                    }
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update an Outbound Webhook",
+        "description": "Updates an Outbound Webhook endpoint's URL, description, subscribed events, or enabled state, re-checking any changed URL through the outbound guard.\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
+      },
+      "delete": {
+        "tags": ["outboundWebhooks"],
+        "operationId": "outboundWebhooks.remove",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "outboundWebhookId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^owh_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Outbound Webhook endpoint identifier (`owh_…`).",
+            "example": "owh_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | OutboundWebhookNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OutboundWebhookNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete an Outbound Webhook",
+        "description": "Deletes an Outbound Webhook endpoint and its delivery history.\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/outbound-webhooks/{outboundWebhookId}/rotate-secret": {
+      "post": {
+        "tags": ["outboundWebhooks"],
+        "operationId": "outboundWebhooks.rotateSecret",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "outboundWebhookId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^owh_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Outbound Webhook endpoint identifier (`owh_…`).",
+            "example": "owh_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CreatedOutboundWebhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedOutboundWebhookEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | OutboundWebhookNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OutboundWebhookNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Rotate Outbound Webhook signing secret",
+        "description": "Generates and seals a new `whsec_…` HMAC-SHA256 signing secret for the Outbound Webhook endpoint, returning the new secret once.\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/outbound-webhooks/{outboundWebhookId}/test": {
+      "post": {
+        "tags": ["outboundWebhooks"],
+        "operationId": "outboundWebhooks.test",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "outboundWebhookId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^owh_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Outbound Webhook endpoint identifier (`owh_…`).",
+            "example": "owh_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "OutboundWebhookDelivery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundWebhookDeliveryEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | OutboundWebhookNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OutboundWebhookNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send Outbound Webhook test ping",
+        "description": "Enqueues a signed `webhook.test` ping delivery to the Outbound Webhook endpoint so you can verify signature validation and reachability.\n\nRequires a signed-in session or an Organization API key with the `webhooks:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/operations/incoming-webhooks": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "operations.listIncomingWebhooks",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^pwd_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false,
+            "description": "Forward pagination cursor (last item ID from the previous page); returns the next page of older records. Cannot be combined with `before`.",
+            "example": "pwd_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^pwd_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false,
+            "description": "Backward pagination cursor (first item ID from the current page); returns the previous page of newer records. Cannot be combined with `after`.",
+            "example": "pwd_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ses",
+                "postmark",
+                "mailgun",
+                "sendgrid",
+                "smtp",
+                "lettermint"
+              ]
+            },
+            "required": false,
+            "description": "Filter incoming Provider Webhook deliveries by sending provider (`ses`, `postmark`, `mailgun`, `sendgrid`, or `smtp`).",
+            "example": "ses"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["accepted", "processed", "rejected", "failed"]
+            },
+            "required": false,
+            "description": "Filter incoming Provider Webhook deliveries by status (`accepted`, `processed`, `rejected`, or `failed`).",
+            "example": "processed"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ProviderWebhookDeliveryPage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderWebhookDeliveryPageEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List incoming Provider Webhook deliveries",
+        "description": "Lists cursor-paginated incoming Provider delivery-feedback webhook logs (Amazon SES, Postmark, Mailgun, SendGrid, and SMTP) strictly scoped to the Organization. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/operations/incoming-webhooks/{providerDeliveryId}/retry": {
+      "post": {
+        "tags": ["operations"],
+        "operationId": "operations.retryIncomingWebhook",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "providerDeliveryId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^pwd_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Incoming Provider Webhook delivery identifier (`pwd_…`).",
+            "example": "pwd_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ProviderWebhookDelivery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderWebhookDeliveryEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ProviderWebhookDeliveryNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderWebhookDeliveryNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "FailedJobNotRetryable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailedJobNotRetryableEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Retry a failed incoming Provider Webhook delivery",
+        "description": "Safely re-enqueues a failed incoming Provider feedback webhook delivery using its stored verified payload. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/operations/failed-jobs": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "operations.listFailedJobs",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "FailedJobsResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailedJobsResponseEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List failed and stalled Organization jobs",
+        "description": "Lists recent failed or stalled Organization jobs across Transactional Messages, paused Campaigns, failed Contact Imports, failed Outbound Webhook deliveries, and failed incoming Provider Webhooks. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/operations/failed-jobs/retry": {
+      "post": {
+        "tags": ["operations"],
+        "operationId": "operations.retryFailedJob",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "RetryFailedJobResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetryFailedJobResultEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | BillingAccountReadOnly | OrganizationSuspended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | CampaignNotFound | ProviderConnectionNotFound | TemplateNotFound | TransactionalMessageNotFound | OutboundWebhookDeliveryNotFound | ProviderWebhookDeliveryNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderConnectionNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TemplateNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransactionalMessageNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OutboundWebhookDeliveryNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderWebhookDeliveryNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PlanVolumeLimitReached | CampaignNotSending | SendingDomainRequired | SendingDomainNotReady | TrackingDomainRequired | TransactionalMessageNotFailed | TransactionalBodyRedacted | OutboundWebhookDeliveryNotRetryable | FailedJobNotRetryable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PlanVolumeLimitReachedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignNotSendingEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SendingDomainRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SendingDomainNotReadyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TrackingDomainRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransactionalMessageNotFailedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransactionalBodyRedactedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OutboundWebhookDeliveryNotRetryableEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FailedJobNotRetryableEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "RecipientSuppressed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipientSuppressedEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "DnsLookupFailed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsLookupFailedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "transactional_message",
+                      "campaign",
+                      "contact_import",
+                      "outbound_webhook_delivery",
+                      "provider_webhook_delivery"
+                    ]
+                  }
+                },
+                "required": ["id", "kind"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Retry a failed Organization job",
+        "description": "Safely retries one failed or stalled Organization job through the existing replay, resume, or re-enqueue path while respecting suppressions, billing limits, and 0-day body redaction. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/security-events": {
       "get": {
         "tags": ["securityEvents"],
@@ -37483,7 +39501,9 @@
               "transactional:send",
               "transactional:read",
               "automations:read",
-              "automations:write"
+              "automations:write",
+              "webhooks:read",
+              "webhooks:write"
             ]
           }
         },
@@ -43768,6 +45788,670 @@
         ],
         "additionalProperties": false,
         "description": "Organization security audit log entry retained for 90 days."
+      },
+      "FailedJobNotRetryableEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["FailedJobNotRetryable"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Failed Job Not Retryable schema."
+      },
+      "OutboundWebhookDeliveryNotRetryableEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OutboundWebhookDeliveryNotRetryable"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Outbound Webhook Delivery Not Retryable schema."
+      },
+      "ProviderWebhookDeliveryNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["ProviderWebhookDeliveryNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Provider Webhook Delivery does not exist in this scope."
+      },
+      "OutboundWebhookDeliveryNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OutboundWebhookDeliveryNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Outbound Webhook Delivery does not exist in this scope."
+      },
+      "RetryFailedJobResultEncoded": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "transactional_message",
+              "campaign",
+              "contact_import",
+              "outbound_webhook_delivery",
+              "provider_webhook_delivery"
+            ]
+          },
+          "replayedId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["id", "kind", "replayedId", "status"],
+        "additionalProperties": false,
+        "description": "Retry Failed Job Result schema."
+      },
+      "FailedJobsResponseEncoded": {
+        "type": "object",
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FailedJobSummaryEncoded"
+            }
+          }
+        },
+        "required": ["jobs"],
+        "additionalProperties": false,
+        "description": "Failed Jobs Response schema."
+      },
+      "FailedJobSummaryEncoded": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "transactional_message",
+              "campaign",
+              "contact_import",
+              "outbound_webhook_delivery",
+              "provider_webhook_delivery"
+            ]
+          },
+          "nonRetryableReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "pauseReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["complaint-rate", "hard-bounce-rate", "sample-failed"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "detail",
+          "id",
+          "kind",
+          "nonRetryableReason",
+          "occurredAt",
+          "retryable",
+          "status",
+          "title"
+        ],
+        "additionalProperties": false,
+        "description": "Failed Job Summary schema."
+      },
+      "ProviderWebhookDeliveryEncoded": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "eventCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "httpStatus": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^pwd_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "processedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "ses",
+              "postmark",
+              "mailgun",
+              "sendgrid",
+              "smtp",
+              "lettermint"
+            ]
+          },
+          "providerConnectionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providerConnectionName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receivedAt": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["accepted", "processed", "rejected", "failed"]
+          }
+        },
+        "required": [
+          "detail",
+          "eventCount",
+          "httpStatus",
+          "id",
+          "processedAt",
+          "provider",
+          "providerConnectionId",
+          "providerConnectionName",
+          "receivedAt",
+          "retryable",
+          "status"
+        ],
+        "additionalProperties": false,
+        "description": "Provider Webhook Delivery schema."
+      },
+      "ProviderWebhookDeliveryPageEncoded": {
+        "type": "object",
+        "properties": {
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderWebhookDeliveryEncoded"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^pwd_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prevCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^pwd_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deliveries",
+          "nextCursor",
+          "prevCursor",
+          "total",
+          "totalCapped"
+        ],
+        "additionalProperties": false,
+        "description": "Cursor-paginated page of Provider Webhook Delivery records with next/previous pagination cursors."
+      },
+      "OutboundWebhookNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OutboundWebhookNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Outbound Webhook does not exist in this scope."
+      },
+      "OutboundWebhookDeliveryEncoded": {
+        "type": "object",
+        "properties": {
+          "attemptCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "deliveredAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errorMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "eventType": {
+            "type": "string",
+            "enum": [
+              "contact.created",
+              "contact.unsubscribed",
+              "contact.opted_out",
+              "campaign.completed",
+              "campaign.paused",
+              "transactional.sent",
+              "transactional.failed",
+              "transactional.bounced",
+              "transactional.complained",
+              "email.bounced",
+              "email.complained",
+              "email.opened",
+              "email.clicked",
+              "webhook.test"
+            ]
+          },
+          "failedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "httpStatus": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^owd_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "maxAttempts": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "nextRetryAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "responseSnippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "delivered", "retrying", "failed"]
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "webhookId": {
+            "type": "string",
+            "pattern": "^owh_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "webhookUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attemptCount",
+          "createdAt",
+          "deliveredAt",
+          "errorMessage",
+          "eventType",
+          "failedAt",
+          "httpStatus",
+          "id",
+          "maxAttempts",
+          "nextRetryAt",
+          "responseSnippet",
+          "status",
+          "updatedAt",
+          "webhookId",
+          "webhookUrl"
+        ],
+        "additionalProperties": false,
+        "description": "Outbound Webhook Delivery schema."
+      },
+      "CreatedOutboundWebhookEncoded": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string",
+            "minLength": 1
+          },
+          "webhook": {
+            "$ref": "#/components/schemas/OutboundWebhookEncoded"
+          }
+        },
+        "required": ["secret", "webhook"],
+        "additionalProperties": false,
+        "description": "Created Outbound Webhook schema."
+      },
+      "OutboundWebhookEncoded": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "enum": [
+                  "contact.created",
+                  "contact.unsubscribed",
+                  "contact.opted_out",
+                  "campaign.completed",
+                  "campaign.paused",
+                  "transactional.sent",
+                  "transactional.failed",
+                  "transactional.bounced",
+                  "transactional.complained",
+                  "email.bounced",
+                  "email.complained",
+                  "email.opened",
+                  "email.clicked"
+                ]
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": [
+                "contact.created",
+                "contact.unsubscribed",
+                "contact.opted_out",
+                "campaign.completed",
+                "campaign.paused",
+                "transactional.sent",
+                "transactional.failed",
+                "transactional.bounced",
+                "transactional.complained",
+                "email.bounced",
+                "email.complained",
+                "email.opened",
+                "email.clicked"
+              ]
+            }
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^owh_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "lastDeliveredAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastDeliveryStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["pending", "delivered", "retrying", "failed"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "description",
+          "enabled",
+          "events",
+          "id",
+          "lastDeliveredAt",
+          "lastDeliveryStatus",
+          "updatedAt",
+          "url"
+        ],
+        "additionalProperties": false,
+        "description": "Outbound Webhook schema."
+      },
+      "OutboundWebhookUrlBlockedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OutboundWebhookUrlBlocked"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Outbound Webhook Url Blocked schema."
+      },
+      "OutboundWebhookDeliveryPageEncoded": {
+        "type": "object",
+        "properties": {
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutboundWebhookDeliveryEncoded"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^owd_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prevCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^owd_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deliveries",
+          "nextCursor",
+          "prevCursor",
+          "total",
+          "totalCapped"
+        ],
+        "additionalProperties": false,
+        "description": "Cursor-paginated page of Outbound Webhook Delivery records with next/previous pagination cursors."
+      },
+      "OutboundWebhookLimitReachedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OutboundWebhookLimitReached"]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["_tag", "limit"],
+        "additionalProperties": false,
+        "description": "Outbound Webhook Limit Reached schema."
       },
       "IncomingWebhookNotFoundEncoded": {
         "type": "object",
@@ -50316,7 +53000,9 @@
                   "transactional:send",
                   "transactional:read",
                   "automations:read",
-                  "automations:write"
+                  "automations:write",
+                  "webhooks:read",
+                  "webhooks:write"
                 ]
               }
             ],
@@ -50343,7 +53029,9 @@
                 "transactional:send",
                 "transactional:read",
                 "automations:read",
-                "automations:write"
+                "automations:write",
+                "webhooks:read",
+                "webhooks:write"
               ]
             }
           }
@@ -51181,6 +53869,14 @@
     {
       "name": "incomingWebhooks",
       "description": "Signed Organization endpoints (`whk_…`) with HMAC presets, visual JSON-path mapping, and rolling 5-sample capture buffers."
+    },
+    {
+      "name": "outboundWebhooks",
+      "description": "Signed Outbound Webhooks (`owh_…`) and delivery attempts (`owd_…`) with HMAC-SHA256 signing, bounded retries, and IP-pinned HTTPS delivery."
+    },
+    {
+      "name": "operations",
+      "description": "Organization operational visibility and 1-click safe retry across incoming Provider Webhooks and failed or stalled background jobs."
     },
     {
       "name": "securityEvents",

@@ -118,3 +118,8 @@ export {
   recordingTelemetryLayer,
   TelemetryOutbox,
 } from "./observability/telemetry-outbox.ts";
+
+export {
+  OutboundWebhookSenderOutbox,
+  RecordingOutboundWebhookSenderLive,
+} from "./outbound-webhooks/outbound-webhook-sender-outbox.ts";

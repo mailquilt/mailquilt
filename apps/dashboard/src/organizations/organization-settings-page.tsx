@@ -64,6 +64,8 @@ import {
   useUpdateRecipientSettings,
   useUpdateTransactionalSettings,
 } from "./organizations.tsx";
+import { OutboundWebhooksTab } from "./outbound-webhooks-tab.tsx";
+import type { OutboundWebhooksSubView } from "./outbound-webhooks-tab.tsx";
 import {
   PostalAddressFooterPreview,
   postalAddressErrorMessage,
@@ -79,6 +81,7 @@ export type OrganizationSettingsTab =
   | "general"
   | "incoming-webhooks"
   | "members"
+  | "outbound-webhooks"
   | "security";
 
 const BASE_SETTINGS_TABS: readonly {
@@ -91,6 +94,7 @@ const BASE_SETTINGS_TABS: readonly {
   { id: "members", label: "Members" },
   { id: "api-keys", label: "API keys", minRole: "admin" },
   { id: "incoming-webhooks", label: "Incoming webhooks", minRole: "admin" },
+  { id: "outbound-webhooks", label: "Outbound webhooks", minRole: "admin" },
   { id: "address-checks", label: "Address checks" },
   { id: "security", label: "Security log", minRole: "owner" },
 ];
@@ -1268,18 +1272,24 @@ const SettingsTabPanel = ({
   currentTab,
   hosted,
   onDeleted,
+  onOutboundWebhooksViewChange,
   onSecurityKindChange,
   onSecurityPage,
   organization,
+  outboundWebhooksView,
   trackingCnameTarget,
 }: {
   readonly currentFilter: SecurityEventsFilter;
   readonly currentTab: OrganizationSettingsTab;
   readonly hosted: boolean;
   readonly onDeleted?: () => void;
+  readonly onOutboundWebhooksViewChange?: (
+    view: OutboundWebhooksSubView
+  ) => void;
   readonly onSecurityKindChange: (kind: SecurityEventsFilter["kind"]) => void;
   readonly onSecurityPage: (cursor: PageCursor<SecurityEventId>) => void;
   readonly organization: Organization;
+  readonly outboundWebhooksView?: OutboundWebhooksSubView;
   readonly trackingCnameTarget?: string | null;
 }) => {
   if (currentTab === "general") {
@@ -1321,6 +1331,17 @@ const SettingsTabPanel = ({
     return <IncomingWebhooksTab organization={organization} />;
   }
 
+  if (currentTab === "outbound-webhooks") {
+    return (
+      <OutboundWebhooksTab
+        initialView={outboundWebhooksView}
+        onViewChange={onOutboundWebhooksViewChange}
+        organization={organization}
+        view={outboundWebhooksView}
+      />
+    );
+  }
+
   if (currentTab === "address-checks") {
     return <AddressChecksTab organization={organization} />;
   }
@@ -1344,10 +1365,12 @@ export const OrganizationSettingsPage = ({
   activeTab,
   hosted = false,
   onDeleted,
+  onOutboundWebhooksViewChange,
   onSecurityFilterChange,
   onSecurityPage,
   onTabChange,
   organization,
+  outboundWebhooksView,
   returnToCampaign,
   securityFilter = EMPTY_SECURITY_FILTER,
   trackingCnameTarget,
@@ -1355,7 +1378,11 @@ export const OrganizationSettingsPage = ({
   readonly organization: Organization;
   readonly activeTab?: OrganizationSettingsTab;
   readonly hosted?: boolean;
+  readonly onOutboundWebhooksViewChange?: (
+    view: OutboundWebhooksSubView
+  ) => void;
   readonly onTabChange?: (tab: OrganizationSettingsTab) => void;
+  readonly outboundWebhooksView?: OutboundWebhooksSubView;
   readonly returnToCampaign?: CampaignId;
   readonly securityFilter?: SecurityEventsFilter;
   readonly onSecurityFilterChange?: (filter: SecurityEventsFilter) => void;
@@ -1557,9 +1584,11 @@ export const OrganizationSettingsPage = ({
             currentTab={currentTab}
             hosted={hosted}
             onDeleted={onDeleted}
+            onOutboundWebhooksViewChange={onOutboundWebhooksViewChange}
             onSecurityKindChange={handleSecurityKindChange}
             onSecurityPage={handleSecurityPage}
             organization={organization}
+            outboundWebhooksView={outboundWebhooksView}
             trackingCnameTarget={trackingCnameTarget}
           />
         </div>

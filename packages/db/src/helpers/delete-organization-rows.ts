@@ -716,6 +716,62 @@ export const deleteOrganizationRows = (
       executeBatchDelete(sql`
         with doomed as (
           select id
+          from outbound_webhook_deliveries
+          where organization_id = ${organizationId}
+          order by id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from outbound_webhook_deliveries
+          where organization_id = ${organizationId}
+            and id in (select id from doomed)
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select id
+          from outbound_webhooks
+          where organization_id = ${organizationId}
+          order by id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from outbound_webhooks
+          where id in (select id from doomed)
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select id
+          from provider_webhook_deliveries
+          where organization_id = ${organizationId}
+          order by id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from provider_webhook_deliveries
+          where organization_id = ${organizationId}
+            and id in (select id from doomed)
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select id
           from templates
           where organization_id = ${organizationId}
           order by id asc

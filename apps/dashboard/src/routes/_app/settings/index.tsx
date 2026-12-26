@@ -26,9 +26,17 @@ const SettingsTabSchema = Schema.Literals([
   "members",
   "api-keys",
   "incoming-webhooks",
+  "outbound-webhooks",
   "address-checks",
   "security",
   "billing",
+]);
+
+const OutboundWebhooksViewSchema = Schema.Literals([
+  "endpoints",
+  "deliveries",
+  "provider-webhooks",
+  "failed-jobs",
 ]);
 
 const CheckoutStatusSchema = Schema.Literals(["success"]);
@@ -40,6 +48,7 @@ const SettingsSearch = Schema.Struct({
   kind: Schema.optionalKey(droppedIfInvalid(SecurityEventKindSchema)),
   returnToCampaign: Schema.optionalKey(droppedIfInvalid(CampaignIdSchema)),
   tab: Schema.optionalKey(droppedIfInvalid(SettingsTabSchema)),
+  view: Schema.optionalKey(droppedIfInvalid(OutboundWebhooksViewSchema)),
 });
 
 type SettingsSearchValue = typeof SettingsSearch.Type;
@@ -94,6 +103,11 @@ const normalizeSettingsSearch = (decoded: SettingsSearchValue) => {
     normalized = returnPart;
   } else if (decoded.tab === "general") {
     normalized = { ...returnPart, tab: "general" };
+  } else if (decoded.tab === "outbound-webhooks") {
+    normalized =
+      decoded.view === undefined
+        ? { tab: "outbound-webhooks" }
+        : { tab: "outbound-webhooks", view: decoded.view };
   } else {
     normalized = { tab: decoded.tab };
   }
@@ -183,6 +197,15 @@ const Settings = () => {
       onDeleted={() => {
         void navigate({ to: "/" });
       }}
+      onOutboundWebhooksViewChange={(view) => {
+        void navigate({
+          search:
+            view === "endpoints"
+              ? { tab: "outbound-webhooks" }
+              : { tab: "outbound-webhooks", view },
+          to: "/settings",
+        });
+      }}
       onSecurityFilterChange={(filter) => {
         void navigate({
           search: securitySearch(filter.kind, oneCursor(filter)),
@@ -214,6 +237,7 @@ const Settings = () => {
         });
       }}
       organization={active}
+      outboundWebhooksView={search.view}
       returnToCampaign={returnToCampaign}
       securityFilter={
         search.tab === "security" ? securityFilterFromSearch(search) : {}

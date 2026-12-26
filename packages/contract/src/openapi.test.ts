@@ -133,6 +133,15 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["transactional.reschedule", ["transactional:send"]],
   ["transactional.send", ["transactional:send"]],
   ["transactional.sendBatch", ["transactional:send"]],
+  ["outboundWebhooks.create", ["webhooks:write"]],
+  ["outboundWebhooks.get", ["webhooks:read"]],
+  ["outboundWebhooks.list", ["webhooks:read"]],
+  ["outboundWebhooks.listDeliveries", ["webhooks:read"]],
+  ["outboundWebhooks.remove", ["webhooks:write"]],
+  ["outboundWebhooks.retryDelivery", ["webhooks:write"]],
+  ["outboundWebhooks.rotateSecret", ["webhooks:write"]],
+  ["outboundWebhooks.test", ["webhooks:write"]],
+  ["outboundWebhooks.update", ["webhooks:write"]],
 ]);
 
 const EXPECTED_SESSION_ONLY_OPERATIONS = [
@@ -187,6 +196,10 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "members.list",
   "members.remove",
   "members.updateRole",
+  "operations.listFailedJobs",
+  "operations.listIncomingWebhooks",
+  "operations.retryFailedJob",
+  "operations.retryIncomingWebhook",
   "organizations.create",
   "organizations.delete",
   "organizations.get",

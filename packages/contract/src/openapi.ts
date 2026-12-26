@@ -198,6 +198,15 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["transactional.reschedule", requireScope("transactional:send")],
   ["transactional.send", requireScope("transactional:send")],
   ["transactional.sendBatch", requireScope("transactional:send")],
+  ["outboundWebhooks.create", requireScope("webhooks:write")],
+  ["outboundWebhooks.get", requireScope("webhooks:read")],
+  ["outboundWebhooks.list", requireScope("webhooks:read")],
+  ["outboundWebhooks.listDeliveries", requireScope("webhooks:read")],
+  ["outboundWebhooks.remove", requireScope("webhooks:write")],
+  ["outboundWebhooks.retryDelivery", requireScope("webhooks:write")],
+  ["outboundWebhooks.rotateSecret", requireScope("webhooks:write")],
+  ["outboundWebhooks.test", requireScope("webhooks:write")],
+  ["outboundWebhooks.update", requireScope("webhooks:write")],
 ]);
 
 const SESSION_ONLY_OPERATIONS = new Set([
@@ -252,6 +261,10 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "members.list",
   "members.remove",
   "members.updateRole",
+  "operations.listFailedJobs",
+  "operations.listIncomingWebhooks",
+  "operations.retryFailedJob",
+  "operations.retryIncomingWebhook",
   "organizations.create",
   "organizations.delete",
   "organizations.get",
@@ -483,6 +496,110 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Returns up to the 20 most recent delivery diagnostic entries (`processed`, `captured`, `skipped`, `auth_failed`, or `invalid_json`) without secrets, signatures, or raw payload bodies. Requires admin or owner role.",
       summary: "List Incoming Webhook recent deliveries",
+    },
+  ],
+  [
+    "outboundWebhooks.list",
+    {
+      description:
+        "Lists all configured Outbound Webhook endpoints for the Organization (signing secrets are never returned). Requires admin or owner role (or a scoped API key).",
+      summary: "List Outbound Webhooks",
+    },
+  ],
+  [
+    "outboundWebhooks.create",
+    {
+      description:
+        "Creates an HTTPS-only Outbound Webhook endpoint (up to 10 per Organization), validates the host through the outbound guard, seals a generated `whsec_…` HMAC-SHA256 signing secret at rest, and returns the secret once.",
+      summary: "Create an Outbound Webhook",
+    },
+  ],
+  [
+    "outboundWebhooks.get",
+    {
+      description:
+        "Returns one Outbound Webhook endpoint without its signing secret.",
+      summary: "Get an Outbound Webhook",
+    },
+  ],
+  [
+    "outboundWebhooks.update",
+    {
+      description:
+        "Updates an Outbound Webhook endpoint's URL, description, subscribed events, or enabled state, re-checking any changed URL through the outbound guard.",
+      summary: "Update an Outbound Webhook",
+    },
+  ],
+  [
+    "outboundWebhooks.remove",
+    {
+      description:
+        "Deletes an Outbound Webhook endpoint and its delivery history.",
+      summary: "Delete an Outbound Webhook",
+    },
+  ],
+  [
+    "outboundWebhooks.rotateSecret",
+    {
+      description:
+        "Generates and seals a new `whsec_…` HMAC-SHA256 signing secret for the Outbound Webhook endpoint, returning the new secret once.",
+      summary: "Rotate Outbound Webhook signing secret",
+    },
+  ],
+  [
+    "outboundWebhooks.test",
+    {
+      description:
+        "Enqueues a signed `webhook.test` ping delivery to the Outbound Webhook endpoint so you can verify signature validation and reachability.",
+      summary: "Send Outbound Webhook test ping",
+    },
+  ],
+  [
+    "outboundWebhooks.listDeliveries",
+    {
+      description:
+        "Lists cursor-paginated Outbound Webhook delivery attempts for the Organization, filterable by endpoint or status, with scrubbed HTTP status codes and response snippets.",
+      summary: "List Outbound Webhook deliveries",
+    },
+  ],
+  [
+    "outboundWebhooks.retryDelivery",
+    {
+      description:
+        "Safely re-enqueues a failed Outbound Webhook delivery with a fresh retry budget.",
+      summary: "Retry a failed Outbound Webhook delivery",
+    },
+  ],
+  [
+    "operations.listIncomingWebhooks",
+    {
+      description:
+        "Lists cursor-paginated incoming Provider delivery-feedback webhook logs (Amazon SES, Postmark, Mailgun, SendGrid, and SMTP) strictly scoped to the Organization. Requires admin or owner role.",
+      summary: "List incoming Provider Webhook deliveries",
+    },
+  ],
+  [
+    "operations.retryIncomingWebhook",
+    {
+      description:
+        "Safely re-enqueues a failed incoming Provider feedback webhook delivery using its stored verified payload. Requires admin or owner role.",
+      summary: "Retry a failed incoming Provider Webhook delivery",
+    },
+  ],
+  [
+    "operations.listFailedJobs",
+    {
+      description:
+        "Lists recent failed or stalled Organization jobs across Transactional Messages, paused Campaigns, failed Contact Imports, failed Outbound Webhook deliveries, and failed incoming Provider Webhooks. Requires admin or owner role.",
+      summary: "List failed and stalled Organization jobs",
+    },
+  ],
+  [
+    "operations.retryFailedJob",
+    {
+      description:
+        "Safely retries one failed or stalled Organization job through the existing replay, resume, or re-enqueue path while respecting suppressions, billing limits, and 0-day body redaction. Requires admin or owner role.",
+      summary: "Retry a failed Organization job",
     },
   ],
   [
@@ -2210,6 +2327,14 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
     "Signed Organization endpoints (`whk_…`) with HMAC presets, visual JSON-path mapping, and rolling 5-sample capture buffers.",
   ],
   [
+    "outboundWebhooks",
+    "Signed Outbound Webhooks (`owh_…`) and delivery attempts (`owd_…`) with HMAC-SHA256 signing, bounded retries, and IP-pinned HTTPS delivery.",
+  ],
+  [
+    "operations",
+    "Organization operational visibility and 1-click safe retry across incoming Provider Webhooks and failed or stalled background jobs.",
+  ],
+  [
     "automations",
     "Core Automations (`aut_…`, `auv_…`, `aur_…`): acyclic immutable versioned multi-step flows with Triggers, waits, branches, tagging, custom field updates, and send-time consent checks.",
   ],
@@ -2346,6 +2471,27 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     {
       description: "Organization identifier (`org_…`).",
       example: `org_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:outboundDeliveryId",
+    {
+      description: "Outbound Webhook delivery identifier (`owd_…`).",
+      example: `owd_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:outboundWebhookId",
+    {
+      description: "Outbound Webhook endpoint identifier (`owh_…`).",
+      example: `owh_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:providerDeliveryId",
+    {
+      description: "Incoming Provider Webhook delivery identifier (`pwd_…`).",
+      example: `pwd_${SAMPLE_ULID}`,
     },
   ],
   [
@@ -2515,6 +2661,22 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     },
   ],
   [
+    "query:outboundWebhookId",
+    {
+      description:
+        "Filter Outbound Webhook deliveries to a single endpoint (`owh_…`).",
+      example: `owh_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "query:provider",
+    {
+      description:
+        "Filter incoming Provider Webhook deliveries by sending provider (`ses`, `postmark`, `mailgun`, `sendgrid`, or `smtp`).",
+      example: "ses",
+    },
+  ],
+  [
     "query:reason",
     {
       description:
@@ -2649,6 +2811,22 @@ const OPERATION_PARAMETER_OVERRIDES = new Map<string, ParameterAnnotation>([
       description:
         "Filter Transactional Messages by delivery status (`scheduled`, `queued`, `sending`, `sent`, `failed`, `cancelled`, or `sandbox`).",
       example: "sent",
+    },
+  ],
+  [
+    "outboundWebhooks.listDeliveries:query:status",
+    {
+      description:
+        "Filter Outbound Webhook deliveries by status (`pending`, `delivered`, `retrying`, or `failed`).",
+      example: "failed",
+    },
+  ],
+  [
+    "operations.listIncomingWebhooks:query:status",
+    {
+      description:
+        "Filter incoming Provider Webhook deliveries by status (`accepted`, `processed`, `rejected`, or `failed`).",
+      example: "processed",
     },
   ],
   [

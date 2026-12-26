@@ -98,6 +98,7 @@ describe("Organization settings: Address checks tab", () => {
         "Members",
         "API keys",
         "Incoming webhooks",
+        "Outbound webhooks",
         "Address checks",
         "Security log",
       ],

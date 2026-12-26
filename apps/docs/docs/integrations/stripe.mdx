@@ -1,0 +1,138 @@
+---
+title: Stripe
+description: Connect Stripe billing events to Mailquilt to trigger dunning Automations, sync customer traits, and send transactional receipts.
+---
+
+Connect **Stripe** to Mailquilt to drive trial onboarding, upgrade confirmations, and payment-failed dunning sequences—keeping every receipt and lifecycle email on your own Sending Domain and Provider Connection.
+
+## Recommended architecture
+
+Stripe signs webhooks with its `Stripe-Signature` header (`t=<ts>,v1=<hex>` over `${t}.${rawBody}`). Because Stripe’s webhook secret format is verified directly by the Stripe SDK in your application backend (or in a small Cloudflare Worker / Edge Function), the cleanest production setup is:
+
+1. Your backend receives and verifies the Stripe webhook with `stripe.webhooks.constructEvent(...)`.
+2. Based on the verified Stripe event, your handler calls Mailquilt’s `/identify`, `/track`, and `/transactional/send` endpoints using Stripe’s `event.id` as the 24-hour idempotency key (`messageId` or `Idempotency-Key`).
+
+<Callout
+  type="tip"
+  title="No-code option via Zapier, Make, n8n, or Activepieces"
+>
+  If you prefer not to deploy a webhook handler, trigger a workflow from Stripe
+  in [Zapier or Make](/integrations/zapier-make) or [n8n or
+  Activepieces](/integrations/n8n-activepieces) and forward to `/identify`,
+  `/track`, and `/transactional/send` with `event.id` as `messageId` /
+  `Idempotency-Key`.
+</Callout>
+
+## Step-by-step backend handler
+
+<Steps>
+  <Step title="Create a scoped Mailquilt API key">
+    Under **Settings → API keys**, create a key with `contacts:write`, `events:write`, and `transactional:send` (plus `lists:write` only if you subscribe customers to a newsletter List on checkout).
+  </Step>
+
+<Step title="Define custom fields (optional)">
+  Under **Audience → Contacts → Custom fields**, add fields such as `user_id`
+  (text), `stripe_plan` (text), and `billing_status` (text) so `/identify`
+  stores Stripe metadata cleanly for [Segments](/guides/segments-and-tags).
+</Step>
+
+  <Step title="Forward verified Stripe events to Mailquilt">
+    ```ts stripe-to-mailquilt.ts
+    import Stripe from "stripe";
+
+    const MAILQUILT_BASE = process.env.MAILQUILT_BASE_URL!;
+    const MAILQUILT_ORG_ID = process.env.MAILQUILT_ORG_ID!;
+    const MAILQUILT_API_KEY = process.env.MAILQUILT_API_KEY!;
+
+    const mailquiltPost = async (
+      path: string,
+      body: Record<string, unknown>,
+      idempotencyKey?: string
+    ) => {
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${MAILQUILT_API_KEY}`,
+        "Content-Type": "application/json",
+      };
+      if (idempotencyKey) {
+        headers["Idempotency-Key"] = idempotencyKey;
+      }
+
+      const res = await fetch(
+        `${MAILQUILT_BASE}/api/organizations/${MAILQUILT_ORG_ID}${path}`,
+        { method: "POST", headers, body: JSON.stringify(body) }
+      );
+      if (!res.ok) {
+        throw new Error(`Mailquilt ${path} failed (${res.status})`);
+      }
+    };
+
+    export const handleStripeEvent = async (event: Stripe.Event) => {
+      if (event.type === "checkout.session.completed") {
+        const session = event.data.object as Stripe.Checkout.Session;
+        const email = session.customer_details?.email;
+        if (!email) return;
+
+        await mailquiltPost("/identify", {
+          email,
+          traits: {
+            first_name: session.customer_details?.name ?? "",
+            billing_status: "active",
+          },
+        });
+
+        await mailquiltPost("/track", {
+          email,
+          event: "Checkout Completed",
+          messageId: event.id,
+          properties: {
+            amount_total: session.amount_total ?? 0,
+            currency: session.currency ?? "usd",
+          },
+        });
+      }
+
+      if (event.type === "invoice.payment_failed") {
+        const invoice = event.data.object as Stripe.Invoice;
+        const email = invoice.customer_email;
+        if (!email) return;
+
+        // 1. Trigger a Mailquilt dunning Automation
+        await mailquiltPost("/track", {
+          email,
+          event: "Payment Failed",
+          messageId: event.id,
+          properties: {
+            invoice_id: invoice.id,
+            attempt_count: invoice.attempt_count ?? 1,
+          },
+        });
+
+        // 2. Send an immediate transactional payment-failed notice
+        await mailquiltPost(
+          "/transactional/send",
+          {
+            to: email,
+            templateId: process.env.MAILQUILT_PAYMENT_FAILED_TEMPLATE_ID!,
+            variables: {
+              invoice_url: invoice.hosted_invoice_url ?? "https://app.example.com/billing",
+              amount_due: ((invoice.amount_due ?? 0) / 100).toFixed(2),
+            },
+          },
+          `stripe:${event.id}`
+        );
+      }
+    };
+    ```
+
+  </Step>
+</Steps>
+
+## Handling delivery failures back from Mailquilt
+
+If a Stripe customer’s billing address bounces or a payment-failed email cannot be delivered:
+
+1. Add an Outbound Webhook under **Settings → Outbound webhooks** subscribed to `transactional.failed`, `transactional.bounced`, and `email.bounced`.
+2. When your backend receives a signed `transactional.bounced` delivery from Mailquilt, surface an in-app banner asking the customer to update their billing email address.
+3. For transient Provider outages, open **Settings → Outbound webhooks → Failed jobs** to replay failed transactional emails with one click (unless your Organization enforces 0-day body redaction).
+
+Need to read more about Mailquilt’s billing or API scopes? Visit [mailquilt.com](https://mailquilt.com) or see [Transactional Messages API](/guides/transactional-messages).

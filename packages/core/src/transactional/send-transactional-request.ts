@@ -728,13 +728,8 @@ export const cancelTransactionalMessage = (messageId: TransactionalMessageId) =>
     return yield* messages.cancel(messageId, now);
   });
 
-/**
- * Replays a `failed` Transactional Message whose body has not been redacted,
- * creating a new `trx_…` row linked via `replayedFromMessageId` and enqueueing
- * it on `send-transactional`.
- */
-export const replayTransactionalMessage = (messageId: TransactionalMessageId) =>
-  Effect.gen(function* replayTransactional() {
+const prepareReplayTransactional = (messageId: TransactionalMessageId) =>
+  Effect.gen(function* loadAndValidateReplay() {
     yield* requireOrganizationNotSuspended;
     yield* requireSoftBufferVolumeAvailable;
 
@@ -782,36 +777,72 @@ export const replayTransactionalMessage = (messageId: TransactionalMessageId) =>
     const queue = yield* Queue;
     const acceptedAt = yield* DateTime.now;
 
-    return yield* messages.createAndEnqueue(
-      {
-        attachmentMetadata: source.attachmentMetadata,
-        attachments: source.attachments,
-        bccEmails: source.bccEmails,
-        bodyRetentionDays: source.bodyRetentionDays,
-        ccEmails: source.ccEmails,
-        customHeaders: source.customHeaders,
-        fromEmail: source.fromEmail,
-        fromName: source.fromName,
-        html: source.html,
-        idempotencyExpiresAt: null,
-        idempotencyKey: null,
-        now: acceptedAt,
-        providerConnectionId: connection.id,
-        replayedFromMessageId: source.id,
-        replyTo: source.replyTo,
-        sandbox: false,
-        scheduledFor: null,
-        subject: source.subject,
-        templateId: source.templateId,
-        text: source.text,
-        toEmail: source.toEmail,
-      },
-      (newMessageId) =>
-        queue.enqueue([
-          new SendTransactionalMessage({
-            messageId: newMessageId,
-            organizationId,
-          }),
-        ])
-    );
+    const record = {
+      attachmentMetadata: source.attachmentMetadata,
+      attachments: source.attachments,
+      bccEmails: source.bccEmails,
+      bodyRetentionDays: source.bodyRetentionDays,
+      ccEmails: source.ccEmails,
+      customHeaders: source.customHeaders,
+      fromEmail: source.fromEmail,
+      fromName: source.fromName,
+      html: source.html,
+      idempotencyExpiresAt: null,
+      idempotencyKey: null,
+      now: acceptedAt,
+      providerConnectionId: connection.id,
+      replayedFromMessageId: source.id,
+      replyTo: source.replyTo,
+      sandbox: false,
+      scheduledFor: null,
+      subject: source.subject,
+      templateId: source.templateId,
+      text: source.text,
+      toEmail: source.toEmail,
+    } satisfies NewTransactionalMessageRecord;
+
+    const enqueue = (newMessageId: TransactionalMessageId) =>
+      queue.enqueue([
+        new SendTransactionalMessage({
+          messageId: newMessageId,
+          organizationId,
+        }),
+      ]);
+
+    return { enqueue, messages, record, sourceId: source.id };
+  });
+
+/**
+ * Replays a `failed` Transactional Message whose body has not been redacted,
+ * creating a new `trx_…` row linked via `replayedFromMessageId` and enqueueing
+ * it on `send-transactional`.
+ */
+export const replayTransactionalMessage = (messageId: TransactionalMessageId) =>
+  Effect.gen(function* replayTransactional() {
+    const { enqueue, messages, record } =
+      yield* prepareReplayTransactional(messageId);
+
+    return yield* messages.createAndEnqueue(record, enqueue);
+  });
+
+/**
+ * Replays a `failed` Transactional Message at most once from the Failed Jobs
+ * queue, using an atomic `FOR UPDATE` check on the source message so already-
+ * replayed or concurrent clicks fail with `FailedJobNotRetryable` (HTTP 409)
+ * instead of sending duplicate emails.
+ */
+export const replayTransactionalMessageOnce = (
+  messageId: TransactionalMessageId
+) =>
+  Effect.gen(function* replayTransactionalOnce() {
+    const { enqueue, messages, record, sourceId } =
+      yield* prepareReplayTransactional(messageId);
+
+    if (messages.replayOnceAndEnqueue !== undefined) {
+      return yield* messages.replayOnceAndEnqueue(sourceId, record, enqueue);
+    }
+
+    return yield* messages
+      .createAndEnqueue(record, enqueue)
+      .pipe(Effect.mapError((error) => error));
   });

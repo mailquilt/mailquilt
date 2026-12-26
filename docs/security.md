@@ -171,7 +171,8 @@ All of these go through one outbound guard:
 
 - Creem billing API (`https://api.creem.io/v1/*` or `https://test-api.creem.io/v1/*`, #501), which checks the fixed Creem host through `OutboundGuard`, refuses redirects (`redirect: "manual"`), times out after 15 seconds, bounds response bodies at 128 KiB, validates HTTPS checkout/portal URLs, and never leaks `CREEM_API_KEY` or `CREEM_WEBHOOK_SECRET` in error messages (`packages/providers/src/creem.ts`, `packages/providers/test/creem.test.ts`)
 - Live-API contact importers (`POST /api/organizations/:organizationId/contact-imports/live/lists` and `POST .../live/pull`, session-only `member`+, #814): Mailchimp (`https://<dc>.api.mailchimp.com/3.0/*`, strictly allowlisting `<dc>` against `^[a-z0-9]{2,8}$` from the API key suffix), Kit v4 (`https://api.kit.com/v4/*`), and self-hosted listmonk (`https://` only without embedded credentials, query strings, fragments, or control characters, checked uncached via `OutboundGuard` and pinned directly to the checked IP via `node:https.request({ lookup })` with SNI and TLS >= 1.2 certificate verification per ADR 0010 & ADR 0029, destroying sockets immediately on non-2xx responses and aborting on truncated 200 streams). All three refuse redirects (`redirect: "manual"`), hold credentials solely in memory as Effect `Redacted` values (never persisted or logged), never echo raw error bodies or secrets to callers, enforce 15s per-request / 120s per-pull timeouts, 4 MiB per-page / 10 MiB total caps, and fail loudly on exceeding 200 pages (`packages/providers/src/live-contact-importer.ts`, `packages/providers/src/live-import-http.ts`, `packages/providers/test/live-contact-importer.test.ts`, `packages/api/test/live-contact-imports.test.ts`)
-- planned, as each is built: outgoing webhooks, RSS fetches, image import from a URL (P2b+)
+- Outbound Webhooks (`#814`, [ADR 0041](adr/0041-outbound-webhooks-and-ops-retry-ui.md)): customer-configured HTTPS endpoints (`owh_…`, max 10 per Organization, no embedded credentials) validated through `OutboundGuard` on save and again before every delivery attempt, delivered via IP-pinned `node:https.request({ lookup })` with SNI and TLS >= 1.2 certificate verification (ADR 0010, ADR 0029), refusing redirects (`redirect: "manual"`), enforcing a 10-second timeout and 4 KiB scrubbed response-snippet cap (stripping NUL/control characters and redacting `whsec_…`, `Cookie:`, `Set-Cookie:`, and `x-api-key` headers), sealing each `whsec_…` signing secret at rest with AES-256-GCM bound to `outbound_webhooks:<organizationId>:<webhookId>` (ADR 0009, revealed once on create or rotation), and signing every payload with HMAC-SHA256 over `${timestamp}.${rawBody}` in `X-Mailquilt-Signature: t=<unix>,v1=<hex>` (`packages/core/src/outbound-webhooks/outbound-webhooks.ts`, `packages/providers/src/outbound-webhook-sender.ts`, `packages/api/test/outbound-webhooks.test.ts`)
+- planned, as each is built: RSS fetches, image import from a URL (P2b+)
 
 SES requests go only to SES's own endpoint for the connection's Region, `https://email.<region>.amazonaws.com`, checked through `OutboundGuard` (`SesProviderLive`) as well as validating the Region string to letters, hyphens, and a number before it's saved (#18).
 
@@ -179,8 +180,6 @@ The guard blocks private, link-local, loopback, cloud metadata and reserved addr
 
 - **Hosted** (#38): always on (`MAILQUILT_HOSTED=true` forces private-network blocking).
 - **Self-hosted:** private networks and loopback are allowed by default (internal SMTP relays are normal), and `BLOCK_PRIVATE_NETWORKS=true` turns the block on. Cloud metadata, link-local and reserved addresses are refused either way.
-
-Outgoing webhooks, once built, are HMAC-signed with a timestamp.
 
 ### Content and files
 

@@ -54,6 +54,7 @@ import {
   recordSecurityEvent,
   withSecurityEventTransaction,
 } from "../organizations/security-events.ts";
+import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../queue/queue.ts";
 import { ContactFields } from "./contact-fields.ts";
 
@@ -378,6 +379,12 @@ export const createContact = (
       }
     }
 
+    yield* enqueueOutboundWebhookEvent("contact.created", {
+      contactId: created.id,
+      email: created.email,
+      listIds: created.subscriptions.map((sub) => sub.listId),
+    });
+
     for (const [fieldKey, value] of Object.entries(fields)) {
       if (value !== null && value !== undefined) {
         yield* emitAutomationTrigger({
@@ -597,7 +604,15 @@ export const unsubscribeContactFromList = (id: ContactId, listId: ListId) =>
     const contacts = yield* Contacts;
     const source = yield* currentConsentActor;
 
-    return yield* contacts.unsubscribeFromList(id, listId, source);
+    const updated = yield* contacts.unsubscribeFromList(id, listId, source);
+
+    yield* enqueueOutboundWebhookEvent("contact.unsubscribed", {
+      contactId: updated.id,
+      email: updated.email,
+      listId,
+    });
+
+    return updated;
   });
 
 /** Permanently deletes a Contact in the Organization this request acts in. */

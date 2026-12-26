@@ -5,6 +5,8 @@ import {
   normalizeMessageId,
 } from "@repo/core";
 import type {
+  AppliedDeliveryFeedbackOutcome,
+  AppliedUnsubscribeOutcome,
   AutoPausedCampaign,
   DeliveryFeedbackBatchItem,
   ProviderFeedbackKind,
@@ -32,6 +34,8 @@ const SNS_EXPIRY_DELETE_BATCH_SIZE = 5000;
 const MAX_PRUNE_CHUNKS_PER_RUN = 200;
 
 const POSTMARK_TEST_PROBE_MESSAGE_ID = "00000000-0000-0000-0000-000000000000";
+
+const EMPTY_FEEDBACK_OUTCOMES: readonly AppliedDeliveryFeedbackOutcome[] = [];
 
 const matchesExpectedRecipient = (
   email: string | null,
@@ -536,6 +540,7 @@ interface BatchEffectAccumulator {
   readonly campaignIspTotalsDeltas: Map<string, CampaignIspTotalsDelta>;
   readonly campaignTotalsDeltas: Map<string, CampaignTotalsDelta>;
   readonly contactEngagementDeltas: Map<string, ContactEngagementDelta>;
+  readonly outcomes: AppliedDeliveryFeedbackOutcome[];
   recordedCount: number;
   readonly seenTransactionalRecipients: Set<string>;
   readonly suppressionEntries: {
@@ -560,6 +565,13 @@ const applyCampaignItem = (
   }
 
   acc.recordedCount += 1;
+  acc.outcomes.push({
+    campaignId: state.campaignId,
+    contactId: state.contactId,
+    kind: item.kind,
+    recipientEmail: state.email,
+    source: "campaign",
+  });
 
   const alreadyBounced = state.hardBounced || state.softBounced;
   const bouncedDelta = item.kind !== "complaint" && !alreadyBounced ? 1 : 0;
@@ -620,6 +632,12 @@ const applyConfirmationItem = (
   }
 
   acc.recordedCount += 1;
+  acc.outcomes.push({
+    kind: item.kind,
+    providerMessageId: state.providerMessageId,
+    recipientEmail: state.email,
+    source: "confirmation",
+  });
 
   applyFlag(state, item.kind);
   acc.suppressionEntries.push({ email: state.email, kind: item.kind });
@@ -668,6 +686,12 @@ const applyTransactionalItem = (
 
       acc.seenTransactionalRecipients.add(recipientKey);
       acc.recordedCount += 1;
+      acc.outcomes.push({
+        kind: item.kind,
+        messageId: state.id,
+        recipientEmail: matchedRecipient,
+        source: "transactional",
+      });
 
       if (!alreadyRecordedFlags(state, item.kind)) {
         applyFlag(state, item.kind);
@@ -686,6 +710,12 @@ const applyTransactionalItem = (
     }
 
     acc.recordedCount += 1;
+    acc.outcomes.push({
+      kind: item.kind,
+      messageId: state.id,
+      recipientEmail: matchedRecipient,
+      source: "transactional",
+    });
     applyFlag(state, item.kind);
     acc.suppressionEntries.push({
       email: matchedRecipient,
@@ -700,6 +730,12 @@ const applyTransactionalItem = (
   }
 
   acc.recordedCount += 1;
+  acc.outcomes.push({
+    kind: item.kind,
+    messageId: state.id,
+    recipientEmail: state.toEmail,
+    source: "transactional",
+  });
   applyFlag(state, item.kind);
 
   if (!isMultiRecipient) {
@@ -725,6 +761,14 @@ const applyAutomationItem = (
   }
 
   acc.recordedCount += 1;
+  acc.outcomes.push({
+    contactId: state.contactId,
+    kind: item.kind,
+    recipientEmail: state.email,
+    runId: state.runId,
+    source: "automation",
+    stepId: state.stepId,
+  });
 
   const alreadyBounced = state.hardBounced || state.softBounced;
   const bouncedDelta = item.kind !== "complaint" && !alreadyBounced ? 1 : 0;
@@ -762,6 +806,7 @@ const computeBatchEffects = (
     campaignIspTotalsDeltas: new Map(),
     campaignTotalsDeltas: new Map(),
     contactEngagementDeltas: new Map(),
+    outcomes: [],
     recordedCount: 0,
     seenTransactionalRecipients: new Set(),
     suppressionEntries: [],
@@ -1791,7 +1836,7 @@ export const DeliveryFeedbackLive = Layer.effect(
         const uniqueItems = deduplicateBatchByMessageId(items);
 
         if (uniqueItems.length === 0) {
-          return { autoPaused: [], recordedCount: 0 };
+          return { autoPaused: [], outcomes: [], recordedCount: 0 };
         }
 
         const claimedIds = yield* claimSnsMessagesBatch(
@@ -1804,7 +1849,7 @@ export const DeliveryFeedbackLive = Layer.effect(
         );
 
         if (freshItems.length === 0) {
-          return { autoPaused: [], recordedCount: 0 };
+          return { autoPaused: [], outcomes: [], recordedCount: 0 };
         }
 
         const candidateSet = new Set<string>();
@@ -1865,7 +1910,11 @@ export const DeliveryFeedbackLive = Layer.effect(
         );
 
         if (resolved.length === 0) {
-          return { autoPaused: [], recordedCount: confirmedPreflights };
+          return {
+            autoPaused: [],
+            outcomes: [],
+            recordedCount: confirmedPreflights,
+          };
         }
 
         const locked = yield* lockMatchedRows(organization, resolved);
@@ -1888,6 +1937,7 @@ export const DeliveryFeedbackLive = Layer.effect(
 
         return {
           autoPaused,
+          outcomes: effects.outcomes,
           recordedCount: effects.recordedCount + confirmedPreflights,
         };
       });
@@ -1929,7 +1979,11 @@ export const DeliveryFeedbackLive = Layer.effect(
             source: "incoming-webhook",
             userAgent: null,
           });
+
+          return true;
         }
+
+        return false;
       });
 
     const insertUnsubscribedSuppression = (
@@ -1940,13 +1994,15 @@ export const DeliveryFeedbackLive = Layer.effect(
         const normalizedEmail = email.trim();
 
         if (normalizedEmail === "") {
-          return;
+          return false;
         }
 
         yield* upsertSuppression(db, random, organization, {
           email: normalizedEmail,
           reason: "unsubscribed",
         });
+
+        return true;
       });
 
     const resolveExistingContactId = (
@@ -2023,9 +2079,13 @@ export const DeliveryFeedbackLive = Layer.effect(
           `);
         }
 
-        yield* resolvedContactId === undefined
+        const recordedRecipient = recipient.unsubscribed_at === null;
+
+        const appliedOptOut = yield* resolvedContactId === undefined
           ? insertUnsubscribedSuppression(organization, recipientEmail)
           : optOutContactById(organization, resolvedContactId);
+
+        return recordedRecipient || appliedOptOut;
       });
 
     const recordUnsubscribeForAutomation = (
@@ -2075,9 +2135,271 @@ export const DeliveryFeedbackLive = Layer.effect(
           `);
         }
 
-        yield* resolvedContactId === undefined
+        const recordedDelivery = delivery.unsubscribed_at === null;
+
+        const appliedOptOut = yield* resolvedContactId === undefined
           ? insertUnsubscribedSuppression(organization, recipientEmail)
           : optOutContactById(organization, resolvedContactId);
+
+        return recordedDelivery || appliedOptOut;
+      });
+
+    const recordSingleInTx = (
+      organization: OrganizationId,
+      message: { readonly id: string; readonly expiresAt: DateTime.Utc },
+      feedback: DeliveryFeedbackBatchItem["feedback"],
+      additionalClaims?: readonly {
+        readonly id: string;
+        readonly expiresAt: DateTime.Utc;
+      }[]
+    ) =>
+      Effect.gen(function* recordSingleWithClaims() {
+        if (additionalClaims !== undefined && additionalClaims.length > 0) {
+          const uniqueClaims = [
+            ...new Map(
+              additionalClaims.map((claim) => [claim.id, claim])
+            ).values(),
+          ];
+
+          const claimedIds = yield* claimSnsMessagesBatch(
+            organization,
+            uniqueClaims
+          );
+
+          if (uniqueClaims.some((claim) => !claimedIds.has(claim.id))) {
+            return {
+              autoPaused: Option.none<AutoPausedCampaign>(),
+              outcomes: EMPTY_FEEDBACK_OUTCOMES,
+            };
+          }
+        }
+
+        const { autoPaused, outcomes } = yield* recordBatchInTx(organization, [
+          { feedback, message },
+        ]);
+
+        return {
+          autoPaused: Option.fromUndefinedOr(autoPaused[0]),
+          outcomes,
+        };
+      });
+
+    const recordUnsubscribeInTx = (
+      organization: OrganizationId,
+      message: { readonly id: string; readonly expiresAt: DateTime.Utc },
+      unsubscribe: {
+        readonly providerMessageId: string | null;
+        readonly recipient: string;
+      }
+    ) =>
+      Effect.gen(function* recordProviderUnsubscribe() {
+        const recipientEmail = unsubscribe.recipient.trim();
+
+        const providerMessageId = unsubscribe.providerMessageId?.trim() ?? "";
+
+        // WARNING: Postmark sends synchronous verification probes with this all-zero MessageID and dummy `john@example.com`; never fall through to contact lookup or suppression inserts for it.
+        if (
+          normalizeMessageId(providerMessageId) ===
+          POSTMARK_TEST_PROBE_MESSAGE_ID
+        ) {
+          return {
+            optedOut: false,
+            recipientEmail,
+          } satisfies AppliedUnsubscribeOutcome;
+        }
+
+        const fresh = yield* claimSnsMessage(organization, message);
+
+        if (!fresh) {
+          return {
+            optedOut: false,
+            recipientEmail,
+          } satisfies AppliedUnsubscribeOutcome;
+        }
+
+        const providerMessageCandidates =
+          messageIdCandidates(providerMessageId);
+
+        if (providerMessageCandidates.length > 0) {
+          const candidatePayload = JSON.stringify(providerMessageCandidates);
+
+          // WARNING: look up the immutable contact_id unlocked first, then lock contacts before campaign_recipients/automation_deliveries to match UnsubscribesLive and prevent 40P01 deadlocks.
+          const { rows: campaignMatches } = yield* db.execute<{
+            readonly campaign_id: string;
+            readonly contact_id: string;
+          }>(sql`
+            select cr.campaign_id, cr.contact_id
+            from campaign_recipients as cr
+            inner join jsonb_array_elements_text(${candidatePayload}::jsonb) as c(value)
+              on cr.provider_message_id = c.value
+            where cr.organization_id = ${organization}
+              and cr.provider_message_id is not null
+            limit 1
+          `);
+
+          const [campaignMatch] = campaignMatches;
+
+          if (campaignMatch !== undefined) {
+            const resolvedContactId = yield* resolveExistingContactId(
+              organization,
+              campaignMatch.contact_id,
+              recipientEmail
+            );
+
+            const { rows: recipients } =
+              yield* db.execute<UnsubscribeRecipientRow>(sql`
+                select
+                  campaign_id,
+                  contact_id,
+                  provider_message_id,
+                  unsubscribed_at
+                from campaign_recipients
+                where organization_id = ${organization}
+                  and campaign_id = ${campaignMatch.campaign_id}
+                  and contact_id = ${campaignMatch.contact_id}
+                limit 1
+                for no key update
+              `);
+
+            const [recipient] = recipients;
+
+            if (recipient !== undefined) {
+              const optedOut = yield* recordUnsubscribeForCampaign(
+                organization,
+                recipient,
+                resolvedContactId,
+                recipientEmail
+              );
+
+              return {
+                optedOut,
+                recipientEmail,
+              } satisfies AppliedUnsubscribeOutcome;
+            }
+
+            return {
+              optedOut: false,
+              recipientEmail,
+            } satisfies AppliedUnsubscribeOutcome;
+          }
+
+          const { rows: automationMatches } = yield* db.execute<{
+            readonly run_id: string;
+            readonly step_id: string;
+            readonly contact_id: string;
+          }>(sql`
+            select ad.run_id, ad.step_id, ad.contact_id
+            from automation_deliveries as ad
+            inner join jsonb_array_elements_text(${candidatePayload}::jsonb) as c(value)
+              on ad.provider_message_id = c.value
+            where ad.organization_id = ${organization}
+              and ad.provider_message_id is not null
+            limit 1
+          `);
+
+          const [automationMatch] = automationMatches;
+
+          if (automationMatch !== undefined) {
+            const resolvedContactId = yield* resolveExistingContactId(
+              organization,
+              automationMatch.contact_id,
+              recipientEmail
+            );
+
+            const { rows: automationRows } =
+              yield* db.execute<UnsubscribeAutomationDeliveryRow>(sql`
+                select
+                  run_id,
+                  step_id,
+                  contact_id,
+                  provider_message_id,
+                  unsubscribed_at
+                from automation_deliveries
+                where organization_id = ${organization}
+                  and run_id = ${automationMatch.run_id}
+                  and step_id = ${automationMatch.step_id}
+                limit 1
+                for no key update
+              `);
+
+            const [delivery] = automationRows;
+
+            if (delivery !== undefined) {
+              const optedOut = yield* recordUnsubscribeForAutomation(
+                organization,
+                delivery,
+                resolvedContactId,
+                recipientEmail
+              );
+
+              return {
+                optedOut,
+                recipientEmail,
+              } satisfies AppliedUnsubscribeOutcome;
+            }
+
+            return {
+              optedOut: false,
+              recipientEmail,
+            } satisfies AppliedUnsubscribeOutcome;
+          }
+        }
+
+        if (recipientEmail === "") {
+          return {
+            optedOut: false,
+            recipientEmail,
+          } satisfies AppliedUnsubscribeOutcome;
+        }
+
+        const { rows: contactRows } = yield* db.execute<ContactOptOutRow>(sql`
+          select id, opted_out_at
+          from contacts
+          where organization_id = ${organization}
+            and lower(email) = lower(${recipientEmail})
+          limit 1
+          for no key update
+        `);
+
+        const [contact] = contactRows;
+
+        if (contact === undefined) {
+          return {
+            optedOut: false,
+            recipientEmail,
+          } satisfies AppliedUnsubscribeOutcome;
+        }
+
+        if (contact.opted_out_at === null) {
+          yield* db.execute(sql`
+            update contacts
+            set opted_out_at = now(),
+                updated_at = now()
+            where organization_id = ${organization}
+              and id = ${contact.id}
+              and opted_out_at is null
+          `);
+
+          yield* db.insert(contactConsentEvents).values({
+            action: "opted_out",
+            contactId: contact.id,
+            ipAddress: null,
+            listId: null,
+            organizationId: organization,
+            source: "incoming-webhook",
+            userAgent: null,
+          });
+
+          return {
+            optedOut: true,
+            recipientEmail,
+          } satisfies AppliedUnsubscribeOutcome;
+        }
+
+        return {
+          optedOut: false,
+          recipientEmail,
+        } satisfies AppliedUnsubscribeOutcome;
       });
 
     return {
@@ -2136,31 +2458,14 @@ export const DeliveryFeedbackLive = Layer.effect(
             Effect.gen(function* recordSingleFeedback() {
               const organization = yield* currentOrganizationId;
 
-              if (
-                additionalClaims !== undefined &&
-                additionalClaims.length > 0
-              ) {
-                const uniqueClaims = [
-                  ...new Map(
-                    additionalClaims.map((claim) => [claim.id, claim])
-                  ).values(),
-                ];
+              const { autoPaused } = yield* recordSingleInTx(
+                organization,
+                message,
+                feedback,
+                additionalClaims
+              );
 
-                const claimedIds = yield* claimSnsMessagesBatch(
-                  organization,
-                  uniqueClaims
-                );
-
-                if (uniqueClaims.some((claim) => !claimedIds.has(claim.id))) {
-                  return Option.none<AutoPausedCampaign>();
-                }
-              }
-
-              const { autoPaused } = yield* recordBatchInTx(organization, [
-                { feedback, message },
-              ]);
-
-              return Option.fromUndefinedOr(autoPaused[0]);
+              return autoPaused;
             })
           )
           .pipe(Effect.orDie),
@@ -2191,6 +2496,24 @@ export const DeliveryFeedbackLive = Layer.effect(
                 Effect.gen(function* recordBatchFeedbackWithCount() {
                   const organization = yield* currentOrganizationId;
 
+                  const { autoPaused, recordedCount } = yield* recordBatchInTx(
+                    organization,
+                    items
+                  );
+
+                  return { autoPaused, recordedCount };
+                })
+              )
+              .pipe(Effect.orDie),
+
+      recordBatchWithOutcomes: (items) =>
+        items.length === 0
+          ? Effect.succeed({ autoPaused: [], outcomes: [], recordedCount: 0 })
+          : db
+              .transaction(() =>
+                Effect.gen(function* recordBatchFeedbackWithOutcomes() {
+                  const organization = yield* currentOrganizationId;
+
                   return yield* recordBatchInTx(organization, items);
                 })
               )
@@ -2199,181 +2522,41 @@ export const DeliveryFeedbackLive = Layer.effect(
       recordUnsubscribe: (message, unsubscribe) =>
         db
           .transaction(() =>
-            Effect.gen(function* recordProviderUnsubscribe() {
+            Effect.gen(function* recordProviderUnsubscribeVoid() {
               const organization = yield* currentOrganizationId;
-              const recipientEmail = unsubscribe.recipient.trim();
 
-              const providerMessageId =
-                unsubscribe.providerMessageId?.trim() ?? "";
+              yield* recordUnsubscribeInTx(organization, message, unsubscribe);
+            })
+          )
+          .pipe(Effect.orDie),
 
-              // WARNING: Postmark sends synchronous verification probes with this all-zero MessageID and dummy `john@example.com`; never fall through to contact lookup or suppression inserts for it.
-              if (
-                normalizeMessageId(providerMessageId) ===
-                POSTMARK_TEST_PROBE_MESSAGE_ID
-              ) {
-                return;
-              }
+      recordUnsubscribeWithOutcome: (message, unsubscribe) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* recordProviderUnsubscribeOutcome() {
+              const organization = yield* currentOrganizationId;
 
-              const fresh = yield* claimSnsMessage(organization, message);
+              return yield* recordUnsubscribeInTx(
+                organization,
+                message,
+                unsubscribe
+              );
+            })
+          )
+          .pipe(Effect.orDie),
 
-              if (!fresh) {
-                return;
-              }
+      recordWithOutcomes: (message, feedback, additionalClaims) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* recordSingleFeedbackWithOutcomes() {
+              const organization = yield* currentOrganizationId;
 
-              const providerMessageCandidates =
-                messageIdCandidates(providerMessageId);
-
-              if (providerMessageCandidates.length > 0) {
-                const candidatePayload = JSON.stringify(
-                  providerMessageCandidates
-                );
-
-                // WARNING: look up the immutable contact_id unlocked first, then lock contacts before campaign_recipients/automation_deliveries to match UnsubscribesLive and prevent 40P01 deadlocks.
-                const { rows: campaignMatches } = yield* db.execute<{
-                  readonly campaign_id: string;
-                  readonly contact_id: string;
-                }>(sql`
-                  select cr.campaign_id, cr.contact_id
-                  from campaign_recipients as cr
-                  inner join jsonb_array_elements_text(${candidatePayload}::jsonb) as c(value)
-                    on cr.provider_message_id = c.value
-                  where cr.organization_id = ${organization}
-                    and cr.provider_message_id is not null
-                  limit 1
-                `);
-
-                const [campaignMatch] = campaignMatches;
-
-                if (campaignMatch !== undefined) {
-                  const resolvedContactId = yield* resolveExistingContactId(
-                    organization,
-                    campaignMatch.contact_id,
-                    recipientEmail
-                  );
-
-                  const { rows: recipients } =
-                    yield* db.execute<UnsubscribeRecipientRow>(sql`
-                      select
-                        campaign_id,
-                        contact_id,
-                        provider_message_id,
-                        unsubscribed_at
-                      from campaign_recipients
-                      where organization_id = ${organization}
-                        and campaign_id = ${campaignMatch.campaign_id}
-                        and contact_id = ${campaignMatch.contact_id}
-                      limit 1
-                      for no key update
-                    `);
-
-                  const [recipient] = recipients;
-
-                  if (recipient !== undefined) {
-                    yield* recordUnsubscribeForCampaign(
-                      organization,
-                      recipient,
-                      resolvedContactId,
-                      recipientEmail
-                    );
-                  }
-
-                  return;
-                }
-
-                const { rows: automationMatches } = yield* db.execute<{
-                  readonly run_id: string;
-                  readonly step_id: string;
-                  readonly contact_id: string;
-                }>(sql`
-                  select ad.run_id, ad.step_id, ad.contact_id
-                  from automation_deliveries as ad
-                  inner join jsonb_array_elements_text(${candidatePayload}::jsonb) as c(value)
-                    on ad.provider_message_id = c.value
-                  where ad.organization_id = ${organization}
-                    and ad.provider_message_id is not null
-                  limit 1
-                `);
-
-                const [automationMatch] = automationMatches;
-
-                if (automationMatch !== undefined) {
-                  const resolvedContactId = yield* resolveExistingContactId(
-                    organization,
-                    automationMatch.contact_id,
-                    recipientEmail
-                  );
-
-                  const { rows: automationRows } =
-                    yield* db.execute<UnsubscribeAutomationDeliveryRow>(sql`
-                      select
-                        run_id,
-                        step_id,
-                        contact_id,
-                        provider_message_id,
-                        unsubscribed_at
-                      from automation_deliveries
-                      where organization_id = ${organization}
-                        and run_id = ${automationMatch.run_id}
-                        and step_id = ${automationMatch.step_id}
-                      limit 1
-                      for no key update
-                    `);
-
-                  const [delivery] = automationRows;
-
-                  if (delivery !== undefined) {
-                    yield* recordUnsubscribeForAutomation(
-                      organization,
-                      delivery,
-                      resolvedContactId,
-                      recipientEmail
-                    );
-                  }
-
-                  return;
-                }
-              }
-
-              if (recipientEmail === "") {
-                return;
-              }
-
-              const { rows: contactRows } =
-                yield* db.execute<ContactOptOutRow>(sql`
-                  select id, opted_out_at
-                  from contacts
-                  where organization_id = ${organization}
-                    and lower(email) = lower(${recipientEmail})
-                  limit 1
-                  for no key update
-                `);
-
-              const [contact] = contactRows;
-
-              if (contact === undefined) {
-                return;
-              }
-
-              if (contact.opted_out_at === null) {
-                yield* db.execute(sql`
-                  update contacts
-                  set opted_out_at = now(),
-                      updated_at = now()
-                  where organization_id = ${organization}
-                    and id = ${contact.id}
-                    and opted_out_at is null
-                `);
-
-                yield* db.insert(contactConsentEvents).values({
-                  action: "opted_out",
-                  contactId: contact.id,
-                  ipAddress: null,
-                  listId: null,
-                  organizationId: organization,
-                  source: "incoming-webhook",
-                  userAgent: null,
-                });
-              }
+              return yield* recordSingleInTx(
+                organization,
+                message,
+                feedback,
+                additionalClaims
+              );
             })
           )
           .pipe(Effect.orDie),

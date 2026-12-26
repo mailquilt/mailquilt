@@ -877,6 +877,56 @@ export const OperationalRetentionLive = Layer.effect(
 
           reachedLimit ||= billingWebhooksResult.reachedLimit;
 
+          const outboundDeliveriesResult = yield* pruneTableInBoundedChunks(
+            () =>
+              executeDeleteChunk(sql`
+                with doomed as (
+                  select id
+                  from outbound_webhook_deliveries
+                  where status in ('delivered', 'failed')
+                    and created_at < ${fixedCutoff}::timestamptz
+                  order by created_at asc, id asc
+                  limit ${chunkSize}
+                  for update skip locked
+                ),
+                removed as (
+                  delete from outbound_webhook_deliveries
+                  where id in (select id from doomed)
+                  returning 1
+                )
+                select count(*)::int as deleted from removed
+              `),
+            chunkSize,
+            maxChunks
+          );
+
+          reachedLimit ||= outboundDeliveriesResult.reachedLimit;
+
+          const providerWebhookDeliveriesResult =
+            yield* pruneTableInBoundedChunks(
+              () =>
+                executeDeleteChunk(sql`
+                  with doomed as (
+                    select id
+                    from provider_webhook_deliveries
+                    where received_at < ${fixedCutoff}::timestamptz
+                    order by received_at asc, id asc
+                    limit ${chunkSize}
+                    for update skip locked
+                  ),
+                  removed as (
+                    delete from provider_webhook_deliveries
+                    where id in (select id from doomed)
+                    returning 1
+                  )
+                  select count(*)::int as deleted from removed
+                `),
+              chunkSize,
+              maxChunks
+            );
+
+          reachedLimit ||= providerWebhookDeliveriesResult.reachedLimit;
+
           const sessionsResult = yield* pruneTableInBoundedChunks(
             () =>
               executeDeleteChunk(sql`

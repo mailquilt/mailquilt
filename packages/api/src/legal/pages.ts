@@ -308,7 +308,7 @@ export const renderDpaPage = (footer?: PublicPageFooter) =>
               h(
                 "td",
                 null,
-                "Organization security event log, double opt-in confirmation delivery logs and deduplication claims, Contact import skipped rows, and billing webhook deduplication records"
+                "Organization security event log, double opt-in confirmation delivery logs and deduplication claims, Contact import skipped rows, billing webhook deduplication records, outbound webhook delivery logs, and incoming provider webhook delivery logs"
               ),
               h("td", null, "90 days, pruned daily.")
             ),
