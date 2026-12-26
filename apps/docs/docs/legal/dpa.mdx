@@ -30,7 +30,8 @@ Each Customer acts as the data controller (or processor on behalf of its own cli
 | --- | --- |
 | Contacts, Lists, Subscriptions, Tags, Segments, Templates, Campaigns, Automations, Suppressions, aggregate Campaign totals, and Contact engagement summaries | Retained while the hosted Plan remains active. |
 | Raw delivery events (`delivery_events`), Contact Events (`contact_events`), per-recipient Campaign delivery records (`campaign_recipients`), `transactional_messages`, `campaign_recipient_link_clicks`, terminal `automation_deliveries`, and `automation_run_steps` | **13 months**, after which monthly partitions are dropped and terminal operational rows are pruned automatically. |
-| Organization security event log, `confirmation_deliveries`, `contact_import_skipped_rows`, and `billing_webhook_events` | **90 days**, pruned daily. |
+| Organization security event log, `confirmation_deliveries`, `confirmation_delivery_claims`, `contact_import_skipped_rows`, and `billing_webhook_events` | **90 days**, pruned daily. |
+| Expired authentication sessions (`sessions`) and verification tokens (`verifications`) | **Until expiration**, pruned daily once expired. |
 | All Organization data after Plan cancellation | **30-day read-only export window**, followed by permanent deletion of database records and uploaded object-storage images. |
 
 ## Technical and organizational security controls

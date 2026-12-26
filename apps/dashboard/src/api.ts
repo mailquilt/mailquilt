@@ -61,7 +61,7 @@ export const callApi = <A, E>(
 
 const RETRIES = 3;
 
-const TERMINAL_CLIENT_ERROR_TAGS = new Set([
+export const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "AccountAlreadyExists",
   "AddressBlocked",
   "ApiKeyNotFound",
@@ -75,6 +75,7 @@ const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "AutomationRunNotFound",
   "AutomationVersionNotFound",
   "BadRequest",
+  "BadRequestProblem",
   "BillingAccountNotFound",
   "BillingAccountReadOnly",
   "BillingPlanChangeNotAllowed",
@@ -95,7 +96,7 @@ const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "Forbidden",
   "Gone",
   "HighVolumeVerificationRequired",
-  "HttpApiDecodeError",
+  "HttpApiPayloadTooLarge",
   "ImageNotFound",
   "IncomingWebhookMappingRequired",
   "IncomingWebhookNotFound",
@@ -158,7 +159,6 @@ const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "TagNotFound",
   "TelemetryDisabledByEnvironment",
   "TemplateNotFound",
-  "TooManyRequests",
   "TrackingDomainRequired",
   "TrackingDomainUnavailable",
   "TransactionalMessageNotFound",
