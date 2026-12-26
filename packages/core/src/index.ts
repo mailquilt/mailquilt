@@ -80,14 +80,19 @@ export { parseOptionalBooleanFlag } from "./instance/env-flags.ts";
 
 export {
   ApiKeys,
+  asApiKeyByHash,
   asApiKeyOf,
   createApiKey,
   hashApiKeyToken,
   listApiKeys,
   revokeApiKey,
+  verifyScopedApiKeyToken,
 } from "./organizations/api-keys.ts";
 
-export type { RequiredApiKeyScope } from "./organizations/api-keys.ts";
+export type {
+  RequiredApiKeyScope,
+  VerifiedApiKeySession,
+} from "./organizations/api-keys.ts";
 
 export {
   CAMPAIGN_DISPATCH_WINDOW_SIZE,

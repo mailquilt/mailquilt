@@ -131,6 +131,25 @@
 #   IMAGE_CACHE_TTL_MS      public image cache entry TTL in milliseconds
 #                           (1000 to 86400000; 300000 = 5 minutes by default).
 #
+# Optional drop-in SMTP submission relay (disabled when SMTP_RELAY_PORT is unset):
+#
+#   SMTP_RELAY_PORT         optional TCP port (such as 2587 or 587) enabling the
+#                           authenticated SMTP relay backed by mq_... API keys
+#                           with transactional:send scope. Unset disables the relay.
+#   SMTP_RELAY_HOST         bind address for the SMTP relay (127.0.0.1 by default;
+#                           set 0.0.0.0 inside containers with TLS or internal networks).
+#   SMTP_RELAY_TLS_CERT_FILE, SMTP_RELAY_TLS_KEY_FILE:
+#                           optional PEM certificate and private key paths enabling
+#                           STARTTLS (set both or neither).
+#   SMTP_RELAY_REQUIRE_TLS  requires STARTTLS before AUTH (defaults to true when
+#                           TLS cert/key are configured; false otherwise).
+#   SMTP_RELAY_MAX_MESSAGE_BYTES
+#                           maximum raw RFC 5322 message size in bytes (15 MiB default).
+#   SMTP_RELAY_MAX_CONNECTIONS
+#                           maximum concurrent SMTP connections (100 default).
+#   SMTP_RELAY_IDLE_TIMEOUT_MS
+#                           idle connection timeout in milliseconds (30000 default).
+#
 # OpenTelemetry OTLP export (optional; structured JSON logs always go to stdout):
 #
 #   OTEL_EXPORTER_OTLP_ENDPOINT
@@ -214,6 +233,14 @@ services:
       QUEUE_CONCURRENCY_CAMPAIGN: ${QUEUE_CONCURRENCY_CAMPAIGN:-}
       RATE_LIMITER_BACKEND: ${RATE_LIMITER_BACKEND:-}
       REDIS_URL: ${REDIS_URL:-}
+      SMTP_RELAY_HOST: ${SMTP_RELAY_HOST:-}
+      SMTP_RELAY_PORT: ${SMTP_RELAY_PORT:-}
+      SMTP_RELAY_TLS_CERT_FILE: ${SMTP_RELAY_TLS_CERT_FILE:-}
+      SMTP_RELAY_TLS_KEY_FILE: ${SMTP_RELAY_TLS_KEY_FILE:-}
+      SMTP_RELAY_REQUIRE_TLS: ${SMTP_RELAY_REQUIRE_TLS:-}
+      SMTP_RELAY_MAX_MESSAGE_BYTES: ${SMTP_RELAY_MAX_MESSAGE_BYTES:-}
+      SMTP_RELAY_MAX_CONNECTIONS: ${SMTP_RELAY_MAX_CONNECTIONS:-}
+      SMTP_RELAY_IDLE_TIMEOUT_MS: ${SMTP_RELAY_IDLE_TIMEOUT_MS:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-}

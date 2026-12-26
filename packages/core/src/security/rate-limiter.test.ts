@@ -43,12 +43,28 @@ describe("rate limiter memory backend and config", () => {
         assert.strictEqual(first.remaining, 1);
         assert.strictEqual(first.resetSeconds, 60);
 
+        const { peek } = limiter;
+
+        assert.isDefined(peek);
+
+        if (peek !== undefined) {
+          const peekAfterFirst = yield* peek("ip:1", rule);
+          assert.isTrue(peekAfterFirst.allowed);
+          assert.strictEqual(peekAfterFirst.remaining, 1);
+        }
+
         yield* TestClock.adjust("15 seconds");
 
         const second = yield* limiter.consume("ip:1", rule);
         assert.isTrue(second.allowed);
         assert.strictEqual(second.remaining, 0);
         assert.strictEqual(second.resetSeconds, 45);
+
+        if (peek !== undefined) {
+          const peekAtLimit = yield* peek("ip:1", rule);
+          assert.isFalse(peekAtLimit.allowed);
+          assert.strictEqual(peekAtLimit.remaining, 0);
+        }
 
         const third = yield* limiter.consume("ip:1", rule);
         assert.isFalse(third.allowed);

@@ -80,12 +80,64 @@ const checkRecipientsSuppressed = (
     return Option.none();
   });
 
+const SUBJECT_LINE_BREAKS = /[\r\n]+/gu;
+
+/**
+ * Internal delivery options for `sendTransactionalMessageRequest` when called
+ * from non-HTTP submission transports such as the SMTP relay.
+ */
+export interface SendTransactionalRequestOptions {
+  readonly literalContent?: boolean | undefined;
+  readonly text?: string | undefined;
+}
+
+const renderTransactionalContent = (
+  input: SendTransactionalMessagePayload,
+  rawSubject: string,
+  rawHtml: string,
+  options?: SendTransactionalRequestOptions
+) => {
+  const literalContent =
+    options?.literalContent === true && input.templateId === undefined;
+
+  const mergeContext = {
+    email: input.to,
+    variables: input.variables,
+  };
+
+  const subject = literalContent
+    ? rawSubject.replaceAll(SUBJECT_LINE_BREAKS, " ").trim()
+    : renderMergeTagsSubject(rawSubject, mergeContext).trim();
+
+  if (subject.length === 0) {
+    return Effect.fail(
+      new InvalidTemplateContent({
+        detail: "The rendered subject cannot be empty.",
+      })
+    );
+  }
+
+  const html = literalContent
+    ? rawHtml
+    : renderMergeTagsHtml(rawHtml, mergeContext);
+
+  const explicitText = options?.text;
+
+  const text =
+    explicitText !== undefined && explicitText.trim().length > 0
+      ? explicitText
+      : plainTextOf(html);
+
+  return Effect.succeed({ html, subject, text });
+};
+
 const resolvePreparedRecord = (
   input: SendTransactionalMessagePayload,
   connection: ProviderConnection,
   template: TemplateForTransactionalSend | null,
   acceptedAt: DateTime.Utc,
-  idempotencyKey?: string
+  idempotencyKey?: string,
+  options?: SendTransactionalRequestOptions
 ) =>
   Effect.gen(function* prepareRecord() {
     const fromEmail = input.fromEmail ?? connection.from.email;
@@ -138,21 +190,12 @@ const resolvePreparedRecord = (
       templateId = template.id;
     }
 
-    const mergeContext = {
-      email: input.to,
-      variables: input.variables,
-    };
-
-    const subject = renderMergeTagsSubject(rawSubject, mergeContext).trim();
-
-    if (subject.length === 0) {
-      return yield* new InvalidTemplateContent({
-        detail: "The rendered subject cannot be empty.",
-      });
-    }
-
-    const html = renderMergeTagsHtml(rawHtml, mergeContext);
-    const text = plainTextOf(html);
+    const { html, subject, text } = yield* renderTransactionalContent(
+      input,
+      rawSubject,
+      rawHtml,
+      options
+    );
 
     const { allRecipients, bcc, cc } = normalizeTransactionalRecipients(
       input.to,
@@ -213,7 +256,8 @@ const resolvePreparedRecord = (
  */
 export const sendTransactionalMessageRequest = (
   input: SendTransactionalMessagePayload,
-  idempotencyKey?: string
+  idempotencyKey?: string,
+  options?: SendTransactionalRequestOptions
 ) =>
   Effect.gen(function* acceptTransactionalMessage() {
     yield* requireOrganizationNotSuspended;
@@ -297,7 +341,8 @@ export const sendTransactionalMessageRequest = (
       connection,
       template,
       acceptedAt,
-      idempotencyKey
+      idempotencyKey,
+      options
     );
 
     if (Option.isSome(suppression)) {

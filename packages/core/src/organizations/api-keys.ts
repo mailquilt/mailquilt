@@ -272,6 +272,113 @@ export const revokeApiKey = (id: ApiKeyId) =>
     );
   });
 
+const verifyRequiredApiKeyScopes = (
+  scopes: readonly ApiKeyScope[],
+  requiredScopes: readonly [RequiredApiKeyScope, ...RequiredApiKeyScope[]]
+) => {
+  for (const requirement of requiredScopes) {
+    if (Predicate.isString(requirement)) {
+      if (!scopes.includes(requirement)) {
+        return Effect.fail(new InsufficientScope({ required: requirement }));
+      }
+    } else if (!requirement.anyOf.some((scope) => scopes.includes(scope))) {
+      return Effect.fail(
+        new InsufficientScope({
+          required: requirement.anyOf[0],
+        })
+      );
+    }
+  }
+
+  return Effect.void;
+};
+
+/** Verified API key metadata returned after initial token authentication (never holds the raw token). */
+export interface VerifiedApiKeySession {
+  readonly id: ApiKeyId;
+  readonly organizationId: OrganizationId;
+  readonly tokenHash: string;
+}
+
+/**
+ * Verifies a `mq_…` API key token and its required scopes for non-HTTP entry
+ * points (such as the SMTP relay `AUTH` handshake), updating `lastUsedAt` and
+ * returning the SHA-256 `tokenHash` so callers never retain the raw secret.
+ */
+export const verifyScopedApiKeyToken = (
+  rawToken: string,
+  requiredScopes: readonly [RequiredApiKeyScope, ...RequiredApiKeyScope[]]
+) =>
+  Effect.gen(function* verifyApiKeyToken() {
+    if (
+      !rawToken.startsWith(API_KEY_TOKEN_PREFIX) ||
+      rawToken.length <= API_KEY_TOKEN_PREFIX.length
+    ) {
+      return yield* new SignInRequired();
+    }
+
+    const apiKeys = yield* ApiKeys;
+    const tokenHash = yield* hashApiKeyToken(rawToken);
+    const found = yield* apiKeys.findActiveByHash(tokenHash);
+
+    if (Option.isNone(found)) {
+      return yield* new SignInRequired();
+    }
+
+    const key = found.value;
+
+    yield* verifyRequiredApiKeyScopes(key.scopes, requiredScopes);
+
+    const now = yield* DateTime.now;
+    yield* apiKeys.touchLastUsed(key.id, now);
+
+    return {
+      id: key.id,
+      organizationId: key.organizationId,
+      tokenHash,
+    } satisfies VerifiedApiKeySession;
+  });
+
+/**
+ * Re-validates a previously hashed API key against active keys, enforces its
+ * per-key rate limit (`API_KEY_RATE_LIMIT`) and required scopes, updates
+ * `lastUsedAt`, and runs `effect` scoped to the key's own Organization.
+ */
+export const asApiKeyByHash =
+  (
+    tokenHash: string,
+    requiredScopes: readonly [RequiredApiKeyScope, ...RequiredApiKeyScope[]]
+  ) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* authenticateApiKeyByHash() {
+      const apiKeys = yield* ApiKeys;
+      const found = yield* apiKeys.findActiveByHash(tokenHash);
+
+      if (Option.isNone(found)) {
+        return yield* new SignInRequired();
+      }
+
+      const key = found.value;
+
+      yield* consumeRateLimit(`api-key:${key.id}`, API_KEY_RATE_LIMIT_RULE);
+      yield* verifyRequiredApiKeyScopes(key.scopes, requiredScopes);
+
+      const now = yield* DateTime.now;
+      yield* apiKeys.touchLastUsed(key.id, now);
+
+      return yield* effect.pipe(
+        Effect.provideService(CurrentOrganization, {
+          billingReadOnly: key.billingReadOnly,
+          id: key.organizationId,
+          suspended: key.suspended,
+        }),
+        Effect.provideService(CurrentMembership, {
+          actor: "api",
+          role: "member",
+        })
+      );
+    });
+
 /**
  * Authenticates a `mq_…` Bearer token, enforces its per-key rate limit (600
  * requests per minute), verifies it belongs to `organizationId` and grants
@@ -315,19 +422,7 @@ export const asApiKeyOf =
         return yield* new OrganizationNotFound();
       }
 
-      for (const requirement of requiredScopes) {
-        if (Predicate.isString(requirement)) {
-          if (!key.scopes.includes(requirement)) {
-            return yield* new InsufficientScope({ required: requirement });
-          }
-        } else if (
-          !requirement.anyOf.some((scope) => key.scopes.includes(scope))
-        ) {
-          return yield* new InsufficientScope({
-            required: requirement.anyOf[0],
-          });
-        }
-      }
+      yield* verifyRequiredApiKeyScopes(key.scopes, requiredScopes);
 
       const now = yield* DateTime.now;
       yield* apiKeys.touchLastUsed(key.id, now);

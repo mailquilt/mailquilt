@@ -28,6 +28,18 @@ end
 return {count, ttl}
 `;
 
+const RATE_LIMIT_PEEK_LUA = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then
+  return {0, 0}
+end
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl <= 0 then
+  return {0, 0}
+end
+return {tonumber(raw), ttl}
+`;
+
 const failClosedDecision = (rule: RateLimitRule) =>
   ({
     allowed: false,
@@ -51,7 +63,7 @@ const parseFiniteReplyNumber = (value: string | number | null | undefined) => {
   return null;
 };
 
-const parseRateLimitReply = (reply: RedisEvalReply) => {
+const parseRateLimitReply = (reply: RedisEvalReply, minCount = 1) => {
   if (!Array.isArray(reply) || reply.length !== 2) {
     return null;
   }
@@ -59,7 +71,7 @@ const parseRateLimitReply = (reply: RedisEvalReply) => {
   const count = parseFiniteReplyNumber(reply[0]);
   const pttlMs = parseFiniteReplyNumber(reply[1]);
 
-  if (count === null || pttlMs === null || count < 1) {
+  if (count === null || pttlMs === null || count < minCount) {
     return null;
   }
 
@@ -139,8 +151,78 @@ export const makeRateLimiterRedis = (
     );
   };
 
+  const peek = (key: string, rule: RateLimitRule) => {
+    const windowMs = Math.max(1, Math.ceil(Duration.toMillis(rule.window)));
+
+    return Effect.tryPromise({
+      catch: (cause) => cause,
+      try: (signal) =>
+        connection.evalSha(
+          RATE_LIMIT_PEEK_LUA,
+          {
+            arguments: [],
+            keys: [`${RATE_LIMIT_KEY_PREFIX}${key}`],
+          },
+          signal
+        ),
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.millis(commandTimeoutMs),
+        orElse: () =>
+          Effect.fail(new Error("Redis rate limiter peek timed out")),
+      }),
+      Effect.flatMap((reply) => {
+        const parsed = parseRateLimitReply(reply, 0);
+
+        if (parsed === null) {
+          return Effect.fail(new Error("Unexpected Redis rate limiter reply"));
+        }
+
+        if (parsed.count === 0 || parsed.pttlMs <= 0) {
+          return Effect.succeed<RateLimitDecision>({
+            allowed: true,
+            limit: rule.max,
+            remaining: rule.max,
+            resetSeconds: Math.ceil(windowMs / 1000),
+          });
+        }
+
+        const remainingMs = Math.max(0, parsed.pttlMs);
+        const resetSeconds = Math.ceil(remainingMs / 1000);
+
+        if (parsed.count < rule.max) {
+          return Effect.succeed<RateLimitDecision>({
+            allowed: true,
+            limit: rule.max,
+            remaining: rule.max - parsed.count,
+            resetSeconds,
+          });
+        }
+
+        return Effect.succeed<RateLimitDecision>({
+          allowed: false,
+          limit: rule.max,
+          remaining: 0,
+          resetSeconds,
+          retryAfter: Duration.millis(remainingMs),
+        });
+      }),
+      Effect.matchEffect({
+        onFailure: (error) =>
+          Effect.logWarning(
+            "Redis rate limiter peek failed; failing closed for this request"
+          ).pipe(
+            Effect.annotateLogs({ reason: scrubRedisError(error) }),
+            Effect.as<RateLimitDecision>(failClosedDecision(rule))
+          ),
+        onSuccess: (decision) => Effect.succeed(decision),
+      })
+    );
+  };
+
   return {
     consume,
+    peek,
   };
 };
 
