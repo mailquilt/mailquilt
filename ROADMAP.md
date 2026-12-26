@@ -4,11 +4,11 @@ Mailquilt ships in four phases. Each phase ends with a demonstrable outcome, wri
 
 | Phase | Goal | Ends with |
 | --- | --- | --- |
-| **P1: MVP** _(shipped in `v0.1.0`)_ | Send a real Campaign on Docker and Postgres | Open-source release (`v0.1.0`) and a free hosted beta |
-| **P2 Core: Replace Sendy, listmonk and Kit** _(shipped in `v0.2.0` – `v0.4.0`)_ | Everything a switcher needs: Contact/List management, Tags, Segments, importers, Events, Transactional Messages, Core Automations, and Cloud billing | Paid hosted launch (`v0.4.0`) |
-| **P2b: Post-launch expansion** | Native Provider adapters, SMTP bounce polling, content polish, public archive, outbound webhooks, SDK, and ecosystem plugins | — |
-| **P3: Commerce, deliverability and growth** | Shopify and WooCommerce, deliverability tooling, more Integrations | — |
-| **P4: Business and scale** | `ee/` features and the self-host Business license | Self-host Business license on sale |
+| **P1: MVP** _(shipped in `v0.1.0`)_ | Send a real Campaign on Docker and Postgres | Open-source release (`v0.1.0`) |
+| **P2 Core: Replace Sendy, listmonk and Kit** _(shipped in `v0.2.0` – `v0.4.0`)_ | Everything a switcher needs: Contact/List management, Tags, Segments, importers, Events, Transactional Messages, Core Automations, and Cloud billing foundations | Full core feature parity (`v0.4.0`) |
+| **P2b: Anti-switch-back, integrations & Agency readiness** _(Waves 1–3 → `v1.0.0`)_ | Remove Day-1 blockers, eliminate SES lock-in, ship MCP/CLI & Agency multi-org workflows, and clear EU Cloud sovereignty | **Mailquilt Cloud general availability (`v1.0.0`)** |
+| **P3: Commerce, deliverability & inbound** | WooCommerce-first Commerce (then Shopify), Deliverability v2, BYO Inbound Reply Intelligence, and B2B Account Objects | Store revenue attribution & active reputation protection |
+| **P4: Business and scale** | `ee/` governance features, offline license keys, Enterprise VPC & OEM licensing | Self-host `ee/` Business & Agency licenses on sale |
 
 Security work ships in the same phase as the feature it protects. It never waits for a later "hardening" phase.
 
@@ -73,7 +73,7 @@ Every pull request gets a review of its own diff against the release bar in [doc
 
 ### Sending
 
-- Providers: **SES** (API plus SNS webhooks for bounces and complaints), **SMTP** (send only, with one-click presets including Postmark, Mailgun, Resend, Brevo, SendGrid, Cloudflare Email, and Microsoft 365)
+- Providers: **SES** (API plus SNS webhooks for bounces and complaints), **SMTP** (send only, with one-click presets including Postmark, Mailgun, Resend, Brevo, SendGrid, Cloudflare Email for transactional sending, and Microsoft 365)
 - Several Provider Connections per Organization, with a default for Campaigns and an override per Campaign (the default for Transactional Messages arrives with the Transactional Messages API in P2)
 - Provider credentials encrypted at rest and never returned by the API
 - Sending Domain DNS checker for SPF, DKIM, DMARC and return path, plus 1-click ephemeral Cloudflare DNS publishing ([ADR 0023](docs/adr/0023-provider-onboarding-uses-least-privilege-discovery-and-ephemeral-dns-writes.md)). A Campaign is blocked on a DKIM failure or missing DMARC record and warned on weaker problems
@@ -104,18 +104,18 @@ Every pull request gets a review of its own diff against the release bar in [doc
 
 ## P2 Core: Replace Sendy, listmonk and Kit (`v0.2.0` – `v0.4.0`)
 
-**Exit criteria:** someone on Sendy, listmonk, Mailchimp or Kit can import everything, keep sending through their own Provider, and run their newsletter without missing a feature they relied on, including a welcome series and a follow-up triggered by a click. Paid hosted billing is live.
+**Exit criteria:** someone on Sendy, listmonk, Mailchimp or Kit can import everything, keep sending through their own Provider, and run their newsletter without missing a feature they relied on, including a welcome series and a follow-up triggered by a click. Paid hosted billing foundations are live.
 
 ### Build order and minor releases
 
-P2 Core ships in three incremental minor releases so self-hosters and hosted beta users get audience, importer, and Automation improvements immediately without waiting for one monolithic release. The paid launch (`v0.4.0`) comes after core Automations (`v0.3.0`), because "replace Kit" doesn't hold without them.
+P2 Core shipped in three incremental minor releases:
 
 - **`v0.2.0` — Audience, Tags, Segments & Switcher Imports** _(shipped 2026-12-19)_
   1. Contact & List management, consent records, per-Contact GDPR export, and Duplicate a Campaign
   2. Tags and Segments (with live SQL evaluation and Segment-targeted Campaigns)
   3. Built-in address checks, platform file-export importers, optional ZeroBounce Integration, Sample-first sending, and automatic Campaign pause
 - **`v0.3.0` — Events, Incoming Webhooks, Transactional Messages, Tracking & Core Automations** _(shipped 2026-12-19)_ 4. Per-link click reporting and guided Tracking Domain CNAME verification + automated TLS (hosted Caddy `on_demand_tls`) 5. Events API, Incoming Webhooks, and Transactional Messages API ([ADR 0025](docs/adr/0025-transactional-messages-validate-synchronously-and-deliver-on-a-priority-queue.md)) 6. Core Automations engine and visual vertical flowchart builder ([ADR 0026](docs/adr/0026-automations-run-as-acyclic-immutable-versions-on-postgres-and-pg-boss.md))
-- **`v0.4.0` — Paid Hosted Launch** _(shipped 2026-12-20)_ 7. Priority `pg-boss` queues & sliding-window per-Organization fair Campaign dispatch ([ADR 0027](docs/adr/0027-campaigns-dispatch-in-a-bounded-sliding-window-across-priority-queues.md)) 8. Billing Accounts, Creem billing for Pro/Scale/Agency, monthly send-volume metering, 30-day read-only post-cancellation deletion, and DPA / subprocessor pages ([ADR 0028](docs/adr/0028-hosted-billing-attaches-to-a-billing-account-rather-than-an-organization.md))
+- **`v0.4.0` — Cloud Billing Foundations & Fairness** _(shipped 2026-12-20)_ 7. Priority `pg-boss` queues & sliding-window per-Organization fair Campaign dispatch ([ADR 0027](docs/adr/0027-campaigns-dispatch-in-a-bounded-sliding-window-across-priority-queues.md)) 8. Billing Accounts, Creem billing for Starter/Pro/Agency/Scale, monthly send-volume metering, 30-day read-only post-cancellation deletion, and DPA / subprocessor pages ([ADR 0028](docs/adr/0028-hosted-billing-attaches-to-a-billing-account-rather-than-an-organization.md))
 
 ### 1. Contact and List management, GDPR & Campaign duplication (`v0.2.0`)
 
@@ -143,7 +143,7 @@ P2 Core ships in three incremental minor releases so self-hosters and hosted bet
   - Role addresses (`info@`, `sales@`): Flag by default
   - Never probing a recipient's mail server to test a mailbox. It needs port 25, gets the server's IP blocklisted, and big providers and catch-all domains answer yes to everything
 - **Sample first:** Campaign toggle (defaulted ON for newly imported Lists, gated to feedback-capable Providers such as SES) sending a 5% slice (clamped 100–1,000, skipped under 200 recipients) and checking bounces/complaints 30 minutes later before sending the remaining 95%
-- **Automatic pause:** pauses any Campaign past 100 sends when complaint rate reaches ≥ 0.2% or hard-bounce rate reaches ≥ 5%, recording `pause_reason`, alerting Organization owners via the System Mailer, and allowing manual resume or cancel
+- **Automatic pause:** pauses any Campaign past 100 sends when complaint or hard-bounce rates cross the guardrail ceiling, recording `pause_reason`, alerting Organization owners via the System Mailer, and allowing manual resume or cancel
 - **Address verification Integration** (optional, the customer's own account, on hosted and self-hosted). The customer pays the vendor directly; Mailquilt never resells credits:
   - Starts with ZeroBounce, behind one port so each further vendor is one adapter
   - Key stored like a Provider Connection: encrypted, write-only, calls through the outbound guard
@@ -172,18 +172,18 @@ P2 Core ships in three incremental minor releases so self-hosters and hosted bet
 - Every Send Step checks consent at send time (Opt-out, Suppression, List Subscription or Event-onboarding zero-Subscription rule), includes `List-Unsubscribe` headers and the postal-address footer, records `automation_deliveries` for SES bounce/click/open tracking, and enforces a unique `(run_id, step_id)` constraint so a Contact never gets the same Send Step twice in one Automation Run
 - Counts per Step (`entered`, `waiting`, `sent`, `exited`)
 
-### 7. Paid launch & Cloud fairness (`v0.4.0`)
+### 7. Cloud billing foundations & fairness (`v0.4.0`)
 
 - Four priority `pg-boss` queues (`send-transactional`, `send-automation`, `send-campaign-scale`, `send-campaign`) and sliding-window Campaign batch dispatch (max 4 in-flight batches per Campaign) for Postgres-only tenant fairness and Scale priority ([ADR 0027](docs/adr/0027-campaigns-dispatch-in-a-bounded-sliding-window-across-priority-queues.md))
 - Billing Accounts (`bac_…`) and Creem billing behind a `BillingProvider` port for Starter, Pro, Agency, and Scale (with extra Organizations, +1M burst packs, and +10M volume blocks), cardless 14-day trial (10,000-send cap), instance-admin `beta` status, 7-day `past_due` grace period, and 30-day `read_only` export window before automated deletion ([ADR 0028](docs/adr/0028-hosted-billing-attaches-to-a-billing-account-rather-than-an-organization.md))
-- Monthly send-volume metering (`billing_usage_periods`), 80%/100% owner alerts, explicit 1-click Creem upgrade / `+10M block` flow (no silent charges), soft buffers for in-flight Campaigns and Transactional/Automation sends, and one-time admin verification before bursts past 10M/mo
+- Monthly send-volume metering (`billing_usage_periods`), 80%/100% owner alerts, explicit 1-click Creem upgrade / `+1M burst` / `+10M block` flow (no silent charges), soft buffers for in-flight Campaigns and Transactional/Automation sends, and one-time admin verification before bursts past 10M/mo
 - Data Processing Agreement (`/legal/dpa`) and public Subprocessor List (`/legal/subprocessors`), mirrored in `apps/docs`
 
 ---
 
-## P2b: Post-launch expansion
+## P2b: Anti-switch-back, integrations & Agency readiness (`v0.5.0` – `v1.0.0`)
 
-Shipped incrementally after Paid Hosted Launch (`v0.4.0`), in priority order driven by hosted and self-hoster feedback.
+**Exit criteria:** Day-1 deliverability, content, i18n, bot-click, and automation dealbreakers are resolved; zero-sandbox and EU-sovereign providers eliminate SES lock-in; MCP/CLI, transactional parity, and Agency multi-org workflows are live; and EU Cloud sovereignty is complete — unlocking **Mailquilt Cloud general availability (`v1.0.0`)**.
 
 ### Shipped in `v0.5.0` – `v0.8.1`
 
@@ -193,111 +193,97 @@ Shipped incrementally after Paid Hosted Launch (`v0.4.0`), in priority order dri
 - **`v0.8.0` — Horizontal scaling, Redis, PgBouncer & metrics** _(shipped 2026-12-24)_: `MAILQUILT_RUNTIME_MODE` (`all`/`api`/`worker`) split, optional `REDIS_URL` backend (atomic rate limiting, Lua `send_slots`, Pub/Sub cache invalidation), PgBouncer (`DATABASE_DIRECT_URL`, `DATABASE_PREPARE=false`) and `compose.cloud.yaml`, async `preparing` snapshotting for Campaigns over 20,000 recipients, OTLP `/v1/metrics` and Bearer-protected Prometheus `GET /api/internal/metrics`, performance budgets, and bounded retention pruning.
 - **`v0.8.1` — Local disk image storage & hardening** _(shipped 2026-12-25)_: zero-config local disk image storage for single-node self-hosting with built-in `sync-local-to-s3` migration ([ADR 0031](docs/adr/0031-local-disk-image-storage-for-single-node-self-hosting.md)), plus post-v0.8.0 security, database, billing, runtime, and dashboard hardening.
 
-### Up next in P2b
+### Wave 1 — Anti-switch-back & Day-1 dealbreakers (`v0.9.0`)
 
-**Audience**
+- **Deliverability & SES survival hardening:**
+  - Lower default auto-pause ceilings to **`2.0%` hard bounces** and **`0.08%` complaints** (safely inside AWS SES's `5%` / `0.1%` probation tripwires and Gmail's `>0.1%` spam alert)
+  - Emit a stable per-List **`List-Id`** header on Campaigns and Automations (strictly omitted on Transactional Messages) and warn when marketing and transactional streams share a root `From:` domain
+  - Upgrade Sending Domain readiness checks so missing/failing **SPF** blocks or hard-warns bulk sends (Outlook.com `550 5.7.515` and Gmail `550 5.7.27` require both SPF and DKIM) and require at least `DMARC p=none` universally
+  - Mark **Cloudflare Email** strictly transactional-only in presets, UI, and docs
+  - Refactor provider webhook ingestion to **verify signature → fast-ack `200 OK` into a durable Postgres/`pg-boss` queue** with per-event idempotency and monotonic status transitions (prevents event loss on Brevo `5xx` drops, SNS 1-hour retry caps, and out-of-order SendGrid batches), and reject compressed bodies on Postmark webhooks
+  - Add **SES `GetAccount` `EnforcementStatus` polling** (`HEALTHY`/`PROBATION`/`SHUTDOWN`), a **live bounce-loop simulator preflight** (`bounce@simulator.amazonses.com` / webhook ping), and an **SES Pre-Flight Readiness Audit + 5-part AWS Production-Access Brief Helper** (including the `$0.16` Essentials vs. `$0.10` À-la-carte notice)
+- **Content & modern inbox polish:**
+  - Lift the `60 KiB` combined (`document + mjml + html + text`) content save cap by raising content-route body limits, capping rendered HTML separately, and adding a **post-tracking 102 KiB Gmail clip meter**
+  - Add a **`preheader` field** on Campaigns and Automation Send Steps plus an **Apple Intelligence live-text composer lint** (flags image-only heroes and top-of-body boilerplate)
+- **Global & EU Day-1 requirements:**
+  - **Recipient-facing i18n, RTL, and customizable legal footer / German `§ 5 DDG` Impressum** on emails, `/unsubscribe`, `/preferences`, `/confirm`, and `/signup` (ahead of dashboard admin i18n; zero repealed `§ 5 TMG` or closed EU ODR links)
+  - **Signup Form v2:** custom fields (First Name + typed fields), post-signup redirect URL, hidden UTM capture, URL query pre-fill, multi-list checkboxes, **self-hosted ALTCHA** (zero-US-script GDPR captcha), and **immutable `consent_artifacts`** snapshots (exact form wording, itemized fields, and ad-free DOI email snapshot for GDPR Art. 7, German `UWG § 7`, CASL, and India DPDPA Rule 3)
+- **Per-event NHI bot-click protection:**
+  - Never block, CAPTCHA, or `403` security scanners; serve normal `200`/`302` while scoring clicks per event (`human` / `review` / `bot`) via `<3–5s` dwell, multi-link/DOM-order burst buffering, prefetch headers, optional same-host canary anchor, ASN/MX correlation, and optional passive JA4 TLS fingerprinting
+  - Show **Raw vs. Verified Human CTR** and fire `link_clicked` Automations strictly on verified human clicks
+- **Automations & Segments v2:**
+  - Pass **`event.*` trigger properties** into Automation merge tags
+  - Add **execution-scoped `Wait for Event` (with timeout)** correlated on `(contact_id, automation_run_id, delivery_id)`, **Exit-on-Event Goal**, **List subscribe/unsubscribe** step, and **Random A/B split** step
+  - Add **Campaign-activity** (`received`/`opened`/`clicked` Campaign X) and **`created_at`/`subscribed_at` date** Segment predicates (unlocking resend-to-non-openers and cohort targeting)
 
-- Timeline per Contact (every email, open, click, List change and Event)
-- Optional live-API importers for Mailchimp, Kit and listmonk
-- Additional BYO address verification vendors _(ZeroBounce shipped in `v0.2.0`; MillionVerifier and Bouncer shipped in `v0.6.0`)_
+### Wave 2 — EU/zero-sandbox providers, developer/AI wedge & transactional parity (`v0.10.0`)
 
-**Content**
+- **Native EU-sovereign & zero-sandbox Providers:** first-class adapters with bounce/complaint webhooks for **Lettermint** (100% EU, ISO 27001), **Scaleway TEM** (EU sovereign, with 2 MB API size notice), **Sweego** (EU), **Resend** (with UI warning when native tracking bypasses Resend Forge), and **Brevo**
+- **Events, timelines & ecosystem:** unified **per-Contact activity timeline**, **signed Outbound Webhooks** (with retries through the outbound guard), Segment-compatible `/identify` + `/track` aliases, optional live-API importers (Mailchimp, Kit, listmonk), **Zapier, Make, n8n, and Activepieces** connectors, and **EmDash, WordPress, and Stripe** Integrations
+- **Developer & AI distribution (moved up from P3):**
+  - **Remote OAuth (CIMD) MCP Server (`/mcp`, stateless Streamable HTTP)** with progressive discovery, composite tools (`diagnose_delivery`, `preflight_campaign`), read-only defaults, and mandatory human approval gates before bulk sends or workflow activation (not a 1:1 198-endpoint wrapper)
+  - Official single-binary **`mailquilt` CLI** (`templates push/pull` GitOps with optimistic locking, local `webhooks listen`, `agent-context`), **`mailquilt-skills`**, and generated TypeScript SDK (**`@mailquilt/sdk`**)
+- **Transactional production parity & content depth:**
+  - **Transactional:** binary attachments + inline CID images, `cc`/`bcc`, custom headers (`In-Reply-To`, `References`, `X-Entity-Ref-ID` anti-threading), batch and scheduled transactional sends (update/cancel), Sandbox/dry-run mode + 1-click failed-send replay, and a **drop-in SMTP Relay endpoint**
+  - **Templates & content:** **Draft vs. Published template versioning** with rollback and required-variable validation, **safe bounded Liquid-subset conditionals, repeating loops (`{% for item in items %}`), and date/currency formatters**, Markdown editor, saved blocks, brand kit, link/size/spam checker, automatic UTM tagging, list growth & engagement dashboards, and a server-rendered **public web archive with RSS**
+- **Self-hosted packaging & migration guides:** official 1-click templates for **Coolify, Dokploy, Cloudron, Railway, and PikaPods**; migration guides/importers for **Mailchimp (post-Bending Spoons)**, **Dittofeed Cloud**, and **AWS Pinpoint**; `llms.txt`, `/pricing.md`, and "Mailquilt vs X" comparison pages
 
-- Markdown editor
-- Saved blocks; brand kit (logo, colors, fonts)
-- Starter Template gallery & Automation blueprints _(shipped in `v0.7.0`: `@mailquilt/templates` split-pane browser for starter Templates and Automation blueprints, plus Automation dry-run simulator)_
-- Link checker; size and spam checks
-- Public web archive with an RSS feed (rendered on the server so search engines can index it)
+### Wave 3 — Agency readiness, global compliance & Cloud launch gate (`v1.0.0`)
 
-**Sending**
-
-- Native Provider adapters with bounce and complaint webhooks: Mailgun, Postmark, and SendGrid _(shipped in `v0.6.0`)_; Resend, Brevo, and more
-- Bounce-mailbox polling for plain SMTP _(shipped in `v0.6.0`: sync `5xx` bounce classification, IMAP DSN/ARF polling with opt-in VERP, and signed `POST /api/webhooks/smtp`; [ADR 0030](docs/adr/0030-smtp-delivery-feedback-and-metrics.md))_
-- Custom domains for public pages (beyond Tracking Domains)
-- Readiness check against the Gmail, Yahoo and Microsoft sender rules before sending
-- Automatic UTM tagging; resend to non-openers
-
-**Analytics**
-
-- Filtering out opens and clicks from bots and security scanners
-- List growth and engagement dashboards
-
-**Integrations**
-
-- Outbound webhooks: signed, with retries, through the outbound guard that blocks internal networks
-- Apps for Zapier, Make, n8n and Activepieces (open source), built on the Events API, Incoming Webhooks and outbound webhooks
-- **First native Integrations:**
-  - **EmDash** plugin: signup forms, and send a new post as a Campaign
-  - **WordPress** plugin: the same
-  - **Stripe:** customer sync and purchase Events
-
-**Platform**
-
-- Generated TypeScript SDK (`@mailquilt/sdk`)
-- hCaptcha as an alternative to Turnstile
-- Organization setting to require two-factor sign-in
-- Command palette, keyboard navigation, i18n
-- Backup and upgrade guides
-- "Mailquilt vs X" comparison pages
+- **Agency Multi-Org Suite:**
+  - **AWS SES Tenant Isolation** (`TenantName` / `X-SES-TENANT`, per-tenant suppressions, and EventBridge `SendingStatusAggregate`) so one client list never jeopardizes sibling client Orgs
+  - **Unified Multi-Org Health Dashboard** across a Billing Account (bounce/complaint rates, DNS/DMARC status, paused campaigns, configurable per-Org send caps)
+  - **Zero-Seat Client Proofing & Sign-Off Links** (passwordless preview, element/draft comments, numbered versions, immutable timestamped sign-off invalidated on edit) and **Shareable Live Campaign Report Links**
+  - **Cross-Org Blueprint & Template Cloning** (cloned Automations default to Draft; locked header/footer/legal brand regions) and **1-Click Org Ownership Transfer**
+- **Global privacy, retention & platform polish:**
+  - **Per-contact default-off tracking** (`open_pixel_allowed` / `click_profiling_allowed` for Quebec Law 25 § 8.1 and French CNIL), **CASL implied-consent expiry timers** (2y purchase / 6m inquiry), **configurable `≥ 1 year` security/processing log retention** (India DPDPA Rule 6 ahead of May 13, 2027) + extensible **DPDPA Rule 4 Consent Manager** withdrawal webhook, **keyed-hash opt-out retention** across GDPR deletion, and **downstream BYO-provider suppression sync**
+  - **Preference Center retention:** **Snooze ("Pause emails for 30 days")**, topic/frequency controls, **1-click Link Triggers**, **Lead Magnet delivery** on DOI confirmation, **custom domains for public pages**, and **Automated Sunset / Inactive Cleanup** (protects senders from Gmail Manage Subscriptions spam spikes)
+  - Organization setting to require 2FA, hCaptcha option alongside self-hosted ALTCHA, command palette, keyboard navigation, dashboard i18n, and backup/upgrade guides
+- **Cloud GA launch gate:** Cloud-first marketing & hosted-UI copy cleanup (zero open-source/GitHub exit ramps on hosted Cloud pages), EU Cloud infrastructure switch (**Hetzner Object Storage** EU S3, **PostHog EU** or disabled on Cloud, self-hosted ALTCHA), and submission to `european-alternatives.eu` and `euvetted.com`
 
 ---
 
-## P3: Commerce, deliverability and growth
+## P3: Commerce, deliverability & inbound
 
-**Exit criteria:** a Shopify or WooCommerce store sends abandoned-cart and post-purchase Automations and sees the revenue each Campaign and Automation brought in, and Mailquilt actively protects deliverability.
+**Exit criteria:** a WooCommerce or Shopify store sends abandoned-cart and post-purchase Automations with unique dynamic coupons and honest revenue attribution, Mailquilt actively monitors deliverability across Gmail/Microsoft/BIMI, and BYO inbound replies power reply-aware Automations.
 
-### Commerce (first)
+### Commerce (WooCommerce first, then Shopify)
 
-Shop owners pay Klaviyo and Omnisend per contact for this, so it fits the one-flat-price pitch. It builds on core Automations from P2.
+- **WooCommerce (HPOS-native plugin) first**, targeting scaling stores outgrowing FluentCRM/WP-Cron, followed by **Shopify**: connect a store, sync customers, products, and orders, and keep consent in step with the store
+- Automation triggers for browse abandoned, cart abandoned, checkout abandoned, order placed, order fulfilled, first purchase, and repeat purchase (with persistent multi-item cart-restore links)
+- **Unique single-use dynamic coupon pools** (auto-replenished per store API, expiry/min-spend rules, auto-apply checkout URLs)
+- Live **product catalogue blocks** in the editor (pricing, images, in-stock guards)
+- **Honest Click-Only + Native Holdout Control-Group Revenue Attribution** per Campaign and Automation (never inflated by Apple MPP fake opens)
+- **BYO-SMS Automation webhook step** (customer-owned Twilio, Vonage, or Sinch credentials) for unified Email + SMS journeys without Mailquilt absorbing 10DLC telecom compliance
 
-- **Shopify** and **WooCommerce** Integrations: connect a store, sync customers and orders, consent kept in step with the store
-- Automation triggers for cart abandoned, order placed, order fulfilled, first purchase and repeat purchase
-- Product blocks in the editor, filled from the store's catalogue
-- Revenue per Campaign and per Automation
+### Automations, inbound & B2B
 
-### Automations, continued
+- **BYO Inbound Email & Reply Intelligence (100% ADR 0002 compliant):** ingest inbound webhooks from Cloudflare Email Routing Workers, SES Inbound, Postmark Inbound, Mailgun Routes, and Lettermint Inbound preserving `Message-ID`, `In-Reply-To`, `References`, and signed attachment URLs — unlocking **`exit_on_reply` Automations**, **Reply-Rate tracking**, and **Inbound JSON Webhooks**
+- **First-class B2B Accounts / Company Objects:** optional `accounts` + many-to-many `contact_accounts` roles with account-level triggers and `{{ account.* }}` merge context
+- Date triggers (birthday, anniversary), generic webhook Action step, and RSS-to-email
 
-- Date triggers (birthday, anniversary)
-- Goals that end an Automation early, and a webhook step
-- RSS-to-email
+### Deliverability v2
 
-### Sending and deliverability
+- **Google Postmaster Tools v2 API** (`getComplianceStatus` + `DeliverabilityStatusVerdict`, guarding against `USER_FEEDBACK_LOW` and the `0.00%` spam-folder illusion)
+- **Microsoft SNDS / JMRP 2026 support:** opaque campaign/delivery attribution IDs in custom headers / `Message-ID` for stripped JMRP ARF reports
+- **BIMI (VMC/CMC) DNS + SVG Tiny PS validator** alongside a free **Apple Business Connect ("Branded Mail")** setup guide
+- **A/B tests** on subject and content with verified-human-click auto-winner
+- **Warm-up schedules**, **opt-in Provider failover** (Provider-level failures only; never double-sending accepted recipients), **recipient time-zone sending**, **cross-Campaign/Automation frequency capping**, **engagement scoring**, and **blocklist monitoring**
 
-- A/B tests on subject and content, with an automatic winner
-- Warm-up schedules
-- Opt-in failover between Provider Connections, only on Provider-level failures and never re-sending to an accepted recipient
-- Sending in each recipient's time zone
-- Cap on how often a Contact is emailed across Campaigns and Automations
-- Automatic cleanup of long-inactive Contacts
-- Engagement score per Contact
-- Gmail Postmaster Tools data; blocklist monitoring
+### Content, growth & remaining Integrations
 
-### Content and growth
-
-- Conditional content
-- Popups and landing pages
-- Polls and feedback buttons inside emails, with answers saved to the Contact
-- Comments on drafts for teams and agencies
-- AI writing help (subject lines, rewriting, translation) using an AI key the customer brings, never gated. This builds on the editor's own AI and HTML-import work when it lands
-
-### Integrations
-
-- Websites and CMS: Ghost, Webflow, Framer
-- SaaS and auth: Clerk, Supabase, a Better Auth plugin
-- Payments: Paddle, Lemon Squeezy, Polar, Creem, Gumroad
-- CRM: HubSpot, Pipedrive, Attio
-- Analytics: PostHog, Plausible, Google Analytics
-- MCP server so AI agents can use Mailquilt
+- Popups and landing pages; polls and feedback buttons inside emails (answers saved to Contact)
+- BYO-key AI writing help (subject lines, rewriting, translation)
+- Websites & CMS (Ghost, Webflow, Framer), Auth/SaaS (Clerk, Supabase, Better Auth plugin), Payments (Paddle, Lemon Squeezy, Polar, Creem, Gumroad), CRM (HubSpot, Pipedrive, Attio), Analytics (PostHog, Plausible, Google Analytics)
 
 ---
 
 ## P4: Business and scale
 
-**Exit criteria:** the self-host Business license is on sale and its features work on the Docker image.
+**Exit criteria:** commercial `ee/` licenses (Business, Agency, Enterprise VPC) and separate OEM AGPL buyout licensing are on sale and verified on the Docker image with offline license keys.
 
-- `ee/` (commercial license): white-label, SSO/SAML, full audit log (every change, exportable to a SIEM), advanced roles, approval workflow before sending, and agency-wide governance on top of Billing Accounts ([ADR 0028](docs/adr/0028-hosted-billing-attaches-to-a-billing-account-rather-than-an-organization.md))
-- License keys checked through the Merchant of Record, with a generous offline grace period
-- Paid external penetration test, once revenue allows
+- **`ee/` (commercial license, offline signed keys with graceful degradation — zero phone-home, core sending never stops on expiry):** end-to-end white-label (custom agency domain, branded login, tracking, and public pages), SSO (SAML 2.0 / OIDC) & SCIM provisioning, immutable SIEM-exportable audit log, granular RBAC, formal multi-step approval workflow, agency billing/rebilling exports, and Enterprise VPC / Commercial OEM AGPL exemption licensing
+- Paid external penetration test, automated SAST/AI-code security hardening, and ISO 27001 / SOC 2 Type II certification sequenced once Cloud ARR justifies audit spend (~$250k–$400k ARR)
 
 ---
 
@@ -312,4 +298,4 @@ Shop owners pay Klaviyo and Omnisend per contact for this, so it fits the one-fl
 
 Not in P1–P4. Revisit once everything above is handled.
 
-- SMS and WhatsApp, through a provider the customer brings (such as Twilio)
+- Native first-party SMS and WhatsApp channel management beyond Phase 3's BYO-SMS webhook step
