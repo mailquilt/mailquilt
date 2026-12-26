@@ -7,6 +7,7 @@ import {
   PostmarkStreamTypeSchema,
   PostmarkUnsubscribeHandlingSchema,
 } from "./postmark-connection.ts";
+import { SesEnforcementStatusSchema } from "./provider-connection.ts";
 
 /** How many Provider credential inspections a user may run in one window across Organizations. */
 export const PROVIDER_INSPECT_LIMIT = { max: 20, minutes: 10 } as const;
@@ -28,6 +29,7 @@ export const SesDiscoveredIdentity = Schema.Struct({
 /** What Mailquilt learned by inspecting an SES account's credentials before saving. */
 export const SesAccountInspection = Schema.Struct({
   canListIdentities: Schema.Boolean,
+  enforcementStatus: Schema.NullOr(SesEnforcementStatusSchema),
   identities: Schema.Array(SesDiscoveredIdentity),
   max24HourSend: Schema.Number,
   maxSendRate: Schema.Number,

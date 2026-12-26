@@ -72,7 +72,7 @@ Open **Deliverability → Providers → More (`…`) → Bounces and complaints*
 
 ## How bounces and spam complaints work
 
-Every incoming Postmark webhook (capped at **256 KiB**, returning `413` if exceeded) is verified in two layers:
+Every incoming Postmark webhook (capped at **256 KiB**, returning `413` if exceeded, and rejecting non-identity `Content-Encoding` headers such as `gzip`, `deflate`, `br`, or `zstd` with `415 Unsupported Media Type`) is verified synchronously in two layers, then enqueued onto Mailquilt's durable `webhook-feedback` queue for an immediate `200 OK`:
 
 1. **Signed URL token** (`postmark-notifications` purpose, HKDF-derived from `ENCRYPTION_KEYS`) binding the request to its Organization and Postmark Provider Connection.
 2. **Constant-time secret header check** comparing `X-Mailquilt-Webhook-Secret` against the connection's sealed webhook secret via `timingSafeEqual`, with **24-hour** replay deduplication on `postmark:<ID>` (for `SubscriptionChange` events without an `ID`, Mailquilt falls back to `postmark:SubscriptionChange:<MessageID or Recipient>:<ChangedAt>`).

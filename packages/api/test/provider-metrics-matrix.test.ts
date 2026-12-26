@@ -40,6 +40,7 @@ import {
   suppressionReasonFor,
 } from "./delivery-helpers.ts";
 import { AppFetch, QueueWorker, SnsSigner, TestApp } from "./harness.ts";
+import type { QueueWorkerId } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 import { notification, postSignedSns, SES_ACCOUNT } from "./sns-helpers.ts";
 
@@ -87,7 +88,7 @@ interface ProviderHarness {
   readonly connectionId: ProviderConnectionId;
   readonly deliverFeedback: (
     events: readonly DeliveryEventInput[]
-  ) => Effect.Effect<void, unknown>;
+  ) => Effect.Effect<void, unknown, QueueWorkerId>;
   readonly domain: string;
   readonly fromEmail: string;
   readonly listId: ListId;
@@ -95,38 +96,20 @@ interface ProviderHarness {
   readonly sentMessages: Effect.Effect<readonly SentMessageRecord[]>;
 }
 
-const postText = (
+const postWebhook = (
   fetchFn: typeof globalThis.fetch,
   url: string,
-  body: string,
+  body: string | Blob,
   headers: Record<string, string>
 ) =>
-  Effect.gen(function* sendTextPost() {
+  Effect.gen(function* sendWebhookPost() {
     const response = yield* Effect.promise(() =>
       fetchFn(url, { body, headers, method: "POST" })
     );
 
     assertWebhookSecurityHeaders(response.headers);
     assert.strictEqual(response.status, 200);
-  });
-
-const postBytes = (
-  fetchFn: typeof globalThis.fetch,
-  url: string,
-  body: Uint8Array,
-  headers: Record<string, string>
-) =>
-  Effect.gen(function* sendBytePost() {
-    const response = yield* Effect.promise(() =>
-      fetchFn(url, {
-        body: new Blob([new Uint8Array(body)], { type: "application/json" }),
-        headers,
-        method: "POST",
-      })
-    );
-
-    assertWebhookSecurityHeaders(response.headers);
-    assert.strictEqual(response.status, 200);
+    yield* (yield* QueueWorker).deliverFeedback;
   });
 
 const getUrl = (url: string, redirect: "follow" | "manual" = "follow") =>
@@ -290,7 +273,7 @@ const setupMailgunHarness = (domain: string) =>
                       event.kind === "hard-bounce" ? "permanent" : "temporary",
                   };
 
-            yield* postText(
+            yield* postWebhook(
               fetchFn,
               url,
               JSON.stringify({
@@ -367,7 +350,7 @@ const setupPostmarkHarness = (domain: string) =>
                     TypeCode: event.kind === "hard-bounce" ? 1 : 4096,
                   };
 
-            yield* postText(fetchFn, url, JSON.stringify(body), {
+            yield* postWebhook(fetchFn, url, JSON.stringify(body), {
               "X-Mailquilt-Webhook-Secret": secret,
               "content-type": "application/json",
             });
@@ -432,11 +415,16 @@ const setupSendGridHarness = (domain: string) =>
           const rawBytes = new TextEncoder().encode(JSON.stringify(payload));
           const signature = yield* outbox.signWebhook(ts, rawBytes);
 
-          yield* postBytes(fetchFn, url, rawBytes, {
-            "content-type": "application/json",
-            "x-twilio-email-event-webhook-signature": signature,
-            "x-twilio-email-event-webhook-timestamp": ts,
-          });
+          yield* postWebhook(
+            fetchFn,
+            url,
+            new Blob([new Uint8Array(rawBytes)], { type: "application/json" }),
+            {
+              "content-type": "application/json",
+              "x-twilio-email-event-webhook-signature": signature,
+              "x-twilio-email-event-webhook-timestamp": ts,
+            }
+          );
         }),
       domain,
       fromEmail,
@@ -581,7 +569,7 @@ const setupSmtpWebhookHarness = (domain: string) =>
             .update(`${ts}.${rawBody}`)
             .digest("hex");
 
-          yield* postText(fetchFn, url, rawBody, {
+          yield* postWebhook(fetchFn, url, rawBody, {
             "content-type": "application/json",
             [SMTP_WEBHOOK_SIGNATURE_HEADER]: `v1=${sig}`,
             [SMTP_WEBHOOK_TIMESTAMP_HEADER]: ts,

@@ -353,8 +353,19 @@ layer(BatchedBudgetApp, { timeout: "2 minutes" })(
           assert.isAbove(webhookBatch.statements, 0);
           assert.isAtMost(
             webhookBatch.statements,
+            4,
+            `POST /api/webhooks/smtp fast-ack (100 events) used ${webhookBatch.statements} SQL statements (budget <= 4)`
+          );
+
+          const webhookWorkerBatch = yield* measureDatabaseStatements(
+            worker.deliverFeedback
+          );
+
+          assert.isAbove(webhookWorkerBatch.statements, 0);
+          assert.isAtMost(
+            webhookWorkerBatch.statements,
             16,
-            `POST /api/webhooks/smtp (100 events) used ${webhookBatch.statements} SQL statements (budget <= 16)`
+            `ProcessProviderFeedback worker (100 events) used ${webhookWorkerBatch.statements} SQL statements (budget <= 16)`
           );
 
           const sql = yield* SqlClient.SqlClient;

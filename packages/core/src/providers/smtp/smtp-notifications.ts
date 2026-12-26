@@ -9,15 +9,13 @@ import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import type { Redacted } from "effect";
 import { Hex } from "effect/encoding";
 
-import {
-  DeliveryFeedback,
-  notifyOwnersCampaignAutoPaused,
-} from "../../delivery/delivery-feedback.ts";
 import type {
   DeliveryFeedbackBatchItem,
   ProviderFeedback,
 } from "../../delivery/delivery-feedback.ts";
+import { ProcessProviderFeedback } from "../../delivery/provider-feedback-job.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
+import { Queue } from "../../queue/queue.ts";
 import { verifyHmacSha256 } from "../../security/hmac-sha256.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
@@ -360,7 +358,7 @@ export const receiveSmtpNotification = (
 ) =>
   Effect.gen(function* receiveNotification() {
     const connections = yield* ProviderConnections;
-    const feedback = yield* DeliveryFeedback;
+    const queue = yield* Queue;
     const now = yield* DateTime.now;
 
     const secretOption = yield* connections
@@ -418,13 +416,10 @@ export const receiveSmtpNotification = (
       return;
     }
 
-    const autoPausedCampaigns = yield* feedback
-      .recordBatch(batchItems)
-      .pipe(inOrganizationOf(target));
-
-    for (const paused of autoPausedCampaigns) {
-      yield* notifyOwnersCampaignAutoPaused(paused).pipe(
-        inOrganizationOf(target)
-      );
-    }
+    yield* queue.enqueue([
+      new ProcessProviderFeedback({
+        items: batchItems,
+        organizationId: target.organizationId,
+      }),
+    ]);
   });

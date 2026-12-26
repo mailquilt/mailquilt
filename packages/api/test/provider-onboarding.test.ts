@@ -146,6 +146,7 @@ layer(TestApp, { timeout: 60_000 })(
 
         yield* sesOutbox.setInspection({
           canListIdentities: true,
+          enforcementStatus: "HEALTHY",
           identities: [
             {
               dkimSelectors: ["sel1", "sel2", "sel3"],

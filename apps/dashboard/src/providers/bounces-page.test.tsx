@@ -25,7 +25,9 @@ import {
   CONNECTIONS_API,
   makeSesConnection,
   makeSmtpConnection,
+  ORGANIZATION_API,
 } from "./test-providers.ts";
+import type { SmtpTestMailbox } from "./test-providers.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -78,21 +80,6 @@ const SMTP_MAILBOX_HEALTHY = {
   updatedAt: "2026-12-20T09:00:00.000Z",
   useVerp: true,
 };
-
-interface SmtpTestMailbox {
-  readonly consecutiveFailures: number;
-  readonly createdAt: string;
-  readonly folder: string;
-  readonly host: string;
-  readonly lastError: string | null;
-  readonly lastPolledAt: string | null;
-  readonly nextPollAt: string | null;
-  readonly port: number;
-  readonly returnPath: string | null;
-  readonly security: string;
-  readonly updatedAt: string;
-  readonly useVerp: boolean;
-}
 
 interface SmtpTestConnection {
   readonly bounceMailbox: SmtpTestMailbox | null;
@@ -207,13 +194,18 @@ const SENDGRID_MANUAL = {
 const SENDGRID_ADDRESS =
   "https://mail.acme.example/api/webhooks/sendgrid?token=1.sg.sig";
 
-const renderBounces = (id: string) =>
-  renderWithOrganizations(
+const renderBounces = (id: string) => {
+  server.use(
+    http.get(`${ORGANIZATION_API}/sending-domains`, () => HttpResponse.json([]))
+  );
+
+  return renderWithOrganizations(
     <BouncesPage
       organization={organization}
       providerConnectionId={ProviderConnectionIdSchema.make(id)}
     />
   );
+};
 
 const MailboxSaveBody = Schema.Struct({
   folder: Schema.String,

@@ -1,16 +1,68 @@
-import type { ProviderConnection } from "@repo/domain";
+import type {
+  Organization,
+  ProviderConnection,
+  SendingDomain,
+  SendingDomainId,
+  SesConnection,
+} from "@repo/domain";
 
+import { domainOf } from "../domains/dns-records.ts";
 import type { useConfirmationToast } from "../layout/toast.tsx";
 import { sesRegionLabel } from "./ses-regions.ts";
 
 /** Returns true when a connection is an Amazon SES account confirmed to be in Sandbox mode (`productionAccessEnabled === false`). */
 export const isSesSandboxConnection = (
   connection: ProviderConnection | undefined
-): connection is Extract<ProviderConnection, { readonly provider: "ses" }> =>
+): connection is SesConnection =>
   connection?.provider === "ses" &&
   connection.ses.productionAccessEnabled === false;
 
-/** Builds the AWS SES account dashboard URL where production access is requested, handling GovCloud hosts. */
+type SesHealthSeverity = "danger" | "warn";
+
+/** Returns true when an Amazon SES connection is in `PROBATION`, `SHUTDOWN`, or has `sendingEnabled === false`. */
+export const isSesHealthDegraded = (
+  connection: ProviderConnection | undefined
+): connection is SesConnection =>
+  connection?.provider === "ses" &&
+  (connection.ses.enforcementStatus === "PROBATION" ||
+    connection.ses.enforcementStatus === "SHUTDOWN" ||
+    connection.ses.sendingEnabled === false);
+
+/** Classifies a degraded SES connection into a short label, severity, and actionable description. */
+export const sesHealthSummary = (connection: SesConnection) => {
+  const { enforcementStatus, region, sendingEnabled } = connection.ses;
+
+  if (enforcementStatus === "SHUTDOWN") {
+    return {
+      description: `AWS shut down sending for this SES account in ${region}. Open the AWS SES Account dashboard to review the enforcement notice and submit a remediation case to AWS Support.`,
+      rowLabel: "Account shutdown",
+      severity: "danger" as const satisfies SesHealthSeverity,
+      title: `${connection.name} is shut down in Amazon SES`,
+    };
+  }
+
+  if (sendingEnabled === false) {
+    return {
+      description: `Sending is turned off for this SES account in ${region}. Open the AWS SES Account dashboard to re-enable sending or review any AWS enforcement notice.`,
+      rowLabel: "Sending disabled",
+      severity: "danger" as const satisfies SesHealthSeverity,
+      title: `Sending is disabled on ${connection.name}`,
+    };
+  }
+
+  if (enforcementStatus === "PROBATION") {
+    return {
+      description: `AWS placed this SES account in ${region} on probation due to elevated bounce or complaint rates. Review recent campaigns, verify bounce routing, and fix the cause before AWS suspends sending.`,
+      rowLabel: "On probation",
+      severity: "warn" as const satisfies SesHealthSeverity,
+      title: `${connection.name} is on Amazon SES probation`,
+    };
+  }
+
+  return null;
+};
+
+/** Builds the AWS SES account dashboard URL where production access and enforcement notices live, handling GovCloud hosts. */
 export const sesAccountConsoleUrl = (region: string) => {
   const host = region.startsWith("us-gov-")
     ? "console.amazonaws-us-gov.com"
@@ -19,55 +71,221 @@ export const sesAccountConsoleUrl = (region: string) => {
   return `https://${host}/ses/home?region=${encodeURIComponent(region)}#/account`;
 };
 
-/** Formats an honest, Mailquilt-tailored AWS SES production-access request justification. */
+/** Typed navigation action for an unready item in the SES Production-Access Readiness Audit. */
+export type SesReadinessAction =
+  | {
+      readonly domain: string;
+      readonly kind: "add-domain";
+      readonly label: string;
+    }
+  | {
+      readonly domainId: SendingDomainId;
+      readonly kind: "view-domain";
+      readonly label: string;
+    }
+  | {
+      readonly kind: "settings";
+      readonly label: string;
+    };
+
+interface SesReadinessCheck {
+  readonly action?: SesReadinessAction;
+  readonly detail: string;
+  readonly id: "domain" | "sns" | "bounce-preflight" | "postal-address";
+  readonly label: string;
+  readonly passed: boolean;
+}
+
+/** Evaluates the 4 readiness checks operators should complete before requesting Amazon SES production access. */
+export const buildSesReadinessChecks = ({
+  connection,
+  domains,
+  organization,
+}: {
+  readonly connection: SesConnection;
+  readonly domains: readonly SendingDomain[] | undefined;
+  readonly organization: Organization;
+}) => {
+  const fromDomain = domainOf(connection.from.email).toLowerCase();
+
+  const matchedDomain = domains?.find(
+    (entry) => entry.domain.toLowerCase() === fromDomain
+  );
+
+  const domainReady = matchedDomain?.check?.status === "ready";
+  const snsReady = connection.ses.snsConfirmedAt !== null;
+  const preflightReady = connection.ses.bouncePreflight?.status === "passed";
+
+  const postalAddressReady =
+    organization.postalAddress !== null &&
+    organization.postalAddress.trim() !== "";
+
+  let domainDetail = `Add ${fromDomain} in Domains and verify its DKIM and DMARC records.`;
+
+  let domainAction: SesReadinessAction | undefined = {
+    domain: fromDomain,
+    kind: "add-domain",
+    label: `Add ${fromDomain}`,
+  };
+
+  if (matchedDomain !== undefined && domainReady) {
+    domainDetail = `${matchedDomain.domain} passes DKIM and DMARC checks.`;
+    domainAction = undefined;
+  } else if (matchedDomain !== undefined) {
+    domainDetail = `${matchedDomain.domain} is added, but DKIM or DMARC still needs verification.`;
+    domainAction = {
+      domainId: matchedDomain.id,
+      kind: "view-domain",
+      label: "Check DNS records",
+    };
+  }
+
+  let preflightDetail =
+    "Run the bounce-loop preflight above to prove SNS bounces reach Mailquilt end to end.";
+
+  if (preflightReady) {
+    preflightDetail =
+      "A simulator bounce reached Mailquilt through your SNS topic.";
+  } else if (connection.ses.bouncePreflight?.status === "pending") {
+    preflightDetail =
+      "Probe sent to bounce@simulator.amazonses.com. Waiting for the SNS bounce notification.";
+  }
+
+  const domainCheck: SesReadinessCheck =
+    domainAction === undefined
+      ? {
+          detail: domainDetail,
+          id: "domain",
+          label: "Sending domain DKIM and DMARC ready",
+          passed: domainReady,
+        }
+      : {
+          action: domainAction,
+          detail: domainDetail,
+          id: "domain",
+          label: "Sending domain DKIM and DMARC ready",
+          passed: domainReady,
+        };
+
+  const postalCheck: SesReadinessCheck = postalAddressReady
+    ? {
+        detail: "Included automatically in every Campaign footer.",
+        id: "postal-address",
+        label: "Organization postal address configured",
+        passed: true,
+      }
+    : {
+        action: { kind: "settings", label: "Add postal address" },
+        detail: "Required for CAN-SPAM compliance and Campaign footers.",
+        id: "postal-address",
+        label: "Organization postal address configured",
+        passed: false,
+      };
+
+  const checks: readonly SesReadinessCheck[] = [
+    domainCheck,
+    {
+      detail: snsReady
+        ? "Mailquilt confirmed your SNS subscription for bounces and complaints."
+        : "Subscribe Mailquilt’s notifications URL to an SNS topic in this region.",
+      id: "sns",
+      label: "SNS bounce and complaint routing",
+      passed: snsReady,
+    },
+    {
+      detail: preflightDetail,
+      id: "bounce-preflight",
+      label: "Bounce-loop preflight verified",
+      passed: preflightReady,
+    },
+    postalCheck,
+  ];
+
+  return checks;
+};
+
+/** Formats an honest, 5-part AWS SES production-access request brief tailored to this Organization and connection. */
 export const buildSesProductionAccessTemplate = ({
+  bouncePreflightVerified = false,
   domain,
   organizationName,
+  postalAddress,
   region,
   snsConfigured,
 }: {
+  readonly bouncePreflightVerified?: boolean;
   readonly domain: string;
   readonly organizationName: string;
+  readonly postalAddress?: string | null;
   readonly region: string;
   readonly snsConfigured: boolean;
 }) => {
-  const bounceHandling = snsConfigured
-    ? "Amazon SNS bounce and complaint notifications are connected to Mailquilt, which automatically suppresses hard bounces and spam complaints before future sends."
-    : "Mailquilt automatically suppresses hard bounces and spam complaints once Amazon SNS notifications are connected to this provider connection.";
+  let bounceHandling =
+    "Mailquilt automatically suppresses hard bounces and spam complaints once Amazon SNS notifications are connected to this provider connection.";
+
+  if (snsConfigured && bouncePreflightVerified) {
+    bounceHandling =
+      "Amazon SNS bounce and complaint notifications are connected and end-to-end verified against bounce@simulator.amazonses.com. Mailquilt automatically suppresses hard bounces, spam complaints, and repeated soft bounces before future sends.";
+  } else if (snsConfigured) {
+    bounceHandling =
+      "Amazon SNS bounce and complaint notifications are connected to Mailquilt, which automatically suppresses hard bounces, spam complaints, and repeated soft bounces before future sends.";
+  }
+
+  const trimmedAddress = postalAddress?.trim() ?? "";
+
+  const addressLine =
+    trimmedAddress === ""
+      ? `Organization: ${organizationName}`
+      : `Organization: ${organizationName} (${trimmedAddress.replaceAll(/\r?\n/gu, ", ")})`;
 
   return [
+    `1. Mail type & sender details`,
     `Mail type: Transactional and marketing email for ${organizationName}`,
-    `Sending domain: ${domain}`,
+    `Sending domain: ${domain} (authenticated with DKIM and DMARC)`,
     `AWS region: ${sesRegionLabel(region)}`,
     "",
-    "How we collect recipient consent:",
-    `Recipients subscribe directly to ${organizationName} through our opt-in signup forms or existing customer relationships. Mailquilt supports double opt-in confirmation, and we do not use purchased or rented lists.`,
+    "2. How we collect recipient consent",
+    `Recipients opt in directly to ${organizationName} through our signup forms or existing customer relationships. Mailquilt supports double opt-in confirmation, and we never send to purchased, rented, or scraped lists.`,
     "",
-    "How we handle bounces, complaints, and unsubscribes:",
+    "3. How we handle bounces, complaints, and unsubscribes",
     bounceHandling,
-    "Every marketing campaign includes RFC 8058 one-click unsubscribe headers (List-Unsubscribe and List-Unsubscribe-Post) plus a visible footer unsubscribe link. Unsubscribe requests take effect immediately.",
+    "Every marketing campaign includes RFC 8058 one-click unsubscribe headers (List-Unsubscribe and List-Unsubscribe-Post) and a visible footer unsubscribe link. Unsubscribe requests take effect immediately.",
+    "",
+    "4. Sender identity & list hygiene",
+    addressLine,
+    "Campaigns also support automated bounce/complaint auto-pause guardrails and sample-first sending before full list delivery.",
+    "",
+    "5. Before you submit in AWS (do not paste this note into the AWS form)",
+    "- Pricing default: AWS defaults new SES accounts to SES Essentials ($0.16 per 1,000 emails). Switch to À-la-carte ($0.10 per 1,000 emails) in the SES pricing step if you do not need AWS Virtual Deliverability Manager.",
+    "- Review time: AWS Trust & Safety reviews production-access requests in up to 96 hours (often within 24 hours when DNS, SNS, and consent details are complete).",
   ].join("\n");
 };
 
-/** Copies an AWS SES production-access request template to the clipboard and shows feedback. */
+/** Copies the 5-part AWS SES production-access request brief to the clipboard and shows feedback. */
 export const copySesRequestTemplate = async ({
+  bouncePreflightVerified = false,
   domain,
   hasPreview = true,
   organizationName,
+  postalAddress,
   region,
   snsConfigured,
   toasts,
 }: {
+  readonly bouncePreflightVerified?: boolean;
   readonly domain: string;
   readonly hasPreview?: boolean;
   readonly organizationName: string;
+  readonly postalAddress?: string | null;
   readonly region: string;
   readonly snsConfigured: boolean;
   readonly toasts: ReturnType<typeof useConfirmationToast>;
 }) => {
   const text = buildSesProductionAccessTemplate({
+    bouncePreflightVerified,
     domain,
     organizationName,
+    postalAddress,
     region,
     snsConfigured,
   });
@@ -76,16 +294,17 @@ export const copySesRequestTemplate = async ({
   try {
     await navigator.clipboard.writeText(text);
     toasts.add({
-      description: "Paste it into the AWS SES production access request form.",
-      title: "AWS request template copied",
+      description:
+        "Paste parts 1 to 4 into the AWS SES production access form, and check part 5 for pricing.",
+      title: "AWS support brief copied",
     });
 
     return true;
   } catch {
     toasts.add({
       description: hasPreview
-        ? "Your browser blocked clipboard access. Expand Preview request template to copy it manually."
-        : "Your browser blocked clipboard access. Open Providers to view and copy the request template.",
+        ? "Your browser blocked clipboard access. Expand Preview 5-part AWS brief to copy it manually."
+        : "Your browser blocked clipboard access. Open Providers to view and copy the request brief.",
       title: "Couldn’t reach the clipboard",
     });
 

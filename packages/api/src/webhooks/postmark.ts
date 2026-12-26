@@ -20,6 +20,19 @@ const WEBHOOK_SECRET_HEADER = "x-mailquilt-webhook-secret";
 const answer = (status: number, text: string) =>
   HttpServerResponse.text(text, { status });
 
+const hasUnsupportedContentEncoding = (header: string | undefined) => {
+  if (header === undefined) {
+    return false;
+  }
+
+  const tokens = header
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter((part) => part.length > 0);
+
+  return tokens.some((encoding) => encoding !== "identity");
+};
+
 const receive = Effect.gen(function* receivePostmarkWebhook() {
   const token = yield* tokenParam;
 
@@ -36,6 +49,22 @@ const receive = Effect.gen(function* receivePostmarkWebhook() {
   }
 
   const request = yield* HttpServerRequest.HttpServerRequest;
+
+  if (hasUnsupportedContentEncoding(request.headers["content-encoding"])) {
+    yield* Effect.logWarning(
+      "Refused a compressed Postmark webhook request",
+      scrubLogText(request.headers["content-encoding"] ?? "")
+    );
+
+    return yield* HttpServerResponse.json(
+      {
+        error: "UnsupportedMediaType",
+        message:
+          "Compressed request bodies are not supported for Postmark webhooks.",
+      },
+      { status: 415 }
+    ).pipe(Effect.orDie);
+  }
 
   const secretHeader = request.headers[WEBHOOK_SECRET_HEADER];
 

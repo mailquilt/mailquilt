@@ -19,7 +19,8 @@ import { addReadySendingDomain } from "./ready-sending-domain.ts";
 const postPostmarkWebhook = (
   url: string,
   body: string,
-  secretHeader?: string
+  secretHeader?: string,
+  options: { readonly deliver?: boolean } = {}
 ) =>
   Effect.gen(function* postWebhook() {
     const fetch = yield* AppFetch;
@@ -41,6 +42,10 @@ const postPostmarkWebhook = (
     );
 
     assertWebhookSecurityHeaders(response.headers);
+
+    if (response.status === 200 && options.deliver !== false) {
+      yield* (yield* QueueWorker).deliverFeedback;
+    }
 
     return response.status;
   });

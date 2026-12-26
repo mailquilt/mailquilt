@@ -744,6 +744,7 @@ export {
 
 export type {
   SesAuthMode,
+  SesEnforcementStatus,
   SmtpSecurity,
 } from "./providers/provider-connection.ts";
 
@@ -837,6 +838,9 @@ export {
 } from "./providers/provider-inspection.ts";
 
 export {
+  SES_BOUNCE_PREFLIGHT_LIMIT,
+  SES_BOUNCE_SIMULATOR_ADDRESS,
+  SesBouncePreflightResult,
   SesConnection,
   SesNotificationsUrl,
 } from "./providers/ses-connection.ts";
@@ -1087,6 +1091,8 @@ export {
   providerTestEmailContent,
   securityAlertEmailContent,
   securityAlertEmailSubject,
+  sesHealthAlertEmailContent,
+  sesHealthAlertEmailSubject,
   systemMailerTestEmailContent,
   TEST_EMAIL_LIMIT,
   TEST_EMAIL_SUBJECT,

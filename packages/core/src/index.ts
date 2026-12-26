@@ -234,6 +234,14 @@ export { Scheduler } from "./queue/scheduler.ts";
 
 export { ProcessContactImport } from "./contacts/process-contact-import.ts";
 
+export { ProcessProviderFeedback } from "./delivery/provider-feedback-job.ts";
+
+export { dispatchDueSesHealthPolls } from "./providers/ses/ses-health.ts";
+
+export type { DueSesHealthPoll } from "./providers/ses/ses-health.ts";
+
+export { PollSesAccountHealth } from "./providers/ses/ses-health-job.ts";
+
 export { PollSmtpBounceMailbox } from "./providers/smtp/poll-smtp-bounce-mailbox.ts";
 
 export {
@@ -614,6 +622,7 @@ export type {
 export { SesProvider } from "./providers/ses/ses-provider.ts";
 
 export type {
+  SesAccountHealthSnapshot,
   SesAccountInput,
   SesSettings,
 } from "./providers/ses/ses-provider.ts";
@@ -636,6 +645,7 @@ export {
   makeTransactionalDefault,
   ProviderConnections,
   removeSmtpWebhookSigningSecret,
+  runSesBouncePreflight,
   saveMailgunWebhookSigningKey,
   savePostmarkWebhookSecret,
   saveSendGridWebhookPublicKey,

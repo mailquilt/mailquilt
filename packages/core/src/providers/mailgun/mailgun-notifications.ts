@@ -7,11 +7,9 @@ import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { Digest } from "effect/crypto";
 
-import {
-  DeliveryFeedback,
-  notifyOwnersCampaignAutoPaused,
-} from "../../delivery/delivery-feedback.ts";
+import { ProcessProviderFeedback } from "../../delivery/provider-feedback-job.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
+import { Queue } from "../../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { encodeUtf8 } from "../../shared/utf8.ts";
 import { ProviderConnections } from "../provider-connections.ts";
@@ -123,7 +121,7 @@ export const receiveMailgunNotification = (
     // WARNING: Mailgun signs only `${timestamp}${token}` (not `event-data`), so every verified signature token is claimed even for ignored events to block swapped-payload replays.
     const connections = yield* ProviderConnections;
     const mailgun = yield* MailgunProvider;
-    const feedback = yield* DeliveryFeedback;
+    const queue = yield* Queue;
     const now = yield* DateTime.now;
 
     const loadWebhookKey =
@@ -190,31 +188,34 @@ export const receiveMailgunNotification = (
 
     if (Option.isNone(verified.feedback)) {
       if (signatureClaim !== undefined) {
-        const signatureFresh = yield* feedback
-          .claimMessage(signatureClaim)
-          .pipe(inOrganizationOf(target));
-
-        if (!signatureFresh) {
-          yield* Effect.logWarning(
-            "Mailgun webhook signature token was already used; ignoring replay"
-          );
-        }
+        yield* queue.enqueue([
+          new ProcessProviderFeedback({
+            additionalClaims: [signatureClaim],
+            items: [],
+            organizationId: target.organizationId,
+          }),
+        ]);
       }
 
       return;
     }
 
-    const autoPaused = yield* feedback
-      .record(
-        { expiresAt, id: `mailgun:${verified.eventId}` },
-        verified.feedback.value,
-        signatureClaim === undefined ? undefined : [signatureClaim]
-      )
-      .pipe(inOrganizationOf(target));
+    const items = [
+      {
+        feedback: verified.feedback.value,
+        message: { expiresAt, id: `mailgun:${verified.eventId}` },
+      },
+    ];
 
-    if (Option.isSome(autoPaused)) {
-      yield* notifyOwnersCampaignAutoPaused(autoPaused.value).pipe(
-        inOrganizationOf(target)
-      );
-    }
+    yield* queue.enqueue([
+      new ProcessProviderFeedback(
+        signatureClaim === undefined
+          ? { items, organizationId: target.organizationId }
+          : {
+              additionalClaims: [signatureClaim],
+              items,
+              organizationId: target.organizationId,
+            }
+      ),
+    ]);
   });

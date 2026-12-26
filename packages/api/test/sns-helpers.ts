@@ -4,7 +4,7 @@ import { Effect, Redacted } from "effect";
 import { ownOrganization } from "./accounts.ts";
 import { newList } from "./campaign-emails.ts";
 import { assertWebhookSecurityHeaders } from "./delivery-helpers.ts";
-import { AppFetch, SnsSigner } from "./harness.ts";
+import { AppFetch, QueueWorker, SnsSigner } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 
 export const SES_ACCOUNT = {
@@ -36,7 +36,11 @@ export const notification = (message: string, timestamp = new Date()) =>
     Type: "Notification",
   }) satisfies UnsignedSnsMessage;
 
-export const postSesWebhookBody = (url: string, body: string) =>
+export const postSesWebhookBody = (
+  url: string,
+  body: string,
+  options: { readonly deliver?: boolean } = {}
+) =>
   Effect.gen(function* postBody() {
     const fetch = yield* AppFetch;
 
@@ -53,14 +57,26 @@ export const postSesWebhookBody = (url: string, body: string) =>
 
     assertWebhookSecurityHeaders(response.headers);
 
+    if (response.status === 200 && options.deliver !== false) {
+      yield* (yield* QueueWorker).deliverFeedback;
+    }
+
     return response.status;
   });
 
-export const postSignedSns = (url: string, message: UnsignedSnsMessage) =>
+export const postSignedSns = (
+  url: string,
+  message: UnsignedSnsMessage,
+  options: { readonly deliver?: boolean } = {}
+) =>
   Effect.gen(function* postSigned() {
     const signer = yield* SnsSigner;
 
-    return yield* postSesWebhookBody(url, JSON.stringify(signer.sign(message)));
+    return yield* postSesWebhookBody(
+      url,
+      JSON.stringify(signer.sign(message)),
+      options
+    );
   });
 
 export const sesSetup = Effect.gen(function* setUpSesOrganization() {

@@ -4,6 +4,7 @@ import { SendDeferred, SesProvider, SesSetupConfig } from "@repo/core";
 import type {
   HostedAwsCredentials,
   OutgoingEmail,
+  SesAccountHealthSnapshot,
   SesSettings,
 } from "@repo/core";
 import type {
@@ -156,6 +157,7 @@ const sendEmailRequest = (
 const Sent = Schema.Struct({ MessageId: Schema.String });
 
 const Account = Schema.Struct({
+  EnforcementStatus: Schema.optionalKey(Schema.String),
   ProductionAccessEnabled: Schema.optionalKey(Schema.Boolean),
   SendQuota: Schema.Struct({
     Max24HourSend: Schema.optionalKey(Schema.Number),
@@ -164,6 +166,14 @@ const Account = Schema.Struct({
   }),
   SendingEnabled: Schema.optionalKey(Schema.Boolean),
 });
+
+const parseEnforcementStatus = (raw: string | undefined) => {
+  if (raw === "HEALTHY" || raw === "PROBATION" || raw === "SHUTDOWN") {
+    return raw;
+  }
+
+  return null;
+};
 
 const IdentityListResponse = Schema.Struct({
   EmailIdentities: Schema.optionalKey(
@@ -1118,6 +1128,30 @@ export const sesProviderLayer = Layer.effect(
       });
 
     return {
+      accountHealth: (settings) =>
+        request(settings, "GET", ACCOUNT_PATH).pipe(
+          Effect.flatMap((response) => {
+            if (response.status >= 200 && response.status < 300) {
+              return decodeBoundedJson(response, decodeAccountJson);
+            }
+
+            return drainResponse(response).pipe(
+              Effect.andThen(Effect.fail("non-ok" as const))
+            );
+          }),
+          Effect.map((account) =>
+            Option.some({
+              enforcementStatus: parseEnforcementStatus(
+                account.EnforcementStatus
+              ),
+              productionAccessEnabled: account.ProductionAccessEnabled ?? null,
+              sendingEnabled: account.SendingEnabled ?? null,
+            } satisfies SesAccountHealthSnapshot)
+          ),
+          Effect.timeout(REQUEST_TIMEOUT),
+          Effect.orElseSucceed(() => Option.none<SesAccountHealthSnapshot>())
+        ),
+
       createDomainIdentity: (settings, domain, mailFromSubdomain) =>
         Effect.gen(function* createDomainIdentity() {
           const response = yield* request(
@@ -1279,6 +1313,9 @@ export const sesProviderLayer = Layer.effect(
 
           return {
             canListIdentities,
+            enforcementStatus: parseEnforcementStatus(
+              account.EnforcementStatus
+            ),
             identities,
             max24HourSend: account.SendQuota.Max24HourSend ?? 0,
             maxSendRate: account.SendQuota.MaxSendRate,

@@ -124,8 +124,12 @@ const makeCorePorts = (
             provider: "ses",
             ses: {
               ...connection.ses,
+              bouncePreflight: null,
+              enforcementStatus: connection.ses.enforcementStatus ?? null,
+              healthCheckedAt: connection.ses.healthCheckedAt ?? null,
               productionAccessEnabled:
                 connection.ses.productionAccessEnabled ?? null,
+              sendingEnabled: connection.ses.sendingEnabled ?? null,
               snsConfirmedAt: connection.ses.snsConfirmedAt ?? null,
             },
           });
@@ -199,6 +203,7 @@ const makeCorePorts = (
 
           return {
             canListIdentities: true,
+            enforcementStatus: "HEALTHY" as const,
             identities: [],
             max24HourSend: 50_000,
             maxSendRate: 14,

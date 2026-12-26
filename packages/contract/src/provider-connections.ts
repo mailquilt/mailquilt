@@ -30,6 +30,7 @@ import {
   SendGridNotificationsUrl,
   SendGridWebhookPublicKeyInput,
   SendGridWebhookSetupResult,
+  SesBouncePreflightResult,
   SesConfigurationSetName,
   SesCreatedIdentity,
   SesCredentials,
@@ -413,6 +414,26 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         ],
         params: connectionParams,
         success: ProviderConnectionSchema,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "runSesBouncePreflight",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/ses-bounce-preflight",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationSuspendedError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          ProviderConnectionNotFoundError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: SesBouncePreflightResult,
       }
     )
   )

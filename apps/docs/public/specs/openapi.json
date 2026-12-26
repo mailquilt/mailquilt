@@ -14594,6 +14594,152 @@
         "description": "Sets this Provider Connection as the Organization's default for Transactional Messages. Requires admin or owner role and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/provider-connections/{providerConnectionId}/ses-bounce-preflight": {
+      "post": {
+        "tags": ["providerConnections"],
+        "operationId": "providerConnections.runSesBouncePreflight",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "providerConnectionId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Provider Connection identifier (`pcn_…`).",
+            "example": "pcn_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SesBouncePreflightResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SesBouncePreflightResultEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ProviderConnectionNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderConnectionNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "SendFailed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendFailedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Run SES bounce-loop preflight",
+        "description": "Sends a signed probe email through an Amazon SES Provider Connection to bounce@simulator.amazonses.com and records pending preflight state until the resulting SNS bounce lands in Mailquilt's feedback pipeline. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/provider-connections/{providerConnectionId}/ses-notifications-url": {
       "get": {
         "tags": ["providerConnections"],
@@ -16590,6 +16736,17 @@
                         "canListIdentities": {
                           "type": "boolean"
                         },
+                        "enforcementStatus": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": ["HEALTHY", "PROBATION", "SHUTDOWN"]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "identities": {
                           "type": "array",
                           "items": {
@@ -16700,6 +16857,7 @@
                       },
                       "required": [
                         "canListIdentities",
+                        "enforcementStatus",
                         "identities",
                         "max24HourSend",
                         "maxSendRate",
@@ -36926,6 +37084,20 @@
         "additionalProperties": false,
         "description": "Ses Notifications Url schema."
       },
+      "SesBouncePreflightResultEncoded": {
+        "type": "object",
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/SesConnectionEncoded"
+          },
+          "messageId": {
+            "type": "string"
+          }
+        },
+        "required": ["connection", "messageId"],
+        "additionalProperties": false,
+        "description": "Ses Bounce Preflight Result schema."
+      },
       "SesConnectionEncoded": {
         "type": "object",
         "properties": {
@@ -36988,7 +37160,59 @@
                 "type": "string",
                 "enum": ["access-key", "iam-role"]
               },
+              "bouncePreflight": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "confirmedAt": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "startedAt": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": ["pending", "passed", "failed"]
+                      }
+                    },
+                    "required": ["confirmedAt", "startedAt", "status"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "configurationSetName": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "enforcementStatus": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["HEALTHY", "PROBATION", "SHUTDOWN"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "healthCheckedAt": {
                 "anyOf": [
                   {
                     "type": "string"
@@ -37021,6 +37245,16 @@
                   }
                 ]
               },
+              "sendingEnabled": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "snsConfirmedAt": {
                 "anyOf": [
                   {
@@ -37034,10 +37268,14 @@
             },
             "required": [
               "authMode",
+              "bouncePreflight",
               "configurationSetName",
+              "enforcementStatus",
+              "healthCheckedAt",
               "productionAccessEnabled",
               "region",
               "roleArn",
+              "sendingEnabled",
               "snsConfirmedAt"
             ],
             "additionalProperties": false

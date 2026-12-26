@@ -45,6 +45,7 @@ import {
   CampaignDispatchLaneResolver,
   createContactEventPartitions,
   createDeliveryEventPartitions,
+  dispatchDueSesHealthPolls,
   dispatchDueSmtpBouncePolls,
   handleQueueMessage,
   ImageCache,
@@ -127,6 +128,12 @@ export const CAMPAIGN_SCALE_QUEUE = "send-campaign-scale";
 
 export const CAMPAIGN_QUEUE = "send-campaign";
 
+export const WEBHOOK_FEEDBACK_QUEUE = "webhook-feedback";
+
+export const POLL_SES_HEALTH_QUEUE = "poll-ses-health";
+
+export const SES_HEALTH_SCHEDULER_QUEUE = "schedule-ses-health-polls";
+
 export const POLL_SMTP_BOUNCES_QUEUE = "poll-smtp-bounces";
 
 export const SMTP_BOUNCE_SCHEDULER_QUEUE = "schedule-smtp-bounce-polls";
@@ -171,6 +178,16 @@ const QUEUE_MAINTENANCE_INTERVAL_SECONDS = 300;
 
 export const POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY = 2;
 
+export const WEBHOOK_FEEDBACK_QUEUE_CONCURRENCY = 8;
+
+export const WEBHOOK_FEEDBACK_QUEUE_GROUP_CONCURRENCY = 4;
+
+export const POLL_SES_HEALTH_QUEUE_CONCURRENCY = 2;
+
+export const POLL_SES_HEALTH_QUEUE_GROUP_CONCURRENCY = 1;
+
+export const SES_HEALTH_SCHEDULER_QUEUE_CONCURRENCY = 1;
+
 export const POLL_SMTP_BOUNCES_QUEUE_GROUP_CONCURRENCY = 1;
 
 export const SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY = 1;
@@ -209,6 +226,8 @@ const TRANSACTIONAL_EXPIRES_IN_SECONDS =
 const HEARTBEAT_SECONDS = 30;
 
 const EVERY_DAY_AT_3_UTC = "0 3 * * *";
+
+const EVERY_HOUR = "0 * * * *";
 
 const EVERY_TWO_MINUTES = "*/2 * * * *";
 
@@ -270,6 +289,35 @@ export const POLL_SMTP_BOUNCES_QUEUE_OPTIONS = {
   deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   policy: "stately" as const,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const WEBHOOK_FEEDBACK_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
+  expireInSeconds: TRANSACTIONAL_EXPIRES_IN_SECONDS,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const POLL_SES_HEALTH_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  policy: "stately" as const,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const SES_HEALTH_SCHEDULER_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
   retryDelay: QUEUE_RETRY_DELAY_SECONDS,
   retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
@@ -878,8 +926,11 @@ const toUpdateQueueOptions = (
     | (typeof AUTOMATION_QUEUE_OPTIONS & { readonly notify: boolean })
     | (typeof CAMPAIGN_SCALE_QUEUE_OPTIONS & { readonly notify: boolean })
     | (typeof CAMPAIGN_QUEUE_OPTIONS & { readonly notify: boolean })
+    | (typeof WEBHOOK_FEEDBACK_QUEUE_OPTIONS & { readonly notify: boolean })
     | typeof CAMPAIGN_QUEUE_OPTIONS
     | typeof MAINTENANCE_QUEUE_OPTIONS
+    | typeof POLL_SES_HEALTH_QUEUE_OPTIONS
+    | typeof SES_HEALTH_SCHEDULER_QUEUE_OPTIONS
     | typeof POLL_SMTP_BOUNCES_QUEUE_OPTIONS
     | typeof SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS
     | typeof PRUNE_SNS_MESSAGES_QUEUE_OPTIONS
@@ -955,6 +1006,12 @@ export const acquireBoss = <T extends BossLifecycle>(
           { ...CAMPAIGN_SCALE_QUEUE_OPTIONS, notify: listenNotify },
         ],
         [CAMPAIGN_QUEUE, { ...CAMPAIGN_QUEUE_OPTIONS, notify: listenNotify }],
+        [
+          WEBHOOK_FEEDBACK_QUEUE,
+          { ...WEBHOOK_FEEDBACK_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [POLL_SES_HEALTH_QUEUE, POLL_SES_HEALTH_QUEUE_OPTIONS],
+        [SES_HEALTH_SCHEDULER_QUEUE, SES_HEALTH_SCHEDULER_QUEUE_OPTIONS],
         [POLL_SMTP_BOUNCES_QUEUE, POLL_SMTP_BOUNCES_QUEUE_OPTIONS],
         [SMTP_BOUNCE_SCHEDULER_QUEUE, SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS],
         [PRUNE_SNS_MESSAGES_QUEUE, PRUNE_SNS_MESSAGES_QUEUE_OPTIONS],
@@ -1221,6 +1278,14 @@ const queueFor = (
     return Effect.succeed(AUTOMATION_QUEUE);
   }
 
+  if (message._tag === "ProcessProviderFeedback") {
+    return Effect.succeed(WEBHOOK_FEEDBACK_QUEUE);
+  }
+
+  if (message._tag === "PollSesAccountHealth") {
+    return Effect.succeed(POLL_SES_HEALTH_QUEUE);
+  }
+
   if (message._tag === "PollSmtpBounceMailbox") {
     return Effect.succeed(POLL_SMTP_BOUNCES_QUEUE);
   }
@@ -1307,7 +1372,10 @@ export const PgBossQueueLive = Layer.effectContext(
                 payload.priority = BULK_CONFIRMATION_PRIORITY;
               }
 
-              if (message._tag === "PollSmtpBounceMailbox") {
+              if (
+                message._tag === "PollSmtpBounceMailbox" ||
+                message._tag === "PollSesAccountHealth"
+              ) {
                 payload.singletonKey = message.providerConnectionId;
               }
 
@@ -1338,6 +1406,8 @@ export const PgBossQueueLive = Layer.effectContext(
           AUTOMATION_QUEUE,
           CAMPAIGN_SCALE_QUEUE,
           CAMPAIGN_QUEUE,
+          WEBHOOK_FEEDBACK_QUEUE,
+          POLL_SES_HEALTH_QUEUE,
           POLL_SMTP_BOUNCES_QUEUE,
         ] as const;
 
@@ -2265,6 +2335,22 @@ export const makeQueueWorkersLive = (options?: {
           concurrency.campaign
         ),
       });
+      yield* registerMessageWorker(WEBHOOK_FEEDBACK_QUEUE, {
+        burstWhenBatchFull: true,
+        localConcurrency: WEBHOOK_FEEDBACK_QUEUE_CONCURRENCY,
+        localGroupConcurrency: Math.min(
+          WEBHOOK_FEEDBACK_QUEUE_GROUP_CONCURRENCY,
+          WEBHOOK_FEEDBACK_QUEUE_CONCURRENCY
+        ),
+      });
+      yield* registerMessageWorker(POLL_SES_HEALTH_QUEUE, {
+        burstWhenBatchFull: true,
+        localConcurrency: POLL_SES_HEALTH_QUEUE_CONCURRENCY,
+        localGroupConcurrency: Math.min(
+          POLL_SES_HEALTH_QUEUE_GROUP_CONCURRENCY,
+          POLL_SES_HEALTH_QUEUE_CONCURRENCY
+        ),
+      });
       yield* registerMessageWorker(POLL_SMTP_BOUNCES_QUEUE, {
         burstWhenBatchFull: true,
         localConcurrency: POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
@@ -2275,6 +2361,48 @@ export const makeQueueWorkersLive = (options?: {
       });
       yield* registerMessageWorker(LEGACY_MESSAGES_QUEUE, {
         localConcurrency: LEGACY_MESSAGES_QUEUE_CONCURRENCY,
+      });
+
+      const sesHealthSchedulerId = yield* Effect.promise(() =>
+        boss.work(
+          SES_HEALTH_SCHEDULER_QUEUE,
+          workOptionsFor({
+            burstWhenBatchFull: true,
+            localConcurrency: SES_HEALTH_SCHEDULER_QUEUE_CONCURRENCY,
+            pollingIntervalSeconds: options?.pollingIntervalSeconds,
+          }),
+          async (jobs) => {
+            await Promise.all(
+              jobs.map((job) =>
+                run(
+                  withQueueJobMetrics(
+                    SES_HEALTH_SCHEDULER_QUEUE,
+                    dispatchDueSesHealthPolls.pipe(
+                      Effect.tapCause((cause) =>
+                        Effect.logError(
+                          "Failed to dispatch due Amazon SES account health polls"
+                        ).pipe(
+                          Effect.annotateLogs({
+                            jobId: job.id,
+                            queue: SES_HEALTH_SCHEDULER_QUEUE,
+                            reason: failureReason(cause),
+                          })
+                        )
+                      ),
+                      Effect.asVoid
+                    )
+                  ),
+                  { signal: combineJobSignal(job.signal) }
+                )
+              )
+            );
+          }
+        )
+      );
+
+      registeredWorkers.push({
+        id: sesHealthSchedulerId,
+        queueName: SES_HEALTH_SCHEDULER_QUEUE,
       });
 
       const bounceSchedulerId = yield* Effect.promise(() =>
@@ -2389,6 +2517,12 @@ export const makeQueueWorkersLive = (options?: {
         id: maintenanceId,
         queueName: MAINTENANCE_QUEUE,
       });
+
+      yield* Effect.promise(() =>
+        boss.schedule(SES_HEALTH_SCHEDULER_QUEUE, EVERY_HOUR, null, {
+          missed: "once",
+        })
+      );
 
       yield* Effect.promise(() =>
         boss.schedule(SMTP_BOUNCE_SCHEDULER_QUEUE, EVERY_TWO_MINUTES, null, {

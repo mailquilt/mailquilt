@@ -1,0 +1,571 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "2b44757b-d743-4cbe-b0f8-aa7f67130d94",
+  "prevIds": [
+    "2f0ee7a0-6cad-47f1-8120-8163171e0a13"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_enforcement_status"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_enforcement_status",
+        "n|col|public.provider_connections.ses_enforcement_status",
+        "e|col|public.provider_connections.ses_enforcement_status"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_sending_enabled"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_sending_enabled",
+        "n|col|public.provider_connections.ses_sending_enabled",
+        "e|col|public.provider_connections.ses_sending_enabled"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_health_checked_at"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_health_checked_at",
+        "n|col|public.provider_connections.ses_health_checked_at",
+        "e|col|public.provider_connections.ses_health_checked_at"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_health_alerted_status"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_health_alerted_status",
+        "n|col|public.provider_connections.ses_health_alerted_status",
+        "e|col|public.provider_connections.ses_health_alerted_status"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_bounce_preflight_status"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_bounce_preflight_status",
+        "n|col|public.provider_connections.ses_bounce_preflight_status",
+        "e|col|public.provider_connections.ses_bounce_preflight_status"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_bounce_preflight_message_id"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_bounce_preflight_message_id",
+        "n|col|public.provider_connections.ses_bounce_preflight_message_id",
+        "e|col|public.provider_connections.ses_bounce_preflight_message_id"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_bounce_preflight_started_at"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_bounce_preflight_started_at",
+        "n|col|public.provider_connections.ses_bounce_preflight_started_at",
+        "e|col|public.provider_connections.ses_bounce_preflight_started_at"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_bounce_preflight_confirmed_at"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_bounce_preflight_confirmed_at",
+        "n|col|public.provider_connections.ses_bounce_preflight_confirmed_at",
+        "e|col|public.provider_connections.ses_bounce_preflight_confirmed_at"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "provider_connections",
+        "provider_connections_ses_preflight_message_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.provider_connections_ses_preflight_message_id_idx",
+        "n|idx|public.provider_connections_ses_preflight_message_id_idx",
+        "e|idx|public.provider_connections_ses_preflight_message_id_idx",
+        "n|rel|public.provider_connections_ses_preflight_message_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.organization_id",
+        "n|col|public.provider_connections.ses_bounce_preflight_message_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "provider_connections",
+        "provider_connections_ses_health_poll_idx"
+      ],
+      "writes": [
+        "s|idx|public.provider_connections_ses_health_poll_idx",
+        "n|idx|public.provider_connections_ses_health_poll_idx",
+        "e|idx|public.provider_connections_ses_health_poll_idx",
+        "n|rel|public.provider_connections_ses_health_poll_idx"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.ses_health_checked_at",
+        "n|col|public.provider_connections.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_connections"
+      ],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_ses_enforcement_status_check",
+        "n|ck|public.provider_connections.provider_connections_ses_enforcement_status_check",
+        "e|ck|public.provider_connections.provider_connections_ses_enforcement_status_check",
+        "n|con|public.provider_connections.provider_connections_ses_enforcement_status_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.ses_enforcement_status",
+        "n|col|public.provider_connections.provider"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_connections"
+      ],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_ses_health_alerted_status_check",
+        "n|ck|public.provider_connections.provider_connections_ses_health_alerted_status_check",
+        "e|ck|public.provider_connections.provider_connections_ses_health_alerted_status_check",
+        "n|con|public.provider_connections.provider_connections_ses_health_alerted_status_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.ses_health_alerted_status",
+        "n|col|public.provider_connections.provider"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_connections"
+      ],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_ses_health_provider_check",
+        "n|ck|public.provider_connections.provider_connections_ses_health_provider_check",
+        "e|ck|public.provider_connections.provider_connections_ses_health_provider_check",
+        "n|con|public.provider_connections.provider_connections_ses_health_provider_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.provider",
+        "n|col|public.provider_connections.ses_sending_enabled",
+        "n|col|public.provider_connections.ses_health_checked_at"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_connections"
+      ],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_ses_bounce_preflight_status_check",
+        "n|ck|public.provider_connections.provider_connections_ses_bounce_preflight_status_check",
+        "e|ck|public.provider_connections.provider_connections_ses_bounce_preflight_status_check",
+        "n|con|public.provider_connections.provider_connections_ses_bounce_preflight_status_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.ses_bounce_preflight_status",
+        "n|col|public.provider_connections.provider"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_connections"
+      ],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_ses_bounce_preflight_pair_check",
+        "n|ck|public.provider_connections.provider_connections_ses_bounce_preflight_pair_check",
+        "e|ck|public.provider_connections.provider_connections_ses_bounce_preflight_pair_check",
+        "n|con|public.provider_connections.provider_connections_ses_bounce_preflight_pair_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.ses_bounce_preflight_status",
+        "n|col|public.provider_connections.ses_bounce_preflight_started_at",
+        "n|col|public.provider_connections.ses_bounce_preflight_confirmed_at"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_connections"
+      ],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_ses_bounce_preflight_provider_check",
+        "n|ck|public.provider_connections.provider_connections_ses_bounce_preflight_provider_check",
+        "e|ck|public.provider_connections.provider_connections_ses_bounce_preflight_provider_check",
+        "n|con|public.provider_connections.provider_connections_ses_bounce_preflight_provider_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.provider",
+        "n|col|public.provider_connections.ses_bounce_preflight_message_id",
+        "n|col|public.provider_connections.ses_bounce_preflight_started_at",
+        "n|col|public.provider_connections.ses_bounce_preflight_confirmed_at"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_enforcement_status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_sending_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_health_checked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_health_alerted_status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_bounce_preflight_status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_bounce_preflight_message_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_bounce_preflight_started_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_bounce_preflight_confirmed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_ses_preflight_message_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "ses_bounce_preflight_message_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"ses_bounce_preflight_message_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_ses_health_poll_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "ses_health_checked_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"provider\" = 'ses'",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_ses_enforcement_status_check",
+        "value": "\"ses_enforcement_status\" is null or (\"provider\" = 'ses' and \"ses_enforcement_status\" in ('HEALTHY', 'PROBATION', 'SHUTDOWN'))",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_ses_health_alerted_status_check",
+        "value": "\"ses_health_alerted_status\" is null or (\"provider\" = 'ses' and \"ses_health_alerted_status\" in ('PROBATION', 'SHUTDOWN', 'SENDING_DISABLED'))",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_ses_health_provider_check",
+        "value": "\"provider\" = 'ses' or (\"ses_sending_enabled\" is null and \"ses_health_checked_at\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_ses_bounce_preflight_status_check",
+        "value": "\"ses_bounce_preflight_status\" is null or (\"provider\" = 'ses' and \"ses_bounce_preflight_status\" in ('pending', 'passed', 'failed'))",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_ses_bounce_preflight_pair_check",
+        "value": "(\"ses_bounce_preflight_status\" is null) = (\"ses_bounce_preflight_started_at\" is null) and ((\"ses_bounce_preflight_status\" is not null and \"ses_bounce_preflight_status\" = 'passed') = (\"ses_bounce_preflight_confirmed_at\" is not null))",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_ses_bounce_preflight_provider_check",
+        "value": "\"provider\" = 'ses' or (\"ses_bounce_preflight_message_id\" is null and \"ses_bounce_preflight_started_at\" is null and \"ses_bounce_preflight_confirmed_at\" is null)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

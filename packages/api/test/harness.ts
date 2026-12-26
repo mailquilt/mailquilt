@@ -15,6 +15,7 @@ import {
   DeliveryEventPartitions,
   DeliveryFeedback,
   deploymentModeLayer,
+  dispatchDueSesHealthPolls,
   handleQueueMessage,
   HoneypotCaptchaLive,
   MetricsConfig,
@@ -393,7 +394,17 @@ export const QueueWorker = Context.Service<{
     readonly QueueMessage[],
     BatchDeferred | BatchStillSending
   >;
+  /** Handles only due `ProcessProviderFeedback` messages without touching other queued jobs (e.g. in-flight Campaign batches). */
+  readonly deliverFeedback: Effect.Effect<
+    readonly QueueMessage[],
+    BatchDeferred | BatchStillSending
+  >;
+  /** Dispatches due hourly SES `GetAccount` health poll jobs into the in-process queue. */
+  readonly dispatchSesHealthPolls: Effect.Effect<number>;
 }>("test/QueueWorker");
+
+/** Service identifier type for `QueueWorker`. */
+export type QueueWorkerId = Context.Service.Identifier<typeof QueueWorker>;
 
 const queueWorker = (ports: Context.Context<DatabasePorts | Fakes>) => {
   const deliver = (message: QueueMessage, attempt = 1) =>
@@ -417,7 +428,32 @@ const queueWorker = (ports: Context.Context<DatabasePorts | Fakes>) => {
     return handled;
   });
 
-  return { deliver, deliverAll };
+  const deliverFeedback = Effect.gen(function* deliverProviderFeedback() {
+    const handled: QueueMessage[] = [];
+
+    let messages = yield* inbox.takeWhere(
+      (message) => message._tag === "ProcessProviderFeedback"
+    );
+
+    while (messages.length > 0) {
+      yield* pipe(
+        messages,
+        Effect.forEach((message) => deliver(message))
+      );
+      handled.push(...messages);
+      messages = yield* inbox.takeWhere(
+        (message) => message._tag === "ProcessProviderFeedback"
+      );
+    }
+
+    return handled;
+  });
+
+  const dispatchSesHealthPolls = dispatchDueSesHealthPolls.pipe(
+    Effect.provideContext(ports)
+  );
+
+  return { deliver, deliverAll, deliverFeedback, dispatchSesHealthPolls };
 };
 
 /** The signed-in instance admin's session cookie; empty on a fresh install, which has no instance admin. */

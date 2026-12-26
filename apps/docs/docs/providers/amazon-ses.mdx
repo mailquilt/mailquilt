@@ -100,9 +100,22 @@ Then in **Deliverability → Providers → Connect a provider → Amazon SES**:
 4. Enter **Name**, optionally set **Most emails a minute (optional)**, fill in **From name (optional)** and **From email**, and click **Connect**.
 5. Send a test email from **Deliverability → Providers** to confirm end-to-end delivery.
 
-## Sandbox mode and production access
+## Sandbox mode, production access, and account health
 
-If your AWS account is still in the **Amazon SES sandbox** in that Region, Mailquilt shows a **Sandbox mode** warning banner at the top of **Deliverability → Providers** noting the 200 emails/day verified-address limit. Use **Copy AWS request template** (or expand **Preview request template**) for a pre-filled production-access request tailored to your Organization, Sending Domain, and SNS status, then click **Open AWS console** to submit the request in AWS.
+If your AWS account is still in the **Amazon SES sandbox** in that Region, Mailquilt shows a **Sandbox mode** warning banner on **Deliverability → Providers** noting the 200 emails/day verified-address limit. Open **Bounces and complaints** for the connection to use the **Production-access readiness audit** (checking your Sending Domain's DKIM/DMARC, SNS confirmation, live bounce-loop preflight, and Organization postal address) and copy the **5-part AWS support brief**.
+
+<Callout type="tip" title="Watch AWS's $0.16/1k Essentials pricing default">
+  When requesting SES production access, AWS defaults new accounts to **SES
+  Essentials ($0.16 per 1,000 emails)**. Switch to **À-la-carte ($0.10 per 1,000
+  emails)** in the pricing step if you do not need AWS Virtual Deliverability
+  Manager, and plan for up to **96 hours** for AWS Trust &amp; Safety review.
+</Callout>
+
+Mailquilt also polls SESv2 `GetAccount` hourly for active SES connections (degrading gracefully on narrow send-only credentials lacking `ses:GetAccount`) to track `EnforcementStatus` (`HEALTHY`, `PROBATION`, `SHUTDOWN`) and `SendingEnabled`. If AWS places an account on `PROBATION`, `SHUTDOWN`, or disables sending, Mailquilt surfaces a prominent alert on **Providers** and **Bounces and complaints** and emails Organization owners once per status degradation.
+
+## Live bounce-loop preflight
+
+From **Deliverability → Providers → More (`…`) → Bounces and complaints**, click **Run bounce-loop test** to send a signed probe email through your SES connection to AWS's mailbox simulator (`bounce@simulator.amazonses.com`, which AWS accepts even in Sandbox mode). Mailquilt waits for the resulting SNS bounce to land through `/api/webhooks/ses` and its durable `webhook-feedback` queue, confirming end-to-end bounce routing without creating a Contact row or leaving a permanent Suppression for the simulator address.
 
 ## Bounces and complaints through Amazon SNS
 
@@ -137,7 +150,7 @@ If you connected manually without a Configuration Set, wire SNS in three steps f
 
 ### How Mailquilt handles SES feedback
 
-Mailquilt accepts SNS webhook payloads up to **1 MiB**, verifies the SNS X.509 signature, rejects messages older than **1 hour**, and deduplicates retries within that 1-hour replay window by SNS `MessageId`:
+Mailquilt accepts SNS webhook payloads up to **1 MiB**, verifies the SNS X.509 signature synchronously, rejects messages older than **1 hour**, enqueues verified delivery events onto a durable `pg-boss` queue (`webhook-feedback`) for an immediate `200 OK`, and applies deduplicated, strictly monotonic delivery-state transitions (`soft-bounce` < `hard-bounce` < `complaint`) in Postgres:
 
 - **Hard bounce** (`Permanent`): recorded immediately and adds a permanent `hard-bounce` Suppression.
 - **Spam complaint**: recorded immediately and adds a permanent `complaint` Suppression.

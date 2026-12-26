@@ -36,6 +36,7 @@ const DEFAULT_FIELD_ID = "fld_01h455vb4pex5vsknk084sn02q";
 const DEFAULT_CONTACT_ID = "cnt_01h455vb4pex5vsknk084sn02q";
 const DEFAULT_CAMPAIGN_ID = "cmp_01h455vb4pex5vsknk084sn02q";
 const DEFAULT_PROVIDER_ID = "pcn_01h455vb4pex5vsknk084sn02q";
+const SECOND_PROVIDER_ID = "pcn_01h455vb4pex5vsknk084sn02r";
 const DEFAULT_DOMAIN_ID = "sdm_01h455vb4pex5vsknk084sn02q";
 const DEFAULT_BILLING_ACCOUNT_ID = "bac_01h455vb4pex5vsknk084sn02q";
 const DEFAULT_USER_ID = "usr_01h455vb4pex5vsknk084sn02q";
@@ -174,7 +175,6 @@ export const createDefaultCaptureFixtures = ({
 
   const providerConnections = [
     {
-      bounceMailbox: null,
       createdAt: nowIso,
       defaultForCampaigns: true,
       defaultForTransactional: true,
@@ -184,7 +184,33 @@ export const createDefaultCaptureFixtures = ({
         name: "Fernhill Coffee",
       },
       id: DEFAULT_PROVIDER_ID,
-      name: "Primary SMTP",
+      name: "Amazon SES (us-east-1)",
+      provider: "ses",
+      ses: {
+        authMode: "access-key",
+        bouncePreflight: null,
+        configurationSetName: "mailquilt-feedback",
+        enforcementStatus: "HEALTHY",
+        healthCheckedAt: nowIso,
+        productionAccessEnabled: false,
+        region: "us-east-1",
+        roleArn: null,
+        sendingEnabled: true,
+        snsConfirmedAt: nowIso,
+      },
+    },
+    {
+      bounceMailbox: null,
+      createdAt: nowIso,
+      defaultForCampaigns: false,
+      defaultForTransactional: false,
+      emailsPerMinute: 600,
+      from: {
+        email: "hello@fernhillcoffee.com",
+        name: "Fernhill Coffee",
+      },
+      id: SECOND_PROVIDER_ID,
+      name: "Backup SMTP",
       provider: "smtp",
       signsIn: true,
       smtp: {
@@ -918,6 +944,41 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (p.endsWith("/provider-connections")) {
       return json(route, fixtures.providerConnections);
+    }
+
+    if (
+      p.endsWith("/ses-notifications-url") ||
+      p.endsWith("/smtp-notifications-url") ||
+      p.endsWith("/mailgun-notifications-url") ||
+      p.endsWith("/postmark-notifications-url") ||
+      p.endsWith("/sendgrid-notifications-url")
+    ) {
+      return json(route, {
+        url: "https://mailquilt.example/api/webhooks/ses?token=fixture-signed-token",
+      });
+    }
+
+    if (p.endsWith("/ses-bounce-preflight") && method === "POST") {
+      const sesConn = fixtures.providerConnections.find(
+        (conn) => conn.provider === "ses"
+      );
+
+      if (sesConn) {
+        return json(route, {
+          connection: {
+            ...sesConn,
+            ses: {
+              ...sesConn.ses,
+              bouncePreflight: {
+                confirmedAt: null,
+                startedAt: DEFAULT_FIXTURE_NOW,
+                status: "pending",
+              },
+            },
+          },
+          messageId: "ses-preflight-fixture-1",
+        });
+      }
     }
 
     if (p.endsWith("/sending-domains")) {

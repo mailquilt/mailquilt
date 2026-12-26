@@ -30,10 +30,14 @@ const SES_CONNECTION = decodeConnection({
   provider: "ses",
   ses: {
     authMode: "access-key",
+    bouncePreflight: null,
     configurationSetName: null,
+    enforcementStatus: null,
+    healthCheckedAt: null,
     productionAccessEnabled: null,
     region: "eu-west-1",
     roleArn: null,
+    sendingEnabled: null,
     snsConfirmedAt: null,
   },
 });

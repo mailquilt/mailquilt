@@ -199,6 +199,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "providerConnections.postmarkNotificationsUrl",
   "providerConnections.removeSmtpBounceMailbox",
   "providerConnections.removeSmtpWebhookSecret",
+  "providerConnections.runSesBouncePreflight",
   "providerConnections.saveMailgunSigningKey",
   "providerConnections.savePostmarkWebhookSecret",
   "providerConnections.saveSendGridPublicKey",

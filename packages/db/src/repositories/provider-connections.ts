@@ -5,6 +5,7 @@ import {
   ProviderConnections,
 } from "@repo/core";
 import type {
+  DueSesHealthPoll,
   ProviderConnectionChanges,
   ProviderConnectionWithCredentials,
   ProviderWebhookAuth,
@@ -23,7 +24,9 @@ import {
   MailgunAccount,
   newProviderConnectionId,
   normalizeSenderName,
+  OrganizationIdSchema,
   PostmarkAccount,
+  ProviderConnectionIdSchema,
   ProviderConnectionSchema,
   ProviderConnectionNotFound,
   ProviderKindSchema,
@@ -328,6 +331,12 @@ export interface ConnectionRow {
   readonly fromEmail: string;
   readonly settings: unknown;
   readonly sesProductionAccessEnabled: boolean | null;
+  readonly sesEnforcementStatus: string | null;
+  readonly sesSendingEnabled: boolean | null;
+  readonly sesHealthCheckedAt: Date | null;
+  readonly sesBouncePreflightStatus: string | null;
+  readonly sesBouncePreflightStartedAt: Date | null;
+  readonly sesBouncePreflightConfirmedAt: Date | null;
   readonly signsIn: boolean;
   readonly webhookConfigured: boolean;
   readonly emailsPerMinute: number | null;
@@ -361,7 +370,14 @@ const connectionColumns = {
   id: providerConnections.id,
   name: providerConnections.name,
   provider: providerConnections.provider,
+  sesBouncePreflightConfirmedAt:
+    providerConnections.sesBouncePreflightConfirmedAt,
+  sesBouncePreflightStartedAt: providerConnections.sesBouncePreflightStartedAt,
+  sesBouncePreflightStatus: providerConnections.sesBouncePreflightStatus,
+  sesEnforcementStatus: providerConnections.sesEnforcementStatus,
+  sesHealthCheckedAt: providerConnections.sesHealthCheckedAt,
   sesProductionAccessEnabled: providerConnections.sesProductionAccessEnabled,
+  sesSendingEnabled: providerConnections.sesSendingEnabled,
   settings: providerConnections.settings,
   signsIn: sql<boolean>`${providerConnections.credentials} is not null`,
   webhookConfigured: sql<boolean>`${providerConnections.smtpWebhookSecret} is not null`,
@@ -464,11 +480,33 @@ export const toConnection = (
     if (row.provider === "ses") {
       const sesSettings = yield* decodeStoredSesAccountJson(row.settings);
 
+      const bouncePreflight =
+        row.sesBouncePreflightStatus !== null &&
+        row.sesBouncePreflightStartedAt !== null
+          ? {
+              confirmedAt:
+                row.sesBouncePreflightConfirmedAt === null
+                  ? null
+                  : DateTime.fromDateUnsafe(row.sesBouncePreflightConfirmedAt),
+              startedAt: DateTime.fromDateUnsafe(
+                row.sesBouncePreflightStartedAt
+              ),
+              status: row.sesBouncePreflightStatus,
+            }
+          : null;
+
       return yield* decodeConnection({
         ...basics,
         ses: {
           ...sesSettings,
+          bouncePreflight,
+          enforcementStatus: row.sesEnforcementStatus,
+          healthCheckedAt:
+            row.sesHealthCheckedAt === null
+              ? null
+              : DateTime.fromDateUnsafe(row.sesHealthCheckedAt),
           productionAccessEnabled: row.sesProductionAccessEnabled,
+          sendingEnabled: row.sesSendingEnabled,
         },
       });
     }
@@ -644,8 +682,20 @@ export const ProviderConnectionsLive = Layer.effect(
         const [existing] = yield* db
           .select({
             provider: providerConnections.provider,
+            sesBouncePreflightConfirmedAt:
+              providerConnections.sesBouncePreflightConfirmedAt,
+            sesBouncePreflightMessageId:
+              providerConnections.sesBouncePreflightMessageId,
+            sesBouncePreflightStartedAt:
+              providerConnections.sesBouncePreflightStartedAt,
+            sesBouncePreflightStatus:
+              providerConnections.sesBouncePreflightStatus,
+            sesEnforcementStatus: providerConnections.sesEnforcementStatus,
+            sesHealthAlertedStatus: providerConnections.sesHealthAlertedStatus,
+            sesHealthCheckedAt: providerConnections.sesHealthCheckedAt,
             sesProductionAccessEnabled:
               providerConnections.sesProductionAccessEnabled,
+            sesSendingEnabled: providerConnections.sesSendingEnabled,
             settings: providerConnections.settings,
           })
           .from(providerConnections)
@@ -658,6 +708,24 @@ export const ProviderConnectionsLive = Layer.effect(
 
         let sesProductionAccessEnabled: boolean | null =
           changes.ses.productionAccessEnabled ?? null;
+
+        let sesEnforcementStatus: string | null =
+          changes.ses.enforcementStatus ?? null;
+
+        let sesSendingEnabled: boolean | null =
+          changes.ses.sendingEnabled ?? null;
+
+        let sesHealthCheckedAt: Date | null =
+          changes.ses.healthCheckedAt === undefined ||
+          changes.ses.healthCheckedAt === null
+            ? null
+            : DateTime.toDateUtc(changes.ses.healthCheckedAt);
+
+        let sesHealthAlertedStatus: string | null = null;
+        let sesBouncePreflightStatus: string | null = null;
+        let sesBouncePreflightMessageId: string | null = null;
+        let sesBouncePreflightStartedAt: Date | null = null;
+        let sesBouncePreflightConfirmedAt: Date | null = null;
 
         if (existing?.provider === "ses") {
           const existingAccount = yield* decodeStoredSesAccountJson(
@@ -679,11 +747,26 @@ export const ProviderConnectionsLive = Layer.effect(
             ({ snsConfirmedAt } = existingAccount);
           }
 
+          if (sameTarget) {
+            ({
+              sesBouncePreflightConfirmedAt,
+              sesBouncePreflightMessageId,
+              sesBouncePreflightStartedAt,
+              sesBouncePreflightStatus,
+            } = existing);
+          }
+
           if (
             sameAccount &&
             changes.ses.productionAccessEnabled === undefined
           ) {
-            ({ sesProductionAccessEnabled } = existing);
+            ({
+              sesEnforcementStatus,
+              sesHealthAlertedStatus,
+              sesHealthCheckedAt,
+              sesProductionAccessEnabled,
+              sesSendingEnabled,
+            } = existing);
           }
         }
 
@@ -695,7 +778,18 @@ export const ProviderConnectionsLive = Layer.effect(
           snsConfirmedAt,
         }).pipe(Effect.orDie);
 
-        return { sesProductionAccessEnabled, settings };
+        return {
+          sesBouncePreflightConfirmedAt,
+          sesBouncePreflightMessageId,
+          sesBouncePreflightStartedAt,
+          sesBouncePreflightStatus,
+          sesEnforcementStatus,
+          sesHealthAlertedStatus,
+          sesHealthCheckedAt,
+          sesProductionAccessEnabled,
+          sesSendingEnabled,
+          settings,
+        };
       });
 
     const preserveMailgunWebhookOnUpdate = (
@@ -1104,9 +1198,23 @@ export const ProviderConnectionsLive = Layer.effect(
                   and ${providerConnections.defaultForTransactional}
               )`,
                     provider: connection.provider,
+                    sesEnforcementStatus:
+                      connection.provider === "ses"
+                        ? (connection.ses.enforcementStatus ?? null)
+                        : null,
+                    sesHealthCheckedAt:
+                      connection.provider === "ses" &&
+                      connection.ses.healthCheckedAt !== undefined &&
+                      connection.ses.healthCheckedAt !== null
+                        ? DateTime.toDateUtc(connection.ses.healthCheckedAt)
+                        : null,
                     sesProductionAccessEnabled:
                       connection.provider === "ses"
                         ? (connection.ses.productionAccessEnabled ?? null)
+                        : null,
+                    sesSendingEnabled:
+                      connection.provider === "ses"
+                        ? (connection.ses.sendingEnabled ?? null)
                         : null,
                     settings: yield* settingsOf(connection),
                   })
@@ -1329,6 +1437,191 @@ export const ProviderConnectionsLive = Layer.effect(
             .pipe(Effect.orDie);
         }),
 
+      listSesDueForHealthPoll: (cutoff, limit, after) =>
+        Effect.gen(function* listDueSesHealth() {
+          const cutoffIso = DateTime.formatIso(cutoff);
+
+          let afterClause = sql``;
+
+          if (after !== undefined) {
+            if (after.healthCheckedAt === null) {
+              afterClause = sql`and (
+                (pc.ses_health_checked_at is null and pc.id > ${after.providerConnectionId})
+                or pc.ses_health_checked_at is not null
+              )`;
+            } else {
+              const afterIso = DateTime.formatIso(after.healthCheckedAt);
+
+              afterClause = sql`and (
+                pc.ses_health_checked_at > ${afterIso}::timestamptz
+                or (
+                  pc.ses_health_checked_at = ${afterIso}::timestamptz
+                  and pc.id > ${after.providerConnectionId}
+                )
+              )`;
+            }
+          }
+
+          const { rows } = yield* db
+            .execute<{
+              readonly id: string;
+              readonly organization_id: string;
+              readonly ses_health_checked_at: Date | null;
+            }>(sql`
+              select
+                pc.id,
+                pc.organization_id,
+                pc.ses_health_checked_at
+              from provider_connections as pc
+              inner join organizations as o
+                on o.id = pc.organization_id
+              where pc.provider = 'ses'
+                and o.suspended_at is null
+                and (
+                  pc.ses_health_checked_at is null
+                  or pc.ses_health_checked_at <= ${cutoffIso}::timestamptz
+                )
+                ${afterClause}
+              order by pc.ses_health_checked_at asc nulls first, pc.id asc
+              limit ${limit}
+            `)
+            .pipe(Effect.orDie);
+
+          return rows.map(
+            (row) =>
+              ({
+                healthCheckedAt:
+                  row.ses_health_checked_at === null
+                    ? null
+                    : DateTime.fromDateUnsafe(row.ses_health_checked_at),
+                organizationId: OrganizationIdSchema.make(row.organization_id),
+                providerConnectionId: ProviderConnectionIdSchema.make(row.id),
+              }) satisfies DueSesHealthPoll
+          );
+        }),
+
+      recordSesAccountHealth: (id, input) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* recordHealth() {
+              const organization = yield* currentOrganizationId;
+
+              const [existing] = yield* db
+                .select({
+                  name: providerConnections.name,
+                  provider: providerConnections.provider,
+                  sesHealthAlertedStatus:
+                    providerConnections.sesHealthAlertedStatus,
+                  sesProductionAccessEnabled:
+                    providerConnections.sesProductionAccessEnabled,
+                  settings: providerConnections.settings,
+                })
+                .from(providerConnections)
+                .where(
+                  and(
+                    inOrganization(organization, id),
+                    eq(providerConnections.provider, "ses")
+                  )
+                )
+                .for("no key update")
+                .pipe(Effect.orDie);
+
+              if (existing === undefined) {
+                return Option.none();
+              }
+
+              const sesSettings = yield* decodeStoredSesAccountJson(
+                existing.settings
+              ).pipe(Effect.orDie);
+
+              const shouldAlert =
+                input.alertKey !== null &&
+                existing.sesHealthAlertedStatus !== input.alertKey;
+
+              const nextAlertedStatus =
+                input.alertKey === null ? null : input.alertKey;
+
+              yield* db
+                .update(providerConnections)
+                .set({
+                  sesEnforcementStatus: input.enforcementStatus,
+                  sesHealthAlertedStatus: nextAlertedStatus,
+                  sesHealthCheckedAt: DateTime.toDateUtc(input.checkedAt),
+                  sesProductionAccessEnabled:
+                    input.productionAccessEnabled ??
+                    existing.sesProductionAccessEnabled,
+                  sesSendingEnabled: input.sendingEnabled,
+                  updatedAt: sql`now()`,
+                })
+                .where(inOrganization(organization, id))
+                .pipe(Effect.orDie);
+
+              return Option.some({
+                connectionName: existing.name,
+                region: sesSettings.region,
+                shouldAlert,
+              });
+            })
+          )
+          .pipe(Effect.orDie),
+
+      recordSesBouncePreflightFailed: (id, startedAt) =>
+        Effect.gen(function* markPreflightFailed() {
+          const organization = yield* currentOrganizationId;
+
+          yield* db
+            .update(providerConnections)
+            .set({
+              sesBouncePreflightConfirmedAt: null,
+              sesBouncePreflightMessageId: null,
+              sesBouncePreflightStartedAt: DateTime.toDateUtc(startedAt),
+              sesBouncePreflightStatus: "failed",
+              updatedAt: sql`now()`,
+            })
+            .where(
+              and(
+                inOrganization(organization, id),
+                eq(providerConnections.provider, "ses")
+              )
+            )
+            .pipe(Effect.orDie);
+        }),
+
+      recordSesBouncePreflightStarted: (id, input) =>
+        Effect.gen(function* markPreflightStarted() {
+          const organization = yield* currentOrganizationId;
+
+          const [updated] = yield* db
+            .update(providerConnections)
+            .set({
+              sesBouncePreflightConfirmedAt: null,
+              sesBouncePreflightMessageId: input.messageId,
+              sesBouncePreflightStartedAt: DateTime.toDateUtc(input.startedAt),
+              sesBouncePreflightStatus: "pending",
+              updatedAt: sql`now()`,
+            })
+            .where(
+              and(
+                inOrganization(organization, id),
+                eq(providerConnections.provider, "ses")
+              )
+            )
+            .returning(connectionColumns)
+            .pipe(Effect.orDie);
+
+          if (updated === undefined) {
+            return yield* new ProviderConnectionNotFound();
+          }
+
+          const connection = yield* toConnection(updated);
+
+          if (connection.provider !== "ses") {
+            return yield* new ProviderConnectionNotFound();
+          }
+
+          return connection;
+        }),
+
       // WARNING: a concurrent take of the same slot waits for this one's row lock and then moves on from the slot this one left, so no two emails share a slot. `for key share` makes a delete committing meanwhile leave nothing to insert, rather than fail the foreign key.
       takeSendSlot: (id, interval, now) =>
         Effect.gen(function* takeSendSlot() {
@@ -1397,14 +1690,54 @@ export const ProviderConnectionsLive = Layer.effect(
 
                 const initialEntered = enteredCredentials(changes);
 
+                interface SesUpdateColumns {
+                  readonly sesBouncePreflightConfirmedAt: Date | null;
+                  readonly sesBouncePreflightMessageId: string | null;
+                  readonly sesBouncePreflightStartedAt: Date | null;
+                  readonly sesBouncePreflightStatus: string | null;
+                  readonly sesEnforcementStatus: string | null;
+                  readonly sesHealthAlertedStatus: string | null;
+                  readonly sesHealthCheckedAt: Date | null;
+                  readonly sesProductionAccessEnabled: boolean | null;
+                  readonly sesSendingEnabled: boolean | null;
+                }
+
+                const clearedSesColumns: SesUpdateColumns = {
+                  sesBouncePreflightConfirmedAt: null,
+                  sesBouncePreflightMessageId: null,
+                  sesBouncePreflightStartedAt: null,
+                  sesBouncePreflightStatus: null,
+                  sesEnforcementStatus: null,
+                  sesHealthAlertedStatus: null,
+                  sesHealthCheckedAt: null,
+                  sesProductionAccessEnabled: null,
+                  sesSendingEnabled: null,
+                };
+
                 const resolveUpdatePayload = () => {
                   if (changes.provider === "ses") {
                     return Effect.map(
                       preserveSesSnsOnUpdate(organization, id, changes),
-                      ({ sesProductionAccessEnabled, settings }) => ({
+                      (preserved) => ({
                         entered: initialEntered,
-                        sesProductionAccessEnabled,
-                        settings,
+                        sesColumns: {
+                          sesBouncePreflightConfirmedAt:
+                            preserved.sesBouncePreflightConfirmedAt,
+                          sesBouncePreflightMessageId:
+                            preserved.sesBouncePreflightMessageId,
+                          sesBouncePreflightStartedAt:
+                            preserved.sesBouncePreflightStartedAt,
+                          sesBouncePreflightStatus:
+                            preserved.sesBouncePreflightStatus,
+                          sesEnforcementStatus: preserved.sesEnforcementStatus,
+                          sesHealthAlertedStatus:
+                            preserved.sesHealthAlertedStatus,
+                          sesHealthCheckedAt: preserved.sesHealthCheckedAt,
+                          sesProductionAccessEnabled:
+                            preserved.sesProductionAccessEnabled,
+                          sesSendingEnabled: preserved.sesSendingEnabled,
+                        },
+                        settings: preserved.settings,
                       })
                     );
                   }
@@ -1427,7 +1760,7 @@ export const ProviderConnectionsLive = Layer.effect(
                         ).pipe(
                           Effect.map((result) => ({
                             ...result,
-                            sesProductionAccessEnabled: null,
+                            sesColumns: clearedSesColumns,
                           }))
                         )
                     );
@@ -1451,7 +1784,7 @@ export const ProviderConnectionsLive = Layer.effect(
                         ).pipe(
                           Effect.map((result) => ({
                             ...result,
-                            sesProductionAccessEnabled: null,
+                            sesColumns: clearedSesColumns,
                           }))
                         )
                     );
@@ -1474,7 +1807,7 @@ export const ProviderConnectionsLive = Layer.effect(
                         ).pipe(
                           Effect.map((result) => ({
                             ...result,
-                            sesProductionAccessEnabled: null,
+                            sesColumns: clearedSesColumns,
                           }))
                         )
                     );
@@ -1482,12 +1815,12 @@ export const ProviderConnectionsLive = Layer.effect(
 
                   return Effect.map(settingsOf(changes), (resolved) => ({
                     entered: initialEntered,
-                    sesProductionAccessEnabled: null,
+                    sesColumns: clearedSesColumns,
                     settings: resolved,
                   }));
                 };
 
-                const { entered, sesProductionAccessEnabled, settings } =
+                const { entered, sesColumns, settings } =
                   yield* resolveUpdatePayload();
 
                 const credentials = Option.isSome(entered)
@@ -1560,11 +1893,11 @@ export const ProviderConnectionsLive = Layer.effect(
                     ...clearedSmtpWebhook,
                     ...credentials,
                     ...emailsPerMinute,
+                    ...sesColumns,
                     fromEmail: changes.from.email,
                     fromName: normalizeSenderName(changes.from.name),
                     name: changes.name,
                     provider: changes.provider,
-                    sesProductionAccessEnabled,
                     settings,
                     updatedAt: sql`now()`,
                   })

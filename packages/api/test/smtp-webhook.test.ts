@@ -59,10 +59,7 @@ const signSmtpBody = (
 const postSmtpWebhook = (
   url: string,
   rawBody: string,
-  options: {
-    readonly signature?: string;
-    readonly timestamp?: string;
-  } = {}
+  options: { readonly signature?: string; readonly timestamp?: string } = {}
 ) =>
   Effect.gen(function* postWebhook() {
     const fetch = yield* AppFetch;
@@ -77,14 +74,14 @@ const postSmtpWebhook = (
     }
 
     const response = yield* Effect.promise(() =>
-      fetch(url, {
-        body: rawBody,
-        headers,
-        method: "POST",
-      })
+      fetch(url, { body: rawBody, headers, method: "POST" })
     );
 
     assertWebhookSecurityHeaders(response.headers);
+
+    if (response.status === 200) {
+      yield* (yield* QueueWorker).deliverFeedback;
+    }
 
     return response.status;
   });

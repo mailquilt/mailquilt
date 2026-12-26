@@ -76,6 +76,7 @@ import {
   EventRetention,
   eventRetentionCutoff,
 } from "../delivery/event-retention.ts";
+import { processProviderFeedback } from "../delivery/provider-feedback-job.ts";
 import { DeploymentMode } from "../instance/instance-config.ts";
 import { sendConfirmationEmail } from "../lists/confirmations.ts";
 import { preferencesUrl } from "../lists/preferences-link.ts";
@@ -115,6 +116,7 @@ import type {
   SendDeferred,
 } from "../providers/send-errors.ts";
 import type { SendGridProvider } from "../providers/sendgrid/sendgrid-provider.ts";
+import { pollSesAccountHealth } from "../providers/ses/ses-health.ts";
 import type { SesProvider } from "../providers/ses/ses-provider.ts";
 import { pollSmtpBounceMailbox } from "../providers/smtp/smtp-bounce-mailboxes.ts";
 import {
@@ -2823,6 +2825,12 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
       return yield* evaluateCampaignSample(message);
     }
 
+    if (message._tag === "PollSesAccountHealth") {
+      return yield* pollSesAccountHealth(message.providerConnectionId).pipe(
+        asQueuedFor(message)
+      );
+    }
+
     if (message._tag === "PollSmtpBounceMailbox") {
       return yield* pollSmtpBounceMailbox(message.providerConnectionId, {
         chainedPollCount: message.chainedPollCount,
@@ -2835,6 +2843,10 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
 
     if (message._tag === "ProcessContactImport") {
       return yield* processContactImport(message, attempt);
+    }
+
+    if (message._tag === "ProcessProviderFeedback") {
+      return yield* processProviderFeedback(message).pipe(asQueuedFor(message));
     }
 
     if (message._tag === "SendCampaignBatch") {

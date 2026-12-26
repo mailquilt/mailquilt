@@ -4,6 +4,7 @@ import {
   Organizations,
   ProviderConnections,
   ProviderSetupSessions,
+  Queue,
   SesNotifications,
   SignedTokens,
   signedTokensLayer,
@@ -860,6 +861,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             Layer.mock(DeliveryFeedback, {}),
             Layer.mock(Organizations, {}),
             Layer.mock(ProviderSetupSessions, {}),
+            Layer.mock(Queue, {}),
             Layer.mock(SystemMailer, {}),
             Layer.mock(ProviderConnections, {
               existsSesConnection: () => Effect.succeed(true),

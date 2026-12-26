@@ -5,6 +5,7 @@ import type {
   SesAuthMode,
   SesConfigurationSetName,
   SesCreatedIdentity,
+  SesEnforcementStatus,
   SesRegion,
   StoredSesCredentials,
 } from "@repo/domain";
@@ -13,13 +14,23 @@ import type { DateTime, Effect, Option } from "effect";
 
 import type { Provider } from "../provider-port.ts";
 
+/** Account-level health snapshot read from SESv2 `GetAccount`. */
+export interface SesAccountHealthSnapshot {
+  readonly enforcementStatus: SesEnforcementStatus | null;
+  readonly productionAccessEnabled: boolean | null;
+  readonly sendingEnabled: boolean | null;
+}
+
 /** SES account fields supplied when calling or configuring SES (`snsConfirmedAt` is server-managed). */
 export interface SesAccountInput {
   readonly authMode: SesAuthMode;
   readonly configurationSetName: typeof SesConfigurationSetName.Type | null;
+  readonly enforcementStatus?: SesEnforcementStatus | null | undefined;
+  readonly healthCheckedAt?: DateTime.Utc | null | undefined;
   readonly productionAccessEnabled?: boolean | null | undefined;
   readonly region: typeof SesRegion.Type;
   readonly roleArn: typeof AwsRoleArn.Type | null;
+  readonly sendingEnabled?: boolean | null | undefined;
   readonly snsConfirmedAt?: DateTime.Utc | null | undefined;
 }
 
@@ -37,6 +48,14 @@ export interface SesSettings {
 export class SesProvider extends Context.Service<
   SesProvider,
   Provider<SesSettings> & {
+    /**
+     * Reads account-level `EnforcementStatus`, `SendingEnabled`, and
+     * `ProductionAccessEnabled` from `ses:GetAccount`, returning `None` when
+     * credentials lack `ses:GetAccount` or AWS cannot be reached.
+     */
+    readonly accountHealth?: (
+      settings: SesSettings
+    ) => Effect.Effect<Option.Option<SesAccountHealthSnapshot>>;
     /**
      * The account's sending limit in its Region, in emails a second, or
      * `None` when it can't be read, such as when the access key may send but

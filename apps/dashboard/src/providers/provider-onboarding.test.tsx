@@ -38,6 +38,7 @@ const organizations = organizationsHandler([ACME]);
 
 const SES_INSPECTION = {
   canListIdentities: true,
+  enforcementStatus: "HEALTHY",
   identities: [
     {
       dkimSelectors: ["sel1", "sel2", "sel3"],
@@ -206,28 +207,7 @@ describe("provider and domain onboarding assistants", () => {
       http.get(`${SES_SESSIONS}/:setupSessionId`, () =>
         HttpResponse.json(createdSession)
       ),
-      http.post(INSPECT, () =>
-        HttpResponse.json({
-          canListIdentities: true,
-          identities: [
-            {
-              dkimSelectors: ["sel1", "sel2", "sel3"],
-              dkimStatus: "SUCCESS",
-              identity: "acme.example",
-              mailFromDomain: "bounce.acme.example",
-              mailFromStatus: "SUCCESS",
-              type: "DOMAIN",
-              verified: true,
-            },
-          ],
-          max24HourSend: 200,
-          maxSendRate: 1,
-          productionAccessEnabled: false,
-          provider: "ses",
-          sendingEnabled: true,
-          sentLast24Hours: 0,
-        })
-      )
+      http.post(INSPECT, () => HttpResponse.json(SES_INSPECTION))
     );
 
     renderWithOrganizations(<ConnectPage organization={organization} />);

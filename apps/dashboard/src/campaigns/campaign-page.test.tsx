@@ -1881,10 +1881,14 @@ describe("one campaign's page", () => {
       provider: "ses",
       ses: {
         authMode: "access-key",
+        bouncePreflight: null,
         configurationSetName: null,
+        enforcementStatus: null,
+        healthCheckedAt: null,
         productionAccessEnabled: false,
         region: "us-west-2",
         roleArn: null,
+        sendingEnabled: null,
         snsConfirmedAt: "2026-12-10T09:05:00.000Z",
       },
     };

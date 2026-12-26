@@ -69,10 +69,18 @@ export const makeSesConnection = (
     readonly name?: string;
     readonly ses?: Partial<{
       readonly authMode: "access-key" | "iam-role";
+      readonly bouncePreflight: {
+        readonly confirmedAt: string | null;
+        readonly startedAt: string;
+        readonly status: "pending" | "passed" | "failed";
+      } | null;
       readonly configurationSetName: string | null;
+      readonly enforcementStatus: "HEALTHY" | "PROBATION" | "SHUTDOWN" | null;
+      readonly healthCheckedAt: string | null;
       readonly productionAccessEnabled: boolean | null;
       readonly region: string;
       readonly roleArn: string | null;
+      readonly sendingEnabled: boolean | null;
       readonly snsConfirmedAt: string | null;
     }>;
   } = {}
@@ -88,10 +96,14 @@ export const makeSesConnection = (
   ...overrides,
   ses: {
     authMode: "access-key" as const,
+    bouncePreflight: null,
     configurationSetName: null,
+    enforcementStatus: null,
+    healthCheckedAt: null,
     productionAccessEnabled: null,
     region: "eu-west-1",
     roleArn: null,
+    sendingEnabled: null,
     snsConfirmedAt: null,
     ...overrides.ses,
   },

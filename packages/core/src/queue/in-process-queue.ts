@@ -13,6 +13,13 @@ export class QueueInbox extends Context.Service<
      * queued, taking them out of the inbox. A scheduled message stays until its time comes.
      */
     readonly takeAll: Effect.Effect<readonly QueueMessage[]>;
+    /**
+     * Every due message matching `predicate`, in queue order, leaving
+     * non-matching and not-yet-due messages untouched in the inbox.
+     */
+    readonly takeWhere: (
+      predicate: (message: QueueMessage) => boolean
+    ) => Effect.Effect<readonly QueueMessage[]>;
   }
 >()("@repo/core/testing/QueueInbox") {}
 
@@ -43,6 +50,22 @@ export const InProcessQueueLive = Layer.effectContext(
       )
     );
 
+    const takeWhere = (predicate: (message: QueueMessage) => boolean) =>
+      Clock.currentTimeMillis.pipe(
+        Effect.flatMap((now) =>
+          Ref.modify(inbox, (held) => [
+            held
+              .filter(
+                (entry) => entry.dueAtMillis <= now && predicate(entry.message)
+              )
+              .map((entry) => entry.message),
+            held.filter(
+              (entry) => entry.dueAtMillis > now || !predicate(entry.message)
+            ),
+          ])
+        )
+      );
+
     return Context.make(Queue, {
       enqueue: (messages) =>
         hold(messages.map((message) => ({ dueAtMillis: 0, message }))),
@@ -52,13 +75,18 @@ export const InProcessQueueLive = Layer.effectContext(
           hold([{ dueAtMillis: DateTime.toEpochMillis(at), message }]),
         scheduleMany: (entries) =>
           hold(
-            entries.map(({ at, message }) => ({
-              dueAtMillis: DateTime.toEpochMillis(at),
-              message,
-            }))
+            entries
+              .map(({ at, message }) => ({
+                message,
+                startAfter: at,
+              }))
+              .map(({ message, startAfter }) => ({
+                dueAtMillis: DateTime.toEpochMillis(startAfter),
+                message,
+              }))
           ),
       }),
-      Context.add(QueueInbox, { takeAll })
+      Context.add(QueueInbox, { takeAll, takeWhere })
     );
   })
 );
