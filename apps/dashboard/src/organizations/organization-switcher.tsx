@@ -455,7 +455,7 @@ const ActiveOrganizationSwitcher = ({
             side={placement.side}
           >
             <DropdownMenu.Popup
-              className={placement.className}
+              className={`${placement.className} mq-org-switcher-popup`}
               onKeyDownCapture={handlePopupKeyDownCapture}
               ref={popupRef}
               {...popupInitialFocusProps}

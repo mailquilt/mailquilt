@@ -1064,7 +1064,7 @@ const AutomationRow = ({
 
   return (
     <div
-      className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1.5 border-b border-kumo-hairline px-4 py-3.5 last:border-b-0 hover:bg-kumo-elevated sm:grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_3.5rem] sm:gap-4"
+      className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1.5 border-b border-kumo-hairline px-4 py-3.5 last:border-b-0 hover:bg-kumo-elevated sm:grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_4.25rem] sm:gap-4"
       role="row"
     >
       <div className="min-w-0" role="cell">
@@ -1639,6 +1639,7 @@ export const AutomationsPage = ({
                   onClick={() => {
                     setSearchText("");
                     setStatusFilter("all");
+                    searchInputRef.current?.focus();
                   }}
                   type="button"
                   variant="secondary"
@@ -1656,7 +1657,7 @@ export const AutomationsPage = ({
                 role="rowgroup"
               >
                 <div
-                  className="grid grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_3.5rem] items-center gap-4 px-4 py-2.5 text-sm font-medium text-kumo-subtle"
+                  className="grid grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_4.25rem] items-center gap-4 px-4 py-2.5 text-sm font-medium text-kumo-subtle"
                   role="row"
                 >
                   <div role="columnheader">Automation</div>

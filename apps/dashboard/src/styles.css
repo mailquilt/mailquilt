@@ -1304,8 +1304,18 @@ html[data-theme="mailquilt"]:has(.mq-frame-bar) {
 
 [data-theme="mailquilt"] [data-side]:has(> [role="listbox"]),
 [data-theme="mailquilt"]
-  [data-kumo-component="DropdownMenu"][data-kumo-part="popup"] {
+  [data-kumo-component="DropdownMenu"][data-kumo-part="popup"]:not(
+    .mq-org-switcher-popup
+  ) {
   max-height: min(20rem, var(--available-height));
+}
+
+/* Search landmarks render their own clear button, so suppress WebKit's duplicate native cancel icon. */
+[data-theme="mailquilt"]
+  search
+  input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 /* Tabs indicator: scoped to transform and width (never Kumo's transition-all). */
@@ -2053,10 +2063,10 @@ html[data-theme="mailquilt"]:has(.mq-frame-bar) {
   border-bottom: 0;
 }
 
-/* In the card, the header row takes the elevated fill and matches the 14px medium subtle header grammar used by virtualized tables. */
+/* In the card, the header row takes the elevated fill and matches the var(--text-sm) (13px) medium subtle header grammar used by virtualized tables. */
 .mq-table-card .mq-table th {
   background: var(--color-kumo-elevated);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-color-kumo-subtle);
 }
@@ -2859,7 +2869,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   padding: 0.5rem 1rem;
   border-bottom: 1px solid var(--color-kumo-hairline);
   background: var(--color-kumo-elevated);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-color-kumo-subtle);
 }
