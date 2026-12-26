@@ -8,7 +8,7 @@ export const MAX_IMAGE_HEIGHT = 4000;
 export const MAX_IMAGE_DIMENSION = 10_000;
 
 /** Hard upper bound on total pixel count before pixel decoding (decompression bomb guard). */
-export const MAX_IMAGE_PIXELS = 25_000_000;
+export const MAX_IMAGE_PIXELS = 12_000_000;
 
 /** Default quality used when re-encoding JPEG uploads. */
 export const JPEG_ENCODE_QUALITY = 82;

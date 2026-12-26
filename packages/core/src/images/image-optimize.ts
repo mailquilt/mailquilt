@@ -41,9 +41,33 @@ const skipGifSubBlocks = (bytes: Uint8Array, startOffset: number) => {
 const colorTableBytes = (packed: number) =>
   packed >= 128 ? 3 * 2 ** ((packed % 8) + 1) : 0;
 
-const parseGifImageBlock = (bytes: Uint8Array, offset: number) => {
+const parseGifImageBlock = (
+  bytes: Uint8Array,
+  view: DataView,
+  offset: number
+) => {
   if (offset + 9 > bytes.byteLength) {
     return failFormat("GIF image descriptor is truncated.");
+  }
+
+  const left = view.getUint16(offset, true);
+  const top = view.getUint16(offset + 2, true);
+  const frameWidth = view.getUint16(offset + 4, true);
+  const frameHeight = view.getUint16(offset + 6, true);
+
+  const frameDimError = validateImageDimensions(frameWidth, frameHeight);
+
+  if (frameDimError !== null) {
+    return failFormat(frameDimError);
+  }
+
+  const boundsDimError = validateImageDimensions(
+    left + frameWidth,
+    top + frameHeight
+  );
+
+  if (boundsDimError !== null) {
+    return failFormat(boundsDimError);
   }
 
   const lctSize = colorTableBytes(bytes[offset + 8] ?? 0);
@@ -51,6 +75,12 @@ const parseGifImageBlock = (bytes: Uint8Array, offset: number) => {
 
   if (dataStart >= bytes.byteLength) {
     return failFormat("GIF image data is truncated.");
+  }
+
+  const lzwMinCodeSize = bytes[dataStart] ?? 0;
+
+  if (lzwMinCodeSize < 2 || lzwMinCodeSize > 12) {
+    return failFormat("GIF image LZW minimum code size is invalid.");
   }
 
   const nextOffset = skipGifSubBlocks(bytes, dataStart + 1);
@@ -62,7 +92,11 @@ const parseGifImageBlock = (bytes: Uint8Array, offset: number) => {
   return { nextOffset, ok: true as const };
 };
 
-const parseGifBlocks = (bytes: Uint8Array, startOffset: number) => {
+const parseGifBlocks = (
+  bytes: Uint8Array,
+  view: DataView,
+  startOffset: number
+) => {
   let offset = startOffset;
   let frameCount = 0;
   let foundTrailer = false;
@@ -82,7 +116,7 @@ const parseGifBlocks = (bytes: Uint8Array, startOffset: number) => {
     }
 
     if (introducer === 0x2c) {
-      const imageBlock = parseGifImageBlock(bytes, offset);
+      const imageBlock = parseGifImageBlock(bytes, view, offset);
 
       if (!imageBlock.ok) {
         return imageBlock;
@@ -145,7 +179,7 @@ const validateGif = (bytes: Uint8Array) => {
     return failFormat("GIF global color table is truncated.");
   }
 
-  const blocks = parseGifBlocks(bytes, bodyStart);
+  const blocks = parseGifBlocks(bytes, view, bodyStart);
 
   if (!blocks.ok) {
     return blocks;
@@ -221,43 +255,38 @@ const parseVp8LosslessDimensions = (
   };
 };
 
+const readUint24Le = (bytes: Uint8Array, offset: number) =>
+  (bytes[offset] ?? 0) +
+  (bytes[offset + 1] ?? 0) * 256 +
+  (bytes[offset + 2] ?? 0) * 65_536;
+
 const parseVp8xHeader = (
   bytes: Uint8Array,
   dataStart: number,
   size: number
 ) => {
-  if (size < 10) {
+  if (size !== 10) {
     return null;
   }
 
   const flags = bytes[dataStart] ?? 0;
-  const isAnimated = Math.floor(flags / 2) % 2 === 1;
+  const width = readUint24Le(bytes, dataStart + 4) + 1;
+  const height = readUint24Le(bytes, dataStart + 7) + 1;
 
-  const width =
-    (bytes[dataStart + 4] ?? 0) +
-    (bytes[dataStart + 5] ?? 0) * 256 +
-    (bytes[dataStart + 6] ?? 0) * 65_536 +
-    1;
-
-  const height =
-    (bytes[dataStart + 7] ?? 0) +
-    (bytes[dataStart + 8] ?? 0) * 256 +
-    (bytes[dataStart + 9] ?? 0) * 65_536 +
-    1;
-
-  return { flags, height, isAnimated, width };
+  return { flags, height, width };
 };
 
-const parseWebpChunks = (
+const parseWebpChunksInRange = (
   bytes: Uint8Array,
   view: DataView,
-  riffEnd: number
+  rangeStart: number,
+  rangeEnd: number
 ) => {
   const chunks: WebpChunk[] = [];
-  let offset = 12;
+  let offset = rangeStart;
 
-  while (offset < riffEnd) {
-    if (offset + 8 > riffEnd) {
+  while (offset < rangeEnd) {
+    if (offset + 8 > rangeEnd) {
       return failFormat("WebP chunk header is truncated.");
     }
 
@@ -267,11 +296,11 @@ const parseWebpChunks = (
     const dataEnd = dataStart + size;
     const paddedEnd = dataEnd + (size % 2);
 
-    if (dataEnd > riffEnd) {
+    if (dataEnd > rangeEnd) {
       return failFormat("WebP chunk length exceeds RIFF bounds.");
     }
 
-    const actualPaddedEnd = paddedEnd <= riffEnd ? paddedEnd : dataEnd;
+    const actualPaddedEnd = paddedEnd <= rangeEnd ? paddedEnd : dataEnd;
 
     chunks.push({
       dataEnd,
@@ -288,15 +317,104 @@ const parseWebpChunks = (
   return { ok: true as const, value: chunks };
 };
 
+const validateWebpBitstreamChunk = (bytes: Uint8Array, chunk: WebpChunk) => {
+  if (chunk.type === "VP8 ") {
+    const dims = parseVp8LossyDimensions(bytes, chunk.dataStart, chunk.size);
+
+    if (dims === null) {
+      return failFormat("Invalid WebP VP8 bitstream header.");
+    }
+
+    const dimError = validateImageDimensions(dims.width, dims.height);
+
+    return dimError === null
+      ? { ok: true as const, value: dims }
+      : failFormat(dimError);
+  }
+
+  const dims = parseVp8LosslessDimensions(bytes, chunk.dataStart, chunk.size);
+
+  if (dims === null) {
+    return failFormat("Invalid WebP VP8L bitstream header.");
+  }
+
+  const dimError = validateImageDimensions(dims.width, dims.height);
+
+  return dimError === null
+    ? { ok: true as const, value: dims }
+    : failFormat(dimError);
+};
+
+const validateWebpAnmfChunk = (
+  bytes: Uint8Array,
+  view: DataView,
+  chunk: WebpChunk
+) => {
+  if (chunk.size < 16) {
+    return failFormat("WebP ANMF chunk is truncated.");
+  }
+
+  const frameX = readUint24Le(bytes, chunk.dataStart) * 2;
+  const frameY = readUint24Le(bytes, chunk.dataStart + 3) * 2;
+  const frameWidth = readUint24Le(bytes, chunk.dataStart + 6) + 1;
+  const frameHeight = readUint24Le(bytes, chunk.dataStart + 9) + 1;
+
+  const frameDimError = validateImageDimensions(frameWidth, frameHeight);
+
+  if (frameDimError !== null) {
+    return failFormat(frameDimError);
+  }
+
+  const boundsDimError = validateImageDimensions(
+    frameX + frameWidth,
+    frameY + frameHeight
+  );
+
+  if (boundsDimError !== null) {
+    return failFormat(boundsDimError);
+  }
+
+  const subChunkStart = chunk.dataStart + 16;
+
+  if (subChunkStart < chunk.dataEnd) {
+    const subChunks = parseWebpChunksInRange(
+      bytes,
+      view,
+      subChunkStart,
+      chunk.dataEnd
+    );
+
+    if (!subChunks.ok) {
+      return subChunks;
+    }
+
+    for (const subChunk of subChunks.value) {
+      if (subChunk.type === "VP8 " || subChunk.type === "VP8L") {
+        const checked = validateWebpBitstreamChunk(bytes, subChunk);
+
+        if (!checked.ok) {
+          return checked;
+        }
+      } else if (subChunk.type === "EXIF" || subChunk.type === "XMP ") {
+        return failFormat(
+          "WebP ANMF frame must not contain embedded EXIF or XMP chunks."
+        );
+      }
+    }
+  }
+
+  return { ok: true as const };
+};
+
 interface PrimaryWebpInfo {
   readonly height: number;
-  readonly isAnimated: boolean;
   readonly vp8xFlags: number | null;
   readonly width: number;
 }
 
-const inspectPrimaryWebpChunk = (
+const inspectWebpChunks = (
   bytes: Uint8Array,
+  view: DataView,
   chunks: readonly WebpChunk[]
 ) => {
   const [firstChunk] = chunks;
@@ -305,88 +423,84 @@ const inspectPrimaryWebpChunk = (
     return failFormat("WebP contains no image chunks.");
   }
 
-  if (firstChunk.type === "VP8 ") {
-    const dims = parseVp8LossyDimensions(
+  let primary: PrimaryWebpInfo;
+
+  if (firstChunk.type === "VP8 " || firstChunk.type === "VP8L") {
+    const checked = validateWebpBitstreamChunk(bytes, firstChunk);
+
+    if (!checked.ok) {
+      return checked;
+    }
+
+    primary = {
+      height: checked.value.height,
+      vp8xFlags: null,
+      width: checked.value.width,
+    };
+  } else if (firstChunk.type === "VP8X") {
+    const header = parseVp8xHeader(
       bytes,
       firstChunk.dataStart,
       firstChunk.size
     );
 
-    if (dims === null) {
-      return failFormat("Invalid WebP VP8 bitstream header.");
+    if (header === null) {
+      return failFormat("Invalid WebP VP8X header.");
     }
 
-    return {
-      ok: true as const,
-      value: {
-        height: dims.height,
-        isAnimated: false,
-        vp8xFlags: null,
-        width: dims.width,
-      } satisfies PrimaryWebpInfo,
-    };
-  }
+    const dimError = validateImageDimensions(header.width, header.height);
 
-  if (firstChunk.type === "VP8L") {
-    const dims = parseVp8LosslessDimensions(
-      bytes,
-      firstChunk.dataStart,
-      firstChunk.size
+    if (dimError !== null) {
+      return failFormat(dimError);
+    }
+
+    const hasImageChunk = chunks.some(
+      (chunk) =>
+        chunk.type === "VP8 " || chunk.type === "VP8L" || chunk.type === "ANMF"
     );
 
-    if (dims === null) {
-      return failFormat("Invalid WebP VP8L bitstream header.");
+    if (!hasImageChunk) {
+      return failFormat("Extended WebP is missing image frame chunks.");
     }
 
-    return {
-      ok: true as const,
-      value: {
-        height: dims.height,
-        isAnimated: false,
-        vp8xFlags: null,
-        width: dims.width,
-      } satisfies PrimaryWebpInfo,
+    primary = {
+      height: header.height,
+      vp8xFlags: header.flags,
+      width: header.width,
     };
-  }
-
-  if (firstChunk.type !== "VP8X") {
+  } else {
     return failFormat("WebP has an unsupported primary chunk type.");
   }
 
-  const header = parseVp8xHeader(bytes, firstChunk.dataStart, firstChunk.size);
+  for (let index = 1; index < chunks.length; index += 1) {
+    const chunk = chunks[index];
 
-  if (header === null) {
-    return failFormat("Invalid WebP VP8X header.");
+    if (chunk === undefined) {
+      continue;
+    }
+
+    if (chunk.type === "VP8 " || chunk.type === "VP8L") {
+      const checked = validateWebpBitstreamChunk(bytes, chunk);
+
+      if (!checked.ok) {
+        return checked;
+      }
+    } else if (chunk.type === "ANMF") {
+      const checked = validateWebpAnmfChunk(bytes, view, chunk);
+
+      if (!checked.ok) {
+        return checked;
+      }
+    }
   }
 
-  const hasImageChunk = chunks.some(
-    (chunk) =>
-      chunk.type === "VP8 " || chunk.type === "VP8L" || chunk.type === "ANMF"
-  );
-
-  if (!hasImageChunk) {
-    return failFormat("Extended WebP is missing image frame chunks.");
-  }
-
-  const isAnimated =
-    header.isAnimated ||
-    chunks.some((chunk) => chunk.type === "ANIM" || chunk.type === "ANMF");
-
-  return {
-    ok: true as const,
-    value: {
-      height: header.height,
-      isAnimated,
-      vp8xFlags: header.flags,
-      width: header.width,
-    } satisfies PrimaryWebpInfo,
-  };
+  return { ok: true as const, value: primary };
 };
 
-const stripStaticWebpMetadata = (
+const stripWebpMetadata = (
   bytes: Uint8Array,
   chunks: readonly WebpChunk[],
-  vp8xFlags: number
+  vp8xFlags: number | null
 ) => {
   let payloadBytes = 4;
 
@@ -404,9 +518,12 @@ const stripStaticWebpMetadata = (
   output.set(bytes.subarray(0, 12), 0);
   view.setUint32(4, payloadBytes, true);
 
-  const hasExifBit = Math.floor(vp8xFlags / 8) % 2 === 1;
-  const hasXmpBit = Math.floor(vp8xFlags / 4) % 2 === 1;
-  const cleanedFlags = vp8xFlags - (hasExifBit ? 8 : 0) - (hasXmpBit ? 4 : 0);
+  const cleanedFlags =
+    vp8xFlags === null
+      ? null
+      : vp8xFlags -
+        (Math.floor(vp8xFlags / 8) % 2 === 1 ? 8 : 0) -
+        (Math.floor(vp8xFlags / 4) % 2 === 1 ? 4 : 0);
 
   let cursor = 12;
 
@@ -419,7 +536,7 @@ const stripStaticWebpMetadata = (
 
     output.set(slice, cursor);
 
-    if (chunk.type === "VP8X") {
+    if (chunk.type === "VP8X" && cleanedFlags !== null) {
       output[cursor + 8] = cleanedFlags;
     }
 
@@ -446,40 +563,51 @@ const optimizeWebp = (bytes: Uint8Array) => {
     return failFormat("WebP RIFF container length is invalid or truncated.");
   }
 
-  const parsedChunks = parseWebpChunks(bytes, view, riffEnd);
+  const parsedChunks = parseWebpChunksInRange(bytes, view, 12, riffEnd);
 
   if (!parsedChunks.ok) {
     return parsedChunks;
   }
 
-  const primary = inspectPrimaryWebpChunk(bytes, parsedChunks.value);
+  const primary = inspectWebpChunks(bytes, view, parsedChunks.value);
 
   if (!primary.ok) {
     return primary;
   }
 
-  const { height, isAnimated, vp8xFlags, width } = primary.value;
-  const dimError = validateImageDimensions(width, height);
-
-  if (dimError !== null) {
-    return failFormat(dimError);
-  }
+  const { height, vp8xFlags, width } = primary.value;
 
   const hasMetadataChunks = parsedChunks.value.some(
     (chunk) => chunk.type === "EXIF" || chunk.type === "XMP "
   );
 
-  if (!isAnimated && vp8xFlags !== null && hasMetadataChunks) {
-    const stripped = stripStaticWebpMetadata(
-      bytes,
-      parsedChunks.value,
-      vp8xFlags
-    );
+  const hasMetadataFlags =
+    vp8xFlags !== null &&
+    (Math.floor(vp8xFlags / 8) % 2 === 1 ||
+      Math.floor(vp8xFlags / 4) % 2 === 1);
+
+  const hasTrailingBytes = riffEnd < bytes.byteLength;
+
+  if (hasMetadataChunks || hasMetadataFlags) {
+    const stripped = stripWebpMetadata(bytes, parsedChunks.value, vp8xFlags);
 
     return {
       ok: true as const,
       value: {
         bytes: stripped,
+        contentType: "image/webp" as const,
+        height,
+        optimized: true,
+        width,
+      },
+    };
+  }
+
+  if (hasTrailingBytes) {
+    return {
+      ok: true as const,
+      value: {
+        bytes: bytes.slice(0, riffEnd),
         contentType: "image/webp" as const,
         height,
         optimized: true,

@@ -248,6 +248,12 @@ export const uploadImage = (
       sniffedContentType
     );
 
+    if (optimized.bytes.byteLength > MAX_IMAGE_BYTES) {
+      return yield* new InvalidImageFile({
+        detail: `Optimized image exceeds the maximum size of ${MAX_IMAGE_BYTES} bytes.`,
+      });
+    }
+
     const { bytes, contentType } = optimized;
 
     const organizationId = yield* currentOrganizationId;

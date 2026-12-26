@@ -16,12 +16,23 @@ const RENDERING_CHUNKS = new Set([
   "cHRM",
   "sRGB",
   "iCCP",
+  "cICP",
   "bKGD",
   "pHYs",
   "sBIT",
   "IDAT",
   "IEND",
 ]);
+
+const REENCODE_PRESERVED_CHUNKS = new Set([
+  "sRGB",
+  "gAMA",
+  "cHRM",
+  "pHYs",
+  "cICP",
+]);
+
+const MAX_PNG_INFLATED_BYTES = 64 * 1024 * 1024;
 
 const APNG_CHUNKS = new Set(["acTL", "fcTL", "fdAT"]);
 
@@ -70,6 +81,7 @@ interface ParsedPng {
   readonly chunks: readonly PngChunk[];
   readonly header: PngHeader;
   readonly idatChunks: readonly Uint8Array[];
+  readonly iendEnd: number;
   readonly isAnimated: boolean;
   readonly palette: Uint8Array | null;
   readonly trns: Uint8Array | null;
@@ -82,6 +94,8 @@ type PixelCallback = (
   b: number,
   a: number
 ) => void;
+
+type RowCallback = (rowIndex: number, row: Uint8Array) => void;
 
 const failPng = (detail: string) => ({ detail, ok: false }) as const;
 
@@ -226,6 +240,7 @@ const parsePngChunks = (bytes: Uint8Array) => {
   let trns: Uint8Array | null = null;
   let isAnimated = false;
   let foundIend = false;
+  let iendEnd = 0;
   let offset: number = PNG_SIGNATURE.length;
 
   while (offset < bytes.byteLength) {
@@ -269,6 +284,7 @@ const parsePngChunks = (bytes: Uint8Array) => {
       }
 
       foundIend = true;
+      iendEnd = chunk.end;
       break;
     }
   }
@@ -287,6 +303,7 @@ const parsePngChunks = (bytes: Uint8Array) => {
       chunks,
       header,
       idatChunks,
+      iendEnd,
       isAnimated,
       palette,
       trns,
@@ -382,26 +399,25 @@ const unfilterRows = (
   width: number,
   height: number,
   channels: number,
-  bitDepth: number
+  bitDepth: number,
+  onRow: RowCallback
 ) => {
   const stride = scanlineByteLength(width, channels, bitDepth);
   const bpp = Math.max(1, Math.floor((channels * bitDepth) / 8));
-  const raw = new Uint8Array(height * stride);
+  let prevRow = new Uint8Array(stride);
+  let currRow = new Uint8Array(stride);
   let srcOffset = startOffset;
 
   for (let row = 0; row < height; row += 1) {
     const filterType = inflated[srcOffset] ?? -1;
 
     srcOffset += 1;
-    const rowStart = row * stride;
 
     for (let col = 0; col < stride; col += 1) {
       const value = inflated[srcOffset + col] ?? 0;
-      const left = col >= bpp ? (raw[rowStart + col - bpp] ?? 0) : 0;
-      const up = row > 0 ? (raw[rowStart - stride + col] ?? 0) : 0;
-
-      const upLeft =
-        row > 0 && col >= bpp ? (raw[rowStart - stride + col - bpp] ?? 0) : 0;
+      const left = col >= bpp ? (currRow[col - bpp] ?? 0) : 0;
+      const up = row > 0 ? (prevRow[col] ?? 0) : 0;
+      const upLeft = row > 0 && col >= bpp ? (prevRow[col - bpp] ?? 0) : 0;
 
       const reconstructed = reconstructFilterByte(
         filterType,
@@ -415,13 +431,19 @@ const unfilterRows = (
         return failPng("PNG scanline uses an invalid filter type.");
       }
 
-      raw[rowStart + col] = reconstructed;
+      currRow[col] = reconstructed;
     }
 
+    onRow(row, currRow);
+
+    const swap = prevRow;
+
+    prevRow = currRow;
+    currRow = swap;
     srcOffset += stride;
   }
 
-  return { ok: true as const, value: { nextOffset: srcOffset, raw } };
+  return { nextOffset: srcOffset, ok: true as const };
 };
 
 const readPackedSample = (
@@ -672,6 +694,13 @@ const concatUint8Arrays = (arrays: readonly Uint8Array[]) => {
 const decodePngPixels = (parsed: ParsedPng) => {
   const { header, idatChunks, palette, trns } = parsed;
   const expectedLength = expectedInflatedLength(header);
+
+  if (expectedLength > MAX_PNG_INFLATED_BYTES) {
+    return failPng(
+      `PNG uncompressed pixel data (${expectedLength} bytes) exceeds the maximum of ${MAX_PNG_INFLATED_BYTES} bytes.`
+    );
+  }
+
   const compressed = concatUint8Arrays(idatChunks);
   let inflated: Uint8Array;
 
@@ -703,29 +732,25 @@ const decodePngPixels = (parsed: ParsedPng) => {
       header.width,
       header.height,
       channels,
-      header.bitDepth
+      header.bitDepth,
+      (y, row) => {
+        const rowDstBase = y * header.width * 4;
+
+        expandRowToRgba(
+          row,
+          header.width,
+          header,
+          palette,
+          trns,
+          (x, r, g, b, a) => {
+            writeRgbaPixel(rgba, rowDstBase + x * 4, r, g, b, a);
+          }
+        );
+      }
     );
 
     if (!unfiltered.ok) {
       return unfiltered;
-    }
-
-    const stride = scanlineByteLength(header.width, channels, header.bitDepth);
-
-    for (let y = 0; y < header.height; y += 1) {
-      const row = unfiltered.value.raw.subarray(y * stride, (y + 1) * stride);
-      const rowDstBase = y * header.width * 4;
-
-      expandRowToRgba(
-        row,
-        header.width,
-        header,
-        palette,
-        trns,
-        (x, r, g, b, a) => {
-          writeRgbaPixel(rgba, rowDstBase + x * 4, r, g, b, a);
-        }
-      );
     }
 
     return { ok: true as const, value: rgba };
@@ -750,33 +775,30 @@ const decodePngPixels = (parsed: ParsedPng) => {
       passWidth,
       passHeight,
       channels,
-      header.bitDepth
+      header.bitDepth,
+      (py, row) => {
+        const dstY = pass.rowStart + py * pass.rowStep;
+
+        expandRowToRgba(
+          row,
+          passWidth,
+          header,
+          palette,
+          trns,
+          (px, r, g, b, a) => {
+            const dstX = pass.colStart + px * pass.colStep;
+
+            writeRgbaPixel(rgba, (dstY * header.width + dstX) * 4, r, g, b, a);
+          }
+        );
+      }
     );
 
     if (!unfiltered.ok) {
       return unfiltered;
     }
 
-    passOffset = unfiltered.value.nextOffset;
-    const stride = scanlineByteLength(passWidth, channels, header.bitDepth);
-
-    for (let py = 0; py < passHeight; py += 1) {
-      const row = unfiltered.value.raw.subarray(py * stride, (py + 1) * stride);
-      const dstY = pass.rowStart + py * pass.rowStep;
-
-      expandRowToRgba(
-        row,
-        passWidth,
-        header,
-        palette,
-        trns,
-        (px, r, g, b, a) => {
-          const dstX = pass.colStart + px * pass.colStep;
-
-          writeRgbaPixel(rgba, (dstY * header.width + dstX) * 4, r, g, b, a);
-        }
-      );
-    }
+    passOffset = unfiltered.nextOffset;
   }
 
   return { ok: true as const, value: rgba };
@@ -852,7 +874,12 @@ const makePngChunk = (type: string, data: Uint8Array) => {
 };
 
 /** Encodes an 8-bit RGBA pixel buffer into a clean metadata-free PNG using adaptive row filters and zlib. */
-export const encodePng = (rgba: Uint8Array, width: number, height: number) => {
+export const encodePng = (
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  preservedChunks: readonly Uint8Array[] = []
+) => {
   const transparent = hasTransparency(rgba);
   const channels = transparent ? 4 : 3;
   const colorType = transparent ? 6 : 2;
@@ -932,9 +959,38 @@ export const encodePng = (rgba: Uint8Array, width: number, height: number) => {
   return concatUint8Arrays([
     new Uint8Array(PNG_SIGNATURE),
     makePngChunk("IHDR", ihdrData),
+    ...preservedChunks,
     makePngChunk("IDAT", idatBytes),
     makePngChunk("IEND", new Uint8Array(0)),
   ]);
+};
+
+const collectReencodeRenderingChunks = (
+  bytes: Uint8Array,
+  parsed: ParsedPng
+) => {
+  const isGrayscale =
+    parsed.header.colorType === 0 || parsed.header.colorType === 4;
+
+  const preserved: Uint8Array[] = [];
+  const seen = new Set<string>();
+
+  for (const chunk of parsed.chunks) {
+    if (seen.has(chunk.type)) {
+      continue;
+    }
+
+    const keep =
+      REENCODE_PRESERVED_CHUNKS.has(chunk.type) ||
+      (chunk.type === "iCCP" && !isGrayscale);
+
+    if (keep) {
+      seen.add(chunk.type);
+      preserved.push(bytes.subarray(chunk.start, chunk.end));
+    }
+  }
+
+  return preserved;
 };
 
 const stripPngMetadataChunks = (bytes: Uint8Array, parsed: ParsedPng) => {
@@ -953,9 +1009,11 @@ const stripPngMetadataChunks = (bytes: Uint8Array, parsed: ParsedPng) => {
     }
   }
 
+  const modified = strippedAny || parsed.iendEnd < bytes.byteLength;
+
   return {
-    bytes: strippedAny ? concatUint8Arrays(keptSlices) : bytes,
-    strippedAny,
+    bytes: modified ? concatUint8Arrays(keptSlices) : bytes,
+    strippedAny: modified,
   };
 };
 
@@ -1018,6 +1076,7 @@ export const optimizePng = (bytes: Uint8Array) => {
     };
   }
 
+  const preservedChunks = collectReencodeRenderingChunks(bytes, parsed.value);
   const target = computeTargetDimensions(header.width, header.height);
 
   if (target.resized) {
@@ -1029,7 +1088,12 @@ export const optimizePng = (bytes: Uint8Array) => {
       target.height
     );
 
-    const encoded = encodePng(resizedRgba, target.width, target.height);
+    const encoded = encodePng(
+      resizedRgba,
+      target.width,
+      target.height,
+      preservedChunks
+    );
 
     return {
       ok: true as const,
@@ -1042,7 +1106,12 @@ export const optimizePng = (bytes: Uint8Array) => {
     };
   }
 
-  const reencoded = encodePng(pixels.value, header.width, header.height);
+  const reencoded = encodePng(
+    pixels.value,
+    header.width,
+    header.height,
+    preservedChunks
+  );
 
   if (reencoded.byteLength < stripped.bytes.byteLength) {
     return {

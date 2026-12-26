@@ -4,10 +4,14 @@ import {
   applyExifOrientation,
   computeTargetDimensions,
   JPEG_ENCODE_QUALITY,
+  MAX_IMAGE_HEIGHT,
   MAX_IMAGE_PIXELS,
+  MAX_IMAGE_WIDTH,
   resizeRgba,
   validateImageDimensions,
 } from "./image-resize.ts";
+
+const MAX_JPEG_MEMORY_MB = 320;
 
 const EXIF_HEADER = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00] as const;
 
@@ -185,6 +189,7 @@ const readJpegMarker = (bytes: Uint8Array, startOffset: number) => {
 };
 
 const parseSofDimensions = (
+  bytes: Uint8Array,
   view: DataView,
   payloadStart: number,
   len: number
@@ -195,6 +200,12 @@ const parseSofDimensions = (
 
   const height = view.getUint16(payloadStart + 1, false);
   const width = view.getUint16(payloadStart + 3, false);
+  const componentsCount = bytes[payloadStart + 5] ?? 0;
+
+  if (componentsCount < 1 || len < 6 + componentsCount * 3) {
+    return failJpeg("JPEG start-of-frame component table is invalid.");
+  }
+
   const dimError = validateImageDimensions(width, height);
 
   if (dimError !== null) {
@@ -214,8 +225,11 @@ const parseJpegStructure = (bytes: Uint8Array) => {
   let offset = 2;
   let width = 0;
   let height = 0;
+  let sofMarker = 0;
   let foundSof = false;
   let foundSos = false;
+  let foundEoi = false;
+  let eoiEnd = 0;
   let orientation = 1;
 
   while (offset < bytes.byteLength) {
@@ -231,6 +245,8 @@ const parseJpegStructure = (bytes: Uint8Array) => {
     offset = nextOffset;
 
     if (marker === 0xd9) {
+      foundEoi = true;
+      eoiEnd = offset;
       break;
     }
 
@@ -253,13 +269,19 @@ const parseJpegStructure = (bytes: Uint8Array) => {
     const payload = bytes.subarray(payloadStart, segmentEnd);
 
     if (SOF_MARKERS.has(marker)) {
-      const dims = parseSofDimensions(view, payloadStart, payload.byteLength);
+      const dims = parseSofDimensions(
+        bytes,
+        view,
+        payloadStart,
+        payload.byteLength
+      );
 
       if (!dims.ok) {
         return dims;
       }
 
       ({ height, width } = dims.value);
+      sofMarker = marker;
       foundSof = true;
     } else if (marker === 0xe1 && orientation === 1) {
       orientation = extractExifOrientation(payload);
@@ -278,16 +300,21 @@ const parseJpegStructure = (bytes: Uint8Array) => {
     offset = segmentEnd;
   }
 
-  if (!foundSof || !foundSos) {
-    return failJpeg("JPEG is missing required frame or scan data.");
+  if (!foundSof || !foundSos || !foundEoi) {
+    return failJpeg(
+      "JPEG is missing required frame, scan, or end-of-image data."
+    );
   }
 
   return {
     ok: true as const,
     value: {
+      eoiEnd,
       hasStrippableMetadata: stripRanges.length > 0,
+      hasTrailingBytes: eoiEnd < bytes.byteLength,
       height,
       orientation,
+      sofMarker,
       stripRanges,
       width,
     },
@@ -296,25 +323,29 @@ const parseJpegStructure = (bytes: Uint8Array) => {
 
 const stripJpegMetadata = (
   bytes: Uint8Array,
-  stripRanges: readonly ByteRange[]
+  stripRanges: readonly ByteRange[],
+  eoiEnd: number
 ) => {
+  const hasTrailingBytes = eoiEnd < bytes.byteLength;
+
   if (stripRanges.length === 0) {
-    return bytes;
+    return hasTrailingBytes ? bytes.slice(0, eoiEnd) : bytes;
   }
 
+  const bounded = hasTrailingBytes ? bytes.subarray(0, eoiEnd) : bytes;
   let removedBytes = 0;
 
   for (const range of stripRanges) {
     removedBytes += range.end - range.start;
   }
 
-  const output = new Uint8Array(bytes.byteLength - removedBytes);
+  const output = new Uint8Array(bounded.byteLength - removedBytes);
   let srcCursor = 0;
   let dstCursor = 0;
 
   for (const range of stripRanges) {
     if (range.start > srcCursor) {
-      const slice = bytes.subarray(srcCursor, range.start);
+      const slice = bounded.subarray(srcCursor, range.start);
 
       output.set(slice, dstCursor);
       dstCursor += slice.byteLength;
@@ -323,11 +354,25 @@ const stripJpegMetadata = (
     srcCursor = range.end;
   }
 
-  if (srcCursor < bytes.byteLength) {
-    output.set(bytes.subarray(srcCursor), dstCursor);
+  if (srcCursor < bounded.byteLength) {
+    output.set(bounded.subarray(srcCursor), dstCursor);
   }
 
   return output;
+};
+
+const isUnsupportedJpegDecodeMessage = (message: string, sofMarker: number) => {
+  if (message.startsWith("Unsupported color mode")) {
+    return true;
+  }
+
+  const isUnsupportedSof =
+    sofMarker !== 0xc0 && sofMarker !== 0xc1 && sofMarker !== 0xc2;
+
+  return (
+    isUnsupportedSof &&
+    message === `unknown JPEG marker ff${sofMarker.toString(16)}`
+  );
 };
 
 const encodeJpegRgba = (rgba: Uint8Array, width: number, height: number) => {
@@ -364,15 +409,46 @@ export const optimizeJpeg = (bytes: Uint8Array) => {
     readonly width: number;
   };
 
+  const boundedBytes = parsed.value.hasTrailingBytes
+    ? bytes.subarray(0, parsed.value.eoiEnd)
+    : bytes;
+
   try {
-    decoded = jpeg.decode(bytes, {
+    decoded = jpeg.decode(boundedBytes, {
       formatAsRGBA: true,
-      maxMemoryUsageInMB: 512,
+      maxMemoryUsageInMB: MAX_JPEG_MEMORY_MB,
       maxResolutionInMP: Math.floor(MAX_IMAGE_PIXELS / 1_000_000),
       tolerantDecoding: false,
       useTArray: true,
     });
-  } catch {
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : "";
+
+    const canFallbackToStripped =
+      isUnsupportedJpegDecodeMessage(errorMessage, parsed.value.sofMarker) &&
+      parsed.value.width <= MAX_IMAGE_WIDTH &&
+      parsed.value.height <= MAX_IMAGE_HEIGHT &&
+      parsed.value.orientation === 1;
+
+    if (canFallbackToStripped) {
+      const stripped = stripJpegMetadata(
+        bytes,
+        parsed.value.stripRanges,
+        parsed.value.eoiEnd
+      );
+
+      return {
+        ok: true as const,
+        value: {
+          bytes: stripped,
+          height: parsed.value.height,
+          optimized:
+            parsed.value.hasStrippableMetadata || parsed.value.hasTrailingBytes,
+          width: parsed.value.width,
+        },
+      };
+    }
+
     return failJpeg("JPEG image data is corrupt or could not be decoded.");
   }
 
@@ -414,7 +490,11 @@ export const optimizeJpeg = (bytes: Uint8Array) => {
     };
   }
 
-  const strippedCandidate = stripJpegMetadata(bytes, parsed.value.stripRanges);
+  const strippedCandidate = stripJpegMetadata(
+    bytes,
+    parsed.value.stripRanges,
+    parsed.value.eoiEnd
+  );
 
   const reencoded = encodeJpegRgba(
     oriented.data,
@@ -439,7 +519,8 @@ export const optimizeJpeg = (bytes: Uint8Array) => {
     value: {
       bytes: strippedCandidate,
       height: oriented.height,
-      optimized: parsed.value.hasStrippableMetadata,
+      optimized:
+        parsed.value.hasStrippableMetadata || parsed.value.hasTrailingBytes,
       width: oriented.width,
     },
   };
