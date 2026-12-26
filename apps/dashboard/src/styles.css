@@ -212,12 +212,14 @@
 
 /*
  * WARNING: Kumo outlines text fields, grouped fields (such as a password with
- * its show button) and select boxes in --color-kumo-line, which is too faint
- * against the page surface. They take the same --mq-control-border grey as
- * unchecked checkboxes, set on the element that draws the outline so tables,
- * cards and menus keep their lighter lines. Kumo shows a field's focus only as
- * a paler ring, which the border hides, so a focused field gets the outline
- * every other control has: around the whole group when the field is in one.
+ * its show button), select boxes and ClipboardText in --color-kumo-line, which
+ * is too faint against the page surface. They take the same --mq-control-border
+ * grey as unchecked checkboxes, set on the element that draws the outline so
+ * tables, cards and menus keep their lighter lines. Kumo 2.20.0 ClipboardText
+ * renders no data-kumo-component attribute, so match its rendered wrapper.
+ * Kumo shows a field's focus only as a paler ring, which the border hides, so a
+ * focused field gets the outline every other control has: around the whole
+ * group when the field is in one.
  */
 [data-theme="mailquilt"]
   :is(
@@ -228,6 +230,10 @@
     [data-kumo-component="Select"][data-kumo-part="trigger"],
     [data-kumo-component="Combobox"][data-kumo-part="trigger"],
     .mq-picker-button
+  ),
+[data-theme="mailquilt"]
+  div.overflow-hidden.font-mono.ring-kumo-line:has(
+    > span.sr-only[aria-live="polite"]
   ) {
   --color-kumo-line: var(--mq-control-border);
 }
@@ -428,6 +434,20 @@
     ):focus-visible {
     outline: 2px solid var(--color-kumo-focus) !important;
     outline-offset: 2px !important;
+  }
+
+  /*
+   * WARNING: Kumo 2.20.0 ClipboardText renders no data-kumo-component attribute
+   * and wraps its buttons in overflow-hidden, slicing the outward focus outline
+   * off on three sides. Draw the outline inset inside those buttons instead.
+   */
+  [data-theme="mailquilt"]
+    div.overflow-hidden.font-mono.ring-kumo-line:has(
+      > span.sr-only[aria-live="polite"]
+    )
+    > [data-kumo-component="Button"]:focus-visible {
+    outline: 2px solid var(--color-kumo-focus) !important;
+    outline-offset: -2px !important;
   }
 
   html,
