@@ -5,7 +5,7 @@ import {
   postalAddressLine,
 } from "@repo/domain";
 import type { Organization } from "@repo/domain";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 
 const KIB = 1024;
@@ -89,7 +89,7 @@ const clipBannerCopy = ({
 
 const meterStatusLabel = (status: "clipping" | "ok" | "warning") => {
   if (status === "clipping") {
-    return `Over ${LIMIT_KIB} KB — Gmail will clip`;
+    return `Over ${LIMIT_KIB} KB, Gmail will clip`;
   }
 
   if (status === "warning") {
@@ -147,6 +147,8 @@ export const EmailClipMeter = ({
   readonly trackClicks: boolean;
   readonly trackOpens: boolean;
 }) => {
+  const [hasWarned, setHasWarned] = useState(false);
+
   const estimate = useMemo(
     () =>
       html.trim() === ""
@@ -170,6 +172,10 @@ export const EmailClipMeter = ({
       trackOpens,
     ]
   );
+
+  if (estimate !== null && estimate.status !== "ok" && !hasWarned) {
+    setHasWarned(true);
+  }
 
   if (estimate === null) {
     return null;
@@ -195,11 +201,19 @@ export const EmailClipMeter = ({
           trackedLinkCount: estimate.trackedLinkCount,
         });
 
+  const liveAnnouncement =
+    estimate.status !== "ok" || hasWarned
+      ? meterStatusLabel(estimate.status)
+      : "";
+
   // SAFETY: a CSS custom property, which React passes through to the style attribute but CSSProperties doesn't list.
   const fillShare = { "--mq-share": `${ratio}%` } as CSSProperties;
 
   return (
     <div className="flex flex-col gap-2">
+      <span aria-atomic="true" aria-live="polite" className="sr-only">
+        {liveAnnouncement}
+      </span>
       <div className="flex flex-col gap-1.5 rounded-lg border border-kumo-hairline bg-kumo-recessed/50 px-3 py-2">
         <div
           className={
@@ -221,23 +235,21 @@ export const EmailClipMeter = ({
         </div>
         <div
           aria-hidden="true"
-          className="h-1.5 w-full overflow-hidden rounded-full bg-kumo-tint"
+          className="h-1.5 w-full overflow-hidden rounded-sm bg-kumo-tint"
         >
           <div
-            className={`h-full w-(--mq-share) rounded-full ${meterBarClass(estimate.status)}`}
+            className={`h-full w-(--mq-share) ${meterBarClass(estimate.status)}`}
             style={fillShare}
           />
         </div>
       </div>
 
       {alertCopy === null ? null : (
-        <output className="block">
-          <Banner
-            description={alertCopy.description}
-            title={alertCopy.title}
-            variant="alert"
-          />
-        </output>
+        <Banner
+          description={alertCopy.description}
+          title={alertCopy.title}
+          variant="alert"
+        />
       )}
     </div>
   );

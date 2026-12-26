@@ -32,7 +32,7 @@ Create a Template under **Send → Templates → New template**, or click **Brow
 
 ### Size budget and automatic plain text
 
-- **60 KiB combined budget:** Every Template's combined UTF-8 JSON size (`document + mjml + html + text`) must fit within **60 KiB** so create and update requests stay inside the API's 64 KiB body limit. The editor displays a live budget meter as you work.
+- **Decoupled content limits (900 KiB combined):** Every Template allows up to **256 KiB** rendered HTML, **512 KiB** authoring source (visual editor document JSON or raw MJML), **256 KiB** plain text, and **900 KiB** combined UTF-8 JSON (`document + mjml + html + text`) inside the API's **1 MiB** email content body limit. The editor displays a live budget meter alongside a **102 KiB** Gmail clip estimator as you work.
 - **Automatic plain-text generation:** When `text` is omitted or `null` at save time, Mailquilt automatically generates a clean plain-text version from the rendered `html` and saves it alongside the Template.
 
 ### Example: MJML Template with Liquid merge tags

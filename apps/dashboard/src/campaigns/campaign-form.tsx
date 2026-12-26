@@ -1377,7 +1377,8 @@ export const CampaignForm = ({
   const fallbackWarningWhere = literalFallbackWarning(
     subject,
     htmlValue,
-    "HTML content"
+    "HTML content",
+    preheader
   );
 
   return (

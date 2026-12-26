@@ -16,6 +16,7 @@ import {
   AutomationStepSchema,
   AutomationTriggerSchema,
   CampaignHtml,
+  campaignHtmlBytes,
   CampaignPreheader,
   CampaignSubject,
   MailAddress,
@@ -28,7 +29,6 @@ import {
   TagIdSchema,
   templateContentBytes,
   templateDocumentBytes,
-  utf8ByteLength,
   validateAutomationDefinition,
 } from "@repo/domain";
 import { Array as Arr, Option, Order, Predicate, Schema } from "effect";
@@ -1380,7 +1380,7 @@ const validateSendStep = (
     });
   } else if (
     step.text !== null &&
-    utf8ByteLength(step.text) > MAX_TEMPLATE_TEXT_BYTES
+    campaignHtmlBytes(step.text) > MAX_TEMPLATE_TEXT_BYTES
   ) {
     issues.push({
       message: `Send email step: Plain text must stay within ${MAX_SEND_TEXT_KB} KB.`,

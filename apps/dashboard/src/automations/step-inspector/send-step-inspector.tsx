@@ -24,6 +24,7 @@ import { LabeledSelect } from "../../audience/labeled-select.tsx";
 import { AppleLintNotice } from "../../campaigns/apple-lint-notice.tsx";
 import { EmailClipMeter } from "../../campaigns/email-clip-meter.tsx";
 import { EyeIcon, PencilSimpleIcon } from "../../icons/icons.tsx";
+import { useInstanceStatus } from "../../instance/instance-api.ts";
 import type { useDialog } from "../../layout/action-dialog.tsx";
 import { sendingDomainStatusForEmail } from "../automation-dag.ts";
 import type { AutomationLookup } from "../automation-dag.ts";
@@ -420,6 +421,67 @@ const SendStepSenderFields = ({
   );
 };
 
+const SendStepPreheaderField = ({
+  onPreheaderChange,
+  preheaderText,
+  preheaderValid,
+  readOnly,
+}: {
+  readonly onPreheaderChange: (raw: string) => void;
+  readonly preheaderText: string;
+  readonly preheaderValid: boolean;
+  readonly readOnly: boolean;
+}) => {
+  const preheaderId = useId();
+  const preheaderLabelId = useId();
+  const preheaderHintId = useId();
+  const preheaderErrorId = useId();
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <label
+          className="text-base font-medium text-kumo-strong"
+          htmlFor={preheaderId}
+          id={preheaderLabelId}
+        >
+          Preheader
+        </label>
+        <span className="text-xs text-kumo-subtle tabular-nums">
+          {preheaderText.trim().length > 0
+            ? `${preheaderText.trim().length} / ${MAX_CAMPAIGN_PREHEADER_LENGTH}`
+            : "Optional"}
+        </span>
+      </div>
+      <Input
+        aria-describedby={preheaderValid ? preheaderHintId : preheaderErrorId}
+        aria-invalid={!preheaderValid || undefined}
+        aria-labelledby={preheaderLabelId}
+        className={`${INPUT_CLASS} ${preheaderValid ? "" : "!ring-kumo-danger"}`}
+        disabled={readOnly}
+        id={preheaderId}
+        onChange={(event) => onPreheaderChange(event.target.value)}
+        placeholder="Short preview beside the subject line"
+        value={preheaderText}
+      />
+      {preheaderValid ? (
+        <p className="text-xs text-kumo-subtle" id={preheaderHintId}>
+          Preview text shown next to the subject line. Excluded from plain text.
+        </p>
+      ) : (
+        <p
+          className="text-xs text-kumo-danger"
+          id={preheaderErrorId}
+          role="alert"
+        >
+          Use a single line of at most {MAX_CAMPAIGN_PREHEADER_LENGTH}{" "}
+          characters.
+        </p>
+      )}
+    </div>
+  );
+};
+
 export const SendStepInspectorBody = ({
   automationProviderConnectionId,
   copiedTemplateName,
@@ -452,12 +514,10 @@ export const SendStepInspectorBody = ({
   readonly readOnly: boolean;
   readonly step: AutomationSendStep;
 }) => {
+  const instanceStatus = useInstanceStatus();
   const subjectId = useId();
   const subjectLabelId = useId();
   const subjectErrorId = useId();
-  const preheaderId = useId();
-  const preheaderLabelId = useId();
-  const preheaderErrorId = useId();
 
   const editBtnRef = useRef<HTMLButtonElement>(null);
   const templateBtnRef = useRef<HTMLButtonElement>(null);
@@ -564,63 +624,26 @@ export const SendStepInspectorBody = ({
         )}
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-2">
-          <label
-            className="text-base font-medium text-kumo-strong"
-            htmlFor={preheaderId}
-            id={preheaderLabelId}
-          >
-            Preheader
-          </label>
-          <span className="text-xs text-kumo-subtle tabular-nums">
-            {preheaderText.trim().length > 0
-              ? `${preheaderText.trim().length} / ${MAX_CAMPAIGN_PREHEADER_LENGTH}`
-              : "Optional"}
-          </span>
-        </div>
-        <Input
-          aria-describedby={preheaderValid ? undefined : preheaderErrorId}
-          aria-invalid={!preheaderValid || undefined}
-          aria-labelledby={preheaderLabelId}
-          className={`${INPUT_CLASS} ${preheaderValid ? "" : "!ring-kumo-danger"}`}
-          disabled={readOnly}
-          id={preheaderId}
-          onChange={(event) => {
-            const raw = event.target.value;
-            setPreheaderText(raw);
+      <SendStepPreheaderField
+        onPreheaderChange={(raw) => {
+          setPreheaderText(raw);
 
-            if (raw.trim() === "") {
-              onChange({ ...step, preheader: null });
+          if (raw.trim() === "") {
+            onChange({ ...step, preheader: null });
 
-              return;
-            }
+            return;
+          }
 
-            const parsed = decodePreheader(raw);
+          const parsed = decodePreheader(raw);
 
-            if (Option.isSome(parsed)) {
-              onChange({ ...step, preheader: parsed.value });
-            }
-          }}
-          placeholder="Short preview beside the subject line"
-          value={preheaderText}
-        />
-        {preheaderValid ? (
-          <p className="text-xs text-kumo-subtle">
-            Preview text shown next to the subject line. Excluded from plain
-            text.
-          </p>
-        ) : (
-          <p
-            className="text-xs text-kumo-danger"
-            id={preheaderErrorId}
-            role="alert"
-          >
-            Use a single line of at most {MAX_CAMPAIGN_PREHEADER_LENGTH}{" "}
-            characters.
-          </p>
-        )}
-      </div>
+          if (Option.isSome(parsed)) {
+            onChange({ ...step, preheader: parsed.value });
+          }
+        }}
+        preheaderText={preheaderText}
+        preheaderValid={preheaderValid}
+        readOnly={readOnly}
+      />
 
       <SendStepSenderFields
         domainsCount={lookup.domains.length}
@@ -744,6 +767,7 @@ export const SendStepInspectorBody = ({
           html={step.html}
           organization={organization}
           preheader={step.preheader}
+          publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
           targetKind="automation"
           trackClicks={step.trackClicks}
           trackOpens={step.trackOpens}

@@ -68,6 +68,46 @@ describe(EmailClipMeter, () => {
     expect(screen.getByText(/Gmail will clip this email/u)).toBeTruthy();
     expect(screen.getByText(/40 tracked links/u)).toBeTruthy();
   });
+
+  it("announces only status-tier transitions via aria-live without wrapping the banner in output", () => {
+    const html = `<html><body><p>${"a".repeat(94_000)}</p></body></html>`;
+
+    const { container, rerender } = render(
+      <EmailClipMeter
+        html={html}
+        organization={ORG}
+        trackClicks={false}
+        trackOpens={false}
+      />
+    );
+
+    const liveRegion = container.querySelector('[aria-live="polite"]');
+
+    expect(container.querySelector("output")).toBeNull();
+    expect(liveRegion?.textContent).toBe("Near 102 KB clip limit");
+
+    rerender(
+      <EmailClipMeter
+        html={`<html><body><p>${"a".repeat(106_000)}</p></body></html>`}
+        organization={ORG}
+        trackClicks={false}
+        trackOpens={false}
+      />
+    );
+
+    expect(liveRegion?.textContent).toBe("Over 102 KB, Gmail will clip");
+
+    rerender(
+      <EmailClipMeter
+        html="<p>Trimmed back</p>"
+        organization={ORG}
+        trackClicks={false}
+        trackOpens={false}
+      />
+    );
+
+    expect(liveRegion?.textContent).toBe("Within Gmail clip limit");
+  });
 });
 
 describe(AppleLintNotice, () => {

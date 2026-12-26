@@ -65,7 +65,7 @@ To prevent accidental cross-Automation loops, Tag and field updates triggered by
 
 | Step `kind` | What it does |
 | --- | --- |
-| `send` | Sends an email (up to 60 KiB HTML, optional custom plain text, Liquid merge tags, optional `providerConnectionId` override, optional `trackOpens` / `trackClicks`). Each Send Step owns its own content copy and is guaranteed to send **at most once per Automation Run**. |
+| `send` | Sends an email (up to 256 KiB rendered HTML, 512 KiB visual document, 256 KiB optional custom plain text, 900 KiB combined; optional single-line `preheader` up to 200 characters; Liquid merge tags; optional `providerConnectionId` override; optional `trackOpens` / `trackClicks`). Each Send Step owns its own content copy and is guaranteed to send **at most once per Automation Run**. |
 | `wait` | Pauses the Run for a relative `duration` (`minutes`, `hours`, or `days`, up to 365 days) or `until` a specific UTC timestamp. |
 | `branch` | Splits the flow into `yesStepId` and `noStepId` based on one of five conditions: `clicked_step` (an earlier `send` Step, optionally for a specific `url`), `opened_step` (an earlier `send` Step with `excludeMachineOpens`), `has_tag`, `field_value`, or `event_property` (from the triggering Event). |
 | `add_tag` | Attaches `tagId` to the Contact. |

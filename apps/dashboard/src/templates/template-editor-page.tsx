@@ -38,7 +38,6 @@ import {
   TemplateName,
   templateContentBytes,
   templateDocumentBytes,
-  utf8ByteLength,
 } from "@repo/domain";
 import type {
   Organization,
@@ -254,7 +253,7 @@ export const checkTemplateContentBudget: CheckRule = ({
   const docBytes =
     decodedDoc === undefined ? 0 : templateDocumentBytes(decodedDoc);
 
-  const textBytes = text === undefined ? 0 : utf8ByteLength(text);
+  const textBytes = text === undefined ? 0 : campaignHtmlBytes(text);
 
   const bytes = templateContentBytes({
     document: decodedDoc,
@@ -1713,7 +1712,7 @@ const useTemplateBudgetBytes = ({
     if (format === "html") {
       const text = estimatePlainText(htmlSource);
       const htmlBytes = campaignHtmlBytes(htmlSource);
-      const textBytes = utf8ByteLength(text);
+      const textBytes = campaignHtmlBytes(text);
       const total = templateContentBytes({ html: htmlSource, text });
 
       return {
@@ -1728,9 +1727,9 @@ const useTemplateBudgetBytes = ({
     if (format === "mjml") {
       const effectiveHtml = mjmlError === null ? mjmlHtml : "";
       const text = effectiveHtml === "" ? "" : estimatePlainText(effectiveHtml);
-      const mjmlBytes = utf8ByteLength(mjmlSource);
+      const mjmlBytes = campaignHtmlBytes(mjmlSource);
       const htmlBytes = campaignHtmlBytes(effectiveHtml);
-      const textBytes = utf8ByteLength(text);
+      const textBytes = campaignHtmlBytes(text);
 
       const total = templateContentBytes({
         html: effectiveHtml,
@@ -1758,7 +1757,7 @@ const useTemplateBudgetBytes = ({
       decodedDoc === undefined ? 0 : templateDocumentBytes(decodedDoc);
 
     const htmlBytes = campaignHtmlBytes(visualRendered.html);
-    const textBytes = utf8ByteLength(visualRendered.text);
+    const textBytes = campaignHtmlBytes(visualRendered.text);
 
     const total = templateContentBytes({
       document: decodedDoc,

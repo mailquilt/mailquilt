@@ -1117,4 +1117,18 @@ describe("Reordering steps in an automation definition", () => {
       htmlSaveValidationError({ ...base, text: "a".repeat(257 * 1024) })
     ).toBe("Plain text must stay under 256 KB.");
   });
+
+  it("matches @repo/domain JSON byte counting for quote- and newline-heavy plain text in htmlSaveValidationError", () => {
+    const jsonExpandedText = '"\n'.repeat(64 * 1024 + 1);
+
+    expect(
+      htmlSaveValidationError({
+        decodedDocument: Option.none(),
+        html: "<p>Hello</p>",
+        keepingDocument: false,
+        overBudget: false,
+        text: jsonExpandedText,
+      })
+    ).toBe("Plain text must stay under 256 KB.");
+  });
 });

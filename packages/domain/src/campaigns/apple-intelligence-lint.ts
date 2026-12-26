@@ -308,10 +308,42 @@ const isPercentWide = (raw: string | undefined) => {
   return Number(match.groups.pct) >= 50;
 };
 
+const resolveDimensionAttr = (
+  attrs: ReadonlyMap<string, string>,
+  styles: ReadonlyMap<string, string>,
+  name: "height" | "width"
+) => {
+  const attr = attrs.get(name)?.trim() ?? "";
+
+  return attr === "" ? styles.get(name) : attr;
+};
+
+const isSmallLogoDimensions = (
+  widthPx: number | null,
+  heightPx: number | null
+) => {
+  if (widthPx !== null && heightPx !== null) {
+    return (
+      (widthPx <= MAX_LOGO_WIDTH_PX && heightPx <= MAX_LOGO_HEIGHT_PX) ||
+      (widthPx <= MAX_SQUARE_ICON_PX && heightPx <= MAX_SQUARE_ICON_PX)
+    );
+  }
+
+  if (widthPx !== null) {
+    return widthPx <= MAX_LOGO_WIDTH_PX && widthPx > MAX_SPACER_DIMENSION_PX;
+  }
+
+  if (heightPx !== null) {
+    return heightPx <= MAX_LOGO_HEIGHT_PX && heightPx > MAX_SPACER_DIMENSION_PX;
+  }
+
+  return false;
+};
+
 const classifyImage = (attrs: ReadonlyMap<string, string>) => {
   const styles = parseStyleDeclarations(attrs.get("style") ?? "");
-  const rawWidth = attrs.get("width") ?? styles.get("width");
-  const rawHeight = attrs.get("height") ?? styles.get("height");
+  const rawWidth = resolveDimensionAttr(attrs, styles, "width");
+  const rawHeight = resolveDimensionAttr(attrs, styles, "height");
   const widthPx = parsePixelDimension(rawWidth);
   const heightPx = parsePixelDimension(rawHeight);
 
@@ -326,25 +358,9 @@ const classifyImage = (attrs: ReadonlyMap<string, string>) => {
     return "hero" as const;
   }
 
-  if (
-    widthPx !== null &&
-    heightPx !== null &&
-    ((widthPx <= MAX_LOGO_WIDTH_PX && heightPx <= MAX_LOGO_HEIGHT_PX) ||
-      (widthPx <= MAX_SQUARE_ICON_PX && heightPx <= MAX_SQUARE_ICON_PX))
-  ) {
-    return "logo" as const;
-  }
-
-  if (
-    widthPx !== null &&
-    heightPx === null &&
-    widthPx <= MAX_LOGO_WIDTH_PX &&
-    widthPx > MAX_SPACER_DIMENSION_PX
-  ) {
-    return "logo" as const;
-  }
-
-  return "hero" as const;
+  return isSmallLogoDimensions(widthPx, heightPx)
+    ? ("logo" as const)
+    : ("hero" as const);
 };
 
 const findTagClose = (html: string, start: number) => {

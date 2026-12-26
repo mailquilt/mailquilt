@@ -91,4 +91,30 @@ describe(lintAppleIntelligenceOpening, () => {
 
     expect(warnings).toStrictEqual([]);
   });
+
+  it("treats height-only wordmark logos and empty dimension attributes with inline styles accurately", () => {
+    expect(
+      lintAppleIntelligenceOpening(
+        '<img src="https://cdn.example/wordmark.png" height="36" alt="Fernhill"><h1>Spring roast is ready</h1>'
+      )
+    ).toStrictEqual([]);
+
+    expect(
+      lintAppleIntelligenceOpening(
+        '<img src="https://cdn.example/wordmark.png" width="" height="" style="height: 40px" alt="Fernhill"><h1>Spring roast is ready</h1>'
+      )
+    ).toStrictEqual([]);
+
+    expect(
+      lintAppleIntelligenceOpening(
+        '<img src="https://cdn.example/banner.png" height="240" alt="Big banner"><p>Details below.</p>'
+      ).map((w) => w.code)
+    ).toStrictEqual(["apple-image-only-hero"]);
+
+    expect(
+      lintAppleIntelligenceOpening(
+        '<img src="https://cdn.example/banner.png" width="" style="width: 100%; height: 40px" alt="Full width"><p>Details below.</p>'
+      ).map((w) => w.code)
+    ).toStrictEqual(["apple-image-only-hero"]);
+  });
 });

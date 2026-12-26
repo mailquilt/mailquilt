@@ -141,6 +141,20 @@ describe(MergeTagInsertPopover, () => {
     expect(literalFallbackWarning("Plain", "<p>Plain</p>", "HTML")).toBeNull();
   });
 
+  it("includes preheader when reporting literal fallback placeholders", () => {
+    const fallback = "{{ first_name | default: 'fallback' }}";
+
+    expect(
+      literalFallbackWarning("Plain", "<p>Plain</p>", "HTML", fallback)
+    ).toBe("preheader");
+    expect(
+      literalFallbackWarning(fallback, "<p>Plain</p>", "HTML", fallback)
+    ).toBe("subject and preheader");
+    expect(
+      literalFallbackWarning(fallback, fallback, "HTML content", fallback)
+    ).toBe("subject, preheader, and HTML content");
+  });
+
   it("returns focus to the trigger on Escape and preserves outside focus when dismissed externally", async () => {
     render(<PopoverHarness />);
 

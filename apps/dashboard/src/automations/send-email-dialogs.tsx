@@ -28,7 +28,6 @@ import {
   TemplateDocument,
   templateContentBytes,
   templateDocumentBytes,
-  utf8ByteLength,
   withFooterText,
   withPreheaderHtml,
 } from "@repo/domain";
@@ -151,7 +150,7 @@ const plainTextValidationError = (text: string | null) => {
     return "Plain text cannot contain NUL characters.";
   }
 
-  if (utf8ByteLength(text) > MAX_TEMPLATE_TEXT_BYTES) {
+  if (campaignHtmlBytes(text) > MAX_TEMPLATE_TEXT_BYTES) {
     return `Plain text must stay under ${MAX_TEXT_KB} KB.`;
   }
 
@@ -1184,49 +1183,54 @@ export const SendStepPreviewDialog = ({
   readonly open: boolean;
   readonly organization: Organization;
   readonly step: AutomationSendStep;
-}) => (
-  <ActionDialog
-    busy={false}
-    description="Preview how this email renders with merge tags and your organization footer."
-    dismissLabel="Close"
-    finalFocus={finalFocus}
-    onExited={onExited}
-    onOpenChange={onOpenChange}
-    open={open}
-    title="Email preview"
-  >
-    <div className="flex flex-col gap-3">
-      {step.text !== null && step.text.trim() !== "" ? (
-        <SendStepPreviewFrame
-          from={{ email: step.fromEmail, name: step.fromName }}
+}) => {
+  const instanceStatus = useInstanceStatus();
+
+  return (
+    <ActionDialog
+      busy={false}
+      description="Preview how this email renders with merge tags and your organization footer."
+      dismissLabel="Close"
+      finalFocus={finalFocus}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Email preview"
+    >
+      <div className="flex flex-col gap-3">
+        {step.text !== null && step.text.trim() !== "" ? (
+          <SendStepPreviewFrame
+            from={{ email: step.fromEmail, name: step.fromName }}
+            html={step.html}
+            organization={organization}
+            preheader={step.preheader}
+            subject={step.subject}
+            text={step.text}
+          />
+        ) : (
+          <CampaignPreviewFrame
+            className="h-96"
+            from={{ email: step.fromEmail, name: step.fromName }}
+            html={step.html}
+            organization={organization}
+            preheader={step.preheader}
+            subject={step.subject}
+          />
+        )}
+        <EmailClipMeter
           html={step.html}
           organization={organization}
           preheader={step.preheader}
-          subject={step.subject}
-          text={step.text}
+          publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
+          targetKind="automation"
+          trackClicks={step.trackClicks}
+          trackOpens={step.trackOpens}
         />
-      ) : (
-        <CampaignPreviewFrame
-          className="h-96"
-          from={{ email: step.fromEmail, name: step.fromName }}
-          html={step.html}
-          organization={organization}
-          preheader={step.preheader}
-          subject={step.subject}
-        />
-      )}
-      <EmailClipMeter
-        html={step.html}
-        organization={organization}
-        preheader={step.preheader}
-        targetKind="automation"
-        trackClicks={step.trackClicks}
-        trackOpens={step.trackOpens}
-      />
-      <AppleLintNotice html={step.html} />
-    </div>
-  </ActionDialog>
-);
+        <AppleLintNotice html={step.html} />
+      </div>
+    </ActionDialog>
+  );
+};
 
 const VisualSurface = ({
   documentValue,
@@ -1507,7 +1511,7 @@ const exportVisualEmail = async (
 
   if (
     exportedPlainText !== null &&
-    utf8ByteLength(exportedPlainText) > MAX_TEMPLATE_TEXT_BYTES
+    campaignHtmlBytes(exportedPlainText) > MAX_TEMPLATE_TEXT_BYTES
   ) {
     return {
       error: `Plain text must stay under ${MAX_TEXT_KB} KB.`,
@@ -1570,83 +1574,88 @@ const HtmlEditorPane = ({
   readonly textInvalid: boolean;
   readonly trackClicks: boolean;
   readonly trackOpens: boolean;
-}) => (
-  <div className="flex flex-1 flex-col gap-4 px-5 py-4">
-    {showDetachNotice ? (
-      <output className="block">
-        <Banner
-          icon={<WarningCircleIcon />}
-          title="Applying raw HTML edits detaches the visual design and saves this step as HTML-only."
-          variant="alert"
+}) => {
+  const instanceStatus = useInstanceStatus();
+
+  return (
+    <div className="flex flex-1 flex-col gap-4 px-5 py-4">
+      {showDetachNotice ? (
+        <output className="block">
+          <Banner
+            icon={<WarningCircleIcon />}
+            title="Applying raw HTML edits detaches the visual design and saves this step as HTML-only."
+            variant="alert"
+          />
+        </output>
+      ) : null}
+
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <label
+            className="text-base font-medium text-kumo-strong"
+            htmlFor={htmlId}
+          >
+            Email HTML
+          </label>
+          <span
+            className={`text-xs tabular-nums ${overBudget ? "text-kumo-danger" : "text-kumo-subtle"}`}
+          >
+            {keepingDocument
+              ? `${sizeKb} KB of ${MAX_COMBINED_KB} KB combined`
+              : `${sizeKb} KB of ${MAX_HTML_KB} KB`}
+          </span>
+        </div>
+        <Textarea
+          className={`min-h-72 w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg ${overBudget ? "!ring-kumo-danger" : ""}`}
+          id={htmlId}
+          onChange={(event) => onChangeHtml(event.target.value)}
+          ref={htmlTextareaRef}
+          rows={14}
+          spellCheck={false}
+          value={html}
         />
-      </output>
-    ) : null}
-
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <label
-          className="text-base font-medium text-kumo-strong"
-          htmlFor={htmlId}
-        >
-          Email HTML
-        </label>
-        <span
-          className={`text-xs tabular-nums ${overBudget ? "text-kumo-danger" : "text-kumo-subtle"}`}
-        >
-          {keepingDocument
-            ? `${sizeKb} KB of ${MAX_COMBINED_KB} KB combined`
-            : `${sizeKb} KB of ${MAX_HTML_KB} KB`}
-        </span>
+        <p className="text-xs text-kumo-subtle">
+          Use Liquid merge tags such as{" "}
+          <code className="mq-inline-mono">{"{{ email }}"}</code> or custom
+          field keys. Mailquilt adds unsubscribe links and your organization
+          postal address automatically.
+        </p>
+        <EmailClipMeter
+          html={html}
+          organization={organization}
+          preheader={preheader}
+          publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
+          targetKind="automation"
+          trackClicks={trackClicks}
+          trackOpens={trackOpens}
+        />
+        <AppleLintNotice html={html} />
       </div>
-      <Textarea
-        className={`min-h-72 w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg ${overBudget ? "!ring-kumo-danger" : ""}`}
-        id={htmlId}
-        onChange={(event) => onChangeHtml(event.target.value)}
-        ref={htmlTextareaRef}
-        rows={14}
-        spellCheck={false}
-        value={html}
-      />
-      <p className="text-xs text-kumo-subtle">
-        Use Liquid merge tags such as{" "}
-        <code className="mq-inline-mono">{"{{ email }}"}</code> or custom field
-        keys. Mailquilt adds unsubscribe links and your organization postal
-        address automatically.
-      </p>
-      <EmailClipMeter
-        html={html}
-        organization={organization}
-        preheader={preheader}
-        targetKind="automation"
-        trackClicks={trackClicks}
-        trackOpens={trackOpens}
-      />
-      <AppleLintNotice html={html} />
-    </div>
 
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <label
-          className="text-base font-medium text-kumo-strong"
-          htmlFor={textId}
-        >
-          Plain text
-        </label>
-        <span className="text-xs text-kumo-subtle">
-          Optional (generated from HTML when blank)
-        </span>
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <label
+            className="text-base font-medium text-kumo-strong"
+            htmlFor={textId}
+          >
+            Plain text
+          </label>
+          <span className="text-xs text-kumo-subtle">
+            Optional (generated from HTML when blank)
+          </span>
+        </div>
+        <Textarea
+          aria-invalid={textInvalid || undefined}
+          className={`w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg ${textInvalid ? "!ring-kumo-danger" : ""}`}
+          id={textId}
+          onChange={(event) => onChangeText(event.target.value)}
+          rows={4}
+          value={text}
+        />
       </div>
-      <Textarea
-        aria-invalid={textInvalid || undefined}
-        className={`w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg ${textInvalid ? "!ring-kumo-danger" : ""}`}
-        id={textId}
-        onChange={(event) => onChangeText(event.target.value)}
-        rows={4}
-        value={text}
-      />
     </div>
-  </div>
-);
+  );
+};
 
 const handleEditorModeTabKeyDown = ({
   controlsDisabled,
