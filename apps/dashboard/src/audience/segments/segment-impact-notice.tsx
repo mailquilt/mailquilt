@@ -5,16 +5,16 @@ import { Link } from "@tanstack/react-router";
 import type { useSegments } from "../audience-api.ts";
 
 /**
- * Warns inside delete dialogs when live Segments reference the Custom Field
- * or Tag being deleted. Surfaces loading and fetch failures honestly instead
- * of implying nothing depends on the item.
+ * Warns inside delete dialogs when live Segments reference the Campaign,
+ * Custom Field, or Tag being deleted. Surfaces loading and fetch failures
+ * honestly instead of implying nothing depends on the item.
  */
 export const SegmentImpactNotice = ({
   itemNoun,
   matches,
   segmentsQuery,
 }: {
-  itemNoun: "field" | "tag";
+  itemNoun: "campaign" | "field" | "tag";
   matches: (segment: Segment) => boolean;
   segmentsQuery: ReturnType<typeof useSegments>;
 }) => {

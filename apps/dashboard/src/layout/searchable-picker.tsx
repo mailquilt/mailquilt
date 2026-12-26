@@ -77,6 +77,7 @@ export interface SearchablePickerListProps {
     query: string
   ) => SearchablePickerCreateAction | undefined;
   readonly emptyMessage?: string;
+  readonly footer?: React.ReactNode;
   readonly inputName?: string;
   readonly inputRef?: React.RefObject<HTMLInputElement | null>;
   readonly invalid?: boolean;
@@ -275,6 +276,7 @@ export const SearchablePickerList = ({
   clearOption,
   createAction,
   emptyMessage = "No matching items",
+  footer,
   inputName,
   inputRef,
   invalid = false,
@@ -577,6 +579,12 @@ export const SearchablePickerList = ({
           role="listbox"
         />
       )}
+
+      {footer === undefined ? null : (
+        <div className="shrink-0 border-t border-kumo-hairline pt-2">
+          {footer}
+        </div>
+      )}
     </div>
   );
 };
@@ -720,6 +728,7 @@ export const SearchablePicker = ({
   createAction,
   disabled = false,
   emptyMessage,
+  footer,
   id,
   invalid = false,
   itemPlural,
@@ -813,6 +822,7 @@ export const SearchablePicker = ({
                 }
           }
           emptyMessage={emptyMessage}
+          footer={footer}
           itemPlural={itemPlural}
           itemSingular={itemSingular}
           label={label}

@@ -1136,7 +1136,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "segments.create",
     {
       description:
-        "Creates a saved Segment with a two-level rule tree (max depth 2, up to 25 predicates) after validating referenced Lists, Tags, and custom fields.",
+        "Creates a saved Segment with a two-level rule tree (max depth 2, up to 25 predicates) after validating referenced Campaigns, Lists, Tags, and custom fields.",
       summary: "Create a Segment",
     },
   ],
@@ -1159,7 +1159,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "segments.update",
     {
       description:
-        "Replaces a saved Segment's name and rule tree after validating referenced Lists, Tags, and custom fields.",
+        "Replaces a saved Segment's name and rule tree after validating referenced Campaigns, Lists, Tags, and custom fields.",
       summary: "Update a Segment",
     },
   ],

@@ -484,6 +484,62 @@ export const createDefaultCaptureFixtures = ({
       : null,
   };
 
+  const segments = [
+    {
+      createdAt: nowIso,
+      definition: {
+        match: "all",
+        rules: [
+          {
+            campaignId: DEFAULT_CAMPAIGN_ID,
+            kind: "campaign_activity",
+            operator: "opened",
+          },
+          {
+            days: 30,
+            field: "subscribed_at",
+            kind: "contact_date",
+            operator: "within_last_days",
+          },
+        ],
+      },
+      id: "seg_01h455vb4pex5vsknk084sn02q",
+      name: "Recent spring harvest openers",
+      updatedAt: nowIso,
+    },
+    {
+      createdAt: nowIso,
+      definition: {
+        match: "all",
+        rules: [
+          {
+            days: 14,
+            field: "created_at",
+            kind: "contact_date",
+            operator: "within_last_days",
+          },
+          {
+            kind: "list_subscription",
+            listId: DEFAULT_LIST_ID,
+            operator: "subscribed",
+          },
+        ],
+      },
+      id: "seg_01h455vb4pex5vsknk084sn02r",
+      name: "New weekly dispatch subscribers",
+      updatedAt: nowIso,
+    },
+  ];
+
+  const segmentPreview = {
+    contacts: contacts.contacts,
+    emailable: contacts.total,
+    next: null,
+    previous: null,
+    start: 0,
+    total: contacts.total,
+  };
+
   const sidebarCounts = {
     automations: automations.length,
     campaigns: campaigns.total,
@@ -494,7 +550,7 @@ export const createDefaultCaptureFixtures = ({
     domains: sendingDomains.length,
     lists: lists.length,
     providers: providerConnections.length,
-    segments: 0,
+    segments: segments.length,
     suppressions: 0,
     suppressionsCapped: false,
     tags: tags.length,
@@ -549,6 +605,8 @@ export const createDefaultCaptureFixtures = ({
       start: 0,
       total: 0,
     },
+    segmentPreview,
+    segments,
     sendingDomains,
     sidebarCounts,
     suppressions: {
@@ -851,8 +909,26 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
       });
     }
 
+    if (p.endsWith("/segments/preview")) {
+      return json(route, fixtures.segmentPreview);
+    }
+
+    if (p.endsWith("/segments")) {
+      return json(route, fixtures.segments);
+    }
+
+    const segmentDetailMatch = /\/segments\/(seg_[a-z0-9]+)$/u.exec(p);
+
+    if (segmentDetailMatch) {
+      const requestedId = segmentDetailMatch[1];
+      const found =
+        fixtures.segments.find((item) => item.id === requestedId) ??
+        fixtures.segments[0];
+
+      return json(route, found);
+    }
+
     if (
-      p.endsWith("/segments") ||
       p.endsWith("/members") ||
       p.endsWith("/invitations") ||
       p.endsWith("/api-keys") ||

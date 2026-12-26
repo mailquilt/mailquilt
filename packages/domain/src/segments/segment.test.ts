@@ -2,7 +2,12 @@ import { assert, describe, it } from "@effect/vitest";
 import { Schema } from "effect";
 
 import { CampaignLists } from "../campaigns/campaign-content.ts";
-import { ListIdSchema, SegmentIdSchema, TagIdSchema } from "../ids.ts";
+import {
+  CampaignIdSchema,
+  ListIdSchema,
+  SegmentIdSchema,
+  TagIdSchema,
+} from "../ids.ts";
 import {
   collectSegmentReferences,
   countSegmentPredicates,
@@ -15,6 +20,7 @@ const decodeDefinition = Schema.decodeUnknownSync(SegmentDefinitionSchema);
 const isDefinition = Schema.is(SegmentDefinitionSchema);
 const isCampaignLists = Schema.is(CampaignLists);
 
+const CAMPAIGN_A = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
 const LIST_A = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
 const LIST_B = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02r");
 const TAG_A = TagIdSchema.make("tag_01h455vb4pex5vsknk084sn02q");
@@ -45,6 +51,23 @@ describe(SegmentDefinitionSchema, () => {
           operator: "not_occurred",
         },
         {
+          campaignId: CAMPAIGN_A,
+          kind: "campaign_activity",
+          operator: "opened",
+        },
+        {
+          days: 14,
+          field: "created_at",
+          kind: "contact_date",
+          operator: "within_last_days",
+        },
+        {
+          date: "2026-01-01",
+          field: "subscribed_at",
+          kind: "contact_date",
+          operator: "after",
+        },
+        {
           kind: "group",
           match: "any",
           rules: [
@@ -73,8 +96,9 @@ describe(SegmentDefinitionSchema, () => {
       ],
     });
 
-    assert.strictEqual(countSegmentPredicates(definition), 13);
+    assert.strictEqual(countSegmentPredicates(definition), 16);
     assert.deepStrictEqual(collectSegmentReferences(definition), {
+      campaignIds: [CAMPAIGN_A],
       fieldKeys: ["company", "plan"],
       listIds: [LIST_A],
       tagIds: [TAG_A],
@@ -150,6 +174,122 @@ describe(SegmentDefinitionSchema, () => {
         ],
       })
     );
+
+    assert.isFalse(
+      isDefinition({
+        match: "all",
+        rules: [
+          {
+            campaignId: "not_a_campaign_id",
+            kind: "campaign_activity",
+            operator: "received",
+          },
+        ],
+      })
+    );
+
+    assert.isFalse(
+      isDefinition({
+        match: "all",
+        rules: [
+          {
+            campaignId: CAMPAIGN_A,
+            kind: "campaign_activity",
+            operator: "bounced",
+          },
+        ],
+      })
+    );
+
+    assert.isFalse(
+      isDefinition({
+        match: "all",
+        rules: [
+          {
+            date: "2026-02-29",
+            field: "created_at",
+            kind: "contact_date",
+            operator: "on",
+          },
+        ],
+      })
+    );
+
+    assert.isFalse(
+      isDefinition({
+        match: "all",
+        rules: [
+          {
+            days: 3651,
+            field: "subscribed_at",
+            kind: "contact_date",
+            operator: "more_than_days_ago",
+          },
+        ],
+      })
+    );
+
+    for (const operator of [
+      "received",
+      "not_received",
+      "opened",
+      "not_opened",
+      "clicked",
+      "not_clicked",
+    ] as const) {
+      assert.isTrue(
+        isDefinition({
+          match: "all",
+          rules: [
+            {
+              campaignId: CAMPAIGN_A,
+              kind: "campaign_activity",
+              operator,
+            },
+          ],
+        })
+      );
+    }
+
+    for (const field of ["created_at", "subscribed_at"] as const) {
+      assert.isTrue(
+        isDefinition({
+          match: "all",
+          rules: [
+            {
+              days: 30,
+              field,
+              kind: "contact_date",
+              operator: "within_last_days",
+            },
+            {
+              days: 90,
+              field,
+              kind: "contact_date",
+              operator: "more_than_days_ago",
+            },
+            {
+              date: "2026-06-15",
+              field,
+              kind: "contact_date",
+              operator: "before",
+            },
+            {
+              date: "2026-06-15",
+              field,
+              kind: "contact_date",
+              operator: "after",
+            },
+            {
+              date: "2026-06-15",
+              field,
+              kind: "contact_date",
+              operator: "on",
+            },
+          ],
+        })
+      );
+    }
   });
 
   it("validates custom field predicate operators against field types", () => {

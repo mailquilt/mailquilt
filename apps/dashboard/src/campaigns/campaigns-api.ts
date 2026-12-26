@@ -5,6 +5,7 @@ import type {
   CampaignDraft,
   CampaignId,
   CampaignPreviewRequest,
+  CampaignSummary,
   CampaignTestSendRequest,
   ContactId,
   ListId,
@@ -15,12 +16,14 @@ import type {
 import {
   keepPreviousData,
   queryOptions,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { Array as Arr, DateTime, Effect, Order } from "effect";
+import { useCallback, useEffect, useMemo } from "react";
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
@@ -35,6 +38,13 @@ const campaignsKey = (organizationId: OrganizationId) =>
 
 const pagesKey = (organizationId: OrganizationId) =>
   [...campaignsKey(organizationId), "pages"] as const;
+
+const pickerPagesKey = (organizationId: OrganizationId) =>
+  [...campaignsKey(organizationId), "picker-pages"] as const;
+
+const DEFAULT_PICKER_AUTO_PAGES = 4;
+const DEFAULT_PICKER_DRAFT_SCAN_PAGES = 10;
+const DEFAULT_PICKER_MIN_ELIGIBLE = 50;
 
 const overviewKey = (organizationId: OrganizationId) =>
   [...campaignsKey(organizationId), "overview"] as const;
@@ -110,6 +120,177 @@ export const useCampaignPage = (
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
     staleTime: options?.staleTime,
   });
+};
+
+const INITIAL_CAMPAIGN_CURSOR: CampaignId | undefined = undefined;
+
+const nextCampaignPageCursor = (
+  lastPage: { readonly next: CampaignId | null },
+  allPages: readonly { readonly next: CampaignId | null }[]
+) => {
+  if (lastPage.next === null) {
+    return;
+  }
+
+  const previousCursors = new Set(
+    allPages.slice(0, -1).map((page) => page.next)
+  );
+
+  return previousCursors.has(lastPage.next) ? undefined : lastPage.next;
+};
+
+const flattenCampaignPages = (
+  pages:
+    | readonly { readonly campaigns: readonly CampaignSummary[] }[]
+    | undefined
+) => {
+  if (pages === undefined) {
+    return [];
+  }
+
+  const seen = new Set<CampaignId>();
+  const list: CampaignSummary[] = [];
+
+  for (const page of pages) {
+    for (const campaign of page.campaigns) {
+      if (!seen.has(campaign.id)) {
+        seen.add(campaign.id);
+        list.push(campaign);
+      }
+    }
+  }
+
+  return list;
+};
+
+interface CampaignPickerPageOptions {
+  readonly isEligible?: (campaign: CampaignSummary) => boolean;
+  readonly maxAutoPages?: number;
+  readonly maxDraftScanPages?: number;
+  readonly minEligible?: number;
+}
+
+const shouldAutoFetchNextCampaignPage = ({
+  eligibleCount,
+  hasNextPage,
+  isFetchNextPageError,
+  isFetchingNextPage,
+  maxAutoPages,
+  maxDraftScanPages,
+  minEligible,
+  pageCount,
+}: {
+  readonly eligibleCount: number;
+  readonly hasNextPage: boolean;
+  readonly isFetchNextPageError: boolean;
+  readonly isFetchingNextPage: boolean;
+  readonly maxAutoPages: number;
+  readonly maxDraftScanPages: number;
+  readonly minEligible: number;
+  readonly pageCount: number;
+}) => {
+  if (!hasNextPage || isFetchingNextPage || isFetchNextPageError) {
+    return false;
+  }
+
+  return (
+    pageCount < maxAutoPages ||
+    (eligibleCount < minEligible && pageCount < maxDraftScanPages)
+  );
+};
+
+/**
+ * Loads cursor-paginated Campaigns for rule pickers, auto-fetching beyond page
+ * 1 up to a bounded cap (and scanning past draft-heavy pages) while exposing
+ * `loadMore` when older pages still remain on the server.
+ */
+export const useCampaignPickerPages = (
+  organizationId: OrganizationId,
+  options: CampaignPickerPageOptions = {}
+) => {
+  const {
+    isEligible,
+    maxAutoPages = DEFAULT_PICKER_AUTO_PAGES,
+    maxDraftScanPages = DEFAULT_PICKER_DRAFT_SCAN_PAGES,
+    minEligible = DEFAULT_PICKER_MIN_ELIGIBLE,
+  } = options;
+
+  const query = useInfiniteQuery({
+    getNextPageParam: nextCampaignPageCursor,
+    initialPageParam: INITIAL_CAMPAIGN_CURSOR,
+    queryFn: ({ pageParam, signal }) =>
+      callApi(
+        (client) =>
+          client.campaigns.list({
+            params: { organizationId },
+            query: pageParam === undefined ? {} : { after: pageParam },
+          }),
+        signal
+      ),
+    queryKey: pickerPagesKey(organizationId),
+  });
+
+  const pages = query.data?.pages;
+  const campaigns = useMemo(() => flattenCampaignPages(pages), [pages]);
+  const pageCount = pages?.length ?? 0;
+  const total = pages?.[0]?.total ?? campaigns.length;
+  const lastPage = pages?.at(-1);
+
+  const eligibleCount = useMemo(
+    () =>
+      isEligible === undefined
+        ? campaigns.length
+        : campaigns.filter(isEligible).length,
+    [campaigns, isEligible]
+  );
+
+  const {
+    fetchNextPage,
+    hasNextPage,
+    isFetchNextPageError,
+    isFetchingNextPage,
+  } = query;
+
+  const shouldAutoFetch = shouldAutoFetchNextCampaignPage({
+    eligibleCount,
+    hasNextPage,
+    isFetchNextPageError,
+    isFetchingNextPage,
+    maxAutoPages,
+    maxDraftScanPages,
+    minEligible,
+    pageCount,
+  });
+
+  useEffect(() => {
+    if (shouldAutoFetch && pageCount > 0) {
+      void fetchNextPage();
+    }
+  }, [fetchNextPage, pageCount, shouldAutoFetch]);
+
+  const loadMore = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) {
+      void fetchNextPage();
+    }
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+
+  const incomplete = hasNextPage || (lastPage?.next ?? null) !== null;
+
+  return {
+    campaigns,
+    data: query.data,
+    errorUpdatedAt: query.errorUpdatedAt,
+    hasMore: hasNextPage,
+    incomplete,
+    isError: query.isError,
+    isFetchNextPageError,
+    isFetching: query.isFetching,
+    isFetchingNextPage,
+    isPending: query.isPending,
+    loadMore,
+    refetch: () => query.refetch(),
+    total,
+  };
 };
 
 /**
@@ -294,6 +475,9 @@ const useKeepCampaign = (organizationId: OrganizationId) => {
       queryKey: pagesKey(organizationId),
     });
     void queryClient.invalidateQueries({
+      queryKey: pickerPagesKey(organizationId),
+    });
+    void queryClient.invalidateQueries({
       queryKey: overviewKey(organizationId),
     });
     invalidateSidebarCounts(queryClient, organizationId);
@@ -307,6 +491,9 @@ export const useRefreshCampaignPages = (organizationId: OrganizationId) => {
   return () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: pagesKey(organizationId) }),
+      queryClient.invalidateQueries({
+        queryKey: pickerPagesKey(organizationId),
+      }),
       queryClient.invalidateQueries({ queryKey: overviewKey(organizationId) }),
     ]);
 };
@@ -387,6 +574,9 @@ export const useDeleteCampaign = (organizationId: OrganizationId) => {
         queryKey: pagesKey(organizationId),
       });
       void queryClient.invalidateQueries({
+        queryKey: pickerPagesKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
         queryKey: overviewKey(organizationId),
       });
       invalidateSidebarCounts(queryClient, organizationId);
@@ -398,6 +588,9 @@ export const useDeleteCampaign = (organizationId: OrganizationId) => {
       });
       void queryClient.invalidateQueries({
         queryKey: pagesKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: pickerPagesKey(organizationId),
       });
       void queryClient.invalidateQueries({
         queryKey: overviewKey(organizationId),

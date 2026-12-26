@@ -63,6 +63,32 @@ const ACTIVE_SEGMENT = {
   updatedAt: "2026-12-18T09:00:00.000Z",
 };
 
+const SENT_CAMPAIGN = {
+  createdAt: "2026-12-01T09:00:00.000Z",
+  excludedListIds: [],
+  excludedSegmentIds: [],
+  from: { email: "news@acme.example", name: "Acme" },
+  id: "cmp_01h455vb4pex5vsknk084sn02q",
+  listIds: [WEEKLY_LIST.id],
+  pauseDetail: null,
+  pauseReason: null,
+  providerConnectionId: null,
+  recipients: { failed: 0, sent: 42, total: 42 },
+  replyTo: null,
+  sampleEvaluateAt: null,
+  sampleEvaluatedAt: null,
+  sampleFirst: false,
+  sampleSize: null,
+  schedule: null,
+  segmentIds: [],
+  sendingStartedAt: "2026-12-01T09:01:00.000Z",
+  sentAt: "2026-12-01T09:05:00.000Z",
+  status: "sent" as const,
+  subject: "Spring launch",
+  trackClicks: true,
+  trackOpens: true,
+};
+
 const EU_SEGMENT = {
   createdAt: "2026-12-05T09:00:00.000Z",
   definition: {
@@ -72,6 +98,17 @@ const EU_SEGMENT = {
         kind: "email" as const,
         operator: "ends_with" as const,
         value: ".de",
+      },
+      {
+        campaignId: SENT_CAMPAIGN.id,
+        kind: "campaign_activity" as const,
+        operator: "opened" as const,
+      },
+      {
+        days: 30,
+        field: "created_at" as const,
+        kind: "contact_date" as const,
+        operator: "within_last_days" as const,
       },
     ],
   },
@@ -91,6 +128,15 @@ const mockSupportEndpoints = () => [
   http.get("*/api/organizations/:organizationId/contact-fields", () =>
     HttpResponse.json([])
   ),
+  http.get("*/api/organizations/:organizationId/campaigns", () =>
+    HttpResponse.json({
+      campaigns: [SENT_CAMPAIGN],
+      next: null,
+      previous: null,
+      start: 0,
+      total: 1,
+    })
+  ),
 ];
 
 describe(SegmentsPage, () => {
@@ -108,20 +154,35 @@ describe(SegmentsPage, () => {
       name: "Active wholesale readers",
     });
 
-    expect(link.getAttribute("href")).toBe(`/segments/${ACTIVE_SEGMENT.id}`);
-    expect(
-      screen.getByText(
-        "List Weekly Roast, Tag wholesale, Address flag has no flags"
-      )
-    ).toBeDefined();
-    expect(screen.getByText("EU Pro customers")).toBeDefined();
+    expect({
+      activeSummary: Boolean(
+        screen.queryByText(
+          "List Weekly Roast, Tag wholesale, Address flag has no flags"
+        )
+      ),
+      euSummary: Boolean(
+        screen.queryByText(
+          "Email ends with .de or Opened Spring launch or Created within 30d"
+        )
+      ),
+      href: link.getAttribute("href"),
+    }).toStrictEqual({
+      activeSummary: true,
+      euSummary: true,
+      href: `/segments/${ACTIVE_SEGMENT.id}`,
+    });
 
     fireEvent.change(screen.getByLabelText("Search segments"), {
       target: { value: "EU Pro" },
     });
 
-    expect(screen.queryByText("Active wholesale readers")).toBeNull();
-    expect(screen.getByText("EU Pro customers")).toBeDefined();
+    expect({
+      activeVisible: screen.queryByText("Active wholesale readers") !== null,
+      euVisible: screen.queryByText("EU Pro customers") !== null,
+    }).toStrictEqual({
+      activeVisible: false,
+      euVisible: true,
+    });
   });
 
   it("shows blocking active Campaigns on 409 SegmentInUse and deletes once clear", async () => {
@@ -259,6 +320,15 @@ describe(SegmentsPage, () => {
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([])
       ),
+      http.get("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json({
+          campaigns: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
       http.get("*/api/organizations/:organizationId/tags", () =>
         failTags
           ? HttpResponse.json({ _tag: "InternalError" }, { status: 500 })
@@ -279,5 +349,70 @@ describe(SegmentsPage, () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await screen.findByRole("link", { name: "Active wholesale readers" });
+  });
+
+  it("hydrates older and deleted campaigns referenced in segment summaries instead of rendering raw IDs", async () => {
+    const olderCampaignId = "cmp_01h455vb4pex5vsknk084sn02s";
+    const deletedCampaignId = "cmp_01h455vb4pex5vsknk084sn0zz";
+
+    const archiveSegment = {
+      createdAt: "2026-12-06T09:00:00.000Z",
+      definition: {
+        match: "all" as const,
+        rules: [
+          {
+            campaignId: olderCampaignId,
+            kind: "campaign_activity" as const,
+            operator: "opened" as const,
+          },
+          {
+            campaignId: deletedCampaignId,
+            kind: "campaign_activity" as const,
+            operator: "clicked" as const,
+          },
+        ],
+      },
+      id: "seg_01h455vb4pex5vsknk084sn02s",
+      name: "Historical activity",
+      updatedAt: "2026-12-19T09:00:00.000Z",
+    };
+
+    server.use(...mockSupportEndpoints());
+    server.use(
+      http.get("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json({
+          campaigns: [SENT_CAMPAIGN],
+          next: SENT_CAMPAIGN.id,
+          previous: null,
+          start: 0,
+          total: 52,
+        })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/campaigns/${olderCampaignId}`,
+        () =>
+          HttpResponse.json({
+            ...SENT_CAMPAIGN,
+            html: "<p>Archive</p>",
+            id: olderCampaignId,
+            subject: "Autumn archive",
+          })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/campaigns/${deletedCampaignId}`,
+        () => HttpResponse.json({ _tag: "CampaignNotFound" }, { status: 404 })
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([archiveSegment])
+      )
+    );
+
+    renderWithOrganizations(<SegmentsPage organization={organization} />);
+
+    await expect(
+      screen.findByText("Opened Autumn archive, Clicked a deleted campaign")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText(new RegExp(olderCampaignId, "u"))).toBeNull();
+    expect(screen.queryByText(new RegExp(deletedCampaignId, "u"))).toBeNull();
   });
 });

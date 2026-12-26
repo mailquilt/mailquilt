@@ -15,12 +15,13 @@ import {
 import type { ContactFieldType } from "../contacts/contact-field.ts";
 import { Contact } from "../contacts/contact.ts";
 import {
+  CampaignIdSchema,
   ContactIdSchema,
   ListIdSchema,
   SegmentIdSchema,
   TagIdSchema,
 } from "../ids.ts";
-import type { ListId, TagId } from "../ids.ts";
+import type { CampaignId, ListId, TagId } from "../ids.ts";
 import { Count } from "../shared/count.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
 
@@ -235,12 +236,66 @@ const EventSegmentPredicateSchema = Schema.Struct({
   withinDays: Schema.optionalKey(RelativeDaysValue),
 }).annotate({ identifier: "EventSegmentPredicate" });
 
+const CampaignActivityOperatorSchema = Schema.Literals([
+  "received",
+  "not_received",
+  "opened",
+  "not_opened",
+  "clicked",
+  "not_clicked",
+]);
+
+const CampaignActivitySegmentPredicateSchema = Schema.Struct({
+  campaignId: CampaignIdSchema,
+  kind: Schema.Literal("campaign_activity"),
+  operator: CampaignActivityOperatorSchema,
+}).annotate({
+  description:
+    "Matches per-recipient delivery, open, or click activity for a specific Campaign (`status = 'sent'`). `not_opened` and `not_clicked` scope to Contacts who received the Campaign; once a Campaign is deleted or its per-recipient rows are pruned after `EVENT_RETENTION_MONTHS`, all operators (including `not_received`) match 0 Contacts.",
+  identifier: "CampaignActivitySegmentPredicate",
+});
+
+const ContactDateFieldSchema = Schema.Literals(["created_at", "subscribed_at"]);
+
+const ContactDateRelativeSegmentPredicateSchema = Schema.Struct({
+  days: RelativeDaysValue,
+  field: ContactDateFieldSchema,
+  kind: Schema.Literal("contact_date"),
+  operator: Schema.Literals(["within_last_days", "more_than_days_ago"]),
+}).annotate({
+  description:
+    "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions) against a relative day window.",
+  identifier: "ContactDateRelativeSegmentPredicate",
+});
+
+const ContactDateAbsoluteSegmentPredicateSchema = Schema.Struct({
+  date: SegmentIsoDate,
+  field: ContactDateFieldSchema,
+  kind: Schema.Literal("contact_date"),
+  operator: Schema.Literals(["before", "after", "on"]),
+}).annotate({
+  description:
+    "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions) against a UTC calendar date (`YYYY-MM-DD`).",
+  identifier: "ContactDateAbsoluteSegmentPredicate",
+});
+
+const ContactDateSegmentPredicateSchema = Schema.Union([
+  ContactDateRelativeSegmentPredicateSchema,
+  ContactDateAbsoluteSegmentPredicateSchema,
+]).annotate({
+  description:
+    "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions, so multi-List Contacts fall into one non-overlapping signup cohort).",
+  identifier: "ContactDateSegmentPredicate",
+});
+
 /**
  * One leaf predicate in a Segment rule tree. Structured as a discriminated
  * union on `kind` so every predicate compiles through one registry.
  */
 export const SegmentPredicateSchema = Schema.Union([
   AddressFlagSegmentPredicateSchema,
+  CampaignActivitySegmentPredicateSchema,
+  ContactDateSegmentPredicateSchema,
   EmailSegmentPredicateSchema,
   EventSegmentPredicateSchema,
   FieldSegmentPredicateSchema,
@@ -280,12 +335,7 @@ export const countSegmentPredicates = (definition: {
   return total;
 };
 
-/**
- * A two-level Segment rule tree: a root `all`/`any` group containing leaf
- * predicates and optional depth-2 `all`/`any` sub-groups, with 1–25 leaf
- * predicates total.
- */
-export const SegmentDefinitionSchema = Schema.Struct({
+const SegmentDefinitionRawSchema = Schema.Struct({
   match: SegmentMatchModeSchema,
   rules: Schema.NonEmptyArray(SegmentRuleItemSchema),
 })
@@ -300,7 +350,20 @@ export const SegmentDefinitionSchema = Schema.Struct({
   )
   .annotate({ identifier: "SegmentDefinition" });
 
-export type SegmentDefinition = typeof SegmentDefinitionSchema.Type;
+export interface SegmentDefinition {
+  readonly match: SegmentMatchMode;
+  readonly rules: readonly [SegmentRuleItem, ...SegmentRuleItem[]];
+}
+
+/**
+ * A two-level Segment rule tree: a root `all`/`any` group containing leaf
+ * predicates and optional depth-2 `all`/`any` sub-groups, with 1–25 leaf
+ * predicates total.
+ */
+export const SegmentDefinitionSchema: Schema.Codec<
+  SegmentDefinition,
+  Schema.Json
+> = SegmentDefinitionRawSchema;
 
 /** Input payload for creating or updating a Segment. */
 export const SegmentDraft = Schema.Struct({
@@ -322,14 +385,17 @@ export class Segment extends Schema.Class<Segment>("Segment")({
   updatedAt: Schema.DateTimeUtc,
 }) {}
 
-/** Collects every List ID, Tag ID, and custom field key referenced in a Segment definition. */
+/** Collects every Campaign ID, List ID, Tag ID, and custom field key referenced in a Segment definition. */
 export const collectSegmentReferences = (definition: SegmentDefinition) => {
+  const campaignIds = new Set<CampaignId>();
   const listIds = new Set<ListId>();
   const tagIds = new Set<TagId>();
   const fieldKeys = new Set<string>();
 
   const visitPredicate = (predicate: SegmentPredicate) => {
-    if (predicate.kind === "list_subscription") {
+    if (predicate.kind === "campaign_activity") {
+      campaignIds.add(predicate.campaignId);
+    } else if (predicate.kind === "list_subscription") {
       listIds.add(predicate.listId);
     } else if (predicate.kind === "tag") {
       tagIds.add(predicate.tagId);
@@ -349,6 +415,7 @@ export const collectSegmentReferences = (definition: SegmentDefinition) => {
   }
 
   return {
+    campaignIds: Arr.sort([...campaignIds], Order.String),
     fieldKeys: Arr.sort([...fieldKeys], Order.String),
     listIds: Arr.sort([...listIds], Order.String),
     tagIds: Arr.sort([...tagIds], Order.String),

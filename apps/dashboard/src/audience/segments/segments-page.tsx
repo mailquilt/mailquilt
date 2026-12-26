@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 
 import { loadingFirstTime } from "../../api.ts";
+import { useCampaignPage } from "../../campaigns/campaigns-api.ts";
 import {
   DotsThreeIcon,
   MagnifyingGlassIcon,
@@ -34,6 +35,7 @@ import { formatCount, formatDay } from "../format.ts";
 import { DeleteSegmentDialog } from "./delete-segment-dialog.tsx";
 import { summarizeSegmentDefinition } from "./segment-summary.ts";
 import type { SegmentContextData } from "./segment-summary.ts";
+import { useHydratedSegmentCampaigns } from "./use-hydrated-segment-campaigns.ts";
 
 const DESKTOP_ROW_HEIGHT = 64;
 const PHONE_ROW_HEIGHT = 88;
@@ -191,19 +193,48 @@ export const SegmentsPage = ({
   const lists = useLists(organization.id);
   const tags = useTags(organization.id);
   const fields = useContactFields(organization.id);
+
+  const campaignsPage = useCampaignPage(organization.id, {}, true, {
+    poll: false,
+  });
+
   const deleting = useDialog();
   const [search, setSearch] = useState("");
   const [activeSegment, setActiveSegment] = useState<Segment | undefined>();
   const rowTriggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  const campaignsIncomplete =
+    campaignsPage.data !== undefined && campaignsPage.data.next !== null;
+
+  const segmentDefinitions = useMemo(
+    () => (segments.data ?? []).map((segment) => segment.definition),
+    [segments.data]
+  );
+
+  const hydratedCampaigns = useHydratedSegmentCampaigns({
+    definitions: segmentDefinitions,
+    loadedCampaigns: campaignsPage.data?.campaigns,
+    organizationId: organization.id,
+  });
+
   const context = useMemo<SegmentContextData>(
     () => ({
+      campaigns: hydratedCampaigns.campaigns,
+      campaignsIncomplete,
+      deletedCampaignIds: hydratedCampaigns.deletedCampaignIds,
       fields: fields.data ?? [],
       lists: lists.data ?? [],
       tags: tags.data ?? [],
     }),
-    [fields.data, lists.data, tags.data]
+    [
+      campaignsIncomplete,
+      fields.data,
+      hydratedCampaigns.campaigns,
+      hydratedCampaigns.deletedCampaignIds,
+      lists.data,
+      tags.data,
+    ]
   );
 
   const rows = useMemo<readonly SegmentRowData[]>(() => {
@@ -233,7 +264,9 @@ export const SegmentsPage = ({
     loadingFirstTime(segments) ||
     loadingFirstTime(lists) ||
     loadingFirstTime(tags) ||
-    loadingFirstTime(fields)
+    loadingFirstTime(fields) ||
+    loadingFirstTime(campaignsPage) ||
+    hydratedCampaigns.isPending
   ) {
     return <PageAreaLoading label="Loading segments" />;
   }
@@ -264,6 +297,10 @@ export const SegmentsPage = ({
     missingNames.push("custom fields");
   }
 
+  if (campaignsPage.data === undefined) {
+    missingNames.push("campaigns");
+  }
+
   const retryMissing = () => {
     if (lists.data === undefined) {
       lists.refetch();
@@ -276,10 +313,17 @@ export const SegmentsPage = ({
     if (fields.data === undefined) {
       fields.refetch();
     }
+
+    if (campaignsPage.data === undefined) {
+      campaignsPage.refetch();
+    }
   };
 
   const retryingMissing =
-    lists.isFetching || tags.isFetching || fields.isFetching;
+    lists.isFetching ||
+    tags.isFetching ||
+    fields.isFetching ||
+    campaignsPage.isFetching;
 
   const body = () => {
     if (segments.data === undefined) {

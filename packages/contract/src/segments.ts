@@ -11,6 +11,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
   BillingAccountReadOnlyError,
+  CampaignNotFoundError,
   InsufficientScopeError,
   InvalidSegmentDefinitionError,
   ListNotFoundError,
@@ -54,6 +55,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
         BillingAccountReadOnlyError,
         RateLimitedError,
         InvalidSegmentDefinitionError,
+        CampaignNotFoundError,
         ListNotFoundError,
         TagNotFoundError,
       ],
@@ -73,6 +75,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
           InsufficientScopeError,
           RateLimitedError,
           InvalidSegmentDefinitionError,
+          CampaignNotFoundError,
           ListNotFoundError,
           TagNotFoundError,
         ],
@@ -113,6 +116,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
           RateLimitedError,
           SegmentNotFoundError,
           InvalidSegmentDefinitionError,
+          CampaignNotFoundError,
           ListNotFoundError,
           TagNotFoundError,
         ],

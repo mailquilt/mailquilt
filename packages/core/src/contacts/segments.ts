@@ -1,4 +1,5 @@
 import type {
+  CampaignNotFound,
   ContactId,
   InvalidSegmentDefinition,
   ListNotFound,
@@ -32,26 +33,30 @@ export class Segments extends Context.Service<
       id: SegmentId
     ) => Effect.Effect<Segment, SegmentNotFound, CurrentOrganization>;
     /**
-     * Creates a Segment after verifying referenced Lists, Tags, and custom
-     * field keys/types belong to the Organization.
+     * Creates a Segment after verifying referenced Campaigns, Lists, Tags, and
+     * custom field keys/types belong to the Organization.
      */
     readonly create: (
       draft: typeof SegmentDraft.Type
     ) => Effect.Effect<
       Segment,
-      InvalidSegmentDefinition | ListNotFound | TagNotFound,
+      CampaignNotFound | InvalidSegmentDefinition | ListNotFound | TagNotFound,
       CurrentOrganization
     >;
     /**
      * Replaces a Segment's name and rule definition after verifying all
-     * referenced Lists, Tags, and custom field keys/types.
+     * referenced Campaigns, Lists, Tags, and custom field keys/types.
      */
     readonly update: (
       id: SegmentId,
       draft: typeof SegmentDraft.Type
     ) => Effect.Effect<
       Segment,
-      SegmentNotFound | InvalidSegmentDefinition | ListNotFound | TagNotFound,
+      | CampaignNotFound
+      | SegmentNotFound
+      | InvalidSegmentDefinition
+      | ListNotFound
+      | TagNotFound,
       CurrentOrganization
     >;
     /**
@@ -80,15 +85,15 @@ export class Segments extends Context.Service<
     >;
     /**
      * Evaluates an unsaved Segment definition live after validating its
-     * referenced Lists, Tags, and custom fields, returning matching Contacts
-     * plus total and emailable counts.
+     * referenced Campaigns, Lists, Tags, and custom fields, returning matching
+     * Contacts plus total and emailable counts.
      */
     readonly preview: (
       definition: SegmentDefinition,
       filter: SegmentContactsFilter
     ) => Effect.Effect<
       SegmentContactPage,
-      InvalidSegmentDefinition | ListNotFound | TagNotFound,
+      CampaignNotFound | InvalidSegmentDefinition | ListNotFound | TagNotFound,
       CurrentOrganization
     >;
   }

@@ -11090,13 +11090,16 @@
             }
           },
           "404": {
-            "description": "OrganizationNotFound | ListNotFound | TagNotFound",
+            "description": "OrganizationNotFound | CampaignNotFound | ListNotFound | TagNotFound",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignNotFoundEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/ListNotFoundEncoded"
@@ -11171,7 +11174,7 @@
           "required": true
         },
         "summary": "Create a Segment",
-        "description": "Creates a saved Segment with a two-level rule tree (max depth 2, up to 25 predicates) after validating referenced Lists, Tags, and custom fields.\n\nRequires a signed-in session or an Organization API key with the `segments:write` scope."
+        "description": "Creates a saved Segment with a two-level rule tree (max depth 2, up to 25 predicates) after validating referenced Campaigns, Lists, Tags, and custom fields.\n\nRequires a signed-in session or an Organization API key with the `segments:write` scope."
       }
     },
     "/api/organizations/{organizationId}/segments/preview": {
@@ -11250,13 +11253,16 @@
             }
           },
           "404": {
-            "description": "OrganizationNotFound | ListNotFound | TagNotFound",
+            "description": "OrganizationNotFound | CampaignNotFound | ListNotFound | TagNotFound",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignNotFoundEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/ListNotFoundEncoded"
@@ -11530,7 +11536,7 @@
             }
           },
           "404": {
-            "description": "OrganizationNotFound | SegmentNotFound | ListNotFound | TagNotFound",
+            "description": "OrganizationNotFound | SegmentNotFound | CampaignNotFound | ListNotFound | TagNotFound",
             "content": {
               "application/json": {
                 "schema": {
@@ -11540,6 +11546,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/SegmentNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignNotFoundEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/ListNotFoundEncoded"
@@ -11614,7 +11623,7 @@
           "required": true
         },
         "summary": "Update a Segment",
-        "description": "Replaces a saved Segment's name and rule tree after validating referenced Lists, Tags, and custom fields.\n\nRequires a signed-in session or an Organization API key with the `segments:write` scope."
+        "description": "Replaces a saved Segment's name and rule tree after validating referenced Campaigns, Lists, Tags, and custom fields.\n\nRequires a signed-in session or an Organization API key with the `segments:write` scope."
       },
       "delete": {
         "tags": ["segments"],
@@ -37328,6 +37337,12 @@
             "$ref": "#/components/schemas/AddressFlagSegmentPredicate"
           },
           {
+            "$ref": "#/components/schemas/CampaignActivitySegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/ContactDateSegmentPredicate"
+          },
+          {
             "$ref": "#/components/schemas/EmailSegmentPredicate"
           },
           {
@@ -37661,6 +37676,92 @@
         "required": ["kind", "operator", "value"],
         "additionalProperties": false,
         "description": "Email Segment Predicate schema."
+      },
+      "ContactDateSegmentPredicate": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ContactDateRelativeSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/ContactDateAbsoluteSegmentPredicate"
+          }
+        ],
+        "description": "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions, so multi-List Contacts fall into one non-overlapping signup cohort)."
+      },
+      "ContactDateAbsoluteSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string",
+            "enum": ["created_at", "subscribed_at"]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["contact_date"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["before", "after", "on"]
+          }
+        },
+        "required": ["date", "field", "kind", "operator"],
+        "additionalProperties": false,
+        "description": "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions) against a UTC calendar date (`YYYY-MM-DD`)."
+      },
+      "ContactDateRelativeSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
+          },
+          "field": {
+            "type": "string",
+            "enum": ["created_at", "subscribed_at"]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["contact_date"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["within_last_days", "more_than_days_ago"]
+          }
+        },
+        "required": ["days", "field", "kind", "operator"],
+        "additionalProperties": false,
+        "description": "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions) against a relative day window."
+      },
+      "CampaignActivitySegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "type": "string",
+            "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["campaign_activity"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "received",
+              "not_received",
+              "opened",
+              "not_opened",
+              "clicked",
+              "not_clicked"
+            ]
+          }
+        },
+        "required": ["campaignId", "kind", "operator"],
+        "additionalProperties": false,
+        "description": "Matches per-recipient delivery, open, or click activity for a specific Campaign (`status = 'sent'`). `not_opened` and `not_clicked` scope to Contacts who received the Campaign; once a Campaign is deleted or its per-recipient rows are pruned after `EVENT_RETENTION_MONTHS`, all operators (including `not_received`) match 0 Contacts."
       },
       "AddressFlagSegmentPredicate": {
         "anyOf": [

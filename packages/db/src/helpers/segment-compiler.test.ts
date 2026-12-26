@@ -1,11 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
-import { OrganizationIdSchema } from "@repo/domain";
+import { CampaignIdSchema, OrganizationIdSchema } from "@repo/domain";
 import { sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import { compileSegmentDefinition } from "./segment-compiler.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
+const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
 const dialect = new PgDialect();
 
 const baseContext = {
@@ -83,5 +84,165 @@ describe("compileSegmentDefinition date validation", () => {
     const renderedValid = dialect.sqlToQuery(valid);
     assert.include(renderedValid.sql, "::date");
     assert.include(renderedValid.params, "2026-02-28");
+  });
+
+  it("compiles campaign_activity predicates scoped to organization_id and campaign_id", () => {
+    const opened = dialect.sqlToQuery(
+      compileSegmentDefinition(
+        {
+          match: "all",
+          rules: [
+            {
+              campaignId: CAMPAIGN_ID,
+              kind: "campaign_activity",
+              operator: "opened",
+            },
+          ],
+        },
+        baseContext
+      )
+    );
+
+    assert.include(opened.sql, "from campaign_recipients cr");
+    assert.include(opened.sql, "cr.organization_id = $1");
+    assert.include(opened.sql, "cr.campaign_id = $2");
+    assert.include(
+      opened.sql,
+      "cr.status = 'sent' and cr.opened_at is not null"
+    );
+    assert.deepStrictEqual(opened.params, [ORG_ID, CAMPAIGN_ID]);
+
+    const notReceived = dialect.sqlToQuery(
+      compileSegmentDefinition(
+        {
+          match: "all",
+          rules: [
+            {
+              campaignId: CAMPAIGN_ID,
+              kind: "campaign_activity",
+              operator: "not_received",
+            },
+          ],
+        },
+        baseContext
+      )
+    );
+
+    assert.include(notReceived.sql, "from campaigns cmp");
+    assert.include(notReceived.sql, "cmp.recipients_pruned_at is null");
+    assert.include(notReceived.sql, "not exists");
+    assert.include(notReceived.sql, "cr.status = 'sent'");
+    assert.deepStrictEqual(notReceived.params, [
+      ORG_ID,
+      CAMPAIGN_ID,
+      ORG_ID,
+      CAMPAIGN_ID,
+    ]);
+
+    const notClicked = dialect.sqlToQuery(
+      compileSegmentDefinition(
+        {
+          match: "all",
+          rules: [
+            {
+              campaignId: CAMPAIGN_ID,
+              kind: "campaign_activity",
+              operator: "not_clicked",
+            },
+          ],
+        },
+        baseContext
+      )
+    );
+
+    assert.include(notClicked.sql, "exists");
+    assert.notInclude(notClicked.sql, "not exists");
+    assert.include(
+      notClicked.sql,
+      "cr.status = 'sent' and cr.clicked_at is null"
+    );
+  });
+
+  it("compiles contact_date predicates for created_at and subscribed_at with tenant scoping", () => {
+    const createdWithin = dialect.sqlToQuery(
+      compileSegmentDefinition(
+        {
+          match: "all",
+          rules: [
+            {
+              days: 7,
+              field: "created_at",
+              kind: "contact_date",
+              operator: "within_last_days",
+            },
+          ],
+        },
+        baseContext
+      )
+    );
+
+    assert.include(createdWithin.sql, "c.created_at >= now() - make_interval");
+    assert.deepStrictEqual(createdWithin.params, [7]);
+
+    const subscribedOn = dialect.sqlToQuery(
+      compileSegmentDefinition(
+        {
+          match: "all",
+          rules: [
+            {
+              date: "2026-12-10",
+              field: "subscribed_at",
+              kind: "contact_date",
+              operator: "on",
+            },
+          ],
+        },
+        baseContext
+      )
+    );
+
+    assert.include(subscribedOn.sql, "from subscriptions s");
+    assert.include(subscribedOn.sql, "s.organization_id = $1");
+    assert.include(subscribedOn.sql, "s.status = 'subscribed'");
+    assert.include(subscribedOn.sql, "group by s.contact_id");
+    assert.include(
+      subscribedOn.sql,
+      "having min(coalesce(s.consented_at, s.created_at))"
+    );
+    assert.deepStrictEqual(subscribedOn.params, [
+      ORG_ID,
+      "2026-12-10",
+      "2026-12-10",
+    ]);
+
+    const anyUnion = dialect.sqlToQuery(
+      compileSegmentDefinition(
+        {
+          match: "any",
+          rules: [
+            {
+              campaignId: CAMPAIGN_ID,
+              kind: "campaign_activity",
+              operator: "clicked",
+            },
+            {
+              days: 14,
+              field: "subscribed_at",
+              kind: "contact_date",
+              operator: "within_last_days",
+            },
+          ],
+        },
+        baseContext
+      )
+    );
+
+    assert.include(anyUnion.sql, " union ");
+    assert.include(anyUnion.sql, "campaign_recipients cr");
+    assert.include(anyUnion.sql, "subscriptions s");
+    assert.include(
+      anyUnion.sql,
+      "group by s.contact_id having min(coalesce(s.consented_at, s.created_at))"
+    );
   });
 });
