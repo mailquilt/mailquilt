@@ -1,9 +1,9 @@
-import { Radio } from "@cloudflare/kumo";
 import { PlanSchema, planSupportsExtraOrganizations } from "@repo/domain";
 import type { BillingInterval, Plan } from "@repo/domain";
 import { Schema } from "effect";
 import { useId } from "react";
 
+import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import {
   formatPlanPrice,
   PLAN_DEFINITIONS,
@@ -94,9 +94,7 @@ export const PlanChooser = ({
       onChange={onIntervalChange}
       value={interval}
     />
-    <Radio.Group
-      appearance="card"
-      controlPosition="start"
+    <CardRadioGroup
       disabled={disabled}
       onValueChange={(next) => {
         onPlanChange(Schema.decodeUnknownSync(PlanSchema)(next));
@@ -134,6 +132,6 @@ export const PlanChooser = ({
           />
         );
       })}
-    </Radio.Group>
+    </CardRadioGroup>
   </div>
 );

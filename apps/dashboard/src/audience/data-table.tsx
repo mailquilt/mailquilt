@@ -1,6 +1,7 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: on phones the rows restack with display: grid, which drops table semantics in Safari, so each tr and td keeps its role explicitly. */
-import { Table } from "@cloudflare/kumo";
 import type { ReactTable, RowData, TableFeatures } from "@tanstack/react-table";
+
+import { Table } from "../layout/table.tsx";
 
 /**
  * Where a column goes when rows stack into lines on phones: the

@@ -171,7 +171,7 @@ const ResetEmailSent = ({
       <div className="flex flex-col gap-3">
         {inbox ? (
           <LinkButton
-            className="w-full justify-center max-sm:h-11"
+            className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
             href={inbox.url}
             rel="noopener noreferrer"
             target="_blank"
@@ -181,7 +181,7 @@ const ResetEmailSent = ({
           </LinkButton>
         ) : (
           <LinkButton
-            className="w-full justify-center max-sm:h-11"
+            className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
             href="/sign-in"
             variant="primary"
           >
@@ -200,7 +200,7 @@ const ResetEmailSent = ({
         <BusyButton
           busy={resend.isPending}
           busyLabel="Sending…"
-          className="w-full justify-center max-sm:h-11"
+          className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           disabled={waiting}
           onClick={() => {
             if (resend.isPending || waiting) {
@@ -234,7 +234,7 @@ const ResetEmailSent = ({
           {resendStatusMessage}
         </output>
         <Button
-          className="w-full justify-center max-sm:h-11"
+          className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           onClick={onTryDifferentEmail}
           type="button"
           variant="secondary"
@@ -416,7 +416,7 @@ const ForgotPasswordForm = ({
         <BusyButton
           busy={requestReset.isPending}
           busyLabel="Sending link…"
-          className="mt-1 w-full justify-center max-sm:h-11"
+          className="mt-1 w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           type="submit"
           variant="primary"
         >

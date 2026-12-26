@@ -1,5 +1,4 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: on phones the rows restack with display: grid, which drops table semantics in Safari, so each tr and td keeps its role explicitly. */
-import { Table } from "@cloudflare/kumo";
 import { CampaignDeliveryIssueTypeSchema } from "@repo/domain";
 import type {
   CampaignDeliveryIssue,
@@ -26,6 +25,7 @@ import { CursorPager } from "../layout/cursor-pager.tsx";
 import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
+import { Table } from "../layout/table.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { MAX_BELOW_SM_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 import { formatMoment } from "./campaign-dates.ts";

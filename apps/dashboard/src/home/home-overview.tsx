@@ -59,6 +59,7 @@ import {
   BANNER_SINGLE_ACTION_CLASS,
   NoticeBanner,
 } from "../layout/notice-banner.tsx";
+import { readOrgStorage, writeOrgStorage } from "../layout/org-storage.ts";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
@@ -102,26 +103,13 @@ const LIST_STATUSES = ["subscribed", "pending", "unsubscribed"] as const;
 const ROW_LINK =
   "inline-flex min-h-6 items-center rounded-sm text-base font-medium break-words text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus";
 
-const whatsNextStorageKey = (organizationId: string) =>
-  `mailquilt.home-whats-next-dismissed.${organizationId}`;
+const WHATS_NEXT_STORAGE_PREFIX = "mailquilt.home-whats-next-dismissed.";
 
-const isWhatsNextDismissed = (organizationId: string) => {
-  try {
-    return localStorage.getItem(whatsNextStorageKey(organizationId)) === "1";
-  } catch {
-    return false;
-  }
-};
+const isWhatsNextDismissed = (organizationId: string) =>
+  readOrgStorage(organizationId, WHATS_NEXT_STORAGE_PREFIX) === "1";
 
-const dismissWhatsNext = (organizationId: string) => {
-  try {
-    localStorage.setItem(whatsNextStorageKey(organizationId), "1");
-
-    return true;
-  } catch {
-    return false;
-  }
-};
+const dismissWhatsNext = (organizationId: string) =>
+  writeOrgStorage(organizationId, WHATS_NEXT_STORAGE_PREFIX, "1");
 
 const formatShortAgo = (value: DateTime.Utc) => {
   const diff = Math.max(0, Date.now() - DateTime.toEpochMillis(value));

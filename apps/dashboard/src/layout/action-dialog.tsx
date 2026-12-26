@@ -413,7 +413,7 @@ export const ActionDialog = ({
             <div className="flex flex-col gap-2 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom">
               {actionLabel === undefined ? null : (
                 <Button
-                  className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
+                  className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11"
                   form={formId}
                   loading={busy}
                   type="submit"
@@ -426,7 +426,7 @@ export const ActionDialog = ({
                 disabled={busy}
                 render={
                   <Button
-                    className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
+                    className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11"
                     variant="secondary"
                   />
                 }

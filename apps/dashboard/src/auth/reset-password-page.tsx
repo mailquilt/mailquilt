@@ -217,7 +217,7 @@ export const ResetPasswordPage = ({
           Password updated
         </AuthHeading>
         <LinkButton
-          className="w-full justify-center max-sm:h-11"
+          className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           href="/sign-in"
           variant="primary"
         >
@@ -248,7 +248,7 @@ export const ResetPasswordPage = ({
         {magicLinkEnabled ? (
           <>
             <LinkButton
-              className="w-full justify-center max-sm:h-11"
+              className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
               href="/forgot-password"
               variant="primary"
             >
@@ -328,7 +328,7 @@ export const ResetPasswordPage = ({
         <BusyButton
           busy={resetPassword.isPending}
           busyLabel="Resetting password…"
-          className="mt-1 w-full justify-center max-sm:h-11"
+          className="mt-1 w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           type="submit"
           variant="primary"
         >

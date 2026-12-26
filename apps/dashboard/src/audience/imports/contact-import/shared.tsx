@@ -23,6 +23,10 @@ import { useId } from "react";
 import { matchApiError } from "../../../api-errors.ts";
 import { WarningIcon, XIcon } from "../../../icons/icons.tsx";
 import { ActionDialog } from "../../../layout/action-dialog.tsx";
+import {
+  readOrgStorage,
+  writeOrgStorage,
+} from "../../../layout/org-storage.ts";
 import { useConfirmationToast } from "../../../layout/toast.tsx";
 import { formatCount, formatRows, formatSize } from "../../format.ts";
 import type { SuppressionSearch } from "../../suppressions/suppression-search.ts";
@@ -36,29 +40,14 @@ export const SUPPRESSIONS_BANNER_QUERY_OPTIONS = {
   staleTime: 30_000,
 } as const;
 
-const suppressionsReminderStorageKey = (organizationId: string) =>
-  `mailquilt.import-suppressions-dismissed.${organizationId}`;
+const SUPPRESSIONS_REMINDER_STORAGE_PREFIX =
+  "mailquilt.import-suppressions-dismissed.";
 
-export const isSuppressionsReminderDismissed = (organizationId: string) => {
-  try {
-    return (
-      localStorage.getItem(suppressionsReminderStorageKey(organizationId)) ===
-      "1"
-    );
-  } catch {
-    return false;
-  }
-};
+export const isSuppressionsReminderDismissed = (organizationId: string) =>
+  readOrgStorage(organizationId, SUPPRESSIONS_REMINDER_STORAGE_PREFIX) === "1";
 
-export const dismissSuppressionsReminder = (organizationId: string) => {
-  try {
-    localStorage.setItem(suppressionsReminderStorageKey(organizationId), "1");
-
-    return true;
-  } catch {
-    return false;
-  }
-};
+export const dismissSuppressionsReminder = (organizationId: string) =>
+  writeOrgStorage(organizationId, SUPPRESSIONS_REMINDER_STORAGE_PREFIX, "1");
 
 export const SuppressionsFirstCallout = ({
   onDismiss,

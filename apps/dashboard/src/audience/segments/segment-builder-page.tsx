@@ -1,11 +1,4 @@
-import {
-  Banner,
-  Button,
-  Input,
-  LayerCard,
-  LinkButton,
-  Tabs,
-} from "@cloudflare/kumo";
+import { Banner, Button, Input, LayerCard, LinkButton } from "@cloudflare/kumo";
 import {
   MAX_SEGMENT_NAME_LENGTH,
   MAX_SEGMENT_PREDICATES,
@@ -49,6 +42,7 @@ import { PageAreaLoading } from "../../layout/page-states.tsx";
 import { SearchablePicker } from "../../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../../layout/searchable-picker.tsx";
 import { TableRegion } from "../../layout/table-region.tsx";
+import { Tabs } from "../../layout/tabs.tsx";
 import { useConfirmationToast } from "../../layout/toast.tsx";
 import {
   UnsavedChangesDialog,
@@ -1274,7 +1268,6 @@ const SubGroupCard = ({
           {rootMatch === "all" ? "And match" : "Or match"}
         </span>
         <Tabs
-          indicatorClassName="mq-tabs-indicator"
           onValueChange={(value) =>
             onChangeMatch(value === "any" ? "any" : "all")
           }
@@ -1284,7 +1277,6 @@ const SubGroupCard = ({
             { label: "Any", value: "any" },
           ]}
           value={group.match}
-          variant="segmented"
         />
       </div>
       <div className="flex items-center gap-1.5">
@@ -2066,7 +2058,6 @@ const SegmentBuilderView = ({
               <div className="flex items-center gap-2">
                 <span className="text-sm text-kumo-subtle">Match</span>
                 <Tabs
-                  indicatorClassName="mq-tabs-indicator"
                   onValueChange={(value) => {
                     clearSaveErrors();
                     setDraft((prev) => ({
@@ -2079,7 +2070,6 @@ const SegmentBuilderView = ({
                     { label: "Any rule", value: "any" },
                   ]}
                   value={draft.match}
-                  variant="segmented"
                 />
               </div>
             </LayerCard.Secondary>

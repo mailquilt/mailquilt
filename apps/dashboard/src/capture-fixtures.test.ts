@@ -1,0 +1,139 @@
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+import {
+  Automation,
+  AutomationRunPage,
+  AutomationStepCount,
+  AutomationSummary,
+  Campaign,
+  CampaignOverview,
+  CampaignPage,
+  ContactField,
+  ContactImportPage,
+  ContactPage,
+  Health,
+  InstanceStatus,
+  List,
+  Organization,
+  OrganizationBilling,
+  ProviderConnectionSchema,
+  SecurityEventPage,
+  SendingDomain,
+  SidebarCounts,
+  SuppressionPage,
+  Tag,
+  TemplatePage,
+  TransactionalMessagePage,
+  UpdateCheck,
+} from "@repo/domain";
+import { Predicate, Schema } from "effect";
+import { describe, expect, it } from "vitest";
+
+const CAPTURE_BUILT_PATH = path.resolve(
+  import.meta.dirname,
+  "../../../.agents/skills/dashboard-screens/scripts/capture-built.mjs"
+);
+
+const CaptureFixturesSchema = Schema.Struct({
+  automation: Automation,
+  automationRuns: AutomationRunPage,
+  automationStepCounts: Schema.Array(AutomationStepCount),
+  automations: Schema.Array(AutomationSummary),
+  billing: OrganizationBilling,
+  campaign: Campaign,
+  campaignOverview: CampaignOverview,
+  campaigns: CampaignPage,
+  contactFields: Schema.Array(ContactField),
+  contactImports: ContactImportPage,
+  contacts: ContactPage,
+  health: Health,
+  instance: InstanceStatus,
+  instanceUpdate: UpdateCheck,
+  lists: Schema.Array(List),
+  organizations: Schema.Array(Organization),
+  providerConnections: Schema.Array(ProviderConnectionSchema),
+  securityEvents: SecurityEventPage,
+  sendingDomains: Schema.Array(SendingDomain),
+  sidebarCounts: SidebarCounts,
+  suppressions: SuppressionPage,
+  tags: Schema.Array(Tag),
+  templates: TemplatePage,
+  transactional: TransactionalMessagePage,
+});
+
+const loadCaptureBuiltModule = async () => {
+  const mod: unknown = await import(pathToFileURL(CAPTURE_BUILT_PATH).href);
+
+  if (
+    !(
+      Predicate.isObject(mod) &&
+      "DEFAULT_CAPTURE_FIXTURES" in mod &&
+      "createDefaultCaptureFixtures" in mod
+    )
+  ) {
+    throw new Error(
+      "capture-built.mjs must export DEFAULT_CAPTURE_FIXTURES and createDefaultCaptureFixtures"
+    );
+  }
+
+  const { createDefaultCaptureFixtures, DEFAULT_CAPTURE_FIXTURES } = mod;
+
+  if (!Predicate.isFunction(createDefaultCaptureFixtures)) {
+    throw new TypeError(
+      "capture-built.mjs must export createDefaultCaptureFixtures as a function"
+    );
+  }
+
+  return {
+    createDefaultCaptureFixtures: (options?: { readonly hosted?: boolean }) =>
+      createDefaultCaptureFixtures(options),
+    defaultFixtures: DEFAULT_CAPTURE_FIXTURES,
+  };
+};
+
+const CaptureFixturesJsonCodec = Schema.toCodecJson(CaptureFixturesSchema);
+
+describe("capture-built.mjs default fixtures", () => {
+  it("decode hosted default fixtures against @repo/domain schemas", async () => {
+    const { defaultFixtures } = await loadCaptureBuiltModule();
+
+    const decoded = Schema.decodeUnknownSync(CaptureFixturesJsonCodec)(
+      defaultFixtures
+    );
+
+    expect({
+      automationSteps: decoded.automation.draftDefinition.steps.length,
+      breakdownOrgs: decoded.billing.usage?.organizationBreakdown?.length ?? 0,
+      hasPublishedAutomation: decoded.automation.publishedVersion !== null,
+      hosted: decoded.instance.hosted,
+      organizations: decoded.organizations.length,
+    }).toStrictEqual({
+      automationSteps: 4,
+      breakdownOrgs: 2,
+      hasPublishedAutomation: true,
+      hosted: true,
+      organizations: 2,
+    });
+  });
+
+  it("decode self-hosted fixtures against @repo/domain schemas", async () => {
+    const { createDefaultCaptureFixtures } = await loadCaptureBuiltModule();
+
+    const decoded = Schema.decodeUnknownSync(CaptureFixturesJsonCodec)(
+      createDefaultCaptureFixtures({ hosted: false })
+    );
+
+    expect({
+      billingAccount: decoded.billing.billingAccount,
+      billingHosted: decoded.billing.hosted,
+      instanceHosted: decoded.instance.hosted,
+      signUp: decoded.instance.signUp,
+    }).toStrictEqual({
+      billingAccount: null,
+      billingHosted: false,
+      instanceHosted: false,
+      signUp: "invite-only",
+    });
+  });
+});

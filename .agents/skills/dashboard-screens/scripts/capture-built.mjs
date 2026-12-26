@@ -26,19 +26,557 @@ const MIME_TYPES = {
   ".woff2": "font/woff2",
 };
 
-const DEFAULT_ORG = {
-  id: "org_01h455vb4pex5vsknk084sn02q",
-  name: "Fernhill Coffee",
-  onboardingGoal: null,
-  ownBillingAccount: true,
-  postalAddress: "412 Cedar Lane, Portland, OR 97205",
-  role: "owner",
-  suspendedAt: null,
-  suspendedReason: null,
-  trackingDomain: null,
-  trackingDomainLastCheck: null,
-  trackingDomainVerifiedAt: null,
+const DEFAULT_ORG_ID = "org_01h455vb4pex5vsknk084sn02q";
+const SECOND_ORG_ID = "org_01h455vb4pex5vsknk084sn02r";
+const DEFAULT_AUTOMATION_ID = "aut_01h455vb4pex5vsknk084sn02q";
+const DEFAULT_AUTOMATION_VERSION_ID = "auv_01h455vb4pex5vsknk084sn02q";
+const DEFAULT_LIST_ID = "lst_01h455vb4pex5vsknk084sn02q";
+const DEFAULT_TAG_ID = "tag_01h455vb4pex5vsknk084sn02q";
+const DEFAULT_FIELD_ID = "fld_01h455vb4pex5vsknk084sn02q";
+const DEFAULT_CONTACT_ID = "cnt_01h455vb4pex5vsknk084sn02q";
+const DEFAULT_CAMPAIGN_ID = "cmp_01h455vb4pex5vsknk084sn02q";
+const DEFAULT_PROVIDER_ID = "pcn_01h455vb4pex5vsknk084sn02q";
+const DEFAULT_DOMAIN_ID = "sdm_01h455vb4pex5vsknk084sn02q";
+const DEFAULT_BILLING_ACCOUNT_ID = "bac_01h455vb4pex5vsknk084sn02q";
+const DEFAULT_USER_ID = "usr_01h455vb4pex5vsknk084sn02q";
+const DEFAULT_FIXTURE_NOW = "2026-04-01T12:00:00.000Z";
+const DEFAULT_FIXTURE_PERIOD_END = "2026-05-01T00:00:00.000Z";
+
+export const createDefaultCaptureFixtures = ({
+  hosted = true,
+  nowIso = DEFAULT_FIXTURE_NOW,
+  periodEndIso = DEFAULT_FIXTURE_PERIOD_END,
+} = {}) => {
+  const organizations = [
+    {
+      id: DEFAULT_ORG_ID,
+      name: "Fernhill Coffee",
+      onboardingGoal: null,
+      ownBillingAccount: true,
+      postalAddress: "412 Cedar Lane, Portland, OR 97205",
+      role: "owner",
+      suspendedAt: null,
+      suspendedReason: null,
+      trackingDomain: null,
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    },
+    {
+      id: SECOND_ORG_ID,
+      name: "Alder Roasters",
+      onboardingGoal: null,
+      ownBillingAccount: true,
+      postalAddress: "880 NW Flanders St, Portland, OR 97209",
+      role: "owner",
+      suspendedAt: null,
+      suspendedReason: null,
+      trackingDomain: null,
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    },
+  ];
+
+  const lists = [
+    {
+      confirmationEmail: {
+        body: "Confirm that you want to receive emails from this list. If you didn’t ask to join, you can ignore this email.",
+        buttonLabel: "Confirm subscription",
+        providerConnectionId: null,
+        subject: "Confirm your subscription",
+      },
+      createdAt: nowIso,
+      doubleOptIn: true,
+      id: DEFAULT_LIST_ID,
+      lastImportedAt: nowIso,
+      lastSentAt: nowIso,
+      name: "Weekly Dispatch",
+      signupFormUrl: null,
+      subscriptions: {
+        pending: 12,
+        subscribed: 1_240,
+        unsubscribed: 18,
+      },
+    },
+  ];
+
+  const tags = [
+    {
+      contactCount: 310,
+      createdAt: nowIso,
+      id: DEFAULT_TAG_ID,
+      name: "Welcome completed",
+    },
+  ];
+
+  const contactFields = [
+    {
+      createdAt: nowIso,
+      id: DEFAULT_FIELD_ID,
+      key: "roast_preference",
+      name: "Roast preference",
+      type: "text",
+    },
+  ];
+
+  const contacts = {
+    contacts: [
+      {
+        addressFlags: [],
+        addressVerificationStatus: null,
+        addressVerifiedAt: null,
+        createdAt: nowIso,
+        email: "alex@example.com",
+        engagement: {
+          bounced: 0,
+          clicked: 3,
+          complained: 0,
+          lastClickedAt: nowIso,
+          lastOpenedAt: nowIso,
+          lastSentAt: nowIso,
+          opened: 5,
+          sent: 6,
+          unsubscribed: 0,
+        },
+        fields: {
+          roast_preference: "Light",
+        },
+        id: DEFAULT_CONTACT_ID,
+        optedOutAt: null,
+        subscriptions: [
+          {
+            consentSource: "double-opt-in",
+            consentedAt: nowIso,
+            createdAt: nowIso,
+            listId: DEFAULT_LIST_ID,
+            listName: "Weekly Dispatch",
+            status: "subscribed",
+            updatedAt: nowIso,
+          },
+        ],
+        suppression: null,
+        tags: [
+          {
+            id: DEFAULT_TAG_ID,
+            name: "Welcome completed",
+          },
+        ],
+      },
+    ],
+    next: null,
+    previous: null,
+    start: 0,
+    total: 1,
+  };
+
+  const providerConnections = [
+    {
+      bounceMailbox: null,
+      createdAt: nowIso,
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: 600,
+      from: {
+        email: "hello@fernhillcoffee.com",
+        name: "Fernhill Coffee",
+      },
+      id: DEFAULT_PROVIDER_ID,
+      name: "Primary SMTP",
+      provider: "smtp",
+      signsIn: true,
+      smtp: {
+        host: "smtp.fernhillcoffee.com",
+        port: 587,
+        security: "starttls",
+      },
+      webhookConfigured: false,
+    },
+  ];
+
+  const sendingDomains = [
+    {
+      check: {
+        checkedAt: nowIso,
+        dkim: [
+          {
+            name: "s1._domainkey.fernhillcoffee.com",
+            problem: null,
+            selector: "s1",
+            status: "pass",
+          },
+        ],
+        dmarc: {
+          name: "_dmarc.fernhillcoffee.com",
+          policy: "quarantine",
+          problem: null,
+          record: "v=DMARC1; p=quarantine",
+          status: "pass",
+        },
+        dnsHost: "cloudflare",
+        dnsZoneApex: "fernhillcoffee.com",
+        returnPath: null,
+        spf: {
+          name: "fernhillcoffee.com",
+          problem: null,
+          record: "v=spf1 include:_spf.fernhillcoffee.com ~all",
+          status: "pass",
+        },
+        status: "ready",
+      },
+      createdAt: nowIso,
+      dkimSelectors: ["s1"],
+      domain: "fernhillcoffee.com",
+      id: DEFAULT_DOMAIN_ID,
+      returnPath: null,
+    },
+  ];
+
+  const campaignSummary = {
+    createdAt: nowIso,
+    excludedListIds: [],
+    excludedSegmentIds: [],
+    from: {
+      email: "hello@fernhillcoffee.com",
+      name: "Fernhill Coffee",
+    },
+    id: DEFAULT_CAMPAIGN_ID,
+    listIds: [DEFAULT_LIST_ID],
+    pauseDetail: null,
+    pauseReason: null,
+    providerConnectionId: DEFAULT_PROVIDER_ID,
+    recipients: {
+      failed: 2,
+      sent: 1_238,
+      total: 1_240,
+    },
+    replyTo: null,
+    sampleEvaluateAt: null,
+    sampleEvaluatedAt: null,
+    sampleFirst: false,
+    sampleSize: null,
+    schedule: null,
+    segmentIds: [],
+    sendingStartedAt: nowIso,
+    sentAt: nowIso,
+    status: "sent",
+    subject: "Spring single-origin harvest is live",
+    trackClicks: true,
+    trackOpens: true,
+  };
+
+  const campaign = {
+    ...campaignSummary,
+    html: "<p>Spring single-origin coffee bags are roasting this week.</p>",
+  };
+
+  const campaigns = {
+    campaigns: [campaignSummary],
+    next: null,
+    previous: null,
+    start: 0,
+    total: 1,
+  };
+
+  const campaignOverview = {
+    delivered: {
+      campaigns: 1,
+      sent: 1_238,
+      total: 1_240,
+    },
+    drafts: 0,
+    hasActiveCampaign: true,
+    nextScheduled: null,
+    total: 1,
+  };
+
+  const automationSteps = [
+    {
+      document: null,
+      fromEmail: "hello@fernhillcoffee.com",
+      fromName: "Fernhill Coffee",
+      html: "<p>Welcome to Fernhill Coffee. Here is what we are roasting this week.</p>",
+      id: "step_welcome_email",
+      kind: "send",
+      nextStepId: "step_wait_3d",
+      providerConnectionId: null,
+      replyTo: null,
+      subject: "Welcome to Fernhill Coffee",
+      text: "Welcome to Fernhill Coffee.",
+      trackClicks: true,
+      trackOpens: true,
+    },
+    {
+      id: "step_wait_3d",
+      kind: "wait",
+      nextStepId: "step_tag_welcomed",
+      schedule: {
+        amount: 3,
+        kind: "duration",
+        unit: "days",
+      },
+    },
+    {
+      id: "step_tag_welcomed",
+      kind: "add_tag",
+      nextStepId: "step_exit",
+      tagId: DEFAULT_TAG_ID,
+    },
+    {
+      id: "step_exit",
+      kind: "exit",
+    },
+  ];
+
+  const automationTrigger = {
+    kind: "list_joined",
+    listId: DEFAULT_LIST_ID,
+    reEntry: "once",
+  };
+
+  const automation = {
+    createdAt: nowIso,
+    draftDefinition: {
+      entryStepId: "step_welcome_email",
+      steps: automationSteps,
+      trigger: automationTrigger,
+    },
+    id: DEFAULT_AUTOMATION_ID,
+    name: "Welcome series",
+    providerConnectionId: DEFAULT_PROVIDER_ID,
+    publishedVersion: {
+      automationId: DEFAULT_AUTOMATION_ID,
+      createdAt: nowIso,
+      entryStepId: "step_welcome_email",
+      id: DEFAULT_AUTOMATION_VERSION_ID,
+      steps: automationSteps,
+      trigger: automationTrigger,
+      versionNumber: 1,
+    },
+    publishedVersionId: DEFAULT_AUTOMATION_VERSION_ID,
+    status: "active",
+    updatedAt: nowIso,
+  };
+
+  const automations = [
+    {
+      createdAt: nowIso,
+      id: DEFAULT_AUTOMATION_ID,
+      name: automation.name,
+      providerConnectionId: automation.providerConnectionId,
+      publishedVersionId: automation.publishedVersionId,
+      publishedVersionNumber: 1,
+      status: automation.status,
+      triggerKind: "list_joined",
+      updatedAt: nowIso,
+    },
+  ];
+
+  const automationStepCounts = [
+    {
+      automationId: DEFAULT_AUTOMATION_ID,
+      entered: 420,
+      exited: 0,
+      failed: 2,
+      sent: 418,
+      stepId: "step_welcome_email",
+      versionId: DEFAULT_AUTOMATION_VERSION_ID,
+      waiting: 0,
+    },
+    {
+      automationId: DEFAULT_AUTOMATION_ID,
+      entered: 418,
+      exited: 0,
+      failed: 0,
+      sent: 0,
+      stepId: "step_wait_3d",
+      versionId: DEFAULT_AUTOMATION_VERSION_ID,
+      waiting: 34,
+    },
+    {
+      automationId: DEFAULT_AUTOMATION_ID,
+      entered: 384,
+      exited: 0,
+      failed: 0,
+      sent: 0,
+      stepId: "step_tag_welcomed",
+      versionId: DEFAULT_AUTOMATION_VERSION_ID,
+      waiting: 0,
+    },
+  ];
+
+  const automationRuns = {
+    next: null,
+    previous: null,
+    runs: [],
+    start: 0,
+    total: 0,
+    versions: [
+      {
+        id: DEFAULT_AUTOMATION_VERSION_ID,
+        publishedAt: nowIso,
+        versionNumber: 1,
+      },
+    ],
+  };
+
+  const billing = {
+    billingAccount: hosted
+      ? {
+          betaMonthlyLimit: null,
+          billingInterval: "monthly",
+          createdAt: nowIso,
+          deleteAfter: null,
+          extraBurstBlocks: 0,
+          extraOrganizations: 0,
+          extraVolumeBlocks: 0,
+          firstSendAt: nowIso,
+          graceEndsAt: null,
+          hasProviderCustomer: true,
+          hasProviderSubscription: true,
+          highVolumeVerificationRequestedAt: null,
+          highVolumeVerifiedAt: null,
+          id: DEFAULT_BILLING_ACCOUNT_ID,
+          isBillingAccountOwner: true,
+          monthlySendLimit: 5_000_000,
+          organizationCount: 2,
+          organizationLimit: 5,
+          organizationReadOnly: false,
+          ownerUserId: DEFAULT_USER_ID,
+          perOrganizationMonthlySendLimit: null,
+          plan: "agency",
+          provider: "creem",
+          readOnlySince: null,
+          status: "active",
+          trialEndsAt: null,
+          trialExtendedAt: null,
+          updatedAt: nowIso,
+        }
+      : null,
+    billingConfigured: hosted,
+    hosted,
+    usage: hosted
+      ? {
+          alert80SentAt: null,
+          alert100SentAt: null,
+          combinedAllowance: 5_000_000,
+          combinedSentCount: 210_750,
+          combinedSoftBufferLimit: 5_500_000,
+          highVolumeVerificationRequestedAt: null,
+          monthlyAllowance: 5_000_000,
+          organizationBreakdown: [
+            {
+              allowance: 5_000_000,
+              organizationId: DEFAULT_ORG_ID,
+              organizationName: "Fernhill Coffee",
+              sentCount: 142_300,
+            },
+            {
+              allowance: 5_000_000,
+              organizationId: SECOND_ORG_ID,
+              organizationName: "Alder Roasters",
+              sentCount: 68_450,
+            },
+          ],
+          periodEnd: periodEndIso,
+          periodStart: nowIso,
+          sentCount: 142_300,
+          softBufferLimit: 5_500_000,
+        }
+      : null,
+  };
+
+  const sidebarCounts = {
+    automations: automations.length,
+    campaigns: campaigns.total,
+    campaignsCapped: false,
+    contactFields: contactFields.length,
+    contacts: contacts.total,
+    contactsCapped: false,
+    domains: sendingDomains.length,
+    lists: lists.length,
+    providers: providerConnections.length,
+    segments: 0,
+    suppressions: 0,
+    suppressionsCapped: false,
+    tags: tags.length,
+    templates: 0,
+    templatesCapped: false,
+  };
+
+  return {
+    automation,
+    automationRuns,
+    automationStepCounts,
+    automations,
+    billing,
+    campaign,
+    campaignOverview,
+    campaigns,
+    contactFields,
+    contactImports: {
+      imports: [],
+      next: null,
+      previous: null,
+      start: 0,
+      total: 0,
+    },
+    contacts,
+    health: { database: "connected" },
+    instance: {
+      hosted,
+      imageUploadsEnabled: false,
+      magicLinkEnabled: hosted,
+      publicPagesOrigin: hosted ? "https://mail.mailquilt.app" : null,
+      setUp: true,
+      signUp: hosted ? "open" : "invite-only",
+      socialProviders: { github: hosted, google: hosted },
+      telemetryEnvDisabled: false,
+      trackingCnameTarget: hosted ? "track.mailquilt.app" : null,
+      turnstileSiteKey: null,
+    },
+    instanceUpdate: {
+      currentVersion: "0.7.0",
+      latestVersion: null,
+      releaseUrl: null,
+      updateAvailable: false,
+    },
+    lists,
+    organizations,
+    providerConnections,
+    securityEvents: {
+      events: [],
+      next: null,
+      previous: null,
+      start: 0,
+      total: 0,
+    },
+    sendingDomains,
+    sidebarCounts,
+    suppressions: {
+      next: null,
+      previous: null,
+      start: 0,
+      suppressions: [],
+      total: 0,
+    },
+    tags,
+    templates: {
+      next: null,
+      previous: null,
+      start: 0,
+      templates: [],
+      total: 0,
+    },
+    transactional: {
+      messages: [],
+      next: null,
+      previous: null,
+      start: 0,
+      total: 0,
+    },
+  };
 };
+
+export const DEFAULT_CAPTURE_FIXTURES = createDefaultCaptureFixtures();
 
 const parseCliArgs = (argv) => {
   const args = {};
@@ -146,7 +684,12 @@ const startStaticServer = (distDir) =>
 
 const createDefaultApiHandler = ({ hosted, signedOut }) => {
   const nowIso = new Date().toISOString();
-  const trialEndsAt = new Date(Date.now() + 14 * 86_400_000).toISOString();
+  const periodEndIso = new Date(Date.now() + 14 * 86_400_000).toISOString();
+  const fixtures = createDefaultCaptureFixtures({
+    hosted,
+    nowIso,
+    periodEndIso,
+  });
 
   const json = (route, data, status = 200) =>
     route.fulfill({
@@ -159,31 +702,15 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
     const p = url.pathname;
 
     if (p === "/health") {
-      return json(route, { database: "connected" });
+      return json(route, fixtures.health);
     }
 
     if (p === "/api/instance") {
-      return json(route, {
-        hosted,
-        imageUploadsEnabled: false,
-        magicLinkEnabled: hosted,
-        publicPagesOrigin: hosted ? "https://mail.mailquilt.app" : null,
-        setUp: true,
-        signUp: hosted ? "open" : "invite-only",
-        socialProviders: { github: hosted, google: hosted },
-        telemetryEnvDisabled: false,
-        trackingCnameTarget: hosted ? "track.mailquilt.app" : null,
-        turnstileSiteKey: null,
-      });
+      return json(route, fixtures.instance);
     }
 
     if (p === "/api/instance/update") {
-      return json(route, {
-        currentVersion: "0.7.0",
-        latestVersion: null,
-        releaseUrl: null,
-        updateAvailable: false,
-      });
+      return json(route, fixtures.instanceUpdate);
     }
 
     if (p === "/api/auth/get-session") {
@@ -194,17 +721,17 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
       return json(route, {
         session: {
           createdAt: nowIso,
-          expiresAt: trialEndsAt,
+          expiresAt: periodEndIso,
           id: "ses_01h455vb4pex5vsknk084sn02q",
           token: "tok_preview_session",
           updatedAt: nowIso,
-          userId: "usr_01h455vb4pex5vsknk084sn02q",
+          userId: DEFAULT_USER_ID,
         },
         user: {
           createdAt: nowIso,
           email: "maya@fernhillcoffee.com",
           emailVerified: true,
-          id: "usr_01h455vb4pex5vsknk084sn02q",
+          id: DEFAULT_USER_ID,
           instanceAdmin: !hosted,
           name: "Maya Lin",
           updatedAt: nowIso,
@@ -225,115 +752,113 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
     }
 
     if (p === "/api/organizations") {
-      return json(route, signedOut ? [] : [DEFAULT_ORG]);
+      return json(route, signedOut ? [] : fixtures.organizations);
+    }
+
+    if (p.endsWith("/sidebar-counts")) {
+      return json(route, fixtures.sidebarCounts);
     }
 
     if (p.endsWith("/billing")) {
-      return json(route, {
-        billingAccount: hosted
-          ? {
-              betaMonthlyLimit: null,
-              billingInterval: "monthly",
-              createdAt: nowIso,
-              deleteAfter: null,
-              extraBurstBlocks: 0,
-              extraOrganizations: 0,
-              extraVolumeBlocks: 0,
-              firstSendAt: null,
-              graceEndsAt: null,
-              hasProviderCustomer: false,
-              hasProviderSubscription: false,
-              highVolumeVerificationRequestedAt: null,
-              highVolumeVerifiedAt: null,
-              id: "bac_01h455vb4pex5vsknk084sn02q",
-              isBillingAccountOwner: true,
-              monthlySendLimit: 10_000,
-              organizationCount: 1,
-              organizationLimit: 2,
-              organizationReadOnly: false,
-              ownerUserId: "usr_01h455vb4pex5vsknk084sn02q",
-              perOrganizationMonthlySendLimit: null,
-              plan: "pro",
-              provider: "creem",
-              readOnlySince: null,
-              status: "trialing",
-              trialEndsAt,
-              trialExtendedAt: null,
-              updatedAt: nowIso,
-            }
-          : null,
-        billingConfigured: hosted,
-        hosted,
-        usage: hosted
-          ? {
-              alert80SentAt: null,
-              alert100SentAt: null,
-              combinedAllowance: null,
-              combinedSentCount: null,
-              combinedSoftBufferLimit: null,
-              highVolumeVerificationRequestedAt: null,
-              monthlyAllowance: 10_000,
-              organizationBreakdown: null,
-              periodEnd: trialEndsAt,
-              periodStart: nowIso,
-              sentCount: 0,
-              softBufferLimit: 11_000,
-            }
-          : null,
-      });
+      return json(route, fixtures.billing);
     }
 
     if (p.endsWith("/campaigns/overview")) {
-      return json(route, {
-        delivered: { campaigns: 0, sent: 0, total: 0 },
-        drafts: 0,
-        hasActiveCampaign: false,
-        nextScheduled: null,
-        total: 0,
-      });
+      return json(route, fixtures.campaignOverview);
     }
 
     if (p.endsWith("/contacts")) {
-      return json(route, { contacts: [], next: null, previous: null, start: 0, total: 0 });
+      return json(route, fixtures.contacts);
     }
 
     if (p.endsWith("/suppressions")) {
-      return json(route, { next: null, previous: null, start: 0, suppressions: [], total: 0 });
+      return json(route, fixtures.suppressions);
     }
 
     if (p.endsWith("/campaigns")) {
-      return json(route, { campaigns: [], next: null, previous: null, start: 0, total: 0 });
+      return json(route, fixtures.campaigns);
     }
 
     if (p.endsWith("/templates")) {
-      return json(route, { next: null, previous: null, start: 0, templates: [], total: 0 });
+      return json(route, fixtures.templates);
     }
 
     if (p.endsWith("/transactional")) {
-      return json(route, { messages: [], next: null, previous: null, start: 0, total: 0 });
+      return json(route, fixtures.transactional);
     }
 
     if (p.endsWith("/contact-imports")) {
-      return json(route, { imports: [], next: null, previous: null, start: 0, total: 0 });
+      return json(route, fixtures.contactImports);
     }
 
     if (p.endsWith("/security-events")) {
-      return json(route, { events: [], next: null, previous: null, start: 0, total: 0 });
+      return json(route, fixtures.securityEvents);
+    }
+
+    if (p.endsWith("/lists")) {
+      return json(route, fixtures.lists);
+    }
+
+    if (p.endsWith("/tags")) {
+      return json(route, fixtures.tags);
+    }
+
+    if (p.endsWith("/contact-fields")) {
+      return json(route, fixtures.contactFields);
+    }
+
+    if (p.endsWith("/provider-connections")) {
+      return json(route, fixtures.providerConnections);
+    }
+
+    if (p.endsWith("/sending-domains")) {
+      return json(route, fixtures.sendingDomains);
+    }
+
+    if (p.endsWith("/automations")) {
+      return json(route, fixtures.automations);
+    }
+
+    const automationStepCountsMatch = /\/automations\/(aut_[a-z0-9]+)\/step-counts$/u.exec(
+      p
+    );
+
+    if (automationStepCountsMatch) {
+      return json(route, fixtures.automationStepCounts);
+    }
+
+    const automationRunsMatch = /\/automations\/(aut_[a-z0-9]+)\/runs$/u.exec(p);
+
+    if (automationRunsMatch) {
+      return json(route, fixtures.automationRuns);
+    }
+
+    const automationDetailMatch = /\/automations\/(aut_[a-z0-9]+)$/u.exec(p);
+
+    if (automationDetailMatch) {
+      const requestedId = automationDetailMatch[1];
+
+      return json(route, {
+        ...fixtures.automation,
+        id: requestedId,
+        publishedVersion:
+          fixtures.automation.publishedVersion === null
+            ? null
+            : {
+                ...fixtures.automation.publishedVersion,
+                automationId: requestedId,
+              },
+      });
     }
 
     if (
-      p.endsWith("/lists") ||
-      p.endsWith("/tags") ||
       p.endsWith("/segments") ||
-      p.endsWith("/contact-fields") ||
-      p.endsWith("/automations") ||
-      p.endsWith("/provider-connections") ||
-      p.endsWith("/sending-domains") ||
       p.endsWith("/members") ||
       p.endsWith("/invitations") ||
       p.endsWith("/api-keys") ||
       p.endsWith("/incoming-webhooks") ||
       p.endsWith("/events") ||
+      p.endsWith("/events/names") ||
       p.endsWith("/images") ||
       p.endsWith("/integrations")
     ) {
@@ -350,6 +875,12 @@ const formatAuditLine = (audit) => {
   if (audit.overflowPx > 0) parts.push(`overflow=${audit.overflowPx}px`);
   if (audit.contrastIssues.length > 0) parts.push(`contrast=${audit.contrastIssues.length}`);
   if (audit.smallInputs.length > 0) parts.push(`inputs<16px=${audit.smallInputs.length}`);
+  if ((audit.smallTouchButtons?.length ?? 0) > 0)
+    parts.push(`touch-btn<14px=${audit.smallTouchButtons.length}`);
+  if ((audit.tableHeaderIssues?.length ?? 0) > 0)
+    parts.push(`table-hdr=${audit.tableHeaderIssues.length}`);
+  if ((audit.rowWidthGaps?.length ?? 0) > 0)
+    parts.push(`row-gap=${audit.rowWidthGaps.length}`);
   if (audit.heightMismatches.length > 0) parts.push(`height=${audit.heightMismatches.length}`);
   if (audit.dualBorders.length > 0) parts.push(`dual-border=${audit.dualBorders.length}`);
   if (audit.pillBadges.length > 0) parts.push(`pills=${audit.pillBadges.length}`);
@@ -472,6 +1003,9 @@ export const captureBuiltDashboard = async ({
             (audit.overflowPx > 0 ? 1 : 0) +
             audit.contrastIssues.length +
             audit.smallInputs.length +
+            (audit.smallTouchButtons?.length ?? 0) +
+            (audit.tableHeaderIssues?.length ?? 0) +
+            (audit.rowWidthGaps?.length ?? 0) +
             audit.heightMismatches.length +
             audit.dualBorders.length +
             audit.pillBadges.length +

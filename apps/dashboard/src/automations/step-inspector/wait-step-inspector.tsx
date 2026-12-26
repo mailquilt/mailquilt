@@ -13,6 +13,7 @@ import {
   viewerZone,
   zonesOn,
 } from "../../campaigns/schedule-time.ts";
+import { readOrgStorage, writeOrgStorage } from "../../layout/org-storage.ts";
 import type { SearchablePickerOption } from "../../layout/searchable-picker.tsx";
 import {
   INPUT_CLASS,
@@ -82,28 +83,29 @@ export const WaitStepInspectorBody = ({
   const durationErrorId = useId();
   const untilErrorId = useId();
   const defaultZone = viewerZone();
-  const stepZoneStorageKey = `mailquilt-wait-until-tz:${organizationId}:${automationId}:${step.id}`;
+  const stepZoneSuffix = `${automationId}:${step.id}`;
 
   const readPreferredZone = () => {
-    try {
-      const saved = localStorage.getItem(stepZoneStorageKey);
+    const saved = readOrgStorage(
+      organizationId,
+      "mailquilt-wait-until-tz:",
+      stepZoneSuffix
+    );
 
-      if (saved !== null && Option.isSome(DateTime.zoneMakeNamed(saved))) {
-        return saved;
-      }
-    } catch {
-      return defaultZone;
+    if (saved !== null && Option.isSome(DateTime.zoneMakeNamed(saved))) {
+      return saved;
     }
 
     return defaultZone;
   };
 
   const persistZone = (nextZone: string) => {
-    try {
-      localStorage.setItem(stepZoneStorageKey, nextZone);
-    } catch {
-      void 0;
-    }
+    writeOrgStorage(
+      organizationId,
+      "mailquilt-wait-until-tz:",
+      nextZone,
+      stepZoneSuffix
+    );
   };
 
   const [durationText, setDurationText] = useState(

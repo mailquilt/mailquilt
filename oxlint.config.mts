@@ -137,6 +137,33 @@ const RESTRICT_DASHBOARD_UI_IMPORTS = [
   },
 ] as const;
 
+const RESTRICT_KUMO_RADIO_IMPORT = {
+  importNames: ["Radio", "RadioGroup"],
+  message:
+    "Use CardRadioGroup, RadioGroup, or Radio from src/layout/radio.tsx instead of raw Kumo Radio (enforces left-side indicators).",
+  name: "@cloudflare/kumo",
+} as const;
+
+const RESTRICT_KUMO_TABS_IMPORT = {
+  importNames: ["Tabs"],
+  message:
+    "Use UnderlineTabs or Tabs from src/layout/tabs.tsx instead of raw Kumo Tabs.",
+  name: "@cloudflare/kumo",
+} as const;
+
+const RESTRICT_KUMO_TABLE_IMPORT = {
+  importNames: ["Table"],
+  message:
+    "Use Table from src/layout/table.tsx instead of raw Kumo Table (enforces Mailquilt table header styling).",
+  name: "@cloudflare/kumo",
+} as const;
+
+const RESTRICT_DASHBOARD_WRAPPED_KUMO_IMPORTS = [
+  RESTRICT_KUMO_RADIO_IMPORT,
+  RESTRICT_KUMO_TABS_IMPORT,
+  RESTRICT_KUMO_TABLE_IMPORT,
+] as const;
+
 const RESTRICT_BASE_UI_PATTERNS = [
   {
     group: ["@base-ui/react/*"],
@@ -238,7 +265,12 @@ export default {
       },
     },
     {
-      excludeFiles: ["apps/dashboard/src/icons/icons.tsx"],
+      excludeFiles: [
+        "apps/dashboard/src/icons/icons.tsx",
+        "apps/dashboard/src/layout/radio.tsx",
+        "apps/dashboard/src/layout/tabs.tsx",
+        "apps/dashboard/src/layout/table.tsx",
+      ],
       files: ["apps/dashboard/src/**/*.{ts,tsx}"],
       rules: {
         "no-restricted-imports": [
@@ -246,6 +278,7 @@ export default {
           {
             paths: [
               ...RESTRICT_DASHBOARD_UI_IMPORTS,
+              ...RESTRICT_DASHBOARD_WRAPPED_KUMO_IMPORTS,
               ...RESTRICT_DASHBOARD_ICON_IMPORTS,
             ],
             patterns: [...RESTRICT_BASE_UI_PATTERNS],
@@ -259,7 +292,61 @@ export default {
         "no-restricted-imports": [
           "error",
           {
-            paths: [...RESTRICT_DASHBOARD_UI_IMPORTS],
+            paths: [
+              ...RESTRICT_DASHBOARD_UI_IMPORTS,
+              ...RESTRICT_DASHBOARD_WRAPPED_KUMO_IMPORTS,
+            ],
+            patterns: [...RESTRICT_BASE_UI_PATTERNS],
+          },
+        ],
+      },
+    },
+    {
+      files: ["apps/dashboard/src/layout/radio.tsx"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              ...RESTRICT_DASHBOARD_UI_IMPORTS,
+              RESTRICT_KUMO_TABS_IMPORT,
+              RESTRICT_KUMO_TABLE_IMPORT,
+              ...RESTRICT_DASHBOARD_ICON_IMPORTS,
+            ],
+            patterns: [...RESTRICT_BASE_UI_PATTERNS],
+          },
+        ],
+      },
+    },
+    {
+      files: ["apps/dashboard/src/layout/tabs.tsx"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              ...RESTRICT_DASHBOARD_UI_IMPORTS,
+              RESTRICT_KUMO_RADIO_IMPORT,
+              RESTRICT_KUMO_TABLE_IMPORT,
+              ...RESTRICT_DASHBOARD_ICON_IMPORTS,
+            ],
+            patterns: [...RESTRICT_BASE_UI_PATTERNS],
+          },
+        ],
+      },
+    },
+    {
+      files: ["apps/dashboard/src/layout/table.tsx"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              ...RESTRICT_DASHBOARD_UI_IMPORTS,
+              RESTRICT_KUMO_RADIO_IMPORT,
+              RESTRICT_KUMO_TABS_IMPORT,
+              ...RESTRICT_DASHBOARD_ICON_IMPORTS,
+            ],
             patterns: [...RESTRICT_BASE_UI_PATTERNS],
           },
         ],
@@ -330,6 +417,7 @@ export default {
           {
             paths: [
               ...RESTRICT_DASHBOARD_UI_IMPORTS,
+              ...RESTRICT_DASHBOARD_WRAPPED_KUMO_IMPORTS,
               ...RESTRICT_DASHBOARD_ICON_IMPORTS,
               ...RESTRICT_TIMER_IMPORTS,
             ],

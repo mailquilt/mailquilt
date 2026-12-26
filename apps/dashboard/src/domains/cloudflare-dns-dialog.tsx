@@ -1,4 +1,4 @@
-import { Banner, Button, Radio } from "@cloudflare/kumo";
+import { Banner, Button } from "@cloudflare/kumo";
 import type {
   CloudflareDnsPreview,
   Organization,
@@ -11,6 +11,7 @@ import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
+import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   CLOUDFLARE_ACTION_BADGE,
@@ -198,9 +199,7 @@ export const CloudflareDnsDialog = ({
         noValidate
         onSubmit={handleSubmit}
       >
-        <Radio.Group
-          appearance="card"
-          controlPosition="start"
+        <CardRadioGroup
           disabled={publish.isPending}
           legend="DMARC policy (when creating a new record)"
           name={`${formId}-dmarc-policy`}
@@ -223,7 +222,7 @@ export const CloudflareDnsDialog = ({
             label="Quarantine failing mail"
             value="quarantine"
           />
-        </Radio.Group>
+        </CardRadioGroup>
 
         <CloudflareTokenField
           disabled={publish.isPending}

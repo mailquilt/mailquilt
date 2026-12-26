@@ -4,7 +4,6 @@ import {
   Input,
   LinkButton,
   Switch,
-  Tabs,
   Textarea,
 } from "@cloudflare/kumo";
 import {
@@ -66,6 +65,7 @@ import { useDialog } from "../layout/action-dialog.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
+import { Tabs } from "../layout/tabs.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   UnsavedChangesDialog,
@@ -670,7 +670,6 @@ const ContentField = ({
           </Button>
           <Tabs
             className="[&>div]:h-8 max-sm:[&>div]:h-9"
-            indicatorClassName="mq-tabs-indicator"
             listClassName="h-8 max-sm:h-9"
             onValueChange={(value) =>
               onTab(value === "preview" ? "preview" : "html")
@@ -681,7 +680,6 @@ const ContentField = ({
               { label: "Preview", value: "preview" },
             ]}
             value={tab}
-            variant="segmented"
           />
         </div>
       </div>

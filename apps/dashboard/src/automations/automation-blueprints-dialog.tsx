@@ -1201,6 +1201,7 @@ export const AutomationBlueprintsDialog = ({
         <BusyButton
           busy={busy}
           busyLabel="Creating draft…"
+          className="pointer-coarse:h-11"
           disabled={blockedByMissingResource && !busy}
           form={formId}
           type="submit"
@@ -1248,7 +1249,7 @@ export const AutomationBlueprintsDialog = ({
         <BusyButton
           busy={busy}
           busyLabel="Creating draft…"
-          className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
+          className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11"
           disabled={blockedByMissingResource && !busy}
           form={formId}
           type="submit"

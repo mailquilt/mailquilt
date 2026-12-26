@@ -1,4 +1,4 @@
-import { Banner, Button, LinkButton, Radio } from "@cloudflare/kumo";
+import { Banner, Button, LinkButton } from "@cloudflare/kumo";
 import {
   OnboardingGoalSchema,
   OrganizationName,
@@ -25,6 +25,7 @@ import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
+import { Radio } from "../layout/radio.tsx";
 import type { useCreateOrganization } from "./organizations.tsx";
 
 export type BillingAction = "open" | "switch-org" | "none";
@@ -558,7 +559,6 @@ export const CreateOrganizationForm = ({
           <Radio.Group
             appearance="default"
             className="gap-0"
-            controlPosition="start"
             disabled={create.isPending}
             onValueChange={(value) => {
               const decoded = decodeOnboardingGoal(value);
@@ -593,7 +593,7 @@ export const CreateOrganizationForm = ({
           <BusyButton
             busy={create.isPending}
             busyLabel="Creating…"
-            className="w-fit min-w-[10.5rem] justify-center max-sm:h-11 max-sm:w-full"
+            className="w-fit min-w-[10.5rem] justify-center max-sm:h-11 max-sm:w-full pointer-coarse:h-11"
             type="submit"
             variant={submitVariant}
           >

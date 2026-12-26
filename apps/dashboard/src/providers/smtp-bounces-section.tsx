@@ -1,4 +1,4 @@
-import { Banner, Button, Collapsible, Radio, Switch } from "@cloudflare/kumo";
+import { Banner, Button, Collapsible, Switch } from "@cloudflare/kumo";
 import {
   DEFAULT_IMAP_FOLDER,
   MailAddress,
@@ -36,6 +36,7 @@ import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
+import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { DoneLine } from "./provider-assistants.tsx";
@@ -678,9 +679,7 @@ const BounceMailboxForm = ({
 
       <form.Field name="security">
         {(field) => (
-          <Radio.Group
-            appearance="card"
-            controlPosition="start"
+          <CardRadioGroup
             legend="Encryption"
             name={field.name}
             onValueChange={(nextValue) => {
@@ -705,16 +704,14 @@ const BounceMailboxForm = ({
                 value={option.value}
               />
             ))}
-          </Radio.Group>
+          </CardRadioGroup>
         )}
       </form.Field>
 
       {editing ? (
         <form.Field name="signIn">
           {(field) => (
-            <Radio.Group
-              appearance="card"
-              controlPosition="start"
+            <CardRadioGroup
               legend="Sign-in"
               name={field.name}
               onValueChange={(nextValue) => {
@@ -739,7 +736,7 @@ const BounceMailboxForm = ({
                 label="Enter a new username and password"
                 value="new"
               />
-            </Radio.Group>
+            </CardRadioGroup>
           )}
         </form.Field>
       ) : null}

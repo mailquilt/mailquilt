@@ -272,7 +272,7 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
       <BusyButton
         busy={verify.isPending}
         busyLabel="Verifying…"
-        className="mt-1 w-full justify-center max-sm:h-11"
+        className="mt-1 w-full justify-center max-sm:h-11 pointer-coarse:h-11"
         type="submit"
         variant="primary"
       >
@@ -500,7 +500,7 @@ const MagicLinkStep = ({
         <BusyButton
           busy={sendMagicLink.isPending}
           busyLabel="Sending link…"
-          className="mt-1 w-full justify-center max-sm:h-11"
+          className="mt-1 w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           type="submit"
           variant="primary"
         >
@@ -869,7 +869,7 @@ export const SignInForm = ({
         <BusyButton
           busy={signIn.isPending}
           busyLabel="Signing in…"
-          className="mt-1 w-full justify-center max-sm:h-11"
+          className="mt-1 w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           type="submit"
           variant="primary"
         >

@@ -11,6 +11,7 @@ import type {
 import { DateTime } from "effect";
 
 import { formatCount } from "../audience/format.ts";
+import { readOrgStorage, writeOrgStorage } from "../layout/org-storage.ts";
 import { daysRemainingUntil } from "./billing-plans.ts";
 
 const DISMISS_STORAGE_PREFIX = "mq:billing-usage-80-dismissed:";
@@ -574,36 +575,19 @@ export const formatUsageAlertCopy = (input: {
   };
 };
 
-const dismissKey = (organizationId: OrganizationId, periodStartIso: string) =>
-  `${DISMISS_STORAGE_PREFIX}${organizationId}:${periodStartIso}`;
-
 /** Returns whether the 80% global usage warning was dismissed for `(organizationId, periodStart)`. */
 export const isUsageWarningDismissed = (
   organizationId: OrganizationId,
   periodStartIso: string
-) => {
-  try {
-    return (
-      window.localStorage.getItem(
-        dismissKey(organizationId, periodStartIso)
-      ) === "1"
-    );
-  } catch {
-    return false;
-  }
-};
+) =>
+  readOrgStorage(organizationId, DISMISS_STORAGE_PREFIX, periodStartIso) ===
+  "1";
 
 /** Records dismissal of the 80% global usage warning for `(organizationId, periodStart)`. */
 export const dismissUsageWarning = (
   organizationId: OrganizationId,
   periodStartIso: string
 ) => {
-  try {
-    window.localStorage.setItem(
-      dismissKey(organizationId, periodStartIso),
-      "1"
-    );
-  } catch {
-    // WARNING: private browsing or restricted storage environments can reject writes; local component state still hides the banner for this session.
-  }
+  // WARNING: private browsing or restricted storage environments can reject writes; local component state still hides the banner for this session.
+  writeOrgStorage(organizationId, DISMISS_STORAGE_PREFIX, "1", periodStartIso);
 };

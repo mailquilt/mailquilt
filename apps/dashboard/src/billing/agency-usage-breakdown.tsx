@@ -1,11 +1,12 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: on phones the rows restack with display: grid, which drops table semantics in Safari, so each row and cell keeps its role explicitly. */
-import { Button, LayerCard, Table } from "@cloudflare/kumo";
+import { Button, LayerCard } from "@cloudflare/kumo";
 import type { AgencyOrganizationUsage } from "@repo/domain";
 import { useContext, useEffect, useRef, useState } from "react";
 
 import { formatCount } from "../audience/format.ts";
 import { CaretLeftIcon, CaretRightIcon } from "../icons/icons.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
+import { Table } from "../layout/table.tsx";
 import { OrganizationPatch } from "../organizations/organization-patch.tsx";
 import { OrganizationsContext } from "../organizations/organizations.tsx";
 import { usagePercentage } from "./billing-usage.ts";
@@ -80,14 +81,14 @@ export const AgencyUsageBreakdownSection = ({
           className="mq-usage-table w-full border-collapse text-base"
         >
           <Table.Header>
-            <Table.Row className="border-b border-kumo-hairline bg-kumo-elevated/60 text-xs font-medium text-kumo-subtle">
-              <Table.Head className="px-4 py-2.5 text-left font-medium">
+            <Table.Row className="border-b border-kumo-hairline bg-kumo-elevated text-sm font-medium text-kumo-subtle">
+              <Table.Head className="px-4 py-2.5 text-left">
                 Organization
               </Table.Head>
-              <Table.Head className="px-4 py-2.5 text-right font-medium">
+              <Table.Head className="px-4 py-2.5 text-right">
                 Sent this period
               </Table.Head>
-              <Table.Head className="px-4 py-2.5 text-right font-medium">
+              <Table.Head className="px-4 py-2.5 text-right">
                 {shareColumnLabel}
               </Table.Head>
             </Table.Row>

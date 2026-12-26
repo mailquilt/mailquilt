@@ -628,7 +628,7 @@ const StarterPreviewBody = ({
               variant="error"
             >
               <Button
-                className="mt-3 max-sm:h-11"
+                className="mt-3 max-sm:h-11 pointer-coarse:h-11"
                 onClick={onRetry}
                 variant="secondary"
               >
@@ -850,7 +850,7 @@ export const StarterBrowserDialog = ({
           aria-disabled={!canUse || undefined}
           busy={busy}
           busyLabel="Creating template…"
-          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 pointer-coarse:h-11"
           onClick={() => {
             void handleUseTemplate();
           }}
@@ -888,7 +888,7 @@ export const StarterBrowserDialog = ({
           aria-disabled={!canUse || undefined}
           busy={busy}
           busyLabel="Creating template…"
-          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
+          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11"
           onClick={() => {
             void handleUseTemplate();
           }}

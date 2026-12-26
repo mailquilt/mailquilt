@@ -1,4 +1,4 @@
-import { Banner, Button, LinkButton, Tabs } from "@cloudflare/kumo";
+import { Banner, Button, LinkButton } from "@cloudflare/kumo";
 import {
   OrganizationName,
   PostalAddress,
@@ -32,6 +32,7 @@ import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
+import { UnderlineTabs } from "../layout/tabs.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { AddressChecksTab } from "./address-checks-tab.tsx";
 import { IncomingWebhooksTab } from "./incoming-webhooks-tab.tsx";
@@ -942,54 +943,33 @@ export const OrganizationSettingsPage = ({
             returnToCampaign={returnToCampaign}
           />
         ) : null}
-        <div
-          className="mq-settings-tabs relative isolate mt-6"
-          ref={tabsContainerRef}
-        >
-          <Tabs
-            indicatorClassName="mq-tabs-indicator"
-            listClassName="h-auto min-h-10 gap-3 overflow-x-auto overflow-y-hidden whitespace-nowrap pb-0"
-            onValueChange={(value) => {
-              if (isOrganizationSettingsTab(value, availableTabs)) {
-                selectTab(value);
-              }
-            }}
-            tabs={availableTabs.map((tab) => ({
-              className:
-                "min-h-10 px-1.5 py-2 text-base hover:bg-transparent focus-visible:ring-inset aria-selected:hover:bg-transparent",
-              label: tab.label,
-              render: (props) => (
-                <button
-                  {...props}
-                  aria-controls={
-                    tab.id === currentTab
-                      ? `${tabsId}-panel-${tab.id}`
-                      : undefined
-                  }
-                  id={`${tabsId}-tab-${tab.id}`}
-                  type="button"
-                />
-              ),
-              value: tab.id,
-            }))}
-            value={currentTabInList ? currentTab : ""}
-            variant="underline"
-          />
-          {scrollOverflow.canScrollLeft ? (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-0 bottom-[1px] left-0 z-10 w-8 bg-linear-to-r from-kumo-base to-transparent"
-              data-scroll-fade="left"
-            />
-          ) : null}
-          {scrollOverflow.canScrollRight ? (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-0 right-0 bottom-[1px] z-10 w-8 bg-linear-to-r from-transparent to-kumo-base"
-              data-scroll-fade="right"
-            />
-          ) : null}
-        </div>
+        <UnderlineTabs
+          containerRef={tabsContainerRef}
+          onValueChange={(value) => {
+            if (isOrganizationSettingsTab(value, availableTabs)) {
+              selectTab(value);
+            }
+          }}
+          scrollFade={scrollOverflow}
+          tabs={availableTabs.map((tab) => ({
+            label: tab.label,
+            render: (props) => (
+              <button
+                {...props}
+                aria-controls={
+                  tab.id === currentTab
+                    ? `${tabsId}-panel-${tab.id}`
+                    : undefined
+                }
+                id={`${tabsId}-tab-${tab.id}`}
+                type="button"
+              />
+            ),
+            value: tab.id,
+          }))}
+          value={currentTabInList ? currentTab : ""}
+          wrapperClassName="mt-6"
+        />
         <div
           aria-labelledby={
             currentTabInList ? `${tabsId}-tab-${currentTab}` : undefined

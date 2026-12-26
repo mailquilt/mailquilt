@@ -1,4 +1,4 @@
-import { Banner, Button, LayerCard, Tabs } from "@cloudflare/kumo";
+import { Banner, Button, LayerCard } from "@cloudflare/kumo";
 import {
   Password,
   RECENT_SIGN_IN_REQUIRED,
@@ -25,6 +25,7 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
+import { UnderlineTabs } from "../layout/tabs.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   authClient,
@@ -845,7 +846,7 @@ const TwoFactorTab = () => {
               </div>
               <div className="flex flex-wrap items-center gap-2 border-t border-kumo-hairline pt-4 max-sm:flex-col max-sm:items-stretch">
                 <Button
-                  className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+                  className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
                   onClick={() => regenDialog.setOpen(true)}
                   ref={regenButtonRef}
                   type="button"
@@ -854,7 +855,7 @@ const TwoFactorTab = () => {
                   Regenerate backup codes
                 </Button>
                 <Button
-                  className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+                  className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
                   onClick={() => disableDialog.setOpen(true)}
                   ref={disableButtonRef}
                   type="button"
@@ -1147,7 +1148,7 @@ const SessionsTab = () => {
                     }
                     busy={revoking}
                     busyLabel="Revoking…"
-                    className="max-sm:h-11 max-sm:px-3 max-sm:text-base"
+                    className="max-sm:h-11 max-sm:px-3 max-sm:text-base pointer-coarse:h-11 pointer-coarse:px-3 pointer-coarse:text-base"
                     onClick={() => handleRevokeOne(session.token)}
                     size="sm"
                     type="button"
@@ -1289,42 +1290,36 @@ export const AccountSecurityPage = ({
           }
           title="Account security"
         />
-        <div className="mq-settings-tabs relative isolate mt-6">
-          <Tabs
-            indicatorClassName="mq-tabs-indicator"
-            listClassName="h-auto min-h-10 gap-3 overflow-x-auto overflow-y-hidden whitespace-nowrap pb-0"
-            onValueChange={(value) => {
-              if (!isAccountSecurityTab(value, tabs)) {
-                return;
-              }
+        <UnderlineTabs
+          onValueChange={(value) => {
+            if (!isAccountSecurityTab(value, tabs)) {
+              return;
+            }
 
-              void navigate({
-                search: value === "two-factor" ? {} : { tab: value },
-                to: "/account",
-              });
-            }}
-            tabs={tabs.map((tab) => ({
-              className:
-                "min-h-10 px-1.5 py-2 text-base hover:bg-transparent focus-visible:ring-inset aria-selected:hover:bg-transparent",
-              label: tab.label,
-              render: (props) => (
-                <button
-                  {...props}
-                  aria-controls={
-                    tab.id === resolvedTab
-                      ? `${tabsId}-panel-${tab.id}`
-                      : undefined
-                  }
-                  id={`${tabsId}-tab-${tab.id}`}
-                  type="button"
-                />
-              ),
-              value: tab.id,
-            }))}
-            value={activeTabVisible ? resolvedTab : "two-factor"}
-            variant="underline"
-          />
-        </div>
+            void navigate({
+              search: value === "two-factor" ? {} : { tab: value },
+              to: "/account",
+            });
+          }}
+          tabs={tabs.map((tab) => ({
+            label: tab.label,
+            render: (props) => (
+              <button
+                {...props}
+                aria-controls={
+                  tab.id === resolvedTab
+                    ? `${tabsId}-panel-${tab.id}`
+                    : undefined
+                }
+                id={`${tabsId}-tab-${tab.id}`}
+                type="button"
+              />
+            ),
+            value: tab.id,
+          }))}
+          value={activeTabVisible ? resolvedTab : "two-factor"}
+          wrapperClassName="mt-6"
+        />
         <div
           aria-labelledby={
             activeTabVisible ? `${tabsId}-tab-${resolvedTab}` : undefined

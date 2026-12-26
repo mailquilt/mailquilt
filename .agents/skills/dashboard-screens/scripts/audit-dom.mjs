@@ -82,6 +82,57 @@ export const auditDomInPage = () => {
     let current = element;
 
     while (current && current.nodeType === 1) {
+      const rect = current.getBoundingClientRect();
+
+      if (rect.width > 0 && rect.height > 0) {
+        let coveredByPseudo = false;
+
+        for (const pseudo of ["::after", "::before"]) {
+          const pseudoStyle = getComputedStyle(current, pseudo);
+          const pseudoOpacity = Number.parseFloat(pseudoStyle.opacity);
+
+          if (
+            pseudoStyle.content === "none" ||
+            pseudoStyle.display === "none" ||
+            pseudoStyle.visibility === "hidden" ||
+            !(pseudoOpacity > 0) ||
+            (pseudoStyle.position !== "absolute" &&
+              pseudoStyle.position !== "fixed")
+          ) {
+            continue;
+          }
+
+          const pseudoW = Number.parseFloat(pseudoStyle.width) || 0;
+          const pseudoH = Number.parseFloat(pseudoStyle.height) || 0;
+
+          if (pseudoW < rect.width * 0.85 || pseudoH < rect.height * 0.85) {
+            continue;
+          }
+
+          const parsedPseudo = parseColor(pseudoStyle.backgroundColor);
+
+          if (parsedPseudo && parsedPseudo[3] > 0) {
+            const effectiveAlpha = parsedPseudo[3] * Math.min(1, pseudoOpacity);
+
+            chain.push([
+              parsedPseudo[0],
+              parsedPseudo[1],
+              parsedPseudo[2],
+              effectiveAlpha,
+            ]);
+
+            if (effectiveAlpha >= 0.999) {
+              coveredByPseudo = true;
+              break;
+            }
+          }
+        }
+
+        if (coveredByPseudo) {
+          break;
+        }
+      }
+
       const style = getComputedStyle(current);
       const parsed = parseColor(style.backgroundColor);
 
@@ -139,10 +190,50 @@ export const auditDomInPage = () => {
   const contrastIssues = [];
   const smallTargets = [];
   const smallInputs = [];
+  const smallTouchButtons = [];
+  const tableHeaderIssues = [];
+  const rowWidthGaps = [];
   const pillBadges = [];
   const slopSignals = [];
   const heightMismatches = [];
   const dualBorders = [];
+
+  const visibleTextOf = (node) => {
+    if (node.nodeType === 3) {
+      return node.textContent ?? "";
+    }
+
+    if (node.nodeType !== 1) {
+      return "";
+    }
+
+    const el = node;
+
+    if (
+      el.tagName.toLowerCase() === "svg" ||
+      el.matches(".sr-only, [aria-hidden='true']")
+    ) {
+      return "";
+    }
+
+    const cs = getComputedStyle(el);
+
+    if (
+      cs.display === "none" ||
+      cs.visibility === "hidden" ||
+      Number(cs.opacity) === 0
+    ) {
+      return "";
+    }
+
+    let out = "";
+
+    for (const child of el.childNodes) {
+      out += visibleTextOf(child);
+    }
+
+    return out;
+  };
 
   const allElements = [...document.querySelectorAll("body *")];
 
@@ -235,6 +326,32 @@ export const auditDomInPage = () => {
           .slice(0, 40),
         w: Math.round(rect.width),
       });
+    }
+
+    // 3b. Touch buttons (>= 40px tall) must keep fontSize >= 14px (prevents unscaled 12px size="sm" text inside 44px touch targets)
+    if (
+      isTouchViewport &&
+      element.matches(
+        "button, [role='button'], [data-kumo-component='Button'], [data-kumo-component='LinkButton']"
+      ) &&
+      rect.height >= 39.5 &&
+      rect.height <= 56 &&
+      smallTouchButtons.length < 20
+    ) {
+      const btnText = visibleTextOf(element).trim();
+
+      if (btnText.length > 0) {
+        const fontSize = Number.parseFloat(style.fontSize);
+
+        if (fontSize < 13.9) {
+          smallTouchButtons.push({
+            fontSize: Number(fontSize.toFixed(1)),
+            h: Math.round(rect.height),
+            tag,
+            text: btnText.slice(0, 40),
+          });
+        }
+      }
     }
 
     // 4. Stray rounded-full pill badges (including badges whose text sits in a child span)
@@ -348,6 +465,43 @@ export const auditDomInPage = () => {
     for (const layer of layers) {
       if (/\binset\b/u.test(layer)) {
         continue;
+      }
+
+      const tokens = [];
+      let tokDepth = 0;
+      let tokStart = 0;
+
+      for (let i = 0; i <= layer.length; i += 1) {
+        const ch = layer[i];
+
+        if (ch === "(") {
+          tokDepth += 1;
+        } else if (ch === ")") {
+          tokDepth = Math.max(0, tokDepth - 1);
+        } else if (
+          (ch === " " || ch === "\t" || i === layer.length) &&
+          tokDepth === 0
+        ) {
+          const tok = layer.slice(tokStart, i).trim();
+
+          if (tok) {
+            tokens.push(tok);
+          }
+
+          tokStart = i + 1;
+        }
+      }
+
+      const colorTokens = tokens.filter(
+        (tok) => tok !== "inset" && !/^-?\d+(?:\.\d+)?px$/u.test(tok)
+      );
+
+      if (colorTokens.length > 0) {
+        const parsedLayerColor = parseColor(colorTokens.join(" "));
+
+        if (!parsedLayerColor || parsedLayerColor[3] <= 0.001) {
+          continue;
+        }
       }
 
       const lengths = layer.match(/-?\d+(?:\.\d+)?px/gu);
@@ -537,16 +691,112 @@ export const auditDomInPage = () => {
     }
   }
 
+  // 8. Table headers (thead th, [role="columnheader"]) must use consistent Mailquilt header font size (<= 14px)
+  const headersByTable = new Map();
+
+  for (const header of document.querySelectorAll(
+    "thead th, [role='columnheader']"
+  )) {
+    if (!isVisible(header) || isDisabledOrInert(header)) {
+      continue;
+    }
+
+    const text = visibleTextOf(header).trim();
+
+    if (text.length === 0) {
+      continue;
+    }
+
+    const fontSize = Number.parseFloat(getComputedStyle(header).fontSize);
+    const tableEl = header.closest("table, [role='table']") ?? document.body;
+
+    if (fontSize > 14.1 && tableHeaderIssues.length < 20) {
+      tableHeaderIssues.push({
+        fontSize: Number(fontSize.toFixed(1)),
+        reason: "exceeds-14px",
+        text: text.slice(0, 40),
+      });
+    }
+
+    const list = headersByTable.get(tableEl) ?? [];
+
+    list.push({ fontSize, text });
+    headersByTable.set(tableEl, list);
+  }
+
+  for (const headers of headersByTable.values()) {
+    if (headers.length < 2) {
+      continue;
+    }
+
+    const sizes = headers.map((item) => item.fontSize);
+    const minSize = Math.min(...sizes);
+    const maxSize = Math.max(...sizes);
+
+    if (maxSize - minSize > 0.5 && tableHeaderIssues.length < 20) {
+      tableHeaderIssues.push({
+        fontSize: Number(maxSize.toFixed(1)),
+        minFontSize: Number(minSize.toFixed(1)),
+        reason: "inconsistent-sizes",
+        text: headers
+          .map((item) => item.text)
+          .slice(0, 3)
+          .join(", ")
+          .slice(0, 50),
+      });
+    }
+  }
+
+  // 9. Virtualized/scrollable table rows ([role="row"] inside [role="rowgroup"]) must span full scroll container inner width without a right-edge scrollbar-gutter gap (>= 8px shortfall)
+  const seenGapContainers = new Set();
+
+  for (const row of document.querySelectorAll(
+    "[role='rowgroup'] [role='row']"
+  )) {
+    if (
+      row.tagName.toLowerCase() === "tr" ||
+      !isVisible(row) ||
+      isDisabledOrInert(row)
+    ) {
+      continue;
+    }
+
+    const container = row.closest(".mq-vlist, [role='table']");
+
+    if (!container || seenGapContainers.has(container)) {
+      continue;
+    }
+
+    const containerStyle = getComputedStyle(container);
+    const padL = Number.parseFloat(containerStyle.paddingLeft) || 0;
+    const padR = Number.parseFloat(containerStyle.paddingRight) || 0;
+    const innerWidth = container.clientWidth - padL - padR;
+    const rowWidth = row.getBoundingClientRect().width;
+    const shortfallPx = Math.round(innerWidth - rowWidth);
+
+    if (shortfallPx >= 8 && rowWidthGaps.length < 15) {
+      seenGapContainers.add(container);
+      rowWidthGaps.push({
+        containerWidth: Math.round(innerWidth),
+        rowWidth: Math.round(rowWidth),
+        shortfallPx,
+      });
+    }
+  }
+
   return {
     contrastIssues,
     dualBorders,
     heightMismatches,
     overflowPx,
     pillBadges,
+    rowWidthGaps,
     slopSignals,
     smallInputs,
     smallTargets,
+    smallTouchButtons,
     sw,
+    tableHeaderIssues,
     vw,
   };
 };
