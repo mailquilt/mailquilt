@@ -628,6 +628,7 @@ export {
   newSuppressionId,
   newTagId,
   newTemplateId,
+  newTemplateVersionId,
   newTransactionalMessageId,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
@@ -638,6 +639,7 @@ export {
   SuppressionIdSchema,
   TagIdSchema,
   TemplateIdSchema,
+  TemplateVersionIdSchema,
   TransactionalMessageIdSchema,
   UserIdSchema,
 } from "./ids.ts";
@@ -668,6 +670,7 @@ export type {
   SuppressionId,
   TagId,
   TemplateId,
+  TemplateVersionId,
   TransactionalMessageId,
   UserId,
 } from "./ids.ts";
@@ -1049,6 +1052,9 @@ export { TestEmailSent } from "./shared/test-email-sent.ts";
 export {
   InvalidTemplateContent,
   TemplateNotFound,
+  TemplateRevisionConflict,
+  TemplateVariablesInvalid,
+  TemplateVersionNotFound,
 } from "./templates/template-errors.ts";
 
 export {
@@ -1080,6 +1086,9 @@ export {
   Template,
   TemplatePage,
   TemplateSummary,
+  TemplateVersion,
+  TemplateVersionPage,
+  TemplateVersionSummary,
 } from "./templates/template.ts";
 
 export {
@@ -1087,17 +1096,36 @@ export {
   MAX_TEMPLATE_CONTENT_BYTES,
   MAX_TEMPLATE_SOURCE_BYTES,
   MAX_TEMPLATE_TEXT_BYTES,
+  PublishTemplateRequest,
+  RollbackTemplateVersionRequest,
   templateContentBytes,
   TemplateDocument,
   templateDocumentBytes,
   TemplateDraft,
   TemplateName,
+  TemplateUpdateDraft,
+  TemplateVersionNote,
 } from "./templates/template-content.ts";
 
 export type {
   TemplateDocumentValue,
   TemplateFormat,
 } from "./templates/template-content.ts";
+
+export {
+  MAX_TEMPLATE_REQUIRED_VARIABLES,
+  normalizeTemplateVariables,
+  TEMPLATE_VARIABLE_TYPES,
+  TemplateVariableDescriptionInput,
+  TemplateVariableKey,
+  TemplateVariables,
+  validateTemplateVariables,
+} from "./templates/template-variables.ts";
+
+export type {
+  TemplateVariableType,
+  TemplateVariableValue,
+} from "./templates/template-variables.ts";
 
 export {
   Subscription,

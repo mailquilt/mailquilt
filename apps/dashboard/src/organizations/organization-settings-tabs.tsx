@@ -151,6 +151,15 @@ const API_KEY_SCOPE_GROUPS: readonly ApiKeyScopeGroup[] = [
           "Create, edit, schedule, send campaigns, templates, and images.",
         scope: "campaigns:write",
       },
+      {
+        description:
+          "View templates and immutable published template versions.",
+        scope: "templates:read",
+      },
+      {
+        description: "Create, edit, publish, roll back, and delete templates.",
+        scope: "templates:write",
+      },
     ],
   },
   {

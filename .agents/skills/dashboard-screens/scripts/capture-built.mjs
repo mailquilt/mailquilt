@@ -831,8 +831,119 @@ export const createDefaultCaptureFixtures = ({
     suppressions: 0,
     suppressionsCapped: false,
     tags: tags.length,
-    templates: 0,
+    templates: 3,
     templatesCapped: false,
+  };
+
+  const templateId1 = "tpl_01h455vb4pex5vsknk084sn02q";
+  const templateId2 = "tpl_01h455vb4pex5vsknk084sn02r";
+  const templateId3 = "tpl_01h455vb4pex5vsknk084sn02s";
+  const versionId1 = "tpv_01h455vb4pex5vsknk084sn02q";
+  const versionId2 = "tpv_01h455vb4pex5vsknk084sn02r";
+
+  const template = {
+    createdAt: "2026-12-01T09:00:00.000Z",
+    document: null,
+    format: "html",
+    hasUnpublishedChanges: true,
+    html: "<h1>Order receipt</h1><p>Hello {{ first_name }}, your order total is {{ amount }}.</p>",
+    id: templateId1,
+    mjml: null,
+    name: "Order receipt",
+    publishedVersionId: versionId2,
+    publishedVersionNumber: 2,
+    requiredVariables: [
+      {
+        description: "Customer first name",
+        key: "first_name",
+        required: true,
+        type: "string",
+      },
+      {
+        description: "Formatted order total in USD",
+        key: "amount",
+        required: true,
+        type: "number",
+      },
+    ],
+    revision: 4,
+    subject: "Your Fernhill receipt",
+    text: "Order receipt\n\nHello {{ first_name }}, your order total is {{ amount }}.",
+    updatedAt: "2026-12-04T12:00:00.000Z",
+  };
+
+  const templates = {
+    next: null,
+    previous: null,
+    start: 0,
+    templates: [
+      {
+        createdAt: template.createdAt,
+        format: template.format,
+        hasUnpublishedChanges: template.hasUnpublishedChanges,
+        id: template.id,
+        name: template.name,
+        publishedVersionId: template.publishedVersionId,
+        publishedVersionNumber: template.publishedVersionNumber,
+        revision: template.revision,
+        subject: template.subject,
+        updatedAt: template.updatedAt,
+      },
+      {
+        createdAt: "2026-12-02T09:00:00.000Z",
+        format: "visual",
+        hasUnpublishedChanges: false,
+        id: templateId2,
+        name: "Password reset",
+        publishedVersionId: versionId1,
+        publishedVersionNumber: 1,
+        revision: 2,
+        subject: "Reset your password",
+        updatedAt: "2026-12-03T10:00:00.000Z",
+      },
+      {
+        createdAt: "2026-12-03T09:00:00.000Z",
+        format: "mjml",
+        hasUnpublishedChanges: false,
+        id: templateId3,
+        name: "Spring launch draft",
+        publishedVersionId: null,
+        publishedVersionNumber: null,
+        revision: 1,
+        subject: "Fresh spring single-origin roasts",
+        updatedAt: "2026-12-04T09:00:00.000Z",
+      },
+    ],
+    total: 3,
+  };
+
+  const templateVersions = {
+    next: null,
+    previous: null,
+    start: 0,
+    total: 2,
+    versions: [
+      {
+        createdAt: "2026-12-03T15:30:00.000Z",
+        format: "html",
+        id: versionId2,
+        note: "Added itemized order total",
+        requiredVariables: template.requiredVariables,
+        subject: "Your Fernhill receipt",
+        templateId: templateId1,
+        versionNumber: 2,
+      },
+      {
+        createdAt: "2026-12-01T11:00:00.000Z",
+        format: "html",
+        id: versionId1,
+        note: "Initial production release",
+        requiredVariables: [template.requiredVariables[0]],
+        subject: "Your Fernhill receipt",
+        templateId: templateId1,
+        versionNumber: 1,
+      },
+    ],
   };
 
   return {
@@ -896,13 +1007,9 @@ export const createDefaultCaptureFixtures = ({
       total: 0,
     },
     tags,
-    templates: {
-      next: null,
-      previous: null,
-      start: 0,
-      templates: [],
-      total: 0,
-    },
+    template,
+    templateVersions,
+    templates,
     transactional: {
       messages: [],
       next: null,
@@ -1149,6 +1256,14 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (p.endsWith("/templates")) {
       return json(route, fixtures.templates);
+    }
+
+    if (/\/templates\/tpl_[a-z0-9]+\/versions$/u.test(p)) {
+      return json(route, fixtures.templateVersions);
+    }
+
+    if (/\/templates\/tpl_[a-z0-9]+$/u.test(p)) {
+      return json(route, fixtures.template);
     }
 
     if (p.endsWith("/transactional")) {

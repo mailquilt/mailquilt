@@ -26,6 +26,7 @@ import {
   SystemMailerSesAccount,
   TagIdSchema,
   TemplateDocument,
+  TemplateVariables,
 } from "@repo/domain";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Schema } from "effect";
@@ -572,12 +573,50 @@ const JSONB_COLUMN_REGISTRY = {
       assert.isNull(decodedLegacy.dnsZoneApex);
     }),
   },
+  "template_versions.document": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.NullOr(TemplateDocument), {
+        blocks: [{ id: "b1", text: "Welcome", type: "text" }],
+        version: 1,
+      })
+    ),
+  },
+  "template_versions.required_variables": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(TemplateVariables, [
+        {
+          description: "Recipient first name",
+          key: "first_name",
+          required: true,
+          type: "string",
+        },
+        {
+          description: null,
+          key: "order.total",
+          required: false,
+          type: "number",
+        },
+      ])
+    ),
+  },
   "templates.document": {
     roundTrip: Effect.asVoid(
       roundTripSchema(Schema.NullOr(TemplateDocument), {
         blocks: [{ id: "b1", text: "Welcome", type: "text" }],
         version: 1,
       })
+    ),
+  },
+  "templates.required_variables": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(TemplateVariables, [
+        {
+          description: "Recipient first name",
+          key: "first_name",
+          required: true,
+          type: "string",
+        },
+      ])
     ),
   },
 } satisfies Readonly<Record<string, JsonbColumnEntry>>;

@@ -1,6 +1,7 @@
 import {
   Banner,
   Breadcrumbs,
+  Button,
   InlineCopyText,
   Input,
   LinkButton,
@@ -44,6 +45,7 @@ import type {
   Template,
   TemplateFormat,
   TemplateId,
+  TemplateVersionSummary,
 } from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
 import { Option, Result, Schema } from "effect";
@@ -80,10 +82,15 @@ import {
 } from "../campaigns/email-clip-meter.tsx";
 import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
-import { ArrowSquareOutIcon } from "../icons/icons.tsx";
+import { ArrowSquareOutIcon, ClockIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
+import { useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import {
+  BANNER_SINGLE_ACTION_CLASS,
+  NoticeBanner,
+} from "../layout/notice-banner.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
@@ -106,10 +113,25 @@ import {
 import type { MergeTagOption } from "./merge-tag-insert.tsx";
 import { compileMjml } from "./mjml.ts";
 import { estimatePlainText } from "./plain-text.ts";
+import { TemplateStatusLabel } from "./template-status.tsx";
+import {
+  TemplateVariablesPanel,
+  toEditableVariables,
+  validateEditableVariables,
+} from "./template-variables-panel.tsx";
+import type { EditableTemplateVariable } from "./template-variables-panel.tsx";
+import {
+  isTemplateRevisionConflict,
+  PublishTemplateDialog,
+  RollbackTemplateDialog,
+  VersionHistoryDialog,
+} from "./template-versioning-dialogs.tsx";
+import type { PublishTemplateResult } from "./template-versioning-dialogs.tsx";
 import {
   listEditorImages,
   uploadEditorImage,
   useCreateTemplate,
+  usePublishTemplate,
   useTemplate,
   useUpdateTemplate,
 } from "./templates-api.ts";
@@ -445,6 +467,16 @@ const saveErrorMessage = (failure: Error | null) => {
         return detail === "" ? "The template content isn’t valid." : detail;
       },
       TemplateNotFound: "This template was deleted, so it can’t be saved.",
+      TemplateRevisionConflict: (error) => {
+        const current =
+          "currentRevision" in error
+            ? Number(error.currentRevision)
+            : undefined;
+
+        return current === undefined || Number.isNaN(current)
+          ? "Someone else updated this template. Reload to review their changes before saving."
+          : `Someone else updated this template (now at revision ${current}). Reload to review their changes before saving.`;
+      },
     },
   });
 };
@@ -468,6 +500,7 @@ const buildTemplatePayload = async ({
   htmlSource,
   mjmlSource,
   name,
+  requiredVariables,
   subject,
 }: {
   readonly documentValue: BlocksDocument;
@@ -476,6 +509,7 @@ const buildTemplatePayload = async ({
   readonly htmlSource: string;
   readonly mjmlSource: string;
   readonly name: string;
+  readonly requiredVariables: readonly EditableTemplateVariable[];
   readonly subject: string;
 }) => {
   const trimmedName = name.trim();
@@ -515,6 +549,30 @@ const buildTemplatePayload = async ({
     subjectOrNull = validSubject.success;
   }
 
+  const variableErrors = validateEditableVariables(requiredVariables);
+
+  if (variableErrors.size > 0) {
+    const firstError =
+      variableErrors.values().next().value ?? "Check your template variables.";
+
+    return {
+      error: firstError,
+      kind: "validation",
+      ok: false,
+    } satisfies BuildPayloadResult;
+  }
+
+  const encodedRequiredVariables = requiredVariables.map((item) => {
+    const trimmedDescription = item.description.trim();
+
+    return {
+      description: trimmedDescription === "" ? null : trimmedDescription,
+      key: item.key.trim(),
+      required: item.required,
+      type: item.type,
+    };
+  });
+
   let candidate: typeof TemplateDraft.Encoded;
   let warnings: readonly string[] | undefined;
 
@@ -553,6 +611,7 @@ const buildTemplatePayload = async ({
       format: "visual",
       html: renderedHtml,
       name: validName.success,
+      requiredVariables: encodedRequiredVariables,
       subject: subjectOrNull,
       text: exportedText,
     };
@@ -573,6 +632,7 @@ const buildTemplatePayload = async ({
       html: compiled.html,
       mjml: mjmlSource,
       name: validName.success,
+      requiredVariables: encodedRequiredVariables,
       subject: subjectOrNull,
     };
   } else {
@@ -588,6 +648,7 @@ const buildTemplatePayload = async ({
       format: "html",
       html: htmlSource,
       name: validName.success,
+      requiredVariables: encodedRequiredVariables,
       subject: subjectOrNull,
     };
   }
@@ -620,7 +681,7 @@ const FormatSwitcher = ({
 }) => {
   if (locked) {
     return (
-      <SquareChip className="h-8 px-2.5 max-sm:h-9">
+      <SquareChip className="h-8 px-2.5 max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base">
         {formatLabel(format)}
       </SquareChip>
     );
@@ -629,12 +690,12 @@ const FormatSwitcher = ({
   return (
     <fieldset
       aria-label="Template editor format"
-      className="inline-flex h-8 items-center rounded-md bg-kumo-recessed p-0.5 ring ring-kumo-line max-sm:h-9"
+      className="inline-flex h-8 items-center rounded-md bg-kumo-recessed p-0.5 ring ring-kumo-line max-sm:h-9 pointer-coarse:h-11"
     >
       {(["visual", "mjml", "html"] as const).map((option) => (
         <button
           aria-pressed={format === option}
-          className={`mq-press h-full cursor-pointer rounded px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
+          className={`mq-press h-full cursor-pointer rounded px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus pointer-coarse:text-base ${
             format === option
               ? "bg-kumo-base text-kumo-strong shadow-xs"
               : "text-kumo-subtle hover:text-kumo-default"
@@ -1001,7 +1062,7 @@ const CodeTemplatePane = ({
                     aria-label={`Upload image into ${sourceLabel}`}
                     busy={uploadingImage}
                     busyLabel="Uploading…"
-                    className="h-8 shrink-0 whitespace-nowrap max-sm:h-9"
+                    className="h-8 shrink-0 whitespace-nowrap max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
                     onClick={() => {
                       fileInputRef.current?.click();
                     }}
@@ -1020,6 +1081,7 @@ const CodeTemplatePane = ({
                 tags={mergeTags}
                 targetLabel={sourceLabel}
                 targetRef={codeTextareaRef}
+                triggerClassName="max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
               />
             </div>
           </div>
@@ -1051,7 +1113,7 @@ const CodeTemplatePane = ({
             </span>
             <button
               aria-pressed={showFooter}
-              className={`mq-press h-8 cursor-pointer rounded-md px-2.5 text-xs font-medium ring focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:h-9 ${
+              className={`mq-press h-8 cursor-pointer rounded-md px-2.5 text-xs font-medium ring focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base ${
                 showFooter
                   ? "bg-(--mq-block-ink) text-kumo-inverse ring-(--mq-block-ink)"
                   : "bg-kumo-control text-kumo-subtle ring-kumo-line hover:text-kumo-strong"
@@ -1422,31 +1484,49 @@ const initialSourcesFor = (initial: Template | null) => ({
 const StudioTopBar = ({
   contentBytes,
   format,
+  initial,
+  isDirty,
   mergeTags,
   mjmlHasError,
   name,
   onChangeFormat,
   onChangeName,
   onChangeSubject,
+  onOpenPublish,
+  onOpenVersions,
   onSave,
+  onToggleVariables,
   overCap,
+  publishButtonRef,
   savedId,
   saving,
   subject,
+  variableCount,
+  variablesOpen,
+  versionsButtonRef,
 }: {
   readonly contentBytes: number;
   readonly format: TemplateFormat;
+  readonly initial: Template | null;
+  readonly isDirty: boolean;
   readonly mergeTags: readonly MergeTagOption[];
   readonly mjmlHasError: boolean;
   readonly name: string;
   readonly onChangeFormat: (next: TemplateFormat) => void;
   readonly onChangeName: (value: string) => void;
   readonly onChangeSubject: (value: string) => void;
+  readonly onOpenPublish: () => void;
+  readonly onOpenVersions: () => void;
   readonly onSave: () => void;
+  readonly onToggleVariables: () => void;
   readonly overCap: boolean;
+  readonly publishButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly savedId: TemplateId | null;
   readonly saving: boolean;
   readonly subject: string;
+  readonly variableCount: number;
+  readonly variablesOpen: boolean;
+  readonly versionsButtonRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
   const subjectInputRef = useRef<HTMLInputElement | null>(null);
   const isMobile = useMediaQuery(MAX_BELOW_SM_QUERY, false);
@@ -1509,15 +1589,28 @@ const StudioTopBar = ({
             onClick={onSave}
             size="sm"
             type="button"
-            variant="primary"
+            variant={savedId === null || isDirty ? "primary" : "secondary"}
           >
             Save template
           </BusyButton>
+          {savedId === null ? null : (
+            <Button
+              className="h-8 shrink-0 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+              disabled={saving}
+              onClick={onOpenPublish}
+              ref={publishButtonRef}
+              size="sm"
+              type="button"
+              variant={isDirty ? "secondary" : "primary"}
+            >
+              Publish
+            </Button>
+          )}
         </div>
       </div>
       <div className="flex flex-col gap-2 border-t border-kumo-hairline bg-kumo-recessed/40 px-4 py-2">
-        <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:gap-3">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex flex-col gap-2 xl:flex-row xl:flex-wrap xl:items-center xl:gap-x-3 xl:gap-y-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 xl:min-w-[20rem]">
             <label
               className="sr-only sm:not-sr-only sm:shrink-0 sm:text-sm sm:font-medium sm:text-kumo-strong"
               htmlFor="template-subject"
@@ -1545,8 +1638,11 @@ const StudioTopBar = ({
               />
             </div>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start sm:gap-2.5 xl:ml-auto xl:shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start sm:gap-2.5 xl:ml-auto">
             <div className="flex flex-wrap items-center gap-2.5">
+              {initial === null ? null : (
+                <TemplateStatusLabel compact template={initial} />
+              )}
               <a
                 className="inline-flex min-h-8 items-center gap-1 py-1 text-xs font-medium whitespace-nowrap text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-h-9"
                 href="https://mailquilt.com/docs/guides/templates-merge-tags-and-campaigns"
@@ -1572,19 +1668,44 @@ const StudioTopBar = ({
                 onChange={onChangeFormat}
               />
             </div>
-            {savedId === null ? null : (
-              <div className="flex shrink-0 items-center gap-2">
-                {isMobile ? copyIdButton : null}
-                <LinkButton
-                  className="h-8 shrink-0 max-sm:h-9"
-                  href={`/campaigns/new?templateId=${savedId}`}
-                  size="sm"
-                  variant="secondary"
-                >
-                  Use in campaign
-                </LinkButton>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                aria-expanded={variablesOpen}
+                className="h-8 shrink-0 max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
+                onClick={onToggleVariables}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                {variableCount > 0
+                  ? `Variables (${variableCount})`
+                  : "Variables"}
+              </Button>
+              {savedId === null ? null : (
+                <>
+                  <Button
+                    className="h-8 shrink-0 max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
+                    icon={ClockIcon}
+                    onClick={onOpenVersions}
+                    ref={versionsButtonRef}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    Versions
+                  </Button>
+                  {isMobile ? copyIdButton : null}
+                  <LinkButton
+                    className="h-8 shrink-0 max-sm:h-9 pointer-coarse:h-11 pointer-coarse:text-base"
+                    href={`/campaigns/new?templateId=${savedId}`}
+                    size="sm"
+                    variant="secondary"
+                  >
+                    Use in campaign
+                  </LinkButton>
+                </>
+              )}
+            </div>
           </div>
         </div>
         {savedId === null ? (
@@ -1834,14 +1955,17 @@ const initialStudioState = (initial: Template | null) => ({
   updateId: initial?.id ?? PLACEHOLDER_TEMPLATE_ID,
 });
 
-const templateStudioSnapshot = (values: {
+interface TemplateStudioDraft {
   readonly documentValue: BlocksDocument;
   readonly format: TemplateFormat;
   readonly htmlSource: string;
   readonly mjmlSource: string;
   readonly name: string;
+  readonly requiredVariables: readonly EditableTemplateVariable[];
   readonly subject: string;
-}) =>
+}
+
+const templateStudioSnapshot = (values: TemplateStudioDraft) =>
   JSON.stringify([
     values.format,
     values.name,
@@ -1849,34 +1973,192 @@ const templateStudioSnapshot = (values: {
     values.format === "visual" ? values.documentValue : null,
     values.format === "html" ? values.htmlSource : null,
     values.format === "mjml" ? values.mjmlSource : null,
+    values.requiredVariables.map((item) => [
+      item.key,
+      item.type,
+      item.required,
+      item.description,
+    ]),
   ]);
 
 const sameTemplateStudioDraft = (
-  left: {
-    readonly documentValue: BlocksDocument;
-    readonly format: TemplateFormat;
-    readonly htmlSource: string;
-    readonly mjmlSource: string;
-    readonly name: string;
-    readonly subject: string;
-  },
-  right: {
-    readonly documentValue: BlocksDocument;
-    readonly format: TemplateFormat;
-    readonly htmlSource: string;
-    readonly mjmlSource: string;
-    readonly name: string;
-    readonly subject: string;
-  }
+  left: TemplateStudioDraft,
+  right: TemplateStudioDraft
 ) => templateStudioSnapshot(left) === templateStudioSnapshot(right);
+
+const studioDraftFromTemplate = (template: Template) => {
+  const loadedDoc = initialBlocksDocument(template);
+  const sources = initialSourcesFor(template);
+
+  return {
+    documentValue: loadedDoc.ok ? loadedDoc.document : createEmail(),
+    format: template.format,
+    htmlSource: sources.html,
+    mjmlSource: sources.mjml,
+    name: template.name,
+    requiredVariables: toEditableVariables(template.requiredVariables),
+    subject: template.subject ?? "",
+  } satisfies TemplateStudioDraft;
+};
+
+const StudioVersioningDialogs = ({
+  initial,
+  isDirty,
+  onPublish,
+  onReload,
+  onRolledBack,
+  organization,
+  publishButtonRef,
+  publishDialog,
+  rollbackDialog,
+  rollbackTarget,
+  setRollbackTarget,
+  versionsButtonRef,
+  versionsDialog,
+}: {
+  readonly initial: Template | null;
+  readonly isDirty: boolean;
+  readonly onPublish: (note: string | null) => Promise<PublishTemplateResult>;
+  readonly onReload?: () => void;
+  readonly onRolledBack: (updated: Template, published: boolean) => void;
+  readonly organization: Organization;
+  readonly publishButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly publishDialog: ReturnType<typeof useDialog>;
+  readonly rollbackDialog: ReturnType<typeof useDialog>;
+  readonly rollbackTarget: TemplateVersionSummary | null;
+  readonly setRollbackTarget: (version: TemplateVersionSummary | null) => void;
+  readonly versionsButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly versionsDialog: ReturnType<typeof useDialog>;
+}) => {
+  const pendingRollbackRef = useRef<TemplateVersionSummary | null>(null);
+
+  if (initial === null) {
+    return null;
+  }
+
+  return (
+    <>
+      <PublishTemplateDialog
+        finalFocus={publishButtonRef}
+        hasUnsavedDraftChanges={isDirty}
+        key={publishDialog.key}
+        onExited={publishDialog.handleExited}
+        onOpenChange={publishDialog.handleOpenChange}
+        onPublish={onPublish}
+        onReload={onReload}
+        open={publishDialog.open}
+        organization={organization}
+        template={initial}
+      />
+      <VersionHistoryDialog
+        finalFocus={versionsButtonRef}
+        key={versionsDialog.key}
+        onExited={() => {
+          versionsDialog.handleExited();
+          const nextTarget = pendingRollbackRef.current;
+
+          if (nextTarget !== null) {
+            pendingRollbackRef.current = null;
+            setRollbackTarget(nextTarget);
+            rollbackDialog.setOpen(true);
+          }
+        }}
+        onOpenChange={versionsDialog.handleOpenChange}
+        onSelectRollback={(version) => {
+          pendingRollbackRef.current = version;
+          versionsDialog.handleOpenChange(false);
+        }}
+        open={versionsDialog.open}
+        organization={organization}
+        template={initial}
+      />
+      <RollbackTemplateDialog
+        finalFocus={versionsButtonRef}
+        hasUnsavedDraftChanges={isDirty}
+        key={rollbackDialog.key}
+        onExited={() => {
+          rollbackDialog.handleExited();
+          setRollbackTarget(null);
+        }}
+        onOpenChange={rollbackDialog.handleOpenChange}
+        onReload={onReload}
+        onRolledBack={onRolledBack}
+        open={rollbackDialog.open}
+        organization={organization}
+        template={initial}
+        version={rollbackTarget}
+      />
+    </>
+  );
+};
+
+const StudioErrorBanner = ({
+  error,
+  onReload,
+  reloading,
+  showReloadAction,
+}: {
+  readonly error: string | null;
+  readonly onReload: () => void;
+  readonly reloading: boolean;
+  readonly showReloadAction: boolean;
+}) => {
+  if (error === null) {
+    return null;
+  }
+
+  return (
+    <div className="border-b border-kumo-line px-4 py-3">
+      <NoticeBanner
+        actions={
+          showReloadAction ? (
+            <BusyButton
+              busy={reloading}
+              busyLabel="Reloading…"
+              className={BANNER_SINGLE_ACTION_CLASS}
+              onClick={onReload}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Reload template
+            </BusyButton>
+          ) : undefined
+        }
+        role="alert"
+        title={error}
+        variant="error"
+      />
+    </div>
+  );
+};
+
+const fallbackWarningFor = (
+  format: TemplateFormat,
+  subject: string,
+  mjmlSource: string,
+  htmlSource: string
+) => {
+  if (format === "visual") {
+    return literalFallbackWarning(subject, "", "HTML source");
+  }
+
+  return literalFallbackWarning(
+    subject,
+    format === "mjml" ? mjmlSource : htmlSource,
+    format === "mjml" ? "MJML source" : "HTML source"
+  );
+};
 
 const TemplateStudio = ({
   initial,
   onDirtyChange,
+  onReload,
   organization,
 }: {
   readonly initial: Template | null;
   readonly onDirtyChange?: (dirty: boolean) => void;
+  readonly onReload?: () => Promise<Template | null>;
   readonly organization: Organization;
 }) => {
   const navigate = useNavigate();
@@ -1894,20 +2176,42 @@ const TemplateStudio = ({
     initialValues.updateId
   );
 
+  const publishTemplate = usePublishTemplate(
+    organization.id,
+    initialValues.updateId
+  );
+
   const editorRef = useRef<MailquiltEditor>(null);
+  const publishButtonRef = useRef<HTMLButtonElement | null>(null);
+  const versionsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const publishDialog = useDialog();
+  const versionsDialog = useDialog();
+  const rollbackDialog = useDialog();
+  const [variablesOpen, setVariablesOpen] = useState(false);
+
+  const [rollbackTarget, setRollbackTarget] =
+    useState<TemplateVersionSummary | null>(null);
+
   const initialDoc = useMemo(() => initialBlocksDocument(initial), [initial]);
 
-  const sourceDraft = useMemo(
+  const initialRequiredVariables = useMemo(
+    () => toEditableVariables(initial?.requiredVariables),
+    [initial?.requiredVariables]
+  );
+
+  const sourceDraft = useMemo<TemplateStudioDraft>(
     () => ({
       documentValue: initialDoc.ok ? initialDoc.document : createEmail(),
       format: initialValues.format,
       htmlSource: initialSources.html,
       mjmlSource: initialSources.mjml,
       name: initialValues.name,
+      requiredVariables: initialRequiredVariables,
       subject: initialValues.subject,
     }),
     [
       initialDoc,
+      initialRequiredVariables,
       initialSources.html,
       initialSources.mjml,
       initialValues.format,
@@ -1927,8 +2231,15 @@ const TemplateStudio = ({
     latestDraftRef.current = synced.draft;
   }, [synced.draft]);
 
-  const { documentValue, format, htmlSource, mjmlSource, name, subject } =
-    synced.draft;
+  const {
+    documentValue,
+    format,
+    htmlSource,
+    mjmlSource,
+    name,
+    requiredVariables,
+    subject,
+  } = synced.draft;
 
   const { setDraft } = synced;
 
@@ -1950,10 +2261,14 @@ const TemplateStudio = ({
   const setMjmlSource = (next: string) =>
     setDraft((current) => ({ ...current, mjmlSource: next }));
 
+  const setRequiredVariables = (next: readonly EditableTemplateVariable[]) =>
+    setDraft((current) => ({ ...current, requiredVariables: next }));
+
   const mjml = useMjmlCompiler(format, mjmlSource, initialSources.compiledHtml);
 
   const [localError, setLocalError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [reloading, setReloading] = useState(false);
 
   const guard = useUnsavedChangesGuard(initialDoc.ok && synced.isDirty);
 
@@ -1996,11 +2311,13 @@ const TemplateStudio = ({
   const saving =
     exporting || createTemplate.isPending || updateTemplate.isPending;
 
-  const activeError =
-    localError ??
-    saveErrorMessage(
-      initial === null ? createTemplate.error : updateTemplate.error
-    );
+  const activeFailure =
+    initial === null ? createTemplate.error : updateTemplate.error;
+
+  const activeError = localError ?? saveErrorMessage(activeFailure);
+
+  const showReloadAction =
+    onReload !== undefined && isTemplateRevisionConflict(activeFailure);
 
   const clearErrors = () => {
     setLocalError(null);
@@ -2011,6 +2328,46 @@ const TemplateStudio = ({
 
     if (!updateTemplate.isPending) {
       updateTemplate.reset();
+    }
+  };
+
+  const handleReloadTemplate = async () => {
+    if (onReload === undefined || reloading) {
+      return;
+    }
+
+    setReloading(true);
+
+    try {
+      const fresh = await onReload();
+
+      if (fresh === null) {
+        synced.reset();
+        clearErrors();
+      } else {
+        const freshDraft = studioDraftFromTemplate(fresh);
+        synced.markSaved(freshDraft);
+
+        if (fresh.format === "mjml") {
+          mjml.setCompiledHtml(fresh.html);
+          mjml.setWarnings([]);
+          mjml.setError(null);
+        } else if (fresh.format === "visual") {
+          budget.setVisualRendered({ html: fresh.html, text: fresh.text });
+        }
+
+        clearErrors();
+        toast.add({
+          title: `Reloaded “${fresh.name}” (revision ${fresh.revision}).`,
+        });
+      }
+
+      setReloading(false);
+    } catch {
+      setReloading(false);
+      setLocalError(
+        "Mailquilt couldn’t reload this template. Check your connection, then try again."
+      );
     }
   };
 
@@ -2051,6 +2408,7 @@ const TemplateStudio = ({
         htmlSource,
         mjmlSource,
         name,
+        requiredVariables,
         subject,
       });
 
@@ -2084,7 +2442,10 @@ const TemplateStudio = ({
           to: "/templates/$templateId",
         });
       } else {
-        const updated = await updateTemplate.mutateAsync(built.payload);
+        const updated = await updateTemplate.mutateAsync({
+          ...built.payload,
+          expectedRevision: initial.revision,
+        });
 
         if (sameTemplateStudioDraft(latestDraftRef.current, submittedDraft)) {
           synced.markSaved(submittedDraft);
@@ -2099,20 +2460,76 @@ const TemplateStudio = ({
     }
   };
 
-  let bodySourceForWarning = "";
+  const handlePublish = async (note: string | null) => {
+    if (initial === null) {
+      return { ok: true } satisfies PublishTemplateResult;
+    }
 
-  if (format === "mjml") {
-    bodySourceForWarning = mjmlSource;
-  } else if (format === "html") {
-    bodySourceForWarning = htmlSource;
-  }
+    let publishRevision = initial.revision;
 
-  const bodyLabelForWarning = format === "mjml" ? "MJML source" : "HTML source";
+    if (synced.isDirty) {
+      const submittedDraft = synced.draft;
 
-  const fallbackWarningWhere = literalFallbackWarning(
+      const built = await buildTemplatePayload({
+        documentValue,
+        editorElement: editorRef.current,
+        format,
+        htmlSource,
+        mjmlSource,
+        name,
+        requiredVariables,
+        subject,
+      });
+
+      if (!built.ok) {
+        if (built.kind === "mjml") {
+          mjml.setError(built.error);
+          mjml.setWarnings([]);
+        }
+
+        return {
+          message: built.error,
+          ok: false,
+        } satisfies PublishTemplateResult;
+      }
+
+      applyBuiltPreview({
+        format,
+        mjml,
+        payload: built.payload,
+        setVisualRendered: budget.setVisualRendered,
+        warnings: built.warnings,
+      });
+
+      const saved = await updateTemplate.mutateAsync({
+        ...built.payload,
+        expectedRevision: initial.revision,
+      });
+
+      if (sameTemplateStudioDraft(latestDraftRef.current, submittedDraft)) {
+        synced.markSaved(submittedDraft);
+      }
+
+      publishRevision = saved.revision;
+    }
+
+    const published = await publishTemplate.mutateAsync({
+      expectedRevision: publishRevision,
+      note,
+    });
+
+    toast.add({
+      title: `Published v${published.publishedVersionNumber ?? 1} of “${published.name}”.`,
+    });
+
+    return { ok: true } satisfies PublishTemplateResult;
+  };
+
+  const fallbackWarningWhere = fallbackWarningFor(
+    format,
     subject,
-    bodySourceForWarning,
-    bodyLabelForWarning
+    mjmlSource,
+    htmlSource
   );
 
   return (
@@ -2120,6 +2537,8 @@ const TemplateStudio = ({
       <StudioTopBar
         contentBytes={budget.contentBytes}
         format={format}
+        initial={initial}
+        isDirty={synced.isDirty}
         mergeTags={mergeTags}
         mjmlHasError={format === "mjml" && mjml.error !== null}
         name={name}
@@ -2135,14 +2554,36 @@ const TemplateStudio = ({
           setSubject(value);
           clearErrors();
         }}
+        onOpenPublish={() => {
+          clearErrors();
+          publishDialog.setOpen(true);
+        }}
+        onOpenVersions={() => {
+          versionsDialog.setOpen(true);
+        }}
         onSave={() => {
           void handleSave();
         }}
+        onToggleVariables={() => setVariablesOpen((current) => !current)}
         overCap={budget.overCap}
+        publishButtonRef={publishButtonRef}
         savedId={initialValues.id}
         saving={saving}
         subject={subject}
+        variableCount={requiredVariables.length}
+        variablesOpen={variablesOpen}
+        versionsButtonRef={versionsButtonRef}
       />
+
+      {variablesOpen ? (
+        <TemplateVariablesPanel
+          onChange={(next) => {
+            setRequiredVariables(next);
+            clearErrors();
+          }}
+          variables={requiredVariables}
+        />
+      ) : null}
 
       {fallbackWarningWhere === null ? null : (
         <output className="block border-b border-kumo-line px-4 py-3">
@@ -2154,11 +2595,14 @@ const TemplateStudio = ({
         </output>
       )}
 
-      {activeError === null ? null : (
-        <div className="border-b border-kumo-line px-4 py-3">
-          <Banner role="alert" title={activeError} variant="error" />
-        </div>
-      )}
+      <StudioErrorBanner
+        error={activeError}
+        onReload={() => {
+          void handleReloadTemplate();
+        }}
+        reloading={reloading}
+        showReloadAction={showReloadAction}
+      />
 
       {format === "visual" ? (
         <VisualTemplatePane
@@ -2204,6 +2648,37 @@ const TemplateStudio = ({
         />
       )}
       <UnsavedChangesDialog guard={guard} />
+      <StudioVersioningDialogs
+        initial={initial}
+        isDirty={synced.isDirty}
+        onPublish={handlePublish}
+        onReload={
+          onReload === undefined
+            ? undefined
+            : () => {
+                void handleReloadTemplate();
+              }
+        }
+        onRolledBack={(updated, published) => {
+          const restoredDraft = studioDraftFromTemplate(updated);
+          setDraft(restoredDraft);
+          synced.markSaved(restoredDraft);
+          clearErrors();
+          toast.add({
+            title: published
+              ? `Restored and published v${updated.publishedVersionNumber ?? 1} of “${updated.name}”.`
+              : `Restored “${updated.name}” into draft.`,
+          });
+        }}
+        organization={organization}
+        publishButtonRef={publishButtonRef}
+        publishDialog={publishDialog}
+        rollbackDialog={rollbackDialog}
+        rollbackTarget={rollbackTarget}
+        setRollbackTarget={setRollbackTarget}
+        versionsButtonRef={versionsButtonRef}
+        versionsDialog={versionsDialog}
+      />
     </div>
   );
 };
@@ -2312,6 +2787,15 @@ export const EditTemplatePage = ({
       initial={template}
       key={targetKey}
       onDirtyChange={handleDirtyChange}
+      onReload={async () => {
+        const result = await query.refetch();
+
+        if (result.isError) {
+          throw result.error;
+        }
+
+        return result.data ?? null;
+      }}
       organization={organization}
     />
   );

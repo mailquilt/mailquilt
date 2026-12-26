@@ -96,6 +96,9 @@ import {
   TagNotFound,
   TelemetryDisabledByEnvironment,
   TemplateNotFound,
+  TemplateRevisionConflict,
+  TemplateVariablesInvalid,
+  TemplateVersionNotFound,
   TrackingDomainRequired,
   TrackingDomainUnavailable,
   TransactionalMessageNotFound,
@@ -421,8 +424,23 @@ export const TemplateNotFoundError = TemplateNotFound.pipe(
   HttpApiSchema.status(404)
 );
 
+/** No published Template version with this ID exists for the Template. */
+export const TemplateVersionNotFoundError = TemplateVersionNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** The Template's revision changed since the caller last read it. */
+export const TemplateRevisionConflictError = TemplateRevisionConflict.pipe(
+  HttpApiSchema.status(409)
+);
+
 /** The Template's editor document, MJML, or Campaign creation input is invalid. */
 export const InvalidTemplateContentError = InvalidTemplateContent.pipe(
+  HttpApiSchema.status(422)
+);
+
+/** Caller-supplied Transactional variables are missing required keys or fail declared Template types. */
+export const TemplateVariablesInvalidError = TemplateVariablesInvalid.pipe(
   HttpApiSchema.status(422)
 );
 

@@ -31,6 +31,7 @@ import type {
   SuppressionId,
   TagId,
   TemplateId,
+  TemplateVersionId,
   TransactionalMessageId,
 } from "@repo/domain";
 import { Effect, Redacted, Stream } from "effect";
@@ -63,6 +64,7 @@ export interface EndpointMatrixTarget {
   readonly suppressionId: SuppressionId;
   readonly tagId: TagId;
   readonly templateId: TemplateId;
+  readonly templateVersionId: TemplateVersionId;
   readonly transactionalMessageId: TransactionalMessageId;
 }
 
@@ -302,11 +304,12 @@ export const ENDPOINT_MATRIX = {
   },
   "DELETE /api/organizations/:organizationId/templates/:templateId": {
     access: "api-key",
+    anyOfScopes: ["templates:write", "campaigns:write"],
     role: "member",
     call: (client, { organizationId, templateId }) =>
       client.templates.remove({ params: { organizationId, templateId } }),
     destructive: true,
-    scopes: ["campaigns:write"],
+    scopes: [],
   },
   "GET /api/account/onboarding-emails": {
     access: "session-only",
@@ -739,18 +742,46 @@ export const ENDPOINT_MATRIX = {
   },
   "GET /api/organizations/:organizationId/templates": {
     access: "api-key",
+    anyOfScopes: ["templates:read", "campaigns:read"],
     role: "member",
     call: (client, { organizationId }) =>
       client.templates.list({ params: { organizationId }, query: {} }),
-    scopes: ["campaigns:read"],
+    scopes: [],
   },
   "GET /api/organizations/:organizationId/templates/:templateId": {
     access: "api-key",
+    anyOfScopes: ["templates:read", "campaigns:read"],
     role: "member",
     call: (client, { organizationId, templateId }) =>
       client.templates.get({ params: { organizationId, templateId } }),
-    scopes: ["campaigns:read"],
+    scopes: [],
   },
+  "GET /api/organizations/:organizationId/templates/:templateId/versions": {
+    access: "api-key",
+    anyOfScopes: ["templates:read", "campaigns:read"],
+    role: "member",
+    call: (client, { organizationId, templateId }) =>
+      client.templates.listVersions({
+        params: { organizationId, templateId },
+        query: {},
+      }),
+    scopes: [],
+  },
+  "GET /api/organizations/:organizationId/templates/:templateId/versions/:versionId":
+    {
+      access: "api-key",
+      anyOfScopes: ["templates:read", "campaigns:read"],
+      role: "member",
+      call: (client, { organizationId, templateId, templateVersionId }) =>
+        client.templates.getVersion({
+          params: {
+            organizationId,
+            templateId,
+            versionId: templateVersionId,
+          },
+        }),
+      scopes: [],
+    },
   "GET /health": {
     access: "public",
     call: (client) => client.health(),
@@ -1313,6 +1344,7 @@ export const ENDPOINT_MATRIX = {
   },
   "POST /api/organizations/:organizationId/templates": {
     access: "api-key",
+    anyOfScopes: ["templates:write", "campaigns:write"],
     role: "member",
     call: (client, { organizationId }) =>
       client.templates.create({
@@ -1323,8 +1355,35 @@ export const ENDPOINT_MATRIX = {
           name: "Matrix Template",
         },
       }),
-    scopes: ["campaigns:write"],
+    scopes: [],
   },
+  "POST /api/organizations/:organizationId/templates/:templateId/publish": {
+    access: "api-key",
+    anyOfScopes: ["templates:write", "campaigns:write"],
+    role: "member",
+    call: (client, { organizationId, templateId }) =>
+      client.templates.publish({
+        params: { organizationId, templateId },
+        payload: { note: "Matrix publish" },
+      }),
+    scopes: [],
+  },
+  "POST /api/organizations/:organizationId/templates/:templateId/versions/:versionId/rollback":
+    {
+      access: "api-key",
+      anyOfScopes: ["templates:write", "campaigns:write"],
+      role: "member",
+      call: (client, { organizationId, templateId, templateVersionId }) =>
+        client.templates.rollback({
+          params: {
+            organizationId,
+            templateId,
+            versionId: templateVersionId,
+          },
+          payload: { publish: false },
+        }),
+      scopes: [],
+    },
   "POST /api/organizations/:organizationId/templates/:templateId/campaigns": {
     access: "api-key",
     role: "member",
@@ -1633,6 +1692,7 @@ export const ENDPOINT_MATRIX = {
   },
   "PUT /api/organizations/:organizationId/templates/:templateId": {
     access: "api-key",
+    anyOfScopes: ["templates:write", "campaigns:write"],
     role: "member",
     call: (client, { organizationId, templateId }) =>
       client.templates.update({
@@ -1643,7 +1703,7 @@ export const ENDPOINT_MATRIX = {
           name: "Updated Matrix Template",
         },
       }),
-    scopes: ["campaigns:write"],
+    scopes: [],
   },
   "PUT /api/organizations/:organizationId/tags/:tagId": {
     access: "api-key",
@@ -2189,47 +2249,52 @@ export const seedEndpointMatrixTarget = (
       { concurrency: 8 }
     );
 
-    const [contact, campaign, suppressionsPage, automation] = yield* Effect.all(
-      [
-        owner.contacts.create({
-          params,
-          payload: {
-            email: uniqueEmail(),
-            fields: { company: "Acme" },
-            listIds: [list.id],
-          },
-        }),
-        owner.campaigns.create({
-          params,
-          payload: {
-            ...SAMPLE_CAMPAIGN,
-            excludedListIds: [],
-            listIds: [list.id],
-            providerConnectionId: connection.id,
-          },
-        }),
-        owner.suppressions.list({
-          params,
-          query: {},
-        }),
-        owner.automations.create({
-          params,
-          payload: {
-            definition: {
-              entryStepId: "step_exit",
-              steps: [{ id: "step_exit", kind: "exit" }],
-              trigger: {
-                kind: "list_joined",
-                listId: list.id,
-                reEntry: "once",
-              },
+    const [contact, campaign, suppressionsPage, automation, publishedTemplate] =
+      yield* Effect.all(
+        [
+          owner.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              fields: { company: "Acme" },
+              listIds: [list.id],
             },
-            name: "Acme Welcome",
-          },
-        }),
-      ],
-      { concurrency: 4 }
-    );
+          }),
+          owner.campaigns.create({
+            params,
+            payload: {
+              ...SAMPLE_CAMPAIGN,
+              excludedListIds: [],
+              listIds: [list.id],
+              providerConnectionId: connection.id,
+            },
+          }),
+          owner.suppressions.list({
+            params,
+            query: {},
+          }),
+          owner.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "step_exit",
+                steps: [{ id: "step_exit", kind: "exit" }],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Acme Welcome",
+            },
+          }),
+          owner.templates.publish({
+            params: { organizationId, templateId: template.id },
+            payload: { note: "Initial published version" },
+          }),
+        ],
+        { concurrency: 5 }
+      );
 
     const [suppression] = suppressionsPage.suppressions;
     const resolvedMemberId = options.memberId ?? membersList[0]?.id;
@@ -2258,6 +2323,7 @@ export const seedEndpointMatrixTarget = (
       suppressionId: suppression?.id ?? assert.fail(),
       tagId: tag.id,
       templateId: template.id,
+      templateVersionId: publishedTemplate.publishedVersionId ?? assert.fail(),
       transactionalMessageId: TransactionalMessageIdSchema.make(
         "trx_01h455vb4pex5vsknk084sn02q"
       ),

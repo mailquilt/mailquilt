@@ -31,6 +31,8 @@ export const API_KEY_SCOPES = [
   "events:write",
   "campaigns:read",
   "campaigns:write",
+  "templates:read",
+  "templates:write",
   "suppressions:read",
   "suppressions:write",
   "transactional:send",

@@ -56,8 +56,12 @@ const makeProvider = (defaultForTransactional: boolean) => ({
 const makeTemplate = () => ({
   createdAt: "2026-12-01T10:00:00.000Z",
   format: "html" as const,
+  hasUnpublishedChanges: false,
   id: TEMPLATE_ID,
   name: "Password Reset",
+  publishedVersionId: null,
+  publishedVersionNumber: null,
+  revision: 1,
   subject: "Reset your password",
   updatedAt: "2026-12-01T10:00:00.000Z",
 });

@@ -40,6 +40,7 @@ import {
 } from "./template-editor-page.tsx";
 import { listEditorImages, uploadEditorImage } from "./templates-api.ts";
 import { TemplatesPage } from "./templates-page.tsx";
+import { TEMPLATE_VERSION_DEFAULTS } from "./test-templates.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const boltOrganization = Schema.decodeUnknownSync(Organization)(BOLT);
@@ -63,6 +64,7 @@ const CONTACT_FIELD_ID = ContactFieldIdSchema.make(
 );
 
 const VISUAL_SUMMARY = {
+  ...TEMPLATE_VERSION_DEFAULTS,
   createdAt: "2026-12-04T10:00:00.000Z",
   format: "visual",
   id: TEMPLATE_ID,
@@ -77,6 +79,7 @@ const HTML_TEMPLATE = {
   format: "html",
   html: "<p>Copied template HTML</p>",
   mjml: null,
+  requiredVariables: [],
   text: "Copied template HTML",
 };
 
@@ -555,16 +558,14 @@ describe("templates dashboard UI", () => {
       instanceStatusHandler(),
       http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
         HttpResponse.json({
-          createdAt: "2026-12-04T10:00:00.000Z",
+          ...VISUAL_SUMMARY,
           document: null,
-          format: "visual",
           html: "<p>Saved content</p>",
-          id: TEMPLATE_ID,
           mjml: null,
           name: "Broken visual",
+          requiredVariables: [],
           subject: null,
           text: "Saved content",
-          updatedAt: "2026-12-04T10:00:00.000Z",
         })
       ),
       http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
@@ -634,7 +635,7 @@ describe("templates dashboard UI", () => {
     const row = nameCell.closest("tr");
 
     expect(row?.getAttribute("role")).toBe("row");
-    expect(row?.querySelectorAll('td[role="cell"]').length).toBe(5);
+    expect(row?.querySelectorAll('td[role="cell"]').length).toBe(6);
   });
 
   it("keeps unsaved Template edits across window-focus refetches and surfaces TemplateNotFound on save", async () => {
@@ -1174,6 +1175,7 @@ describe("templates dashboard UI", () => {
       html: "<p>Rendered visual HTML</p>",
       mjml: null,
       name: "Visual Launch",
+      requiredVariables: [],
       subject: "Launch day",
       text: "Rendered visual text",
     };

@@ -154,12 +154,19 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["tags.list", requireScope("tags:read")],
   ["tags.remove", requireScope("tags:write")],
   ["tags.update", requireScope("tags:write")],
-  ["templates.create", requireScope("campaigns:write")],
+  ["templates.create", requireAnyScope("templates:write", "campaigns:write")],
   ["templates.createCampaign", requireScope("campaigns:write")],
-  ["templates.get", requireScope("campaigns:read")],
-  ["templates.list", requireScope("campaigns:read")],
-  ["templates.remove", requireScope("campaigns:write")],
-  ["templates.update", requireScope("campaigns:write")],
+  ["templates.get", requireAnyScope("templates:read", "campaigns:read")],
+  ["templates.getVersion", requireAnyScope("templates:read", "campaigns:read")],
+  ["templates.list", requireAnyScope("templates:read", "campaigns:read")],
+  [
+    "templates.listVersions",
+    requireAnyScope("templates:read", "campaigns:read"),
+  ],
+  ["templates.publish", requireAnyScope("templates:write", "campaigns:write")],
+  ["templates.remove", requireAnyScope("templates:write", "campaigns:write")],
+  ["templates.rollback", requireAnyScope("templates:write", "campaigns:write")],
+  ["templates.update", requireAnyScope("templates:write", "campaigns:write")],
   ["transactional.get", requireScope("transactional:read")],
   ["transactional.list", requireScope("transactional:read")],
   ["transactional.send", requireScope("transactional:send")],
@@ -1701,8 +1708,40 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "templates.update",
     {
       description:
-        "Updates a Template without altering any Campaigns previously created from it.",
+        "Updates a Template draft without altering live published Transactional sends or Campaigns previously created from it. Accepts an optional `expectedRevision` for optimistic concurrency control (`409 TemplateRevisionConflict` on mismatch).",
       summary: "Update a Template",
+    },
+  ],
+  [
+    "templates.publish",
+    {
+      description:
+        "Snapshots the Template's current draft (format, subject, source, HTML, plain text, and `requiredVariables`) into a new immutable published version (`tpv_…`) used by live Transactional Messages. Accepts an optional `note` and `expectedRevision`.",
+      summary: "Publish a Template version",
+    },
+  ],
+  [
+    "templates.listVersions",
+    {
+      description:
+        "Returns a cursor-paged list of immutable published versions (`tpv_…`) for a Template, newest first.",
+      summary: "List Template versions",
+    },
+  ],
+  [
+    "templates.getVersion",
+    {
+      description:
+        "Returns the full immutable snapshot for one published Template version (`tpv_…`).",
+      summary: "Get a Template version",
+    },
+  ],
+  [
+    "templates.rollback",
+    {
+      description:
+        "Copies a historical immutable Template version (`tpv_…`) back into the editable draft, and optionally publishes a new immutable version from it (`publish: true`) without ever mutating past versions.",
+      summary: "Roll back a Template to a version",
     },
   ],
   [
@@ -2143,6 +2182,13 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
     {
       description: "Template identifier (`tpl_…`).",
       example: `tpl_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "path:versionId",
+    {
+      description: "Published Template version identifier (`tpv_…`).",
+      example: `tpv_${SAMPLE_ULID}`,
     },
   ],
   [

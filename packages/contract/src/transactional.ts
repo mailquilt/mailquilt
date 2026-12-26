@@ -27,6 +27,7 @@ import {
   SendingDomainRequiredError,
   SignInRequiredError,
   TemplateNotFoundError,
+  TemplateVariablesInvalidError,
   TransactionalMessageNotFoundError,
 } from "./errors.ts";
 import { organizationParams, singleCursorFilter } from "./params.ts";
@@ -87,6 +88,7 @@ export class TransactionalApi extends HttpApiGroup.make("transactional")
           InsufficientScopeError,
           ProviderConnectionNotFoundError,
           TemplateNotFoundError,
+          TemplateVariablesInvalidError,
           InvalidTemplateContentError,
           RecipientSuppressedError,
           SendingDomainRequiredError,

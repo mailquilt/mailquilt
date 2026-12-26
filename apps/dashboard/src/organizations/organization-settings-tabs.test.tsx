@@ -313,7 +313,7 @@ describe("Organization settings tabs (Direction A)", () => {
       groupVisible: dialog.queryByText("Contacts and audience") !== null,
       presetVisible: dialog.queryByText("Transactional sending") !== null,
     }).toStrictEqual({
-      checkboxCount: 18,
+      checkboxCount: 20,
       groupVisible: true,
       presetVisible: true,
     });
@@ -321,7 +321,7 @@ describe("Organization settings tabs (Direction A)", () => {
     fireEvent.click(
       dialog.getByRole("button", { name: "Transactional sending" })
     );
-    expect(dialog.getByText("2 of 18 selected")).toBeDefined();
+    expect(dialog.getByText("2 of 20 selected")).toBeDefined();
 
     fireEvent.change(dialog.getByLabelText("Key name"), {
       target: { value: "Transactional" },

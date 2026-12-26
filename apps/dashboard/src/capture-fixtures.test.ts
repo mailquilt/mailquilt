@@ -27,7 +27,9 @@ import {
   SignupForm,
   SuppressionPage,
   Tag,
+  Template,
   TemplatePage,
+  TemplateVersionPage,
   TransactionalMessagePage,
   UpdateCheck,
 } from "@repo/domain";
@@ -66,6 +68,8 @@ const CaptureFixturesSchema = Schema.Struct({
   signupForm: SignupForm,
   suppressions: SuppressionPage,
   tags: Schema.Array(Tag),
+  template: Template,
+  templateVersions: TemplateVersionPage,
   templates: TemplatePage,
   transactional: TransactionalMessagePage,
 });

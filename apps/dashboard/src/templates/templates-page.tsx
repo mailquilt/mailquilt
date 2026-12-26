@@ -36,10 +36,11 @@ import { useConfirmationToast } from "../layout/toast.tsx";
 import { oneCursor } from "../search-in-url.ts";
 import { StarterBrowserDialog } from "./starter-browser.tsx";
 import type { TemplateSearch } from "./template-search.ts";
+import { TemplateStatusLabel } from "./template-status.tsx";
 import { useDeleteTemplate, useTemplatePage } from "./templates-api.ts";
 
 const DESCRIPTION =
-  "Reusable email designs for campaigns and transactional emails. Editing a template never changes campaigns already created from it.";
+  "Reusable email designs for campaigns and transactional emails. Publish immutable versions for live transactional sends while editing drafts safely.";
 
 const formatLabel = (format: TemplateFormat) => {
   if (format === "visual") {
@@ -148,6 +149,13 @@ const COLUMNS = helper.columns([
     header: "Editor",
     id: "editor",
   }),
+  helper.accessor((row) => row.template.publishedVersionNumber, {
+    cell: ({ row }) => (
+      <TemplateStatusLabel compact template={row.original.template} />
+    ),
+    header: "Status",
+    id: "status",
+  }),
   helper.accessor((row) => row.template.subject, {
     cell: ({ getValue }) => (
       <span className="block max-w-xs truncate text-kumo-subtle">
@@ -176,17 +184,19 @@ const COLUMNS = helper.columns([
 const COLUMN_CLASSES = {
   actions: "whitespace-nowrap sm:w-px",
   editor: "whitespace-nowrap",
-  name: "sm:min-w-[14rem]",
-  subject: "max-md:hidden",
-  updated: "whitespace-nowrap max-sm:text-sm",
+  name: "sm:min-w-[12rem]",
+  status: "whitespace-nowrap",
+  subject: "max-lg:hidden",
+  updated: "whitespace-nowrap max-sm:hidden",
 };
 
 const AREAS = {
   actions: "foot",
   editor: "side",
   name: "main",
+  status: "sub",
   subject: "hide",
-  updated: "sub",
+  updated: "hide",
 } satisfies Record<string, StackedArea>;
 
 const TemplatesTable = ({ rows }: { rows: readonly TemplateRow[] }) => {

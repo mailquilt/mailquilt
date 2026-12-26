@@ -1,14 +1,18 @@
 import { assert, layer } from "@effect/vitest";
-import { TemplateIdSchema } from "@repo/domain";
+import { SmtpOutbox } from "@repo/core/testing";
+import { TemplateIdSchema, TemplateVersionIdSchema } from "@repo/domain";
 import { Effect } from "effect";
 
 import {
+  clientWithApiKey,
   clientWithCookie,
   ownOrganization,
   send as request,
   signedInPerson,
+  uniqueEmail,
 } from "./accounts.ts";
-import { TestApp } from "./harness.ts";
+import { QueueWorker, TestApp } from "./harness.ts";
+import { addReadySendingDomain } from "./ready-sending-domain.ts";
 
 const VALID_EDITOR_DOCUMENT = {
   kind: "blocks",
@@ -55,6 +59,10 @@ const SAMPLE_MJML =
 
 const MISSING_TEMPLATE_ID = TemplateIdSchema.make(
   "tpl_00000000000000000000000000"
+);
+
+const MISSING_VERSION_ID = TemplateVersionIdSchema.make(
+  "tpv_00000000000000000000000000"
 );
 
 layer(TestApp, { timeout: "120 seconds" })("templates", (it) => {
@@ -473,6 +481,427 @@ layer(TestApp, { timeout: "120 seconds" })("templates", (it) => {
         );
 
         assert.strictEqual(contentOver1M.status, 413);
+      })
+  );
+
+  it.effect(
+    "publishes immutable versions, tracks unpublished draft changes, enforces optimistic revision locks, rolls back safely, and isolates versions across Organizations",
+    () =>
+      Effect.gen(function* testTemplateVersioningAndRollback() {
+        const owner = yield* ownOrganization;
+        const { client, params } = owner;
+
+        const created = yield* client.templates.create({
+          params,
+          payload: {
+            format: "html",
+            html: "<p>Hello {{ first_name }} — v1</p>",
+            name: "Password Reset",
+            requiredVariables: [
+              {
+                description: "Recipient first name",
+                key: "first_name",
+                required: true,
+                type: "string",
+              },
+              { key: "reset_code", required: true, type: "number" },
+            ],
+            subject: "Reset your password v1",
+          },
+        });
+
+        assert.strictEqual(created.revision, 1);
+        assert.isNull(created.publishedVersionId);
+        assert.isNull(created.publishedVersionNumber);
+        assert.isFalse(created.hasUnpublishedChanges);
+        assert.strictEqual(created.requiredVariables.length, 2);
+
+        const publishedV1 = yield* client.templates.publish({
+          params: { ...params, templateId: created.id },
+          payload: {
+            expectedRevision: created.revision,
+            note: "Initial production release",
+          },
+        });
+
+        assert.strictEqual(publishedV1.revision, 2);
+        assert.isNotNull(publishedV1.publishedVersionId);
+        assert.isTrue(publishedV1.publishedVersionId?.startsWith("tpv_"));
+        assert.strictEqual(publishedV1.publishedVersionNumber, 1);
+        assert.isFalse(publishedV1.hasUnpublishedChanges);
+
+        const v1Id = publishedV1.publishedVersionId ?? assert.fail();
+
+        const staleUpdate = yield* Effect.flip(
+          client.templates.update({
+            params: { ...params, templateId: created.id },
+            payload: {
+              expectedRevision: 1,
+              format: "html",
+              html: "<p>Stale write</p>",
+              name: "Password Reset",
+            },
+          })
+        );
+
+        assert.strictEqual(staleUpdate._tag, "TemplateRevisionConflict");
+
+        if (staleUpdate._tag === "TemplateRevisionConflict") {
+          assert.strictEqual(staleUpdate.expectedRevision, 1);
+          assert.strictEqual(staleUpdate.currentRevision, 2);
+        }
+
+        const draftEdited = yield* client.templates.update({
+          params: { ...params, templateId: created.id },
+          payload: {
+            expectedRevision: 2,
+            format: "html",
+            html: "<p>Hello {{ first_name }} — v2 draft</p>",
+            name: "Password Reset",
+            requiredVariables: [
+              { key: "first_name", required: true, type: "string" },
+            ],
+            subject: "Reset your password v2",
+          },
+        });
+
+        assert.strictEqual(draftEdited.revision, 3);
+        assert.strictEqual(draftEdited.publishedVersionId, v1Id);
+        assert.strictEqual(draftEdited.publishedVersionNumber, 1);
+        assert.isTrue(draftEdited.hasUnpublishedChanges);
+
+        const v1Snapshot = yield* client.templates.getVersion({
+          params: { ...params, templateId: created.id, versionId: v1Id },
+        });
+
+        assert.strictEqual(v1Snapshot.versionNumber, 1);
+        assert.strictEqual(v1Snapshot.note, "Initial production release");
+        assert.strictEqual(
+          v1Snapshot.html,
+          "<p>Hello {{ first_name }} — v1</p>"
+        );
+        assert.strictEqual(v1Snapshot.requiredVariables.length, 2);
+
+        const stalePublish = yield* Effect.flip(
+          client.templates.publish({
+            params: { ...params, templateId: created.id },
+            payload: { expectedRevision: 2 },
+          })
+        );
+
+        assert.strictEqual(stalePublish._tag, "TemplateRevisionConflict");
+
+        const publishedV2 = yield* client.templates.publish({
+          params: { ...params, templateId: created.id },
+          payload: { expectedRevision: 3, note: "Simplified copy" },
+        });
+
+        assert.strictEqual(publishedV2.revision, 4);
+        assert.strictEqual(publishedV2.publishedVersionNumber, 2);
+        assert.isFalse(publishedV2.hasUnpublishedChanges);
+        const v2Id = publishedV2.publishedVersionId ?? assert.fail();
+
+        const versionsPage = yield* client.templates.listVersions({
+          params: { ...params, templateId: created.id },
+          query: {},
+        });
+
+        assert.strictEqual(versionsPage.total, 2);
+        assert.deepStrictEqual(
+          versionsPage.versions.map((v) => v.versionNumber),
+          [2, 1]
+        );
+
+        const rolledDraft = yield* client.templates.rollback({
+          params: { ...params, templateId: created.id, versionId: v1Id },
+          payload: { expectedRevision: 4, publish: false },
+        });
+
+        assert.strictEqual(rolledDraft.revision, 5);
+        assert.strictEqual(
+          rolledDraft.html,
+          "<p>Hello {{ first_name }} — v1</p>"
+        );
+        assert.strictEqual(rolledDraft.publishedVersionId, v2Id);
+        assert.strictEqual(rolledDraft.publishedVersionNumber, 2);
+        assert.isTrue(rolledDraft.hasUnpublishedChanges);
+
+        const staleRollback = yield* Effect.flip(
+          client.templates.rollback({
+            params: { ...params, templateId: created.id, versionId: v1Id },
+            payload: { expectedRevision: 4, publish: true },
+          })
+        );
+
+        assert.strictEqual(staleRollback._tag, "TemplateRevisionConflict");
+
+        const rolledPublished = yield* client.templates.rollback({
+          params: { ...params, templateId: created.id, versionId: v1Id },
+          payload: { expectedRevision: 5, publish: true },
+        });
+
+        assert.strictEqual(rolledPublished.revision, 6);
+        assert.strictEqual(rolledPublished.publishedVersionNumber, 3);
+        assert.isFalse(rolledPublished.hasUnpublishedChanges);
+        assert.strictEqual(
+          rolledPublished.html,
+          "<p>Hello {{ first_name }} — v1</p>"
+        );
+
+        const v3Id = rolledPublished.publishedVersionId ?? assert.fail();
+
+        const v3Snapshot = yield* client.templates.getVersion({
+          params: { ...params, templateId: created.id, versionId: v3Id },
+        });
+
+        assert.strictEqual(v3Snapshot.note, "Rolled back to v1");
+
+        const missingVersion = yield* Effect.flip(
+          client.templates.getVersion({
+            params: {
+              ...params,
+              templateId: created.id,
+              versionId: MISSING_VERSION_ID,
+            },
+          })
+        );
+
+        assert.strictEqual(missingVersion._tag, "TemplateVersionNotFound");
+
+        const apiKeyRead = yield* client.apiKeys.create({
+          params,
+          payload: { name: "Templates Reader", scopes: ["templates:read"] },
+        });
+
+        const readClient = yield* clientWithApiKey(apiKeyRead.token);
+
+        const readVersions = yield* readClient.templates.listVersions({
+          params: { ...params, templateId: created.id },
+          query: {},
+        });
+
+        assert.strictEqual(readVersions.total, 3);
+
+        const outsider = yield* ownOrganization;
+
+        const foreignVersion = yield* Effect.flip(
+          outsider.client.templates.getVersion({
+            params: {
+              organizationId: outsider.params.organizationId,
+              templateId: created.id,
+              versionId: v1Id,
+            },
+          })
+        );
+
+        assert.strictEqual(foreignVersion._tag, "TemplateNotFound");
+
+        yield* client.templates.remove({
+          params: { ...params, templateId: created.id },
+        });
+
+        const deletedTemplate = yield* Effect.flip(
+          client.templates.get({
+            params: { ...params, templateId: created.id },
+          })
+        );
+
+        assert.strictEqual(deletedTemplate._tag, "TemplateNotFound");
+      })
+  );
+
+  it.effect(
+    "isolates live Transactional sends to the published Template version, keeps unpublished drafts backward-compatible, and synchronously enforces requiredVariables",
+    () =>
+      Effect.gen(function* testTransactionalPublishedVersionAndVariables() {
+        const owner = yield* ownOrganization;
+        const { client, params } = owner;
+        const domain = "versioned-tx.example";
+
+        yield* client.providerConnections.create({
+          params,
+          payload: {
+            from: { email: `noreply@${domain}`, name: "Acme Support" },
+            name: "Transactional SMTP",
+            smtp: {
+              host: "smtp.acme.example",
+              port: 587,
+              security: "starttls",
+            },
+          },
+        });
+
+        yield* addReadySendingDomain(owner, domain);
+
+        const outbox = yield* SmtpOutbox;
+        const worker = yield* QueueWorker;
+
+        const template = yield* client.templates.create({
+          params,
+          payload: {
+            format: "html",
+            html: "<p>Draft body for {{ first_name }}</p>",
+            name: "Receipt",
+            requiredVariables: [
+              { key: "first_name", required: true, type: "string" },
+              { key: "amount", required: true, type: "number" },
+              { key: "items", required: true, type: "array" },
+              { key: "meta", required: false, type: "object" },
+            ],
+            subject: "Receipt Draft {{ first_name }}",
+          },
+        });
+
+        const invalidMissing = yield* Effect.flip(
+          client.transactional.send({
+            headers: {},
+            params,
+            payload: {
+              templateId: template.id,
+              to: uniqueEmail(),
+              variables: { first_name: "Ada" },
+            },
+          })
+        );
+
+        assert.strictEqual(invalidMissing._tag, "TemplateVariablesInvalid");
+
+        if (invalidMissing._tag === "TemplateVariablesInvalid") {
+          assert.deepStrictEqual(invalidMissing.missing, ["amount", "items"]);
+          assert.deepStrictEqual(invalidMissing.invalid, []);
+        }
+
+        const invalidType = yield* Effect.flip(
+          client.transactional.send({
+            headers: {},
+            params,
+            payload: {
+              templateId: template.id,
+              to: uniqueEmail(),
+              variables: {
+                amount: "not-a-number",
+                first_name: "Ada",
+                items: { wrong: true },
+                meta: "should-be-object",
+              },
+            },
+          })
+        );
+
+        assert.strictEqual(invalidType._tag, "TemplateVariablesInvalid");
+
+        if (invalidType._tag === "TemplateVariablesInvalid") {
+          assert.deepStrictEqual(invalidType.missing, []);
+          assert.deepStrictEqual(
+            invalidType.invalid.map((entry) => entry.key),
+            ["amount", "items", "meta"]
+          );
+        }
+
+        const draftSentBefore = (yield* outbox.sent).length;
+
+        const legacyDraftSend = yield* client.transactional.send({
+          headers: {},
+          params,
+          payload: {
+            templateId: template.id,
+            to: uniqueEmail(),
+            variables: {
+              amount: 49,
+              first_name: "Ada",
+              items: [{ sku: "coffee-1" }],
+              meta: { currency: "USD" },
+            },
+          },
+        });
+
+        yield* worker.deliverAll;
+        const afterLegacy = yield* outbox.sent;
+        assert.strictEqual(afterLegacy.length, draftSentBefore + 1);
+        assert.include(
+          afterLegacy.at(-1)?.email.html ?? "",
+          "Draft body for Ada"
+        );
+        assert.isTrue(legacyDraftSend.id.startsWith("trx_"));
+
+        yield* client.templates.publish({
+          params: { ...params, templateId: template.id },
+          payload: { note: "Live v1" },
+        });
+
+        yield* client.templates.update({
+          params: { ...params, templateId: template.id },
+          payload: {
+            format: "html",
+            html: "<p>UNPUBLISHED BROKEN DRAFT {{ first_name }}</p>",
+            name: "Receipt",
+            requiredVariables: [
+              { key: "brand_new_draft_var", required: true, type: "string" },
+            ],
+            subject: "Unpublished Draft Subject",
+          },
+        });
+
+        const countBeforeLive = (yield* outbox.sent).length;
+
+        yield* client.transactional.send({
+          headers: {},
+          params,
+          payload: {
+            templateId: template.id,
+            to: uniqueEmail(),
+            variables: {
+              amount: 99,
+              first_name: "Grace",
+              items: [{ sku: "tea-2" }],
+            },
+          },
+        });
+
+        yield* worker.deliverAll;
+        const afterLive = yield* outbox.sent;
+        assert.strictEqual(afterLive.length, countBeforeLive + 1);
+        assert.strictEqual(
+          afterLive.at(-1)?.email.subject,
+          "Receipt Draft Grace"
+        );
+        assert.include(
+          afterLive.at(-1)?.email.html ?? "",
+          "Draft body for Grace"
+        );
+        assert.notInclude(
+          afterLive.at(-1)?.email.html ?? "",
+          "UNPUBLISHED BROKEN DRAFT"
+        );
+
+        yield* client.templates.publish({
+          params: { ...params, templateId: template.id },
+          payload: { note: "Promote v2" },
+        });
+
+        const rejectedAfterV2 = yield* Effect.flip(
+          client.transactional.send({
+            headers: {},
+            params,
+            payload: {
+              templateId: template.id,
+              to: uniqueEmail(),
+              variables: {
+                amount: 99,
+                first_name: "Grace",
+                items: [{ sku: "tea-2" }],
+              },
+            },
+          })
+        );
+
+        assert.strictEqual(rejectedAfterV2._tag, "TemplateVariablesInvalid");
+
+        if (rejectedAfterV2._tag === "TemplateVariablesInvalid") {
+          assert.deepStrictEqual(rejectedAfterV2.missing, [
+            "brand_new_draft_var",
+          ]);
+        }
       })
   );
 });
