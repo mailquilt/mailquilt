@@ -81,6 +81,8 @@ import {
   SesSetupSessionNotFound,
   SetupClosed,
   SignInRequired,
+  SignupFormInvalidAdditionalList,
+  SignupFormInvalidField,
   SignupFormSlugRequired,
   SignupFormSlugTaken,
   StorageUnavailable,
@@ -269,6 +271,15 @@ export const SignupFormSlugRequiredError = SignupFormSlugRequired.pipe(
 export const SignupFormSlugTakenError = SignupFormSlugTaken.pipe(
   HttpApiSchema.status(409)
 );
+
+/** A signup form references an unknown Contact custom field key. */
+export const SignupFormInvalidFieldError = SignupFormInvalidField.pipe(
+  HttpApiSchema.status(422)
+);
+
+/** A signup form references a missing, foreign, or self additional List. */
+export const SignupFormInvalidAdditionalListError =
+  SignupFormInvalidAdditionalList.pipe(HttpApiSchema.status(422));
 
 export const ProviderConnectionNotFoundError = ProviderConnectionNotFound.pipe(
   HttpApiSchema.status(404)

@@ -1,15 +1,25 @@
 import { Banner, Button, LinkButton, Switch } from "@cloudflare/kumo";
 import {
   SignupFormButtonLabel,
+  SignupFormConsentText,
   SignupFormDescription,
   SignupFormHeading,
+  SignupFormRedirectUrl,
   SignupFormSlug,
   SignupFormSuccessMessage,
 } from "@repo/domain";
-import type { List, ListId, Organization, SignupForm } from "@repo/domain";
+import type {
+  ContactField,
+  List,
+  ListId,
+  Organization,
+  SignupForm,
+  SignupFormFieldConfig,
+  SignupFormSpamProtection,
+} from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Schema, SchemaTransformation } from "effect";
-import { useEffect, useId, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
 import { loadingFirstTime } from "../../api.ts";
@@ -29,10 +39,17 @@ import {
   useUnsavedChangesGuard,
 } from "../../layout/unsaved-changes-guard.tsx";
 import {
+  useContactFields,
   useList,
+  useLists,
   useSignupForm,
   useUpdateSignupForm,
 } from "../audience-api.ts";
+import {
+  SignupFormAdditionalListsSection,
+  SignupFormCustomFieldsSection,
+  SignupFormSpamProtectionField,
+} from "./signup-form-v2-fields.tsx";
 
 const trimmedOptional = <S extends Schema.Codec<string, string>>(schema: S) =>
   Schema.String.pipe(
@@ -49,11 +66,15 @@ const OptionalSlug = trimmedOptional(SignupFormSlug);
 const OptionalHeading = trimmedOptional(SignupFormHeading);
 const OptionalDescription = trimmedOptional(SignupFormDescription);
 const OptionalSuccessMessage = trimmedOptional(SignupFormSuccessMessage);
+const OptionalRedirectUrl = trimmedOptional(SignupFormRedirectUrl);
+const OptionalConsentText = trimmedOptional(SignupFormConsentText);
 
 const SignupFormSchema = Schema.Struct({
   buttonLabel: SignupFormButtonLabel,
+  consentText: OptionalConsentText,
   description: OptionalDescription,
   heading: OptionalHeading,
+  redirectUrl: OptionalRedirectUrl,
   slug: OptionalSlug,
   successMessage: OptionalSuccessMessage,
 });
@@ -68,6 +89,10 @@ const updateSignupFormFailureMessage = (error: Error) =>
       ListNotFound:
         "This list no longer exists. Reload the page, then try again.",
       OrganizationNotFound: "This organization is no longer available.",
+      SignupFormInvalidAdditionalList:
+        "One or more selected additional lists are no longer available. Review your selection and try again.",
+      SignupFormInvalidField:
+        "One or more selected custom fields no longer exist. Review your custom fields and try again.",
     },
   });
 
@@ -109,18 +134,84 @@ const signupStatusNote = (
   }
 };
 
+interface SignupFormDraft {
+  readonly additionalListIds: readonly ListId[];
+  readonly buttonLabel: string;
+  readonly captureUtm: boolean;
+  readonly consentText: string;
+  readonly description: string;
+  readonly enabled: boolean;
+  readonly fields: readonly SignupFormFieldConfig[];
+  readonly heading: string;
+  readonly redirectUrl: string;
+  readonly slug: string;
+  readonly spamProtection: SignupFormSpamProtection;
+  readonly successMessage: string;
+}
+
+const fieldsEqual = (
+  left: readonly SignupFormFieldConfig[],
+  right: readonly SignupFormFieldConfig[]
+) =>
+  left.length === right.length &&
+  left.every((item, index) => {
+    const other = right[index];
+
+    return (
+      other !== undefined &&
+      item.fieldKey === other.fieldKey &&
+      item.label === other.label &&
+      item.required === other.required
+    );
+  });
+
+const listIdsEqual = (left: readonly ListId[], right: readonly ListId[]) =>
+  left.length === right.length &&
+  left.every((id, index) => id === right[index]);
+
+const signupFormsEqual = (left: SignupFormDraft, right: SignupFormDraft) =>
+  left.enabled === right.enabled &&
+  left.slug === right.slug &&
+  left.heading === right.heading &&
+  left.description === right.description &&
+  left.buttonLabel === right.buttonLabel &&
+  left.successMessage === right.successMessage &&
+  left.redirectUrl === right.redirectUrl &&
+  left.consentText === right.consentText &&
+  left.captureUtm === right.captureUtm &&
+  left.spamProtection === right.spamProtection &&
+  fieldsEqual(left.fields, right.fields) &&
+  listIdsEqual(left.additionalListIds, right.additionalListIds);
+
+const normalizeDraftFields = (fields: readonly SignupFormFieldConfig[]) =>
+  fields.map((field) => {
+    const trimmedLabel = field.label?.trim() ?? "";
+
+    return {
+      fieldKey: field.fieldKey,
+      label: trimmedLabel === "" ? null : trimmedLabel,
+      required: field.required,
+    };
+  });
+
 const submitSignupFormValues = (
   values: {
     readonly buttonLabel: string;
+    readonly consentText: string;
     readonly description: string;
     readonly heading: string;
+    readonly redirectUrl: string;
     readonly slug: string;
     readonly successMessage: string;
   },
-  enabled: boolean,
-  onSlugRequired: () => void,
-  onSlugTaken: () => void,
-  onSaved: (saved: SignupFormDraft) => void,
+  draft: SignupFormDraft,
+  callbacks: {
+    readonly onAdditionalListError: (message: string) => void;
+    readonly onFieldError: (message: string) => void;
+    readonly onSaved: (saved: SignupFormDraft) => void;
+    readonly onSlugRequired: () => void;
+    readonly onSlugTaken: () => void;
+  },
   update: ReturnType<typeof useUpdateSignupForm>,
   toasts: ReturnType<typeof useConfirmationToast>
 ) => {
@@ -130,37 +221,57 @@ const submitSignupFormValues = (
 
   const decoded = Schema.decodeSync(SignupFormSchema)(values);
 
-  if (enabled && decoded.slug === "") {
-    onSlugRequired();
+  if (draft.enabled && decoded.slug === "") {
+    callbacks.onSlugRequired();
 
     return;
   }
 
   update.mutate(
     {
+      additionalListIds: [...draft.additionalListIds],
       buttonLabel: decoded.buttonLabel,
+      captureUtm: draft.captureUtm,
+      consentText: decoded.consentText === "" ? null : decoded.consentText,
       description: decoded.description === "" ? null : decoded.description,
-      enabled,
+      enabled: draft.enabled,
+      fields: normalizeDraftFields(draft.fields),
       heading: decoded.heading === "" ? null : decoded.heading,
+      redirectUrl: decoded.redirectUrl === "" ? null : decoded.redirectUrl,
       slug: decoded.slug === "" ? null : decoded.slug,
+      spamProtection: draft.spamProtection,
       successMessage:
         decoded.successMessage === "" ? null : decoded.successMessage,
     },
     {
       onError: (error) => {
         if (isApiErrorTag(error, "SignupFormSlugRequired")) {
-          onSlugRequired();
+          callbacks.onSlugRequired();
         } else if (isApiErrorTag(error, "SignupFormSlugTaken")) {
-          onSlugTaken();
+          callbacks.onSlugTaken();
+        } else if (isApiErrorTag(error, "SignupFormInvalidField")) {
+          callbacks.onFieldError(
+            "One or more selected custom fields no longer exist. Remove them and try again."
+          );
+        } else if (isApiErrorTag(error, "SignupFormInvalidAdditionalList")) {
+          callbacks.onAdditionalListError(
+            "One or more selected additional lists are unavailable. Remove them and try again."
+          );
         }
       },
       onSuccess: (updated) => {
-        onSaved({
+        callbacks.onSaved({
+          additionalListIds: updated.additionalListIds,
           buttonLabel: updated.buttonLabel,
+          captureUtm: updated.captureUtm,
+          consentText: updated.consentText ?? "",
           description: updated.description ?? "",
           enabled: updated.enabled,
+          fields: updated.fields,
           heading: updated.heading ?? "",
+          redirectUrl: updated.redirectUrl ?? "",
           slug: updated.slug ?? "",
+          spamProtection: updated.spamProtection,
           successMessage: updated.successMessage ?? "",
         });
         toasts.add({ title: "Saved signup form" });
@@ -182,12 +293,13 @@ const HostedSignupUrlCard = ({
 }) => (
   <>
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2">
-      <span className="mq-inline-mono min-w-0 flex-1 overflow-x-auto text-xs whitespace-nowrap text-kumo-subtle">
+      <span className="mq-inline-mono min-w-0 flex-1 overflow-x-auto text-xs whitespace-nowrap text-kumo-subtle max-sm:basis-full">
         {hostedUrl}
       </span>
       <div className="flex flex-wrap items-center gap-2">
         {isLive ? (
           <LinkButton
+            className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
             href={hostedUrl}
             icon={ArrowSquareOutIcon}
             rel="noopener noreferrer"
@@ -200,6 +312,7 @@ const HostedSignupUrlCard = ({
           </LinkButton>
         ) : null}
         <Button
+          className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
           icon={CopyIcon}
           onClick={() => copyToClipboard(hostedUrl, "signup URL", toasts)}
           size="sm"
@@ -216,6 +329,46 @@ const HostedSignupUrlCard = ({
   </>
 );
 
+const embedAboutFor = (captchaMode: SignupForm["captchaMode"]) => {
+  if (captchaMode === "altcha") {
+    return "HTML form snippet with self-hosted ALTCHA proof-of-work. Served from your Mailquilt domain with zero third-party scripts and zero cookies.";
+  }
+
+  if (captchaMode === "turnstile") {
+    return "HTML form snippet that posts directly to your Mailquilt endpoint. Includes Cloudflare Turnstile for bot protection.";
+  }
+
+  return "Plain HTML form with no tracking scripts required. Posts directly to your Mailquilt endpoint.";
+};
+
+const EmbedChallengeBanner = ({
+  captchaMode,
+}: {
+  captchaMode: SignupForm["captchaMode"];
+}) => {
+  if (captchaMode === "turnstile") {
+    return (
+      <Banner
+        description="This snippet loads Cloudflare’s Turnstile script (challenges.cloudflare.com/turnstile/v0/api.js) and requires the verification widget before submitting. If your site uses a Content Security Policy, allow challenges.cloudflare.com for scripts and frames."
+        title="Includes Cloudflare Turnstile"
+        variant="secondary"
+      />
+    );
+  }
+
+  if (captchaMode === "altcha") {
+    return (
+      <Banner
+        description="This snippet loads Mailquilt’s self-hosted ALTCHA solver script directly from your Mailquilt origin with zero cookies and zero third-party network requests."
+        title="Includes self-hosted ALTCHA proof-of-work"
+        variant="secondary"
+      />
+    );
+  }
+
+  return null;
+};
+
 const EmbedSignupSection = ({
   captchaMode,
   embedHtml,
@@ -228,11 +381,7 @@ const EmbedSignupSection = ({
   toasts: ReturnType<typeof useConfirmationToast>;
 }) => (
   <SettingsSection
-    about={
-      captchaMode === "turnstile"
-        ? "HTML form snippet that posts directly to your Mailquilt endpoint. Includes Cloudflare Turnstile for bot protection."
-        : "Plain HTML form with no tracking scripts required. Posts directly to your Mailquilt endpoint."
-    }
+    about={embedAboutFor(captchaMode)}
     title="Embed on your site"
   >
     {embedHtml === null ? (
@@ -242,13 +391,7 @@ const EmbedSignupSection = ({
       </p>
     ) : (
       <div className="flex flex-col gap-3">
-        {captchaMode === "turnstile" ? (
-          <Banner
-            description="This snippet loads Cloudflare’s Turnstile script (challenges.cloudflare.com/turnstile/v0/api.js) and requires the verification widget before submitting. If your site uses a Content Security Policy, allow challenges.cloudflare.com for scripts and frames."
-            title="Includes Cloudflare Turnstile"
-            variant="secondary"
-          />
-        ) : null}
+        <EmbedChallengeBanner captchaMode={captchaMode} />
         {embedStatusNote === undefined ? null : (
           <p className="text-sm text-kumo-subtle">{embedStatusNote}</p>
         )}
@@ -257,6 +400,7 @@ const EmbedSignupSection = ({
         </pre>
         <div className="flex justify-end">
           <Button
+            className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
             icon={CopyIcon}
             onClick={() => copyToClipboard(embedHtml, "embed snippet", toasts)}
             size="sm"
@@ -271,28 +415,27 @@ const EmbedSignupSection = ({
   </SettingsSection>
 );
 
-interface SignupFormDraft {
-  readonly buttonLabel: string;
-  readonly description: string;
-  readonly enabled: boolean;
-  readonly heading: string;
-  readonly slug: string;
-  readonly successMessage: string;
-}
+const botProtectionNoteFor = (captchaMode: SignupForm["captchaMode"]) => {
+  if (captchaMode === "altcha") {
+    return "Protected by rate limits and self-hosted ALTCHA proof-of-work.";
+  }
 
-const signupFormsEqual = (left: SignupFormDraft, right: SignupFormDraft) =>
-  left.enabled === right.enabled &&
-  left.slug === right.slug &&
-  left.heading === right.heading &&
-  left.description === right.description &&
-  left.buttonLabel === right.buttonLabel &&
-  left.successMessage === right.successMessage;
+  if (captchaMode === "turnstile") {
+    return "Protected by rate limits and Cloudflare Turnstile.";
+  }
+
+  return "Protected by rate limits and a hidden honeypot field.";
+};
 
 const SignupFormEditor = ({
+  availableFields,
+  availableLists,
   list,
   organization,
   signupForm,
 }: {
+  availableFields: readonly ContactField[];
+  availableLists: readonly List[];
   list: List;
   organization: Organization;
   signupForm: SignupForm;
@@ -304,22 +447,42 @@ const SignupFormEditor = ({
   const enableSwitchId = useId();
   const enableSwitchLabelId = useId();
   const enableSwitchDescId = useId();
+  const utmSwitchId = useId();
+  const utmSwitchLabelId = useId();
+  const utmSwitchDescId = useId();
+  const [fieldError, setFieldError] = useState<string | undefined>();
+
+  const [additionalListError, setAdditionalListError] = useState<
+    string | undefined
+  >();
 
   const sourceDraft = useMemo<SignupFormDraft>(
     () => ({
+      additionalListIds: signupForm.additionalListIds,
       buttonLabel: signupForm.buttonLabel,
+      captureUtm: signupForm.captureUtm,
+      consentText: signupForm.consentText ?? "",
       description: signupForm.description ?? "",
       enabled: signupForm.enabled,
+      fields: signupForm.fields,
       heading: signupForm.heading ?? "",
+      redirectUrl: signupForm.redirectUrl ?? "",
       slug: signupForm.slug ?? "",
+      spamProtection: signupForm.spamProtection,
       successMessage: signupForm.successMessage ?? "",
     }),
     [
+      signupForm.additionalListIds,
       signupForm.buttonLabel,
+      signupForm.captureUtm,
+      signupForm.consentText,
       signupForm.description,
       signupForm.enabled,
+      signupForm.fields,
       signupForm.heading,
+      signupForm.redirectUrl,
       signupForm.slug,
+      signupForm.spamProtection,
       signupForm.successMessage,
     ]
   );
@@ -329,12 +492,21 @@ const SignupFormEditor = ({
     resetKey: list.id,
   });
 
-  const { enabled } = synced.draft;
+  const {
+    additionalListIds,
+    captureUtm,
+    enabled,
+    fields: selectedFields,
+    spamProtection,
+  } = synced.draft;
 
   const clearUpdateError = () => {
     if (update.isError) {
       update.reset();
     }
+
+    setFieldError(undefined);
+    setAdditionalListError(undefined);
   };
 
   const setSlugError = (message: string) => {
@@ -361,28 +533,40 @@ const SignupFormEditor = ({
   const form = useForm({
     defaultValues: {
       buttonLabel: synced.draft.buttonLabel,
+      consentText: synced.draft.consentText,
       description: synced.draft.description,
       heading: synced.draft.heading,
+      redirectUrl: synced.draft.redirectUrl,
       slug: synced.draft.slug,
       successMessage: synced.draft.successMessage,
     },
     onSubmit: ({ value }) => {
       submitSignupFormValues(
         value,
-        enabled,
-        () =>
-          setSlugError("Enter a page address before enabling the signup form."),
-        () =>
-          setSlugError("That page address is already in use. Choose another."),
-        (savedDraft) => {
-          synced.markSaved(savedDraft);
-          form.reset({
-            buttonLabel: savedDraft.buttonLabel,
-            description: savedDraft.description,
-            heading: savedDraft.heading,
-            slug: savedDraft.slug,
-            successMessage: savedDraft.successMessage,
-          });
+        synced.draft,
+        {
+          onAdditionalListError: setAdditionalListError,
+          onFieldError: setFieldError,
+          onSaved: (savedDraft) => {
+            synced.markSaved(savedDraft);
+            form.reset({
+              buttonLabel: savedDraft.buttonLabel,
+              consentText: savedDraft.consentText,
+              description: savedDraft.description,
+              heading: savedDraft.heading,
+              redirectUrl: savedDraft.redirectUrl,
+              slug: savedDraft.slug,
+              successMessage: savedDraft.successMessage,
+            });
+          },
+          onSlugRequired: () =>
+            setSlugError(
+              "Enter a page address before enabling the signup form."
+            ),
+          onSlugTaken: () =>
+            setSlugError(
+              "That page address is already in use. Choose another."
+            ),
         },
         update,
         toasts
@@ -400,15 +584,19 @@ const SignupFormEditor = ({
 
     if (
       current.buttonLabel !== synced.draft.buttonLabel ||
+      current.consentText !== synced.draft.consentText ||
       current.description !== synced.draft.description ||
       current.heading !== synced.draft.heading ||
+      current.redirectUrl !== synced.draft.redirectUrl ||
       current.slug !== synced.draft.slug ||
       current.successMessage !== synced.draft.successMessage
     ) {
       form.reset({
         buttonLabel: synced.draft.buttonLabel,
+        consentText: synced.draft.consentText,
         description: synced.draft.description,
         heading: synced.draft.heading,
+        redirectUrl: synced.draft.redirectUrl,
         slug: synced.draft.slug,
         successMessage: synced.draft.successMessage,
       });
@@ -420,12 +608,11 @@ const SignupFormEditor = ({
   const failedOtherwise =
     update.isError &&
     !isApiErrorTag(update.error, "SignupFormSlugRequired") &&
-    !isApiErrorTag(update.error, "SignupFormSlugTaken");
+    !isApiErrorTag(update.error, "SignupFormSlugTaken") &&
+    !isApiErrorTag(update.error, "SignupFormInvalidField") &&
+    !isApiErrorTag(update.error, "SignupFormInvalidAdditionalList");
 
-  const botProtectionNote =
-    signupForm.captchaMode === "turnstile"
-      ? "Protected by rate limits and Cloudflare Turnstile."
-      : "Protected by rate limits and a hidden honeypot field.";
+  const botProtectionNote = botProtectionNoteFor(signupForm.captchaMode);
 
   const hostedStatusNote = signupStatusNote(
     signupForm.enabled,
@@ -462,6 +649,8 @@ const SignupFormEditor = ({
           noValidate
           onSubmit={(event) => {
             clearSlugSubmitError();
+            setFieldError(undefined);
+            setAdditionalListError(undefined);
             submitForm(event, form);
           }}
         >
@@ -627,6 +816,124 @@ const SignupFormEditor = ({
             )}
           </form.Field>
 
+          <SignupFormCustomFieldsSection
+            availableFields={availableFields}
+            error={fieldError}
+            fields={selectedFields}
+            onChange={(next) => {
+              synced.setDraft((current) => ({ ...current, fields: next }));
+              clearUpdateError();
+            }}
+          />
+
+          <SignupFormAdditionalListsSection
+            availableLists={availableLists}
+            currentListId={list.id}
+            error={additionalListError}
+            onChange={(next) => {
+              synced.setDraft((current) => ({
+                ...current,
+                additionalListIds: next,
+              }));
+              clearUpdateError();
+            }}
+            selectedListIds={additionalListIds}
+          />
+
+          <div className="flex flex-col gap-5 border-t border-kumo-hairline pt-5">
+            <form.Field
+              listeners={{
+                onChange: ({ value }) => {
+                  synced.setDraft((current) => ({
+                    ...current,
+                    redirectUrl: value,
+                  }));
+                  clearUpdateError();
+                },
+              }}
+              name="redirectUrl"
+            >
+              {(field) => (
+                <FormField
+                  autoComplete="off"
+                  className="w-full"
+                  description="Optional HTTPS URL to redirect visitors to after submitting instead of showing the confirmation page."
+                  field={field}
+                  label="Post-signup redirect URL"
+                  placeholder="https://example.com/thank-you"
+                  type="url"
+                />
+              )}
+            </form.Field>
+
+            <form.Field
+              listeners={{
+                onChange: ({ value }) => {
+                  synced.setDraft((current) => ({
+                    ...current,
+                    consentText: value,
+                  }));
+                  clearUpdateError();
+                },
+              }}
+              name="consentText"
+            >
+              {(field) => (
+                <FormField
+                  className="w-full"
+                  description="Shown above the submit button and frozen as an immutable SHA-256 consent artifact on every signup."
+                  field={field}
+                  label="Consent wording"
+                  placeholder="I agree to receive email updates and understand I can unsubscribe at any time."
+                  rows={3}
+                />
+              )}
+            </form.Field>
+
+            <div className="flex items-start justify-between gap-6">
+              <div className="flex flex-col gap-1">
+                <label
+                  className="text-base font-medium text-kumo-strong"
+                  htmlFor={utmSwitchId}
+                  id={utmSwitchLabelId}
+                >
+                  Capture UTM parameters
+                </label>
+                <span className="text-sm text-kumo-subtle" id={utmSwitchDescId}>
+                  Record utm_source, utm_medium, utm_campaign, utm_term,
+                  utm_content, and referrer on signup consent events.
+                </span>
+              </div>
+              <div className="pt-0.5">
+                <Switch
+                  aria-describedby={utmSwitchDescId}
+                  aria-labelledby={utmSwitchLabelId}
+                  checked={captureUtm}
+                  id={utmSwitchId}
+                  onCheckedChange={(checked) => {
+                    synced.setDraft((current) => ({
+                      ...current,
+                      captureUtm: checked,
+                    }));
+                    clearUpdateError();
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <SignupFormSpamProtectionField
+            instanceUsesTurnstile={signupForm.captchaMode === "turnstile"}
+            onChange={(next) => {
+              synced.setDraft((current) => ({
+                ...current,
+                spamProtection: next,
+              }));
+              clearUpdateError();
+            }}
+            value={spamProtection}
+          />
+
           {failedOtherwise ? (
             <Banner
               role="alert"
@@ -649,8 +956,9 @@ const SignupFormEditor = ({
 };
 
 /**
- * Configures a List's hosted signup page and provides the copyable plain-HTML
- * embed snippet.
+ * Configures a List's hosted signup page (custom fields, multi-list opt-in,
+ * HTTPS redirect, UTMs, consent wording, self-hosted ALTCHA) and provides the
+ * copyable HTML embed snippet.
  */
 export const SignupFormPage = ({
   listId,
@@ -661,6 +969,8 @@ export const SignupFormPage = ({
 }) => {
   const listQuery = useList(organization.id, listId);
   const formQuery = useSignupForm(organization.id, listId);
+  const fieldsQuery = useContactFields(organization.id);
+  const listsQuery = useLists(organization.id);
 
   if (loadingFirstTime(listQuery) || loadingFirstTime(formQuery)) {
     return <PageAreaLoading label="Loading signup form" />;
@@ -725,6 +1035,8 @@ export const SignupFormPage = ({
           title="Signup form"
         />
         <SignupFormEditor
+          availableFields={fieldsQuery.data ?? []}
+          availableLists={listsQuery.data ?? []}
           key={list.id}
           list={list}
           organization={organization}

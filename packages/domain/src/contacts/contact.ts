@@ -21,6 +21,7 @@ import { Subscription } from "../lists/subscription.ts";
 import { Count } from "../shared/count.ts";
 import { SuppressionReasonSchema } from "../suppressions/suppression-reason.ts";
 import { ContactTag } from "../tags/tag.ts";
+import { ConsentArtifact } from "./consent-artifact.ts";
 import { AuditEventId, ConsentEvent } from "./consent-event.ts";
 import { ContactEvent } from "./contact-event.ts";
 import { ContactFieldsSchema } from "./contact-field.ts";
@@ -145,6 +146,7 @@ export class ContactPage extends Schema.Class<ContactPage>("ContactPage")({
 export class ContactGdprExport extends Schema.Class<ContactGdprExport>(
   "ContactGdprExport"
 )({
+  consentArtifacts: Schema.Array(ConsentArtifact),
   consentEvents: Schema.Array(ConsentEvent),
   contact: Contact,
   deliveryEvents: Schema.Array(ContactDeliveryEvent),

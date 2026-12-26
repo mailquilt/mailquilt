@@ -31,7 +31,7 @@ Each Customer acts as the data controller (or processor on behalf of its own cli
 | Contacts, Lists, Subscriptions, Tags, Segments, Templates, Campaigns, Automations, Suppressions, aggregate Campaign totals, and Contact engagement summaries | Retained while the hosted Plan remains active. |
 | Raw delivery events (`delivery_events`), Contact Events (`contact_events`), per-recipient Campaign delivery records (`campaign_recipients`), `transactional_messages`, `campaign_recipient_link_clicks`, terminal `automation_deliveries`, and `automation_run_steps` | **13 months**, after which monthly partitions are dropped and terminal operational rows are pruned automatically. |
 | Organization security event log, `confirmation_deliveries`, `confirmation_delivery_claims`, `contact_import_skipped_rows`, and `billing_webhook_events` | **90 days**, pruned daily. |
-| Expired authentication sessions (`sessions`) and verification tokens (`verifications`) | **Until expiration**, pruned daily once expired. |
+| Expired authentication sessions (`sessions`), verification tokens (`verifications`), and consumed ALTCHA challenge hashes (`altcha_consumed_challenges`) | **Until expiration**, pruned daily once expired. |
 | All Organization data after Plan cancellation | **30-day read-only export window**, followed by permanent deletion of database records and uploaded object-storage images. |
 
 ## Technical and organizational security controls
@@ -46,7 +46,7 @@ Each Customer acts as the data controller (or processor on behalf of its own cli
 
 Mailquilt Cloud provides built-in tools enabling Customers to fulfill GDPR data subject requests directly:
 
-- **Single-Contact GDPR JSON export:** Exports a Contact’s profile, typed custom fields, Subscriptions, Tags, append-only consent history, Contact Events, and delivery history.
+- **Single-Contact GDPR JSON export:** Exports a Contact’s profile, typed custom fields, Subscriptions, Tags, append-only consent history, immutable consent proof artifacts (`consent_artifacts`), Contact Events, and delivery history.
 - **Append-only consent records:** Tracks Subscription sources and Opt-out changes per Contact.
 - **Recipient self-service:** Every Campaign and Automation email includes signed one-click unsubscribe (`RFC 8058`), preference center, and Opt-out controls.
 - **Contact deletion:** Atomically clears personal attributes (`campaign_recipients.email`, custom fields, Subscriptions, and engagement rows) while preserving a non-removable `unsubscribed` Suppression whenever required to keep honoring an Opt-out or unsubscribe.

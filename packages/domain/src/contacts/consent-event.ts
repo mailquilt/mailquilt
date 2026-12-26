@@ -1,8 +1,10 @@
 import { Schema } from "effect";
 
-import { ListIdSchema } from "../ids.ts";
+import { ConsentArtifactIdSchema, ListIdSchema } from "../ids.ts";
 import { ListName } from "../lists/list.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
+import { ConsentUtmSchema } from "./consent-artifact.ts";
+import type { ConsentUtm } from "./consent-artifact.ts";
 
 /** Maximum stored length for a recorded client IP address on a consent event. */
 export const MAX_CONSENT_IP_LENGTH = 64;
@@ -116,6 +118,7 @@ export const scrubConsentUserAgent = (raw: string | null | undefined) => {
 export interface ConsentProof {
   readonly ipAddress: string | null;
   readonly userAgent: string | null;
+  readonly utm?: ConsentUtm | null | undefined;
 }
 
 /** Empty proof used for internal member, API, and import consent writes. */
@@ -171,6 +174,7 @@ const ConsentUserAgent = Schema.String.check(
  */
 export class ConsentEvent extends Schema.Class<ConsentEvent>("ConsentEvent")({
   action: ConsentEventActionSchema,
+  consentArtifactId: Schema.NullOr(ConsentArtifactIdSchema),
   id: AuditEventId,
   ipAddress: Schema.NullOr(ConsentIpAddress),
   listId: Schema.NullOr(ListIdSchema),
@@ -178,4 +182,5 @@ export class ConsentEvent extends Schema.Class<ConsentEvent>("ConsentEvent")({
   occurredAt: Schema.DateTimeUtc,
   source: ConsentEventSourceSchema,
   userAgent: Schema.NullOr(ConsentUserAgent),
+  utm: Schema.NullOr(ConsentUtmSchema),
 }) {}

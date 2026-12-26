@@ -15,7 +15,7 @@ import type { PrecompressedAsset } from "./precompressed.ts";
 import { PublicPagesStylesheet, THEME_SCRIPT_HASH } from "./shell.ts";
 import type { PublicPageFooter } from "./shell.ts";
 
-const MAX_FORM_BODY_SIZE = ByteSize.kibibytes(4);
+const MAX_FORM_BODY_SIZE = ByteSize.kibibytes(16);
 
 const MAX_MEMOIZED_ERROR_PAGES = 64;
 
@@ -42,9 +42,9 @@ const LEGAL_PAGE_HEADERS = {
   "X-Frame-Options": "DENY",
 };
 
-const SIGNUP_CSP = `default-src 'none'; script-src 'self' '${THEME_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+const SIGNUP_CSP = `default-src 'none'; script-src 'self' '${THEME_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
 
-const TURNSTILE_CSP = `default-src 'none'; script-src 'self' '${THEME_SCRIPT_HASH}' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; frame-src https://challenges.cloudflare.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+const TURNSTILE_CSP = `default-src 'none'; script-src 'self' '${THEME_SCRIPT_HASH}' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
 
 /** Deterministic cache key fragment for a `PublicPageFooter`. */
 export const publicFooterCacheKey = (footer: PublicPageFooter) =>

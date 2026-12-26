@@ -112,6 +112,10 @@ interface RetentionTableSpec {
 }
 
 const DPA_RETENTION_TABLE_SPECS = {
+  altcha_consumed_challenges: {
+    legalPageLabel: "consumed ALTCHA challenge hashes",
+    tier: "Until expiration",
+  },
   automation_deliveries: {
     legalPageLabel: "terminal Automation delivery records",
     tier: "13 months",

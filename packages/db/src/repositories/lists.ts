@@ -749,6 +749,23 @@ export const ListsLive = Layer.effect(
               yield* assertListNotInUse(db, organization, id);
 
               yield* db
+                .execute(sql`
+                update lists
+                set signup_form_additional_list_ids = coalesce(
+                  (
+                    select jsonb_agg(elem)
+                    from jsonb_array_elements(signup_form_additional_list_ids) as elem
+                    where elem <> to_jsonb(${id}::text)
+                  ),
+                  '[]'::jsonb
+                ),
+                updated_at = now()
+                where organization_id = ${organization}
+                  and signup_form_additional_list_ids @> jsonb_build_array(${id}::text)
+              `)
+                .pipe(Effect.orDie);
+
+              yield* db
                 .delete(lists)
                 .where(
                   and(eq(lists.organizationId, organization), eq(lists.id, id))

@@ -29,6 +29,7 @@ const NO_SALT = new Uint8Array(KEY_BYTES);
  * for one can never pass as another.
  */
 export type TokenPurpose =
+  | "altcha-challenge"
   | "unsubscribe"
   | "onboarding-unsubscribe"
   | "preferences"

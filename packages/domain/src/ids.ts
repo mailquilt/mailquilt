@@ -396,3 +396,13 @@ export type BillingAccountId = typeof BillingAccountIdSchema.Type;
 export const newBillingAccountId = newId("bac").pipe(
   Effect.map((id) => BillingAccountIdSchema.make(id))
 );
+
+/** An immutable consent proof artifact's ID, `art_…` (ADR 0033). */
+export const ConsentArtifactIdSchema = Schema.String.check(
+  hasPrefix("art")
+).pipe(Schema.brand("ConsentArtifactId"));
+
+/** A new Consent Artifact ID. IDs made later sort after earlier ones. */
+export const newConsentArtifactId = newId("art").pipe(
+  Effect.map((id) => ConsentArtifactIdSchema.make(id))
+);

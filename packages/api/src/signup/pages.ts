@@ -1,11 +1,18 @@
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
 import {
   CONFIRMATION_TOKEN_LIFETIME_DAYS,
+  HONEYPOT_FIELD_NAME,
   TURNSTILE_SCRIPT_URL,
 } from "@repo/core";
-import type { PublicSignupForm } from "@repo/core";
+import type {
+  PublicSignupForm,
+  PublicSignupFormAdditionalList,
+  PublicSignupFormField,
+} from "@repo/core";
 import { DEFAULT_RECIPIENT_LOCALE } from "@repo/domain";
 import type {
+  ConsentUtm,
+  ContactFieldType,
   EmailTypoSuggestion,
   RecipientLocale,
   SignupFormChallenge,
@@ -16,45 +23,300 @@ import {
   interpolateNodes,
   interpolateText,
   publicPagesCopy,
+  signupV2Copy,
 } from "../public-pages/i18n.ts";
+import type { SignupV2Copy } from "../public-pages/i18n.ts";
 import { page } from "../public-pages/shell.ts";
 import type { PublicPageFooter } from "../public-pages/shell.ts";
+import { SIGNUP_ALTCHA_SCRIPT_PATH } from "./altcha-script.ts";
 import { SIGNUP_TYPO_SCRIPT_PATH } from "./typo-script.ts";
 
 const TURNSTILE_HEAD = `<script src="${TURNSTILE_SCRIPT_URL}" async defer></script>`;
 
 const SIGNUP_TYPO_HEAD = `<script src="${SIGNUP_TYPO_SCRIPT_PATH}" defer></script>`;
 
+const SIGNUP_ALTCHA_HEAD = `<script src="${SIGNUP_ALTCHA_SCRIPT_PATH}" defer></script>`;
+
 const DEFAULT_ENGLISH_BUTTON_LABEL = "Subscribe";
 
-/** Hosted signup page for a List, with Turnstile or a hidden honeypot field. */
+const isCheckedValue = (raw: string | undefined) => {
+  if (raw === undefined) {
+    return false;
+  }
+
+  const normalized = raw.trim().toLowerCase();
+
+  return normalized === "true" || normalized === "on" || normalized === "1";
+};
+
+const htmlInputTypeFor = (type: ContactFieldType) => {
+  if (type === "number") {
+    return "number";
+  }
+
+  if (type === "date") {
+    return "date";
+  }
+
+  return "text";
+};
+
+const renderHoneypot = (fieldName: string, label: string) =>
+  h(
+    "div",
+    { "aria-hidden": true, className: "mq-signup-hp" },
+    h(
+      "label",
+      null,
+      label,
+      h("input", {
+        autoComplete: "off",
+        name: fieldName,
+        tabIndex: -1,
+        type: "text",
+      })
+    )
+  );
+
+const renderCustomField = (
+  field: PublicSignupFormField,
+  rawValue: string | undefined,
+  fieldError: string | undefined
+) => {
+  const inputId = `signup-field-${field.fieldKey}`;
+  const errorId = `${inputId}-error`;
+
+  const requiredMark = field.required
+    ? h("span", { "aria-hidden": true, className: "mq-signup-req" }, "*")
+    : null;
+
+  const errorNode =
+    fieldError === undefined
+      ? null
+      : h(
+          "p",
+          {
+            className: "mq-signup-error",
+            id: errorId,
+            role: "alert",
+          },
+          fieldError
+        );
+
+  if (field.type === "boolean") {
+    return h(
+      "div",
+      { className: "mq-signup-field", key: field.fieldKey },
+      h(
+        "label",
+        { className: "mq-signup-check-row", htmlFor: inputId },
+        h("input", {
+          "aria-describedby": fieldError === undefined ? undefined : errorId,
+          "aria-invalid": fieldError === undefined ? undefined : true,
+          className: "mq-signup-checkbox",
+          defaultChecked: isCheckedValue(rawValue),
+          id: inputId,
+          name: `field_${field.fieldKey}`,
+          required: field.required,
+          type: "checkbox",
+          value: "true",
+        }),
+        h("span", null, field.label, requiredMark)
+      ),
+      errorNode
+    );
+  }
+
+  return h(
+    "div",
+    { className: "mq-signup-field", key: field.fieldKey },
+    h(
+      "label",
+      { className: "mq-signup-label", htmlFor: inputId },
+      field.label,
+      requiredMark
+    ),
+    h("input", {
+      "aria-describedby": fieldError === undefined ? undefined : errorId,
+      "aria-invalid": fieldError === undefined ? undefined : true,
+      className:
+        fieldError === undefined
+          ? "mq-signup-input"
+          : "mq-signup-input mq-signup-input-error",
+      defaultValue: rawValue ?? "",
+      id: inputId,
+      name: `field_${field.fieldKey}`,
+      required: field.required,
+      step: field.type === "number" ? "any" : undefined,
+      type: htmlInputTypeFor(field.type),
+    }),
+    errorNode
+  );
+};
+
+const renderAdditionalListsFieldset = (
+  additionalLists: readonly PublicSignupFormAdditionalList[],
+  checkedListIds: ReadonlySet<string>,
+  legend: string
+) => {
+  if (additionalLists.length === 0) {
+    return null;
+  }
+
+  return h(
+    "fieldset",
+    { className: "mq-signup-fieldset" },
+    h("legend", null, legend),
+    ...additionalLists.map((extraList) => {
+      const checkboxId = `signup-list-${extraList.id}`;
+
+      return h(
+        "label",
+        {
+          className: "mq-signup-check-row",
+          htmlFor: checkboxId,
+          key: extraList.id,
+        },
+        h("input", {
+          className: "mq-signup-checkbox",
+          defaultChecked: checkedListIds.has(extraList.id),
+          id: checkboxId,
+          name: "additional_list_ids",
+          type: "checkbox",
+          value: extraList.id,
+        }),
+        h("span", null, extraList.name)
+      );
+    })
+  );
+};
+
+const renderHiddenUtmInputs = (
+  captureUtm: boolean | undefined,
+  utm: ConsentUtm | null | undefined
+) => {
+  if (captureUtm === false || utm === undefined || utm === null) {
+    return null;
+  }
+
+  const entries: readonly (readonly [string, string | undefined])[] = [
+    ["utm_source", utm.source],
+    ["utm_medium", utm.medium],
+    ["utm_campaign", utm.campaign],
+    ["utm_term", utm.term],
+    ["utm_content", utm.content],
+    ["utm_referrer", utm.referrer],
+  ];
+
+  return h(
+    Fragment,
+    null,
+    ...entries.flatMap(([name, value]) =>
+      value === undefined
+        ? []
+        : [h("input", { defaultValue: value, key: name, name, type: "hidden" })]
+    )
+  );
+};
+
+const renderChallengeWidget = (
+  challenge: SignupFormChallenge,
+  honeypotLabel: string,
+  v2Copy: SignupV2Copy
+) => {
+  if (challenge.kind === "turnstile") {
+    return h("div", {
+      className: "cf-turnstile",
+      "data-sitekey": challenge.siteKey,
+    });
+  }
+
+  if (challenge.kind === "altcha") {
+    return h(
+      Fragment,
+      null,
+      h(
+        "div",
+        {
+          className: "mq-altcha",
+          "data-challenge-url": challenge.challengeUrl,
+          "data-error": v2Copy.altchaError,
+          "data-field-name": challenge.fieldName,
+          "data-label": v2Copy.altchaLabel,
+          "data-verified": v2Copy.altchaVerified,
+          "data-verifying": v2Copy.altchaVerifying,
+        },
+        h(
+          "label",
+          { className: "mq-altcha-row" },
+          h("input", {
+            className: "mq-altcha-check",
+            disabled: true,
+            type: "checkbox",
+          }),
+          h("span", { className: "mq-altcha-label" }, v2Copy.altchaLabel)
+        )
+      ),
+      renderHoneypot(HONEYPOT_FIELD_NAME, honeypotLabel)
+    );
+  }
+
+  return renderHoneypot(challenge.fieldName, honeypotLabel);
+};
+
+/**
+ * Hosted signup page for a List, supporting Signup Form v2 custom fields,
+ * multi-list opt-in checkboxes, UTM attribution, explicit consent wording, and
+ * self-hosted ALTCHA proof-of-work alongside Turnstile and honeypot fallback.
+ */
 export const signupFormPage = ({
   action,
   challenge,
+  customFieldErrors,
+  customFieldValues,
   email,
   error,
   footer,
   form,
   formError,
+  selectedAdditionalListIds,
   typoSuggestion,
+  utm,
 }: {
   readonly action: string;
   readonly challenge: SignupFormChallenge;
+  readonly customFieldErrors?: Readonly<Record<string, string>> | undefined;
+  readonly customFieldValues?: Readonly<Record<string, string>> | undefined;
   readonly email?: string | undefined;
   readonly error?: string | undefined;
   readonly footer?: PublicPageFooter | undefined;
   readonly form: PublicSignupForm;
   readonly formError?: string | undefined;
+  readonly selectedAdditionalListIds?: readonly string[] | undefined;
   readonly typoSuggestion?: EmailTypoSuggestion | undefined;
+  readonly utm?: ConsentUtm | null | undefined;
 }) => {
   const locale = form.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
   const copy = publicPagesCopy(locale);
+  const v2Copy = signupV2Copy(locale);
 
   const buttonLabel =
     locale !== DEFAULT_RECIPIENT_LOCALE &&
     form.buttonLabel === DEFAULT_ENGLISH_BUTTON_LABEL
       ? copy.signup.defaultButtonLabel
       : form.buttonLabel;
+
+  const configuredFields = form.fields ?? [];
+  const additionalLists = form.additionalLists ?? [];
+  const checkedListIds = new Set(selectedAdditionalListIds);
+
+  const extraHeadParts = [SIGNUP_TYPO_HEAD];
+
+  if (challenge.kind === "turnstile") {
+    extraHeadParts.unshift(TURNSTILE_HEAD);
+  } else if (challenge.kind === "altcha") {
+    extraHeadParts.push(SIGNUP_ALTCHA_HEAD);
+  }
 
   return page({
     block: "empty",
@@ -71,7 +333,14 @@ export const signupFormPage = ({
           h(
             "label",
             { className: "mq-signup-label", htmlFor: "signup-email" },
-            copy.signup.emailLabel
+            copy.signup.emailLabel,
+            configuredFields.length > 0
+              ? h(
+                  "span",
+                  { "aria-hidden": true, className: "mq-signup-req" },
+                  "*"
+                )
+              : null
           ),
           h("input", {
             "aria-describedby":
@@ -107,26 +376,23 @@ export const signupFormPage = ({
                 error
               )
         ),
-        challenge.kind === "turnstile"
-          ? h("div", {
-              className: "cf-turnstile",
-              "data-sitekey": challenge.siteKey,
-            })
-          : h(
-              "div",
-              { "aria-hidden": true, className: "mq-signup-hp" },
-              h(
-                "label",
-                null,
-                copy.signup.honeypotLabel,
-                h("input", {
-                  autoComplete: "off",
-                  name: challenge.fieldName,
-                  tabIndex: -1,
-                  type: "text",
-                })
-              )
-            ),
+        ...configuredFields.map((field) =>
+          renderCustomField(
+            field,
+            customFieldValues?.[field.fieldKey],
+            customFieldErrors?.[field.fieldKey]
+          )
+        ),
+        renderAdditionalListsFieldset(
+          additionalLists,
+          checkedListIds,
+          v2Copy.additionalListsLegend
+        ),
+        renderHiddenUtmInputs(form.captureUtm, utm),
+        form.consentText === undefined || form.consentText === null
+          ? null
+          : h("p", { className: "mq-signup-consent" }, form.consentText),
+        renderChallengeWidget(challenge, copy.signup.honeypotLabel, v2Copy),
         formError === undefined
           ? null
           : h(
@@ -212,10 +478,7 @@ export const signupFormPage = ({
         )
       )
     ),
-    extraHead:
-      challenge.kind === "turnstile"
-        ? `${TURNSTILE_HEAD}${SIGNUP_TYPO_HEAD}`
-        : SIGNUP_TYPO_HEAD,
+    extraHead: extraHeadParts.join(""),
     footer,
     locale,
     sender: form.organizationName,

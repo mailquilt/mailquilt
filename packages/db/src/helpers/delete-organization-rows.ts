@@ -494,6 +494,25 @@ export const deleteOrganizationRows = (
       executeBatchDelete(sql`
         with doomed as (
           select id
+          from consent_artifacts
+          where organization_id = ${organizationId}
+          order by id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from consent_artifacts
+          where organization_id = ${organizationId}
+            and id in (select id from doomed)
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select id
           from subscriptions
           where organization_id = ${organizationId}
           order by contact_id asc, id asc

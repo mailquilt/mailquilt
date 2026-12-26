@@ -243,7 +243,7 @@ const CONSENT_EVENTS = [
     source: "unsubscribe-link",
     userAgent: "Apple Mail on iOS",
   },
-];
+].map((e) => ({ consentArtifactId: null, utm: null, ...e }));
 
 const setupHandlers = ({
   consentEvents = CONSENT_EVENTS,
@@ -899,6 +899,7 @@ describe("Contact detail page", () => {
 
           return HttpResponse.json(
             {
+              consentArtifacts: [],
               consentEvents: CONSENT_EVENTS,
               contact: ACTIVE_CONTACT,
               deliveryEvents: [],

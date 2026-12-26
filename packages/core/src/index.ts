@@ -484,6 +484,14 @@ export {
 } from "./security/credential-cipher.ts";
 
 export {
+  ALTCHA_FIELD_NAME,
+  AltchaChallengeSchema,
+  SIGNUP_ALTCHA_SCRIPT,
+  SIGNUP_ALTCHA_SCRIPT_PATH,
+  solveAltchaChallenge,
+} from "./security/altcha.ts";
+
+export {
   COMPACT_TAG_BYTES,
   decodeCompactTag,
   encodeCompactTag,
@@ -838,6 +846,7 @@ export {
 } from "./account/captcha.ts";
 
 export {
+  createPublicAltchaChallenge,
   getSignupForm,
   publicSignupPage,
   publicSignupPageCached,
@@ -847,10 +856,17 @@ export {
 } from "./lists/signup-forms.ts";
 
 export type {
+  PendingSignupSubscription,
   PublicSignupForm,
+  PublicSignupFormAdditionalList,
+  PublicSignupFormField,
   PublicSignupPage,
   SavedSignupForm,
+  SignupAddressVerificationJob,
+  SignupFormChanges,
 } from "./lists/signup-forms.ts";
+
+export type { SignupFieldErrorKind } from "./lists/signup-errors.ts";
 
 export { withUploadTimeouts } from "./images/upload-stream.ts";
 

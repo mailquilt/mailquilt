@@ -172,10 +172,14 @@ const HASHED_PUBLIC_PAGES_CSS = /^\/public-pages\.[a-f0-9]{12}\.css$/u;
 const HASHED_PUBLIC_SIGNUP_TYPO_JS =
   /^\/public-signup-typo\.[a-f0-9]{12}\.js$/u;
 
+const HASHED_PUBLIC_SIGNUP_ALTCHA_JS =
+  /^\/public-signup-altcha\.[a-f0-9]{12}\.js$/u;
+
 const isSharedPublicStaticPath = (pathname: string) =>
   SHARED_PUBLIC_STATIC_PATHS.has(pathname) ||
   HASHED_PUBLIC_PAGES_CSS.test(pathname) ||
-  HASHED_PUBLIC_SIGNUP_TYPO_JS.test(pathname);
+  HASHED_PUBLIC_SIGNUP_TYPO_JS.test(pathname) ||
+  HASHED_PUBLIC_SIGNUP_ALTCHA_JS.test(pathname);
 
 interface OriginHostnames {
   readonly appHostname: string | null;

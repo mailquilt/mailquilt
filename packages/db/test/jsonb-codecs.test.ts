@@ -2,6 +2,9 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   AddressCheckSettingsSchema,
   AddressVerificationSettingsSchema,
+  ConsentArtifactPayloadSchema,
+  ConsentUtmSchema,
+  ContactFieldKey,
   ContactImport,
   ContactImportMappingSchema,
   DEFAULT_ADDRESS_CHECK_SETTINGS,
@@ -15,6 +18,8 @@ import {
   MailgunTarget,
   PostmarkTarget,
   SegmentDefinitionSchema,
+  SignupFormAdditionalListIdsSchema,
+  SignupFormFieldsSchema,
   SmtpServer,
   StepIdSchema,
   SystemMailerSesAccount,
@@ -427,6 +432,48 @@ const JSONB_COLUMN_REGISTRY = {
         security: "starttls",
       });
     }),
+  },
+  "consent_artifacts.payload": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(ConsentArtifactPayloadSchema, {
+        additionalLists: [],
+        collectedFields: [
+          { key: "email", label: "Email", required: true, type: "email" },
+        ],
+        confirmationEmail: null,
+        consentText: "I agree to receive updates.",
+        kind: "signup_form",
+        legalFooter: null,
+        listId: LIST_ID,
+        listName: "Weekly",
+        locale: "en",
+        version: 1,
+      })
+    ),
+  },
+  "contact_consent_events.utm": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.NullOr(ConsentUtmSchema), {
+        campaign: "spring",
+        source: "newsletter",
+      })
+    ),
+  },
+  "lists.signup_form_additional_list_ids": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(SignupFormAdditionalListIdsSchema, [LIST_ID])
+    ),
+  },
+  "lists.signup_form_fields": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(SignupFormFieldsSchema, [
+        {
+          fieldKey: ContactFieldKey.make("first_name"),
+          label: "First name",
+          required: true,
+        },
+      ])
+    ),
   },
   "segments.definition": {
     roundTrip: Effect.asVoid(

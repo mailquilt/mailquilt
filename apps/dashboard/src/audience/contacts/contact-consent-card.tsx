@@ -20,7 +20,7 @@ import {
 
 import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
 import { notifySignInRequired } from "../../auth/auth-client.ts";
-import { QuiltStatusBlock } from "../../brand/quilt-block.tsx";
+import { QuiltStatusBlock, SquareChip } from "../../brand/quilt-block.tsx";
 import { BusyButton } from "../../layout/busy-button.tsx";
 import { useConfirmationToast } from "../../layout/toast.tsx";
 import {
@@ -305,6 +305,20 @@ export const useExportContactJson = (
   };
 };
 
+const formatUtmSummary = (utm: ConsentEvent["utm"]) => {
+  if (utm === null) {
+    return null;
+  }
+
+  const parts = [
+    utm.source === undefined ? null : `source: ${utm.source}`,
+    utm.medium === undefined ? null : `medium: ${utm.medium}`,
+    utm.campaign === undefined ? null : `campaign: ${utm.campaign}`,
+  ].filter((part): part is string => part !== null);
+
+  return parts.length === 0 ? null : parts.join(", ");
+};
+
 const ConsentEventRow = ({
   event,
   isPendingList,
@@ -315,7 +329,13 @@ const ConsentEventRow = ({
   const action = actionDisplayFor(event, isPendingList);
   const list = listLabelFor(event);
   const source = sourceLabelFor(event.source, event.action);
-  const hasProof = event.ipAddress !== null || event.userAgent !== null;
+  const utmSummary = formatUtmSummary(event.utm);
+
+  const hasProof =
+    event.ipAddress !== null ||
+    event.userAgent !== null ||
+    event.consentArtifactId !== null ||
+    utmSummary !== null;
 
   return (
     <div className="mq-consent-row" role="row">
@@ -351,6 +371,18 @@ const ConsentEventRow = ({
                 data-has-ip={event.ipAddress === null ? "false" : "true"}
               >
                 {event.userAgent}
+              </span>
+            )}
+            {event.consentArtifactId === null ? null : (
+              <span className="mt-1 inline-flex items-center gap-1.5">
+                <SquareChip className="mq-inline-mono">
+                  {event.consentArtifactId}
+                </SquareChip>
+              </span>
+            )}
+            {utmSummary === null ? null : (
+              <span className="block text-xs text-kumo-subtle">
+                {utmSummary}
               </span>
             )}
           </>
@@ -554,7 +586,8 @@ export const ContactConsentCard = ({
 
         <div className="border-t border-kumo-hairline bg-kumo-canvas px-4 py-2.5 text-sm text-kumo-subtle">
           Append-only audit log. JSON export includes profile, custom fields,
-          tags, subscriptions, consent history, engagement, and delivery events.
+          tags, subscriptions, consent history, immutable consent artifacts,
+          engagement, and delivery events.
         </div>
       </div>
     </section>

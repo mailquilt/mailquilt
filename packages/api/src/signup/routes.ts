@@ -1,4 +1,6 @@
 import {
+  ALTCHA_FIELD_NAME,
+  createPublicAltchaChallenge,
   HONEYPOT_FIELD_NAME,
   makeSignupPageCache,
   publicSignupPage,
@@ -8,22 +10,32 @@ import {
   submitSignupForm,
   TURNSTILE_RESPONSE_FIELD,
 } from "@repo/core";
-import type { PublicSignupPage } from "@repo/core";
-import { DEFAULT_RECIPIENT_LOCALE } from "@repo/domain";
+import type { PublicSignupForm, PublicSignupPage } from "@repo/core";
+import {
+  DEFAULT_RECIPIENT_LOCALE,
+  isValidHttpsRedirectUrl,
+  normalizeConsentUtm,
+} from "@repo/domain";
 import type {
   AddressFlag,
+  ConsentUtm,
   EmailTypoSuggestion,
   RecipientLocale,
 } from "@repo/domain";
-import { Cause, Effect, Layer, Option, Schema } from "effect";
-import { HttpRouter, HttpServerRequest, UrlParams } from "effect/http";
-import type { HttpServerResponse } from "effect/http";
+import { Cause, Effect, Layer, Option, Predicate } from "effect";
+import {
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+  UrlParams,
+} from "effect/http";
 
 import { AuthConfig } from "../auth/config.ts";
 import { clientIpFromHeaderOrPeer } from "../client-ip.ts";
 import {
   publicPagesCopy,
   signupBlockedMessageForLocale,
+  signupFieldErrorForLocale,
 } from "../public-pages/i18n.ts";
 import {
   precompressText,
@@ -42,6 +54,10 @@ import {
 import type { PublicPageFooter } from "../public-pages/shell.ts";
 import { API_CSP } from "../security-headers.ts";
 import {
+  SIGNUP_ALTCHA_SCRIPT_ASSET,
+  SIGNUP_ALTCHA_SCRIPT_PATH,
+} from "./altcha-script.ts";
+import {
   failedSignupPage,
   notFoundSignupPage,
   rateLimitedSignupPage,
@@ -58,6 +74,16 @@ const IMMUTABLE_SCRIPT_HEADERS = {
   "Content-Security-Policy": API_CSP,
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
+} as const;
+
+const ALTCHA_CHALLENGE_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Cache-Control": "no-store",
+  "Content-Security-Policy": API_CSP,
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "X-Robots-Tag": "noindex",
 } as const;
 
 const renderedSignupPages = new WeakMap<
@@ -100,21 +126,97 @@ const getOrRenderSignupPage = (
   return asset;
 };
 
-const submittedParam = HttpServerRequest.schemaSearchParams(
-  Schema.Struct({
-    submitted: Schema.optionalKey(Schema.String),
-  })
-).pipe(
-  Effect.map(({ submitted }) => submitted === "1"),
-  Effect.orElseSucceed(() => false)
-);
-
 const slugParam = HttpRouter.params.pipe(
   Effect.map((params) => params.slug ?? "")
 );
 
 const fieldOf = (fields: UrlParams.UrlParams, name: string) =>
   UrlParams.getFirst(fields, name).pipe(Option.getOrElse(() => ""));
+
+const fieldsOf = (fields: UrlParams.UrlParams, name: string) =>
+  UrlParams.getAll(fields, name);
+
+const extractCustomFieldValuesFromForm = (fields: UrlParams.UrlParams) => {
+  const entries: [string, string][] = [];
+  const seen = new Set<string>();
+
+  for (const [key, value] of fields) {
+    if (
+      Predicate.isString(value) &&
+      key.startsWith("field_") &&
+      key.length > "field_".length
+    ) {
+      const fieldKey = key.slice("field_".length).trim().toLowerCase();
+
+      if (fieldKey !== "" && !seen.has(fieldKey)) {
+        seen.add(fieldKey);
+        entries.push([fieldKey, value]);
+      }
+    }
+  }
+
+  return Object.fromEntries(entries);
+};
+
+interface SignupQueryPrefill {
+  readonly customFieldValues: Readonly<Record<string, string>> | undefined;
+  readonly email: string | undefined;
+  readonly hasQuery: boolean;
+  readonly utm: ConsentUtm | null;
+}
+
+const extractQueryPrefill = (
+  request: HttpServerRequest.HttpServerRequest,
+  form: PublicSignupForm
+) => {
+  const parsedUrl = URL.parse(request.url, "http://mailquilt.local");
+  const searchParams = parsedUrl?.searchParams;
+
+  if (searchParams === undefined || [...searchParams.keys()].length === 0) {
+    return {
+      customFieldValues: undefined,
+      email: undefined,
+      hasQuery: false,
+      utm: null,
+    } satisfies SignupQueryPrefill;
+  }
+
+  const email = searchParams.get("email") ?? undefined;
+  const customFieldValues: Record<string, string> = {};
+
+  for (const field of form.fields ?? []) {
+    const prefixed = searchParams.get(`field_${field.fieldKey}`);
+    const bare = searchParams.get(field.fieldKey);
+    const value = prefixed ?? bare;
+
+    if (value !== null) {
+      customFieldValues[field.fieldKey] = value;
+    }
+  }
+
+  const utm =
+    form.captureUtm === false
+      ? null
+      : normalizeConsentUtm({
+          campaign: searchParams.get("utm_campaign"),
+          content: searchParams.get("utm_content"),
+          medium: searchParams.get("utm_medium"),
+          referrer:
+            searchParams.get("utm_referrer") ??
+            searchParams.get("referrer") ??
+            request.headers.referer,
+          source: searchParams.get("utm_source"),
+          term: searchParams.get("utm_term"),
+        });
+
+  return {
+    customFieldValues:
+      Object.keys(customFieldValues).length > 0 ? customFieldValues : undefined,
+    email,
+    hasQuery: true,
+    utm,
+  };
+};
 
 const logFailure = (cause: Cause.Cause<unknown>) =>
   Effect.logError(
@@ -158,11 +260,81 @@ const serveSignupTypoScript = Effect.gen(function* handleSignupTypoScript() {
   });
 });
 
+const serveSignupAltchaScript = Effect.gen(
+  function* handleSignupAltchaScript() {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+
+    return servePrecompressedAsset(request, SIGNUP_ALTCHA_SCRIPT_ASSET, {
+      enableNotModified: true,
+      headers: IMMUTABLE_SCRIPT_HEADERS,
+      includeEtag: true,
+      status: 200,
+    });
+  }
+);
+
+const serveAltchaChallenge = Effect.gen(function* handleAltchaChallenge() {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const slug = yield* slugParam;
+  const authConfig = yield* AuthConfig;
+
+  const remoteIp = Option.getOrNull(
+    clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader)
+  );
+
+  return yield* createPublicAltchaChallenge(slug, remoteIp).pipe(
+    Effect.map((challenge) =>
+      HttpServerResponse.text(JSON.stringify(challenge), {
+        contentType: "application/json; charset=utf-8",
+        headers: ALTCHA_CHALLENGE_HEADERS,
+        status: 200,
+      })
+    ),
+    Effect.catchTag("RateLimited", (limited) =>
+      Effect.succeed(
+        HttpServerResponse.text(
+          JSON.stringify({
+            _tag: "RateLimited",
+            retryAfterSeconds: limited.retryAfterSeconds,
+          }),
+          {
+            contentType: "application/json; charset=utf-8",
+            headers: {
+              ...ALTCHA_CHALLENGE_HEADERS,
+              "Retry-After": String(limited.retryAfterSeconds),
+            },
+            status: 429,
+          }
+        )
+      )
+    ),
+    Effect.catchTag("SignupFormNotFound", () =>
+      Effect.succeed(
+        HttpServerResponse.empty({
+          headers: ALTCHA_CHALLENGE_HEADERS,
+          status: 404,
+        })
+      )
+    ),
+    Effect.catchDefect((defect) =>
+      logFailure(Cause.die(defect)).pipe(
+        Effect.as(
+          HttpServerResponse.empty({
+            headers: ALTCHA_CHALLENGE_HEADERS,
+            status: 500,
+          })
+        )
+      )
+    )
+  );
+});
+
 const showPage = Effect.gen(function* showSignupPage() {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const slug = yield* slugParam;
-  const submitted = yield* submittedParam;
   const footer = yield* publicPageFooter;
+  const parsedUrl = URL.parse(request.url, "http://mailquilt.local");
+  const submitted = parsedUrl?.searchParams.get("submitted") === "1";
 
   const loadPage = submitted
     ? publicSignupPage(slug)
@@ -174,6 +346,26 @@ const showPage = Effect.gen(function* showSignupPage() {
         return signupHtmlPage(submittedSignupPage(loaded.form, footer), {
           turnstile: false,
         });
+      }
+
+      const prefill = extractQueryPrefill(request, loaded.form);
+
+      if (prefill.hasQuery) {
+        return signupHtmlPage(
+          signupFormPage({
+            action: pathOf(loaded.form.slug),
+            challenge: loaded.challenge,
+            customFieldValues: prefill.customFieldValues,
+            email: prefill.email,
+            footer,
+            form: loaded.form,
+            utm: prefill.utm,
+          }),
+          {
+            status: 200,
+            turnstile: loaded.challenge.kind === "turnstile",
+          }
+        );
       }
 
       const asset = getOrRenderSignupPage(loaded, footer);
@@ -198,11 +390,19 @@ const showPage = Effect.gen(function* showSignupPage() {
   );
 });
 
+interface SubmittedFormState {
+  readonly customFieldValues: Readonly<Record<string, string>>;
+  readonly email: string;
+  readonly selectedAdditionalListIds: readonly string[];
+  readonly utm: ConsentUtm | null;
+}
+
 const renderFormError = (
   request: HttpServerRequest.HttpServerRequest,
   slug: string,
-  email: string,
+  state: SubmittedFormState,
   errorFor: (locale: RecipientLocale) => {
+    readonly customFieldErrors?: Readonly<Record<string, string>> | undefined;
     readonly emailError?: string | undefined;
     readonly formError?: string | undefined;
   },
@@ -217,11 +417,15 @@ const renderFormError = (
       signupFormPage({
         action: pathOf(form.slug),
         challenge,
-        email,
+        customFieldErrors: options.customFieldErrors,
+        customFieldValues: state.customFieldValues,
+        email: state.email,
         error: options.emailError,
         footer,
         form,
         formError: options.formError,
+        selectedAdditionalListIds: state.selectedAdditionalListIds,
+        utm: state.utm,
       }),
       { status: 400, turnstile: challenge.kind === "turnstile" }
     );
@@ -242,7 +446,7 @@ const renderFormError = (
 const renderTypoSuggestion = (
   request: HttpServerRequest.HttpServerRequest,
   slug: string,
-  email: string,
+  state: SubmittedFormState,
   typoSuggestion: EmailTypoSuggestion,
   footer: PublicPageFooter,
   loadedPage?: PublicSignupPage
@@ -252,10 +456,13 @@ const renderTypoSuggestion = (
       signupFormPage({
         action: pathOf(form.slug),
         challenge,
-        email,
+        customFieldValues: state.customFieldValues,
+        email: state.email,
         footer,
         form,
+        selectedAdditionalListIds: state.selectedAdditionalListIds,
         typoSuggestion,
+        utm: state.utm,
       }),
       { status: 200, turnstile: challenge.kind === "turnstile" }
     );
@@ -295,7 +502,31 @@ const submit = Effect.gen(function* handleSignupSubmit() {
     emailAction === "keep" ? email : fieldOf(fields, "keep_email");
 
   const captchaToken = fieldOf(fields, TURNSTILE_RESPONSE_FIELD);
+  const altchaPayload = fieldOf(fields, ALTCHA_FIELD_NAME);
   const honeypot = fieldOf(fields, HONEYPOT_FIELD_NAME);
+  const customFieldValues = extractCustomFieldValuesFromForm(fields);
+  const selectedAdditionalListIds = fieldsOf(fields, "additional_list_ids");
+
+  const rawUtm = {
+    campaign: fieldOf(fields, "utm_campaign"),
+    content: fieldOf(fields, "utm_content"),
+    medium: fieldOf(fields, "utm_medium"),
+    referrer:
+      fieldOf(fields, "utm_referrer") ||
+      fieldOf(fields, "referrer") ||
+      request.headers.referer,
+    source: fieldOf(fields, "utm_source"),
+    term: fieldOf(fields, "utm_term"),
+  };
+
+  const normalizedUtm = normalizeConsentUtm(rawUtm);
+
+  const formState: SubmittedFormState = {
+    customFieldValues,
+    email,
+    selectedAdditionalListIds,
+    utm: normalizedUtm,
+  };
 
   const remoteIp = Option.getOrNull(
     clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader)
@@ -305,13 +536,17 @@ const submit = Effect.gen(function* handleSignupSubmit() {
 
   return yield* submitSignupForm(
     {
+      additionalListIds: selectedAdditionalListIds,
+      altchaPayload,
       captchaToken,
+      customFieldValues,
       email,
       honeypot,
       keepEmail: keepEmail === "" ? undefined : keepEmail,
       remoteIp,
       slug,
       userAgent: request.headers["user-agent"],
+      utm: rawUtm,
     },
     {
       onPageLoaded: (loaded) => {
@@ -319,7 +554,16 @@ const submit = Effect.gen(function* handleSignupSubmit() {
       },
     }
   ).pipe(
-    Effect.map((result) => seeOther(`${pathOf(result.slug)}?submitted=1`)),
+    Effect.map((result) => {
+      if (
+        result.redirectUrl !== null &&
+        isValidHttpsRedirectUrl(result.redirectUrl)
+      ) {
+        return seeOther(result.redirectUrl);
+      }
+
+      return seeOther(`${pathOf(result.slug)}?submitted=1`);
+    }),
     Effect.catchTag("RateLimited", (limited) =>
       Effect.succeed(
         rateLimitedResponse(request, footer, limited.retryAfterSeconds)
@@ -332,7 +576,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
       renderFormError(
         request,
         slug,
-        email,
+        formState,
         (locale) => ({
           emailError: publicPagesCopy(locale).signup.invalidEmailError,
         }),
@@ -340,14 +584,38 @@ const submit = Effect.gen(function* handleSignupSubmit() {
         loadedPage
       )
     ),
+    Effect.catchTag("InvalidSignupFields", ({ fieldErrors }) =>
+      renderFormError(
+        request,
+        slug,
+        formState,
+        (locale) => ({
+          customFieldErrors: Object.fromEntries(
+            Object.entries(fieldErrors).map(([key, kind]) => [
+              key,
+              signupFieldErrorForLocale(kind, locale),
+            ])
+          ),
+        }),
+        footer,
+        loadedPage
+      )
+    ),
     Effect.catchTag("SignupEmailTypo", ({ suggestion }) =>
-      renderTypoSuggestion(request, slug, email, suggestion, footer, loadedPage)
+      renderTypoSuggestion(
+        request,
+        slug,
+        formState,
+        suggestion,
+        footer,
+        loadedPage
+      )
     ),
     Effect.catchTag("AddressBlocked", (blocked) =>
       renderFormError(
         request,
         slug,
-        email,
+        formState,
         (locale) => ({
           emailError: signupBlockedMessage(blocked.reason, locale),
         }),
@@ -359,7 +627,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
       renderFormError(
         request,
         slug,
-        email,
+        formState,
         (locale) => ({
           formError: publicPagesCopy(locale).signup.captchaFailedError,
         }),
@@ -409,14 +677,16 @@ export const DefaultSignupPageCacheMiddleware = HttpRouter.middleware(
 ).layer;
 
 /**
- * Public hosted signup page, form submission endpoint (`/subscribe/:slug`), and
- * content-hashed precompressed typo-hint helper script. Unauthenticated by
- * design: acts only on Lists whose signup form a member explicitly enabled,
- * protected by the active `Captcha` port (Turnstile or honeypot) and a
- * 10/minute/IP rate limit.
+ * Public hosted signup page, form submission endpoint (`/subscribe/:slug`),
+ * ALTCHA proof-of-work challenge endpoint (`/subscribe/:slug/challenge`), and
+ * content-hashed precompressed typo-hint and ALTCHA solver scripts.
+ * Unauthenticated by design: acts only on Lists whose signup form a member
+ * explicitly enabled, protected by ALTCHA/Turnstile/honeypot and IP rate limits.
  */
 export const SignupRoutes = Layer.mergeAll(
   HttpRouter.add("GET", SIGNUP_TYPO_SCRIPT_PATH, serveSignupTypoScript),
+  HttpRouter.add("GET", SIGNUP_ALTCHA_SCRIPT_PATH, serveSignupAltchaScript),
+  HttpRouter.add("GET", "/subscribe/:slug/challenge", serveAltchaChallenge),
   HttpRouter.add("GET", "/subscribe/:slug", showPage),
   HttpRouter.add("POST", "/subscribe/:slug", submit)
 );
