@@ -782,7 +782,7 @@ export const SearchablePicker = ({
       <Popover.Trigger render={trigger ?? defaultTrigger} />
       <Popover.Content
         align={align}
-        className={`w-72 max-w-[calc(100vw-2rem)] px-2.5 py-2 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100 ${contentClassName ?? ""}`}
+        className={`max-h-[var(--available-height)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto px-2.5 py-2 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100 ${contentClassName ?? ""}`}
         side={side}
         sideOffset={6}
       >

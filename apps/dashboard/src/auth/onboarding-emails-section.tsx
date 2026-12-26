@@ -62,27 +62,23 @@ export const OnboardingEmailsSection = () => {
 
   if (loadingFirstTime(preferences)) {
     return (
-      <div className="pt-2">
-        <SettingsSection about={about} title={title}>
-          <PatchLoader />
-        </SettingsSection>
-      </div>
+      <SettingsSection about={about} title={title}>
+        <PatchLoader />
+      </SettingsSection>
     );
   }
 
   if (failedWithoutRealData(preferences) || preferences.data === undefined) {
     return (
-      <div className="pt-2">
-        <SettingsSection about={about} title={title}>
-          <LoadFailed
-            onRetry={() => {
-              void preferences.refetch();
-            }}
-            retrying={preferences.isFetching}
-            title="Mailquilt couldn’t load your email preferences"
-          />
-        </SettingsSection>
-      </div>
+      <SettingsSection about={about} title={title}>
+        <LoadFailed
+          onRetry={() => {
+            void preferences.refetch();
+          }}
+          retrying={preferences.isFetching}
+          title="Mailquilt couldn’t load your email preferences"
+        />
+      </SettingsSection>
     );
   }
 
@@ -93,62 +89,60 @@ export const OnboardingEmailsSection = () => {
   const checked = pendingValue ?? preferences.data.enabled;
 
   return (
-    <div className="pt-2">
-      <SettingsSection about={about} title={title}>
-        <div className="flex flex-col gap-4">
-          <div className="flex items-start justify-between gap-6">
-            <div className="flex min-w-0 flex-col gap-1">
-              <label
-                className="cursor-pointer text-base font-medium text-kumo-strong"
-                htmlFor={switchId}
-                id={labelId}
-              >
-                Receive onboarding emails
-              </label>
-              <p
-                className="text-sm leading-5 text-pretty text-kumo-subtle"
-                id={descriptionId}
-              >
-                Includes welcome emails, 24–48 hour setup check-ins when a
-                provider or domain isn’t ready yet, and reminders 3–5 days and
-                1–2 days before your trial ends.
-              </p>
-            </div>
-            <div className="shrink-0 pt-0.5">
-              <Switch
-                aria-describedby={descriptionId}
-                aria-labelledby={labelId}
-                checked={checked}
-                className="relative after:absolute after:-inset-x-2 after:-inset-y-2.5"
-                id={switchId}
-                transitioning={update.isPending}
-                onCheckedChange={(enabled) => {
-                  if (update.isPending) {
-                    return;
-                  }
-
-                  if (update.isError) {
-                    update.reset();
-                  }
-
-                  setPendingValue(enabled);
-                  update.mutate(enabled, {
-                    onSettled: () => setPendingValue(null),
-                  });
-                }}
-              />
-            </div>
+    <SettingsSection about={about} title={title}>
+      <div className="flex flex-col gap-4">
+        <div className="flex items-start justify-between gap-6">
+          <div className="flex min-w-0 flex-col gap-1">
+            <label
+              className="cursor-pointer text-base font-medium text-kumo-strong"
+              htmlFor={switchId}
+              id={labelId}
+            >
+              Receive onboarding emails
+            </label>
+            <p
+              className="text-sm leading-5 text-pretty text-kumo-subtle"
+              id={descriptionId}
+            >
+              Includes welcome emails, 24–48 hour setup check-ins when a
+              provider or domain isn’t ready yet, and reminders 3–5 days and 1–2
+              days before your trial ends.
+            </p>
           </div>
-          {update.isError ? (
-            <Banner
-              icon={<WarningCircleIcon />}
-              role="alert"
-              title="Mailquilt couldn’t save your email preference. Try again."
-              variant="error"
+          <div className="shrink-0 pt-0.5">
+            <Switch
+              aria-describedby={descriptionId}
+              aria-labelledby={labelId}
+              checked={checked}
+              className="relative after:absolute after:-inset-x-2 after:-inset-y-2.5"
+              id={switchId}
+              transitioning={update.isPending}
+              onCheckedChange={(enabled) => {
+                if (update.isPending) {
+                  return;
+                }
+
+                if (update.isError) {
+                  update.reset();
+                }
+
+                setPendingValue(enabled);
+                update.mutate(enabled, {
+                  onSettled: () => setPendingValue(null),
+                });
+              }}
             />
-          ) : null}
+          </div>
         </div>
-      </SettingsSection>
-    </div>
+        {update.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title="Mailquilt couldn’t save your email preference. Try again."
+            variant="error"
+          />
+        ) : null}
+      </div>
+    </SettingsSection>
   );
 };

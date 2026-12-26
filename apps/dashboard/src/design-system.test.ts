@@ -23,11 +23,24 @@ const BANNED_UTILITY_CLASS =
   /\b(?:font-bold|tracking-(?:tighter|tight|normal|wide|wider|widest|\[[^\]]+\])|transition-colors)\b/gu;
 
 const INPUT_TAG_START = /<(?:Input|input|Textarea|textarea|FormField)\b/gu;
+const KUMO_INPUT_TAG_START = /<Input(?=\s|>)/gu;
+const TABS_TAG_START = /<Tabs(?=\s|>)/gu;
 const DROPDOWN_ITEM_START = /<DropdownMenu\.Item(?=\s|>)/gu;
 const RADIO_GROUP_START = /<Radio(?:\.Group|Group)?(?=\s|>)/gu;
 const RADIO_ITEM_START = /<Radio\.Item(?=\s|>)/gu;
 const INLINE_MONO_TOKEN = /\bmq-inline-mono\b/u;
 const RENDER_PROP = /\brender\s*=/u;
+
+const UNDERLINE_VARIANT =
+  /\bvariant\s*=\s*(?:"underline"|'underline'|\{\s*["']underline["']\s*\})/u;
+
+const LIST_CLASS_NAME_PROP = /\blistClassName\s*=/u;
+
+const SMALL_INPUT_SIZE =
+  /\bsize\s*=\s*(?:"(?:sm|xs)"|'(?:sm|xs)'|\{\s*["'](?:sm|xs)["']\s*\})/u;
+
+const TOUCH_TEXT_LG = /\bmax-sm:text-lg\b/u;
+const TOUCH_HEIGHT_11 = /\b(?:max-sm|pointer-coarse):h-11\b/u;
 
 const CARD_APPEARANCE =
   /\bappearance\s*=\s*(?:"card"|'card'|\{\s*["']card["']\s*\})/u;
@@ -293,6 +306,42 @@ describe("Dashboard design-system invariants", () => {
 
     for (const match of stylesCss.matchAll(PIXEL_WIDTH_MEDIA_QUERY)) {
       violations.push(`styles.css: ${match[0]}`);
+    }
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("passes listClassName on every underline <Tabs> (preventing Kumo h-7.5 pb-2 vertical clipping)", () => {
+    const violations: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      for (const { tag } of extractOpeningTags(code, TABS_TAG_START)) {
+        if (UNDERLINE_VARIANT.test(tag) && !LIST_CLASS_NAME_PROP.test(tag)) {
+          violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
+        }
+      }
+    }
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("sets an explicit 44px touch height on every small <Input> using max-sm:text-lg (preventing 16px clipping)", () => {
+    const violations: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      for (const { tag } of extractOpeningTags(code, KUMO_INPUT_TAG_START)) {
+        if (
+          SMALL_INPUT_SIZE.test(tag) &&
+          TOUCH_TEXT_LG.test(tag) &&
+          !TOUCH_HEIGHT_11.test(tag)
+        ) {
+          violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
+        }
+      }
     }
 
     expect(violations).toStrictEqual([]);

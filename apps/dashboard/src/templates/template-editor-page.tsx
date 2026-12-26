@@ -1348,7 +1348,7 @@ const StudioTopBar = ({
           <BusyButton
             busy={saving}
             busyLabel="Saving…"
-            className="h-8 shrink-0 max-sm:h-9"
+            className="h-8 shrink-0 max-sm:h-11 max-sm:text-base pointer-coarse:h-11"
             onClick={onSave}
             size="sm"
             type="button"
