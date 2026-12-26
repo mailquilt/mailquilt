@@ -3,7 +3,7 @@ name: review-receipts
 description: Reviews code changes, branches, diffs, or pull requests with blast-radius analysis, independent code-cited verification, and confidence-gated reporting so only real, actionable bugs surface. Use whenever someone wants a second opinion on code or a change that already exists, whatever words they use, such as review, check, look over, take a look, sanity check, audit a diff, is it OK or safe to merge or ship, is anything wrong with it, or does it do what an issue or spec asks.
 license: MIT
 metadata:
-  version: "2.0.0"
+  version: "2.0.1"
 ---
 
 # Review receipts

@@ -64,25 +64,43 @@ def is_library(path):
     if " " not in path:
         return False
     head = path.split(" ", 1)[0]
-    return "@" in head and not head.endswith("@")
+    # Version `@` must follow the package name (not merely be a leading `@scope/...` prefix).
+    return "@" in head[1:] and not head.endswith("@")
+
+
+def _strip_installed_prefix(name, inner):
+    """If an agent pasted a full workspace/store path (e.g. packages/api/node_modules/pkg/dist/a.js), trim to pkg-relative."""
+    norm = inner.replace("\\", "/")
+    for marker in (f"node_modules/{name}/", f"site-packages/{name}/"):
+        idx = norm.rfind(marker)
+        if idx >= 0 and (idx == 0 or norm[idx - 1] == "/"):
+            trimmed = norm[idx + len(marker):]
+            if trimmed:
+                return trimmed
+    return inner
 
 
 def installed_file(root, place):
-    """The installed copy of a library file, from node_modules (npm, pnpm, workspace) or a Python venv, or None."""
+    """The installed copy of a library file, from node_modules (npm, pnpm, bun, workspace) or a Python venv, or None."""
     if " " not in place:
         return None
     package, inner = place.split(" ", 1)
-    if "@" not in package:
+    if "@" not in package[1:]:
         return None
     name, version = package.rsplit("@", 1)
     if not name or not inner or ".." in Path(name).parts or Path(name).is_absolute():
         return None
     if ".." in Path(inner).parts or Path(inner).is_absolute():
         return None
+    inner = _strip_installed_prefix(name, inner)
+    if not inner or ".." in Path(inner).parts or Path(inner).is_absolute():
+        return None
+    store_key = name.replace("/", "+")
     candidates = [root / "node_modules" / name]
-    candidates += sorted((root / "node_modules" / ".pnpm").glob(f"{name.replace('/', '+')}@{version}*/node_modules/{name}"))
-    candidates += sorted(root.glob(f"packages/*/node_modules/{name}"))
-    candidates += sorted(root.glob(f"apps/*/node_modules/{name}"))
+    candidates += sorted((root / "node_modules" / ".pnpm").glob(f"{store_key}@{version}*/node_modules/{name}"))
+    candidates += sorted((root / "node_modules" / ".bun").glob(f"{store_key}@{version}*/node_modules/{name}"))
+    for container in ("packages", "apps", "services", "libs"):
+        candidates += sorted(root.glob(f"{container}/*/node_modules/{name}"))
     candidates += sorted(root.glob(f".venv/lib/python*/site-packages/{name}"))
     candidates += sorted(root.glob(f"venv/lib/python*/site-packages/{name}"))
     venv = os.environ.get("VIRTUAL_ENV")
@@ -106,8 +124,8 @@ def installed_file(root, place):
     return None
 
 
-def check_quote(source, path, line, quote):
-    """What's wrong with a quote of `path` at `line`, or None if it's there."""
+def check_quote(source, path, line, quote, end_line=None):
+    """What's wrong with a quote of `path` at `line` (or `line..end_line`), or None if it's there."""
     if len(normalize(quote)) < 4:
         return "no quote given, so it can't be checked"
     lines = source.lines(path)
@@ -120,12 +138,22 @@ def check_quote(source, path, line, quote):
     if not spans:
         return "that text isn't in the file"
 
+    if end_line is not None:
+        if end_line < line:
+            return f"invalid line range {line}-{end_line}"
+        if end_line - line > MAX_QUOTE_LINES:
+            return f"line range {line}-{end_line} is wider than {MAX_QUOTE_LINES} lines; cite the exact line"
+    end = end_line if end_line is not None else line
+
     def distance(span):
-        return 0 if span[0] <= line <= span[1] else min(abs(span[0] - line), abs(span[1] - line))
+        if span[0] <= end and span[1] >= line:
+            return 0
+        return span[0] - end if span[0] > end else line - span[1]
 
     nearest = min(spans, key=distance)
     if distance(nearest) > LINE_TOLERANCE:
-        return f"the quote is at line {nearest[0]}, not {line}"
+        cited = f"{line}-{end}" if end != line else f"{line}"
+        return f"the quote is at line {nearest[0]}, not {cited}"
     return None
 
 

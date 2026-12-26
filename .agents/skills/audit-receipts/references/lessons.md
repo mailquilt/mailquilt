@@ -34,7 +34,7 @@ SWEPT S2-09 S2-11: grep -rn "order_id" src/routes, checked each for owner check 
 SWEPT S2-03: grep -rn "\.total +" src -> no more
 ```
 
-If a cause cannot be grepped, explain why after `->`. For every real repeat, write `FIND`, `CITE`, `FIX`, and `LIKE <new-id> <parent-id>` to `<audit-dir>/notes/SWEEP-<n>.txt`. Safe matches aren't findings.
+If a cause cannot be grepped, explain why after `->`. For every real repeat, write `FIND`, `CITE` (exact verbatim line or contiguous lines — no `...` ellipses), `FIX`, and `LIKE <new-id> <parent-id>` to `<audit-dir>/notes/SWEEP-<n>.txt`. Safe matches aren't findings.
 
 ## 3. Lead: write lessons (`standard` and `deep`)
 

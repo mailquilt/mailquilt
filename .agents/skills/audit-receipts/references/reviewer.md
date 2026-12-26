@@ -24,7 +24,7 @@ Focus on defects that actually hurt users, break promises, or create security/da
 Load domain checklists from `checklists/` beside this brief **only for domains your slice/flow actually touches**:
 `services.md` · `data.md` · `clients.md` · `systems.md` · `infrastructure.md` · `interfaces.md` · `ai.md`.
 
-Check library behavior from installed source/types or a temp-copy run (`CITE <id> <pkg>@<ver> <path>:<line>: <code>`); if unavailable, mark `"unchecked: <what's needed>"`.
+Check library behavior from installed source/types or a temp-copy run (`CITE <id> <pkg>@<ver> <path-inside-pkg>:<line>: <exact code>`, e.g. `requests@2.32.3 sessions.py:512` or `express@4.21.0 lib/router/index.js:140` — never a `node_modules/...` prefix); if unavailable, mark `"unchecked: <what's needed>"`.
 
 ## Rate against the bar
 
@@ -36,7 +36,7 @@ Use the `BAR` points you were given (or [severity.md](severity.md)). Rate by **c
 
 ## Output format
 
-Write `FILE` lines, then one block per finding using your assigned ID prefix (`S3-1`, `F2-1`, etc.):
+Write `FILE` lines, then one block per finding using your assigned ID prefix (`S3-1`, `F2-1`, etc.). On every `CITE` line, quote one exact verbatim line (or contiguous lines — never `...` ellipses or paraphrased/merged blocks) at the exact line or `start-end` range:
 
 ```text
 FILE src/billing/invoice.py: computes totals and refunds; checked negative totals, rounding, currency; S4-01

@@ -63,6 +63,6 @@ SUMMARY Solid architecture overall, blocked by one tenant-isolation leak in orde
 - ID prefixes: `S3-`, `S3A-`, `S3B-`, `F2-`, `SYS-`, `P1-`, `T-`.
 - Severities: `bar`, `high`, `medium`, `low`, `nit`. Every `bar` finding needs `BARPOINT` and `PROOF`.
 - Verdicts: `Confirmed`, `Likely`, `Overstated` (needs lower `SEVERITY`), `Understated` (needs higher `SEVERITY`, plus `PROOF` + `BARPOINT` if raised to `bar`), `Refuted` (needs code-cited `REFUTE`), `Unverified`. Only verifiers change severity.
-- Library citations: `CITE <id> <pkg>@<ver> <path>:<line>: <code>` (checked in `node_modules`, `.pnpm`, workspace packages, or `.venv`/`venv`/`$VIRTUAL_ENV`, or flagged `UNCHECKED` if uninstalled).
+- Library citations: `CITE <id> <pkg>@<ver> <path-inside-pkg>:<line>: <exact code>` (package-relative path, checked in `node_modules`, `.pnpm`, `.bun`, workspace packages, or `.venv`/`venv`/`$VIRTUAL_ENV`, or flagged `UNCHECKED` if uninstalled). Quote one exact verbatim line or contiguous lines without `...` ellipses.
 - `SPOT`: `accurate` / `partly accurate` (pass) or `wrong` / `partly wrong` (fail).
 - `AREA`: `ready` or `blocked`, plus health `strong`, `solid`, `debt`, or `risky` (in `lead.txt`).

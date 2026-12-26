@@ -1,6 +1,6 @@
 """inventory.md: facts a reader skims past and a script counts exactly.
 
-It lists what each dependency is used for (supporting package-lock.json, pnpm-lock.yaml and yarn.lock),
+It lists what each dependency is used for (supporting package-lock.json, pnpm-lock.yaml, yarn.lock and bun.lock),
 what each published package exposes, source files nothing imports, tests with the same body, and
 deterministic weak/skipped/self-mocking tests. Each row is a lead to check, not a finding.
 """
@@ -21,6 +21,10 @@ TEST_PATH = re.compile(r"(^|/)([\w-]*tests?|__tests__)/|[._-](test|spec)\.[cm]?[
 CONFIG_FILE = re.compile(r"(^|/)[^/]*\.config\.[cm]?[jt]s$")
 TOOL_FILE = re.compile(r"(^|/)[^/]*\.config\.[cm]?[jt]s$|(^|/)(Makefile|justfile|\.pre-commit-config\.yaml|lefthook\.yml)$")
 IMPORT_NAMES = re.compile(r"""import\s+(?:type\s+)?([^'";]+?)\s+from\s*['"]([^'"]+)['"]|(?:const|let|var)\s+([^=]+?)\s*=\s*require\(\s*['"]([^'"]+)['"]""")
+REEXPORT_NAMES = re.compile(r"""\bexport\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{([^}]*)\})\s*from\s*['"]([^'"]+)['"]""")
+DYNAMIC_IMPORT = re.compile(r"""\bimport\(\s*['"]([^'"]+)['"]\s*\)""")
+CSS_EXTENSIONS = (".css", ".scss", ".less")
+CSS_IMPORT = re.compile(r"""@(?:import|plugin|use)\s+(?:url\(\s*)?['"]~?([^'"\s)]+)['"]""")
 ENTRY_NAMES = ("index.", "main.", "__init__", "__main__", "server.", "cli.", "app.", "worker.")
 ENTRY_PATH = re.compile(r"\.config\.|(^|/)(scripts|bin|migrations|docs?|examples?)/|\.d\.ts$")
 NAMING_FILES = ("Dockerfile", "Makefile", "Procfile")
@@ -245,6 +249,70 @@ def parse_yarn_lock(text):
     return graph
 
 
+def _strip_jsonc_trailing_commas(text):
+    """Remove trailing commas before `}` or `]` outside JSON strings so JSONC files parse with stdlib json."""
+    out = []
+    in_str = False
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                i += 1
+                out.append(text[i])
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+            out.append(ch)
+        elif ch == ",":
+            j = i + 1
+            while j < n and text[j] in " \t\r\n":
+                j += 1
+            if j < n and text[j] in "}]":
+                i += 1
+                continue
+            out.append(ch)
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def parse_bun_lock(text):
+    """Lightweight stdlib parser for Bun's JSONC bun.lock: returns {name: {'deps': set, 'has_bin': bool}}."""
+    cleaned = _strip_jsonc_trailing_commas(strip_js_comments_preserve_lines(text))
+    try:
+        data = json.loads(cleaned)
+    except ValueError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    packages = data.get("packages")
+    if not isinstance(packages, dict):
+        return {}
+    graph = {}
+    for key, val in packages.items():
+        if not isinstance(val, list) or not val or not isinstance(val[0], str):
+            continue
+        spec = val[0]
+        idx = spec.find("@", 1) if spec.startswith("@") else spec.find("@")
+        name = spec[:idx] if idx > 0 else key
+        if not name:
+            continue
+        entry = graph.setdefault(name, {"deps": set(), "has_bin": False})
+        meta = next((item for item in val[1:] if isinstance(item, dict)), {})
+        if meta.get("bin"):
+            entry["has_bin"] = True
+        for sec in ("dependencies", "optionalDependencies"):
+            deps = meta.get(sec)
+            if isinstance(deps, dict):
+                entry["deps"].update(d for d in deps if isinstance(d, str))
+    return graph
+
+
 def graph_closure(graph, name):
     """How many packages installing `name` brings in, from a parsed pnpm/yarn dependency graph."""
     if name not in graph:
@@ -274,10 +342,14 @@ def worth_checking(dep):
     return not (len(dep.users) > 1 or dep.uses > 3 or CONFIG_FILE.search(lone_user) or TEST_PATH.search(lone_user))
 
 
-def _repo_js_files(listed):
-    """Tracked JS/TS files excluding node_modules, dist/build, vendor and installed skills."""
+def _repo_code_files(listed, extensions):
+    """Tracked code files excluding node_modules, dist/build, vendor and installed skills."""
     skip = re.compile(r"(^|/)(?:vendor|vendored|third_party|node_modules|dist|build|out|coverage|__snapshots__|\.agents/skills|\.claude/skills)/")
-    return [p for p in listed if p.endswith(JS_EXTENSIONS) and not skip.search(p)]
+    return [p for p in listed if p.endswith(extensions) and not skip.search(p)]
+
+
+def _repo_js_files(listed):
+    return _repo_code_files(listed, JS_EXTENSIONS)
 
 
 def dependency_uses(root, paths, listed):
@@ -285,6 +357,7 @@ def dependency_uses(root, paths, listed):
     npm_lock = {}
     pnpm_graph = {}
     yarn_graph = {}
+    bun_graph = {}
     if "package-lock.json" in listed:
         try:
             parsed = json.loads(read_text(root / "package-lock.json"))
@@ -295,11 +368,15 @@ def dependency_uses(root, paths, listed):
         pnpm_graph = parse_pnpm_lock(read_text(root / "pnpm-lock.yaml"))
     elif "yarn.lock" in listed:
         yarn_graph = parse_yarn_lock(read_text(root / "yarn.lock"))
+    elif "bun.lock" in listed:
+        bun_graph = parse_bun_lock(read_text(root / "bun.lock"))
 
     manifests = sorted(p for p in listed if is_manifest(p))
     folders = [posixpath.dirname(m) for m in manifests]
     all_js = sorted(set(p for p in paths if p.endswith(JS_EXTENSIONS)) | set(_repo_js_files(listed)))
     texts = {p: strip_js_comments_preserve_lines(read_text(root / p)) for p in all_js}
+    all_css = _repo_code_files(listed, CSS_EXTENSIONS)
+    css_texts = {p: strip_js_comments_preserve_lines(read_text(root / p)) for p in all_css}
     run_text = command_text(root, listed)
     rows = []
     for manifest, folder in zip(manifests, folders):
@@ -311,6 +388,7 @@ def dependency_uses(root, paths, listed):
             continue
         inner = [f for f in folders if f != folder and (not folder or f.startswith(folder + "/"))]
         mine = [p for p in texts if (not folder or p.startswith(folder + "/")) and not any(p.startswith(f + "/") for f in inner)]
+        mine_css = [p for p in css_texts if (not folder or p.startswith(folder + "/")) and not any(p.startswith(f + "/") for f in inner)]
         for field in ("dependencies", "devDependencies", "optionalDependencies"):
             sec = data.get(field)
             if not isinstance(sec, dict):
@@ -319,6 +397,17 @@ def dependency_uses(root, paths, listed):
                 spec = re.compile(rf"""(['"]){re.escape(name)}(/[^'"]*)?\1""")
                 users = [p for p in mine if spec.search(texts[p]) and any(s == name or s.startswith(name + "/") for _, s in JS_IMPORT.findall(texts[p]))]
                 uses = sum(references(texts[p], name) for p in users)
+                css_users = [
+                    p
+                    for p in mine_css
+                    if any(s == name or s.startswith(name + "/") for s in CSS_IMPORT.findall(css_texts[p]))
+                ]
+                if css_users:
+                    users = sorted(set(users) | set(css_users))
+                    uses += sum(
+                        sum(1 for s in CSS_IMPORT.findall(css_texts[p]) if s == name or s.startswith(name + "/"))
+                        for p in css_users
+                    )
                 bins = []
                 if npm_lock:
                     pkgs = npm_lock.get("packages")
@@ -337,6 +426,10 @@ def dependency_uses(root, paths, listed):
                 elif yarn_graph:
                     size = graph_closure(yarn_graph, name)
                     may_be_tool = True
+                elif bun_graph:
+                    info = bun_graph.get(name)
+                    size = graph_closure(bun_graph, name)
+                    may_be_tool = bool(info["has_bin"]) if info else True
                 else:
                     size = None
                     may_be_tool = True
@@ -364,7 +457,7 @@ def command_text(root, listed):
 
 
 def references(text, name):
-    """How many times the names a file imports from `name` are used in it, not counting the import."""
+    """How many times the names a file imports, re-exports, or dynamically imports from `name` are used."""
     count = 0
     for m in IMPORT_NAMES.finditer(text):
         clause, source = (m.group(1), m.group(2)) if m.group(2) else (m.group(3), m.group(4))
@@ -373,6 +466,18 @@ def references(text, name):
         locals_ = [part.split(" as ")[-1].strip(" {}*") for part in re.split(r"[,{}]", clause.replace("* as ", "")) if part.strip(" {}")]
         rest = text[: m.start()] + text[m.end():]
         count += sum(len(re.findall(rf"(?<![\w.$]){re.escape(n)}(?![\w$])", rest)) for n in locals_ if n and n != "type")
+    for m in REEXPORT_NAMES.finditer(text):
+        spec_list, source = m.group(1), m.group(2)
+        if source != name and not source.startswith(name + "/"):
+            continue
+        if spec_list is None:
+            count += 1
+        else:
+            count += max(1, sum(1 for part in spec_list.split(",") if part.strip()))
+    for m in DYNAMIC_IMPORT.finditer(text):
+        source = m.group(1)
+        if source == name or source.startswith(name + "/"):
+            count += 1
     return count
 
 
@@ -482,9 +587,12 @@ def shipped_tests(manifest, folder, data, listed):
 def unimported(root, paths, listed, edges):
     """Source files no other file imports and no package.json, script or config names: candidates for dead code."""
     imported = {t for targets in edges.values() for t in targets}
+    # Scan all tracked JS/TS/Python files (including tests and generated manifests excluded from scope) as importers/references
+    # so test helpers under --runtime-only and generated-registry files (e.g. file-based route trees) aren't flagged as dead.
+    ref_files = sorted(set(paths) | set(_repo_code_files(listed, JS_EXTENSIONS + (".py",))))
     source_texts = {
         p: (strip_js_comments_preserve_lines(read_text(root / p)) if p.endswith(JS_EXTENSIONS) else _strip_py_comments_preserve_lines(read_text(root / p)))
-        for p in paths
+        for p in ref_files
         if p.endswith(JS_EXTENSIONS) or p.endswith(".py")
     }
     named = "\n".join(
@@ -502,8 +610,17 @@ def unimported(root, paths, listed, edges):
         if posixpath.basename(stem) in named or path in named:
             continue
         word = re.escape(posixpath.basename(stem))
-        if any(re.search(rf"""['"`/]{word}(\.[\w]+)?['"`]""", text) for other, text in source_texts.items() if other != path):
+        quoted_pat = re.compile(rf"""['"`/]{word}(\.[\w]+)?['"`]""")
+        if any(quoted_pat.search(text) for other, text in source_texts.items() if other != path):
             continue
+        if path.endswith(".py"):
+            py_import_pat = re.compile(rf"(?:^|[ \t])(?:from[ \t]+[\w.]*\b{word}\b[ \t]+import|import[ \t]+[\w., \t]*\b{word}\b)", re.MULTILINE)
+            if any(
+                py_import_pat.search(text)
+                for other, text in source_texts.items()
+                if other != path and other.endswith(".py")
+            ):
+                continue
         found.append(path)
     return sorted(found)
 
@@ -648,10 +765,72 @@ def test_bodies(path, text):
     return found
 
 
+JS_REGEX_PREV_KEYWORDS = frozenset(
+    {"return", "case", "throw", "in", "of", "typeof", "void", "delete", "await", "yield", "new", "else", "do"}
+)
+JS_REGEX_PREV_CHARS = frozenset("(=,:[!&|?{};+-*%^~<>\n")
+
+
+def _can_start_js_regex(text, slash_pos):
+    """Whether `/` at `slash_pos` can start a JS regex literal rather than a division operator."""
+    j = slash_pos - 1
+    while j >= 0 and text[j] in " \t\r":
+        j -= 1
+    if j < 0:
+        return True
+    ch = text[j]
+    if ch in ("+", "-") and j > 0 and text[j - 1] == ch:
+        return False
+    if ch in JS_REGEX_PREV_CHARS:
+        return True
+    if ch.isalnum() or ch in ("_", "$"):
+        k = j
+        while k >= 0 and (text[k].isalnum() or text[k] in ("_", "$")):
+            k -= 1
+        return text[k + 1 : j + 1] in JS_REGEX_PREV_KEYWORDS
+    return False
+
+
+def _skip_js_slash(text, i, limit):
+    """If `text[i]` starts a JS comment or regex literal, return the index just past it; else None."""
+    if i + 1 < limit and text[i + 1] == "/":
+        nl = text.find("\n", i + 2, limit)
+        return limit if nl < 0 else nl + 1
+    if i + 1 < limit and text[i + 1] == "*":
+        end = text.find("*/", i + 2, limit)
+        return limit if end < 0 else end + 2
+    # Reject JSX closing tags (`</span>`, `</>`) and self-closing tags (`<Tag a={1} />`, while still allowing `/>/`).
+    if i > 0 and text[i - 1] == "<":
+        return None
+    if i + 1 < limit and text[i + 1] == ">" and not (i + 2 < limit and text[i + 2] == "/"):
+        return None
+    if not _can_start_js_regex(text, i):
+        return None
+    j = i + 1
+    in_class = False
+    while j < limit:
+        c = text[j]
+        if c == "\n":
+            return None
+        if c == "\\":
+            if j + 1 >= limit or text[j + 1] == "\n":
+                return None
+            j += 2
+            continue
+        if c == "[":
+            in_class = True
+        elif c == "]" and in_class:
+            in_class = False
+        elif c == "/" and not in_class:
+            return j + 1
+        j += 1
+    return None
+
+
 def _scan_balanced_call_end(text, start):
     """Return index of the closing ')' matching the already-open test(...) call starting at start."""
-    depth, quote, i = 1, None, start
-    while i < len(text) and depth > 0:
+    depth, quote, i, limit = 1, None, start, len(text)
+    while i < limit and depth > 0:
         ch = text[i]
         if quote:
             if ch == "\\":
@@ -660,6 +839,11 @@ def _scan_balanced_call_end(text, start):
                 quote = None
         elif ch in "'\"`":
             quote = ch
+        elif ch == "/":
+            skipped = _skip_js_slash(text, i, limit)
+            if skipped is not None:
+                i = skipped
+                continue
         elif ch == "(":
             depth += 1
         elif ch == ")":
@@ -667,7 +851,7 @@ def _scan_balanced_call_end(text, start):
             if depth == 0:
                 return i
         i += 1
-    return len(text)
+    return limit
 
 
 def block_after(text, start):
@@ -706,6 +890,11 @@ def block_after(text, start):
                 quote = None
         elif ch in "'\"`":
             quote = ch
+        elif ch == "/":
+            skipped = _skip_js_slash(text, i, call_end)
+            if skipped is not None:
+                i = skipped
+                continue
         elif ch == "{":
             depth += 1
         elif ch == "}":

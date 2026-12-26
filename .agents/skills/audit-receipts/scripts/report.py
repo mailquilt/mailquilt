@@ -92,7 +92,8 @@ def entry(ledger, fid, level="###"):
         point, why, _ = ledger["barpoints"][fid]
         named = f" ({ledger['bars'][point]})" if point in ledger["bars"] else ""
         lines.append(f"- Bar point: {point}{named}: {why}")
-    for path, line, quote, _ in ledger["cites"].get(fid, [])[:3]:
+    for item in ledger["cites"].get(fid, [])[:3]:
+        path, line, quote = item[:3]
         lines.append(f"- Code: `{path}:{line}` `{quote.strip()}`")
     lines.append(f"- Verifier: {text}")
     for proof in ledger["proofs"].get(fid, []):
