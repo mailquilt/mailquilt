@@ -4,35 +4,44 @@ What Mailquilt is, who it's for, how it makes money, and what it deliberately wo
 
 ## Positioning
 
-> **Email marketing with the polish of Kit and Mailchimp, for one flat price, sending through your own provider. Open source: self-host it free, or let us run it.**
+> **Campaigns, automations, and transactional email — built like the best paid tools, priced flat, sending through your own provider.**
 
 Three pillars:
 
-1. **Polish.** The UI and UX match the paid tools. Most open-source email tools lose here.
-2. **Freedom.** Any Provider (SES, SMTP, Cloudflare Email, Resend, Postmark…), any host that runs Docker, AGPL source code, data that can always be exported.
-3. **Simple flat pricing.** No per-contact pricing, no per-email markup, and no feature gating. Customers pay their Provider's wholesale rate directly, plus a flat app fee sized to infrastructure capacity.
+1. **No contact tax.** Flat capacity pricing, unlimited Contacts, unlimited Members, and zero feature gating on the core product. Customers pay their Provider's wholesale rate directly with no per-email markup.
+2. **Built so your mail actually lands.** Pre-send DNS and DMARC checks, automatic bounce and complaint circuit-breakers, bot-click protection, and strict per-Organization isolation — without hiring a deliverability engineer.
+3. **Zero lock-in, full ownership.** Bring any Provider (native Amazon SES, Mailgun, Postmark, and SendGrid plus any SMTP relay today, with native EU-sovereign and fast-start adapters shipping in Phase 2b, and Cloudflare Email for transactional streams), export everything anytime, and keep data in Europe, backed by inspectable AGPL-3.0 source code if you ever want to run inside your own VPC.
 
 Mailquilt never sends an Organization's email itself; see [ADR 0002](adr/0002-customers-bring-their-own-provider.md).
+
+### Surface positioning (Cloud-first)
+
+Mailquilt Cloud is the default product experience. Open source is an anti-lock-in trust layer and VPC escape hatch — never an exit ramp competing with Cloud signups.
+
+- **Marketing site (`/`, `/pricing`, `/agencies`) and hosted dashboard (`MAILQUILT_HOSTED=true`):** Lead with product polish, deliverability safety nets, and flat pricing — not the license. Never put self-host or GitHub exit links in the homepage hero, above the pricing cards, or in hosted sign-in/sign-up footers. Sell what Cloud removes: managed EU hosting, automated Postgres backups and upgrades, automatic HTTPS for custom Tracking and Public Page domains (`on_demand_tls`), horizontal worker scaling, and a ready-to-sign GDPR DPA.
+- **GitHub README, `/docs/self-hosting/*`, PaaS catalogs (Coolify, Dokploy, Cloudron, Railway, PikaPods), and EU directories (`european-alternatives.eu`, `euvetted.com`):** Lean into AGPL-3.0, Docker + PostgreSQL simplicity, and the public `ee/` governance pledge to capture developer discovery, internal Cloud champions, and self-hosted `ee/` VPC buyers.
+- **Interim window before Cloud GA:** Keep the product story Cloud-first (early-access / waitlist primary CTA while P2b and Agency capabilities finish), with a calm secondary link for teams who want to deploy Docker today — then switch that secondary CTA to cost estimation and `/agencies` when Cloud opens.
 
 ## Customers
 
 |  | Who | Why they switch |
 | --- | --- | --- |
-| **Primary** | Small businesses, indie SaaS and creators sending 10k–10M+ emails a month who care about cost | Per-contact pricing at Kit, Mailchimp, Beehiiv, Klaviyo and Resend gets expensive as lists grow, and per-email BYO wrappers double-tax sends. Mailquilt costs a flat fee plus Provider cost |
-| **Secondary** | Agencies running email for several clients | One install or account for many Organizations, white-label, flat multi-Organization pricing |
-| **Served, not targeted** | Developers sending Transactional Messages | Same API and Templates, but Resend and Postmark own this space |
-| **Not for** | Very small lists (under about 5k Contacts) that fit the free tiers elsewhere | Self-hosting is their free option |
+| **Co-primary** | Growing SMBs, indie SaaS, and high-volume senders (10k–10M+ emails/month) | Per-contact pricing at Mailchimp, Klaviyo, Kit, Beehiiv, and Resend spikes as lists grow, and per-email BYO wrappers double-tax sends. Mailquilt costs a flat fee plus wholesale Provider cost |
+| **Co-primary** | Agencies running email for 5–50+ clients (especially Mailchimp and EU boutique agencies) | Isolated client Organizations under one login, SES Tenant isolation, zero-seat client proofing, and flat multi-Organization pricing well below Brevo's $499/mo multi-account floor and separate per-client subscriptions |
+| **Co-primary** | EU-sovereign and regulated VPC teams (GDPR, DACH, healthcare/HIPAA, fintech) | 100% EU Cloud option (Hetzner + EU relays + self-hosted ALTCHA, zero US scripts) or self-hosted VPC `ee/` inside a customer's own BAA-covered AWS account so PHI/PII never touches Mailquilt servers |
+| **Served, production-complete** | Developers sending Transactional Messages | Same API, Templates, and Suppressions — complete enough (attachments, versioning, SMTP relay) that SaaS teams don't need a second email platform, without chasing standalone transactional ads against Resend/Postmark |
+| **Not for** | Very small lists (under ~5k Contacts) that fit free tiers elsewhere | Self-hosting is their free option |
 
 ## Scope
 
-**In:** Campaigns, Automations, Transactional Messages, Lists, Subscriptions, Tags, Segments, Events, signup forms, preference center, web archive, analytics, deliverability tooling, a public API, incoming and outbound webhooks, Integrations (including Shopify and WooCommerce), an MCP server.
+**In:** Campaigns, Automations, Transactional Messages, Lists, Subscriptions, Tags, Segments, Events, signup forms, preference center, web archive, analytics, deliverability tooling, a public API, incoming and outbound webhooks, remote MCP server and CLI, Integrations (WooCommerce first, then Shopify, Stripe, WordPress, EmDash, n8n), BYO inbound reply ingestion, and agency proofing/governance.
 
 **Out, on purpose:**
 
 - **Managed sending.** We never operate sending infrastructure ([ADR 0002](adr/0002-customers-bring-their-own-provider.md)).
-- **Creator monetization** (paid subscriptions, referral programs, ad networks). Not planned for P1–P4. Revisit after the paid launch if creators adopt Mailquilt.
+- **Creator monetization** (paid subscriptions, referral programs, ad networks). Not planned for P1–P4.
 - **Databases other than Postgres** ([ADR 0001](adr/0001-postgres-only.md)).
-- **SMS and WhatsApp,** for now. Email comes first; revisit after P4, through a provider the customer brings.
+- **Native SMS/WhatsApp carrier operations** (10DLC/telecom compliance). Deferred past P4; Phase 3 supports BYO-SMS via customer-owned Twilio/Vonage/Sinch webhooks in Automations.
 
 ## Competitive landscape
 
@@ -40,32 +49,32 @@ Pricing and capabilities across email platforms change often; check current vend
 
 | Product | License / model | Sending | Where Mailquilt wins |
 | --- | --- | --- | --- |
-| Sendy | Proprietary, one-time license | Bring your own (SES and others) | Modern UI, automations, any Provider, hosted option, open source |
-| Broadcast | Proprietary, one-time license | Bring your own | Hosted option, open source, multi-Organization isolation |
-| listmonk | AGPL, free, no cloud | Bring your own SMTP | Automations, visual editor, Provider-aware bounce handling, hosted option |
-| useSend | AGPL + cloud | SES (managed on cloud) | Any Provider, full marketing suite, flat pricing |
-| Plunk | AGPL + cloud | SES (managed on cloud) | Any Provider, flat pricing at high volume, plain-text and suppression features |
-| Keila | AGPL + cloud | Own or bring your own | Automations, scales past 250k on cloud, flat pricing |
-| Notifuse | BSL (source-available) + cloud | Bring your own | Real AGPL open source, unlimited Contacts without active-contact caps |
-| MailBluster / Mailcoach / Sendune | Proprietary cloud (BYO + per-email fees) | Bring your own | Open source, no per-email double-tax on top of SES |
+| Sendy | Proprietary, one-time license | Bring your own (SES and others) | Modern UI, visual automations, multi-provider webhooks, Cloud option, open source |
+| Broadcast | Proprietary, one-time license | Bring your own | Cloud option, AGPL open source, agency multi-Organization isolation |
+| listmonk | AGPL, free, no cloud | Bring your own SMTP | Visual automations, drag-and-drop editor, Provider-aware bounce/complaint handling, Cloud option |
+| useSend | AGPL + cloud | SES only (managed on cloud) | Any Provider (no SES lock-in), visual automations, full marketing suite, flat pricing |
+| Plunk | AGPL + cloud | SES only (managed on cloud) | Any Provider, flat pricing at high volume, first-class Suppressions UI/API, execution-scoped automations |
+| Keila | AGPL + cloud | Own or bring your own | Visual automations, scales past 250k on Cloud, flat pricing, Agency workflows |
+| Notifuse | BSL-1.1 (source-available from v40) + cloud | Bring your own | True OSI AGPL-3.0 core, unlimited Contacts without active-contact caps |
+| Dittofeed | MIT core (maintenance mode; Cloud shut down Oct 2026) | Bring your own | Active development, lean Postgres-only stack (no ClickHouse/Temporal ops bloat), live Cloud |
+| MailBluster / Mailcoach / Sendune | Proprietary cloud (BYO + per-email fees) | Bring your own | Open source, no per-email double-tax on top of wholesale relays |
 | BigMailer / EmailOctopus Connect | Proprietary cloud (BYO + per-contact tiers) | Bring your own | Open source, unlimited Contacts, far lower cost at 100k+ Contacts |
-| Mautic | GPL | Bring your own | Much lighter to run, modern UX |
-| Ghost (newsletters) | MIT + Ghost(Pro) | Mailgun only | Any Provider |
-| Mailchimp, Kit, Beehiiv, MailerLite, Klaviyo, Brevo | Proprietary, per contact or high volume tiers | Own infrastructure | Flat pricing at scale, portable data |
-| Resend Broadcasts, Loops | Proprietary, per contact | Own infrastructure | Flat pricing, self-hostable |
+| Mautic | GPL (PHP/MySQL) | Bring your own | Much lighter Docker + Postgres runtime, clean transactional/marketing separation, modern UX |
+| Ghost (newsletters) | MIT + Ghost(Pro) | Mailgun only | Any Provider, full automations and transactional API |
+| Mailchimp (Bending Spoons), Kit, Beehiiv, MailerLite, Klaviyo, Brevo | Proprietary, per contact or high volume tiers | Own infrastructure | Flat pricing at scale, portable data, EU sovereignty, affordable agency multi-tenancy |
+| Resend Broadcasts, Loops, Customer.io | Proprietary, per contact/profile | Own infrastructure | Flat pricing, self-hostable VPC option, HIPAA-friendly AWS BYO path |
 
 **Where nobody is strong today, and Mailquilt aims to be:**
 
-- Automations in an open-source tool. This is the top request on listmonk, Keila and useSend.
-- A real choice of Provider, with bounce and complaint handling built per Provider, Cloudflare Email support, and optional failover.
-- Checking a sender against the Gmail, Yahoo and Microsoft rules before every Campaign.
-- Importers from Mailchimp, Kit, Substack, Sendy and listmonk.
-- Address checks built in, with an optional verification service on the customer's own account, so list cleaning never adds a per-address cost to Mailquilt's price.
-- E-commerce email (abandoned carts, post-purchase flows, revenue per Campaign) at a flat price, where Klaviyo and Omnisend charge per contact.
+- Full visual Automations + Transactional API + Campaigns in one lean, permanently AGPL-3.0 Docker + Postgres stack.
+- Zero SES lock-in: native bounce and complaint handling across AWS SES (with STS roles and SES Tenants), EU-sovereign relays (Lettermint, Scaleway TEM, Sweego), Postmark, Mailgun, SendGrid, Resend, Brevo, SMTP (with Cloudflare Email strictly for transactional streams), and optional failover.
+- Anti-switch-back deliverability guardrails: live SPF + DKIM + DMARC pre-send checks, `2%` hard-bounce / `0.08%` complaint auto-pause, per-event bot-click filtering, and bounce-loop simulator preflights.
+- Agency-first multi-Organization isolation: SES Tenant isolation, zero-seat client proofing/approval links, cross-org cloning, and flat per-Org pricing.
+- E-commerce email (WooCommerce-first, then Shopify) with unique dynamic coupons and honest click-only + holdout revenue attribution at one flat price.
 
 ## Pricing (hosted)
 
-All hosted plans run on one horizontally scalable multi-tenant Cloud (high-volume teams wanting VPC isolation can self-host on Docker and PostgreSQL).
+All hosted plans run on one horizontally scalable multi-tenant Cloud (high-volume or regulated teams wanting VPC isolation can self-host on Docker and PostgreSQL).
 
 | Plan | Price | Annual (2 months free) | Includes |
 | --- | --- | --- | --- |
@@ -86,7 +95,8 @@ All hosted plans run on one horizontally scalable multi-tenant Cloud (high-volum
 
 - **Core: AGPL-3.0.** Anyone may use, modify and self-host it, including commercially. Anyone who modifies it and offers it to others over a network must share their changes under AGPL.
 - **Self-hosting the full core needs no license key.**
-- **`ee/` folder: commercial license (P4).** It covers white-label, SSO/SAML, the full audit log, advanced roles, the approval workflow, and priority support.
+- **Public feature-placement pledge:** Core email capabilities (unlimited Contacts, unlimited sends, visual/MJML/HTML editor, Campaigns, Segments, Automations, Transactional API, multi-Provider adapters, Suppressions, compliance consent ledgers, MCP server, and CLI) remain permanently AGPL-3.0 and will never be retroactively moved behind a paywall. Commercial licensing applies strictly to organizational governance, enterprise identity/compliance, multi-client white-labeling, and legal AGPL exemptions.
+- **`ee/` folder: commercial license (P4).** Covers end-to-end white-labeling, SSO (SAML 2.0 / OIDC) and SCIM, immutable SIEM-exportable audit logs, granular RBAC, formal multi-step approval workflows, agency billing/rebilling exports, and priority support.
   - Business license: **$599 a year per instance** (up to 3 Organizations), **$1,499 a year for agencies** (up to 15 Organizations, +$75/yr per extra Organization), **Enterprise VPC starting at $4,999 a year** (internal deployment, `ee/`, priority support SLA, and internal AGPL waiver), or separate **Commercial OEM / SaaS redistribution licensing** (custom pricing starting at $10,000 a year for vendors embedding Mailquilt into their own commercial product). Annual, because updates and support cost money every year.
   - Keys are issued as offline signed license keys through the Merchant of Record with graceful degradation (no phone-home required, and core sending never stops if a key expires).
 - **CLA:** contributors keep their copyright but grant Mailquilt the right to relicense their contributions. It's enforced by the CLA Assistant bot on every pull request, and it keeps an AGPL exemption available to sell later.
@@ -94,29 +104,28 @@ All hosted plans run on one horizontally scalable multi-tenant Cloud (high-volum
 
 ## Data policy
 
-The policy P1 ships with.
-
 | Data | Kept |
 | --- | --- |
 | Contacts, Lists, Templates, Campaigns, Campaign statistics, each Contact's engagement summary | As long as the plan is paid |
 | Raw delivery events per recipient (delivered, opened, clicked…) | 13 months, then deleted. Self-hosters set their own window, including "forever" |
 | Everything, after a hosted plan is cancelled | 30 days, read-only with export, then permanently deleted |
-| Security event log | 90 days |
+| Security event log | 90 days today; expanding to configurable `≥ 1 year` before Cloud GA (India DPDPA Rule 6 readiness) |
 
 - Events reference Contacts by ID, never by email address.
-- Release builds send minimal, anonymous, server-side usage telemetry to PostHog US Cloud (no PII, no browser scripts, no IP addresses, no public-page tracking), turned off completely by `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1` (see [docs/telemetry.md](telemetry.md) and [ADR 0024](adr/0024-anonymous-usage-telemetry.md)). The update check is turned off by `DISABLE_UPDATE_CHECK=true`. OpenTelemetry export happens only to an endpoint the admin configures.
+- Release builds send minimal, anonymous, server-side usage telemetry (no PII, no browser scripts, no IP addresses, no public-page tracking), turned off completely by `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1` (see [docs/telemetry.md](telemetry.md) and [ADR 0024](adr/0024-anonymous-usage-telemetry.md)). Prior to Cloud GA, hosted EU Cloud moves telemetry to EU infrastructure (or disables it) to keep the hosted data path 100% EU-resident. The update check is turned off by `DISABLE_UPDATE_CHECK=true`. OpenTelemetry export happens only to an endpoint the admin configures.
 - **Paid launch:** a GDPR data processing agreement (DPA) and a public subprocessor list.
 - **Hosted beta onward:** Terms of Service, Privacy Policy and an Acceptable Use Policy.
 
 ## Launch sequence
 
-1. **End of P1 (`v0.1.0`, shipped 2026-12-18):** open-source release, plus a **free hosted beta** deployed on Hetzner Cloud in parallel with P2 engineering.
-2. **P2 Core (`v0.2.0` – `v0.4.0`, shipped 2026-12-20):** incremental minor releases culminating in the **paid hosted launch (`v0.4.0`)**, once Mailquilt can genuinely replace Sendy, listmonk or Kit: Contact/List management, Tags, Segments, file-export importers, address checks, and deliverability guardrails (`v0.2.0`, shipped 2026-12-19), per-link click reporting, guided Tracking Domains, Events, Incoming Webhooks, Transactional Messages, and Core Automations (`v0.3.0`, shipped 2026-12-19), and priority sending queues, fair Campaign dispatch, Creem billing via Billing Accounts, monthly send-volume metering, and GDPR legal pages (`v0.4.0`, shipped 2026-12-20).
-3. **P2b:** post-launch expansion—Bun 1.5 runtime and dual JIT/AOT Docker images (`v0.5.0`, shipped 2026-12-20), native Mailgun/Postmark/SendGrid providers, three-channel SMTP bounce/complaint feedback, and MillionVerifier/Bouncer address verification (`v0.6.0`, shipped 2026-12-21), 5-provider System Mailer parity, hosted onboarding/lifecycle emails, starter Template and Automation blueprint browsers, top-level `/billing` and `/transactional` workflows, and unified dashboard UX (`v0.7.0`, shipped 2026-12-23), horizontal scaling (`api`/`worker` runtime split, optional Redis backend, PgBouncer & `compose.cloud.yaml`), async `preparing` snapshotting for large Campaigns, OTLP/Prometheus metrics, bounded retention pruning, and broad Postgres/delivery performance work (`v0.8.0`, shipped 2026-12-24), zero-config local disk image storage with S3 sync and broad security/reliability/UX hardening (`v0.8.1`, shipped 2026-12-25), followed by remaining native Provider adapters, content polish, public archive, outbound webhooks, SDK, and ecosystem plugins.
-4. **P3:** Commerce (Shopify and WooCommerce), deliverability tooling and more Integrations.
-5. **P4:** `ee/` features and the self-host Business license.
+1. **End of P1 (`v0.1.0`, shipped 2026-12-18):** open-source release, plus early Docker + PostgreSQL deployment.
+2. **P2 Core (`v0.2.0` – `v0.4.0`, shipped 2026-12-20):** incremental minor releases covering Contact/List management, Tags, Segments, file-export importers, address checks, deliverability guardrails (`v0.2.0`), per-link click reporting, guided Tracking Domains, Events, Incoming Webhooks, Transactional Messages, Core Automations (`v0.3.0`), and priority sending queues, fair Campaign dispatch, Creem Billing Accounts, monthly send-volume metering, and GDPR legal pages (`v0.4.0`).
+3. **P2b (`v0.5.0` – `v1.0.0`, Cloud GA gate):** Bun 1.5 runtime (`v0.5.0`), native Mailgun/Postmark/SendGrid adapters and three-channel SMTP bounce feedback (`v0.6.0`), 5-provider System Mailer parity, starter libraries, and unified dashboard UX (`v0.7.0`), horizontal scaling, Redis/PgBouncer, async large-Campaign snapshotting, and OTLP/Prometheus metrics (`v0.8.0`), zero-config local disk image storage and broad hardening (`v0.8.1`) — followed by **Wave 1** (anti-switch-back deliverability, content, i18n, bot-click, and automation fixes), **Wave 2** (EU-sovereign/fast-start providers, remote MCP + CLI, transactional parity, and PaaS templates), and **Wave 3** (Agency multi-org suite, global privacy compliance, and EU Cloud sovereignty) leading into **Mailquilt Cloud general availability (`v1.0.0`)**.
+4. **P3:** WooCommerce-first Commerce (then Shopify), Postmaster v2 & Deliverability Suite, BYO Inbound Reply Intelligence, and B2B Account Objects.
+5. **P4:** `ee/` commercial governance, offline license keys, Enterprise VPC, and OEM licensing.
 
 ## Hosted infrastructure
 
-- **Mailquilt Cloud runs on Hetzner Cloud** using Docker (Bun 1.5), PostgreSQL, Cloudflare R2 for object storage, and Caddy with `on_demand_tls` gated by Mailquilt's internal `/api/internal/tls-allow` endpoint for verified Organization Tracking Domains ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md)).
+- **Mailquilt Cloud runs on Hetzner Cloud (EU)** using Docker (Bun 1.5), PostgreSQL, and Caddy with `on_demand_tls` gated by Mailquilt's internal `/api/internal/tls-allow` endpoint for verified Organization Tracking Domains ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md)).
+- **EU sovereignty target before Cloud GA:** Replace Cloudflare R2 with **Hetzner Object Storage** (EU S3) and default public signup forms to **self-hosted ALTCHA** (zero US third-party scripts) so Mailquilt Cloud qualifies for strict EU-hosted vetting (`european-alternatives.eu`, `euvetted.com`).
 - **Automation and billing vocabulary** (`Automation`, `Trigger`, `Step`, `Automation Run`, `Event`, `Incoming Webhook`, `Tracking Domain`, `Billing Account`, `Plan`) is settled in [GLOSSARY.md](../GLOSSARY.md) and [ADRs 0025–0028](adr/).
