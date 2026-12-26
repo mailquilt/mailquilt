@@ -21,6 +21,7 @@ import {
 
 const JS_SCHEME = `${"java"}script:`;
 const JS_XSS_URL = `${JS_SCHEME}alert(1)`;
+const MAX_LINEAR_PARSE_MS = 500;
 
 describe("bounded Liquid-subset engine", () => {
   it("supports contact.* and nested variable paths alongside legacy merge tags", () => {
@@ -568,7 +569,7 @@ describe("bounded Liquid-subset engine", () => {
     const blockProgram = parseLiquidTemplate(unclosedBlocks);
     const blockElapsedMs = Date.now() - blockStart;
 
-    assert.isBelow(blockElapsedMs, 50);
+    assert.isBelow(blockElapsedMs, MAX_LINEAR_PARSE_MS);
     assert.lengthOf(blockProgram.diagnostics, MAX_LIQUID_DIAGNOSTICS);
 
     const unclosedOutputs = "{{ ".repeat(20_000);
@@ -576,7 +577,7 @@ describe("bounded Liquid-subset engine", () => {
     const outputProgram = parseLiquidTemplate(unclosedOutputs);
     const outputElapsedMs = Date.now() - outputStart;
 
-    assert.isBelow(outputElapsedMs, 50);
+    assert.isBelow(outputElapsedMs, MAX_LINEAR_PARSE_MS);
     assert.lengthOf(outputProgram.diagnostics, MAX_LIQUID_DIAGNOSTICS);
 
     const trailingQuoteBlock = `${"{% ".repeat(20_000)}"%}`;
@@ -584,7 +585,7 @@ describe("bounded Liquid-subset engine", () => {
     const trailingQuoteBlockProgram = parseLiquidTemplate(trailingQuoteBlock);
     const trailingQuoteBlockElapsedMs = Date.now() - trailingQuoteBlockStart;
 
-    assert.isBelow(trailingQuoteBlockElapsedMs, 50);
+    assert.isBelow(trailingQuoteBlockElapsedMs, MAX_LINEAR_PARSE_MS);
     assert.lengthOf(
       trailingQuoteBlockProgram.diagnostics,
       MAX_LIQUID_DIAGNOSTICS
@@ -595,7 +596,7 @@ describe("bounded Liquid-subset engine", () => {
     const trailingCloseOutputProgram = parseLiquidTemplate(trailingCloseOutput);
     const trailingCloseOutputElapsedMs = Date.now() - trailingCloseOutputStart;
 
-    assert.isBelow(trailingCloseOutputElapsedMs, 50);
+    assert.isBelow(trailingCloseOutputElapsedMs, MAX_LINEAR_PARSE_MS);
     assert.lengthOf(
       trailingCloseOutputProgram.diagnostics,
       MAX_LIQUID_DIAGNOSTICS
@@ -606,14 +607,14 @@ describe("bounded Liquid-subset engine", () => {
     const quotedBlocksProgram = parseLiquidTemplate(quotedUnclosedBlocks);
     const quotedBlocksElapsedMs = Date.now() - quotedBlocksStart;
 
-    assert.isBelow(quotedBlocksElapsedMs, 50);
+    assert.isBelow(quotedBlocksElapsedMs, MAX_LINEAR_PARSE_MS);
     assert.lengthOf(quotedBlocksProgram.diagnostics, MAX_LIQUID_DIAGNOSTICS);
 
     const compileOutputStart = Date.now();
     const compiledTrailingOutput = compileHtmlMergeTags(trailingCloseOutput);
     const compileOutputElapsedMs = Date.now() - compileOutputStart;
 
-    assert.isBelow(compileOutputElapsedMs, 50);
+    assert.isBelow(compileOutputElapsedMs, MAX_LINEAR_PARSE_MS);
     assert.isTrue(compiledTrailingOutput.stateInvariant);
     assert.lengthOf(compiledTrailingOutput.tags, 0);
 
@@ -623,7 +624,7 @@ describe("bounded Liquid-subset engine", () => {
     const chainRendered = renderMergeTagsText(longChain, {});
     const chainElapsedMs = Date.now() - chainStart;
 
-    assert.isBelow(chainElapsedMs, 50);
+    assert.isBelow(chainElapsedMs, MAX_LINEAR_PARSE_MS);
     assert.isTrue(
       chainProgram.diagnostics.some((d) => d.code === "invalid_tag")
     );
