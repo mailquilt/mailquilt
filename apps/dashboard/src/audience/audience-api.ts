@@ -897,7 +897,7 @@ export const useContactImportVerificationEstimate = (
     ],
   });
 
-const IMPORT_POLL_INTERVAL_MS = 1500;
+export const IMPORT_POLL_INTERVAL_MS = 1500;
 
 /**
  * Fetches one Contact CSV import job and polls while it is `queued` or

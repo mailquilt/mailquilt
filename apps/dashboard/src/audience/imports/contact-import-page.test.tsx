@@ -1,10 +1,16 @@
 import { ContactImportIdSchema, Organization } from "@repo/domain";
 import type { ContactImportId } from "@repo/domain";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { authClient } from "../../auth/auth-client.ts";
 import {
@@ -12,6 +18,7 @@ import {
   renderWithOrganizations,
 } from "../../organizations/test-organizations.tsx";
 import { server } from "../../test-setup.ts";
+import { IMPORT_POLL_INTERVAL_MS } from "../audience-api.ts";
 import { ContactImportPage } from "./contact-import-page.tsx";
 import { decodeContactImportSearch } from "./contact-import-search.ts";
 
@@ -190,6 +197,7 @@ const preventAnchorNav = (event: MouseEvent) => {
 describe("Contact import page", () => {
   beforeEach(() => {
     server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(
         "*/api/organizations/:organizationId/contact-imports/:importId/verification-estimate",
         () => HttpResponse.json(DISABLED_ESTIMATE)
@@ -218,12 +226,16 @@ describe("Contact import page", () => {
     );
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("guides through Mailchimp ZIP selection, detected files, opt-out toggle, pre-mapped tags, and completed flush summary", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     let uploadedPlatform: string | null = null;
     let startPayload: unknown;
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -332,6 +344,9 @@ describe("Contact import page", () => {
       screen.getByRole("button", { name: "Start import (15 rows)" })
     );
 
+    await screen.findByRole("heading", { name: "5 of 15 rows processed" });
+    await act(() => vi.advanceTimersByTimeAsync(IMPORT_POLL_INTERVAL_MS));
+
     const progressHeading = await screen.findByRole("heading", {
       name: "15 of 15 rows processed",
     });
@@ -381,7 +396,6 @@ describe("Contact import page", () => {
       vi.fn<(importId: ContactImportId | undefined) => void>();
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -456,7 +470,6 @@ describe("Contact import page", () => {
     let startPayload: unknown;
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -549,7 +562,6 @@ describe("Contact import page", () => {
     };
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -609,7 +621,6 @@ describe("Contact import page", () => {
 
   it("shows server detail banners for InvalidCsvFile and InvalidContactImportMapping errors", async () => {
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -692,7 +703,6 @@ describe("Contact import page", () => {
     let uploadCalls = 0;
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -769,7 +779,6 @@ describe("Contact import page", () => {
     }));
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json(manyLists)
       ),
@@ -849,10 +858,10 @@ describe("Contact import page", () => {
   });
 
   it("shows progress and skipped-row errors with retry, and stops polling on terminal 4xx errors", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     let pollCount = 0;
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -916,6 +925,9 @@ describe("Contact import page", () => {
 
     fireEvent.click(startButton);
 
+    await screen.findByRole("heading", { name: "1 of 3 rows processed" });
+    await act(() => vi.advanceTimersByTimeAsync(IMPORT_POLL_INTERVAL_MS));
+
     await expect(
       screen.findByText(/This import is no longer available/u)
     ).resolves.toBeTruthy();
@@ -924,15 +936,16 @@ describe("Contact import page", () => {
         selector: ":not(.sr-only)",
       })
     ).resolves.toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(IMPORT_POLL_INTERVAL_MS * 2));
     expect(pollCount).toBe(1);
   });
 
   it("refreshes skipped rows when skippedCount grows and handles partial failure", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     let getJobCalls = 0;
     let skippedCalls = 0;
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -1028,6 +1041,9 @@ describe("Contact import page", () => {
 
     fireEvent.click(startButton);
 
+    await screen.findByRole("heading", { name: "2 of 3 rows processed" });
+    await act(() => vi.advanceTimersByTimeAsync(IMPORT_POLL_INTERVAL_MS));
+
     await expect(
       screen.findByText("Database connection interrupted.")
     ).resolves.toBeTruthy();
@@ -1040,7 +1056,6 @@ describe("Contact import page", () => {
     let startPayload: unknown;
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -1178,7 +1193,6 @@ describe("Contact import page", () => {
     };
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([])
       ),
@@ -1290,11 +1304,7 @@ describe("Contact import page", () => {
 
     fireEvent.click(startButton);
 
-    await screen.findByRole(
-      "heading",
-      { name: "3 of 3 rows processed" },
-      { timeout: 4000 }
-    );
+    await screen.findByRole("heading", { name: "3 of 3 rows processed" });
 
     expect(startPayload).toStrictEqual({
       mapping: { emailColumn: 0, fields: {}, tagsColumn: 2 },
@@ -1313,7 +1323,6 @@ describe("Contact import page", () => {
     };
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -1463,7 +1472,6 @@ describe("Contact import page", () => {
     };
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -1575,11 +1583,7 @@ describe("Contact import page", () => {
 
     fireEvent.click(startButton);
 
-    await screen.findByRole(
-      "heading",
-      { name: "3 of 3 rows processed" },
-      { timeout: 4000 }
-    );
+    await screen.findByRole("heading", { name: "3 of 3 rows processed" });
 
     expect(startPayload).toStrictEqual({
       listIds: [NEWS.id],
@@ -1591,7 +1595,6 @@ describe("Contact import page", () => {
     let failList = true;
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -1671,7 +1674,6 @@ describe("Contact import page", () => {
     document.addEventListener("click", preventAnchorNav, true);
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -1755,7 +1757,6 @@ describe("Contact import page", () => {
     document.addEventListener("click", preventAnchorNav, true);
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -1873,7 +1874,6 @@ describe("Contact import page", () => {
     };
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -1979,7 +1979,6 @@ describe("Contact import page", () => {
     };
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS, doubleOptInList])
       ),
@@ -2045,7 +2044,6 @@ describe("Contact import page", () => {
 
   it("shows pending confirmation counts on completed imports and hides the row when zero", async () => {
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -2084,7 +2082,6 @@ describe("Contact import page", () => {
     let deletedId: string | undefined;
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -2147,7 +2144,6 @@ describe("Contact import page", () => {
     let pendingDiscarded = false;
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -2215,7 +2211,6 @@ describe("Contact import page", () => {
 
   it("shows a clear message when discarding an import that was already started", async () => {
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
@@ -2261,7 +2256,6 @@ describe("Contact import page", () => {
     let suppressionTotal = 0;
 
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),

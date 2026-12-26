@@ -24,7 +24,10 @@ import {
   MailAddress,
   SenderNameInput,
 } from "../providers/provider-connection.ts";
-import { noNulCharacters } from "../shared/no-nul-characters.ts";
+import {
+  noNulCharacters,
+  noNulCharactersInJson,
+} from "../shared/no-nul-characters.ts";
 import {
   MAX_TEMPLATE_CONTENT_BYTES,
   TemplateDocument,
@@ -457,7 +460,9 @@ export type AutomationDraft = typeof AutomationDraftSchema.Type;
 export const AutomationTriggerContextSchema = Schema.Struct({
   eventName: Schema.optionalKey(Schema.String),
   eventProperties: Schema.optionalKey(
-    Schema.Record(Schema.String, EventPropertyValueSchema)
+    Schema.Record(Schema.String, EventPropertyValueSchema).check(
+      noNulCharactersInJson
+    )
   ),
   fieldKey: Schema.optionalKey(Schema.String),
   kind: Schema.optionalKey(Schema.String),

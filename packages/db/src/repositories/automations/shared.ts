@@ -40,6 +40,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Schema } from "effect";
 
+import { makeJsonbCodec } from "../../helpers/jsonb-codec.ts";
 import {
   automations,
   automationStepCounts,
@@ -57,27 +58,29 @@ export const decodeAutomationSummary =
 
 const decodeAutomationVersion = Schema.decodeUnknownEffect(AutomationVersion);
 
-export const decodeAutomationTrigger = Schema.decodeUnknownEffect(
-  AutomationTriggerSchema
-);
+const AutomationTriggerJson = makeJsonbCodec(AutomationTriggerSchema);
 
-const AutomationStepsJson = Schema.toCodecJson(
+const AutomationStepsJson = makeJsonbCodec(
   AutomationDraftSchema.fields.definition.fields.steps
 );
 
-const AutomationDefinitionJson = Schema.toCodecJson(
+const AutomationDefinitionJson = makeJsonbCodec(
   AutomationDraftSchema.fields.definition
 );
 
-export const encodeAutomationStepsJson =
-  Schema.encodeEffect(AutomationStepsJson);
-
-export const encodeAutomationDefinitionJson = Schema.encodeEffect(
-  AutomationDefinitionJson
+const AutomationTriggerContextJson = makeJsonbCodec(
+  AutomationTriggerContextSchema
 );
 
-export const decodeAutomationSteps =
-  Schema.decodeUnknownEffect(AutomationStepsJson);
+export const decodeAutomationTrigger = AutomationTriggerJson.decode;
+
+export const encodeAutomationTriggerJson = AutomationTriggerJson.encode;
+
+export const encodeAutomationStepsJson = AutomationStepsJson.encode;
+
+export const encodeAutomationDefinitionJson = AutomationDefinitionJson.encode;
+
+export const decodeAutomationSteps = AutomationStepsJson.decode;
 
 export const decodeNormalizedSteps = Schema.decodeUnknownEffect(
   Schema.Array(AutomationStepSchema)
@@ -100,9 +103,7 @@ export const decodeAutomationSimulationResult = Schema.decodeUnknownEffect(
   AutomationSimulationResult
 );
 
-export const decodeAutomationDefinition = Schema.decodeUnknownEffect(
-  AutomationDefinitionJson
-);
+export const decodeAutomationDefinition = AutomationDefinitionJson.decode;
 
 export const decodeNormalizedDefinition = Schema.decodeUnknownEffect(
   AutomationDefinitionSchema
@@ -116,9 +117,11 @@ export const decodeAutomationRunStatus = Schema.decodeUnknownEffect(
   AutomationRunStatusSchema
 );
 
-export const decodeAutomationTriggerContext = Schema.decodeUnknownEffect(
-  AutomationTriggerContextSchema
-);
+export const decodeAutomationTriggerContext =
+  AutomationTriggerContextJson.decode;
+
+export const encodeAutomationTriggerContextJson =
+  AutomationTriggerContextJson.encode;
 
 export const decodeContactFieldType = Schema.decodeUnknownEffect(
   ContactFieldTypeSchema
@@ -345,6 +348,10 @@ export const persistPublishedVersion = (
       input.draft.steps
     ).pipe(Effect.orDie);
 
+    const encodedTrigger = yield* encodeAutomationTriggerJson(
+      input.draft.trigger
+    ).pipe(Effect.orDie);
+
     yield* db
       .insert(automationVersions)
       .values({
@@ -353,7 +360,7 @@ export const persistPublishedVersion = (
         id: input.versionId,
         organizationId: input.organization,
         steps: encodedSteps,
-        trigger: input.draft.trigger,
+        trigger: encodedTrigger,
         versionNumber,
       })
       .pipe(Effect.orDie);

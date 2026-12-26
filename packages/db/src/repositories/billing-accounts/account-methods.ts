@@ -82,7 +82,7 @@ const isOrganizationRankReadOnly = (
     status !== "beta" &&
     rankIndex >= organizationLimit);
 
-const buildCurrentOrgUsagePayload = (input: {
+export const buildCurrentOrgUsagePayload = (input: {
   readonly combinedAllowance: number;
   readonly combinedSentCount: number | null;
   readonly effectiveAllowance: number;
@@ -103,8 +103,9 @@ const buildCurrentOrgUsagePayload = (input: {
       combinedAllowance: null,
       combinedSentCount: null,
       combinedSoftBufferLimit: null,
-      highVolumeVerificationRequestedAt:
-        input.highVolumeVerificationRequestedAt,
+      highVolumeVerificationRequestedAt: input.isBillingAccountOwner
+        ? input.highVolumeVerificationRequestedAt
+        : null,
       monthlyAllowance: input.combinedAllowance,
       organizationBreakdown: null,
       periodEnd: input.periodEndUtc,
@@ -128,7 +129,9 @@ const buildCurrentOrgUsagePayload = (input: {
     combinedSoftBufferLimit: input.isBillingAccountOwner
       ? softBufferLimitFor(input.combinedAllowance)
       : null,
-    highVolumeVerificationRequestedAt: input.highVolumeVerificationRequestedAt,
+    highVolumeVerificationRequestedAt: input.isBillingAccountOwner
+      ? input.highVolumeVerificationRequestedAt
+      : null,
     monthlyAllowance: input.effectiveAllowance,
     organizationBreakdown: input.organizationBreakdown,
     periodEnd: input.periodEndUtc,

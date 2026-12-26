@@ -83,6 +83,7 @@ export type EndpointMatrixEntry =
     }
   | {
       readonly access: "session-only";
+      readonly billingAccountOwnerOnly?: true;
       readonly call: EndpointMatrixCall;
       readonly role?: Role;
     }
@@ -1900,6 +1901,7 @@ export const ENDPOINT_MATRIX = {
   },
   "POST /api/organizations/:organizationId/billing/checkout": {
     access: "session-only",
+    billingAccountOwnerOnly: true,
     role: "owner",
     call: (client, { organizationId }) =>
       client.billing.createCheckout({
@@ -1909,6 +1911,7 @@ export const ENDPOINT_MATRIX = {
   },
   "POST /api/organizations/:organizationId/billing/portal": {
     access: "session-only",
+    billingAccountOwnerOnly: true,
     role: "owner",
     call: (client, { organizationId }) =>
       client.billing.createPortal({ params: { organizationId } }),
@@ -1916,6 +1919,7 @@ export const ENDPOINT_MATRIX = {
   "POST /api/organizations/:organizationId/billing/high-volume-verification-request":
     {
       access: "session-only",
+      billingAccountOwnerOnly: true,
       role: "owner",
       call: (client, { organizationId }) =>
         client.billing.requestHighVolumeVerification({
@@ -1924,12 +1928,14 @@ export const ENDPOINT_MATRIX = {
     },
   "POST /api/organizations/:organizationId/billing/extend-trial": {
     access: "session-only",
+    billingAccountOwnerOnly: true,
     role: "owner",
     call: (client, { organizationId }) =>
       client.billing.extendTrial({ params: { organizationId } }),
   },
   "PUT /api/organizations/:organizationId/billing/plan": {
     access: "session-only",
+    billingAccountOwnerOnly: true,
     role: "owner",
     call: (client, { organizationId }) =>
       client.billing.updatePlan({
@@ -2012,6 +2018,38 @@ export const tenantEndpointMatrixEntries = () => {
   }
 
   return entries;
+};
+
+export const billingMutationEndpointsInContract = () => {
+  const endpoints: string[] = [];
+
+  HttpApi.reflect(MailquiltApi, {
+    onEndpoint: ({ endpoint }) => {
+      if (
+        endpoint.method !== "GET" &&
+        endpoint.path.startsWith("/api/organizations/:organizationId/billing")
+      ) {
+        endpoints.push(`${endpoint.method} ${endpoint.path}`);
+      }
+    },
+    onGroup: () => null,
+  });
+
+  return endpoints.toSorted();
+};
+
+export const billingAccountOwnerOnlyEntries = () => {
+  const entries: (readonly [string, EndpointMatrixEntry])[] = [];
+
+  for (const [key, entry] of Object.entries<EndpointMatrixEntry>(
+    ENDPOINT_MATRIX
+  )) {
+    if (entry.access === "session-only" && entry.billingAccountOwnerOnly) {
+      entries.push([key, entry]);
+    }
+  }
+
+  return entries.toSorted(([a], [b]) => a.localeCompare(b));
 };
 
 export interface SeedEndpointMatrixTargetOptions {

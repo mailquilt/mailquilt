@@ -1,0 +1,447 @@
+import { assert, layer } from "@effect/vitest";
+import { API_KEY_SCOPES, ContactEmail, DomainName } from "@repo/domain";
+import type {
+  OrganizationBilling,
+  OrganizationId,
+  PlanVolumeLimitReached,
+} from "@repo/domain";
+import { DateTime, Effect } from "effect";
+import { SqlClient } from "effect/sql";
+
+import {
+  clientWithApiKey,
+  inviteAndJoin,
+  signUpVerified,
+  uniqueEmail,
+} from "./accounts.ts";
+import type { signedInClient } from "./accounts.ts";
+import {
+  CREEM_CONFIG,
+  makeFakeCreemProvider,
+  postCreemWebhook,
+} from "./creem-helpers.ts";
+import {
+  billingAccountOwnerOnlyEntries,
+  billingMutationEndpointsInContract,
+  seedEndpointMatrixTarget,
+} from "./endpoint-matrix.ts";
+import { makeTestApp } from "./harness.ts";
+import { addReadySendingDomain } from "./ready-sending-domain.ts";
+
+type Client = Effect.Success<typeof signedInClient>;
+
+const setUpAgencyClientOrg = (
+  owner: Client,
+  name: string,
+  domainName: string
+) =>
+  Effect.gen(function* setupOrg() {
+    const org = yield* owner.organizations.create({ payload: { name } });
+    const params = { organizationId: org.id };
+
+    yield* owner.organizations.updatePostalAddress({
+      params,
+      payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
+    });
+
+    const domain = DomainName.make(domainName);
+    yield* addReadySendingDomain({ client: owner, params }, domain);
+
+    const connection = yield* owner.providerConnections.create({
+      params,
+      payload: {
+        from: { email: `news@${domain}`, name },
+        name: "SMTP",
+        provider: "smtp",
+        smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+      },
+    });
+
+    const list = yield* owner.lists.create({
+      params,
+      payload: { doubleOptIn: false, name: "Subscribers" },
+    });
+
+    yield* owner.contacts.create({
+      params,
+      payload: {
+        email: ContactEmail.make(uniqueEmail()),
+        listIds: [list.id],
+      },
+    });
+
+    return { connection, domain, list, org, params };
+  });
+
+const seedUsageRow = (input: {
+  readonly alert100SentAt: Date | null;
+  readonly alert80SentAt: Date | null;
+  readonly billingAccountId: string;
+  readonly organizationId: OrganizationId;
+  readonly periodEnd: DateTime.Utc;
+  readonly periodStart: DateTime.Utc;
+  readonly sentCount: number;
+}) =>
+  Effect.gen(function* upsertUsageRow() {
+    const sql = yield* SqlClient.SqlClient;
+    const periodStartDate = DateTime.toDateUtc(input.periodStart);
+    const periodEndDate = DateTime.toDateUtc(input.periodEnd);
+
+    yield* sql`
+      insert into billing_usage_periods (
+        billing_account_id,
+        organization_id,
+        period_start,
+        period_end,
+        sent_count,
+        alert_80_sent_at,
+        alert_100_sent_at
+      )
+      values (
+        ${input.billingAccountId},
+        ${input.organizationId},
+        ${periodStartDate},
+        ${periodEndDate},
+        ${input.sentCount},
+        ${input.alert80SentAt},
+        ${input.alert100SentAt}
+      )
+      on conflict (billing_account_id, organization_id, period_start)
+      do update set
+        sent_count = excluded.sent_count,
+        alert_80_sent_at = excluded.alert_80_sent_at,
+        alert_100_sent_at = excluded.alert_100_sent_at
+    `;
+  });
+
+const assertOwnerBillingView = (
+  billing: OrganizationBilling,
+  expected: {
+    readonly combinedAllowance: number;
+    readonly combinedSentCount: number;
+    readonly organizationIds: readonly OrganizationId[];
+  }
+) => {
+  assert.strictEqual(billing.billingAccount?.isBillingAccountOwner, true);
+  assert.isNotNull(billing.billingAccount?.ownerUserId);
+  assert.strictEqual(
+    billing.billingAccount?.organizationCount,
+    expected.organizationIds.length
+  );
+  assert.isNotNull(billing.usage?.alert80SentAt);
+  assert.isNotNull(billing.usage?.alert100SentAt);
+  assert.strictEqual(
+    billing.usage?.combinedAllowance,
+    expected.combinedAllowance
+  );
+  assert.strictEqual(
+    billing.usage?.combinedSentCount,
+    expected.combinedSentCount
+  );
+  assert.deepStrictEqual(
+    (billing.usage?.organizationBreakdown ?? [])
+      .map((entry) => entry.organizationId)
+      .toSorted(),
+    [...expected.organizationIds].toSorted()
+  );
+};
+
+const assertRedactedClientBillingView = (
+  billing: OrganizationBilling,
+  orgId: OrganizationId,
+  expectedSentCount: number
+) => {
+  const account = billing.billingAccount;
+  const { usage } = billing;
+
+  assert.isNotNull(account);
+  assert.isNotNull(usage);
+
+  assert.strictEqual(account?.isBillingAccountOwner, false);
+  assert.isNull(account?.ownerUserId);
+  assert.strictEqual(account?.organizationCount, 1);
+  assert.strictEqual(account?.organizationLimit, 1);
+  assert.strictEqual(account?.extraBurstBlocks, 0);
+  assert.strictEqual(account?.extraOrganizations, 0);
+  assert.strictEqual(account?.extraVolumeBlocks, 0);
+  assert.isNull(account?.firstSendAt);
+  assert.isNull(account?.highVolumeVerificationRequestedAt);
+  assert.isNull(account?.highVolumeVerifiedAt);
+
+  assert.isNull(usage?.alert80SentAt);
+  assert.isNull(usage?.alert100SentAt);
+  assert.isNull(usage?.combinedAllowance);
+  assert.isNull(usage?.combinedSentCount);
+  assert.isNull(usage?.combinedSoftBufferLimit);
+  assert.isNull(usage?.highVolumeVerificationRequestedAt);
+  assert.strictEqual(usage?.sentCount, expectedSentCount);
+  assert.deepStrictEqual(
+    (usage?.organizationBreakdown ?? []).map((entry) => entry.organizationId),
+    [orgId]
+  );
+};
+
+const assertRedactedAccountCapError = (
+  error: { readonly _tag: string } | PlanVolumeLimitReached
+) => {
+  assert.strictEqual(error._tag, "PlanVolumeLimitReached");
+
+  if (error._tag === "PlanVolumeLimitReached" && "scope" in error) {
+    assert.strictEqual(error.scope, "account");
+    assert.isNull(error.allowance);
+    assert.isNull(error.limit);
+    assert.isNull(error.sentCount);
+  }
+};
+
+layer(
+  makeTestApp({
+    billingProvider: makeFakeCreemProvider(),
+    hosted: true,
+    publicPagesUrl: "https://pages.mailquilt.test",
+  }),
+  { timeout: "2 minutes" }
+)("Billing Account non-owner Agency isolation matrix", (test) => {
+  test.effect(
+    "covers every mutating tenant billing endpoint in MailquiltApi and enforces full isolation for a non-billing-owner Agency client-org owner and an Org API key",
+    () =>
+      Effect.gen(function* verifyAgencyNonOwnerIsolationMatrix() {
+        const contractMutations = billingMutationEndpointsInContract();
+        const matrixEntries = billingAccountOwnerOnlyEntries();
+
+        assert.isAbove(contractMutations.length, 0);
+        assert.deepStrictEqual(
+          matrixEntries.map(([key]) => key),
+          contractMutations
+        );
+
+        const agencyOwner = yield* signUpVerified(uniqueEmail());
+        const sql = yield* SqlClient.SqlClient;
+
+        const org1 = yield* setUpAgencyClientOrg(
+          agencyOwner,
+          "Agency Matrix Client One",
+          "agency-matrix-one.example"
+        );
+
+        const initial = yield* agencyOwner.billing.get({ params: org1.params });
+        const billingAccountId = initial.billingAccount?.id;
+
+        if (billingAccountId === undefined) {
+          return yield* Effect.die(new Error("Missing billingAccountId"));
+        }
+
+        const agencyWebhook = yield* postCreemWebhook({
+          eventType: "checkout.completed",
+          id: "evt_isolation_matrix_agency_1",
+          object: {
+            customer: { id: "cust_isolation_matrix_agency" },
+            metadata: { billingAccountId },
+            product: { id: CREEM_CONFIG.products.agencyMonthly },
+            subscription: { id: "sub_isolation_matrix_agency" },
+          },
+        });
+
+        assert.strictEqual(agencyWebhook.status, 200);
+
+        const org2 = yield* setUpAgencyClientOrg(
+          agencyOwner,
+          "Agency Matrix Client Two",
+          "agency-matrix-two.example"
+        );
+
+        const { client: clientOrgOwner } = yield* inviteAndJoin(
+          agencyOwner,
+          org1.org.id,
+          "owner"
+        );
+
+        const org1ApiKey = yield* agencyOwner.apiKeys.create({
+          params: org1.params,
+          payload: {
+            name: "Agency Client One Full Key",
+            scopes: [...API_KEY_SCOPES],
+          },
+        });
+
+        const org1ApiKeyClient = yield* clientWithApiKey(org1ApiKey.token);
+
+        const alertTimestamp = new Date("2026-12-10T12:00:00.000Z");
+
+        yield* sql`
+          update billing_accounts
+          set
+            extra_burst_blocks = 1,
+            extra_organizations = 2,
+            extra_volume_blocks = 1,
+            first_send_at = ${alertTimestamp},
+            high_volume_verification_requested_at = ${alertTimestamp},
+            high_volume_verified_at = ${alertTimestamp}
+          where id = ${billingAccountId}
+        `;
+
+        const ownerBeforeUsage = yield* agencyOwner.billing.get({
+          params: org1.params,
+        });
+
+        if (ownerBeforeUsage.usage === null) {
+          return yield* Effect.die(new Error("Expected agency usage"));
+        }
+
+        const { periodEnd, periodStart } = ownerBeforeUsage.usage;
+        const { combinedAllowance } = ownerBeforeUsage.usage;
+
+        if (combinedAllowance === null) {
+          return yield* Effect.die(new Error("Expected combinedAllowance"));
+        }
+
+        const softLimit = ownerBeforeUsage.usage.combinedSoftBufferLimit;
+
+        if (softLimit === null) {
+          return yield* Effect.die(
+            new Error("Expected combinedSoftBufferLimit")
+          );
+        }
+
+        yield* seedUsageRow({
+          alert100SentAt: alertTimestamp,
+          alert80SentAt: alertTimestamp,
+          billingAccountId,
+          organizationId: org1.org.id,
+          periodEnd,
+          periodStart,
+          sentCount: 250_000,
+        });
+
+        yield* seedUsageRow({
+          alert100SentAt: null,
+          alert80SentAt: null,
+          billingAccountId,
+          organizationId: org2.org.id,
+          periodEnd,
+          periodStart,
+          sentCount: softLimit - 250_000,
+        });
+
+        const ownerBilling = yield* agencyOwner.billing.get({
+          params: org1.params,
+        });
+
+        assertOwnerBillingView(ownerBilling, {
+          combinedAllowance,
+          combinedSentCount: softLimit,
+          organizationIds: [org1.org.id, org2.org.id],
+        });
+
+        const clientBilling = yield* clientOrgOwner.billing.get({
+          params: org1.params,
+        });
+
+        assertRedactedClientBillingView(clientBilling, org1.org.id, 250_000);
+
+        const apiKeyBillingErr = yield* org1ApiKeyClient.billing
+          .get({ params: org1.params })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(apiKeyBillingErr._tag, "SignInRequired");
+
+        const campaign = yield* agencyOwner.campaigns.create({
+          params: org1.params,
+          payload: {
+            excludedListIds: [],
+            from: { email: `news@${org1.domain}`, name: "Agency Matrix One" },
+            html: "<p>Cap check</p>",
+            listIds: [org1.list.id],
+            providerConnectionId: org1.connection.id,
+            subject: "Cap check",
+          },
+        });
+
+        const ownerCampaignBlocked = yield* agencyOwner.campaigns
+          .send({
+            params: { campaignId: campaign.id, organizationId: org1.org.id },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(ownerCampaignBlocked._tag, "PlanVolumeLimitReached");
+
+        if (ownerCampaignBlocked._tag === "PlanVolumeLimitReached") {
+          assert.strictEqual(ownerCampaignBlocked.scope, "account");
+          assert.strictEqual(ownerCampaignBlocked.allowance, combinedAllowance);
+          assert.strictEqual(ownerCampaignBlocked.limit, combinedAllowance);
+          assert.strictEqual(ownerCampaignBlocked.sentCount, softLimit);
+        }
+
+        const [
+          clientCampaignBlocked,
+          apiKeyCampaignBlocked,
+          clientTrxBlocked,
+          apiKeyTrxBlocked,
+        ] = yield* Effect.all([
+          clientOrgOwner.campaigns
+            .send({
+              params: { campaignId: campaign.id, organizationId: org1.org.id },
+            })
+            .pipe(Effect.flip),
+          org1ApiKeyClient.campaigns
+            .send({
+              params: { campaignId: campaign.id, organizationId: org1.org.id },
+            })
+            .pipe(Effect.flip),
+          clientOrgOwner.transactional
+            .send({
+              headers: {},
+              params: org1.params,
+              payload: {
+                html: "<p>Client trx cap</p>",
+                subject: "Client trx cap",
+                to: ContactEmail.make(uniqueEmail()),
+              },
+            })
+            .pipe(Effect.flip),
+          org1ApiKeyClient.transactional
+            .send({
+              headers: {},
+              params: org1.params,
+              payload: {
+                html: "<p>API key trx cap</p>",
+                subject: "API key trx cap",
+                to: ContactEmail.make(uniqueEmail()),
+              },
+            })
+            .pipe(Effect.flip),
+        ]);
+
+        assertRedactedAccountCapError(clientCampaignBlocked);
+        assertRedactedAccountCapError(apiKeyCampaignBlocked);
+        assertRedactedAccountCapError(clientTrxBlocked);
+        assertRedactedAccountCapError(apiKeyTrxBlocked);
+
+        const matrixTarget = yield* seedEndpointMatrixTarget(agencyOwner, {
+          organizationId: org1.org.id,
+        });
+
+        for (const [endpointKey, entry] of matrixEntries) {
+          const clientOwnerErr = yield* entry
+            .call(clientOrgOwner, matrixTarget)
+            .pipe(Effect.flip);
+
+          assert.strictEqual(
+            clientOwnerErr._tag,
+            "InsufficientRole",
+            `${endpointKey} must refuse a non-billing-owner client-org owner with InsufficientRole`
+          );
+
+          const apiKeyErr = yield* entry
+            .call(org1ApiKeyClient, matrixTarget)
+            .pipe(Effect.flip);
+
+          assert.strictEqual(
+            apiKeyErr._tag,
+            "SignInRequired",
+            `${endpointKey} must refuse an Org API key with SignInRequired`
+          );
+        }
+      })
+  );
+});

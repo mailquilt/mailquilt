@@ -9,7 +9,12 @@ import {
   SendDeferred,
 } from "@repo/core";
 import type { QueueMessage, SendCampaignBatch } from "@repo/core";
-import { QueueInbox, SesOutbox, SmtpOutbox } from "@repo/core/testing";
+import {
+  PostmarkOutbox,
+  QueueInbox,
+  SesOutbox,
+  SmtpOutbox,
+} from "@repo/core/testing";
 import { SendFailed } from "@repo/domain";
 import type { CampaignId, OrganizationId } from "@repo/domain";
 import {
@@ -20,6 +25,7 @@ import {
   Exit,
   Layer,
   pipe,
+  Redacted,
   Ref,
 } from "effect";
 import { SqlClient } from "effect/sql";
@@ -46,6 +52,14 @@ const SMTP_CONNECTION = {
   smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
 } as const;
 
+const POSTMARK_CONNECTION = {
+  credentials: { serverToken: Redacted.make("pm-sliding-window-token") },
+  from: { email: "hello@acme.example" },
+  name: "Postmark HTTP",
+  postmark: { messageStream: "broadcast", streamType: "broadcast" },
+  provider: "postmark",
+} as const;
+
 const nextDispatchBatchOf = (campaignId: CampaignId) =>
   Effect.gen(function* readCursor() {
     const sql = yield* SqlClient.SqlClient;
@@ -59,7 +73,13 @@ const nextDispatchBatchOf = (campaignId: CampaignId) =>
     return row?.next_dispatch_batch;
   });
 
-const setupSmtpOrganization = (name: string) =>
+const setupOrganization = (
+  name: string,
+  payload:
+    | typeof SMTP_CONNECTION
+    | typeof POSTMARK_CONNECTION
+    | typeof SES_ACCOUNT
+) =>
   Effect.gen(function* setupOrg() {
     const client = yield* adminClient;
 
@@ -78,52 +98,29 @@ const setupSmtpOrganization = (name: string) =>
     const [, connection, list] = yield* Effect.all(
       [
         addReadySendingDomain(owner),
-        client.providerConnections.create({
-          params,
-          payload: SMTP_CONNECTION,
-        }),
+        client.providerConnections.create({ params, payload }),
         newList(owner, `${name} Subscribers`),
       ],
       { concurrency: 3 }
     );
 
-    return { ...owner, connection, list };
+    return { ...owner, connection, connectionId: connection.id, list };
   });
 
-const setupSesOrganization = (name: string) =>
-  Effect.gen(function* setupSesOrg() {
-    const client = yield* adminClient;
+const setupSmtpOrganization = (name: string) =>
+  setupOrganization(name, SMTP_CONNECTION);
 
-    const organization = yield* client.organizations.create({
-      payload: { name },
-    });
-
-    const params = { organizationId: organization.id };
-    const owner = { client, params };
-
-    yield* client.organizations.updatePostalAddress({
-      params,
-      payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
-    });
-
-    const [, connection, list] = yield* Effect.all(
-      [
-        addReadySendingDomain(owner),
-        client.providerConnections.create({
-          params,
-          payload: SES_ACCOUNT,
-        }),
-        newList(owner, `${name} Subscribers`),
-      ],
-      { concurrency: 3 }
-    );
-
-    return { ...owner, connectionId: connection.id, list };
-  });
-
-const seedSmtpOrganization = (name: string, prefix: string, count: number) =>
+const seedOrganization = (
+  name: string,
+  prefix: string,
+  count: number,
+  payload:
+    | typeof SMTP_CONNECTION
+    | typeof POSTMARK_CONNECTION
+    | typeof SES_ACCOUNT
+) =>
   Effect.gen(function* seedOrg() {
-    const owner = yield* setupSmtpOrganization(name);
+    const owner = yield* setupOrganization(name, payload);
 
     yield* seedSubscribedContacts(
       owner.params.organizationId,
@@ -135,23 +132,20 @@ const seedSmtpOrganization = (name: string, prefix: string, count: number) =>
     return owner;
   });
 
-type SeededSmtpOrganization = Effect.Success<
-  ReturnType<typeof setupSmtpOrganization>
->;
+const seedSmtpOrganization = (name: string, prefix: string, count: number) =>
+  seedOrganization(name, prefix, count, SMTP_CONNECTION);
 
-type SeededSesOrganization = Effect.Success<
-  ReturnType<typeof setupSesOrganization>
->;
+type SeededOrganization = Effect.Success<ReturnType<typeof setupOrganization>>;
 
 const SlidingWindowFixtures = Context.Service<{
-  readonly cancelOrg: SeededSmtpOrganization;
-  readonly concurrentOrg: SeededSmtpOrganization;
-  readonly largeOrg: SeededSmtpOrganization;
-  readonly pauseResumeOrg: SeededSmtpOrganization;
-  readonly retryOrg: SeededSmtpOrganization;
-  readonly sampleOrg: SeededSesOrganization;
-  readonly smallOrg: SeededSmtpOrganization;
-  readonly twentyBatchOrg: SeededSmtpOrganization;
+  readonly cancelOrg: SeededOrganization;
+  readonly concurrentOrg: SeededOrganization;
+  readonly largeOrg: SeededOrganization;
+  readonly pauseResumeOrg: SeededOrganization;
+  readonly retryOrg: SeededOrganization;
+  readonly sampleOrg: SeededOrganization;
+  readonly smallOrg: SeededOrganization;
+  readonly twentyBatchOrg: SeededOrganization;
 }>("test/SlidingWindowFixtures");
 
 const SlidingWindowApp = Layer.effect(
@@ -168,25 +162,29 @@ const SlidingWindowApp = Layer.effect(
       sampleOrg,
     ] = yield* Effect.all(
       [
-        seedSmtpOrganization("Twenty Batch Org", "twenty", 2000),
-        seedSmtpOrganization("Concurrent Refill Org", "conc", 1000),
-        seedSmtpOrganization("Large Pro Org", "largeorg", 2000),
-        seedSmtpOrganization("Small Pro Org", "smallorg", 50),
+        seedOrganization(
+          "Twenty Batch Org",
+          "twenty",
+          2000,
+          POSTMARK_CONNECTION
+        ),
+        seedOrganization(
+          "Concurrent Refill Org",
+          "conc",
+          1000,
+          POSTMARK_CONNECTION
+        ),
+        seedOrganization(
+          "Large Pro Org",
+          "largeorg",
+          2000,
+          POSTMARK_CONNECTION
+        ),
+        seedOrganization("Small Pro Org", "smallorg", 50, POSTMARK_CONNECTION),
         seedSmtpOrganization("Pause Resume Org", "pr", 1000),
         seedSmtpOrganization("Cancel Window Org", "cancel", 800),
         seedSmtpOrganization("Retry Window Org", "retry", 600),
-        Effect.gen(function* seedSampleOrg() {
-          const owner = yield* setupSesOrganization("Sample Window 600");
-
-          yield* seedSubscribedContacts(
-            owner.params.organizationId,
-            owner.list.id,
-            "sw",
-            600
-          );
-
-          return owner;
-        }),
+        seedOrganization("Sample Window 600", "sw", 600, SES_ACCOUNT),
       ],
       { concurrency: 4 }
     );
@@ -239,10 +237,7 @@ const batchesFor = (
     .filter(isSendCampaignBatch)
     .filter((msg) => campaignId === undefined || msg.campaignId === campaignId);
 
-const createSmtpCampaign = (
-  owner: Effect.Success<ReturnType<typeof setupSmtpOrganization>>,
-  subject: string
-) =>
+const createSmtpCampaign = (owner: SeededOrganization, subject: string) =>
   owner.client.campaigns.create({
     params: owner.params,
     payload: {
@@ -332,8 +327,11 @@ layer(SlidingWindowApp, { timeout: "2 minutes" })(
             { failed: 0, sent: recipientCount, total: recipientCount }
           );
 
-          const sent = yield* sentWith(subject);
-          const uniqueAddresses = new Set(sent.map((email) => email.to));
+          const sent = (yield* (yield* PostmarkOutbox).sent).filter(
+            (entry) => entry.email.subject === subject
+          );
+
+          const uniqueAddresses = new Set(sent.map((entry) => entry.email.to));
 
           assert.lengthOf(sent, recipientCount);
           assert.strictEqual(uniqueAddresses.size, recipientCount);
@@ -843,8 +841,8 @@ class ScaleOrgRegistry extends Context.Service<
 >()("test/ScaleOrgRegistry") {}
 
 const ScaleLaneFixtures = Context.Service<{
-  readonly proOrg: SeededSmtpOrganization;
-  readonly scaleOrg: SeededSmtpOrganization;
+  readonly proOrg: SeededOrganization;
+  readonly scaleOrg: SeededOrganization;
 }>("test/ScaleLaneFixtures");
 
 const ScaleLaneApp = Layer.unwrap(

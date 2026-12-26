@@ -45,6 +45,7 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
+import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
 import {
   decodeStoredMailgunCredentials as decodeMailgunCredentials,
   decodeStoredPostmarkCredentials as decodePostmarkCredentials,
@@ -70,29 +71,23 @@ const decodeConnection = Schema.decodeUnknownEffect(ProviderConnectionSchema);
 
 const decodeProvider = Schema.decodeUnknownEffect(ProviderKindSchema);
 
-const StoredMailgunAccountJson = Schema.toCodecJson(MailgunAccount);
+const StoredMailgunAccountJson = makeJsonbCodec(MailgunAccount);
 
-const decodeStoredMailgunAccountJson = Schema.decodeUnknownEffect(
-  StoredMailgunAccountJson
-);
+export const decodeStoredMailgunAccountJson = StoredMailgunAccountJson.decode;
 
-const encodeMailgunAccount = Schema.encodeEffect(MailgunAccount);
+export const encodeMailgunAccount = StoredMailgunAccountJson.encode;
 
-const StoredPostmarkAccountJson = Schema.toCodecJson(PostmarkAccount);
+const StoredPostmarkAccountJson = makeJsonbCodec(PostmarkAccount);
 
-const decodeStoredPostmarkAccountJson = Schema.decodeUnknownEffect(
-  StoredPostmarkAccountJson
-);
+export const decodeStoredPostmarkAccountJson = StoredPostmarkAccountJson.decode;
 
-const encodePostmarkAccount = Schema.encodeEffect(PostmarkAccount);
+export const encodePostmarkAccount = StoredPostmarkAccountJson.encode;
 
-const StoredSendGridAccountJson = Schema.toCodecJson(SendGridAccount);
+const StoredSendGridAccountJson = makeJsonbCodec(SendGridAccount);
 
-const decodeStoredSendGridAccountJson = Schema.decodeUnknownEffect(
-  StoredSendGridAccountJson
-);
+export const decodeStoredSendGridAccountJson = StoredSendGridAccountJson.decode;
 
-const encodeSendGridAccount = Schema.encodeEffect(SendGridAccount);
+export const encodeSendGridAccount = StoredSendGridAccountJson.encode;
 
 const SesAccountSettings = Schema.Struct({
   authMode: SesAccount.fields.authMode,
@@ -102,7 +97,9 @@ const SesAccountSettings = Schema.Struct({
   snsConfirmedAt: SesAccount.fields.snsConfirmedAt,
 });
 
-const StoredSesAccountJson = Schema.toCodecJson(
+const SesAccountSettingsJson = makeJsonbCodec(SesAccountSettings);
+
+const StoredSesAccountJson = makeJsonbCodec(
   Schema.Struct({
     authMode: SesAccount.fields.authMode.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed("access-key" as const))
@@ -120,10 +117,9 @@ const StoredSesAccountJson = Schema.toCodecJson(
   })
 );
 
-export const decodeStoredSesAccountJson =
-  Schema.decodeUnknownEffect(StoredSesAccountJson);
+export const decodeStoredSesAccountJson = StoredSesAccountJson.decode;
 
-export const encodeAccount = Schema.encodeEffect(SesAccountSettings);
+export const encodeAccount = SesAccountSettingsJson.encode;
 
 // WARNING: a Schema error quotes the value it failed on, here the credentials; replace it before it can reach a log.
 const withoutCredentials = maskCredentialError("Provider Connection");
@@ -709,7 +705,7 @@ export const ProviderConnectionsLive = Layer.effect(
         ProviderConnectionChanges,
         { readonly provider: "mailgun" }
       >,
-      initialSettings: typeof MailgunAccount.Encoded,
+      initialSettings: Schema.Json,
       initialEntered: Option.Option<NewCredentials>
     ) =>
       Effect.gen(function* preserveMailgunState() {
@@ -803,7 +799,7 @@ export const ProviderConnectionsLive = Layer.effect(
         ProviderConnectionChanges,
         { readonly provider: "postmark" }
       >,
-      initialSettings: typeof PostmarkAccount.Encoded,
+      initialSettings: Schema.Json,
       initialEntered: Option.Option<NewCredentials>
     ) =>
       Effect.gen(function* preservePostmarkState() {
@@ -896,7 +892,7 @@ export const ProviderConnectionsLive = Layer.effect(
         ProviderConnectionChanges,
         { readonly provider: "sendgrid" }
       >,
-      initialSettings: typeof SendGridAccount.Encoded,
+      initialSettings: Schema.Json,
       initialEntered: Option.Option<NewCredentials>
     ) =>
       Effect.gen(function* preserveSendGridState() {

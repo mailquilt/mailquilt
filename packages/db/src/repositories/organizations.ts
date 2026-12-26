@@ -36,6 +36,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
 import { deleteOrganizationRows } from "../helpers/delete-organization-rows.ts";
+import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
 import { isUniqueConstraintViolation } from "../helpers/pg-errors.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
 import {
@@ -109,13 +110,11 @@ const toSidebarCountsPayload = (row: SidebarCountsRow | undefined) => {
   };
 };
 
-const TrackingDomainCheckJson = Schema.toCodecJson(TrackingDomainCheck);
+const TrackingDomainCheckJson = makeJsonbCodec(TrackingDomainCheck);
 
-const encodeTrackingDomainCheck = Schema.encodeEffect(TrackingDomainCheckJson);
+export const encodeTrackingDomainCheck = TrackingDomainCheckJson.encode;
 
-const decodeTrackingDomainCheck = Schema.decodeUnknownEffect(
-  TrackingDomainCheckJson
-);
+export const decodeTrackingDomainCheck = TrackingDomainCheckJson.decode;
 
 const decodeAddressCheckSettings = Schema.decodeUnknownEffect(
   AddressCheckSettingsSchema

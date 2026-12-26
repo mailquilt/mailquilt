@@ -17,12 +17,13 @@ import { DateTime, Effect, Layer, Option, pipe, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
+import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
 import { sendingDomains } from "../schema.ts";
 
-const CheckJson = Schema.toCodecJson(SendingDomainCheck);
+const CheckJson = makeJsonbCodec(SendingDomainCheck);
 
-const StoredCheckJson = Schema.toCodecJson(
+const StoredCheckJson = makeJsonbCodec(
   Schema.Struct({
     ...SendingDomainCheck.fields,
     dnsHost: SendingDomainCheck.fields.dnsHost.pipe(
@@ -34,10 +35,9 @@ const StoredCheckJson = Schema.toCodecJson(
   })
 );
 
-const encodeCheck = Schema.encodeEffect(CheckJson);
+export const encodeSendingDomainCheckJson = CheckJson.encode;
 
-const decodeSendingDomainCheckJson =
-  Schema.decodeUnknownEffect(StoredCheckJson);
+export const decodeSendingDomainCheckJson = StoredCheckJson.decode;
 
 const decodeSendingDomain = Schema.decodeUnknownEffect(SendingDomain);
 
@@ -250,7 +250,11 @@ export const SendingDomainsLive = Layer.effect(
       saveCheck: (id, check, checked) =>
         Effect.gen(function* saveSendingDomainCheck() {
           const organization = yield* currentOrganizationId;
-          const lastCheck = yield* encodeCheck(check).pipe(Effect.orDie);
+
+          const lastCheck = yield* encodeSendingDomainCheckJson(check).pipe(
+            Effect.orDie
+          );
+
           const checkedAt = DateTime.formatIso(check.checkedAt);
 
           const [updated] = yield* db
