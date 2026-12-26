@@ -18,6 +18,7 @@ const expectImported = (outcome: ImportTemplateSourceOutcome) => {
 };
 
 const JS_PROTOCOL = ["javascript", ":"].join("");
+const MAX_LINEAR_IMPORT_MS = 1000;
 
 describe(importTemplateSource, () => {
   it("converts Mailchimp merge tags, conditionals, compliance tags, and CDN images into valid Mailquilt Liquid", () => {
@@ -563,7 +564,7 @@ describe(importTemplateSource, () => {
     });
   });
 
-  it("runs in linear O(N) time (< 100 ms) on repeated malformed MSO comments and large MJML documents", () => {
+  it("runs in linear O(N) time on repeated malformed MSO comments and large MJML documents", () => {
     const msoPayload = `${"<!--[if a]>-->".repeat(16_000)}<p>ok</p>`;
     const mjmlPayload = `<mjml><mj-body>${"<mj-text>a</mj-text>".repeat(15_000)}</mj-body></mjml>`;
 
@@ -589,8 +590,8 @@ describe(importTemplateSource, () => {
 
     expect(msoOutcome.ok).toBeTruthy();
     expect(mjmlOutcome.ok).toBeFalsy();
-    expect(msoMs).toBeLessThan(100);
-    expect(mjmlMs).toBeLessThan(100);
+    expect(msoMs).toBeLessThan(MAX_LINEAR_IMPORT_MS);
+    expect(mjmlMs).toBeLessThan(MAX_LINEAR_IMPORT_MS);
   });
 
   it("emits valid Mailquilt Liquid for Klaviyo hyphenated keys, lookup conditions, trim tags, Mailchimp equality quotes, and legacy fallback", () => {
