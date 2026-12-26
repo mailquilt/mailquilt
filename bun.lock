@@ -136,6 +136,20 @@
         "vitest": "catalog:",
       },
     },
+    "packages/cli": {
+      "name": "@mailquilt/cli",
+      "version": "0.9.0",
+      "bin": {
+        "mailquilt": "./src/main.ts",
+      },
+      "devDependencies": {
+        "@repo/typescript-config": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/contract": {
       "name": "@repo/contract",
       "version": "0.0.0",
@@ -628,6 +642,8 @@
     "@lit-labs/ssr-dom-shim": ["@lit-labs/ssr-dom-shim@1.6.0", "", {}, "sha512-VHb0ALPMTlgKjM6yIxxoQNnpKyUKLD04VzeQdsiXkMqkvYlAHxq9glGLmgbb889/1GsohSOAjvQYoiBppXFqrQ=="],
 
     "@lit/reactive-element": ["@lit/reactive-element@2.1.2", "", { "dependencies": { "@lit-labs/ssr-dom-shim": "^1.5.0" } }, "sha512-pbCDiVMnne1lYUIaYNN5wrwQXDtHaYtg7YEFPeW+hws6U47WeFvISGUWekPGKWOP1ygrs0ef0o1VJMk1exos5A=="],
+
+    "@mailquilt/cli": ["@mailquilt/cli@workspace:packages/cli"],
 
     "@mailquilt/core": ["@mailquilt/core@1.0.0", "", { "dependencies": { "valibot": "^1.5.0" } }, "sha512-1or+t2IX2okqBwHf2dh2MXq9y/sJmNtFlFNK+lZfE/0YdethNRSHq4EBOkiT9qbkKPksCSs8pSNlpeNXIJkxNw=="],
 

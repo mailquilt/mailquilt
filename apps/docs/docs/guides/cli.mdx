@@ -1,0 +1,151 @@
+---
+title: Mailquilt CLI
+description: Use the single-binary mailquilt CLI for GitOps Template pull/push with optimistic revision locking, local webhook forwarding and signing, and coding-agent JSON discovery.
+---
+
+The official **Mailquilt CLI** (`@mailquilt/cli`, binary `mailquilt`) is a zero-dependency Bun 1.5 command-line tool that compiles to a standalone native executable. Use it to version-control Templates in Git, test webhooks locally with HMAC-SHA256 verification, and expose a structured command schema to terminal coding agents.
+
+## Prerequisites
+
+- A Mailquilt instance URL (`https://mail.example.com` or `http://localhost:3000`).
+- An Organization ID (`org_...`) and a scoped Organization API key (`mq_...`):
+  - `templates:read` (or `campaigns:read`) for `templates list` and `templates pull`.
+  - `templates:write` (or `campaigns:write`) for `templates push` and `--publish`.
+  - `lists:read` (optional) so `status` and `whoami` also report List counts.
+
+## Building or running the CLI
+
+From the monorepo workspace, run the CLI directly with Bun or compile a standalone native binary:
+
+```bash
+# Run directly from source
+bun packages/cli/src/main.ts --version
+
+# Compile a single standalone executable at packages/cli/dist/mailquilt
+bun --filter @mailquilt/cli build:binary
+./packages/cli/dist/mailquilt --help
+```
+
+## Authentication and configuration
+
+The CLI resolves connection settings in strict precedence order:
+
+1. **CLI flags:** `--url`, `--api-key`, `--org`
+2. **Environment variables:** `MAILQUILT_URL`, `MAILQUILT_API_KEY`, `MAILQUILT_ORG_ID` (plus optional `MAILQUILT_CONFIG_PATH`)
+3. **Local config file:** `~/.config/mailquilt/config.json` (written with `0600` file permissions)
+
+Save local credentials once and verify connectivity:
+
+```bash
+mailquilt config set \
+  --url https://mail.example.com \
+  --org org_01h455vb4pex5vsknk084sn02q \
+  --api-key mq_aaaa_aaaa_aaaa_1111
+
+mailquilt config show
+mailquilt whoami
+```
+
+<Callout type="note" title="Secrets are never echoed">
+  `mailquilt config show`, `mailquilt status`, `mailquilt whoami`, and `--json`
+  output always redact API keys and never print raw secrets or webhook signing
+  keys.
+</Callout>
+
+## GitOps Template workflow
+
+### Pull remote Templates into Git
+
+`mailquilt templates pull` fetches your Organization's Templates and writes a clean, Git-diffable directory per Template plus a deterministic lockfile (`mailquilt-templates.lock.json`):
+
+```bash
+mailquilt templates pull --dir ./mailquilt/templates
+```
+
+Each Template directory separates metadata from authoring bodies so pull requests stay readable:
+
+```text
+mailquilt/templates/
+├── mailquilt-templates.lock.json
+├── welcome-email/
+│   ├── template.json
+│   ├── body.html
+│   └── body.txt
+├── order-receipt/
+│   ├── template.json
+│   ├── body.html
+│   └── body.mjml
+└── weekly-digest/
+    ├── template.json
+    ├── body.html
+    └── document.json
+```
+
+Pass `--id tpl_...` to refresh a single Template without disturbing other entries in `mailquilt-templates.lock.json`.
+
+### Preview and push changes with optimistic revision locking
+
+Always preview your sync plan with `--dry-run` before mutating remote state:
+
+```bash
+mailquilt templates push --dir ./mailquilt/templates --dry-run
+```
+
+Push local edits and optionally freeze a new immutable published version for live Transactional sends:
+
+```bash
+mailquilt templates push \
+  --dir ./mailquilt/templates \
+  --publish \
+  --note "Refresh onboarding CTA copy"
+```
+
+- **New local Templates** (where `template.json` has no `id`) are created via `POST /api/organizations/:organizationId/templates`, and the CLI writes the server-assigned `id` and `revision: 1` back to disk.
+- **Existing Templates** send `expectedRevision` from `template.json` / `mailquilt-templates.lock.json`. If someone edited the Template in the dashboard since your last pull, Mailquilt returns `409 TemplateRevisionConflict`, and the CLI exits with **code `3`** without overwriting remote changes. Reconcile with `mailquilt templates pull --id <templateId>` before pushing again (or pass `--force` only when you intentionally want to overwrite remote edits).
+- **Publishing (`--publish`)** calls `POST .../templates/:templateId/publish` with the updated `expectedRevision` and optional `--note`, then updates local `revision` and `publishedVersionNumber`.
+
+## Local webhook listener and synthetic trigger
+
+Test webhook handlers offline without exposing your laptop to the internet:
+
+```bash
+# Terminal 1: listen on localhost:4040, verify HMAC-SHA256, and forward to your app
+mailquilt webhooks listen \
+  --port 4040 \
+  --forward http://localhost:3001/webhooks \
+  --secret whsec_aaaa_aaaa_aaaa \
+  --replay
+
+# Terminal 2: send a validly signed test event
+mailquilt webhooks trigger hard-bounce \
+  --forward http://localhost:4040/webhooks \
+  --secret whsec_aaaa_aaaa_aaaa \
+  --recipient bounced@example.com
+```
+
+- **Signature verification:** Verifies `X-Mailquilt-Timestamp` (±15 minute replay window) and `X-Mailquilt-Signature` (`v1=<64-hex>`) using constant-time HMAC-SHA256 comparison (`timingSafeEqual`), as well as raw `sha256=` custom webhook headers.
+- **Header redaction:** Sensitive headers (`Authorization`, `Cookie`, signature headers, and keys/secrets) are scrubbed from CLI logs while raw body bytes and headers are forwarded intact to `--forward`.
+- **Local replay:** When `--replay` is enabled, `POST http://127.0.0.1:4040/__mailquilt/replay` (or `/__mailquilt/replay/<deliveryId>`) re-sends a captured delivery to `--forward`.
+
+## Machine-readable output and `agent-context`
+
+Every command accepts `--json` for deterministic stdout JSON with errors written to stderr, plus stable exit codes:
+
+| Exit code | Meaning                                                       |
+| --------- | ------------------------------------------------------------- |
+| `0`       | Success                                                       |
+| `1`       | Runtime, network, authentication, or API error                |
+| `2`       | Usage or local validation error                               |
+| `3`       | Optimistic revision conflict (`409 TemplateRevisionConflict`) |
+
+Terminal coding agents can discover every command, flag, scope, exit code, and safety rule in one call:
+
+```bash
+mailquilt agent-context
+```
+
+## Next steps
+
+- [Templates, Images & Merge Tags](/guides/templates-merge-tags-and-campaigns) — understand Visual, MJML, and HTML authoring formats and Liquid merge tags.
+- [Events & Incoming Webhooks](/guides/events-and-incoming-webhooks) — configure production Incoming Webhooks and signed delivery verification.
+- [API Reference](/api-reference) — inspect the HTTP endpoints and API key scopes backing the CLI.
