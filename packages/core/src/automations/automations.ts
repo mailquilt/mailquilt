@@ -18,6 +18,7 @@ import {
   MAX_AUTOMATION_STEPS,
   MAX_TEMPLATE_CONTENT_BYTES,
   normalizePreheaderText,
+  normalizeUtmConfig,
   postalAddressLine,
   ProviderConnectionNotFound,
   renderMergeTagsHtml,
@@ -209,9 +210,10 @@ const normalizeAutomationDraft = (draft: AutomationDraft) =>
       }
 
       const preheader = step.preheader ?? null;
+      const utmConfig = normalizeUtmConfig(step.utmConfig);
 
       if (step.document === undefined || step.document === null) {
-        normalizedSteps.push({ ...step, document: null, preheader });
+        normalizedSteps.push({ ...step, document: null, preheader, utmConfig });
         continue;
       }
 
@@ -243,7 +245,12 @@ const normalizeAutomationDraft = (draft: AutomationDraft) =>
         });
       }
 
-      normalizedSteps.push({ ...step, document: decoded.value, preheader });
+      normalizedSteps.push({
+        ...step,
+        document: decoded.value,
+        preheader,
+        utmConfig,
+      });
     }
 
     const normalizedGoal =
@@ -839,6 +846,7 @@ const buildAutomationStepEmail = (
       trackClicks: step.trackClicks,
       trackingDomain: claim.trackingDomain,
       trackOpens: step.trackOpens,
+      utmConfig: step.utmConfig ?? null,
     });
 
     const rendered = yield* renderCompiledAutomationEmail(compiledTemplate, {

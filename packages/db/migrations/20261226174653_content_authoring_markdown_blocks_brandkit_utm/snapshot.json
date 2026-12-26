@@ -1,0 +1,739 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "70da46d0-4d5b-4856-ac33-78128f1c3e84",
+  "prevIds": ["5cf711f4-d119-41cf-98f2-26a31e86df13"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "content_blocks"],
+      "writes": [
+        "s|tbl|public.content_blocks",
+        "n|tbl|public.content_blocks",
+        "e|tbl|public.content_blocks",
+        "n|rel|public.content_blocks",
+        "n|type|public.content_blocks",
+        "n|rel|public.content_blocks_pkey",
+        "n|rel|public.content_blocks_organization_id_id_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "format"],
+      "writes": [
+        "s|col|public.campaigns.format",
+        "n|col|public.campaigns.format",
+        "e|col|public.campaigns.format"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "markdown"],
+      "writes": [
+        "s|col|public.campaigns.markdown",
+        "n|col|public.campaigns.markdown",
+        "e|col|public.campaigns.markdown"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "utm_config_json"],
+      "writes": [
+        "s|col|public.campaigns.utm_config_json",
+        "n|col|public.campaigns.utm_config_json",
+        "e|col|public.campaigns.utm_config_json"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "brand_kit_json"
+      ],
+      "writes": [
+        "s|col|public.organizations.brand_kit_json",
+        "n|col|public.organizations.brand_kit_json",
+        "e|col|public.organizations.brand_kit_json"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "template_versions", "markdown"],
+      "writes": [
+        "s|col|public.template_versions.markdown",
+        "n|col|public.template_versions.markdown",
+        "e|col|public.template_versions.markdown"
+      ],
+      "reads": ["n|tbl|public.template_versions", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "templates", "markdown"],
+      "writes": [
+        "s|col|public.templates.markdown",
+        "n|col|public.templates.markdown",
+        "e|col|public.templates.markdown"
+      ],
+      "reads": ["n|tbl|public.templates", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "content_blocks",
+        "content_blocks_organization_id_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.content_blocks_organization_id_id_idx",
+        "n|idx|public.content_blocks_organization_id_id_idx",
+        "e|idx|public.content_blocks_organization_id_id_idx",
+        "n|rel|public.content_blocks_organization_id_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.content_blocks",
+        "n|sch|public",
+        "n|col|public.content_blocks.organization_id",
+        "n|col|public.content_blocks.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "content_blocks",
+        "content_blocks_org_category_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.content_blocks_org_category_id_idx",
+        "n|idx|public.content_blocks_org_category_id_idx",
+        "e|idx|public.content_blocks_org_category_id_idx",
+        "n|rel|public.content_blocks_org_category_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.content_blocks",
+        "n|sch|public",
+        "n|col|public.content_blocks.organization_id",
+        "n|col|public.content_blocks.category",
+        "n|col|public.content_blocks.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "content_blocks"],
+      "writes": [
+        "s|fk|public.content_blocks.content_blocks_organization_id_organizations_id_fkey",
+        "n|fk|public.content_blocks.content_blocks_organization_id_organizations_id_fkey",
+        "e|fk|public.content_blocks.content_blocks_organization_id_organizations_id_fkey",
+        "n|con|public.content_blocks.content_blocks_organization_id_organizations_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.content_blocks",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.content_blocks.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_format_check",
+        "n|ck|public.campaigns.campaigns_format_check",
+        "e|ck|public.campaigns.campaigns_format_check",
+        "n|con|public.campaigns.campaigns_format_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.format",
+        "n|col|public.campaigns.html",
+        "n|col|public.campaigns.markdown"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_markdown_source_check",
+        "n|ck|public.campaigns.campaigns_markdown_source_check",
+        "e|ck|public.campaigns.campaigns_markdown_source_check",
+        "n|con|public.campaigns.campaigns_markdown_source_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.format",
+        "n|col|public.campaigns.html",
+        "n|col|public.campaigns.markdown"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_utm_config_json_check",
+        "n|ck|public.campaigns.campaigns_utm_config_json_check",
+        "e|ck|public.campaigns.campaigns_utm_config_json_check",
+        "n|con|public.campaigns.campaigns_utm_config_json_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.utm_config_json"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_brand_kit_json_check",
+        "n|ck|public.organizations.organizations_brand_kit_json_check",
+        "e|ck|public.organizations.organizations_brand_kit_json_check",
+        "n|con|public.organizations.organizations_brand_kit_json_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.brand_kit_json"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "templates"],
+      "writes": ["s|ck|public.templates.templates_format_check"],
+      "reads": [
+        "n|tbl|public.templates",
+        "n|sch|public",
+        "n|col|public.templates.format",
+        "n|col|public.templates.html",
+        "n|col|public.templates.mjml",
+        "n|col|public.templates.markdown",
+        "e|col|public.templates.format",
+        "e|col|public.templates.html",
+        "e|col|public.templates.mjml"
+      ],
+      "sqlHash": "b265a3dadf5b00bb"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "templates"],
+      "writes": ["s|ck|public.templates.templates_source_check"],
+      "reads": [
+        "n|tbl|public.templates",
+        "n|sch|public",
+        "n|col|public.templates.format",
+        "n|col|public.templates.document",
+        "n|col|public.templates.mjml",
+        "n|col|public.templates.markdown",
+        "n|col|public.templates.html",
+        "e|col|public.templates.format",
+        "e|col|public.templates.document",
+        "e|col|public.templates.mjml",
+        "e|col|public.templates.html"
+      ],
+      "sqlHash": "c25c0a335948303b"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "template_versions"],
+      "writes": [
+        "s|ck|public.template_versions.template_versions_format_check"
+      ],
+      "reads": [
+        "n|tbl|public.template_versions",
+        "n|sch|public",
+        "n|col|public.template_versions.format",
+        "n|col|public.template_versions.html",
+        "n|col|public.template_versions.mjml",
+        "n|col|public.template_versions.markdown",
+        "e|col|public.template_versions.format",
+        "e|col|public.template_versions.html",
+        "e|col|public.template_versions.mjml"
+      ],
+      "sqlHash": "96cd2632f8f44864"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "template_versions"],
+      "writes": [
+        "s|ck|public.template_versions.template_versions_source_check"
+      ],
+      "reads": [
+        "n|tbl|public.template_versions",
+        "n|sch|public",
+        "n|col|public.template_versions.format",
+        "n|col|public.template_versions.document",
+        "n|col|public.template_versions.mjml",
+        "n|col|public.template_versions.markdown",
+        "n|col|public.template_versions.html",
+        "e|col|public.template_versions.format",
+        "e|col|public.template_versions.document",
+        "e|col|public.template_versions.mjml",
+        "e|col|public.template_versions.html"
+      ],
+      "sqlHash": "739f66c0dda4a567"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "content_blocks",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "format",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'html'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "markdown",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "utm_config_json",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "category",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "format",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "brand_kit_json",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "template_versions",
+        "name": "markdown",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "templates",
+        "name": "markdown",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_organization_id_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_org_category_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "category",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_organization_id_organizations_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_organization_id_id_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_format_check",
+        "value": "\"format\" in ('html', 'markdown')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_markdown_source_check",
+        "value": "(\"format\" = 'html' and \"markdown\" is null) or (\"format\" = 'markdown' and \"markdown\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_utm_config_json_check",
+        "value": "\"utm_config_json\" is null or jsonb_typeof(\"utm_config_json\") = 'object'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_name_check",
+        "value": "char_length(btrim(\"name\")) between 1 and 100",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_category_check",
+        "value": "\"category\" in ('header', 'footer', 'cta', 'callout', 'signature', 'custom')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_format_check",
+        "value": "\"format\" in ('html', 'markdown', 'visual')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "content_blocks",
+        "name": "content_blocks_content_size_check",
+        "value": "octet_length(\"content\") between 1 and 65536",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_brand_kit_json_check",
+        "value": "\"brand_kit_json\" is null or jsonb_typeof(\"brand_kit_json\") = 'object'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"templates\",\"templates_format_check\"]",
+      "set": {
+        "value": "\"format\" in ('visual', 'html', 'mjml', 'markdown')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"templates\",\"templates_source_check\"]",
+      "set": {
+        "value": "(\"format\" = 'visual' and \"document\" is not null and \"mjml\" is null and \"markdown\" is null)\n        or (\"format\" = 'mjml' and \"mjml\" is not null and \"document\" is null and \"markdown\" is null)\n        or (\"format\" = 'markdown' and \"markdown\" is not null and \"document\" is null and \"mjml\" is null)\n        or (\"format\" = 'html' and \"document\" is null and \"mjml\" is null and \"markdown\" is null)"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"template_versions\",\"template_versions_format_check\"]",
+      "set": {
+        "value": "\"format\" in ('visual', 'html', 'mjml', 'markdown')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"template_versions\",\"template_versions_source_check\"]",
+      "set": {
+        "value": "(\"format\" = 'visual' and \"document\" is not null and \"mjml\" is null and \"markdown\" is null)\n        or (\"format\" = 'mjml' and \"mjml\" is not null and \"document\" is null and \"markdown\" is null)\n        or (\"format\" = 'markdown' and \"markdown\" is not null and \"document\" is null and \"mjml\" is null)\n        or (\"format\" = 'html' and \"document\" is null and \"mjml\" is null and \"markdown\" is null)"
+      }
+    }
+  ]
+}

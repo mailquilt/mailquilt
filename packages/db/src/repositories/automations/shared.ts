@@ -32,6 +32,7 @@ import {
   ContactFieldTypeSchema,
   EventPropertyFilterSchema,
   ListNotFound,
+  normalizeUtmConfig,
   PostalAddressRequired,
   ProviderConnectionNotFound,
   TagNotFound,
@@ -155,6 +156,7 @@ export const normalizeDraftSteps = (
         ...step,
         document: step.document ?? null,
         preheader: step.preheader ?? null,
+        utmConfig: normalizeUtmConfig(step.utmConfig),
       };
     }
 

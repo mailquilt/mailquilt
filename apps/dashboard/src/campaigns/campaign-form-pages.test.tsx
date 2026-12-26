@@ -193,9 +193,11 @@ describe("writing and editing a campaign", () => {
     await expect(create.received).resolves.toStrictEqual({
       excludedListIds: [],
       excludedSegmentIds: [],
+      format: "html",
       from: POSTMARK.from,
       html: DRAFT.html,
       listIds: [ROAST.id],
+      markdown: null,
       providerConnectionId: POSTMARK.id,
       segmentIds: [],
       subject: DRAFT.subject,
@@ -307,9 +309,11 @@ describe("writing and editing a campaign", () => {
     await expect(create.received).resolves.toStrictEqual({
       excludedListIds: [],
       excludedSegmentIds: [],
+      format: "html",
       from: { email: "news@acme.example", name: "Fernhill Coffee" },
       html: "<p>Hello</p>",
       listIds: [ROAST.id],
+      markdown: null,
       providerConnectionId: null,
       replyTo: "hello@acme.example",
       segmentIds: [],
@@ -344,9 +348,11 @@ describe("writing and editing a campaign", () => {
     await expect(update.received).resolves.toStrictEqual({
       excludedListIds: [],
       excludedSegmentIds: [],
+      format: "html",
       from: DRAFT.from,
       html: DRAFT.html,
       listIds: [ROAST.id],
+      markdown: null,
       providerConnectionId: POSTMARK.id,
       replyTo: "hello@acme.example",
       segmentIds: [],
@@ -933,24 +939,26 @@ describe("writing and editing a campaign", () => {
   });
 
   it("waits for /api/instance before rendering NewCampaignPage and EditCampaignPage so hosted installs never flash enabled tracking switches", async () => {
+    const hostedInstance = {
+      hosted: true,
+      imageUploadsEnabled: false,
+      magicLinkEnabled: false,
+      publicPagesOrigin: null,
+      setUp: true,
+      signUp: "invite-only",
+      socialProviders: { github: false, google: false },
+      telemetryEnvDisabled: false,
+      trackingCnameTarget: "track.mailquilt.test",
+      turnstileSiteKey: null,
+    };
+
     const releaseNewInstance = Deferred.makeUnsafe<undefined>();
 
     server.use(
       http.get("*/api/instance", async () => {
         await Effect.runPromise(Deferred.await(releaseNewInstance));
 
-        return HttpResponse.json({
-          hosted: true,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: false,
-          setUp: true,
-          signUp: "invite-only",
-          socialProviders: { github: false, google: false },
-          publicPagesOrigin: null,
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: "track.mailquilt.test",
-          turnstileSiteKey: null,
-        });
+        return HttpResponse.json(hostedInstance);
       }),
       ...ready({ hosted: true })
     );
@@ -982,18 +990,7 @@ describe("writing and editing a campaign", () => {
       http.get("*/api/instance", async () => {
         await Effect.runPromise(Deferred.await(releaseEditInstance));
 
-        return HttpResponse.json({
-          hosted: true,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: false,
-          setUp: true,
-          signUp: "invite-only",
-          socialProviders: { github: false, google: false },
-          publicPagesOrigin: null,
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: "track.mailquilt.test",
-          turnstileSiteKey: null,
-        });
+        return HttpResponse.json(hostedInstance);
       }),
       ...ready({ hosted: true }),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
@@ -1047,6 +1044,7 @@ describe("writing and editing a campaign", () => {
       format: "html",
       html: "<h1>Spring Roast</h1><p>Fresh harvest.</p>",
       id: TEMPLATE_ID,
+      markdown: null,
       mjml: null,
       name: "Spring Roast Template",
       requiredVariables: [],
@@ -1064,26 +1062,17 @@ describe("writing and editing a campaign", () => {
       text: "Summer Roast\nCold brew.",
     };
 
+    const pageBase = { next: null, previous: null, start: 0 };
+
     server.use(
       ...ready(),
       http.get(`${ORGANIZATION}/contacts`, () =>
-        HttpResponse.json({
-          contacts: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 0,
-        })
+        HttpResponse.json({ ...pageBase, contacts: [], total: 0 })
       ),
       http.get(`${ORGANIZATION}/templates`, () =>
         HttpResponse.json({
-          next: null,
-          previous: null,
-          start: 0,
-          templates: [firstTemplate, secondTemplate].map(
-            ({ document: _d, html: _h, mjml: _m, text: _t, ...summary }) =>
-              summary
-          ),
+          ...pageBase,
+          templates: [firstTemplate, secondTemplate],
           total: 2,
         })
       ),

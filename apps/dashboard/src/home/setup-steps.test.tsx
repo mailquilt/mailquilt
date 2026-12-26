@@ -83,6 +83,7 @@ const SwitchToBoltButton = () => {
 const CAMPAIGN_SUMMARY_BASE = {
   excludedListIds: [],
   excludedSegmentIds: [],
+  format: "html",
   from: { email: "news@acme.example", name: null },
   listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
   pauseDetail: null,
@@ -101,6 +102,7 @@ const CAMPAIGN_SUMMARY_BASE = {
   sentAt: null,
   trackClicks: false,
   trackOpens: false,
+  utmConfig: null,
   warmupCurrentDayLimit: null,
   warmupDay: null,
   warmupDaySentCount: 0,

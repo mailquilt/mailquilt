@@ -142,7 +142,9 @@ export const CampaignTemplatePickerDialog = ({
   readonly onExited: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly onPicked: (picked: {
+    readonly format: Template["format"];
     readonly html: string;
+    readonly markdown: Template["markdown"];
     readonly name: string;
     readonly subject: string | null;
   }) => void;
@@ -191,7 +193,9 @@ export const CampaignTemplatePickerDialog = ({
     },
     onSuccess: (full: Template) => {
       onPicked({
+        format: full.format,
         html: full.html,
+        markdown: full.markdown,
         name: full.name,
         subject: full.subject,
       });

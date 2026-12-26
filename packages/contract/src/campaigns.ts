@@ -7,12 +7,14 @@ import {
   CampaignLists,
   CampaignOverview,
   CampaignPage,
+  CampaignPreflightRequest,
   CampaignPreview,
   CampaignPreviewRequest,
   CampaignReport,
   CampaignTestSendRequest,
   ContactIdSchema,
   Count,
+  EmailPreflightReport,
   ScheduleRequest,
   TestEmailSent,
 } from "@repo/domain";
@@ -432,6 +434,24 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         params: campaignParams,
         payload: CampaignPreviewRequest,
         success: CampaignPreview,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "preflight",
+      "/organizations/:organizationId/campaigns/:campaignId/preflight",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          CampaignNotFoundError,
+        ],
+        params: campaignParams,
+        payload: CampaignPreflightRequest,
+        success: EmailPreflightReport,
       }
     )
   )

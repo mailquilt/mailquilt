@@ -92,6 +92,8 @@ export const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "ContactImportNotStartable",
   "ContactNotFound",
   "ContactTagLimitReached",
+  "ContentBlockLimitReached",
+  "ContentBlockNotFound",
   "CredentialsRequired",
   "Forbidden",
   "Gone",

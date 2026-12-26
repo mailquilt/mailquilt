@@ -9,6 +9,7 @@ import { CampaignsApi } from "./campaigns.ts";
 import { ContactFieldsApi } from "./contact-fields.ts";
 import { ContactImportsApi } from "./contact-imports.ts";
 import { ContactsApi } from "./contacts.ts";
+import { ContentBlocksApi } from "./content-blocks.ts";
 import { EventsApi } from "./events.ts";
 import { ImagesApi } from "./images.ts";
 import { IncomingWebhooksApi } from "./incoming-webhooks.ts";
@@ -52,6 +53,7 @@ type ApiGroupUnderPrefix =
   | typeof AutomationsApi
   | typeof TransactionalApi
   | typeof TemplatesApi
+  | typeof ContentBlocksApi
   | typeof ImagesApi
   | typeof InstanceApi;
 
@@ -89,6 +91,7 @@ export const MailquiltApi: HttpApi.HttpApi<"mailquilt", MailquiltApiGroups> =
     .add(AutomationsApi)
     .add(TransactionalApi)
     .add(TemplatesApi)
+    .add(ContentBlocksApi)
     .add(ImagesApi)
     .add(InstanceApi)
     .prefix("/api")

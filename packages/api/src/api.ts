@@ -21,6 +21,7 @@ import { ConfirmRoutes } from "./confirm/routes.ts";
 import { ContactFieldsHandlers } from "./contact-fields.ts";
 import { ContactImportsHandlers } from "./contact-imports.ts";
 import { ContactsHandlers } from "./contacts.ts";
+import { ContentBlocksHandlers } from "./content-blocks.ts";
 import { EventsHandlers } from "./events.ts";
 import {
   DefaultImageCacheMiddleware,
@@ -106,6 +107,11 @@ const CONTENT_API_BODY_ROUTES: readonly {
     method: "PUT",
     pattern: /^\/api\/organizations\/[^/]+\/templates\/[^/]+$/u,
   },
+  { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/blocks$/u },
+  {
+    method: "PUT",
+    pattern: /^\/api\/organizations\/[^/]+\/blocks\/[^/]+$/u,
+  },
   { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/campaigns$/u },
   {
     method: "PUT",
@@ -114,7 +120,7 @@ const CONTENT_API_BODY_ROUTES: readonly {
   {
     method: "POST",
     pattern:
-      /^\/api\/organizations\/[^/]+\/campaigns\/[^/]+\/(?:preview|test-send)$/u,
+      /^\/api\/organizations\/[^/]+\/campaigns\/[^/]+\/(?:preflight|preview|test-send)$/u,
   },
   { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/automations$/u },
   {
@@ -435,6 +441,7 @@ export const ApiLive = Layer.mergeAll(
           ContactFieldsHandlers,
           ContactImportsHandlers,
           ContactsHandlers,
+          ContentBlocksHandlers,
           EventsHandlers,
           ImagesHandlers,
           IncomingWebhooksHandlers,

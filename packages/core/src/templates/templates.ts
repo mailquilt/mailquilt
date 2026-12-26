@@ -23,9 +23,11 @@ import {
   campaignHtmlBytes,
   importTemplateSource,
   InvalidTemplateContent,
+  MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
   MAX_TEMPLATE_TEXT_BYTES,
   normalizeTemplateVariables,
+  renderMarkdownEmailHtml,
   TemplateDocument,
   TemplateImportResult,
   templateContentBytes,
@@ -38,6 +40,7 @@ import { DeploymentMode } from "../instance/instance-config.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
+import { Organizations } from "../organizations/organizations.ts";
 import { plainTextOf } from "../shared/plain-text.ts";
 
 /** Which page of Templates to list (ADR 0008). */
@@ -59,6 +62,7 @@ export interface NormalizedTemplateInput {
   readonly format: TemplateFormat;
   readonly document: TemplateDocumentValue | null;
   readonly mjml: string | null;
+  readonly markdown: string | null;
   readonly html: string;
   readonly text: string;
   readonly requiredVariables: readonly TemplateVariableValue[];
@@ -179,12 +183,32 @@ export class Templates extends Context.Service<
 
 const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
 
-const normalizeTemplateDraft = (
+const loadOptionalBrandKit = Effect.gen(function* readOptionalBrandKit() {
+  const organizations = yield* Effect.serviceOption(Organizations);
+
+  if (
+    Option.isNone(organizations) ||
+    organizations.value.brandKitState === undefined
+  ) {
+    return { brandKit: null, name: null };
+  }
+
+  const state = yield* organizations.value.brandKitState;
+
+  return Option.match(state, {
+    onNone: () => ({ brandKit: null, name: null }),
+    onSome: (value) => value,
+  });
+});
+
+const resolveTemplateSourceFields = (
   draft: typeof TemplateDraft.Type | typeof TemplateUpdateDraft.Type
 ) =>
-  Effect.gen(function* validateAndNormalizeTemplate() {
+  Effect.gen(function* parseTemplateSource() {
     let document: TemplateDocumentValue | null = null;
     let mjml: string | null = null;
+    let markdown: string | null = null;
+    let html = draft.html ?? "";
 
     if (draft.format === "visual") {
       if (draft.document === undefined || draft.document === null) {
@@ -211,15 +235,48 @@ const normalizeTemplateDraft = (
 
       document = decoded.value;
     } else if (draft.format === "mjml") {
-      const { mjml: source } = draft;
-
-      if (source === undefined || source === null) {
+      if (draft.mjml === undefined || draft.mjml === null) {
         return yield* new InvalidTemplateContent({
           detail: "MJML templates require MJML source.",
         });
       }
 
-      mjml = source;
+      ({ mjml } = draft);
+    } else if (draft.format === "markdown") {
+      if (draft.markdown === undefined || draft.markdown === null) {
+        return yield* new InvalidTemplateContent({
+          detail: "Markdown templates require Markdown source.",
+        });
+      }
+
+      ({ markdown } = draft);
+      const brand = yield* loadOptionalBrandKit;
+      html = renderMarkdownEmailHtml(draft.markdown, {
+        brandKit: brand.brandKit,
+        organizationName: brand.name,
+      });
+    }
+
+    return { document, html, markdown, mjml };
+  });
+
+const normalizeTemplateDraft = (
+  draft: typeof TemplateDraft.Type | typeof TemplateUpdateDraft.Type
+) =>
+  Effect.gen(function* validateAndNormalizeTemplate() {
+    const { document, html, markdown, mjml } =
+      yield* resolveTemplateSourceFields(draft);
+
+    if (html === "") {
+      return yield* new InvalidTemplateContent({
+        detail: "Rendered email HTML cannot be empty.",
+      });
+    }
+
+    if (campaignHtmlBytes(html) > MAX_CAMPAIGN_HTML_BYTES) {
+      return yield* new InvalidTemplateContent({
+        detail: "The HTML is too large to save. Keep it under 256 KB.",
+      });
     }
 
     const providedText =
@@ -230,12 +287,13 @@ const normalizeTemplateDraft = (
     const text =
       providedText !== undefined && providedText !== ""
         ? providedText
-        : plainTextOf(draft.html);
+        : plainTextOf(html);
 
     const normalized = {
       document,
       format: draft.format,
-      html: draft.html,
+      html,
+      markdown,
       mjml,
       name: draft.name,
       requiredVariables: normalizeTemplateVariables(draft.requiredVariables),
@@ -468,11 +526,21 @@ export const createCampaignFromTemplate = (
     }
 
     return yield* createCampaignWithOrigin(
-      {
-        ...draft,
-        html: template.html,
-        subject,
-      },
+      template.format === "markdown" && template.markdown !== null
+        ? {
+            ...draft,
+            format: "markdown",
+            html: template.html,
+            markdown: template.markdown,
+            subject,
+          }
+        : {
+            ...draft,
+            format: "html",
+            html: template.html,
+            markdown: null,
+            subject,
+          },
       { fromTemplate: true, templateFormat: template.format }
     );
   });

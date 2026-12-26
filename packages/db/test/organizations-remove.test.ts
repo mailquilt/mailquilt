@@ -287,6 +287,10 @@ const seedTenantTables = (
         (${`img_${prefix}_2`}, ${organizationId}, ${`organizations/${organizationId}/images/img_${prefix}_2`}, 'image/png', 256, 'b.png')
     `;
     yield* sql`
+      insert into content_blocks (id, organization_id, name, category, format, content)
+      values (${`blk_${prefix}_1`}, ${organizationId}, 'Primary CTA', 'cta', 'markdown', '[[Click]](https://example.com)')
+    `;
+    yield* sql`
       insert into templates (id, organization_id, name, format, html, text)
       values (${`tpl_${prefix}_1`}, ${organizationId}, 'Welcome', 'html', '<p>Hi</p>', 'Hi')
     `;
@@ -558,6 +562,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly automation_versions: number;
                 readonly automations: number;
                 readonly images: number;
+                readonly content_blocks: number;
                 readonly templates: number;
                 readonly transactional_messages: number;
                 readonly incoming_webhooks: number;
@@ -602,6 +607,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from automation_versions where organization_id = ${ORG_ID}) as automation_versions,
                 (select count(*)::int from automations where organization_id = ${ORG_ID}) as automations,
                 (select count(*)::int from images where organization_id = ${ORG_ID}) as images,
+                (select count(*)::int from content_blocks where organization_id = ${ORG_ID}) as content_blocks,
                 (select count(*)::int from templates where organization_id = ${ORG_ID}) as templates,
                 (select count(*)::int from transactional_messages where organization_id = ${ORG_ID}) as transactional_messages,
                 (select count(*)::int from incoming_webhooks where organization_id = ${ORG_ID}) as incoming_webhooks,
@@ -621,6 +627,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly campaign_recipients: number;
                 readonly delivery_events: number;
                 readonly images: number;
+                readonly content_blocks: number;
                 readonly contact_import_rows: number;
                 readonly transactional_messages: number;
                 readonly incoming_webhooks: number;
@@ -639,6 +646,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from campaign_recipients where organization_id = ${OTHER_ORG_ID}) as campaign_recipients,
                 (select count(*)::int from delivery_events where organization_id = ${OTHER_ORG_ID}) as delivery_events,
                 (select count(*)::int from images where organization_id = ${OTHER_ORG_ID}) as images,
+                (select count(*)::int from content_blocks where organization_id = ${OTHER_ORG_ID}) as content_blocks,
                 (select count(*)::int from contact_import_rows where organization_id = ${OTHER_ORG_ID}) as contact_import_rows,
                 (select count(*)::int from transactional_messages where organization_id = ${OTHER_ORG_ID}) as transactional_messages,
                 (select count(*)::int from incoming_webhooks where organization_id = ${OTHER_ORG_ID}) as incoming_webhooks,
@@ -694,6 +702,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             contact_import_skipped_rows: 0,
             contact_imports: 0,
             contacts: 0,
+            content_blocks: 0,
             delivery_events: 0,
             images: 0,
             incoming_webhook_samples: 0,
@@ -725,6 +734,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             contact_events: 3,
             contact_import_rows: 3,
             contacts: 3,
+            content_blocks: 1,
             delivery_events: 3,
             images: 2,
             incoming_webhook_samples: 1,

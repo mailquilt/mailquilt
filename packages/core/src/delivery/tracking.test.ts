@@ -734,6 +734,7 @@ describe(TrackingDomainCache, () => {
               currentVerifiedAt = null;
 
               return {
+                brandKit: null,
                 id: ORG_ID,
                 legalFooter: null,
                 name: "Acme",

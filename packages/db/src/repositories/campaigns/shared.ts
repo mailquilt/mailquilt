@@ -20,6 +20,7 @@ import {
   ProviderConnectionNotFound,
   SegmentDefinitionSchema,
   SegmentNotFound,
+  UtmConfigSchema,
   warmupCurrentDayLimitFor,
 } from "@repo/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -43,6 +44,10 @@ import {
 } from "../../schema.ts";
 
 const decodeCampaign = Schema.decodeUnknownEffect(Campaign);
+
+const UtmConfigJson = makeJsonbCodec(UtmConfigSchema);
+
+export const decodeUtmConfig = UtmConfigJson.decode;
 
 const decodeSegmentDefinition = Schema.decodeUnknownEffect(
   SegmentDefinitionSchema
@@ -69,6 +74,7 @@ export const requirePositiveInteger = (value: number, label: string) => {
 export const summaryColumns = {
   createdAt: campaigns.createdAt,
   failed: campaigns.recipientsFailed,
+  format: campaigns.format,
   fromEmail: campaigns.fromEmail,
   fromName: campaigns.fromName,
   excludedListIds: sql<
@@ -104,18 +110,24 @@ export const summaryColumns = {
   total: campaigns.recipientsTotal,
   trackClicks: campaigns.trackClicks,
   trackOpens: campaigns.trackOpens,
+  utmConfig: campaigns.utmConfig,
   warmupDay: campaigns.warmupDay,
   warmupDaySent: campaigns.warmupDaySent,
   warmupNextSliceAt: campaigns.warmupNextSliceAt,
   warmupRampJson: campaigns.warmupRampJson,
 };
 
-const campaignColumns = { ...summaryColumns, html: campaigns.html };
+const campaignColumns = {
+  ...summaryColumns,
+  html: campaigns.html,
+  markdown: campaigns.markdown,
+};
 
 interface SummaryRow {
   readonly id: string;
   readonly subject: string;
   readonly preheader: string | null;
+  readonly format: string;
   readonly fromName: string | null;
   readonly fromEmail: string;
   readonly replyTo: string | null;
@@ -142,6 +154,7 @@ interface SummaryRow {
   readonly sentAt: Date | null;
   readonly trackOpens: boolean;
   readonly trackClicks: boolean;
+  readonly utmConfig: unknown;
   readonly warmupRampJson: unknown;
   readonly warmupDay: number | null;
   readonly warmupDaySent: number;
@@ -159,6 +172,7 @@ export const toSummary = (row: SummaryRow) => {
 
   return {
     createdAt: DateTime.fromDateUnsafe(row.createdAt),
+    format: row.format,
     from: { email: row.fromEmail, name: normalizeSenderName(row.fromName) },
     excludedListIds: row.excludedListIds,
     excludedSegmentIds: row.excludedSegmentIds,
@@ -189,6 +203,7 @@ export const toSummary = (row: SummaryRow) => {
     subject: row.subject,
     trackClicks: row.trackClicks,
     trackOpens: row.trackOpens,
+    utmConfig: row.utmConfig === null ? null : row.utmConfig,
     warmupCurrentDayLimit: warmupCurrentDayLimitFor(warmupRamp, row.warmupDay),
     warmupDay: row.warmupDay,
     warmupDaySentCount: row.warmupDaySent,
@@ -197,9 +212,15 @@ export const toSummary = (row: SummaryRow) => {
   };
 };
 
-const toCampaign = (row: SummaryRow & { readonly html: string }) => ({
+const toCampaign = (
+  row: SummaryRow & {
+    readonly html: string;
+    readonly markdown: string | null;
+  }
+) => ({
   ...toSummary(row),
   html: row.html,
+  markdown: row.markdown,
 });
 
 export const inOrganization = (organization: OrganizationId, id: CampaignId) =>

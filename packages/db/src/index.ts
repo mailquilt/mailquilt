@@ -14,6 +14,7 @@ import { ContactEventsLive } from "./repositories/contact-events.ts";
 import { ContactFieldsLive } from "./repositories/contact-fields.ts";
 import { ContactImportsLive } from "./repositories/contact-imports.ts";
 import { ContactsLive } from "./repositories/contacts.ts";
+import { ContentBlocksLive } from "./repositories/content-blocks.ts";
 import { DeliveryFeedbackLive } from "./repositories/delivery-feedback.ts";
 import { ImagesLive } from "./repositories/images.ts";
 import { IncomingWebhooksLive } from "./repositories/incoming-webhooks.ts";
@@ -75,6 +76,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   ContactFieldsLive,
   ContactImportsLive,
   ContactsLive,
+  ContentBlocksLive,
   DatabaseHealthLive,
   DeliveryEventPartitionsLive,
   DeliveryFeedbackLive,

@@ -12,6 +12,7 @@ import {
   utf8ByteLength,
 } from "../campaigns/campaign-content.ts";
 import { CampaignWarmupRampInput } from "../campaigns/campaign-warmup.ts";
+import { UtmConfigInputSchema } from "../campaigns/utm-config.ts";
 import { ProviderConnectionIdSchema } from "../ids.ts";
 import { MailAddress, SenderInput } from "../providers/provider-connection.ts";
 import {
@@ -63,7 +64,7 @@ export const MAX_TEMPLATE_TEXT_BYTES = 256 * 1024;
  */
 export const MAX_TEMPLATE_CONTENT_BYTES = 900 * 1024;
 
-const TEMPLATE_FORMATS = ["visual", "html", "mjml"] as const;
+const TEMPLATE_FORMATS = ["visual", "html", "mjml", "markdown"] as const;
 
 export const TemplateFormatSchema = Schema.Literals(TEMPLATE_FORMATS);
 
@@ -88,6 +89,16 @@ export const TemplateMjml = Schema.String.check(
   Schema.makeFilter(
     (mjml) => campaignHtmlBytes(mjml) <= MAX_TEMPLATE_SOURCE_BYTES,
     { message: "The MJML is too large to save. Keep it under 512 KB." }
+  )
+);
+
+/** Raw Markdown source stored on a Markdown Template or Campaign. */
+export const TemplateMarkdown = Schema.String.check(
+  Schema.isNonEmpty({ message: "Enter the email’s Markdown." }),
+  noNulCharacters,
+  Schema.makeFilter(
+    (markdown) => campaignHtmlBytes(markdown) <= MAX_TEMPLATE_SOURCE_BYTES,
+    { message: "The Markdown is too large to save. Keep it under 512 KB." }
   )
 );
 
@@ -134,8 +145,9 @@ export const templateDocumentBytes = (value: TemplateDocumentValue) =>
 /** Combined serialized JSON byte size of a Template's content fields. */
 export const templateContentBytes = (content: {
   readonly document?: TemplateDocumentValue | null | undefined;
+  readonly html?: string | null | undefined;
+  readonly markdown?: string | null | undefined;
   readonly mjml?: string | null | undefined;
-  readonly html: string;
   readonly text?: string | null | undefined;
 }) =>
   (content.document === undefined || content.document === null
@@ -144,7 +156,12 @@ export const templateContentBytes = (content: {
   (content.mjml === undefined || content.mjml === null
     ? 0
     : campaignHtmlBytes(content.mjml)) +
-  campaignHtmlBytes(content.html) +
+  (content.markdown === undefined || content.markdown === null
+    ? 0
+    : campaignHtmlBytes(content.markdown)) +
+  (content.html === undefined || content.html === null
+    ? 0
+    : campaignHtmlBytes(content.html)) +
   (content.text === undefined || content.text === null
     ? 0
     : campaignHtmlBytes(content.text));
@@ -153,7 +170,8 @@ const templateDraftFields = {
   document: Schema.optionalKey(Schema.NullOr(TemplateDocument)),
   format: TemplateFormatSchema,
   fromStarter: Schema.optionalKey(Schema.Boolean),
-  html: TemplateHtml,
+  html: Schema.optionalKey(TemplateHtml),
+  markdown: Schema.optionalKey(Schema.NullOr(TemplateMarkdown)),
   mjml: Schema.optionalKey(Schema.NullOr(TemplateMjml)),
   name: TemplateName,
   requiredVariables: Schema.optionalKey(TemplateVariableInputs),
@@ -165,32 +183,40 @@ const templateFormatSourceMatch = Schema.makeFilter(
   (draft: {
     readonly document?: TemplateDocumentValue | null | undefined;
     readonly format: TemplateFormat;
+    readonly html?: string | undefined;
+    readonly markdown?: string | null | undefined;
     readonly mjml?: string | null | undefined;
   }) => {
     const hasDocument = draft.document !== undefined && draft.document !== null;
-
     const hasMjml = draft.mjml !== undefined && draft.mjml !== null;
+    const hasMarkdown = draft.markdown !== undefined && draft.markdown !== null;
+    const hasHtml = draft.html !== undefined;
 
     if (draft.format === "visual") {
-      return hasDocument && !hasMjml;
+      return hasDocument && hasHtml && !hasMjml && !hasMarkdown;
     }
 
     if (draft.format === "mjml") {
-      return hasMjml && !hasDocument;
+      return hasMjml && hasHtml && !hasDocument && !hasMarkdown;
     }
 
-    return !hasDocument && !hasMjml;
+    if (draft.format === "markdown") {
+      return hasMarkdown && !hasDocument && !hasMjml;
+    }
+
+    return hasHtml && !hasDocument && !hasMjml && !hasMarkdown;
   },
   {
     message:
-      "Visual templates require an editor document, MJML templates require MJML source, and HTML templates accept neither.",
+      "Visual templates require an editor document and HTML, MJML templates require MJML and HTML, Markdown templates require Markdown source, and HTML templates require HTML only.",
   }
 );
 
 const templateContentBudgetCheck = Schema.makeFilter(
   (draft: {
     readonly document?: TemplateDocumentValue | null | undefined;
-    readonly html: string;
+    readonly html?: string | undefined;
+    readonly markdown?: string | null | undefined;
     readonly mjml?: string | null | undefined;
     readonly text?: string | null | undefined;
   }) => templateContentBytes(draft) <= MAX_TEMPLATE_CONTENT_BYTES,
@@ -255,6 +281,7 @@ export const CampaignFromTemplateDraft = Schema.Struct({
   warmupRamp: Schema.optionalKey(Schema.NullOr(CampaignWarmupRampInput)),
   trackOpens: Schema.optionalKey(Schema.Boolean),
   trackClicks: Schema.optionalKey(Schema.Boolean),
+  utmConfig: Schema.optionalKey(Schema.NullOr(UtmConfigInputSchema)),
 }).check(
   atLeastOneCampaignTarget,
   neverBothCampaignLists,

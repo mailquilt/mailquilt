@@ -51,6 +51,19 @@ export const createDefaultCaptureFixtures = ({
 } = {}) => {
   const organizations = [
     {
+      brandKit: {
+        accentColor: "#B45309",
+        backgroundColor: "#FAF8F5",
+        fontFamily: "system-sans",
+        footerAddress: "Fernhill Coffee Roasters, 412 Cedar Lane, Portland, OR 97205",
+        logoUrl: null,
+        primaryColor: "#1F2937",
+        socialLinks: [
+          { label: "Website", url: "https://fernhillcoffee.com" },
+          { label: "Brew Guides", url: "https://fernhillcoffee.com/guides" },
+        ],
+        textColor: "#18181B",
+      },
       id: DEFAULT_ORG_ID,
       legalFooter: null,
       name: "Fernhill Coffee",
@@ -67,6 +80,7 @@ export const createDefaultCaptureFixtures = ({
       transactionalBodyRetentionDays: 30,
     },
     {
+      brandKit: null,
       id: SECOND_ORG_ID,
       legalFooter: null,
       name: "Alder Roasters",
@@ -338,6 +352,7 @@ export const createDefaultCaptureFixtures = ({
     createdAt: nowIso,
     excludedListIds: [],
     excludedSegmentIds: [],
+    format: "html",
     from: {
       email: "hello@fernhillcoffee.com",
       name: "Fernhill Coffee",
@@ -366,6 +381,15 @@ export const createDefaultCaptureFixtures = ({
     subject: "Spring single-origin harvest is live",
     trackClicks: true,
     trackOpens: true,
+    utmConfig: {
+      campaign: "spring-harvest",
+      content: null,
+      enabled: true,
+      medium: "email",
+      overwriteExisting: false,
+      source: "mailquilt",
+      term: null,
+    },
     warmupCurrentDayLimit: null,
     warmupDay: null,
     warmupDaySentCount: 0,
@@ -376,6 +400,7 @@ export const createDefaultCaptureFixtures = ({
   const campaign = {
     ...campaignSummary,
     html: "<p>Spring single-origin coffee bags are roasting this week.</p>",
+    markdown: null,
   };
 
   const campaigns = {
@@ -875,6 +900,7 @@ export const createDefaultCaptureFixtures = ({
     hasUnpublishedChanges: true,
     html: "<h1>Order receipt</h1><p>Hello {{ first_name }}, your order total is {{ amount }}.</p>",
     id: templateId1,
+    markdown: null,
     mjml: null,
     name: "Order receipt",
     publishedVersionId: versionId2,
@@ -1068,6 +1094,27 @@ export const createDefaultCaptureFixtures = ({
     nextCursor: "2026-12-10T08:15:00.000000Z~ce:12",
   };
 
+  const contentBlocks = [
+    {
+      category: "cta",
+      content: "[[Shop spring roasts]](https://fernhillcoffee.com/spring)",
+      createdAt: "2026-12-01T09:00:00.000Z",
+      format: "markdown",
+      id: "blk_01h455vb4pex5vsknk084sn02q",
+      name: "Spring harvest CTA",
+      updatedAt: "2026-12-02T10:00:00.000Z",
+    },
+    {
+      category: "signature",
+      content: "> Roasted to order in Portland by Maya and the Fernhill team.",
+      createdAt: "2026-12-01T09:00:00.000Z",
+      format: "markdown",
+      id: "blk_01h455vb4pex5vsknk084sn02r",
+      name: "Roastery sign-off",
+      updatedAt: "2026-12-02T10:00:00.000Z",
+    },
+  ];
+
   return {
     automation,
     automationRuns,
@@ -1088,6 +1135,7 @@ export const createDefaultCaptureFixtures = ({
     },
     contactTimeline,
     contacts,
+    contentBlocks,
     health: { database: "connected" },
     instance: {
       hosted,
@@ -1640,6 +1688,41 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
         previous: null,
         start: 0,
         total: 0,
+      });
+    }
+
+    if (p.endsWith("/brand-kit")) {
+      return json(route, fixtures.organizations[0]);
+    }
+
+    if (p.endsWith("/blocks")) {
+      return json(route, fixtures.contentBlocks);
+    }
+
+    if (/\/blocks\/blk_[a-z0-9]+$/u.test(p)) {
+      return json(route, fixtures.contentBlocks[0]);
+    }
+
+    if (/\/campaigns\/cmp_[a-z0-9]+\/preflight$/u.test(p)) {
+      return json(route, {
+        issues: [],
+        score: 100,
+        size: {
+          clipThresholdBytes: 104_448,
+          estimatedDeliveredBytes: 4_200,
+          htmlBytes: 1_800,
+          isClippingRisk: false,
+          isWarning: false,
+          warningThresholdBytes: 92_160,
+        },
+        status: "pass",
+        summary: {
+          errorCount: 0,
+          imageCount: 0,
+          infoCount: 0,
+          linkCount: 1,
+          warningCount: 0,
+        },
       });
     }
 

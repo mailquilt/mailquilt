@@ -7,6 +7,8 @@ import {
   Textarea,
 } from "@cloudflare/kumo";
 import {
+  applyUtmParametersToUrl,
+  CampaignFormatSchema,
   CampaignHtml,
   CampaignPreheader,
   CampaignSubject,
@@ -23,16 +25,19 @@ import {
   MAX_CAMPAIGN_SEGMENTS,
   parseCustomWarmupLimits,
   ProviderConnectionIdSchema,
+  renderMarkdownEmailHtml,
   SAMPLE_FIRST_MIN_RECIPIENTS,
   SAMPLE_FIRST_WAIT_MINUTES,
   SegmentIdSchema,
   SenderNameInput,
+  UtmParamValue,
   WarmupRampPresetSchema,
   hasRole,
 } from "@repo/domain";
 import type {
   Campaign,
   CampaignDraft,
+  CampaignFormat,
   CampaignWarmupRampInput,
   List,
   Organization,
@@ -40,6 +45,7 @@ import type {
   Segment,
   SegmentId,
   Template,
+  UtmConfig,
   WarmupRampPreset,
 } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
@@ -78,8 +84,10 @@ import {
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
 import { getTransactionalOnlySmtpPreset } from "../providers/smtp-presets.ts";
+import { InsertContentBlockButton } from "../templates/content-blocks-dialog.tsx";
 import {
   buildMergeTagOptions,
+  insertTokenAtCursor,
   literalFallbackWarning,
   MergeTagInsertPopover,
 } from "../templates/merge-tag-insert.tsx";
@@ -90,6 +98,7 @@ import { CampaignPreviewFrame } from "./campaign-preview.tsx";
 import { CampaignTemplatePickerDialog } from "./campaign-template-picker-dialog.tsx";
 import { useRecipientCount } from "./campaigns-api.ts";
 import { EmailClipMeter } from "./email-clip-meter.tsx";
+import { EmailPreflightCard } from "./email-preflight-card.tsx";
 import { AudienceCard, failedToCount } from "./list-choice.tsx";
 import { WarmupRampFields } from "./warmup-ramp-fields.tsx";
 
@@ -102,10 +111,12 @@ const FIELD =
 const CampaignFormValues = Schema.Struct({
   excludedListIds: Schema.Array(ListIdSchema),
   excludedSegmentIds: Schema.Array(SegmentIdSchema),
+  format: CampaignFormatSchema,
   fromEmail: MailAddress,
   fromName: SenderNameInput,
-  html: CampaignHtml,
+  html: Schema.String,
   listIds: Schema.Array(ListIdSchema),
+  markdown: Schema.String,
   preheader: Schema.Trim,
   providerConnectionId: Schema.NullOr(ProviderConnectionIdSchema),
   replyTo: Schema.Trim,
@@ -114,6 +125,13 @@ const CampaignFormValues = Schema.Struct({
   subject: CampaignSubject,
   trackClicks: Schema.Boolean,
   trackOpens: Schema.Boolean,
+  utmCampaign: Schema.Trim,
+  utmContent: Schema.Trim,
+  utmEnabled: Schema.Boolean,
+  utmMedium: Schema.Trim,
+  utmOverwriteExisting: Schema.Boolean,
+  utmSource: Schema.Trim,
+  utmTerm: Schema.Trim,
   warmupCustomLimits: Schema.Trim,
   warmupEnabled: Schema.Boolean,
   warmupPreset: WarmupRampPresetSchema,
@@ -148,7 +166,40 @@ const optionalPreheaderIssue = (value: string) => {
   return result instanceof Promise ? undefined : result.issues?.at(0);
 };
 
+const utmParamValidator = Schema.toStandardSchemaV1(UtmParamValue)["~standard"];
+
+const requiredUtmParamIssue = (
+  enabled: boolean,
+  value: string,
+  emptyMessage: string
+) => {
+  if (!enabled) {
+    return;
+  }
+
+  if (value.trim() === "") {
+    return issue(emptyMessage);
+  }
+
+  const result = utmParamValidator.validate(value);
+
+  return result instanceof Promise ? undefined : result.issues?.at(0);
+};
+
+const optionalUtmParamIssue = (enabled: boolean, value: string) => {
+  if (!enabled || value.trim() === "") {
+    return;
+  }
+
+  const result = utmParamValidator.validate(value);
+
+  return result instanceof Promise ? undefined : result.issues?.at(0);
+};
+
 // WARNING: every rule is a field validator; TanStack skips form-level validators while any field has an error, so their errors would arrive a round later.
+const campaignHtmlValidator =
+  Schema.toStandardSchemaV1(CampaignHtml)["~standard"];
+
 const CHECKS = {
   excludedListIds: { onSubmit: Schema.toStandardSchemaV1(ExcludedListIds) },
   excludedSegmentIds: {
@@ -156,7 +207,40 @@ const CHECKS = {
   },
   fromEmail: { onSubmit: Schema.toStandardSchemaV1(MailAddress) },
   fromName: { onSubmit: Schema.toStandardSchemaV1(SenderNameInput) },
-  html: { onSubmit: Schema.toStandardSchemaV1(CampaignHtml) },
+  html: {
+    onSubmit: ({
+      fieldApi,
+      value,
+    }: {
+      fieldApi: AnyFieldApi;
+      value: string;
+    }) => {
+      if (fieldApi.form.getFieldValue("format") === "markdown") {
+        return;
+      }
+
+      const result = campaignHtmlValidator.validate(value);
+
+      return result instanceof Promise ? undefined : result.issues?.at(0);
+    },
+  },
+  markdown: {
+    onSubmit: ({
+      fieldApi,
+      value,
+    }: {
+      fieldApi: AnyFieldApi;
+      value: string;
+    }) => {
+      if (fieldApi.form.getFieldValue("format") !== "markdown") {
+        return;
+      }
+
+      if (value.trim() === "") {
+        return issue("Enter the email’s Markdown.");
+      }
+    },
+  },
   listIds: {
     onSubmit: ({
       fieldApi,
@@ -220,7 +304,7 @@ const CHECKS = {
   },
 };
 
-type Tab = "html" | "preview";
+type Tab = "html" | "markdown" | "preview";
 
 const only = <T,>(items: readonly T[]) =>
   items.length === 1 ? items.at(0) : undefined;
@@ -348,6 +432,43 @@ const sampleFirstDescription = ({
   return sendSummary;
 };
 
+const utmFormFieldsFrom = (utmConfig: Campaign["utmConfig"] | undefined) => ({
+  utmCampaign: utmConfig?.campaign ?? "",
+  utmContent: utmConfig?.content ?? "",
+  utmEnabled: utmConfig?.enabled ?? false,
+  utmMedium: utmConfig?.medium ?? "email",
+  utmOverwriteExisting: utmConfig?.overwriteExisting ?? false,
+  utmSource: utmConfig?.source ?? "mailquilt",
+  utmTerm: utmConfig?.term ?? "",
+});
+
+const utmConfigFromForm = (
+  value: typeof CampaignFormValues.Type,
+  previous: Campaign["utmConfig"] | undefined
+) => {
+  if (value.utmEnabled) {
+    return {
+      campaign: value.utmCampaign,
+      content: value.utmContent === "" ? null : value.utmContent,
+      enabled: true,
+      medium: value.utmMedium,
+      overwriteExisting: value.utmOverwriteExisting,
+      source: value.utmSource,
+      term: value.utmTerm === "" ? null : value.utmTerm,
+    };
+  }
+
+  return previous !== null && previous !== undefined ? null : undefined;
+};
+
+const templateBodyDefaults = (template?: Template | null) => ({
+  format:
+    template?.format === "markdown" ? ("markdown" as const) : ("html" as const),
+  html: template?.html ?? "",
+  markdown: template?.format === "markdown" ? (template.markdown ?? "") : "",
+  subject: template?.subject ?? "",
+});
+
 const newCampaignDefaults = (
   lists: readonly List[],
   connections: readonly ProviderConnection[],
@@ -359,8 +480,9 @@ const newCampaignDefaults = (
     only(connections);
 
   const list = only(lists);
-  const initialListIds = list === undefined ? [] : [list.id];
-  const resolvedListIds = initialSegmentId === undefined ? initialListIds : [];
+
+  const resolvedListIds =
+    initialSegmentId === undefined && list !== undefined ? [list.id] : [];
 
   const defaultSampleFirst =
     connection !== undefined &&
@@ -368,18 +490,18 @@ const newCampaignDefaults = (
     newlyImportedTargets(resolvedListIds, lists).length > 0;
 
   const values: typeof CampaignFormValues.Encoded = {
+    ...templateBodyDefaults(template),
+    ...utmFormFieldsFrom(null),
     excludedListIds: [],
     excludedSegmentIds: [],
     fromEmail: connection?.from.email ?? "",
     fromName: connection?.from.name ?? "",
-    html: template?.html ?? "",
     listIds: resolvedListIds,
     preheader: "",
     providerConnectionId: connection?.id ?? null,
     replyTo: "",
     sampleFirst: defaultSampleFirst,
     segmentIds: initialSegmentId === undefined ? [] : [initialSegmentId],
-    subject: template?.subject ?? "",
     trackClicks: false,
     trackOpens: false,
     warmupCustomLimits: "500, 2000, 10000",
@@ -398,48 +520,62 @@ const defaultsFor = (
   template?: Template | null,
   initialSegmentId?: SegmentId
 ) => {
-  if (campaign !== undefined) {
-    const knownLists = (ids: readonly string[]) =>
-      ids.filter((id) => lists.some((list) => list.id === id));
-
-    const knownSegments = (ids: readonly string[]) =>
-      ids.filter((id) => segments.some((segment) => segment.id === id));
-
-    const chosenConnection = connections.find(
-      (connection) => connection.id === campaign.providerConnectionId
-    );
-
-    const feedbackCapable =
-      chosenConnection !== undefined &&
-      isFeedbackCapableConnection(chosenConnection);
-
-    const values: typeof CampaignFormValues.Encoded = {
-      excludedListIds: knownLists(campaign.excludedListIds),
-      excludedSegmentIds: knownSegments(campaign.excludedSegmentIds),
-      fromEmail: campaign.from.email,
-      fromName: campaign.from.name ?? "",
-      html: campaign.html,
-      listIds: knownLists(campaign.listIds),
-      preheader: campaign.preheader ?? "",
-      providerConnectionId: chosenConnection?.id ?? null,
-      replyTo: campaign.replyTo ?? "",
-      sampleFirst: feedbackCapable ? campaign.sampleFirst : false,
-      segmentIds: knownSegments(campaign.segmentIds),
-      subject: campaign.subject,
-      trackClicks: campaign.trackClicks,
-      trackOpens: campaign.trackOpens,
-      warmupCustomLimits:
-        campaign.warmupRamp === null
-          ? "500, 2000, 10000"
-          : campaign.warmupRamp.dailyLimits.join(", "),
-      warmupEnabled: campaign.warmupRamp !== null,
-      warmupPreset: campaign.warmupRamp?.preset ?? "standard",
-    };
-
-    return values;
+  if (campaign === undefined) {
+    return newCampaignDefaults(lists, connections, template, initialSegmentId);
   }
 
-  return newCampaignDefaults(lists, connections, template, initialSegmentId);
+  const knownLists = (ids: readonly string[]) =>
+    ids.filter((id) => lists.some((list) => list.id === id));
+
+  const knownSegments = (ids: readonly string[]) =>
+    ids.filter((id) => segments.some((segment) => segment.id === id));
+
+  const chosenConnection = connections.find(
+    (connection) => connection.id === campaign.providerConnectionId
+  );
+
+  const feedbackCapable =
+    chosenConnection !== undefined &&
+    isFeedbackCapableConnection(chosenConnection);
+
+  const values: typeof CampaignFormValues.Encoded = {
+    ...utmFormFieldsFrom(campaign.utmConfig),
+    excludedListIds: knownLists(campaign.excludedListIds),
+    excludedSegmentIds: knownSegments(campaign.excludedSegmentIds),
+    format: campaign.format,
+    fromEmail: campaign.from.email,
+    fromName: campaign.from.name ?? "",
+    html: campaign.html,
+    listIds: knownLists(campaign.listIds),
+    markdown: campaign.markdown ?? "",
+    preheader: campaign.preheader ?? "",
+    providerConnectionId: chosenConnection?.id ?? null,
+    replyTo: campaign.replyTo ?? "",
+    sampleFirst: feedbackCapable ? campaign.sampleFirst : false,
+    segmentIds: knownSegments(campaign.segmentIds),
+    subject: campaign.subject,
+    trackClicks: campaign.trackClicks,
+    trackOpens: campaign.trackOpens,
+    warmupCustomLimits:
+      campaign.warmupRamp === null
+        ? "500, 2000, 10000"
+        : campaign.warmupRamp.dailyLimits.join(", "),
+    warmupEnabled: campaign.warmupRamp !== null,
+    warmupPreset: campaign.warmupRamp?.preset ?? "standard",
+  };
+
+  return values;
+};
+
+const preheaderForDraft = (
+  value: string,
+  previous: Campaign["preheader"] | undefined
+) => {
+  if (value !== "") {
+    return CampaignPreheader.make(value);
+  }
+
+  return previous !== null && previous !== undefined ? null : undefined;
 };
 
 const warmupRampFromForm = (
@@ -488,28 +624,42 @@ const warmupRampFromForm = (
 const draftFrom = (
   value: typeof CampaignFormValues.Type,
   feedbackCapable: boolean,
+  organization: Organization,
   campaign?: Campaign
 ) => {
   const effectiveSampleFirst = feedbackCapable && value.sampleFirst;
 
+  const renderedHtml =
+    value.format === "markdown"
+      ? renderMarkdownEmailHtml(value.markdown, {
+          brandKit: organization.brandKit,
+          organizationName: organization.name,
+        })
+      : value.html;
+
   const draft: Types.Mutable<typeof CampaignDraft.Type> = {
     excludedListIds: value.excludedListIds,
     excludedSegmentIds: value.excludedSegmentIds,
+    format: value.format,
     from: { email: value.fromEmail, name: value.fromName },
-    html: value.html,
+    html: renderedHtml,
     listIds: value.listIds,
+    markdown: value.format === "markdown" ? value.markdown : null,
     providerConnectionId: value.providerConnectionId,
     segmentIds: value.segmentIds,
     subject: value.subject,
   };
 
-  if (value.preheader !== "") {
-    draft.preheader = CampaignPreheader.make(value.preheader);
-  } else if (
-    campaign?.preheader !== null &&
-    campaign?.preheader !== undefined
-  ) {
-    draft.preheader = null;
+  const utmConfig = utmConfigFromForm(value, campaign?.utmConfig);
+
+  if (utmConfig !== undefined) {
+    draft.utmConfig = utmConfig;
+  }
+
+  const preheader = preheaderForDraft(value.preheader, campaign?.preheader);
+
+  if (preheader !== undefined) {
+    draft.preheader = preheader;
   }
 
   if (value.replyTo !== "") {
@@ -760,11 +910,40 @@ const PreheaderField = ({
   );
 };
 
+const contentHintFor = (tab: Tab) => {
+  if (tab === "html") {
+    return "Start from a template or paste complete email HTML. Mailquilt sends it as it is.";
+  }
+
+  if (tab === "markdown") {
+    return "Write in Markdown. Mailquilt renders responsive email HTML using your organization’s Brand Kit.";
+  }
+
+  return "As the email arrives. Links in the preview don’t open.";
+};
+
+const previewFromFor = (fromEmail: string, fromName: string | null) => ({
+  email: fromEmail,
+  name: fromName === null || fromName.trim() === "" ? null : fromName.trim(),
+});
+
+const isCodeTab = (tab: Tab): tab is "html" | "markdown" =>
+  tab === "html" || tab === "markdown";
+
+const hasDraftBodyContent = (
+  format: CampaignFormat,
+  markdownValue: string,
+  htmlValue: string
+) => (format === "markdown" ? markdownValue : htmlValue).trim() !== "";
+
 const ContentField = ({
   field,
+  format,
   fromEmail,
   fromName,
+  markdownField,
   mergeTags,
+  onChangeFormat,
   onOpenTemplatePicker,
   onTab,
   organization,
@@ -777,9 +956,12 @@ const ContentField = ({
   trackOpens,
 }: {
   field: AnyFieldApi;
+  format: CampaignFormat;
   fromEmail: string;
   fromName: string | null;
+  markdownField: AnyFieldApi;
   mergeTags: readonly MergeTagOption[];
+  onChangeFormat: (format: CampaignFormat) => void;
   onOpenTemplatePicker: () => void;
   onTab: (tab: Tab) => void;
   organization: Organization;
@@ -791,65 +973,95 @@ const ContentField = ({
   trackClicks: boolean;
   trackOpens: boolean;
 }) => {
-  const { message, submissions } = useFieldError(field);
+  const htmlError = useFieldError(field);
+  const mdError = useFieldError(markdownField);
+  const activeField = format === "markdown" ? markdownField : field;
+  const { message, submissions } = format === "markdown" ? mdError : htmlError;
   const id = useId();
   const hintId = useId();
   const htmlTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const html = String(field.state.value);
-  const bytes = campaignHtmlBytes(html);
-  const tooLong = bytes > MAX_CAMPAIGN_HTML_BYTES;
-  const kilobytes = html === "" ? 0 : Math.ceil(bytes / KIB);
-  const invalid = message !== undefined;
+  const rawHtml = String(field.state.value);
+  const rawMarkdown = String(markdownField.state.value);
 
-  const hint =
-    tab === "html"
-      ? "Start from a template or paste complete email HTML. Mailquilt sends it as it is."
-      : "As the email arrives. Links in the preview don’t open.";
+  const effectiveHtml = useMemo(
+    () =>
+      format === "markdown" && rawMarkdown.trim() !== ""
+        ? renderMarkdownEmailHtml(rawMarkdown, {
+            brandKit: organization.brandKit,
+            organizationName: organization.name,
+          })
+        : rawHtml,
+    [format, organization.brandKit, organization.name, rawHtml, rawMarkdown]
+  );
+
+  const bytes = campaignHtmlBytes(effectiveHtml);
+  const tooLong = bytes > MAX_CAMPAIGN_HTML_BYTES;
+  const kilobytes = effectiveHtml === "" ? 0 : Math.ceil(bytes / KIB);
+  const invalid = message !== undefined;
+  const hint = contentHintFor(tab);
 
   let content = (
     <CampaignPreviewFrame
       className="h-[22rem] max-sm:h-[18rem]"
-      from={{
-        email: fromEmail,
-        name:
-          fromName === null || fromName.trim() === "" ? null : fromName.trim(),
-      }}
-      html={html}
+      from={previewFromFor(fromEmail, fromName)}
+      html={effectiveHtml}
       organization={organization}
       preheader={preheader}
       subject={subject}
     />
   );
 
-  if (tab === "html") {
+  const isMarkdownTab = tab === "markdown";
+  const codeTabActive = isCodeTab(tab);
+
+  if (codeTabActive) {
+    const editorValue = isMarkdownTab ? rawMarkdown : rawHtml;
+
     content = (
       <Textarea
         aria-describedby={hintId}
         aria-invalid={invalid}
         className={`h-[22rem] w-full resize-y font-mono text-sm leading-5 max-sm:h-[18rem] max-sm:text-lg max-sm:leading-6 pointer-coarse:text-lg ${invalid ? "!ring-kumo-danger" : ""}`}
         id={id}
-        name={field.name}
-        onBlur={field.handleBlur}
-        onChange={(event) => field.handleChange(event.target.value)}
-        placeholder="<!doctype html>"
+        name={activeField.name}
+        onBlur={activeField.handleBlur}
+        onChange={(event) => activeField.handleChange(event.target.value)}
+        placeholder={
+          tab === "markdown"
+            ? "# Weekly update\n\nWrite your email in **Markdown**.\n\n[[Read more]](https://example.com)"
+            : "<!doctype html>"
+        }
         ref={htmlTextareaRef}
-        spellCheck={false}
-        value={html}
+        spellCheck={tab === "markdown"}
+        value={editorValue}
         variant={invalid ? "error" : "default"}
       />
     );
-  } else if (html.trim() === "") {
+  } else if (effectiveHtml.trim() === "") {
     content = (
       <div className="flex h-[22rem] items-center justify-center rounded-xl bg-kumo-recessed px-5 py-4 text-center text-sm text-pretty text-kumo-subtle ring ring-kumo-hairline max-sm:h-[18rem]">
-        Start from a template or paste HTML on the HTML tab to preview it here.
+        Start from a template, paste HTML, or write Markdown to preview it here.
       </div>
     );
   }
 
+  const handleInsertBlock = (snippet: string) => {
+    const currentVal = isMarkdownTab ? rawMarkdown : rawHtml;
+
+    const { value } = insertTokenAtCursor(
+      currentVal,
+      `\n${snippet}\n`,
+      htmlTextareaRef.current,
+      false
+    );
+
+    activeField.handleChange(value);
+  };
+
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {tab === "html" ? (
+        {codeTabActive ? (
           <label
             className="text-base font-medium text-kumo-default"
             htmlFor={id}
@@ -862,14 +1074,26 @@ const ContentField = ({
           </span>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          {tab === "html" ? (
-            <MergeTagInsertPopover
-              currentValue={html}
-              onInsert={(nextValue) => field.handleChange(nextValue)}
-              tags={mergeTags}
-              targetLabel="HTML content"
-              targetRef={htmlTextareaRef}
-            />
+          {codeTabActive ? (
+            <>
+              <InsertContentBlockButton
+                brandKit={organization.brandKit}
+                buttonClassName="h-8 shrink-0 whitespace-nowrap max-sm:h-9"
+                defaultFormat={tab}
+                onInsert={(_block, snippet) => handleInsertBlock(snippet)}
+                organizationId={organization.id}
+                targetFormat={tab}
+              />
+              <MergeTagInsertPopover
+                currentValue={isMarkdownTab ? rawMarkdown : rawHtml}
+                onInsert={(nextValue) => activeField.handleChange(nextValue)}
+                tags={mergeTags}
+                targetLabel={
+                  isMarkdownTab ? "Markdown content" : "HTML content"
+                }
+                targetRef={htmlTextareaRef}
+              />
+            </>
           ) : null}
           <Button
             className="h-8 shrink-0 whitespace-nowrap max-sm:h-9"
@@ -885,12 +1109,21 @@ const ContentField = ({
           <Tabs
             className="[&>div]:h-8 max-sm:[&>div]:h-9"
             listClassName="h-8 ring ring-kumo-hairline max-sm:h-9"
-            onValueChange={(value) =>
-              onTab(value === "preview" ? "preview" : "html")
-            }
+            onValueChange={(value) => {
+              if (value === "markdown") {
+                onChangeFormat("markdown");
+                onTab("markdown");
+              } else if (value === "html") {
+                onChangeFormat("html");
+                onTab("html");
+              } else {
+                onTab("preview");
+              }
+            }}
             size="sm"
             tabs={[
               { label: "HTML", value: "html" },
+              { label: "Markdown", value: "markdown" },
               { label: "Preview", value: "preview" },
             ]}
             value={tab}
@@ -923,14 +1156,23 @@ const ContentField = ({
         </p>
       </div>
       <EmailClipMeter
-        html={html}
+        html={effectiveHtml}
         organization={organization}
         preheader={preheader}
         publicPagesOrigin={publicPagesOrigin}
         trackClicks={trackClicks}
         trackOpens={trackOpens}
       />
-      <AppleLintNotice html={html} />
+      <AppleLintNotice html={effectiveHtml} />
+      <EmailPreflightCard
+        html={effectiveHtml}
+        organization={organization}
+        preheader={preheader}
+        publicPagesOrigin={publicPagesOrigin}
+        subject={subject}
+        trackClicks={trackClicks}
+        trackOpens={trackOpens}
+      />
     </div>
   );
 };
@@ -1195,9 +1437,13 @@ export const CampaignForm = ({
   /** True on hosted installs when the Organization has not set a tracking domain. */
   trackingDomainRequired?: boolean;
 }) => {
-  const [tab, setTab] = useState<Tab>(
-    template !== undefined && template !== null ? "preview" : "html"
-  );
+  const [tab, setTab] = useState<Tab>(() => {
+    if (template !== undefined && template !== null) {
+      return "preview";
+    }
+
+    return campaign?.format === "markdown" ? "markdown" : "html";
+  });
 
   const formRef = useRef<HTMLFormElement>(null);
   const templatePicker = useDialog();
@@ -1214,6 +1460,11 @@ export const CampaignForm = ({
   const trackClicksId = useId();
   const trackClicksLabelId = useId();
   const trackClicksDescId = useId();
+  const utmEnabledId = useId();
+  const utmEnabledLabelId = useId();
+  const utmEnabledDescId = useId();
+  const utmOverwriteId = useId();
+  const utmOverwriteLabelId = useId();
 
   const canManage = hasRole(organization.role, "admin");
 
@@ -1247,6 +1498,7 @@ export const CampaignForm = ({
       const draft = draftFrom(
         decodeValues(value),
         feedbackCapableConnection,
+        organization,
         campaign
       );
 
@@ -1272,7 +1524,9 @@ export const CampaignForm = ({
     onSubmitInvalid: ({ formApi }) => {
       submitIntentRef.current = "save";
 
-      if ((formApi.getFieldMeta("html")?.errors.length ?? 0) > 0) {
+      if ((formApi.getFieldMeta("markdown")?.errors.length ?? 0) > 0) {
+        flushSync(() => setTab("markdown"));
+      } else if ((formApi.getFieldMeta("html")?.errors.length ?? 0) > 0) {
         flushSync(() => setTab("html"));
       }
     },
@@ -1310,7 +1564,9 @@ export const CampaignForm = ({
 
   const subject = useStore(form.store, (state) => state.values.subject);
   const preheader = useStore(form.store, (state) => state.values.preheader);
+  const format = useStore(form.store, (state) => state.values.format);
   const htmlValue = useStore(form.store, (state) => state.values.html);
+  const markdownValue = useStore(form.store, (state) => state.values.markdown);
   const trackClicks = useStore(form.store, (state) => state.values.trackClicks);
   const trackOpens = useStore(form.store, (state) => state.values.trackOpens);
 
@@ -1327,6 +1583,18 @@ export const CampaignForm = ({
   const warmupPreset = useStore(
     form.store,
     (state) => state.values.warmupPreset
+  );
+
+  const utmEnabled = useStore(form.store, (state) => state.values.utmEnabled);
+  const utmSource = useStore(form.store, (state) => state.values.utmSource);
+  const utmMedium = useStore(form.store, (state) => state.values.utmMedium);
+  const utmCampaign = useStore(form.store, (state) => state.values.utmCampaign);
+  const utmContent = useStore(form.store, (state) => state.values.utmContent);
+  const utmTerm = useStore(form.store, (state) => state.values.utmTerm);
+
+  const utmOverwriteExisting = useStore(
+    form.store,
+    (state) => state.values.utmOverwriteExisting
   );
 
   const formValues = useStore(form.store, (state) => state.values);
@@ -1484,10 +1752,36 @@ export const CampaignForm = ({
 
   const fallbackWarningWhere = literalFallbackWarning(
     subject,
-    htmlValue,
-    "HTML content",
+    format === "markdown" ? markdownValue : htmlValue,
+    format === "markdown" ? "Markdown content" : "HTML content",
     preheader
   );
+
+  const utmSamplePreview = useMemo(() => {
+    if (!utmEnabled) {
+      return null;
+    }
+
+    const previewConfig: UtmConfig = {
+      campaign: utmCampaign.trim() || "spring_launch",
+      content: utmContent.trim() === "" ? null : utmContent.trim(),
+      enabled: true,
+      medium: utmMedium.trim() || "email",
+      overwriteExisting: utmOverwriteExisting,
+      source: utmSource.trim() || "mailquilt",
+      term: utmTerm.trim() === "" ? null : utmTerm.trim(),
+    };
+
+    return applyUtmParametersToUrl("https://example.com/offer", previewConfig);
+  }, [
+    utmCampaign,
+    utmContent,
+    utmEnabled,
+    utmMedium,
+    utmOverwriteExisting,
+    utmSource,
+    utmTerm,
+  ]);
 
   return (
     <form
@@ -1858,6 +2152,203 @@ export const CampaignForm = ({
                 </div>
               )}
             </form.Field>
+
+            <form.Field name="utmEnabled">
+              {(field) => (
+                <div className="flex flex-col gap-4 py-4">
+                  <div className="flex items-start justify-between gap-6">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <label
+                        className="text-base font-medium text-kumo-strong"
+                        htmlFor={utmEnabledId}
+                        id={utmEnabledLabelId}
+                      >
+                        Automatic UTM tagging
+                      </label>
+                      <span
+                        className="text-sm text-kumo-subtle"
+                        id={utmEnabledDescId}
+                      >
+                        Appends UTM parameters to outbound http(s) links before
+                        click tracking runs, skipping unsubscribe and system
+                        links.
+                      </span>
+                    </div>
+                    <div className="shrink-0 pt-0.5">
+                      <Switch
+                        aria-describedby={utmEnabledDescId}
+                        aria-labelledby={utmEnabledLabelId}
+                        checked={field.state.value}
+                        id={utmEnabledId}
+                        onCheckedChange={(checked) => {
+                          field.handleChange(checked);
+
+                          if (
+                            checked &&
+                            form.getFieldValue("utmCampaign").trim() === ""
+                          ) {
+                            const slug = subject
+                              .trim()
+                              .toLowerCase()
+                              .replaceAll(/[^a-z0-9]+/gu, "_")
+                              .split("_")
+                              .filter((part) => part !== "")
+                              .join("_")
+                              .slice(0, 64);
+
+                            if (slug !== "") {
+                              form.setFieldValue("utmCampaign", slug);
+                            }
+                          }
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {field.state.value ? (
+                    <div className="flex flex-col gap-3 rounded-lg border border-kumo-hairline bg-kumo-recessed p-3.5">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <form.Field
+                          name="utmSource"
+                          validators={{
+                            onSubmit: ({ value }) =>
+                              requiredUtmParamIssue(
+                                form.getFieldValue("utmEnabled"),
+                                value,
+                                "Enter utm_source."
+                              ),
+                          }}
+                        >
+                          {(utmField) => (
+                            <FormField
+                              className={FIELD}
+                              field={utmField}
+                              label="utm_source"
+                              placeholder="mailquilt"
+                              size="base"
+                            />
+                          )}
+                        </form.Field>
+                        <form.Field
+                          name="utmMedium"
+                          validators={{
+                            onSubmit: ({ value }) =>
+                              requiredUtmParamIssue(
+                                form.getFieldValue("utmEnabled"),
+                                value,
+                                "Enter utm_medium."
+                              ),
+                          }}
+                        >
+                          {(utmField) => (
+                            <FormField
+                              className={FIELD}
+                              field={utmField}
+                              label="utm_medium"
+                              placeholder="email"
+                              size="base"
+                            />
+                          )}
+                        </form.Field>
+                        <form.Field
+                          name="utmCampaign"
+                          validators={{
+                            onSubmit: ({ value }) =>
+                              requiredUtmParamIssue(
+                                form.getFieldValue("utmEnabled"),
+                                value,
+                                "Enter utm_campaign."
+                              ),
+                          }}
+                        >
+                          {(utmField) => (
+                            <FormField
+                              className={FIELD}
+                              field={utmField}
+                              label="utm_campaign"
+                              placeholder="spring_launch"
+                              size="base"
+                            />
+                          )}
+                        </form.Field>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <form.Field
+                          name="utmContent"
+                          validators={{
+                            onSubmit: ({ value }) =>
+                              optionalUtmParamIssue(
+                                form.getFieldValue("utmEnabled"),
+                                value
+                              ),
+                          }}
+                        >
+                          {(utmField) => (
+                            <FormField
+                              className={FIELD}
+                              field={utmField}
+                              label="utm_content (optional)"
+                              placeholder="hero_cta"
+                              size="base"
+                            />
+                          )}
+                        </form.Field>
+                        <form.Field
+                          name="utmTerm"
+                          validators={{
+                            onSubmit: ({ value }) =>
+                              optionalUtmParamIssue(
+                                form.getFieldValue("utmEnabled"),
+                                value
+                              ),
+                          }}
+                        >
+                          {(utmField) => (
+                            <FormField
+                              className={FIELD}
+                              field={utmField}
+                              label="utm_term (optional)"
+                              placeholder="newsletter"
+                              size="base"
+                            />
+                          )}
+                        </form.Field>
+                      </div>
+                      <form.Field name="utmOverwriteExisting">
+                        {(overwriteField) => (
+                          <div className="flex items-center justify-between gap-4 pt-1">
+                            <label
+                              className="text-sm text-kumo-subtle"
+                              htmlFor={utmOverwriteId}
+                              id={utmOverwriteLabelId}
+                            >
+                              Overwrite existing utm_* parameters already set on
+                              links
+                            </label>
+                            <Switch
+                              aria-labelledby={utmOverwriteLabelId}
+                              checked={overwriteField.state.value}
+                              id={utmOverwriteId}
+                              onCheckedChange={(checked) =>
+                                overwriteField.handleChange(checked)
+                              }
+                            />
+                          </div>
+                        )}
+                      </form.Field>
+                      {utmSamplePreview === null ? null : (
+                        <p className="text-xs break-all text-kumo-subtle">
+                          Preview:{" "}
+                          <code className="mq-inline-mono">
+                            {utmSamplePreview}
+                          </code>
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </form.Field>
           </div>
         </div>
       </SettingsSection>
@@ -1873,22 +2364,31 @@ export const CampaignForm = ({
         </form.Field>
         <form.Field name="html" validators={CHECKS.html}>
           {(field) => (
-            <ContentField
-              field={field}
-              fromEmail={fromEmail}
-              fromName={fromName}
-              mergeTags={mergeTags}
-              onOpenTemplatePicker={() => templatePicker.setOpen(true)}
-              onTab={setTab}
-              organization={organization}
-              preheader={preheader}
-              publicPagesOrigin={publicPagesOrigin}
-              subject={subject}
-              tab={tab}
-              templatePickerButtonRef={templatePickerButton}
-              trackClicks={trackClicks}
-              trackOpens={trackOpens}
-            />
+            <form.Field name="markdown" validators={CHECKS.markdown}>
+              {(markdownField) => (
+                <ContentField
+                  field={field}
+                  format={format}
+                  fromEmail={fromEmail}
+                  fromName={fromName}
+                  markdownField={markdownField}
+                  mergeTags={mergeTags}
+                  onChangeFormat={(nextFormat) =>
+                    form.setFieldValue("format", nextFormat)
+                  }
+                  onOpenTemplatePicker={() => templatePicker.setOpen(true)}
+                  onTab={setTab}
+                  organization={organization}
+                  preheader={preheader}
+                  publicPagesOrigin={publicPagesOrigin}
+                  subject={subject}
+                  tab={tab}
+                  templatePickerButtonRef={templatePickerButton}
+                  trackClicks={trackClicks}
+                  trackOpens={trackOpens}
+                />
+              )}
+            </form.Field>
           )}
         </form.Field>
         {fallbackWarningWhere === null ? null : (
@@ -1948,12 +2448,20 @@ export const CampaignForm = ({
       <UnsavedChangesDialog guard={guard} />
       <CampaignTemplatePickerDialog
         finalFocus={templatePickerButton}
-        hasExistingHtml={htmlValue.trim() !== ""}
+        hasExistingHtml={hasDraftBodyContent(format, markdownValue, htmlValue)}
         key={templatePicker.key}
         onExited={templatePicker.handleExited}
         onOpenChange={templatePicker.handleOpenChange}
         onPicked={(picked) => {
           form.setFieldValue("html", picked.html);
+
+          if (picked.format === "markdown" && picked.markdown !== null) {
+            form.setFieldValue("format", "markdown");
+            form.setFieldValue("markdown", picked.markdown);
+          } else {
+            form.setFieldValue("format", "html");
+            form.setFieldValue("markdown", "");
+          }
 
           if (
             form.getFieldValue("subject").trim() === "" &&

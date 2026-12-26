@@ -12,6 +12,7 @@ import {
   getCampaignReport,
   listCampaigns,
   pauseCampaign,
+  preflightCampaign,
   previewCampaign,
   resumeCampaign,
   scheduleCampaign,
@@ -171,6 +172,14 @@ export const CampaignsHandlers = HttpApiBuilder.group(
           authorizeOrganization(params.organizationId, {
             extraScopes:
               payload.contactId === undefined ? [] : ["contacts:read"],
+            role: "member",
+            scope: "campaigns:read",
+          })
+        )
+      )
+      .handle("preflight", ({ params, payload }) =>
+        preflightCampaign(params.campaignId, payload).pipe(
+          authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "campaigns:read",
           })

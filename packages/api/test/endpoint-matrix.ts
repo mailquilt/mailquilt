@@ -17,6 +17,7 @@ import type {
   ContactFieldId,
   ContactId,
   ContactImportId,
+  ContentBlockId,
   ImageId,
   IncomingWebhookId,
   InvitationId,
@@ -51,6 +52,7 @@ export interface EndpointMatrixTarget {
   readonly contactFieldId: ContactFieldId;
   readonly contactId: ContactId;
   readonly contactImportId: ContactImportId;
+  readonly contentBlockId: ContentBlockId;
   readonly imageId: ImageId;
   readonly incomingWebhookId: IncomingWebhookId;
   readonly invitationId: InvitationId;
@@ -155,6 +157,17 @@ export const ENDPOINT_MATRIX = {
       client.automations.remove({ params: { automationId, organizationId } }),
     destructive: true,
     scopes: ["automations:write"],
+  },
+  "DELETE /api/organizations/:organizationId/blocks/:blockId": {
+    access: "api-key",
+    anyOfScopes: ["templates:write", "campaigns:write"],
+    role: "member",
+    call: (client, { contentBlockId, organizationId }) =>
+      client.contentBlocks.remove({
+        params: { blockId: contentBlockId, organizationId },
+      }),
+    destructive: true,
+    scopes: [],
   },
   "DELETE /api/organizations/:organizationId/campaigns/:campaignId": {
     access: "api-key",
@@ -424,6 +437,24 @@ export const ENDPOINT_MATRIX = {
         }),
       scopes: ["automations:read"],
     },
+  "GET /api/organizations/:organizationId/blocks": {
+    access: "api-key",
+    anyOfScopes: ["templates:read", "campaigns:read"],
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.contentBlocks.list({ params: { organizationId }, query: {} }),
+    scopes: [],
+  },
+  "GET /api/organizations/:organizationId/blocks/:blockId": {
+    access: "api-key",
+    anyOfScopes: ["templates:read", "campaigns:read"],
+    role: "member",
+    call: (client, { contentBlockId, organizationId }) =>
+      client.contentBlocks.get({
+        params: { blockId: contentBlockId, organizationId },
+      }),
+    scopes: [],
+  },
   "GET /api/organizations/:organizationId/campaigns": {
     access: "api-key",
     role: "member",
@@ -916,12 +947,38 @@ export const ENDPOINT_MATRIX = {
       client.campaigns.duplicate({ params: { campaignId, organizationId } }),
     scopes: ["campaigns:write"],
   },
+  "POST /api/organizations/:organizationId/blocks": {
+    access: "api-key",
+    anyOfScopes: ["templates:write", "campaigns:write"],
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.contentBlocks.create({
+        params: { organizationId },
+        payload: {
+          category: "callout",
+          content: "> Matrix callout block",
+          format: "markdown",
+          name: "Matrix Block",
+        },
+      }),
+    scopes: [],
+  },
   "POST /api/organizations/:organizationId/campaigns/:campaignId/pause": {
     access: "api-key",
     role: "member",
     call: (client, { campaignId, organizationId }) =>
       client.campaigns.pause({ params: { campaignId, organizationId } }),
     scopes: ["campaigns:write"],
+  },
+  "POST /api/organizations/:organizationId/campaigns/:campaignId/preflight": {
+    access: "api-key",
+    role: "member",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.preflight({
+        params: { campaignId, organizationId },
+        payload: {},
+      }),
+    scopes: ["campaigns:read"],
   },
   "POST /api/organizations/:organizationId/campaigns/:campaignId/preview": {
     access: "api-key",
@@ -1606,6 +1663,42 @@ export const ENDPOINT_MATRIX = {
         payload: { enabled: false, slug: null },
       }),
     scopes: ["lists:write"],
+  },
+  "PATCH /api/organizations/:organizationId/brand-kit": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.organizations.updateBrandKit({
+        params: { organizationId },
+        payload: {
+          brandKit: {
+            accentColor: "#d4380f",
+            backgroundColor: "#f4f4f5",
+            fontFamily: "system-sans",
+            footerAddress: null,
+            logoUrl: null,
+            primaryColor: "#111113",
+            socialLinks: [],
+            textColor: "#18181b",
+          },
+        },
+      }),
+  },
+  "PUT /api/organizations/:organizationId/blocks/:blockId": {
+    access: "api-key",
+    anyOfScopes: ["templates:write", "campaigns:write"],
+    role: "member",
+    call: (client, { contentBlockId, organizationId }) =>
+      client.contentBlocks.update({
+        params: { blockId: contentBlockId, organizationId },
+        payload: {
+          category: "cta",
+          content: "[[Updated CTA]](https://example.com)",
+          format: "markdown",
+          name: "Updated Matrix Block",
+        },
+      }),
+    scopes: [],
   },
   "PUT /api/organizations/:organizationId/members/:memberId/role": {
     access: "session-only",
@@ -2344,6 +2437,7 @@ export const seedEndpointMatrixTarget = (
       createdApiKey,
       image,
       template,
+      contentBlock,
       incomingWebhook,
       membersList,
     ] = yield* Effect.all(
@@ -2413,6 +2507,15 @@ export const seedEndpointMatrixTarget = (
             html: "<p>Acme template</p>",
             name: "Acme newsletter",
             subject: "Acme news",
+          },
+        }),
+        owner.contentBlocks.create({
+          params,
+          payload: {
+            category: "cta",
+            content: "[[Get started]](https://example.com)",
+            format: "markdown",
+            name: "Primary CTA",
           },
         }),
         owner.incomingWebhooks.create({
@@ -2489,6 +2592,7 @@ export const seedEndpointMatrixTarget = (
       contactFieldId: contactField.id,
       contactId: contact.id,
       contactImportId: contactImport.id,
+      contentBlockId: contentBlock.id,
       imageId: image.id,
       incomingWebhookId: incomingWebhook.id,
       invitationId: invitation.id,

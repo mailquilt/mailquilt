@@ -22,6 +22,7 @@ import { droppedIfInvalid, oneCursor } from "../../../search-in-url.ts";
 
 const SettingsTabSchema = Schema.Literals([
   "general",
+  "brand-kit",
   "members",
   "api-keys",
   "incoming-webhooks",

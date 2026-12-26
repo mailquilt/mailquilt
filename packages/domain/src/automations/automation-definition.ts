@@ -8,6 +8,10 @@ import {
   CampaignSubject,
 } from "../campaigns/campaign-content.ts";
 import {
+  UtmConfigInputSchema,
+  UtmConfigSchema,
+} from "../campaigns/utm-config.ts";
+import {
   EventName,
   EventPropertyKey,
   EventPropertyValueSchema,
@@ -442,6 +446,7 @@ const AutomationSendStepDraftSchema = Schema.Struct({
   ...sendStepBaseFields,
   document: Schema.optionalKey(Schema.NullOr(TemplateDocument)),
   preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
+  utmConfig: Schema.optionalKey(Schema.NullOr(UtmConfigInputSchema)),
 })
   .check(SEND_STEP_SIZE_FILTER)
   .annotate({ identifier: "AutomationSendStepDraft" });
@@ -450,6 +455,7 @@ const AutomationSendStepSchema = Schema.Struct({
   ...sendStepBaseFields,
   document: Schema.NullOr(TemplateDocument),
   preheader: Schema.NullOr(CampaignPreheader),
+  utmConfig: Schema.optionalKey(Schema.NullOr(UtmConfigSchema)),
 })
   .check(SEND_STEP_SIZE_FILTER)
   .annotate({ identifier: "AutomationSendStep" });

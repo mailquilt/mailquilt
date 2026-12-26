@@ -61,12 +61,14 @@ export const OFFERS = {
 
 export const DRAFT = {
   createdAt: "2026-11-24T09:14:00.000Z",
+  format: "html",
   from: { email: "news@acme.example", name: "Acme News" },
   html: "<p>Hello</p>",
   excludedListIds: [],
   excludedSegmentIds: [],
   id: "cmp_01h455vb4pex5vsknk084sn02q",
   listIds: [ROAST.id],
+  markdown: null,
   pauseDetail: null,
   pauseReason: null,
   preheader: null,
@@ -85,6 +87,7 @@ export const DRAFT = {
   subject: "December roast: Ethiopia Guji Hambela",
   trackClicks: false,
   trackOpens: false,
+  utmConfig: null,
   warmupCurrentDayLimit: null,
   warmupDay: null,
   warmupDaySentCount: 0,

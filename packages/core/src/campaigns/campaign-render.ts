@@ -12,8 +12,11 @@ import type {
   OrganizationId,
   RecipientLocale,
   StepId,
+  UtmConfig,
 } from "@repo/domain";
 import {
+  applyUtmParametersToHtml,
+  applyUtmParametersToText,
   compileHtmlMergeTags,
   compileSubjectMergeTags,
   compileTextMergeTags,
@@ -519,10 +522,12 @@ export interface CompiledCampaignTemplate {
   readonly explicitText: string | null;
   readonly html: string;
   readonly htmlHasMergeTags: boolean;
+  readonly internalOrigins: ReadonlySet<string>;
   readonly precompiledText: PrecompiledTextTemplate | null;
   readonly preheader: string | null;
   readonly prescannedClosingBodyIndex: number | undefined;
   readonly prescannedLinks: readonly PrescannedLink[] | null;
+  readonly rawHtml: string;
   readonly sharedPreheader: string | null;
   readonly sharedSubject: string | null;
   readonly sharedText: string | null;
@@ -530,6 +535,9 @@ export interface CompiledCampaignTemplate {
   readonly trackClicks: boolean;
   readonly trackingDomain: string | null;
   readonly trackOpens: boolean;
+  readonly utmConfig: UtmConfig | null;
+  readonly utmConfigKey: string;
+  readonly utmPreApplied: boolean;
 }
 
 interface CachedTemplateEntry {
@@ -541,6 +549,9 @@ interface CachedTemplateEntry {
 const campaignTemplateCache = new Map<string, CachedTemplateEntry>();
 
 const automationTemplateCache = new Map<string, CachedTemplateEntry>();
+
+const utmCacheKeyOf = (utmConfig: UtmConfig | null) =>
+  utmConfig === null ? "" : JSON.stringify(utmConfig);
 
 const matchesCachedTemplate = (
   entry: CachedTemplateEntry,
@@ -555,6 +566,7 @@ const matchesCachedTemplate = (
     readonly trackClicks: boolean;
     readonly trackingDomain: string | null;
     readonly trackOpens: boolean;
+    readonly utmConfigKey: string;
   }
 ) => {
   const { template } = entry;
@@ -569,7 +581,8 @@ const matchesCachedTemplate = (
     template.explicitText === input.explicitText &&
     template.preheader === input.preheader &&
     template.subject === input.subject &&
-    template.html === input.html
+    template.rawHtml === input.html &&
+    template.utmConfigKey === input.utmConfigKey
   );
 };
 
@@ -587,6 +600,7 @@ const getCachedTemplate = (
     readonly trackClicks: boolean;
     readonly trackingDomain: string | null;
     readonly trackOpens: boolean;
+    readonly utmConfigKey: string;
   }
 ) => {
   const existing = cache.get(cacheKey);
@@ -619,6 +633,142 @@ const putCachedTemplate = (
   cache.set(cacheKey, entry);
 };
 
+const resolveCompilationOrigins = (
+  needsOrigins: boolean,
+  trackingDomain: string | null
+) =>
+  Effect.gen(function* loadOrigins() {
+    if (!needsOrigins) {
+      return {
+        internalOrigins: new Set<string>(),
+        publicOrigin: "",
+        publicPagesOrigin: "",
+        trackingOrigin: "",
+      };
+    }
+
+    const { origin: publicOrigin } = yield* PublicUrl;
+    const { origin: publicPagesOrigin } = yield* PublicPagesUrl;
+    const trackingOrigin = yield* trackingOriginFor(trackingDomain);
+
+    const internalOrigins = new Set(
+      [publicOrigin, publicPagesOrigin, trackingOrigin].filter(
+        (origin) => origin !== ""
+      )
+    );
+
+    return { internalOrigins, publicOrigin, publicPagesOrigin, trackingOrigin };
+  });
+
+const resolveEffectiveHtmlAndMerge = (
+  html: string,
+  utmConfig: UtmConfig | null,
+  internalOrigins: ReadonlySet<string>
+) => {
+  const utmEnabled = utmConfig !== null && utmConfig.enabled;
+  const initialMerge = compileHtmlMergeTags(html);
+  const initialAnchors = utmEnabled ? scanHtmlOpenTags(html, "a") : [];
+
+  const utmCanPreApply =
+    utmEnabled &&
+    initialMerge.stateInvariant &&
+    !(
+      initialMerge.tags.length > 0 &&
+      sortedSpansOverlap(initialMerge.tags, initialAnchors)
+    );
+
+  const effectiveHtml = utmCanPreApply
+    ? applyUtmParametersToHtml(html, utmConfig, { internalOrigins })
+    : html;
+
+  const compiledHtmlMerge = utmCanPreApply
+    ? compileHtmlMergeTags(effectiveHtml)
+    : initialMerge;
+
+  return { compiledHtmlMerge, effectiveHtml, utmCanPreApply };
+};
+
+const resolveCompiledTextStrategy = (input: {
+  readonly compiledHtmlMerge: ReturnType<typeof compileHtmlMergeTags>;
+  readonly effectiveHtml: string;
+  readonly explicitText: string | null;
+  readonly htmlHasMergeTags: boolean;
+  readonly internalOrigins: ReadonlySet<string>;
+  readonly utmCanPreApply: boolean;
+  readonly utmConfig: UtmConfig | null;
+}) => {
+  const utmEnabled = input.utmConfig !== null && input.utmConfig.enabled;
+  let sharedText: string | null = null;
+  let precompiledText: PrecompiledTextTemplate | null = null;
+  let compiledExplicitTextMerge: CompiledTextMergeTemplate | null = null;
+
+  if (input.explicitText !== null) {
+    const compiledText = compileTextMergeTags(input.explicitText);
+
+    if (compiledText.tags.length === 0 && !compiledText.hasLiquid) {
+      sharedText = utmEnabled
+        ? applyUtmParametersToText(input.explicitText, input.utmConfig, {
+            internalOrigins: input.internalOrigins,
+          })
+        : input.explicitText;
+    } else {
+      compiledExplicitTextMerge = compiledText;
+    }
+  } else if (input.htmlHasMergeTags) {
+    if (!utmEnabled || input.utmCanPreApply) {
+      precompiledText = precompileMergeTagPlainText(
+        input.effectiveHtml,
+        input.compiledHtmlMerge
+      );
+    }
+  } else {
+    sharedText = plainTextOf(input.effectiveHtml);
+  }
+
+  return { compiledExplicitTextMerge, precompiledText, sharedText };
+};
+
+const resolvePrescannedLayout = (input: {
+  readonly canTrack: boolean;
+  readonly compiledHtmlMerge: ReturnType<typeof compileHtmlMergeTags>;
+  readonly effectiveHtml: string;
+  readonly internalOrigins: ReadonlySet<string>;
+  readonly trackClicks: boolean;
+  readonly utmCanPreApply: boolean;
+  readonly utmEnabled: boolean;
+}) => {
+  let prescannedLinks: readonly PrescannedLink[] | null = null;
+  let prescannedClosingBodyIndex: number | undefined;
+
+  if (
+    input.compiledHtmlMerge.stateInvariant &&
+    (!input.utmEnabled || input.utmCanPreApply)
+  ) {
+    const foundClosingBody = findLastClosingBodyIndex(input.effectiveHtml);
+
+    if (
+      foundClosingBody !== undefined &&
+      !overlapsRanges(
+        foundClosingBody,
+        foundClosingBody + CLOSING_BODY_TAG_LENGTH,
+        input.compiledHtmlMerge.tags
+      )
+    ) {
+      prescannedClosingBodyIndex = foundClosingBody;
+    }
+
+    if (input.canTrack && input.trackClicks) {
+      prescannedLinks = prescanTrackableLinks(
+        input.effectiveHtml,
+        input.internalOrigins,
+        input.compiledHtmlMerge.tags
+      );
+    }
+  }
+
+  return { prescannedClosingBodyIndex, prescannedLinks };
+};
+
 const compileTemplateWithCache = (
   cache: Map<string, CachedTemplateEntry>,
   input: {
@@ -631,19 +781,20 @@ const compileTemplateWithCache = (
     readonly trackClicks: boolean;
     readonly trackingDomain: string | null;
     readonly trackOpens: boolean;
+    readonly utmConfig?: UtmConfig | null | undefined;
   }
 ) =>
   Effect.gen(function* compileTemplate() {
     const preheader = input.preheader ?? null;
-    let publicOrigin = "";
-    let publicPagesOrigin = "";
-    let trackingOrigin = "";
+    const utmConfig = input.utmConfig ?? null;
+    const utmConfigKey = utmCacheKeyOf(utmConfig);
+    const utmEnabled = utmConfig !== null && utmConfig.enabled;
 
-    if (input.canTrack && input.trackClicks) {
-      ({ origin: publicOrigin } = yield* PublicUrl);
-      ({ origin: publicPagesOrigin } = yield* PublicPagesUrl);
-      trackingOrigin = yield* trackingOriginFor(input.trackingDomain);
-    }
+    const { internalOrigins, publicOrigin, publicPagesOrigin } =
+      yield* resolveCompilationOrigins(
+        (input.canTrack && input.trackClicks) || utmEnabled,
+        input.trackingDomain
+      );
 
     if (input.cacheKey !== undefined) {
       const hit = getCachedTemplate(cache, input.cacheKey, {
@@ -657,6 +808,7 @@ const compileTemplateWithCache = (
         trackClicks: input.trackClicks,
         trackingDomain: input.trackingDomain,
         trackOpens: input.trackOpens,
+        utmConfigKey,
       });
 
       if (hit !== null) {
@@ -664,7 +816,9 @@ const compileTemplateWithCache = (
       }
     }
 
-    const compiledHtmlMerge = compileHtmlMergeTags(input.html);
+    const { compiledHtmlMerge, effectiveHtml, utmCanPreApply } =
+      resolveEffectiveHtmlAndMerge(input.html, utmConfig, internalOrigins);
+
     const compiledSubjectMerge = compileSubjectMergeTags(input.subject);
 
     const compiledPreheaderMerge =
@@ -683,58 +837,27 @@ const compileTemplateWithCache = (
       compiledPreheaderMerge
     );
 
-    let sharedText: string | null = null;
-    let precompiledText: PrecompiledTextTemplate | null = null;
-    let compiledExplicitTextMerge: CompiledTextMergeTemplate | null = null;
+    const { compiledExplicitTextMerge, precompiledText, sharedText } =
+      resolveCompiledTextStrategy({
+        compiledHtmlMerge,
+        effectiveHtml,
+        explicitText: input.explicitText,
+        htmlHasMergeTags,
+        internalOrigins,
+        utmCanPreApply,
+        utmConfig,
+      });
 
-    if (input.explicitText !== null) {
-      const compiledText = compileTextMergeTags(input.explicitText);
-
-      if (compiledText.tags.length === 0 && !compiledText.hasLiquid) {
-        sharedText = input.explicitText;
-      } else {
-        compiledExplicitTextMerge = compiledText;
-      }
-    } else if (htmlHasMergeTags) {
-      precompiledText = precompileMergeTagPlainText(
-        input.html,
-        compiledHtmlMerge
-      );
-    } else {
-      sharedText = plainTextOf(input.html);
-    }
-
-    let prescannedLinks: readonly PrescannedLink[] | null = null;
-    let prescannedClosingBodyIndex: number | undefined;
-
-    if (compiledHtmlMerge.stateInvariant) {
-      const foundClosingBody = findLastClosingBodyIndex(input.html);
-
-      if (
-        foundClosingBody !== undefined &&
-        !overlapsRanges(
-          foundClosingBody,
-          foundClosingBody + CLOSING_BODY_TAG_LENGTH,
-          compiledHtmlMerge.tags
-        )
-      ) {
-        prescannedClosingBodyIndex = foundClosingBody;
-      }
-
-      if (input.canTrack && input.trackClicks) {
-        const internalOrigins = new Set([
-          publicOrigin,
-          publicPagesOrigin,
-          trackingOrigin,
-        ]);
-
-        prescannedLinks = prescanTrackableLinks(
-          input.html,
-          internalOrigins,
-          compiledHtmlMerge.tags
-        );
-      }
-    }
+    const { prescannedClosingBodyIndex, prescannedLinks } =
+      resolvePrescannedLayout({
+        canTrack: input.canTrack,
+        compiledHtmlMerge,
+        effectiveHtml,
+        internalOrigins,
+        trackClicks: input.trackClicks,
+        utmCanPreApply,
+        utmEnabled,
+      });
 
     const compiled = {
       canTrack: input.canTrack,
@@ -743,12 +866,14 @@ const compileTemplateWithCache = (
       compiledPreheaderMerge,
       compiledSubjectMerge,
       explicitText: input.explicitText,
-      html: input.html,
+      html: effectiveHtml,
       htmlHasMergeTags,
+      internalOrigins,
       precompiledText,
       preheader,
       prescannedClosingBodyIndex,
       prescannedLinks,
+      rawHtml: input.html,
       sharedPreheader,
       sharedSubject,
       sharedText,
@@ -756,6 +881,9 @@ const compileTemplateWithCache = (
       trackClicks: input.trackClicks,
       trackingDomain: input.trackingDomain,
       trackOpens: input.trackOpens,
+      utmConfig,
+      utmConfigKey,
+      utmPreApplied: utmCanPreApply,
     } satisfies CompiledCampaignTemplate;
 
     if (input.cacheKey !== undefined) {
@@ -820,6 +948,7 @@ export const compileCampaignTemplate = (input: {
   readonly trackClicks: boolean;
   readonly trackingDomain: string | null;
   readonly trackOpens: boolean;
+  readonly utmConfig?: UtmConfig | null;
 }) =>
   compileTemplateWithCache(campaignTemplateCache, {
     ...input,
@@ -840,6 +969,7 @@ export const compileAutomationStepTemplate = (input: {
   readonly trackClicks: boolean;
   readonly trackingDomain: string | null;
   readonly trackOpens: boolean;
+  readonly utmConfig?: UtmConfig | null;
 }) =>
   compileTemplateWithCache(automationTemplateCache, {
     ...input,
@@ -1022,6 +1152,70 @@ const renderSinglePassHtml = (
     };
   });
 
+const renderRecipientHtmlBody = (
+  compiled: CompiledCampaignTemplate,
+  mergeContext: {
+    readonly email: string;
+    readonly event?: MergeTagEventData | null | undefined;
+    readonly fields: ContactFields;
+  },
+  trackingTarget: OpenTrackingTarget
+) =>
+  Effect.gen(function* renderBody() {
+    const utmNeedsRuntime =
+      compiled.utmConfig !== null &&
+      compiled.utmConfig.enabled &&
+      !compiled.utmPreApplied;
+
+    const canSinglePass =
+      !utmNeedsRuntime &&
+      compiled.compiledHtmlMerge.stateInvariant &&
+      (!(compiled.canTrack && compiled.trackClicks) ||
+        compiled.prescannedLinks !== null);
+
+    if (canSinglePass) {
+      const rendered = yield* renderSinglePassHtml(
+        compiled,
+        mergeContext,
+        trackingTarget
+      );
+
+      const mergedHtml: string | null = null;
+
+      return {
+        bodyHtml: rendered.html,
+        closingBodyIndex: rendered.closingBodyIndex,
+        mergedHtml,
+      };
+    }
+
+    let mergedHtml = renderCompiledHtmlMergeTags(
+      compiled.html,
+      compiled.compiledHtmlMerge,
+      mergeContext
+    );
+
+    if (utmNeedsRuntime) {
+      mergedHtml = applyUtmParametersToHtml(mergedHtml, compiled.utmConfig, {
+        internalOrigins: compiled.internalOrigins,
+      });
+    }
+
+    const bodyHtml =
+      compiled.canTrack && compiled.trackClicks
+        ? yield* rewriteLinksForTracking(mergedHtml, {
+            ...trackingTarget,
+            trackingDomain: compiled.trackingDomain,
+          })
+        : mergedHtml;
+
+    return {
+      bodyHtml,
+      closingBodyIndex: findLastClosingBodyIndex(bodyHtml),
+      mergedHtml,
+    };
+  });
+
 const renderCompiledEmailForTarget = (
   compiled: CompiledCampaignTemplate,
   input: {
@@ -1051,42 +1245,12 @@ const renderCompiledEmailForTarget = (
         mergeContext
       );
 
-    const canSinglePass =
-      compiled.compiledHtmlMerge.stateInvariant &&
-      (!(compiled.canTrack && compiled.trackClicks) ||
-        compiled.prescannedLinks !== null);
-
-    let mergedHtml: string | null = null;
-    let bodyHtml: string;
-    let closingBodyIndex: number | undefined;
-
-    if (canSinglePass) {
-      const rendered = yield* renderSinglePassHtml(
+    const { bodyHtml, closingBodyIndex, mergedHtml } =
+      yield* renderRecipientHtmlBody(
         compiled,
         mergeContext,
         input.trackingTarget
       );
-
-      bodyHtml = rendered.html;
-      ({ closingBodyIndex } = rendered);
-    } else {
-      mergedHtml = renderCompiledHtmlMergeTags(
-        compiled.html,
-        compiled.compiledHtmlMerge,
-        mergeContext
-      );
-
-      bodyHtml = mergedHtml;
-
-      if (compiled.canTrack && compiled.trackClicks) {
-        bodyHtml = yield* rewriteLinksForTracking(mergedHtml, {
-          ...input.trackingTarget,
-          trackingDomain: compiled.trackingDomain,
-        });
-      }
-
-      closingBodyIndex = findLastClosingBodyIndex(bodyHtml);
-    }
 
     let plainBody: string;
 
@@ -1096,11 +1260,18 @@ const renderCompiledEmailForTarget = (
       compiled.explicitText !== null &&
       compiled.compiledExplicitTextMerge !== null
     ) {
-      plainBody = renderCompiledTextMergeTags(
+      const renderedText = renderCompiledTextMergeTags(
         compiled.explicitText,
         compiled.compiledExplicitTextMerge,
         mergeContext
       );
+
+      plainBody =
+        compiled.utmConfig !== null && compiled.utmConfig.enabled
+          ? applyUtmParametersToText(renderedText, compiled.utmConfig, {
+              internalOrigins: compiled.internalOrigins,
+            })
+          : renderedText;
     } else {
       const precompiled =
         compiled.precompiledText === null

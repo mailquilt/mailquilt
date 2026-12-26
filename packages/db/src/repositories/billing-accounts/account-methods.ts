@@ -444,6 +444,7 @@ export const makeBillingAccountMethods = (deps: {
                 .pipe(Effect.orDie);
 
               const created = yield* decodeOrganization({
+                brandKit: null,
                 id,
                 legalFooter: null,
                 name,

@@ -80,6 +80,9 @@ actions:
   - target: $.tags[?@.name=='templates']
     update:
       x-displayName: Templates
+  - target: $.tags[?@.name=='contentBlocks']
+    update:
+      x-displayName: Content Blocks
   - target: $.tags[?@.name=='images']
     update:
       x-displayName: Images

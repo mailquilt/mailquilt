@@ -49,6 +49,10 @@ const formatLabel = (format: TemplateFormat) => {
     return "Visual";
   }
 
+  if (format === "markdown") {
+    return "Markdown";
+  }
+
   return format === "mjml" ? "MJML" : "HTML";
 };
 

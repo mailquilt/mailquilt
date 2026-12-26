@@ -379,6 +379,8 @@ export const organizations = pgTable(
     transactionalBodyRetentionDays: integer("transactional_body_retention_days")
       .notNull()
       .default(30),
+    /** Organization-level Brand Kit JSONB applied as defaults in Markdown and visual email renderers, or `null` when unset. */
+    brandKit: jsonb("brand_kit_json"),
     /** Optional onboarding goal picked during setup, or `null` when skipped. */
     onboardingGoal: text("onboarding_goal"),
     /** Custom hostname for open and click tracking links, or `null` when unset. */
@@ -427,6 +429,10 @@ export const organizations = pgTable(
     check(
       "organizations_transactional_body_retention_days_check",
       sql`${table.transactionalBodyRetentionDays} between 0 and 365`
+    ),
+    check(
+      "organizations_brand_kit_json_check",
+      sql`${table.brandKit} is null or jsonb_typeof(${table.brandKit}) = 'object'`
     ),
     check(
       "organizations_suspension_pair_check",
@@ -1482,7 +1488,10 @@ export const campaigns = pgTable(
     fromEmail: text("from_email").notNull(),
     replyTo: text("reply_to"),
     providerConnectionId: text("provider_connection_id"),
+    format: text("format").notNull().default("html"),
+    markdown: text("markdown"),
     html: text("html").notNull(),
+    utmConfig: jsonb("utm_config_json"),
     sampleFirst: boolean("sample_first").notNull().default(false),
     sampleSize: integer("sample_size"),
     sampleEvaluateAt: timestamp("sample_evaluate_at", { withTimezone: true }),
@@ -1611,6 +1620,18 @@ export const campaigns = pgTable(
     check(
       "campaigns_link_clicks_pruned_at_check",
       sql`${table.linkClicksPrunedAt} is null or ${table.status} in ('sent', 'cancelled')`
+    ),
+    check(
+      "campaigns_format_check",
+      sql`${table.format} in ('html', 'markdown')`
+    ),
+    check(
+      "campaigns_markdown_source_check",
+      sql`(${table.format} = 'html' and ${table.markdown} is null) or (${table.format} = 'markdown' and ${table.markdown} is not null)`
+    ),
+    check(
+      "campaigns_utm_config_json_check",
+      sql`${table.utmConfig} is null or jsonb_typeof(${table.utmConfig}) = 'object'`
     ),
   ]
 );
@@ -2518,6 +2539,7 @@ export const templates = pgTable(
     format: text("format").notNull(),
     document: jsonb("document"),
     mjml: text("mjml"),
+    markdown: text("markdown"),
     html: text("html").notNull(),
     text: text("text").notNull(),
     revision: integer("revision").notNull().default(1),
@@ -2548,13 +2570,14 @@ export const templates = pgTable(
     // WARNING: the migration adds the composite FK `(organization_id, published_version_id) -> template_versions(organization_id, id) on delete set null (published_version_id)` after `template_versions` is created to avoid a circular TypeScript table initializer.
     check(
       "templates_format_check",
-      sql`${table.format} in ('visual', 'html', 'mjml')`
+      sql`${table.format} in ('visual', 'html', 'mjml', 'markdown')`
     ),
     check(
       "templates_source_check",
-      sql`(${table.format} = 'visual' and ${table.document} is not null and ${table.mjml} is null)
-        or (${table.format} = 'mjml' and ${table.mjml} is not null and ${table.document} is null)
-        or (${table.format} = 'html' and ${table.document} is null and ${table.mjml} is null)`
+      sql`(${table.format} = 'visual' and ${table.document} is not null and ${table.mjml} is null and ${table.markdown} is null)
+        or (${table.format} = 'mjml' and ${table.mjml} is not null and ${table.document} is null and ${table.markdown} is null)
+        or (${table.format} = 'markdown' and ${table.markdown} is not null and ${table.document} is null and ${table.mjml} is null)
+        or (${table.format} = 'html' and ${table.document} is null and ${table.mjml} is null and ${table.markdown} is null)`
     ),
     check("templates_revision_check", sql`${table.revision} >= 1`),
     check(
@@ -2592,6 +2615,7 @@ export const templateVersions = pgTable(
     subject: text("subject"),
     document: jsonb("document"),
     mjml: text("mjml"),
+    markdown: text("markdown"),
     html: text("html").notNull(),
     text: text("text").notNull(),
     requiredVariables: jsonb("required_variables")
@@ -2626,13 +2650,14 @@ export const templateVersions = pgTable(
     ),
     check(
       "template_versions_format_check",
-      sql`${table.format} in ('visual', 'html', 'mjml')`
+      sql`${table.format} in ('visual', 'html', 'mjml', 'markdown')`
     ),
     check(
       "template_versions_source_check",
-      sql`(${table.format} = 'visual' and ${table.document} is not null and ${table.mjml} is null)
-        or (${table.format} = 'mjml' and ${table.mjml} is not null and ${table.document} is null)
-        or (${table.format} = 'html' and ${table.document} is null and ${table.mjml} is null)`
+      sql`(${table.format} = 'visual' and ${table.document} is not null and ${table.mjml} is null and ${table.markdown} is null)
+        or (${table.format} = 'mjml' and ${table.mjml} is not null and ${table.document} is null and ${table.markdown} is null)
+        or (${table.format} = 'markdown' and ${table.markdown} is not null and ${table.document} is null and ${table.mjml} is null)
+        or (${table.format} = 'html' and ${table.document} is null and ${table.mjml} is null and ${table.markdown} is null)`
     ),
     check(
       "template_versions_required_variables_array_check",
@@ -2641,6 +2666,57 @@ export const templateVersions = pgTable(
     check(
       "template_versions_note_check",
       sql`${table.note} is null or (char_length(${table.note}) between 1 and 300 and ${table.note} = btrim(${table.note}))`
+    ),
+  ]
+);
+
+/**
+ * Organization-scoped Saved Reusable Content Blocks (`blk_…`, ADR 0042)
+ * insertable into Templates and Campaigns in one click.
+ */
+export const contentBlocks = pgTable(
+  "content_blocks",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    category: text("category").notNull(),
+    format: text("format").notNull(),
+    content: text("content").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("content_blocks_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    index("content_blocks_organization_id_id_idx").on(
+      table.organizationId,
+      table.id
+    ),
+    index("content_blocks_org_category_id_idx").on(
+      table.organizationId,
+      table.category,
+      table.id
+    ),
+    check(
+      "content_blocks_name_check",
+      sql`char_length(btrim(${table.name})) between 1 and 100`
+    ),
+    check(
+      "content_blocks_category_check",
+      sql`${table.category} in ('header', 'footer', 'cta', 'callout', 'signature', 'custom')`
+    ),
+    check(
+      "content_blocks_format_check",
+      sql`${table.format} in ('html', 'markdown', 'visual')`
+    ),
+    check(
+      "content_blocks_content_size_check",
+      sql`octet_length(${table.content}) between 1 and 65536`
     ),
   ]
 );

@@ -126,6 +126,7 @@ export {
 
 export {
   CampaignDraft,
+  CampaignFormatSchema,
   CampaignHtml,
   campaignHtmlBytes,
   CampaignLists,
@@ -140,6 +141,30 @@ export {
   MAX_CAMPAIGN_SEGMENTS,
   utf8ByteLength,
 } from "./campaigns/campaign-content.ts";
+
+export type { CampaignFormat } from "./campaigns/campaign-content.ts";
+
+export {
+  applyUtmParametersToHtml,
+  applyUtmParametersToText,
+  applyUtmParametersToUrl,
+  normalizeUtmConfig,
+  UtmConfigSchema,
+  UtmParamValue,
+} from "./campaigns/utm-config.ts";
+
+export type { UtmConfig } from "./campaigns/utm-config.ts";
+
+export {
+  analyzeEmailPreflight,
+  CampaignPreflightRequest,
+  EmailPreflightReport,
+} from "./campaigns/email-preflight.ts";
+
+export type {
+  EmailPreflightIssue,
+  PreflightCategory,
+} from "./campaigns/email-preflight.ts";
 
 export {
   normalizePreheaderText,
@@ -566,6 +591,17 @@ export type {
 export { Count } from "./shared/count.ts";
 
 export {
+  BRAND_KIT_FONT_FAMILIES,
+  BRAND_KIT_FONT_LABELS,
+  BrandKitSchema,
+  DEFAULT_BRAND_KIT,
+  MAX_BRAND_KIT_SOCIAL_LINKS,
+  resolveBrandKitStyles,
+} from "./organizations/brand-kit.ts";
+
+export type { BrandKit } from "./organizations/brand-kit.ts";
+
+export {
   DEFAULT_TRANSACTIONAL_BODY_RETENTION_DAYS,
   hasRole,
   MAX_TRANSACTIONAL_BODY_RETENTION_DAYS,
@@ -666,6 +702,7 @@ export {
   ContactFieldIdSchema,
   ContactIdSchema,
   ContactImportIdSchema,
+  ContentBlockIdSchema,
   EventIdSchema,
   ImageIdSchema,
   IncomingWebhookIdSchema,
@@ -684,6 +721,7 @@ export {
   newContactFieldId,
   newContactId,
   newContactImportId,
+  newContentBlockId,
   newEventId,
   newImageId,
   newIncomingWebhookDeliveryId,
@@ -729,6 +767,7 @@ export type {
   ContactFieldId,
   ContactId,
   ContactImportId,
+  ContentBlockId,
   EventId,
   ImageId,
   IncomingWebhookId,
@@ -1507,6 +1546,28 @@ export {
   TemplateImportRequest,
   TemplateImportResult,
 } from "./templates/template-importer.ts";
+
+export {
+  renderMarkdownBodyHtml,
+  renderMarkdownEmailHtml,
+} from "./templates/markdown-email.ts";
+
+export {
+  CONTENT_BLOCK_CATEGORIES,
+  CONTENT_BLOCK_FORMATS,
+  ContentBlock,
+  ContentBlockCategorySchema,
+  ContentBlockInput,
+  ContentBlockLimitReached,
+  ContentBlockNotFound,
+  MAX_CONTENT_BLOCKS_PER_ORG,
+} from "./templates/content-block.ts";
+
+export type {
+  ContentBlockCategory,
+  ContentBlockFormat,
+  ContentBlockInputValue,
+} from "./templates/content-block.ts";
 
 /**
  * Required by `@repo/contract` declaration portability for `TemplateImportReport.warnings`.

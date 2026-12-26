@@ -111,6 +111,7 @@ import {
 } from "./campaigns-api.ts";
 import { CancelCampaignDialog, movedOn } from "./cancel-campaign-dialog.tsx";
 import { DeleteDraftDialog } from "./delete-draft-dialog.tsx";
+import { EmailPreflightCard } from "./email-preflight-card.tsx";
 import { EmailPreview } from "./email-preview.tsx";
 import { failedToCount, TryAgain } from "./list-choice.tsx";
 import { ResumeAutoPausedDialog } from "./resume-auto-paused-dialog.tsx";
@@ -1341,6 +1342,15 @@ const PageBanner = ({
         trackingDomainRequired={trackingDomainRequired}
         transactionalDefault={transactionalDefault}
         trialCap={trialCap}
+      />
+      <EmailPreflightCard
+        html={campaign.html}
+        organization={organization}
+        preheader={campaign.preheader}
+        publicPagesOrigin={publicPagesOrigin}
+        subject={campaign.subject}
+        trackClicks={campaign.trackClicks}
+        trackOpens={campaign.trackOpens}
       />
     </div>
   );

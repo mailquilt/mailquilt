@@ -37,6 +37,7 @@ interface MockTemplateFixture {
   readonly hasUnpublishedChanges: boolean;
   readonly html: string;
   readonly id: typeof TEMPLATE_ID;
+  readonly markdown: null;
   readonly mjml: null;
   readonly name: string;
   readonly publishedVersionId: string | null;
@@ -60,6 +61,7 @@ const BASE_TEMPLATE: MockTemplateFixture = {
   hasUnpublishedChanges: false,
   html: "<p>Hello {{ first_name }}</p>",
   id: TEMPLATE_ID,
+  markdown: null,
   mjml: null,
   name: "Password Reset",
   publishedVersionId: null,
@@ -285,7 +287,7 @@ describe("template draft vs. published versioning UI", () => {
         current = {
           ...current,
           hasUnpublishedChanges: current.publishedVersionId !== null,
-          html: body.html,
+          html: body.html ?? current.html,
           name: body.name,
           requiredVariables: (body.requiredVariables ?? []).map((item) => ({
             description: item.description ?? null,
@@ -456,7 +458,7 @@ describe("template draft vs. published versioning UI", () => {
 
         serverTemplate = {
           ...serverTemplate,
-          html: body.html,
+          html: body.html ?? serverTemplate.html,
           name: body.name,
           revision: serverTemplate.revision + 1,
           subject: body.subject ?? null,

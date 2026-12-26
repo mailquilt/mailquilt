@@ -22,12 +22,13 @@ Create a Template under **Send → Templates → New template**, or click **Brow
 | Mode | Best for | Notes |
 | --- | --- | --- |
 | **Visual** | Newsletters and everyday announcements | Drag-and-drop block editor with built-in image uploads and Starter Templates. |
+| **Markdown** | Plain, fast founder notes and product updates | Zero-HTML-injection CommonMark subset with `[[Button]](https://...)` CTAs, Liquid merge tags, and automatic Organization Brand Kit styling. |
 | **MJML** | Responsive custom layouts | Compiled directly in the browser before saving. |
 | **HTML** | Existing hand-coded emails | Full raw HTML control. |
 
 <Callout type="note" title="Format is locked after saving">
-  Choose Visual, MJML, or HTML before saving a new Template. To switch formats
-  later, create a new Template.
+  Choose Visual, Markdown, MJML, or HTML before saving a new Template. To switch
+  formats later, create a new Template.
 </Callout>
 
 ### Size budget and automatic plain text
@@ -56,6 +57,20 @@ Create a Template under **Send → Templates → New template**, or click **Brow
   </mj-body>
 </mjml>
 ```
+
+## Saved Reusable Blocks (`blk_…`)
+
+Save frequently reused headers, footers, CTA buttons, callouts, and signatures once per Organization (up to **100 blocks**, **64 KiB** each) and insert them into any Template or Campaign editor in one click via **Insert block**:
+
+- **Categories and formats:** Organize blocks by `header`, `footer`, `cta`, `callout`, `signature`, or `custom` in `markdown`, `html`, or `visual` format.
+- **API access:** Manage blocks programmatically via `/api/organizations/:organizationId/blocks` using API keys with `templates:read` / `campaigns:read` (reads) and `templates:write` / `campaigns:write` (writes).
+
+## Organization Brand Kit
+
+Configure your Organization's shared email styling once under **Settings → Brand kit** (or `PATCH /api/organizations/:organizationId/brand-kit` for owners and admins):
+
+- **Identity tokens:** Optional `https://` (or `/images/...`) logo URL, 6-digit hex `primaryColor`, `accentColor`, `backgroundColor`, and `textColor`, an email-safe `fontFamily` (`system-sans`, `serif`, `georgia`, `helvetica`, `monospace`), an optional `footerAddress`, and up to **6** `https://` `socialLinks`.
+- **Automatic application:** Markdown Templates and Campaigns automatically render with your active Brand Kit header, link/button colors, typography, and footer links.
 
 ## Image storage and the Media Library
 

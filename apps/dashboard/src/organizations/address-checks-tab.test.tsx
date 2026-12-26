@@ -51,7 +51,7 @@ const DEFAULT_SETTINGS = {
 };
 
 describe("Organization settings: Address checks tab", () => {
-  it("lists all 6 settings tabs in order and lets an admin edit and save policies", async () => {
+  it("lists all 7 settings tabs in order and lets an admin edit and save policies", async () => {
     let savedPayload: AddressCheckSettings | undefined;
 
     server.use(
@@ -94,6 +94,7 @@ describe("Organization settings: Address checks tab", () => {
         "Syntax is always on. Never probes recipient SMTP servers on port 25.",
       tabs: [
         "General",
+        "Brand kit",
         "Members",
         "API keys",
         "Incoming webhooks",

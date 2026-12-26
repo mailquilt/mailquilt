@@ -1,6 +1,7 @@
 import type {
   AddressCheckSettings,
   BillingAccountId,
+  BrandKit,
   InstanceOrganization,
   OnboardingGoal,
   Organization,
@@ -137,6 +138,23 @@ export class Organizations extends Context.Service<
       Organization,
       OrganizationNotFound | InsufficientRole,
       CurrentOrganization | CurrentUser
+    >;
+    /** Saves or clears the current Organization's Brand Kit, rechecking acting admin/owner under lock. */
+    readonly updateBrandKit?: (
+      brandKit: BrandKit | null
+    ) => Effect.Effect<
+      Organization,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /** Reads the current Organization's name and Brand Kit without requiring user membership. */
+    readonly brandKitState?: Effect.Effect<
+      Option.Option<{
+        readonly brandKit: BrandKit | null;
+        readonly name: string;
+      }>,
+      never,
+      CurrentOrganization
     >;
     /** Sets or clears the custom hostname used for open and click tracking links, clearing verification state when changed and rechecking acting admin/owner under lock. */
     readonly updateTrackingDomain: (
@@ -736,6 +754,20 @@ export const updateTransactionalSettings = (settings: {
     }
 
     return yield* organizations.updateTransactionalSettings(settings);
+  });
+
+/** Saves or clears the Organization's Brand Kit (admin or owner). */
+export const updateBrandKit = (brandKit: BrandKit | null) =>
+  Effect.gen(function* saveBrandKit() {
+    const organizations = yield* Organizations;
+
+    if (organizations.updateBrandKit === undefined) {
+      return yield* Effect.die(
+        new Error("Organizations.updateBrandKit is not implemented")
+      );
+    }
+
+    return yield* organizations.updateBrandKit(brandKit);
   });
 
 const hostnameFromOrigin = (origin: string) =>

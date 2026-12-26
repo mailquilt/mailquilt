@@ -67,6 +67,7 @@ const SENT_CAMPAIGN = {
   createdAt: "2026-12-01T09:00:00.000Z",
   excludedListIds: [],
   excludedSegmentIds: [],
+  format: "html",
   from: { email: "news@acme.example", name: "Acme" },
   id: "cmp_01h455vb4pex5vsknk084sn02q",
   listIds: [WEEKLY_LIST.id],
@@ -88,6 +89,7 @@ const SENT_CAMPAIGN = {
   subject: "Spring launch",
   trackClicks: true,
   trackOpens: true,
+  utmConfig: null,
   warmupCurrentDayLimit: null,
   warmupDay: null,
   warmupDaySentCount: 0,
@@ -401,6 +403,7 @@ describe(SegmentsPage, () => {
             ...SENT_CAMPAIGN,
             html: "<p>Archive</p>",
             id: olderCampaignId,
+            markdown: null,
             subject: "Autumn archive",
           })
       ),

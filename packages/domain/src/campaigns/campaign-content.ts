@@ -7,7 +7,9 @@ import {
 } from "../ids.ts";
 import { MailAddress, SenderInput } from "../providers/provider-connection.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
+import { renderMarkdownEmailHtml } from "../templates/markdown-email.ts";
 import { CampaignWarmupRampInput } from "./campaign-warmup.ts";
+import { UtmConfigInputSchema } from "./utm-config.ts";
 
 /** The most UTF-16 code units a Campaign's subject may have. */
 export const MAX_CAMPAIGN_SUBJECT_LENGTH = 200;
@@ -251,10 +253,74 @@ export const CampaignLists = Schema.Struct({
   neverBothCampaignSegments
 );
 
+/** Authoring format supported directly on a Campaign draft. */
+export const CampaignFormatSchema = Schema.Literals(["html", "markdown"]);
+
+export type CampaignFormat = typeof CampaignFormatSchema.Type;
+
+const MAX_CAMPAIGN_MARKDOWN_BYTES = 512 * 1024;
+
+/** Raw Markdown source stored on a Markdown Campaign. */
+export const CampaignMarkdown = Schema.String.check(
+  Schema.isNonEmpty({ message: "Enter the email’s Markdown." }),
+  noNulCharacters,
+  Schema.makeFilter(
+    (markdown) => campaignHtmlBytes(markdown) <= MAX_CAMPAIGN_MARKDOWN_BYTES,
+    { message: "The Markdown is too large to save. Keep it under 512 KB." }
+  )
+);
+
+const campaignFormatSourceMatch = Schema.makeFilter(
+  (draft: {
+    readonly format?: CampaignFormat | undefined;
+    readonly html?: string | undefined;
+    readonly markdown?: string | null | undefined;
+  }) => {
+    const format = draft.format ?? "html";
+    const hasMarkdown = draft.markdown !== undefined && draft.markdown !== null;
+    const hasHtml = draft.html !== undefined;
+
+    if (format === "markdown") {
+      return hasMarkdown;
+    }
+
+    return hasHtml && !hasMarkdown;
+  },
+  {
+    message:
+      "HTML campaigns require HTML without Markdown source; Markdown campaigns require Markdown source.",
+  }
+);
+
+const campaignMarkdownRenderedSizeCheck = Schema.makeFilter(
+  (draft: {
+    readonly format?: CampaignFormat | undefined;
+    readonly markdown?: string | null | undefined;
+  }) => {
+    if (
+      draft.format !== "markdown" ||
+      draft.markdown === undefined ||
+      draft.markdown === null
+    ) {
+      return true;
+    }
+
+    return (
+      campaignHtmlBytes(renderMarkdownEmailHtml(draft.markdown)) <=
+      MAX_CAMPAIGN_HTML_BYTES
+    );
+  },
+  {
+    message:
+      "The rendered Markdown HTML is too large to save. Keep it under 256 KB.",
+  }
+);
+
 /**
  * What a member writes into a Campaign: its subject, who it's from and who
  * replies go to, the Lists and Segments it goes to and leaves out
- * (`CampaignLists`), the Provider Connection it's sent through, its HTML,
+ * (`CampaignLists`), the Provider Connection it's sent through, its HTML (or
+ * Markdown source when `format` is `"markdown"`), optional `utmConfig`,
  * whether sample-first sending is enabled (feedback-capable connections only;
  * defaults to `false`), and whether open/click tracking are enabled (both
  * default to `false`).
@@ -266,13 +332,18 @@ export const CampaignDraft = Schema.Struct({
   replyTo: Schema.optionalKey(MailAddress),
   ...CampaignLists.fields,
   providerConnectionId: Schema.NullOr(ProviderConnectionIdSchema),
-  html: CampaignHtml,
+  format: Schema.optionalKey(CampaignFormatSchema),
+  markdown: Schema.optionalKey(Schema.NullOr(CampaignMarkdown)),
+  html: Schema.optionalKey(CampaignHtml),
   sampleFirst: Schema.optionalKey(Schema.Boolean),
   warmupRamp: Schema.optionalKey(Schema.NullOr(CampaignWarmupRampInput)),
   trackOpens: Schema.optionalKey(Schema.Boolean),
   trackClicks: Schema.optionalKey(Schema.Boolean),
+  utmConfig: Schema.optionalKey(Schema.NullOr(UtmConfigInputSchema)),
 }).check(
   atLeastOneCampaignTarget,
   neverBothCampaignLists,
-  neverBothCampaignSegments
+  neverBothCampaignSegments,
+  campaignFormatSourceMatch,
+  campaignMarkdownRenderedSizeCheck
 );

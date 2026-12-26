@@ -269,6 +269,18 @@ export const newTemplateVersionId = newId("tpv").pipe(
   Effect.map((id) => TemplateVersionIdSchema.make(id))
 );
 
+/** A Saved Reusable Content Block's ID, `blk_…` (ADR 0006, ADR 0042). */
+export const ContentBlockIdSchema = Schema.String.check(hasPrefix("blk")).pipe(
+  Schema.brand("ContentBlockId")
+);
+
+export type ContentBlockId = typeof ContentBlockIdSchema.Type;
+
+/** A new Saved Content Block ID. IDs made later sort after earlier ones. */
+export const newContentBlockId = newId("blk").pipe(
+  Effect.map((id) => ContentBlockIdSchema.make(id))
+);
+
 /** A Tag's ID, `tag_…`. */
 export const TagIdSchema = Schema.String.check(hasPrefix("tag")).pipe(
   Schema.brand("TagId")

@@ -25,6 +25,7 @@ import {
   duplicateCampaignSubject,
   newCampaignId,
   normalizeSenderName,
+  normalizeUtmConfig,
   NoSubscribedContacts,
   OrganizationSuspended,
   PostalAddressRequired,
@@ -777,9 +778,11 @@ const draftColumns = (
   feedbackCapable: boolean,
   warmupRampJson: Schema.Json | null
 ) => ({
+  format: draft.format ?? "html",
   fromEmail: draft.from.email,
   fromName: normalizeSenderName(draft.from.name),
-  html: draft.html,
+  html: draft.html ?? "",
+  markdown: draft.format === "markdown" ? (draft.markdown ?? null) : null,
   preheader: draft.preheader ?? null,
   providerConnectionId: draft.providerConnectionId,
   replyTo: draft.replyTo ?? null,
@@ -787,6 +790,7 @@ const draftColumns = (
   subject: draft.subject,
   trackClicks: draft.trackClicks ?? false,
   trackOpens: draft.trackOpens ?? false,
+  utmConfig: normalizeUtmConfig(draft.utmConfig),
   warmupRampJson,
 });
 
@@ -1143,9 +1147,11 @@ export const makeCampaignCrudMethods = (deps: {
 
                 const [source] = yield* db
                   .select({
+                    format: campaigns.format,
                     fromEmail: campaigns.fromEmail,
                     fromName: campaigns.fromName,
                     html: campaigns.html,
+                    markdown: campaigns.markdown,
                     preheader: campaigns.preheader,
                     providerConnectionId: campaigns.providerConnectionId,
                     replyTo: campaigns.replyTo,
@@ -1153,6 +1159,7 @@ export const makeCampaignCrudMethods = (deps: {
                     subject: campaigns.subject,
                     trackClicks: campaigns.trackClicks,
                     trackOpens: campaigns.trackOpens,
+                    utmConfig: campaigns.utmConfig,
                     warmupRampJson: campaigns.warmupRampJson,
                   })
                   .from(campaigns)
@@ -1241,10 +1248,12 @@ export const makeCampaignCrudMethods = (deps: {
                   .values({
                     ...NO_SCHEDULE,
                     autoPauseOverriddenAt: null,
+                    format: source.format,
                     fromEmail: source.fromEmail,
                     fromName: source.fromName,
                     html: source.html,
                     id: copyId,
+                    markdown: source.markdown,
                     optOutOnUnsubscribe: false,
                     organizationId: organization,
                     pauseDetail: null,
@@ -1267,6 +1276,7 @@ export const makeCampaignCrudMethods = (deps: {
                     subject: duplicateCampaignSubject(source.subject),
                     trackClicks: source.trackClicks,
                     trackOpens: source.trackOpens,
+                    utmConfig: source.utmConfig,
                     warmupDay: null,
                     warmupDaySent: 0,
                     warmupNextSliceAt: null,
