@@ -362,7 +362,32 @@ export {
   ContactImportNotStartable,
   InvalidContactImportMapping,
   InvalidCsvFile,
+  LiveImportFailed,
 } from "./imports/contact-import-errors.ts";
+
+export {
+  isLiveImportPlatform,
+  KitApiKeyInput,
+  ListmonkApiTokenInput,
+  ListmonkBaseUrl,
+  ListmonkUsername,
+  LIVE_IMPORT_LISTS_LIMIT,
+  LiveImportListsInput,
+  LiveImportListsResponse,
+  LiveImportPullInput,
+  LiveImportSource,
+  MailchimpApiKeyInput,
+  normalizeLiveImportSourceName,
+  parseKitApiKey,
+  parseListmonkBaseUrl,
+  parseMailchimpApiKey,
+} from "./imports/live-import.ts";
+
+export type {
+  LiveImportListsRequest,
+  LiveImportPlatform,
+  LiveImportPullRequest,
+} from "./imports/live-import.ts";
 
 export {
   ContactImport,

@@ -9,6 +9,9 @@ import {
   ContactImportSourcePlatformSchema,
   ContactImportStartInput,
   ContactImportVerificationEstimate,
+  LiveImportListsInput,
+  LiveImportListsResponse,
+  LiveImportPullInput,
   MAX_CSV_IMPORT_BYTES,
 } from "@repo/domain";
 import { ByteSize, Schema } from "effect";
@@ -22,6 +25,7 @@ import {
   InvalidContactImportMappingError,
   InvalidCsvFileError,
   ListNotFoundError,
+  LiveImportFailedError,
   OrganizationNotFoundError,
   RateLimitedError,
   SignInRequiredError,
@@ -98,6 +102,43 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
           filename: Schema.optionalKey(ContactImportFilename),
           sourcePlatform: Schema.optionalKey(ContactImportSourcePlatformSchema),
         }),
+        success: ContactImport.pipe(HttpApiSchema.status(201)),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "liveLists",
+      "/organizations/:organizationId/contact-imports/live/lists",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          LiveImportFailedError,
+        ],
+        params: organizationParams,
+        payload: LiveImportListsInput,
+        success: LiveImportListsResponse,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "livePull",
+      "/organizations/:organizationId/contact-imports/live/pull",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          InvalidCsvFileError,
+          LiveImportFailedError,
+        ],
+        params: organizationParams,
+        payload: LiveImportPullInput,
         success: ContactImport.pipe(HttpApiSchema.status(201)),
       }
     )

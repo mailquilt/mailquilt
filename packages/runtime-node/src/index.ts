@@ -17,6 +17,8 @@ export { noRedirectFetchHttpClientLayer } from "./http-client.ts";
 
 export { ImapClientLive } from "./imap.ts";
 
+export { LiveContactImporterLive } from "./live-contact-importer.ts";
+
 export { MailgunProviderLive } from "./mailgun.ts";
 
 export { migrateOnBoot } from "./migrate.ts";

@@ -338,7 +338,9 @@ const resolveMailchimpStatusCell = (status: string) => {
   if (
     status === "non-subscribed" ||
     status === "nonsubscribed" ||
-    status === "transactional"
+    status === "transactional" ||
+    status === "pending" ||
+    status === "archived"
   ) {
     return "non_subscribed" as const;
   }
@@ -367,6 +369,14 @@ const resolveKitStatusCell = (status: string) => {
 
   if (status === "complained" || status === "complaint" || status === "spam") {
     return "complaint" as const;
+  }
+
+  if (
+    status === "non-subscribed" ||
+    status === "non_subscribed" ||
+    status === "unconfirmed"
+  ) {
+    return "non_subscribed" as const;
   }
 
   return "subscribed" as const;
@@ -417,6 +427,30 @@ const resolveSendyRowDisposition = (
   }
 
   return classifySendyFileName(filename);
+};
+
+const resolveListmonkStatusCell = (status: string) => {
+  if (
+    status === "blocklisted" ||
+    status === "blocked" ||
+    status === "blacklisted"
+  ) {
+    return "opted_out" as const;
+  }
+
+  if (status === "disabled" || status === "unsubscribed") {
+    return "unsubscribed" as const;
+  }
+
+  if (
+    status === "unconfirmed" ||
+    status === "non-subscribed" ||
+    status === "non_subscribed"
+  ) {
+    return "non_subscribed" as const;
+  }
+
+  return "subscribed" satisfies ContactImportRowDisposition;
 };
 
 /**
@@ -475,21 +509,7 @@ export const resolvePlatformRowDisposition = (
     return resolveSendyRowDisposition(cells, index, filename);
   }
 
-  const listmonkStatus = readNormalizedCell(cells, index.statusCol);
-
-  if (
-    listmonkStatus === "blocklisted" ||
-    listmonkStatus === "blocked" ||
-    listmonkStatus === "blacklisted"
-  ) {
-    return "opted_out" as const;
-  }
-
-  if (listmonkStatus === "disabled" || listmonkStatus === "unsubscribed") {
-    return "unsubscribed" as const;
-  }
-
-  return "subscribed" satisfies ContactImportRowDisposition;
+  return resolveListmonkStatusCell(readNormalizedCell(cells, index.statusCol));
 };
 
 /**

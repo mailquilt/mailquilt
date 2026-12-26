@@ -27,3 +27,21 @@ export class InvalidCsvFile extends Schema.TaggedError<InvalidCsvFile>()(
     detail: Schema.String,
   }
 ) {}
+
+const LiveImportFailureReasonSchema = Schema.Literals([
+  "auth",
+  "blocked",
+  "failed",
+  "not-found",
+  "rate-limited",
+  "unreachable",
+]);
+
+/** A live-API list discovery or contact pull request to Mailchimp, Kit, or listmonk failed. */
+export class LiveImportFailed extends Schema.TaggedError<LiveImportFailed>()(
+  "LiveImportFailed",
+  {
+    detail: Schema.String,
+    reason: LiveImportFailureReasonSchema,
+  }
+) {}

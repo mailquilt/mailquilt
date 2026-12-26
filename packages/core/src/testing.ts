@@ -98,6 +98,18 @@ export {
 } from "./address-checks/address-verifier-outbox.ts";
 
 export {
+  LiveContactImporterOutbox,
+  RecordingLiveContactImporterLive,
+} from "./contacts/live-contact-importer-outbox.ts";
+
+/**
+ * Required by TypeScript declaration portability for `LiveContactImporterOutbox`.
+ *
+ * @public
+ */
+export type { RecordedLiveImportCall } from "./contacts/live-contact-importer-outbox.ts";
+
+export {
   recordingTelemetryLayer,
   TelemetryOutbox,
 } from "./observability/telemetry-outbox.ts";
