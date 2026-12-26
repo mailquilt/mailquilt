@@ -1,5 +1,12 @@
 import { Banner, Button, LinkButton } from "@cloudflare/kumo";
-import { excessOrganizationsAfterCheckout } from "@repo/domain";
+import {
+  excessOrganizationsAfterCheckout,
+  includedOrganizationsForPlan,
+  planSupportsExtraBurstBlocks,
+  planSupportsExtraOrganizations,
+  planSupportsExtraVolumeBlocks,
+  requiresHighVolumeVerification,
+} from "@repo/domain";
 import type {
   BillingAccount,
   BillingInterval,
@@ -43,6 +50,7 @@ import {
   useRequestHighVolumeVerification,
 } from "./billing-api.ts";
 import {
+  AdjustBurstBlocksDialog,
   AdjustExtraOrganizationsDialog,
   AdjustVolumeBlocksDialog,
   ChangePlanDialog,
@@ -52,6 +60,7 @@ import {
   billingTotalBreakdown,
   canExtendTrial,
   daysRemainingUntil,
+  EXTRA_BURST_BLOCK_PRICE,
   EXTRA_ORG_PRICE,
   EXTRA_VOLUME_BLOCK_PRICE,
   formatBillingDate,
@@ -64,6 +73,7 @@ import {
   formatUsd,
   initialEligiblePlan,
   intervalLabel,
+  isPlanSelectableForCheckout,
   isTrialEndedReadOnly,
   navigateToBillingUrl,
   openBillingPortalUrl,
@@ -397,10 +407,15 @@ const TrialingBillingView = ({
     initialEligiblePlan(account)
   );
 
-  const effectiveSelectedPlan = initialEligiblePlan({
-    organizationCount: account.organizationCount,
-    plan: selectedPlan,
-  });
+  const effectiveSelectedPlan = isPlanSelectableForCheckout(
+    selectedPlan,
+    account.organizationCount
+  )
+    ? selectedPlan
+    : initialEligiblePlan({
+        organizationCount: account.organizationCount,
+        plan: selectedPlan,
+      });
 
   const [selectedInterval, setSelectedInterval] = useState<BillingInterval>(
     account.billingInterval
@@ -867,10 +882,15 @@ const ReadOnlyReactivateSection = ({
     initialEligiblePlan(account)
   );
 
-  const effectiveSelectedPlan = initialEligiblePlan({
-    organizationCount: account.organizationCount,
-    plan: selectedPlan,
-  });
+  const effectiveSelectedPlan = isPlanSelectableForCheckout(
+    selectedPlan,
+    account.organizationCount
+  )
+    ? selectedPlan
+    : initialEligiblePlan({
+        organizationCount: account.organizationCount,
+        plan: selectedPlan,
+      });
 
   const [selectedInterval, setSelectedInterval] = useState<BillingInterval>(
     account.billingInterval
@@ -883,16 +903,25 @@ const ReadOnlyReactivateSection = ({
     selectedInterval
   );
 
-  const excessAfterCheckout =
-    effectiveSelectedPlan === "agency"
-      ? excessOrganizationsAfterCheckout(
-          effectiveSelectedPlan,
-          account.organizationCount
-        )
-      : 0;
+  const excessAfterCheckout = planSupportsExtraOrganizations(
+    effectiveSelectedPlan
+  )
+    ? excessOrganizationsAfterCheckout(
+        effectiveSelectedPlan,
+        account.organizationCount
+      )
+    : 0;
+
+  const selectedPlanBaseOrgs = includedOrganizationsForPlan(
+    effectiveSelectedPlan
+  );
+
+  const selectedPlanName = planDefinition(effectiveSelectedPlan).name;
 
   const hadAddOns =
-    account.extraOrganizations > 0 || account.extraVolumeBlocks > 0;
+    account.extraOrganizations > 0 ||
+    account.extraBurstBlocks > 0 ||
+    account.extraVolumeBlocks > 0;
 
   const handleReactivate = () => {
     if (checkout.isPending || !billingConfigured) {
@@ -903,6 +932,7 @@ const ReadOnlyReactivateSection = ({
     checkout.mutate(
       {
         billingInterval: selectedInterval,
+        extraBurstBlocks: 0,
         extraOrganizations: 0,
         extraVolumeBlocks: 0,
         plan: effectiveSelectedPlan,
@@ -932,7 +962,7 @@ const ReadOnlyReactivateSection = ({
     <SettingsSection
       about={
         excessAfterCheckout > 0
-          ? "Pick a plan to reactivate your billing account and cancel scheduled deletion. Organizations above the 5-organization base limit stay read-only until extra organizations are added."
+          ? `Pick a plan to reactivate your billing account and cancel scheduled deletion. Organizations above the ${formatCount(selectedPlanBaseOrgs)}-organization base limit stay read-only until extra organizations are added.`
           : "Pick a plan to reactivate your billing account and cancel scheduled deletion."
       }
       footer={
@@ -1017,17 +1047,18 @@ const ReadOnlyReactivateSection = ({
                   Checkout resets add-ons to 0.{" "}
                   {formatCount(excessAfterCheckout)}{" "}
                   {excessAfterCheckout === 1 ? "organization" : "organizations"}{" "}
-                  above the 5-organization Agency base limit will remain
-                  read-only (with sending paused) until you add extra
-                  organizations under Add-ons.
+                  above the {formatCount(selectedPlanBaseOrgs)}-organization{" "}
+                  {selectedPlanName} base limit will remain read-only (with
+                  sending paused) until you add extra organizations under
+                  Add-ons.
                 </p>
               </div>
             </Banner>
           ) : null}
           {hadAddOns && excessAfterCheckout === 0 ? (
             <p className="text-xs text-pretty text-kumo-subtle">
-              Extra organizations or +10M volume blocks can be added after
-              checkout under Add-ons.
+              Extra organizations, +1M burst packs, or +10M volume blocks can be
+              added after checkout under Add-ons.
             </p>
           ) : null}
         </div>
@@ -1252,62 +1283,197 @@ const PastDueBanner = ({
   );
 };
 
-const AddOnsSection = ({
+const ExtraOrganizationsAddOnRow = ({
   account,
   billingConfigured,
+  extraOrgPrice,
   extraOrgsTriggerRef,
   isOwner,
   onOpenExtraOrgs,
-  onOpenVolumeBlocks,
+  unit,
+}: {
+  readonly account: BillingAccount;
+  readonly billingConfigured: boolean;
+  readonly extraOrgPrice: number;
+  readonly extraOrgsTriggerRef: React.RefObject<HTMLButtonElement | null>;
+  readonly isOwner: boolean;
+  readonly onOpenExtraOrgs: () => void;
+  readonly unit: "month" | "year";
+}) => (
+  <div className="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
+    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <p className="text-base font-medium text-kumo-strong">
+        Extra organizations
+      </p>
+      <p className="text-sm text-pretty text-kumo-subtle">
+        {formatCount(account.extraOrganizations)} active,{" "}
+        {formatUsd(extraOrgPrice)}/{unit} each,{" "}
+        {formatCount(account.organizationLimit)} total organizations
+      </p>
+    </div>
+    {isOwner ? (
+      <Button
+        aria-label="Adjust extra organizations"
+        className="shrink-0 max-sm:h-9"
+        disabled={!billingConfigured}
+        onClick={onOpenExtraOrgs}
+        ref={extraOrgsTriggerRef}
+        size="sm"
+        type="button"
+        variant="secondary"
+      >
+        Adjust
+      </Button>
+    ) : null}
+  </div>
+);
+
+const BurstBlocksAddOnRow = ({
+  account,
+  billingConfigured,
+  extraBurstPrice,
+  isOwner,
+  isVerificationPending,
+  isVerified,
+  onOpenBurstBlocks,
   onRequestVerification,
   requestVerificationBusy,
   requestVerificationError,
-  usage,
+  showProBurstVerification,
+  supportsVolumeBlocks,
+  unit,
+  verificationRequestedAt,
   volumeStatusRef,
 }: {
   readonly account: BillingAccount;
   readonly billingConfigured: boolean;
-  readonly extraOrgsTriggerRef: React.RefObject<HTMLButtonElement | null>;
+  readonly extraBurstPrice: number;
   readonly isOwner: boolean;
-  readonly onOpenExtraOrgs: () => void;
+  readonly isVerificationPending: boolean;
+  readonly isVerified: boolean;
+  readonly onOpenBurstBlocks: (trigger: HTMLButtonElement) => void;
+  readonly onRequestVerification: () => void;
+  readonly requestVerificationBusy: boolean;
+  readonly requestVerificationError: string | null;
+  readonly showProBurstVerification: boolean;
+  readonly supportsVolumeBlocks: boolean;
+  readonly unit: "month" | "year";
+  readonly verificationRequestedAt: DateTime.Utc | null;
+  readonly volumeStatusRef: React.RefObject<HTMLDivElement | null>;
+}) => {
+  let burstStatusLine =
+    "Self-serve up to 10M emails/month; past 10M requires one-time verification.";
+
+  if (isVerified) {
+    burstStatusLine =
+      "Verified for high-volume capacity past 10M emails/month.";
+  } else if (
+    showProBurstVerification &&
+    isVerificationPending &&
+    verificationRequestedAt !== null
+  ) {
+    burstStatusLine = `Verification requested on ${formatShortBillingDate(verificationRequestedAt)}, pending review. Mailquilt emails the billing account owner when verification is reviewed.`;
+  }
+
+  return (
+    <div
+      className="flex flex-col gap-3 rounded-sm py-4 outline-none first:pt-0 last:pb-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+      ref={supportsVolumeBlocks ? undefined : volumeStatusRef}
+      tabIndex={supportsVolumeBlocks ? undefined : -1}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-base font-medium text-kumo-strong">
+              Extra send volume (+1M burst packs)
+            </p>
+            {showProBurstVerification && isVerificationPending ? (
+              <SquareChip tone="warn">Verification requested</SquareChip>
+            ) : null}
+          </div>
+          <p className="text-sm text-pretty text-kumo-subtle">
+            {formatCount(account.extraBurstBlocks)} active,{" "}
+            {formatUsd(extraBurstPrice)}/{unit} per 1M emails/month.{" "}
+            {burstStatusLine}
+          </p>
+        </div>
+        {isOwner ? (
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {showProBurstVerification && !isVerificationPending ? (
+              <BusyButton
+                busy={requestVerificationBusy}
+                busyLabel="Requesting…"
+                className="shrink-0 max-sm:h-9"
+                onClick={onRequestVerification}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Request verification
+              </BusyButton>
+            ) : null}
+            <Button
+              aria-label="Adjust +1M burst packs"
+              className="shrink-0 max-sm:h-9"
+              disabled={!billingConfigured}
+              onClick={(event) => onOpenBurstBlocks(event.currentTarget)}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Adjust
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      {!supportsVolumeBlocks && requestVerificationError !== null ? (
+        <Banner
+          icon={<WarningCircleIcon />}
+          role="alert"
+          title={requestVerificationError}
+          variant="error"
+        />
+      ) : null}
+    </div>
+  );
+};
+
+const VolumeBlocksAddOnRow = ({
+  account,
+  billingConfigured,
+  extraBlockPrice,
+  isOwner,
+  isVerificationPending,
+  isVerified,
+  onOpenVolumeBlocks,
+  onRequestVerification,
+  requestVerificationBusy,
+  requestVerificationError,
+  unit,
+  verificationRequestedAt,
+  volumeStatusRef,
+}: {
+  readonly account: BillingAccount;
+  readonly billingConfigured: boolean;
+  readonly extraBlockPrice: number;
+  readonly isOwner: boolean;
+  readonly isVerificationPending: boolean;
+  readonly isVerified: boolean;
   readonly onOpenVolumeBlocks: (trigger: HTMLButtonElement) => void;
   readonly onRequestVerification: () => void;
   readonly requestVerificationBusy: boolean;
   readonly requestVerificationError: string | null;
-  readonly usage: OrganizationBillingUsage | null;
+  readonly unit: "month" | "year";
+  readonly verificationRequestedAt: DateTime.Utc | null;
   readonly volumeStatusRef: React.RefObject<HTMLDivElement | null>;
 }) => {
-  const annual = account.billingInterval === "annual";
-  const unit = annual ? "year" : "month";
-
-  const extraOrgPrice = annual
-    ? EXTRA_ORG_PRICE.annual
-    : EXTRA_ORG_PRICE.monthly;
-
-  const extraBlockPrice = annual
-    ? EXTRA_VOLUME_BLOCK_PRICE.annual
-    : EXTRA_VOLUME_BLOCK_PRICE.monthly;
-
-  const verificationRequestedAt =
-    account.highVolumeVerificationRequestedAt ??
-    usage?.highVolumeVerificationRequestedAt ??
-    null;
-
-  const isVerified = account.highVolumeVerifiedAt !== null;
-  const isVerificationPending = !isVerified && verificationRequestedAt !== null;
-
-  const addOnsAbout =
-    account.plan === "agency"
-      ? "Scale isolated organizations or pooled monthly send volume. Changes prorate through Creem."
-      : "Add extra monthly send capacity in 10M blocks. Changes prorate through Creem.";
-
   let volumeStatusLine =
     "First block past 10M requires a quick one-time account check.";
 
   if (isVerified) {
     volumeStatusLine =
       "Verified for high-volume capacity past 10M emails/month.";
-  } else if (isVerificationPending) {
+  } else if (isVerificationPending && verificationRequestedAt !== null) {
     volumeStatusLine = `Verification requested on ${formatShortBillingDate(verificationRequestedAt)}, pending review. Mailquilt emails the billing account owner when verification is reviewed.`;
   }
 
@@ -1316,6 +1482,7 @@ const AddOnsSection = ({
   if (isOwner && isVerified) {
     volumeAction = (
       <Button
+        aria-label="Adjust +10M volume blocks"
         className="shrink-0 max-sm:h-9"
         disabled={!billingConfigured}
         onClick={(event) => onOpenVolumeBlocks(event.currentTarget)}
@@ -1343,72 +1510,173 @@ const AddOnsSection = ({
   }
 
   return (
-    <SettingsSection about={addOnsAbout} title="Add-ons">
-      <div className="divide-y divide-kumo-hairline">
-        {account.plan === "agency" ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="text-base font-medium text-kumo-strong">
-                Extra organizations
-              </p>
-              <p className="text-sm text-pretty text-kumo-subtle">
-                {formatCount(account.extraOrganizations)} active,{" "}
-                {formatUsd(extraOrgPrice)}/{unit} each,{" "}
-                {formatCount(account.organizationLimit)} total organizations
-              </p>
-            </div>
-            {isOwner ? (
-              <Button
-                className="shrink-0 max-sm:h-9"
-                disabled={!billingConfigured}
-                onClick={onOpenExtraOrgs}
-                ref={extraOrgsTriggerRef}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                Adjust
-              </Button>
+    <div
+      className="flex flex-col gap-3 rounded-sm py-4 outline-none first:pt-0 last:pb-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+      ref={volumeStatusRef}
+      tabIndex={-1}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-base font-medium text-kumo-strong">
+              Extra send volume (+10M blocks)
+            </p>
+            {isVerificationPending ? (
+              <SquareChip tone="warn">Verification requested</SquareChip>
             ) : null}
           </div>
+          <p className="text-sm text-pretty text-kumo-subtle">
+            {formatCount(account.extraVolumeBlocks)} active,{" "}
+            {formatUsd(extraBlockPrice)}/{unit} per 10M emails/month.{" "}
+            {volumeStatusLine}
+          </p>
+        </div>
+        {volumeAction}
+      </div>
+      {requestVerificationError === null ? null : (
+        <Banner
+          icon={<WarningCircleIcon />}
+          role="alert"
+          title={requestVerificationError}
+          variant="error"
+        />
+      )}
+    </div>
+  );
+};
+
+const addOnsSectionAbout = (plan: Plan) => {
+  if (plan === "agency") {
+    return "Scale isolated organizations or pooled monthly send volume. Changes prorate through Creem.";
+  }
+
+  if (plan === "scale") {
+    return "Add isolated organizations or 10M send-volume blocks. Changes prorate through Creem.";
+  }
+
+  return "Scale isolated organizations or monthly send volume. Changes prorate through Creem.";
+};
+
+const AddOnsSection = ({
+  account,
+  billingConfigured,
+  extraOrgsTriggerRef,
+  isOwner,
+  onOpenBurstBlocks,
+  onOpenExtraOrgs,
+  onOpenVolumeBlocks,
+  onRequestVerification,
+  requestVerificationBusy,
+  requestVerificationError,
+  usage,
+  volumeStatusRef,
+}: {
+  readonly account: BillingAccount;
+  readonly billingConfigured: boolean;
+  readonly extraOrgsTriggerRef: React.RefObject<HTMLButtonElement | null>;
+  readonly isOwner: boolean;
+  readonly onOpenBurstBlocks: (trigger: HTMLButtonElement) => void;
+  readonly onOpenExtraOrgs: () => void;
+  readonly onOpenVolumeBlocks: (trigger: HTMLButtonElement) => void;
+  readonly onRequestVerification: () => void;
+  readonly requestVerificationBusy: boolean;
+  readonly requestVerificationError: string | null;
+  readonly usage: OrganizationBillingUsage | null;
+  readonly volumeStatusRef: React.RefObject<HTMLDivElement | null>;
+}) => {
+  const annual = account.billingInterval === "annual";
+  const unit = annual ? "year" : "month";
+
+  const extraOrgPrice = annual
+    ? EXTRA_ORG_PRICE.annual
+    : EXTRA_ORG_PRICE.monthly;
+
+  const extraBurstPrice = annual
+    ? EXTRA_BURST_BLOCK_PRICE.annual
+    : EXTRA_BURST_BLOCK_PRICE.monthly;
+
+  const extraBlockPrice = annual
+    ? EXTRA_VOLUME_BLOCK_PRICE.annual
+    : EXTRA_VOLUME_BLOCK_PRICE.monthly;
+
+  const verificationRequestedAt =
+    account.highVolumeVerificationRequestedAt ??
+    usage?.highVolumeVerificationRequestedAt ??
+    null;
+
+  const isVerified = account.highVolumeVerifiedAt !== null;
+  const isVerificationPending = !isVerified && verificationRequestedAt !== null;
+
+  const supportsOrgs = planSupportsExtraOrganizations(account.plan);
+  const supportsBursts = planSupportsExtraBurstBlocks(account.plan);
+  const supportsVolumeBlocks = planSupportsExtraVolumeBlocks(account.plan);
+
+  const nextBurstRequiresVerification =
+    supportsBursts &&
+    !isVerified &&
+    requiresHighVolumeVerification({
+      extraBurstBlocks: account.extraBurstBlocks + 1,
+      extraVolumeBlocks: account.extraVolumeBlocks,
+      plan: account.plan,
+    });
+
+  const showProBurstVerification =
+    supportsBursts &&
+    !supportsVolumeBlocks &&
+    (nextBurstRequiresVerification || isVerificationPending);
+
+  return (
+    <SettingsSection about={addOnsSectionAbout(account.plan)} title="Add-ons">
+      <div className="divide-y divide-kumo-hairline">
+        {supportsOrgs ? (
+          <ExtraOrganizationsAddOnRow
+            account={account}
+            billingConfigured={billingConfigured}
+            extraOrgPrice={extraOrgPrice}
+            extraOrgsTriggerRef={extraOrgsTriggerRef}
+            isOwner={isOwner}
+            onOpenExtraOrgs={onOpenExtraOrgs}
+            unit={unit}
+          />
         ) : null}
 
-        <div
-          className={
-            account.plan === "agency"
-              ? "flex flex-col gap-3 rounded-sm pt-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-              : "flex flex-col gap-3 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-          }
-          ref={volumeStatusRef}
-          tabIndex={-1}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-base font-medium text-kumo-strong">
-                  Extra send volume (+10M blocks)
-                </p>
-                {isVerificationPending ? (
-                  <SquareChip tone="warn">Verification requested</SquareChip>
-                ) : null}
-              </div>
-              <p className="text-sm text-pretty text-kumo-subtle">
-                {formatCount(account.extraVolumeBlocks)} active,{" "}
-                {formatUsd(extraBlockPrice)}/{unit} per 10M emails/month.{" "}
-                {volumeStatusLine}
-              </p>
-            </div>
-            {volumeAction}
-          </div>
-          {requestVerificationError === null ? null : (
-            <Banner
-              icon={<WarningCircleIcon />}
-              role="alert"
-              title={requestVerificationError}
-              variant="error"
-            />
-          )}
-        </div>
+        {supportsBursts ? (
+          <BurstBlocksAddOnRow
+            account={account}
+            billingConfigured={billingConfigured}
+            extraBurstPrice={extraBurstPrice}
+            isOwner={isOwner}
+            isVerificationPending={isVerificationPending}
+            isVerified={isVerified}
+            onOpenBurstBlocks={onOpenBurstBlocks}
+            onRequestVerification={onRequestVerification}
+            requestVerificationBusy={requestVerificationBusy}
+            requestVerificationError={requestVerificationError}
+            showProBurstVerification={showProBurstVerification}
+            supportsVolumeBlocks={supportsVolumeBlocks}
+            unit={unit}
+            verificationRequestedAt={verificationRequestedAt}
+            volumeStatusRef={volumeStatusRef}
+          />
+        ) : null}
+
+        {supportsVolumeBlocks ? (
+          <VolumeBlocksAddOnRow
+            account={account}
+            billingConfigured={billingConfigured}
+            extraBlockPrice={extraBlockPrice}
+            isOwner={isOwner}
+            isVerificationPending={isVerificationPending}
+            isVerified={isVerified}
+            onOpenVolumeBlocks={onOpenVolumeBlocks}
+            onRequestVerification={onRequestVerification}
+            requestVerificationBusy={requestVerificationBusy}
+            requestVerificationError={requestVerificationError}
+            unit={unit}
+            verificationRequestedAt={verificationRequestedAt}
+            volumeStatusRef={volumeStatusRef}
+          />
+        ) : null}
       </div>
     </SettingsSection>
   );
@@ -1440,7 +1708,8 @@ const ActivePlanDetailsSection = ({
   const isSharedAccount = account.organizationCount > 1;
 
   const showOrganizationsRow =
-    isOwner && (account.plan === "agency" || isSharedAccount);
+    isOwner &&
+    (planSupportsExtraOrganizations(account.plan) || isSharedAccount);
 
   const planAbout =
     account.plan === "agency" || isSharedAccount
@@ -1668,7 +1937,7 @@ const OverOrgLimitAlert = ({
   return (
     <NoticeBanner
       actions={
-        isOwner && account.plan === "agency" ? (
+        isOwner && planSupportsExtraOrganizations(account.plan) ? (
           <Button
             className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
             disabled={!billingConfigured}
@@ -1716,6 +1985,7 @@ const ActiveOrPastDueBillingView = ({
 }) => {
   const changePlanDialog = useDialog();
   const extraOrgsDialog = useDialog();
+  const burstBlocksDialog = useDialog();
   const volumeBlocksDialog = useDialog();
   const requestVerification = useRequestHighVolumeVerification(organization.id);
   const toasts = useConfirmationToast();
@@ -1729,6 +1999,7 @@ const ActiveOrPastDueBillingView = ({
 
   const changePlanTriggerRef = useRef<HTMLElement | null>(null);
   const extraOrgsTriggerRef = useRef<HTMLButtonElement>(null);
+  const burstBlocksTriggerRef = useRef<HTMLElement | null>(null);
   const volumeBlocksTriggerRef = useRef<HTMLElement | null>(null);
   const volumeStatusRef = useRef<HTMLDivElement>(null);
   const topBannerRef = useRef<HTMLDivElement>(null);
@@ -1768,7 +2039,7 @@ const ActiveOrPastDueBillingView = ({
   const { graceDaysLeft, graceLongDate, graceShortDate } =
     resolveGraceDates(account);
 
-  const showAddOns = account.plan === "agency" || account.plan === "scale";
+  const showAddOns = account.plan !== "starter";
 
   const handleRequestVerification = (source: "addons" | "banner") => {
     if (requestVerification.isPending) {
@@ -1797,11 +2068,27 @@ const ActiveOrPastDueBillingView = ({
     kind: UsageCtaKind,
     trigger: HTMLButtonElement
   ) => {
+    if (kind === "upgrade-to-pro") {
+      changePlanTriggerRef.current = trigger;
+      setChangePlanDefaultPlan("pro");
+      setChangePlanDefaultInterval(account.billingInterval);
+      changePlanDialog.setOpen(true);
+
+      return;
+    }
+
     if (kind === "upgrade-to-scale") {
       changePlanTriggerRef.current = trigger;
       setChangePlanDefaultPlan("scale");
       setChangePlanDefaultInterval(account.billingInterval);
       changePlanDialog.setOpen(true);
+
+      return;
+    }
+
+    if (kind === "add-burst-block") {
+      burstBlocksTriggerRef.current = trigger;
+      burstBlocksDialog.setOpen(true);
 
       return;
     }
@@ -1824,11 +2111,6 @@ const ActiveOrPastDueBillingView = ({
         "Mailquilt couldn’t send your verification request. Check your connection, then try again."
       )
     : null;
-
-  const perOrgAllowance =
-    account.perOrganizationMonthlySendLimit ??
-    usage?.monthlyAllowance ??
-    1_000_000;
 
   const hasTopBanner = isPastDue || (usageAlert !== null && usage !== null);
 
@@ -1921,7 +2203,7 @@ const ActiveOrPastDueBillingView = ({
         <AgencyUsageBreakdownSection
           breakdown={usage?.organizationBreakdown ?? null}
           key={organization.id}
-          perOrganizationAllowance={perOrgAllowance}
+          perOrganizationAllowance={account.perOrganizationMonthlySendLimit}
         />
 
         {isOwner && showAddOns ? (
@@ -1930,6 +2212,10 @@ const ActiveOrPastDueBillingView = ({
             billingConfigured={billingConfigured}
             extraOrgsTriggerRef={extraOrgsTriggerRef}
             isOwner={isOwner}
+            onOpenBurstBlocks={(trigger) => {
+              burstBlocksTriggerRef.current = trigger;
+              burstBlocksDialog.setOpen(true);
+            }}
             onOpenExtraOrgs={() => extraOrgsDialog.setOpen(true)}
             onOpenVolumeBlocks={(trigger) => {
               volumeBlocksTriggerRef.current = trigger;
@@ -1979,6 +2265,17 @@ const ActiveOrPastDueBillingView = ({
         organizationId={organization.id}
       />
 
+      <AdjustBurstBlocksDialog
+        account={account}
+        finalFocus={burstBlocksTriggerRef}
+        key={burstBlocksDialog.key}
+        onExited={burstBlocksDialog.handleExited}
+        onOpenChange={burstBlocksDialog.handleOpenChange}
+        open={burstBlocksDialog.open}
+        organizationId={organization.id}
+        usage={usage}
+      />
+
       <AdjustVolumeBlocksDialog
         account={account}
         finalFocus={volumeBlocksTriggerRef}
@@ -2007,6 +2304,7 @@ const billingSnapshotKey = (billing: OrganizationBilling) => {
     account.status,
     account.plan,
     account.billingInterval,
+    String(account.extraBurstBlocks),
     String(account.extraOrganizations),
     String(account.extraVolumeBlocks),
     DateTime.formatIso(account.updatedAt),

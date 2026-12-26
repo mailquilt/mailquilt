@@ -109,7 +109,7 @@ describe("marketing DOM widgets", () => {
       nearMax: "false",
       nearMin: "true",
       scaleNoteHidden: true,
-      total: "$47",
+      total: "$27",
     });
 
     if (slider) {
@@ -145,12 +145,13 @@ describe("marketing DOM widgets", () => {
         <button aria-pressed="true" data-cycle="monthly" type="button">Monthly</button>
         <button aria-pressed="false" data-cycle="annual" type="button">Annual</button>
       </div>
-      <span data-plan-price="pro">$39</span>
-      <span data-plan-price="scale">$149</span>
-      <span data-plan-price="agency">$99</span>
+      <span data-plan-price="starter">$19</span>
+      <span data-plan-price="pro">$49</span>
+      <span data-plan-price="scale">$199</span>
+      <span data-plan-price="agency">$129</span>
       <section data-pr-calc>
         <div data-r-live></div>
-        <span data-r-total-val>$79</span>
+        <span data-r-total-val>$89</span>
       </section>
     `;
 
@@ -164,12 +165,15 @@ describe("marketing DOM widgets", () => {
       receiptLive: document.querySelector("[data-r-live]")?.textContent,
       receiptTotal: document.querySelector("[data-r-total-val]")?.textContent,
       scale: document.querySelector('[data-plan-price="scale"]')?.textContent,
+      starter: document.querySelector('[data-plan-price="starter"]')
+        ?.textContent,
     }).toStrictEqual({
-      agency: "$83",
-      pro: "$33",
+      agency: "$108",
+      pro: "$41",
       receiptLive: "",
-      receiptTotal: "$73",
-      scale: "$124",
+      receiptTotal: "$81",
+      scale: "$166",
+      starter: "$16",
     });
     expect(
       document.querySelector("[data-billing-live]")?.textContent
@@ -191,7 +195,7 @@ describe("marketing DOM widgets", () => {
         <button aria-pressed="false" data-p="smtp" type="button">SMTP</button>
         <div data-r-live></div>
         <strong data-r-plan-name>Mailquilt Pro</strong>
-        <span data-r-plan-amt>$39</span>
+        <span data-r-plan-amt>$49</span>
         <span data-r-emails>400,000 emails / mo</span>
         <div data-r-save>Keep ~$5,652 every year</div>
         <p data-r-no-save hidden>SMTP note</p>
@@ -230,7 +234,7 @@ describe("marketing DOM widgets", () => {
     }).toStrictEqual({
       emails: "6M emails / mo",
       extraBlockHidden: true,
-      planAmt: "$149",
+      planAmt: "$199",
       planName: "Mailquilt Scale",
       scaleNoteHidden: false,
     });
@@ -293,7 +297,7 @@ describe("marketing DOM widgets", () => {
     }).toStrictEqual({
       badge: "30 Orgs",
       extraBlockHidden: false,
-      fee: "$624 Agency fee ($99 base + 25 extra × $15 + 1 extra 10M block × $150)",
+      fee: "$654 Agency fee ($129 base + 25 extra × $15 + 1 extra 10M block × $150)",
     });
 
     setRangeInput('[data-slider-input="ag-orgs"]', "1", "input");
@@ -319,9 +323,9 @@ describe("marketing DOM widgets", () => {
       perOrg: document.querySelector("[data-ag-per-org]")?.textContent,
       total: document.querySelector("[data-ag-total]")?.textContent,
     }).toStrictEqual({
-      fee: "$145/mo Agency fee billed annually ($1,740/yr)",
-      perOrg: "($15/Org/mo)",
-      total: "$245",
+      fee: "$170/mo Agency fee billed annually ($2,040/yr)",
+      perOrg: "($17/Org/mo)",
+      total: "$270",
     });
 
     setRangeInput('[data-slider-input="ag-orgs"]', "30", "input");
@@ -350,7 +354,7 @@ describe("marketing DOM widgets", () => {
       saveHidden: document.querySelector<HTMLElement>("[data-ag-save]")?.hidden,
     }).toStrictEqual({
       noSaveHidden: false,
-      noSaveText: expect.stringContaining("$33/mo per Organization"),
+      noSaveText: expect.stringContaining("$41/mo includes 2 Organizations"),
       saveHidden: true,
     });
   });

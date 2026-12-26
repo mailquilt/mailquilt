@@ -62,9 +62,9 @@ const initialCombinedFrac = Math.max(
         </div>
         <p class="mq-hero-note">
           <strong>{PRICING.trialDaysAtLaunch}-day free trial, no credit card required</strong>{" "}
-          (up to 10,000 emails and 2 Organizations). Pro starts at $
-          {PRICING.proMonthly}/mo (up to {PRICING.proMaxMonthlyLabel}) with
-          unlimited Contacts. Or <a href="#economics">compare monthly cost</a>.
+          (up to 10,000 emails and 2 Organizations). Plans start at $
+          {PRICING.starterMonthly}/mo (up to {PRICING.starterMaxMonthlyLabel})
+          with unlimited Contacts. Or <a href="#economics">compare monthly cost</a>.
         </p>
       </div>
 
@@ -498,9 +498,10 @@ const initialCombinedFrac = Math.max(
       </div>
 
       <p class="mq-calc-note" data-e-scale-note hidden>
-        Above {PRICING.proMaxMonthlyLabel}, this estimate switches from
-        Mailquilt Pro (${PRICING.proMonthly}/mo) to Mailquilt Scale ($
-        {PRICING.scaleMonthly}/mo up to {PRICING.scaleMaxMonthlyLabel}).
+        Above {PRICING.proMaxMonthlyLabel}, Pro adds +$
+        {PRICING.extraBurstMonthly}/mo per extra 1M burst pack (or upgrade to
+        Scale at ${PRICING.scaleMonthly}/mo for up to{" "}
+        {PRICING.scaleMaxMonthlyLabel}).
       </p>
 
       <p class="mq-calc-note">
@@ -513,7 +514,7 @@ const initialCombinedFrac = Math.max(
   <section class="mq-price-sec" id="pricing">
     <div class="mq-wrap">
       <h2 class="mq-h2">
-        Three flat Cloud plans.{" "}
+        Four flat Cloud plans.{" "}
         <span class="mq-tone">
           {PRICING.trialDaysAtLaunch}-day free trial, no card required.
         </span>
@@ -523,9 +524,9 @@ const initialCombinedFrac = Math.max(
         <article class="mq-tier pr-tier-pro">
           <div>
             <div class="mq-tier-top">
-              <h3 class="mq-tier-name">Pro</h3>
+              <h3 class="mq-tier-name">Starter</h3>
               <div class="mq-tier-cost mq-num">
-                ${PRICING.proMonthly} <span class="pr-price-unit">/ mo</span>
+                ${PRICING.starterMonthly} <span class="pr-price-unit">/ mo</span>
               </div>
             </div>
             <div class="mq-tier-beta">
@@ -534,15 +535,15 @@ const initialCombinedFrac = Math.max(
             </div>
             <ul class="mq-tier-list">
               <li>Unlimited Contacts &amp; Lists</li>
-              <li>Up to {PRICING.proMaxMonthlyLabel}</li>
-              <li>Visual, MJML &amp; HTML Templates</li>
+              <li>Up to {PRICING.starterMaxMonthlyLabel}</li>
+              <li>Every core feature included</li>
               <li>Amazon SES, Mailgun, Postmark, SendGrid &amp; SMTP</li>
             </ul>
           </div>
           <div class="mq-tier-foot">
-            <span>1 Organization · Mailquilt Cloud</span>
+            <span>{PRICING.starterIncludedOrgs} Organization · Mailquilt Cloud</span>
             <a class="mq-btn mq-btn-pro mq-btn-sm" href="#beta">
-              Start Pro trial
+              Start Starter trial
             </a>
           </div>
         </article>
@@ -550,26 +551,26 @@ const initialCombinedFrac = Math.max(
         <article class="mq-tier pr-tier-pro">
           <div>
             <div class="mq-tier-top">
-              <h3 class="mq-tier-name">Scale</h3>
+              <h3 class="mq-tier-name">Pro</h3>
               <div class="mq-tier-cost mq-num">
-                ${PRICING.scaleMonthly} <span class="pr-price-unit">/ mo</span>
+                ${PRICING.proMonthly} <span class="pr-price-unit">/ mo</span>
               </div>
             </div>
             <div class="mq-tier-beta">
-              {PRICING.trialDaysAtLaunch}-day free trial · +$
-              {PRICING.scaleExtraBlockMonthly}/mo per extra 10M
+              {PRICING.trialDaysAtLaunch}-day free trial ·{" "}
+              {PRICING.proIncludedOrgs} Orgs included
             </div>
             <ul class="mq-tier-list">
+              <li>{PRICING.proIncludedOrgs} isolated Organizations (+${PRICING.extraOrgMonthly}/mo extra)</li>
+              <li>Up to {PRICING.proMaxMonthlyLabel} (+${PRICING.extraBurstMonthly}/mo per +1M burst)</li>
+              <li>Visual, MJML &amp; HTML Templates</li>
               <li>Unlimited Contacts &amp; Members</li>
-              <li>Up to {PRICING.scaleMaxMonthlyLabel} included</li>
-              <li>Priority sending throughput</li>
-              <li>Scales to 100M+ on Cloud ($1,499 at 100M)</li>
             </ul>
           </div>
           <div class="mq-tier-foot">
-            <span>1 Organization · High volume</span>
+            <span>{PRICING.proIncludedOrgs} Organizations · Mailquilt Cloud</span>
             <a class="mq-btn mq-btn-pro mq-btn-sm" href="#beta">
-              Start Scale trial
+              Start Pro trial
             </a>
           </div>
         </article>
@@ -591,15 +592,42 @@ const initialCombinedFrac = Math.max(
               <li>
                 {PRICING.agencyIncludedOrgs} isolated Organizations included
               </li>
+              <li>{PRICING.agencyMaxMonthlyLabel} shared send pool</li>
               <li>Per-Organization Providers &amp; Sending Domains</li>
-              <li>Owner, Admin &amp; Member roles</li>
-              <li>Unlimited Contacts per Organization</li>
+              <li>Unlimited Contacts &amp; Members</li>
             </ul>
           </div>
           <div class="mq-tier-foot">
             <span>Best for agencies &amp; multi-brand teams</span>
             <a class="mq-btn mq-btn-paper mq-btn-sm" href="#beta">
               Start Agency trial
+            </a>
+          </div>
+        </article>
+
+        <article class="mq-tier pr-tier-pro">
+          <div>
+            <div class="mq-tier-top">
+              <h3 class="mq-tier-name">Scale</h3>
+              <div class="mq-tier-cost mq-num">
+                ${PRICING.scaleMonthly} <span class="pr-price-unit">/ mo</span>
+              </div>
+            </div>
+            <div class="mq-tier-beta">
+              {PRICING.trialDaysAtLaunch}-day free trial · +$
+              {PRICING.scaleExtraBlockMonthly}/mo per extra 10M
+            </div>
+            <ul class="mq-tier-list">
+              <li>{PRICING.scaleIncludedOrgs} isolated Organizations (+${PRICING.extraOrgMonthly}/mo extra)</li>
+              <li>Up to {PRICING.scaleMaxMonthlyLabel} included</li>
+              <li>Priority sending throughput</li>
+              <li>Scales to 100M+ on Cloud ($1,549 at 100M)</li>
+            </ul>
+          </div>
+          <div class="mq-tier-foot">
+            <span>{PRICING.scaleIncludedOrgs} Organizations · High volume</span>
+            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#beta">
+              Start Scale trial
             </a>
           </div>
         </article>

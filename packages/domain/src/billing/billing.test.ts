@@ -9,9 +9,11 @@ import {
   billingUsagePeriodFor,
   excessOrganizationsAfterCheckout,
   hasReachedUsageThreshold,
+  includedOrganizationsForPlan,
   monthlySendLimitFor,
   organizationLimitFor,
   perOrganizationMonthlySendLimitFor,
+  requiresHighVolumeVerification,
   softBufferLimitFor,
 } from "./billing.ts";
 
@@ -20,6 +22,7 @@ describe("hosted billing volume allowances and usage periods", () => {
     assert.strictEqual(
       monthlySendLimitFor({
         betaMonthlyLimit: null,
+        extraBurstBlocks: 0,
         extraVolumeBlocks: 0,
         plan: "pro",
         status: "trialing",
@@ -30,6 +33,7 @@ describe("hosted billing volume allowances and usage periods", () => {
     assert.strictEqual(
       monthlySendLimitFor({
         betaMonthlyLimit: null,
+        extraBurstBlocks: 0,
         extraVolumeBlocks: 0,
         plan: "pro",
         status: "beta",
@@ -40,6 +44,7 @@ describe("hosted billing volume allowances and usage periods", () => {
     assert.strictEqual(
       monthlySendLimitFor({
         betaMonthlyLimit: 250_000,
+        extraBurstBlocks: 0,
         extraVolumeBlocks: 0,
         plan: "pro",
         status: "beta",
@@ -50,6 +55,18 @@ describe("hosted billing volume allowances and usage periods", () => {
     assert.strictEqual(
       monthlySendLimitFor({
         betaMonthlyLimit: null,
+        extraBurstBlocks: 0,
+        extraVolumeBlocks: 0,
+        plan: "starter",
+        status: "active",
+      }),
+      100_000
+    );
+
+    assert.strictEqual(
+      monthlySendLimitFor({
+        betaMonthlyLimit: null,
+        extraBurstBlocks: 0,
         extraVolumeBlocks: 0,
         plan: "pro",
         status: "active",
@@ -60,6 +77,18 @@ describe("hosted billing volume allowances and usage periods", () => {
     assert.strictEqual(
       monthlySendLimitFor({
         betaMonthlyLimit: null,
+        extraBurstBlocks: 2,
+        extraVolumeBlocks: 0,
+        plan: "pro",
+        status: "active",
+      }),
+      3_000_000
+    );
+
+    assert.strictEqual(
+      monthlySendLimitFor({
+        betaMonthlyLimit: null,
+        extraBurstBlocks: 0,
         extraVolumeBlocks: 2,
         plan: "scale",
         status: "active",
@@ -70,33 +99,99 @@ describe("hosted billing volume allowances and usage periods", () => {
     assert.strictEqual(
       monthlySendLimitFor({
         betaMonthlyLimit: null,
-        extraVolumeBlocks: 1,
+        extraBurstBlocks: 0,
+        extraVolumeBlocks: 0,
         plan: "agency",
         status: "active",
       }),
-      20_000_000
+      5_000_000
     );
 
     assert.strictEqual(
-      perOrganizationMonthlySendLimitFor({
+      monthlySendLimitFor({
         betaMonthlyLimit: null,
+        extraBurstBlocks: 2,
         extraVolumeBlocks: 1,
         plan: "agency",
         status: "active",
       }),
-      1_000_000
+      17_000_000
+    );
+
+    assert.isNull(
+      perOrganizationMonthlySendLimitFor({
+        betaMonthlyLimit: null,
+        extraBurstBlocks: 0,
+        extraVolumeBlocks: 1,
+        plan: "agency",
+        status: "active",
+      })
+    );
+
+    assert.isFalse(
+      requiresHighVolumeVerification({
+        extraBurstBlocks: 4,
+        extraVolumeBlocks: 0,
+        plan: "pro",
+      })
+    );
+    assert.isTrue(
+      requiresHighVolumeVerification({
+        extraBurstBlocks: 10,
+        extraVolumeBlocks: 0,
+        plan: "pro",
+      })
+    );
+    assert.isFalse(
+      requiresHighVolumeVerification({
+        extraBurstBlocks: 5,
+        extraVolumeBlocks: 0,
+        plan: "agency",
+      })
+    );
+    assert.isTrue(
+      requiresHighVolumeVerification({
+        extraBurstBlocks: 6,
+        extraVolumeBlocks: 0,
+        plan: "agency",
+      })
+    );
+    assert.isTrue(
+      requiresHighVolumeVerification({
+        extraBurstBlocks: 0,
+        extraVolumeBlocks: 1,
+        plan: "agency",
+      })
+    );
+    assert.isTrue(
+      requiresHighVolumeVerification({
+        extraBurstBlocks: 0,
+        extraVolumeBlocks: 1,
+        plan: "scale",
+      })
     );
 
     assert.strictEqual(softBufferLimitFor(10_000), 11_000);
+    assert.strictEqual(softBufferLimitFor(100_000), 110_000);
     assert.strictEqual(softBufferLimitFor(1_000_000), 1_100_000);
+    assert.strictEqual(softBufferLimitFor(5_000_000), 5_500_000);
     assert.strictEqual(softBufferLimitFor(10_000_000), 11_000_000);
     assert.strictEqual(softBufferLimitFor(20_000_000), 22_000_000);
 
+    assert.strictEqual(includedOrganizationsForPlan("starter"), 1);
+    assert.strictEqual(includedOrganizationsForPlan("pro"), 2);
+    assert.strictEqual(includedOrganizationsForPlan("scale"), 3);
+    assert.strictEqual(includedOrganizationsForPlan("agency"), 5);
+
+    assert.strictEqual(organizationLimitFor("starter", 0, "trialing"), 2);
+    assert.strictEqual(organizationLimitFor("starter", 2, "active"), 1);
     assert.strictEqual(organizationLimitFor("pro", 0, "trialing"), 2);
     assert.strictEqual(organizationLimitFor("pro", 0, "beta"), 2);
-    assert.strictEqual(organizationLimitFor("pro", 0, "active"), 1);
-    assert.strictEqual(organizationLimitFor("pro", 0, "read_only"), 1);
-    assert.strictEqual(organizationLimitFor("scale", 0, "active"), 1);
+    assert.strictEqual(organizationLimitFor("pro", 0, "active"), 2);
+    assert.strictEqual(organizationLimitFor("pro", 1, "active"), 3);
+    assert.strictEqual(organizationLimitFor("pro", 0, "read_only"), 2);
+    assert.strictEqual(organizationLimitFor("scale", 0, "active"), 3);
+    assert.strictEqual(organizationLimitFor("scale", 2, "active"), 5);
     assert.strictEqual(organizationLimitFor("agency", 2, "active"), 7);
   });
 
@@ -141,9 +236,13 @@ describe("hosted billing volume allowances and usage periods", () => {
       "2027-01-01T00:00:00.000Z"
     );
 
+    assert.strictEqual(excessOrganizationsAfterCheckout("starter", 2), 1);
+    assert.strictEqual(excessOrganizationsAfterCheckout("pro", 2), 0);
+    assert.strictEqual(excessOrganizationsAfterCheckout("pro", 3), 1);
+    assert.strictEqual(excessOrganizationsAfterCheckout("scale", 3), 0);
+    assert.strictEqual(excessOrganizationsAfterCheckout("scale", 4), 1);
     assert.strictEqual(excessOrganizationsAfterCheckout("agency", 5), 0);
     assert.strictEqual(excessOrganizationsAfterCheckout("agency", 7), 2);
-    assert.strictEqual(excessOrganizationsAfterCheckout("pro", 2), 1);
   });
 
   it("renders high-volume verification approved, declined, and revoked emails with /billing link", () => {

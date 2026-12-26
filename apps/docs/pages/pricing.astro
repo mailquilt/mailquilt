@@ -23,7 +23,7 @@ const initialBill = calculateSingleOrgBill({
 <MarketingLayout
   activePage="pricing"
   betaAnchor="pr-beta"
-  description="Flat-price email marketing on your own Provider: Pro $39/mo (1M emails), Scale $149/mo (10M emails + $150 per extra 10M), Agency $99/mo (5 Orgs + $15/extra). 14-day free trial, no credit card required."
+  description="Flat-price email marketing on your own Provider: Starter $19/mo (100k), Pro $49/mo (1M, 2 Orgs), Agency $129/mo (5M pool, 5 Orgs), Scale $199/mo (10M, 3 Orgs). 14-day free trial, no credit card required."
   idPrefix="pr"
   includeSoftwareSchema
   markdownAlternate="/pricing.md"
@@ -81,6 +81,49 @@ const initialBill = calculateSingleOrgBill({
         <article class="mq-tier pr-tier-pro">
           <div>
             <div class="mq-tier-top">
+              <h2 class="mq-tier-name">Starter</h2>
+              <div class="mq-tier-cost mq-num">
+                <span class="pr-price-val" data-plan-price="starter">
+                  ${PRICING.starterMonthly}
+                </span>{" "}
+                <span class="pr-price-unit" data-plan-unit>
+                  / mo
+                </span>
+              </div>
+            </div>
+            <div class="mq-tier-beta" data-plan-sub="starter">
+              {PRICING.trialDaysAtLaunch}-day free trial · No credit card
+              required
+            </div>
+            <p class="pr-tier-desc">
+              Every core Mailquilt feature for indie newsletters, SaaS apps, and
+              growing lists up to {PRICING.starterMaxMonthlyLabel}.
+            </p>
+            <ul class="pr-check-list">
+              <li>Unlimited Contacts, Lists, Campaigns &amp; Members</li>
+              <li>Up to {PRICING.starterMaxMonthlyLabel} on Mailquilt Cloud</li>
+              <li>Visual, MJML &amp; raw HTML Templates</li>
+              <li>Amazon SES, Mailgun, Postmark, SendGrid &amp; SMTP</li>
+              <li>
+                Tags, Segments, Automations, Events &amp; Transactional API
+              </li>
+              <li>Hosted signup pages, embeddable forms &amp; REST API</li>
+            </ul>
+          </div>
+          <div class="mq-tier-foot">
+            <span>
+              {PRICING.starterIncludedOrgs} Organization · Up to{" "}
+              {PRICING.starterMaxMonthlyLabel}
+            </span>
+            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#pr-beta">
+              Start Starter trial
+            </a>
+          </div>
+        </article>
+
+        <article class="mq-tier pr-tier-pro">
+          <div>
+            <div class="mq-tier-top">
               <h2 class="mq-tier-name">Pro</h2>
               <div class="mq-tier-cost mq-num">
                 <span class="pr-price-val" data-plan-price="pro">
@@ -92,74 +135,38 @@ const initialBill = calculateSingleOrgBill({
               </div>
             </div>
             <div class="mq-tier-beta" data-plan-sub="pro">
-              {PRICING.trialDaysAtLaunch}-day free trial · No credit card
-              required
+              {PRICING.trialDaysAtLaunch}-day free trial · Includes{" "}
+              {PRICING.proIncludedOrgs} Orgs
             </div>
             <p class="pr-tier-desc">
-              Everything a business needs to run one Organization at any list
-              size, up to {PRICING.proMaxMonthlyLabel}.
+              Everything a business needs for up to {PRICING.proIncludedOrgs}{" "}
+              Organizations and {PRICING.proMaxMonthlyLabel} — with +1M burst
+              packs when you spike.
             </p>
             <ul class="pr-check-list">
-              <li>Unlimited Contacts, Lists, Campaigns &amp; Members</li>
-              <li>Up to {PRICING.proMaxMonthlyLabel} on shared cloud</li>
-              <li>Visual, MJML &amp; raw HTML Templates</li>
               <li>
-                Amazon SES, Mailgun, Postmark, SendGrid &amp; SMTP
+                Includes {PRICING.proIncludedOrgs} isolated Organizations (+$
+                {PRICING.extraOrgMonthly}/mo each extra)
               </li>
+              <li>Up to {PRICING.proMaxMonthlyLabel} included</li>
+              <li>
+                +${PRICING.extraBurstMonthly}/mo per extra +1M burst pack (no
+                forced tier jump)
+              </li>
+              <li>Unlimited Contacts, Lists, Campaigns &amp; Members</li>
               <li>
                 Tags, Segments, Automations, Events &amp; Transactional API
               </li>
-              <li>Hosted signup pages, embeddable forms &amp; REST API</li>
-            </ul>
-          </div>
-          <div class="mq-tier-foot">
-            <span>1 Organization · Up to {PRICING.proMaxMonthlyLabel}</span>
-            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#pr-beta">
-              Start Pro trial
-            </a>
-          </div>
-        </article>
-
-        <article class="mq-tier pr-tier-pro">
-          <div>
-            <div class="mq-tier-top">
-              <h2 class="mq-tier-name">Scale</h2>
-              <div class="mq-tier-cost mq-num">
-                <span class="pr-price-val" data-plan-price="scale">
-                  ${PRICING.scaleMonthly}
-                </span>{" "}
-                <span class="pr-price-unit" data-plan-unit>
-                  / mo
-                </span>
-              </div>
-            </div>
-            <div class="mq-tier-beta" data-plan-sub="scale">
-              {PRICING.trialDaysAtLaunch}-day free trial · No credit card
-              required
-            </div>
-            <p class="pr-tier-desc">
-              High-volume Cloud sending for growing newsletters, SaaS, and
-              e-commerce stores up to {PRICING.scaleMaxMonthlyLabel} — and
-              beyond.
-            </p>
-            <ul class="pr-check-list">
-              <li>Everything in Pro with unlimited Contacts &amp; Members</li>
-              <li>Up to {PRICING.scaleMaxMonthlyLabel} included</li>
-              <li>
-                +${PRICING.scaleExtraBlockMonthly}/mo per extra{" "}
-                {PRICING.scaleExtraBlockLabel} (50M: $749 · 100M: $1,499)
-              </li>
-              <li>Priority sending throughput &amp; worker concurrency</li>
               <li>Zero per-email markup — pay your Provider wholesale</li>
-              <li>Full REST API, webhooks &amp; custom tracking domains</li>
             </ul>
           </div>
           <div class="mq-tier-foot">
             <span>
-              1 Org · +${PRICING.scaleExtraBlockMonthly}/mo per extra 10M
+              {PRICING.proIncludedOrgs} Orgs · +${PRICING.extraBurstMonthly}/mo
+              per +1M burst
             </span>
             <a class="mq-btn mq-btn-pro mq-btn-sm" href="#pr-beta">
-              Start Scale trial
+              Start Pro trial
             </a>
           </div>
         </article>
@@ -180,11 +187,12 @@ const initialBill = calculateSingleOrgBill({
             <div class="mq-tier-beta" data-plan-sub="agency">
               {PRICING.trialDaysAtLaunch}-day free trial · Includes{" "}
               {PRICING.agencyIncludedOrgs} Orgs (+$
-              {PRICING.agencyExtraOrgMonthly}/mo per extra Org)
+              {PRICING.agencyExtraOrgMonthly}/mo extra)
             </div>
             <p class="pr-tier-desc">
-              Isolated Organizations under one login for agencies and
-              multi-brand teams — without per-Contact subscriptions.
+              Isolated Organizations under one login with a shared{" "}
+              {PRICING.agencyMaxMonthlyLabel} send pool — no artificial per-Org
+              wall.
             </p>
             <ul class="pr-check-list">
               <li>
@@ -192,9 +200,9 @@ const initialBill = calculateSingleOrgBill({
                 {PRICING.agencyExtraOrgMonthly}/mo per extra Org)
               </li>
               <li>
-                Up to {PRICING.proMaxMonthlyLabel} per Org (up to{" "}
-                {PRICING.scaleMaxMonthlyLabel} combined, then +$
-                {PRICING.scaleExtraBlockMonthly}/10M)
+                {PRICING.agencyMaxMonthlyLabel} shared pool (+$
+                {PRICING.extraBurstMonthly}/1M burst or +$
+                {PRICING.scaleExtraBlockMonthly}/10M block)
               </li>
               <li>
                 Per-Organization Provider Connections &amp; Sending Domains
@@ -206,11 +214,58 @@ const initialBill = calculateSingleOrgBill({
           </div>
           <div class="mq-tier-foot">
             <span>
-              {PRICING.agencyIncludedOrgs} Orgs included · +$
-              {PRICING.agencyExtraOrgMonthly}/mo each extra
+              {PRICING.agencyIncludedOrgs} Orgs ·{" "}
+              {PRICING.agencyMaxMonthlyLabel} shared pool
             </span>
             <a class="mq-btn mq-btn-paper mq-btn-sm" href="#pr-beta">
               Start Agency trial
+            </a>
+          </div>
+        </article>
+
+        <article class="mq-tier pr-tier-pro">
+          <div>
+            <div class="mq-tier-top">
+              <h2 class="mq-tier-name">Scale</h2>
+              <div class="mq-tier-cost mq-num">
+                <span class="pr-price-val" data-plan-price="scale">
+                  ${PRICING.scaleMonthly}
+                </span>{" "}
+                <span class="pr-price-unit" data-plan-unit>
+                  / mo
+                </span>
+              </div>
+            </div>
+            <div class="mq-tier-beta" data-plan-sub="scale">
+              {PRICING.trialDaysAtLaunch}-day free trial · Priority throughput
+            </div>
+            <p class="pr-tier-desc">
+              High-volume Cloud sending for large newsletters, SaaS, and
+              e-commerce stores up to {PRICING.scaleMaxMonthlyLabel} — and
+              beyond.
+            </p>
+            <ul class="pr-check-list">
+              <li>
+                Includes {PRICING.scaleIncludedOrgs} isolated Organizations (+$
+                {PRICING.extraOrgMonthly}/mo each extra)
+              </li>
+              <li>Up to {PRICING.scaleMaxMonthlyLabel} included</li>
+              <li>
+                +${PRICING.scaleExtraBlockMonthly}/mo per extra{" "}
+                {PRICING.scaleExtraBlockLabel} (50M: $799 · 100M: $1,549)
+              </li>
+              <li>Priority sending throughput &amp; worker concurrency</li>
+              <li>Zero per-email markup — pay your Provider wholesale</li>
+              <li>Full REST API, webhooks &amp; custom tracking domains</li>
+            </ul>
+          </div>
+          <div class="mq-tier-foot">
+            <span>
+              {PRICING.scaleIncludedOrgs} Orgs · +$
+              {PRICING.scaleExtraBlockMonthly}/mo per extra 10M
+            </span>
+            <a class="mq-btn mq-btn-pro mq-btn-sm" href="#pr-beta">
+              Start Scale trial
             </a>
           </div>
         </article>
@@ -223,7 +278,11 @@ const initialBill = calculateSingleOrgBill({
         <a class="pr-inline-link" href="/docs/self-hosting/docker">
           Self-host the AGPL-3.0 stack free
         </a>
-        , or add an Enterprise VPC license ($1,999–$4,999/yr in Phase 4).
+        , or add a self-hosted commercial license in Phase 4 ($
+        {PRICING.eeBusinessYearly}/yr Business, $
+        {PRICING.eeAgencyYearly.toLocaleString("en-US")}/yr Agency, or
+        Enterprise VPC + AGPL commercial exemption from $
+        {PRICING.eeEnterpriseStartingYearly.toLocaleString("en-US")}/yr).
       </p>
     </div>
   </section>
@@ -401,9 +460,10 @@ const initialBill = calculateSingleOrgBill({
             ($0.10/1k) restores flat-price savings.
           </p>
           <p class="mq-calc-note pr-fair-use" data-r-scale-note hidden>
-            Above {PRICING.proMaxMonthlyLabel}, automatically priced on Scale ($
-            {PRICING.scaleMonthly}/mo up to {PRICING.scaleMaxMonthlyLabel}, then
-            +${PRICING.scaleExtraBlockMonthly}/mo per extra 10M).
+            Above 5M emails/month, automatically priced on Scale ($
+            {PRICING.scaleMonthly}/mo up to {PRICING.scaleMaxMonthlyLabel} with
+            priority throughput, then +${PRICING.scaleExtraBlockMonthly}/mo per
+            extra 10M).
           </p>
           <p class="mq-calc-note pr-fair-use" data-r-extra-block hidden>
             Above {PRICING.scaleMaxMonthlyLabel}, adds +$

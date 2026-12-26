@@ -27,6 +27,10 @@ import {
   OrganizationBilling,
   organizationLimitFor,
   OrganizationNotFound,
+  planSupportsExtraBurstBlocks,
+  planSupportsExtraOrganizations,
+  planSupportsExtraVolumeBlocks,
+  requiresHighVolumeVerification,
 } from "@repo/domain";
 import { Cause, Context, DateTime, Duration, Effect, Option } from "effect";
 
@@ -274,6 +278,7 @@ export class BillingAccounts extends Context.Service<
     readonly updateSubscriptionPlan: (input: {
       readonly billingAccountId: BillingAccountId;
       readonly billingInterval: BillingInterval;
+      readonly extraBurstBlocks: number;
       readonly extraOrganizations: number;
       readonly extraVolumeBlocks: number;
       readonly now: DateTime.Utc;
@@ -357,6 +362,7 @@ const requireBillingAccountOwner = (record: BillingAccountRecord) =>
     : Effect.fail(new InsufficientRole({ required: "owner" }));
 
 const validatePlanAndAddOns = (input: {
+  readonly extraBurstBlocks: number;
   readonly extraOrganizations: number;
   readonly extraVolumeBlocks: number;
   readonly highVolumeVerifiedAt: DateTime.Utc | null;
@@ -364,23 +370,47 @@ const validatePlanAndAddOns = (input: {
   readonly plan: Plan;
 }) =>
   Effect.gen(function* checkPlanRules() {
-    if (input.extraOrganizations > 0 && input.plan !== "agency") {
+    if (
+      input.extraOrganizations > 0 &&
+      !planSupportsExtraOrganizations(input.plan)
+    ) {
       return yield* new BillingPlanChangeNotAllowed({
-        detail: "Extra organizations are only available on the Agency plan.",
+        detail:
+          "Extra organizations are only available on Pro, Scale, and Agency plans.",
       });
     }
 
-    if (input.extraVolumeBlocks > 0 && input.plan === "pro") {
+    if (
+      input.extraBurstBlocks > 0 &&
+      !planSupportsExtraBurstBlocks(input.plan)
+    ) {
+      return yield* new BillingPlanChangeNotAllowed({
+        detail:
+          "Extra +1M/mo burst packs are only available on Pro and Agency plans.",
+      });
+    }
+
+    if (
+      input.extraVolumeBlocks > 0 &&
+      !planSupportsExtraVolumeBlocks(input.plan)
+    ) {
       return yield* new BillingPlanChangeNotAllowed({
         detail:
           "Extra 10M/mo volume blocks are only available on the Scale and Agency plans.",
       });
     }
 
-    if (input.extraVolumeBlocks > 0 && input.highVolumeVerifiedAt === null) {
+    if (
+      requiresHighVolumeVerification({
+        extraBurstBlocks: input.extraBurstBlocks,
+        extraVolumeBlocks: input.extraVolumeBlocks,
+        plan: input.plan,
+      }) &&
+      input.highVolumeVerifiedAt === null
+    ) {
       return yield* new HighVolumeVerificationRequired({
         detail:
-          "Purchasing volume blocks above 10M emails/month requires one-time high-volume account verification by an instance admin.",
+          "Purchasing volume capacity above 10M emails/month requires one-time high-volume account verification by an instance admin.",
       });
     }
 
@@ -614,6 +644,7 @@ export const getOrganizationBilling = Effect.gen(
 /** Creates a hosted Plan checkout session for `CurrentOrganization`'s Billing Account. */
 export const createBillingCheckout = (input: {
   readonly billingInterval: BillingInterval;
+  readonly extraBurstBlocks?: number | undefined;
   readonly extraOrganizations?: number | undefined;
   readonly extraVolumeBlocks?: number | undefined;
   readonly plan: Plan;
@@ -639,6 +670,7 @@ export const createBillingCheckout = (input: {
 
     yield* requireBillingAccountOwner(record.value);
 
+    const extraBurstBlocks = input.extraBurstBlocks ?? 0;
     const extraOrganizations = input.extraOrganizations ?? 0;
     const extraVolumeBlocks = input.extraVolumeBlocks ?? 0;
     const { account, providerSubscriptionId } = record.value;
@@ -653,15 +685,20 @@ export const createBillingCheckout = (input: {
       });
     }
 
-    if (extraOrganizations > 0 || extraVolumeBlocks > 0) {
+    if (
+      extraOrganizations > 0 ||
+      extraBurstBlocks > 0 ||
+      extraVolumeBlocks > 0
+    ) {
       return yield* new BillingPlanChangeNotAllowed({
         detail:
-          "Add-ons are billed after checkout through a plan update. Complete checkout for your base plan first, then add extra organizations or +10M volume blocks under Add-ons.",
+          "Add-ons are billed after checkout through a plan update. Complete checkout for your base plan first, then add extra organizations, +1M burst packs, or +10M volume blocks under Add-ons.",
       });
     }
 
-    if (input.plan !== "agency") {
+    if (!planSupportsExtraOrganizations(input.plan)) {
       yield* validatePlanAndAddOns({
+        extraBurstBlocks: 0,
         extraOrganizations: 0,
         extraVolumeBlocks: 0,
         highVolumeVerifiedAt: account.highVolumeVerifiedAt,
@@ -732,6 +769,7 @@ export const createBillingPortal = Effect.gen(function* openBillingPortal() {
 /** Updates an active hosted subscription's Plan, interval, or add-on quantities. */
 export const updateBillingPlan = (input: {
   readonly billingInterval: BillingInterval;
+  readonly extraBurstBlocks?: number | undefined;
   readonly extraOrganizations: number;
   readonly extraVolumeBlocks: number;
   readonly plan: Plan;
@@ -767,7 +805,10 @@ export const updateBillingPlan = (input: {
       });
     }
 
+    const extraBurstBlocks = input.extraBurstBlocks ?? 0;
+
     yield* validatePlanAndAddOns({
+      extraBurstBlocks,
       extraOrganizations: input.extraOrganizations,
       extraVolumeBlocks: input.extraVolumeBlocks,
       highVolumeVerifiedAt: account.highVolumeVerifiedAt,
@@ -778,6 +819,7 @@ export const updateBillingPlan = (input: {
     const previous = {
       billingAccountId: account.id,
       billingInterval: account.billingInterval,
+      extraBurstBlocks: account.extraBurstBlocks,
       extraOrganizations: account.extraOrganizations,
       extraVolumeBlocks: account.extraVolumeBlocks,
       plan: account.plan,
@@ -788,11 +830,13 @@ export const updateBillingPlan = (input: {
       previous.plan !== input.plan ||
       previous.billingInterval !== input.billingInterval ||
       previous.extraOrganizations !== input.extraOrganizations ||
+      previous.extraBurstBlocks !== extraBurstBlocks ||
       previous.extraVolumeBlocks !== input.extraVolumeBlocks;
 
     yield* provider.updateSubscription({
       billingAccountId: account.id,
       billingInterval: input.billingInterval,
+      extraBurstBlocks,
       extraOrganizations: input.extraOrganizations,
       extraVolumeBlocks: input.extraVolumeBlocks,
       plan: input.plan,
@@ -805,6 +849,7 @@ export const updateBillingPlan = (input: {
       .updateSubscriptionPlan({
         billingAccountId: account.id,
         billingInterval: input.billingInterval,
+        extraBurstBlocks,
         extraOrganizations: input.extraOrganizations,
         extraVolumeBlocks: input.extraVolumeBlocks,
         now: updatedAt,

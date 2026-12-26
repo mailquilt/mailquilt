@@ -1,3 +1,9 @@
+import {
+  includedOrganizationsForPlan,
+  planSupportsExtraBurstBlocks,
+  planSupportsExtraOrganizations,
+  planSupportsExtraVolumeBlocks,
+} from "@repo/domain";
 import type {
   BillingAccount,
   BillingInterval,
@@ -11,10 +17,16 @@ import { formatCount } from "../audience/format.ts";
 
 const MS_PER_DAY = 86_400_000;
 
-/** Extra organization monthly and annual prices for the Agency plan (USD). */
+/** Extra organization monthly and annual prices for Pro, Agency, and Scale (USD). */
 export const EXTRA_ORG_PRICE = {
   annual: 150,
   monthly: 15,
+} as const;
+
+/** Extra 1M/month burst-pack monthly and annual prices for Pro and Agency (USD). */
+export const EXTRA_BURST_BLOCK_PRICE = {
+  annual: 250,
+  monthly: 25,
 } as const;
 
 /** Extra 10M/month send-volume block monthly and annual prices for Scale and Agency (USD). */
@@ -35,59 +47,75 @@ export interface PlanDefinition {
   readonly perOrganizationSends: number | null;
 }
 
-const PRO_PLAN: PlanDefinition = {
+const STARTER_PLAN: PlanDefinition = {
   annualDescription:
-    "1 organization, unlimited contacts & members, up to 1,000,000 emails/month",
-  annualPrice: 390,
-  id: "pro",
+    "1 organization, unlimited contacts & members, up to 100,000 emails/month",
+  annualPrice: 190,
+  id: "starter",
   includedOrganizations: 1,
-  includedSends: 1_000_000,
+  includedSends: 100_000,
   monthlyDescription:
-    "1 organization, unlimited contacts & members, up to 1,000,000 emails/month",
-  monthlyPrice: 39,
-  name: "Pro",
+    "1 organization, unlimited contacts & members, up to 100,000 emails/month",
+  monthlyPrice: 19,
+  name: "Starter",
   perOrganizationSends: null,
 };
 
-const SCALE_PLAN: PlanDefinition = {
+const PRO_PLAN: PlanDefinition = {
   annualDescription:
-    "1 organization, priority throughput, up to 10,000,000 emails/month (+$1,500/year per 10M block)",
-  annualPrice: 1490,
-  id: "scale",
-  includedOrganizations: 1,
-  includedSends: 10_000_000,
+    "2 organizations (+$150/year each extra), up to 1,000,000 emails/month (+$250/year per 1M burst)",
+  annualPrice: 490,
+  id: "pro",
+  includedOrganizations: 2,
+  includedSends: 1_000_000,
   monthlyDescription:
-    "1 organization, priority throughput, up to 10,000,000 emails/month (+$150/month per 10M block)",
-  monthlyPrice: 149,
-  name: "Scale",
+    "2 organizations (+$15/month each extra), up to 1,000,000 emails/month (+$25/month per 1M burst)",
+  monthlyPrice: 49,
+  name: "Pro",
   perOrganizationSends: null,
 };
 
 const AGENCY_PLAN: PlanDefinition = {
   annualDescription:
-    "Includes 5 isolated organizations (+$150/year each extra), 1M/org and 10M/month combined pool",
-  annualPrice: 990,
+    "5 isolated organizations (+$150/year each extra), 5,000,000 emails/month shared pool (+$250/1M or +$1,500/10M)",
+  annualPrice: 1290,
   id: "agency",
   includedOrganizations: 5,
-  includedSends: 10_000_000,
+  includedSends: 5_000_000,
   monthlyDescription:
-    "Includes 5 isolated organizations (+$15/month each extra), 1M/org and 10M/month combined pool",
-  monthlyPrice: 99,
+    "5 isolated organizations (+$15/month each extra), 5,000,000 emails/month shared pool (+$25/1M or +$150/10M)",
+  monthlyPrice: 129,
   name: "Agency",
-  perOrganizationSends: 1_000_000,
+  perOrganizationSends: null,
 };
 
-/** Public hosted Mailquilt Cloud Plans (`docs/pricing-research.md`, ADR 0028). */
+const SCALE_PLAN: PlanDefinition = {
+  annualDescription:
+    "3 organizations (+$150/year each extra), priority throughput, up to 10,000,000 emails/month (+$1,500/year per 10M block)",
+  annualPrice: 1990,
+  id: "scale",
+  includedOrganizations: 3,
+  includedSends: 10_000_000,
+  monthlyDescription:
+    "3 organizations (+$15/month each extra), priority throughput, up to 10,000,000 emails/month (+$150/month per 10M block)",
+  monthlyPrice: 199,
+  name: "Scale",
+  perOrganizationSends: null,
+};
+
+/** Public hosted Mailquilt Cloud Plans (ADR 0028). */
 export const PLAN_DEFINITIONS: readonly PlanDefinition[] = [
+  STARTER_PLAN,
   PRO_PLAN,
-  SCALE_PLAN,
   AGENCY_PLAN,
+  SCALE_PLAN,
 ];
 
 const PLAN_BY_ID: Record<Plan, PlanDefinition> = {
   agency: AGENCY_PLAN,
   pro: PRO_PLAN,
   scale: SCALE_PLAN,
+  starter: STARTER_PLAN,
 };
 
 const STATUS_LABELS: Record<BillingStatus, string> = {
@@ -101,16 +129,31 @@ const STATUS_LABELS: Record<BillingStatus, string> = {
 /** Returns the static pricing and inclusion metadata for a hosted Plan. */
 export const planDefinition = (plan: Plan) => PLAN_BY_ID[plan];
 
+/** Whether `plan` can be selected in checkout for an account with `organizationCount` organizations. */
+export const isPlanSelectableForCheckout = (
+  plan: Plan,
+  organizationCount: number
+) =>
+  planSupportsExtraOrganizations(plan) ||
+  organizationCount <= includedOrganizationsForPlan(plan);
+
 /**
  * Returns an eligible starting plan for checkout flows so multi-organization
- * trials and beta accounts never preselect disabled Pro/Scale options.
+ * trials and beta accounts preselect a plan that fits their organization count.
  */
 export const initialEligiblePlan = (
   account: Pick<BillingAccount, "organizationCount" | "plan">
-) =>
-  account.organizationCount > 1 && account.plan !== "agency"
-    ? ("agency" satisfies Plan)
-    : account.plan;
+) => {
+  if (account.organizationCount <= includedOrganizationsForPlan(account.plan)) {
+    return account.plan;
+  }
+
+  if (account.organizationCount <= includedOrganizationsForPlan("pro")) {
+    return "pro" satisfies Plan;
+  }
+
+  return "agency" satisfies Plan;
+};
 
 /** Returns a Plan's description parameterized by billing interval so add-on prices match the chosen cadence. */
 export const planDescription = (plan: Plan, interval: BillingInterval) => {
@@ -193,7 +236,7 @@ export const intervalLabel = (interval: BillingInterval) =>
 /** Display label for a hosted billing status. */
 export const statusLabel = (status: BillingStatus) => STATUS_LABELS[status];
 
-/** Formats a USD amount with grouping commas, e.g. `"$1,490"`. */
+/** Formats a USD amount with grouping commas, e.g. `"$1,990"`. */
 export const formatUsd = (amount: number) => `$${formatCount(amount)}`;
 
 /** Formats a plan's base price for the selected billing cadence. */
@@ -208,6 +251,7 @@ export const formatPlanPrice = (plan: Plan, interval: BillingInterval) => {
 /** Computes the total USD price and itemized breakdown for a plan and its add-ons. */
 export const billingTotalBreakdown = (input: {
   readonly billingInterval: BillingInterval;
+  readonly extraBurstBlocks?: number;
   readonly extraOrganizations: number;
   readonly extraVolumeBlocks: number;
   readonly plan: Plan;
@@ -217,32 +261,51 @@ export const billingTotalBreakdown = (input: {
   const unit = annual ? "year" : "month";
   const base = annual ? def.annualPrice : def.monthlyPrice;
 
-  const extraOrgs =
-    input.plan === "agency" ? Math.max(0, input.extraOrganizations) : 0;
+  const extraOrgs = planSupportsExtraOrganizations(input.plan)
+    ? Math.max(0, input.extraOrganizations)
+    : 0;
 
-  const extraBlocks =
-    input.plan === "pro" ? 0 : Math.max(0, input.extraVolumeBlocks);
+  const extraBursts = planSupportsExtraBurstBlocks(input.plan)
+    ? Math.max(0, input.extraBurstBlocks ?? 0)
+    : 0;
+
+  const extraBlocks = planSupportsExtraVolumeBlocks(input.plan)
+    ? Math.max(0, input.extraVolumeBlocks)
+    : 0;
 
   const extraOrgUnitPrice = annual
     ? EXTRA_ORG_PRICE.annual
     : EXTRA_ORG_PRICE.monthly;
+
+  const extraBurstUnitPrice = annual
+    ? EXTRA_BURST_BLOCK_PRICE.annual
+    : EXTRA_BURST_BLOCK_PRICE.monthly;
 
   const extraBlockUnitPrice = annual
     ? EXTRA_VOLUME_BLOCK_PRICE.annual
     : EXTRA_VOLUME_BLOCK_PRICE.monthly;
 
   const total =
-    base + extraOrgs * extraOrgUnitPrice + extraBlocks * extraBlockUnitPrice;
+    base +
+    extraOrgs * extraOrgUnitPrice +
+    extraBursts * extraBurstUnitPrice +
+    extraBlocks * extraBlockUnitPrice;
 
   const parts: string[] = [];
 
-  if (extraOrgs > 0 || extraBlocks > 0) {
+  if (extraOrgs > 0 || extraBursts > 0 || extraBlocks > 0) {
     parts.push(`${formatUsd(base)} base`);
   }
 
   if (extraOrgs > 0) {
     parts.push(
       `${formatCount(extraOrgs)} extra ${extraOrgs === 1 ? "organization" : "organizations"}`
+    );
+  }
+
+  if (extraBursts > 0) {
+    parts.push(
+      `${formatCount(extraBursts)} extra 1M ${extraBursts === 1 ? "burst" : "bursts"}`
     );
   }
 
@@ -350,7 +413,11 @@ export const isTrialEndedReadOnly = (
 export const formatSendAllowance = (
   account: Pick<
     BillingAccount,
-    "monthlySendLimit" | "perOrganizationMonthlySendLimit" | "plan" | "status"
+    | "monthlySendLimit"
+    | "organizationCount"
+    | "perOrganizationMonthlySendLimit"
+    | "plan"
+    | "status"
   >
 ) => {
   if (account.status === "trialing") {
@@ -358,11 +425,14 @@ export const formatSendAllowance = (
   }
 
   if (
-    account.plan === "agency" &&
     account.perOrganizationMonthlySendLimit !== null &&
     account.monthlySendLimit !== account.perOrganizationMonthlySendLimit
   ) {
     return `Up to ${formatCount(account.monthlySendLimit)} emails/month (${formatCount(account.perOrganizationMonthlySendLimit)} per organization)`;
+  }
+
+  if (account.plan === "agency" || account.organizationCount > 1) {
+    return `Up to ${formatCount(account.monthlySendLimit)} emails/month (shared pool)`;
   }
 
   return `Up to ${formatCount(account.monthlySendLimit)} emails/month`;
@@ -376,9 +446,13 @@ export const formatOrganizationsIncluded = (
   >
 ) => {
   const base = `${formatCount(account.organizationCount)} of ${formatCount(account.organizationLimit)} included`;
+  const includedBase = includedOrganizationsForPlan(account.plan);
 
-  if (account.plan === "agency" && account.extraOrganizations > 0) {
-    return `${base} (5 base + ${formatCount(account.extraOrganizations)} extra)`;
+  if (
+    planSupportsExtraOrganizations(account.plan) &&
+    account.extraOrganizations > 0
+  ) {
+    return `${base} (${formatCount(includedBase)} base + ${formatCount(account.extraOrganizations)} extra)`;
   }
 
   return base;

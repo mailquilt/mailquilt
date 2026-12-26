@@ -73,24 +73,35 @@ const assertNonOwnerBillingIsolated = (
   expectedAccountId: string,
   expectedOrganizationReadOnly = false
 ) => {
-  assert.strictEqual(billing.billingAccount?.id, expectedAccountId);
-  assert.strictEqual(billing.billingAccount?.isBillingAccountOwner, false);
-  assert.isNull(billing.billingAccount?.ownerUserId);
-  assert.strictEqual(billing.billingAccount?.organizationCount, 1);
-  assert.strictEqual(billing.billingAccount?.organizationLimit, 1);
-  assert.strictEqual(
-    billing.billingAccount?.organizationReadOnly,
-    expectedOrganizationReadOnly
-  );
-  assert.strictEqual(billing.billingAccount?.extraOrganizations, 0);
-  assert.strictEqual(billing.billingAccount?.extraVolumeBlocks, 0);
-  assert.isNull(billing.billingAccount?.firstSendAt);
-  assert.isNull(billing.billingAccount?.highVolumeVerificationRequestedAt);
-  assert.isNull(billing.billingAccount?.highVolumeVerifiedAt);
-  assert.isNull(billing.usage?.highVolumeVerificationRequestedAt);
-  assert.isNull(billing.usage?.combinedSentCount);
-  assert.isNull(billing.usage?.combinedAllowance);
-  assert.isNull(billing.usage?.combinedSoftBufferLimit);
+  const a = billing.billingAccount;
+  const u = billing.usage;
+
+  assert.strictEqual(a?.id, expectedAccountId);
+  assert.strictEqual(a?.isBillingAccountOwner, false);
+  assert.strictEqual(a?.organizationCount, 1);
+  assert.strictEqual(a?.organizationLimit, 1);
+  assert.strictEqual(a?.organizationReadOnly, expectedOrganizationReadOnly);
+
+  for (const zero of [
+    a?.extraBurstBlocks,
+    a?.extraOrganizations,
+    a?.extraVolumeBlocks,
+  ]) {
+    assert.strictEqual(zero, 0);
+  }
+
+  for (const absent of [
+    a?.ownerUserId,
+    a?.firstSendAt,
+    a?.highVolumeVerificationRequestedAt,
+    a?.highVolumeVerifiedAt,
+    u?.highVolumeVerificationRequestedAt,
+    u?.combinedSentCount,
+    u?.combinedAllowance,
+    u?.combinedSoftBufferLimit,
+  ]) {
+    assert.isNull(absent);
+  }
 };
 
 const assertClientOwnerMutationsRefused = (
@@ -636,18 +647,15 @@ layer(
 
         assert.strictEqual(thirdOrgError._tag, "OrganizationLimitReached");
 
-        const proCheckoutWithTwoOrgsBlocked = yield* owner.billing
+        const starterCheckoutWithTwoOrgsBlocked = yield* owner.billing
           .createCheckout({
             params,
-            payload: {
-              billingInterval: "monthly",
-              plan: "pro",
-            },
+            payload: { billingInterval: "monthly", plan: "starter" },
           })
           .pipe(Effect.flip);
 
         assert.strictEqual(
-          proCheckoutWithTwoOrgsBlocked._tag,
+          starterCheckoutWithTwoOrgsBlocked._tag,
           "BillingPlanChangeNotAllowed"
         );
 
@@ -658,54 +666,34 @@ layer(
         const appFetch = yield* AppFetch;
         const checkoutTestUser = yield* signedInAccount;
         const checkoutTestCookie = checkoutTestUser.cookie;
-
         const checkoutTestClient = yield* clientWithCookie(checkoutTestCookie);
 
         const checkoutTestOrg = yield* checkoutTestClient.organizations.create({
           payload: { name: "Checkout Add-On Schema Org" },
         });
 
-        const checkoutExtraVolumeRes = yield* Effect.promise(() =>
-          appFetch(
-            `${APP_URL}/api/organizations/${checkoutTestOrg.id}/billing/checkout`,
-            {
-              body: JSON.stringify({
-                billingInterval: "monthly",
-                extraVolumeBlocks: 1,
-                plan: "scale",
-              }),
-              headers: {
-                "content-type": "application/json",
-                cookie: checkoutTestCookie,
-                origin: APP_URL,
-              },
-              method: "POST",
-            }
-          )
-        );
+        for (const badPayload of [
+          { billingInterval: "monthly", extraVolumeBlocks: 1, plan: "scale" },
+          { billingInterval: "monthly", extraBurstBlocks: 1, plan: "pro" },
+          { billingInterval: "monthly", extraOrganizations: 1, plan: "agency" },
+        ]) {
+          const res = yield* Effect.promise(() =>
+            appFetch(
+              `${APP_URL}/api/organizations/${checkoutTestOrg.id}/billing/checkout`,
+              {
+                body: JSON.stringify(badPayload),
+                headers: {
+                  "content-type": "application/json",
+                  cookie: checkoutTestCookie,
+                  origin: APP_URL,
+                },
+                method: "POST",
+              }
+            )
+          );
 
-        assert.strictEqual(checkoutExtraVolumeRes.status, 400);
-
-        const checkoutExtraOrgsRes = yield* Effect.promise(() =>
-          appFetch(
-            `${APP_URL}/api/organizations/${checkoutTestOrg.id}/billing/checkout`,
-            {
-              body: JSON.stringify({
-                billingInterval: "monthly",
-                extraOrganizations: 1,
-                plan: "agency",
-              }),
-              headers: {
-                "content-type": "application/json",
-                cookie: checkoutTestCookie,
-                origin: APP_URL,
-              },
-              method: "POST",
-            }
-          )
-        );
-
-        assert.strictEqual(checkoutExtraOrgsRes.status, 400);
+          assert.strictEqual(res.status, 400);
+        }
 
         yield* checkoutTestClient.organizations.delete({
           params: { organizationId: checkoutTestOrg.id },
@@ -1527,7 +1515,7 @@ layer(
         assert.strictEqual(afterCheckout.billingAccount?.organizationLimit, 5);
         assert.strictEqual(
           afterCheckout.billingAccount?.monthlySendLimit,
-          10_000_000
+          5_000_000
         );
 
         const upgraded = yield* owner.billing.updatePlan({
@@ -1778,25 +1766,25 @@ layer(
         yield* TestClock.adjust(Duration.days(TRIAL_DURATION_DAYS + 1));
         yield* maintainBillingLifecycle;
 
-        const proBlocked = yield* owner.billing
+        const starterBlocked = yield* owner.billing
           .createCheckout({
             params: { organizationId: org1.id },
-            payload: { billingInterval: "monthly", plan: "pro" },
+            payload: { billingInterval: "monthly", plan: "starter" },
           })
           .pipe(Effect.flip);
 
-        assert.strictEqual(proBlocked._tag, "BillingPlanChangeNotAllowed");
+        assert.strictEqual(starterBlocked._tag, "BillingPlanChangeNotAllowed");
 
         yield* owner.organizations.delete({
           params: { organizationId: org2.id },
         });
 
-        const proAllowed = yield* owner.billing.createCheckout({
+        const starterAllowed = yield* owner.billing.createCheckout({
           params: { organizationId: org1.id },
-          payload: { billingInterval: "monthly", plan: "pro" },
+          payload: { billingInterval: "monthly", plan: "starter" },
         });
 
-        assert.isNotEmpty(proAllowed.checkoutUrl);
+        assert.isNotEmpty(starterAllowed.checkoutUrl);
 
         yield* owner.organizations.delete({
           params: { organizationId: org1.id },
@@ -1839,7 +1827,7 @@ layer(
 
         const checkout = yield* owner.billing.createCheckout({
           params: params1,
-          payload: { billingInterval: "monthly", plan: "pro" },
+          payload: { billingInterval: "monthly", plan: "starter" },
         });
 
         assert.isNotEmpty(checkout.checkoutUrl);
@@ -1876,7 +1864,7 @@ layer(
           object: {
             customer: { id: "cust_race_1" },
             metadata: { billingAccountId },
-            product: { id: "prod_pro_mo" },
+            product: { id: "prod_starter_mo" },
             subscription: { id: "sub_race_1" },
           },
         });

@@ -259,6 +259,7 @@ const UsageMeter = ({
 };
 
 const capRuleExplanationFor = ({
+  hasPerOrgCap,
   isAgency,
   isAgencyCombined,
   isTrial,
@@ -267,6 +268,7 @@ const capRuleExplanationFor = ({
   organizationName,
   resetDate,
 }: {
+  readonly hasPerOrgCap: boolean;
   readonly isAgency: boolean;
   readonly isAgencyCombined: boolean;
   readonly isTrial: boolean;
@@ -282,18 +284,27 @@ const capRuleExplanationFor = ({
   }
 
   if (isAgencyCombined) {
-    if (orgMetrics !== null && orgMetrics.capReached && !metrics.capReached) {
-      return `In-flight campaigns finish normally, and Mailquilt never auto-charges overages. ${organizationName} reached its ${formatCount(orgMetrics.allowance)} per-organization cap, so new campaigns for this organization pause until ${resetDate} (+10M pool blocks raise the combined pool only, not per-organization caps). Transactional emails and active automations continue through its ${formatCount(orgMetrics.bufferSize)}-send soft buffer and stop at ${formatCount(orgMetrics.softBufferLimit)}.`;
+    if (
+      hasPerOrgCap &&
+      orgMetrics !== null &&
+      orgMetrics.capReached &&
+      !metrics.capReached
+    ) {
+      return `In-flight campaigns finish normally, and Mailquilt never auto-charges overages. ${organizationName} reached its ${formatCount(orgMetrics.allowance)} per-organization cap, so new campaigns for this organization pause until ${resetDate}. Transactional emails and active automations continue through its ${formatCount(orgMetrics.bufferSize)}-send soft buffer and stop at ${formatCount(orgMetrics.softBufferLimit)}.`;
     }
 
     if (metrics.capReached) {
-      return `In-flight campaigns finish normally, and Mailquilt never auto-charges overages. Your combined billing account pool reached ${formatCount(metrics.allowance)} sends, so starting or scheduling new campaigns pauses until ${resetDate} or a +10M volume block. Transactional emails and active automations continue through the ${formatCount(metrics.bufferSize)}-send soft buffer and stop at ${formatCount(metrics.softBufferLimit)}.`;
+      return `In-flight campaigns finish normally, and Mailquilt never auto-charges overages. Your combined billing account pool reached ${formatCount(metrics.allowance)} sends, so starting or scheduling new campaigns pauses until ${resetDate} or a capacity add-on. Transactional emails and active automations continue through the ${formatCount(metrics.bufferSize)}-send soft buffer and stop at ${formatCount(metrics.softBufferLimit)}.`;
     }
 
-    return "In-flight campaigns always finish. Both the combined billing account pool and each organization’s individual monthly cap apply; hitting either pauses new campaigns until the next period, while transactional emails and active automations continue through the 10% soft buffer.";
+    if (hasPerOrgCap) {
+      return "In-flight campaigns always finish. Both the combined billing account pool and each organization’s individual monthly cap apply; hitting either pauses new campaigns until the next period, while transactional emails and active automations continue through the 10% soft buffer.";
+    }
+
+    return "In-flight campaigns always finish. Organizations on this billing account share the combined monthly pool; reaching 100% pauses new campaigns until the next period or a capacity add-on, while transactional emails and active automations continue through the 10% soft buffer.";
   }
 
-  if (isAgency) {
+  if (isAgency && hasPerOrgCap) {
     return metrics.capReached
       ? `In-flight campaigns finish normally, and Mailquilt never auto-charges overages. ${organizationName} reached its ${formatCount(metrics.allowance)} per-organization cap, so new campaigns pause until ${resetDate} (the billing account’s combined pool cap also applies). Transactional emails and active automations continue through the ${formatCount(metrics.bufferSize)}-send soft buffer and stop at ${formatCount(metrics.softBufferLimit)}.`
       : "This meter shows this organization’s own monthly cap. The billing account’s combined pool cap also applies across organizations; hitting either pauses new campaigns until the next period, while transactional emails and active automations continue through the 10% soft buffer.";
@@ -346,13 +357,16 @@ export const MonthlySendsSection = ({
     usage.combinedSentCount !== null &&
     usage.combinedSoftBufferLimit !== null;
 
-  const orgMetrics = isAgencyCombined
-    ? computeUsageMetrics({
-        allowance: usage.monthlyAllowance,
-        sentCount: usage.sentCount,
-        softBufferLimit: usage.softBufferLimit,
-      })
-    : null;
+  const hasPerOrgCap = account.perOrganizationMonthlySendLimit !== null;
+
+  const orgMetrics =
+    isAgencyCombined && hasPerOrgCap
+      ? computeUsageMetrics({
+          allowance: usage.monthlyAllowance,
+          sentCount: usage.sentCount,
+          softBufferLimit: usage.softBufferLimit,
+        })
+      : null;
 
   const hasBreakdownTable =
     usage.organizationBreakdown !== null &&
@@ -362,6 +376,7 @@ export const MonthlySendsSection = ({
     orgMetrics !== null && (!hasBreakdownTable || orgMetrics.capReached);
 
   const capRuleExplanation = capRuleExplanationFor({
+    hasPerOrgCap,
     isAgency: account.plan === "agency",
     isAgencyCombined,
     isTrial,

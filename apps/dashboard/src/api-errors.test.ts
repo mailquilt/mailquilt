@@ -177,11 +177,20 @@ describe("api error mapping", () => {
     {
       error: new OrganizationLimitReached({
         limit: 1,
+        plan: "starter",
+        status: "active",
+      }),
+      expected:
+        "Your Starter plan limit of 1 organization has been reached. Go to Billing to upgrade for more organizations.",
+    },
+    {
+      error: new OrganizationLimitReached({
+        limit: 2,
         plan: "pro",
         status: "active",
       }),
       expected:
-        "Your Pro plan limit of 1 organization has been reached. Go to Billing to upgrade to Agency for more organizations.",
+        "Your Pro plan limit of 2 organizations has been reached. Go to Billing to add extra organizations.",
     },
     {
       error: new OrganizationLimitReached({
@@ -190,7 +199,7 @@ describe("api error mapping", () => {
         status: "trialing",
       }),
       expected:
-        "Your free trial limit of 2 organizations has been reached. Go to Billing to upgrade to Agency for more organizations.",
+        "Your free trial limit of 2 organizations has been reached. Go to Billing to choose a paid plan for more organizations.",
     },
     {
       error: new OrganizationLimitReached({
@@ -199,16 +208,16 @@ describe("api error mapping", () => {
         status: "beta",
       }),
       expected:
-        "Your beta account limit of 2 organizations has been reached. Go to Billing to upgrade to Agency for more organizations.",
+        "Your beta account limit of 2 organizations has been reached. Go to Billing to choose a paid plan for more organizations.",
     },
     {
       error: new OrganizationLimitReached({
-        limit: 1,
+        limit: 3,
         plan: "scale",
         status: "active",
       }),
       expected:
-        "Your Scale plan limit of 1 organization has been reached. Go to Billing to upgrade to Agency for more organizations.",
+        "Your Scale plan limit of 3 organizations has been reached. Go to Billing to add extra organizations.",
     },
     {
       error: new OrganizationLimitReached({

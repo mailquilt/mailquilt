@@ -22,7 +22,7 @@ const initialMargin = calculateAgencyMargin({
 <MarketingLayout
   activePage="agencies"
   betaAnchor="ag-beta"
-  description="Run isolated customer Organizations under one Agency plan ($99/mo for 5 Orgs + $15/mo per extra Org; 14-day free trial, no credit card required) with per-Organization Sending Domains, Suppressions, and Providers."
+  description="Run isolated customer Organizations under one Agency plan ($129/mo for 5 Orgs and 5M pooled emails + $15/mo per extra Org; 14-day free trial, no credit card required) with per-Organization Sending Domains, Suppressions, and Providers."
   idPrefix="ag"
   markdownAlternate="/agencies.md"
   route="/agencies"
@@ -51,9 +51,11 @@ const initialMargin = calculateAgencyMargin({
           </strong>{" "}
           (up to 10,000 emails and 2 Organizations). Agency is $
           {PRICING.agencyMonthly}/mo for {PRICING.agencyIncludedOrgs}{" "}
-          Organizations (+${PRICING.agencyExtraOrgMonthly}/mo per extra Org).
-          Above {PRICING.scaleMaxMonthlyLabel} combined, extra capacity adds +$
-          {PRICING.scaleExtraBlockMonthly}/mo per 10M emails/month.
+          Organizations and a {PRICING.agencyMaxMonthlyLabel} shared pool (+$
+          {PRICING.agencyExtraOrgMonthly}/mo per extra Org). Above{" "}
+          {PRICING.agencyMaxMonthlyLabel}, add +${PRICING.extraBurstMonthly}/mo
+          per +1M burst pack or +${PRICING.scaleExtraBlockMonthly}/mo per +10M
+          block.
         </p>
       </div>
 
@@ -191,9 +193,9 @@ const initialMargin = calculateAgencyMargin({
             credit card required, up to 10,000 emails and 2 Organizations).
             <span data-ag-extra-block hidden>
               {" "}
-              Includes +${PRICING.scaleExtraBlockMonthly}/mo per extra{" "}
-              {PRICING.scaleExtraBlockLabel} block above{" "}
-              {PRICING.scaleMaxMonthlyLabel}.
+              Includes +${PRICING.extraBurstMonthly}/mo per +1M burst or +$
+              {PRICING.scaleExtraBlockMonthly}/mo per +10M block above{" "}
+              {PRICING.agencyMaxMonthlyLabel}.
             </span>
           </p>
         </div>
@@ -214,7 +216,8 @@ const initialMargin = calculateAgencyMargin({
           </div>
           <p class="mq-calc-note pr-no-save" data-ag-no-save hidden>
             Running 1–2 Organizations? Mailquilt Pro (${PRICING.proMonthly}/mo
-            per Organization) fits smaller setups better than Agency.
+            includes {PRICING.proIncludedOrgs} Organizations) fits smaller
+            setups better than Agency.
           </p>
         </div>
       </div>

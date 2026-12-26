@@ -1,0 +1,110 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "1f8917d7-690e-454e-aa38-50132499d0a2",
+  "prevIds": ["0a25ccff-8ae7-4162-91c2-733dc1999bb5"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billing_accounts",
+        "extra_burst_blocks"
+      ],
+      "writes": [
+        "s|col|public.billing_accounts.extra_burst_blocks",
+        "n|col|public.billing_accounts.extra_burst_blocks",
+        "e|col|public.billing_accounts.extra_burst_blocks"
+      ],
+      "reads": ["n|tbl|public.billing_accounts", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "billing_accounts"],
+      "writes": [
+        "s|ck|public.billing_accounts.billing_accounts_extra_burst_blocks_check",
+        "n|ck|public.billing_accounts.billing_accounts_extra_burst_blocks_check",
+        "e|ck|public.billing_accounts.billing_accounts_extra_burst_blocks_check",
+        "n|con|public.billing_accounts.billing_accounts_extra_burst_blocks_check"
+      ],
+      "reads": [
+        "n|tbl|public.billing_accounts",
+        "n|sch|public",
+        "n|col|public.billing_accounts.extra_burst_blocks",
+        "n|col|public.billing_accounts.plan"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "billing_accounts"],
+      "writes": ["s|ck|public.billing_accounts.billing_accounts_plan_check"],
+      "reads": [
+        "n|tbl|public.billing_accounts",
+        "n|sch|public",
+        "n|col|public.billing_accounts.plan",
+        "e|col|public.billing_accounts.plan"
+      ],
+      "sqlHash": "8d4f3e850066eab1"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "billing_accounts"],
+      "writes": [
+        "s|ck|public.billing_accounts.billing_accounts_extra_organizations_check"
+      ],
+      "reads": [
+        "n|tbl|public.billing_accounts",
+        "n|sch|public",
+        "n|col|public.billing_accounts.extra_organizations",
+        "n|col|public.billing_accounts.plan",
+        "e|col|public.billing_accounts.extra_organizations",
+        "e|col|public.billing_accounts.plan"
+      ],
+      "sqlHash": "f9c478edd2572865"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billing_accounts",
+        "name": "extra_burst_blocks",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billing_accounts",
+        "name": "billing_accounts_extra_burst_blocks_check",
+        "value": "\"extra_burst_blocks\" >= 0 and (\"plan\" in ('pro', 'agency') or \"extra_burst_blocks\" = 0)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"billing_accounts\",\"billing_accounts_plan_check\"]",
+      "set": {
+        "value": "\"plan\" in ('starter', 'pro', 'scale', 'agency')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"billing_accounts\",\"billing_accounts_extra_organizations_check\"]",
+      "set": {
+        "value": "\"extra_organizations\" >= 0 and (\"plan\" in ('pro', 'scale', 'agency') or \"extra_organizations\" = 0)"
+      }
+    }
+  ]
+}

@@ -128,14 +128,26 @@ const accountMetadataSummary = (account: InstanceBillingAccount) => {
     parts.push("Trial (expired)");
   } else {
     const planName = planDefinition(account.plan).name;
+    const addOnParts: string[] = [];
+
+    if (account.extraBurstBlocks > 0) {
+      addOnParts.push(
+        account.extraBurstBlocks === 1
+          ? "+1 burst"
+          : `+${formatCount(account.extraBurstBlocks)} bursts`
+      );
+    }
 
     if (account.extraVolumeBlocks > 0) {
-      const blocksLabel =
+      addOnParts.push(
         account.extraVolumeBlocks === 1
           ? "+1 block"
-          : `+${formatCount(account.extraVolumeBlocks)} blocks`;
+          : `+${formatCount(account.extraVolumeBlocks)} blocks`
+      );
+    }
 
-      parts.push(`${planName} (${blocksLabel})`);
+    if (addOnParts.length > 0) {
+      parts.push(`${planName} (${addOnParts.join(", ")})`);
     } else {
       parts.push(planName);
     }

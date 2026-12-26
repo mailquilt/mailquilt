@@ -1241,8 +1241,8 @@ body {
 .pr-plans {
   margin-top: 34px;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
 }
 
 .pr-hero-head {
@@ -1257,7 +1257,7 @@ body {
   background: var(--mq-card-bg);
   border: 1px solid var(--mq-line);
   border-radius: 18px;
-  padding: 28px;
+  padding: 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1297,22 +1297,21 @@ body {
 
 .mq-tier-top {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px 16px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
 }
 
 .mq-tier-name {
   font-family: var(--mq-font-display);
-  font-size: 25px;
+  font-size: 23px;
   font-weight: 600;
   letter-spacing: -0.03em;
 }
 
 .mq-tier-cost {
   font-family: var(--mq-font-display);
-  font-size: 36px;
+  font-size: 32px;
   font-weight: 600;
   letter-spacing: -0.04em;
   line-height: 1;
@@ -1382,11 +1381,15 @@ body {
   padding-top: 18px;
   border-top: 1px solid var(--mq-line);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: stretch;
   gap: 12px;
   font-size: 13px;
   color: var(--mq-grey);
+}
+
+.mq-tier-foot .mq-btn {
+  width: 100%;
 }
 
 .mq-exit-note,
@@ -2377,13 +2380,18 @@ body {
   }
 }
 
+@media (max-width: 1200px) {
+  .pr-plans,
+  .mq-price-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1080px) {
   .mq-wrap {
     padding: 0 28px;
   }
 
-  .pr-plans,
-  .mq-price-grid,
   .pr-calc-grid,
   .pr-policy-grid,
   .mq-bento-row-a,
@@ -2497,6 +2505,11 @@ body {
 
   .mq-tier {
     padding: 24px;
+  }
+
+  .pr-plans,
+  .mq-price-grid {
+    grid-template-columns: 1fr;
   }
 
   .mq-tier-cost {

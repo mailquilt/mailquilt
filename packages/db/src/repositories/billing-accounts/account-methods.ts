@@ -19,8 +19,12 @@ import {
   OrganizationIdSchema,
   organizationLimitFor,
   OrganizationLimitReached,
+  planSupportsExtraBurstBlocks,
+  planSupportsExtraOrganizations,
+  planSupportsExtraVolumeBlocks,
   PlanVolumeLimitReached,
   READ_ONLY_RETENTION_DAYS,
+  requiresHighVolumeVerification,
   softBufferLimitFor,
   TRIAL_DURATION_DAYS,
   TRIAL_EXTENSION_DAYS,
@@ -28,6 +32,7 @@ import {
   UserIdSchema,
 } from "@repo/domain";
 import type {
+  AgencyOrganizationUsage,
   BillingAccount,
   BillingAccountId,
   BillingStatus,
@@ -76,6 +81,62 @@ const isOrganizationRankReadOnly = (
   (status !== "trialing" &&
     status !== "beta" &&
     rankIndex >= organizationLimit);
+
+const buildCurrentOrgUsagePayload = (input: {
+  readonly combinedAllowance: number;
+  readonly combinedSentCount: number | null;
+  readonly effectiveAllowance: number;
+  readonly highVolumeVerificationRequestedAt: DateTime.Utc | null;
+  readonly isBillingAccountOwner: boolean;
+  readonly isSingleOrgSummary: boolean;
+  readonly orgAlert100: DateTime.Utc | null;
+  readonly orgAlert80: DateTime.Utc | null;
+  readonly organizationBreakdown: readonly AgencyOrganizationUsage[] | null;
+  readonly orgSentCount: number;
+  readonly periodEndUtc: DateTime.Utc;
+  readonly periodStartUtc: DateTime.Utc;
+}) => {
+  if (input.isSingleOrgSummary) {
+    return {
+      alert80SentAt: input.isBillingAccountOwner ? input.orgAlert80 : null,
+      alert100SentAt: input.isBillingAccountOwner ? input.orgAlert100 : null,
+      combinedAllowance: null,
+      combinedSentCount: null,
+      combinedSoftBufferLimit: null,
+      highVolumeVerificationRequestedAt:
+        input.highVolumeVerificationRequestedAt,
+      monthlyAllowance: input.combinedAllowance,
+      organizationBreakdown: null,
+      periodEnd: input.periodEndUtc,
+      periodStart: input.periodStartUtc,
+      sentCount: input.isBillingAccountOwner
+        ? (input.combinedSentCount ?? 0)
+        : input.orgSentCount,
+      softBufferLimit: softBufferLimitFor(input.combinedAllowance),
+    };
+  }
+
+  return {
+    alert80SentAt: input.isBillingAccountOwner ? input.orgAlert80 : null,
+    alert100SentAt: input.isBillingAccountOwner ? input.orgAlert100 : null,
+    combinedAllowance: input.isBillingAccountOwner
+      ? input.combinedAllowance
+      : null,
+    combinedSentCount: input.isBillingAccountOwner
+      ? input.combinedSentCount
+      : null,
+    combinedSoftBufferLimit: input.isBillingAccountOwner
+      ? softBufferLimitFor(input.combinedAllowance)
+      : null,
+    highVolumeVerificationRequestedAt: input.highVolumeVerificationRequestedAt,
+    monthlyAllowance: input.effectiveAllowance,
+    organizationBreakdown: input.organizationBreakdown,
+    periodEnd: input.periodEndUtc,
+    periodStart: input.periodStartUtc,
+    sentCount: input.orgSentCount,
+    softBufferLimit: softBufferLimitFor(input.effectiveAllowance),
+  };
+};
 
 export const makeBillingAccountMethods = (deps: {
   readonly coalesceUsage: boolean;
@@ -292,6 +353,7 @@ export const makeBillingAccountMethods = (deps: {
           .values({
             billingInterval: "monthly",
             createdAt: nowDate,
+            extraBurstBlocks: 0,
             extraOrganizations: 0,
             extraVolumeBlocks: 0,
             id,
@@ -499,52 +561,40 @@ export const makeBillingAccountMethods = (deps: {
             orgUsageRow?.alert100SentAt ?? null
           );
 
-          const usagePayload =
-            perOrgAllowance === null
-              ? {
-                  alert80SentAt: isBillingAccountOwner ? orgAlert80 : null,
-                  alert100SentAt: isBillingAccountOwner ? orgAlert100 : null,
-                  combinedAllowance: null,
-                  combinedSentCount: null,
-                  combinedSoftBufferLimit: null,
-                  highVolumeVerificationRequestedAt:
-                    account.highVolumeVerificationRequestedAt,
-                  monthlyAllowance: combinedAllowance,
-                  organizationBreakdown: null,
-                  periodEnd: periodEndUtc,
-                  periodStart: periodStartUtc,
-                  sentCount: isBillingAccountOwner
-                    ? (combinedSentCount ?? 0)
-                    : orgSentCount,
-                  softBufferLimit: softBufferLimitFor(combinedAllowance),
-                }
-              : {
-                  alert80SentAt: orgAlert80,
-                  alert100SentAt: orgAlert100,
-                  combinedAllowance: isBillingAccountOwner
-                    ? combinedAllowance
-                    : null,
-                  combinedSentCount: isBillingAccountOwner
-                    ? combinedSentCount
-                    : null,
-                  combinedSoftBufferLimit: isBillingAccountOwner
-                    ? softBufferLimitFor(combinedAllowance)
-                    : null,
-                  highVolumeVerificationRequestedAt:
-                    account.highVolumeVerificationRequestedAt,
-                  monthlyAllowance: perOrgAllowance,
-                  organizationBreakdown: yield* loadAgencyBreakdown(
-                    joined.account.id,
-                    period.periodStart,
-                    perOrgAllowance,
-                    actingUserId,
-                    joined.account.ownerUserId
-                  ),
-                  periodEnd: periodEndUtc,
-                  periodStart: periodStartUtc,
-                  sentCount: orgSentCount,
-                  softBufferLimit: softBufferLimitFor(perOrgAllowance),
-                };
+          const showMultiOrgBreakdown =
+            account.plan === "agency" ||
+            (isBillingAccountOwner && actualOrgCount > 1);
+
+          const isSingleOrgSummary =
+            perOrgAllowance === null && !showMultiOrgBreakdown;
+
+          const effectiveAllowance = perOrgAllowance ?? combinedAllowance;
+
+          const organizationBreakdown = isSingleOrgSummary
+            ? null
+            : yield* loadAgencyBreakdown(
+                joined.account.id,
+                period.periodStart,
+                effectiveAllowance,
+                actingUserId,
+                joined.account.ownerUserId
+              );
+
+          const usagePayload = buildCurrentOrgUsagePayload({
+            combinedAllowance,
+            combinedSentCount,
+            effectiveAllowance,
+            highVolumeVerificationRequestedAt:
+              account.highVolumeVerificationRequestedAt,
+            isBillingAccountOwner,
+            isSingleOrgSummary,
+            orgAlert100,
+            orgAlert80,
+            organizationBreakdown,
+            orgSentCount,
+            periodEndUtc,
+            periodStartUtc,
+          });
 
           const usage = yield* decodeOrganizationBillingUsage(
             usagePayload
@@ -903,14 +953,30 @@ export const makeBillingAccountMethods = (deps: {
                 });
               }
 
-              if (input.extraOrganizations > 0 && input.plan !== "agency") {
+              if (
+                input.extraOrganizations > 0 &&
+                !planSupportsExtraOrganizations(input.plan)
+              ) {
                 return yield* new BillingPlanChangeNotAllowed({
                   detail:
-                    "Extra organizations are only available on the Agency plan.",
+                    "Extra organizations are only available on Pro, Scale, and Agency plans.",
                 });
               }
 
-              if (input.extraVolumeBlocks > 0 && input.plan === "pro") {
+              if (
+                input.extraBurstBlocks > 0 &&
+                !planSupportsExtraBurstBlocks(input.plan)
+              ) {
+                return yield* new BillingPlanChangeNotAllowed({
+                  detail:
+                    "Extra +1M/mo burst packs are only available on Pro and Agency plans.",
+                });
+              }
+
+              if (
+                input.extraVolumeBlocks > 0 &&
+                !planSupportsExtraVolumeBlocks(input.plan)
+              ) {
                 return yield* new BillingPlanChangeNotAllowed({
                   detail:
                     "Extra 10M/mo volume blocks are only available on the Scale and Agency plans.",
@@ -920,16 +986,21 @@ export const makeBillingAccountMethods = (deps: {
               const addOns = normalizedAddOnsForPlan(
                 input.plan,
                 input.extraOrganizations,
+                input.extraBurstBlocks,
                 input.extraVolumeBlocks
               );
 
               if (
-                addOns.extraVolumeBlocks > 0 &&
+                requiresHighVolumeVerification({
+                  extraBurstBlocks: addOns.extraBurstBlocks,
+                  extraVolumeBlocks: addOns.extraVolumeBlocks,
+                  plan: input.plan,
+                }) &&
                 existing.highVolumeVerifiedAt === null
               ) {
                 return yield* new HighVolumeVerificationRequired({
                   detail:
-                    "Purchasing volume blocks above 10M emails/month requires one-time high-volume account verification by an instance admin.",
+                    "Purchasing volume capacity above 10M emails/month requires one-time high-volume account verification by an instance admin.",
                 });
               }
 
@@ -954,6 +1025,7 @@ export const makeBillingAccountMethods = (deps: {
                 .update(billingAccounts)
                 .set({
                   billingInterval: input.billingInterval,
+                  extraBurstBlocks: addOns.extraBurstBlocks,
                   extraOrganizations: addOns.extraOrganizations,
                   extraVolumeBlocks: addOns.extraVolumeBlocks,
                   plan: input.plan,

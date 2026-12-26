@@ -36,22 +36,22 @@ Mailquilt never sends an Organization's email itself; see [ADR 0002](adr/0002-cu
 
 ## Competitive landscape
 
-Researched and verified 2026-12-18. Full verified pricing tables (100k–100M emails/month) and sources are logged in [docs/pricing-research.md](pricing-research.md). Prices change often, so check before quoting them publicly.
+Pricing and capabilities across email platforms change often; check current vendor pricing before quoting figures publicly.
 
 | Product | License / model | Sending | Where Mailquilt wins |
 | --- | --- | --- | --- |
-| Sendy | Proprietary, $69 one-time | Bring your own (SES and others) | Modern UI, automations, any Provider, hosted option, open source |
-| Broadcast | Proprietary, $250 one-time | Bring your own | Hosted option, open source, multi-Organization isolation |
+| Sendy | Proprietary, one-time license | Bring your own (SES and others) | Modern UI, automations, any Provider, hosted option, open source |
+| Broadcast | Proprietary, one-time license | Bring your own | Hosted option, open source, multi-Organization isolation |
 | listmonk | AGPL, free, no cloud | Bring your own SMTP | Automations, visual editor, Provider-aware bounce handling, hosted option |
-| useSend | AGPL + cloud ($10+/mo + per-email overage) | SES only (managed on cloud) | Any Provider, full marketing suite, flat pricing |
-| Plunk | AGPL + cloud (€0.001/email) | SES only (managed on cloud) | Any Provider, flat pricing (4–8× cheaper at 200k–10M emails/mo), plain-text and suppression features |
-| Keila | AGPL + cloud (€9.60–€256, caps 250k) | Own or bring your own | Automations, scales past 250k on cloud, flat pricing |
-| Notifuse | BSL (source-available) + cloud ($16–$249 by active contacts) | Bring your own | Real AGPL open source, unlimited Contacts without active-contact caps |
-| MailBluster / Mailcoach / Sendune | Proprietary cloud (BYO + per-email fees $0.10–$1.00/1k) | Bring your own | Open source, no per-email double-tax on top of SES |
+| useSend | AGPL + cloud | SES (managed on cloud) | Any Provider, full marketing suite, flat pricing |
+| Plunk | AGPL + cloud | SES (managed on cloud) | Any Provider, flat pricing at high volume, plain-text and suppression features |
+| Keila | AGPL + cloud | Own or bring your own | Automations, scales past 250k on cloud, flat pricing |
+| Notifuse | BSL (source-available) + cloud | Bring your own | Real AGPL open source, unlimited Contacts without active-contact caps |
+| MailBluster / Mailcoach / Sendune | Proprietary cloud (BYO + per-email fees) | Bring your own | Open source, no per-email double-tax on top of SES |
 | BigMailer / EmailOctopus Connect | Proprietary cloud (BYO + per-contact tiers) | Bring your own | Open source, unlimited Contacts, far lower cost at 100k+ Contacts |
 | Mautic | GPL | Bring your own | Much lighter to run, modern UX |
 | Ghost (newsletters) | MIT + Ghost(Pro) | Mailgun only | Any Provider |
-| Mailchimp, Kit, Beehiiv, MailerLite, Klaviyo, Brevo | Proprietary, per contact or high volume tiers | Own infrastructure | 4–10× cheaper at scale, portable data |
+| Mailchimp, Kit, Beehiiv, MailerLite, Klaviyo, Brevo | Proprietary, per contact or high volume tiers | Own infrastructure | Flat pricing at scale, portable data |
 | Resend Broadcasts, Loops | Proprietary, per contact | Own infrastructure | Flat pricing, self-hostable |
 
 **Where nobody is strong today, and Mailquilt aims to be:**
@@ -65,18 +65,19 @@ Researched and verified 2026-12-18. Full verified pricing tables (100k–100M em
 
 ## Pricing (hosted)
 
-Locked 2026-12-18 (detailed competitor comparison and unit economics in [docs/pricing-research.md](pricing-research.md)). All hosted plans run on one horizontally scalable multi-tenant Cloud (no separate dedicated-server product to maintain; high-volume teams wanting VPC isolation can self-host).
+All hosted plans run on one horizontally scalable multi-tenant Cloud (high-volume teams wanting VPC isolation can self-host on Docker and PostgreSQL).
 
 | Plan | Price | Annual (2 months free) | Includes |
 | --- | --- | --- | --- |
-| **Pro** | **$39/mo** per Organization | **$390/yr** (~$33/mo) | Unlimited Contacts & Members, up to **1M emails/month**, every core feature |
-| **Scale** | **$149/mo** per Organization | **$1,490/yr** (~$124/mo) | Unlimited Contacts & Members, up to **10M emails/month**, priority send throughput, then **+$150/mo per additional 10M emails/month** (20M: $299 · 50M: $749 · 100M: $1,499) |
-| **Agency** | **$99/mo** + **$15/mo** per extra Organization | **$990/yr** (~$83/mo) + **$150/yr** per extra Org | Includes **5 isolated Organizations** (+$15/mo each additional), unlimited Contacts & Members, up to 1M emails/mo per Organization (up to 10M/mo combined, then +$150/mo per extra 10M/mo), white-label in Phase 4 |
+| **Starter** | **$19/mo** | **$190/yr** (~$16/mo) | **1 Organization**, unlimited Contacts & Members, up to **100,000 emails/month**, every core feature |
+| **Pro** | **$49/mo** | **$490/yr** (~$41/mo) | **2 Organizations** (+$15/mo each extra), unlimited Contacts & Members, up to **1M emails/month**, optional **+1M burst packs** (+$25/mo each) |
+| **Agency** | **$129/mo** | **$1,290/yr** (~$108/mo) | **5 isolated Organizations** (+$15/mo each extra), unlimited Contacts & Members, **5M emails/month shared pool** (+$25/mo per +1M burst or +$150/mo per +10M block), white-label in Phase 4 |
+| **Scale** | **$199/mo** | **$1,990/yr** (~$166/mo) | **3 Organizations** (+$15/mo each extra), unlimited Contacts & Members, up to **10M emails/month**, priority send throughput, then **+$150/mo per additional 10M emails/month** (20M: $349 · 50M: $799 · 100M: $1,549) |
 
 - Annual billing gets 2 months free (`10 × monthly`).
-- 14-day trial at paid launch. No free hosted tier, because self-hosting is the free tier.
+- 14-day cardless trial (up to 10,000 emails and 2 Organizations, plus a one-time 7-day extension before first send). No free hosted tier, because self-hosting is the free tier.
 - **No lifetime deals.** Every hosted send keeps costing compute and storage.
-- **No surprise overages:** Crossing 1M/mo upgrades cleanly from Pro to Scale; above 10M/mo adds capacity in predictable 10M blocks (+$150/mo per block, with a quick account verification check on first burst past 10M/mo).
+- **No surprise overages:** Starter upgrades cleanly to Pro; Pro and Agency add predictable **+1M burst packs** (+$25/mo each, self-serve up to 10M/mo); above **10M/mo** requires a one-time high-volume account check and scales cleanly in **+10M blocks** (+$150/mo each).
 - No core feature is ever gated by plan.
 - Customers pay their Provider directly; email cost never appears on a Mailquilt invoice.
 - Billing goes through **Creem** as Merchant of Record (it handles VAT and taxes worldwide), with **Paddle** as the fallback.
@@ -86,7 +87,7 @@ Locked 2026-12-18 (detailed competitor comparison and unit economics in [docs/pr
 - **Core: AGPL-3.0.** Anyone may use, modify and self-host it, including commercially. Anyone who modifies it and offers it to others over a network must share their changes under AGPL.
 - **Self-hosting the full core needs no license key.**
 - **`ee/` folder: commercial license (P4).** It covers white-label, SSO/SAML, the full audit log, advanced roles, the approval workflow, and priority support.
-  - Business license: **$299 a year per instance**, **$999 a year for agencies**, or **$1,999–$4,999 a year for Enterprise VPC** (high-volume 25M–100M+/mo self-hosters wanting `ee/` + priority support SLA). Annual, because updates and support cost money every year.
+  - Business license: **$599 a year per instance** (up to 3 Organizations), **$1,499 a year for agencies** (up to 15 Organizations, +$75/yr per extra Organization), or **Enterprise VPC + AGPL Commercial Exemption starting at $4,999 a year** (for high-volume self-hosters needing `ee/`, priority support SLA, or commercial AGPL exemption). Annual, because updates and support cost money every year.
   - Keys are issued and checked through the Merchant of Record, with a generous offline grace period.
 - **CLA:** contributors keep their copyright but grant Mailquilt the right to relicense their contributions. It's enforced by the CLA Assistant bot on every pull request, and it keeps an AGPL exemption available to sell later.
 - **Trademark:** no registration for now. `TRADEMARK.md` ships at launch (forks must rename; the name and logo aren't covered by AGPL). Filing in India (classes 9 and 42, about ₹9,000) is optional once hosted earns money. Other countries only if revenue there justifies it.
@@ -117,5 +118,5 @@ The policy P1 ships with.
 
 ## Hosted infrastructure
 
-- **Mailquilt Cloud runs on Hetzner Cloud** using Docker (Bun 1.5), PostgreSQL, Cloudflare R2 for object storage, and Caddy with `on_demand_tls` gated by Mailquilt's internal `/api/internal/tls-allow` endpoint for verified Organization Tracking Domains ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md), [docs/pricing-research.md](pricing-research.md)).
+- **Mailquilt Cloud runs on Hetzner Cloud** using Docker (Bun 1.5), PostgreSQL, Cloudflare R2 for object storage, and Caddy with `on_demand_tls` gated by Mailquilt's internal `/api/internal/tls-allow` endpoint for verified Organization Tracking Domains ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md)).
 - **Automation and billing vocabulary** (`Automation`, `Trigger`, `Step`, `Automation Run`, `Event`, `Incoming Webhook`, `Tracking Domain`, `Billing Account`, `Plan`) is settled in [GLOSSARY.md](../GLOSSARY.md) and [ADRs 0025–0028](adr/).

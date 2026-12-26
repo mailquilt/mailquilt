@@ -10,6 +10,7 @@ import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { BASE_BILLING_ACCOUNT_JSON } from "../billing/test-billing.ts";
 import {
   instanceStatusHandler,
   makeInstanceStatus,
@@ -42,39 +43,21 @@ const billingPayload = (
     organizationCount: number;
     organizationLimit: number;
     ownerUserId: string;
-    plan: "pro" | "scale" | "agency";
+    plan: "starter" | "pro" | "scale" | "agency";
     status: "trialing" | "beta" | "active" | "past_due" | "read_only";
   }> = {}
 ) => ({
   billingAccount: {
-    betaMonthlyLimit: null,
-    billingInterval: "monthly",
-    createdAt: "2026-12-01T00:00:00.000Z",
-    deleteAfter: null,
+    ...BASE_BILLING_ACCOUNT_JSON,
     extraOrganizations: overrides.extraOrganizations ?? 0,
-    extraVolumeBlocks: 0,
-    firstSendAt: null,
-    graceEndsAt: null,
-    hasProviderCustomer: true,
-    hasProviderSubscription: true,
-    highVolumeVerificationRequestedAt: null,
-    highVolumeVerifiedAt: null,
-    id: "bac_01jq8m4k9v2x7m3n5p8q1r2s3t",
     isBillingAccountOwner:
       (overrides.ownerUserId ?? OWNER_USER_ID) === OWNER_USER_ID,
-    monthlySendLimit: 1_000_000,
     organizationCount: overrides.organizationCount ?? 1,
     organizationLimit: overrides.organizationLimit ?? 1,
     organizationReadOnly: overrides.status === "read_only",
     ownerUserId: overrides.ownerUserId ?? OWNER_USER_ID,
-    perOrganizationMonthlySendLimit: null,
     plan: overrides.plan ?? "pro",
-    provider: "creem",
-    readOnlySince: null,
     status: overrides.status ?? "active",
-    trialEndsAt: null,
-    trialExtendedAt: null,
-    updatedAt: "2026-12-15T00:00:00.000Z",
   },
   billingConfigured: true,
   hosted: true,
@@ -482,7 +465,7 @@ describe("organization switcher", () => {
 
     await expect(
       screen.findByText(
-        "You’re using 1 of 1 organization on your Pro plan. Upgrade to Agency in Billing to create more."
+        "You’re using 1 of 1 organization on your Pro plan. Add extra organizations in Billing to create another."
       )
     ).resolves.toBeDefined();
 
@@ -683,7 +666,7 @@ describe("organization switcher", () => {
 
     await expect(
       screen.findByText(
-        "Your Scale plan limit of 1 organization has been reached. Switch to an organization on your own billing account and open Billing to upgrade to Agency for more organizations."
+        "Your Scale plan limit of 1 organization has been reached. Switch to an organization on your own billing account and open Billing to add extra organizations."
       )
     ).resolves.toBeDefined();
     expect(screen.queryByRole("link", { name: "Open billing" })).toBeNull();
@@ -750,7 +733,7 @@ describe("organization switcher", () => {
 
     await expect(
       screen.findByText(
-        "Your Pro plan limit of 1 organization has been reached. Switch to Bolt Weekly and open Billing to upgrade to Agency for more organizations."
+        "Your Pro plan limit of 1 organization has been reached. Switch to Bolt Weekly and open Billing to add extra organizations."
       )
     ).resolves.toBeDefined();
 
@@ -800,7 +783,7 @@ describe("organization switcher", () => {
 
     await expect(
       screen.findByText(
-        "You’re using 1 of 1 organization on your Pro plan. Switch to an organization on your own billing account and open Billing to upgrade to Agency for more organizations."
+        "You’re using 1 of 1 organization on your Pro plan. Switch to an organization on your own billing account and open Billing to add extra organizations."
       )
     ).resolves.toBeDefined();
     expect(screen.queryByRole("link", { name: "Open billing" })).toBeNull();

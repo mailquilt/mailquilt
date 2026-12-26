@@ -29,6 +29,7 @@ export interface CreateCheckoutSessionRequest {
 export interface UpdateSubscriptionRequest {
   readonly billingAccountId: BillingAccountId;
   readonly billingInterval: BillingInterval;
+  readonly extraBurstBlocks: number;
   readonly extraOrganizations: number;
   readonly extraVolumeBlocks: number;
   readonly plan: Plan;
@@ -42,6 +43,7 @@ export type BillingWebhookEvent =
       readonly billingAccountId: BillingAccountId | null;
       readonly billingInterval: BillingInterval | null;
       readonly eventId: string;
+      readonly extraBurstBlocks: number | null;
       readonly extraOrganizations: number | null;
       readonly extraVolumeBlocks: number | null;
       readonly occurredAt: DateTime.Utc;
@@ -55,6 +57,7 @@ export type BillingWebhookEvent =
       readonly billingAccountId: BillingAccountId | null;
       readonly billingInterval: BillingInterval | null;
       readonly eventId: string;
+      readonly extraBurstBlocks: number | null;
       readonly extraOrganizations: number | null;
       readonly extraVolumeBlocks: number | null;
       readonly occurredAt: DateTime.Utc;
@@ -68,6 +71,7 @@ export type BillingWebhookEvent =
       readonly billingAccountId: BillingAccountId | null;
       readonly billingInterval: BillingInterval | null;
       readonly eventId: string;
+      readonly extraBurstBlocks: number | null;
       readonly extraOrganizations: number | null;
       readonly extraVolumeBlocks: number | null;
       readonly occurredAt: DateTime.Utc;

@@ -1,5 +1,9 @@
 import { Banner, Button, LinkButton, Radio } from "@cloudflare/kumo";
-import { OnboardingGoalSchema, OrganizationName } from "@repo/domain";
+import {
+  OnboardingGoalSchema,
+  OrganizationName,
+  planSupportsExtraOrganizations,
+} from "@repo/domain";
 import type {
   BillingAccount,
   OnboardingGoal,
@@ -85,37 +89,52 @@ const readOnlyErrorMessage = (
 const organizationLimitNextStep = (
   billingAction: BillingAction,
   plan: Plan | null,
-  ownBillingOrgName?: string
+  ownBillingOrgName?: string,
+  status?: string
 ) => {
+  const canAddExtraOrgs =
+    plan !== null &&
+    planSupportsExtraOrganizations(plan) &&
+    status !== "trialing" &&
+    status !== "beta";
+
   if (billingAction === "open") {
-    if (plan === "agency") {
+    if (canAddExtraOrgs) {
       return "Go to Billing to add extra organizations.";
+    }
+
+    if (status === "trialing" || status === "beta") {
+      return "Go to Billing to choose a paid plan for more organizations.";
     }
 
     if (plan === null) {
       return "Go to Billing to upgrade or add extra organizations.";
     }
 
-    return "Go to Billing to upgrade to Agency for more organizations.";
+    return "Go to Billing to upgrade for more organizations.";
   }
 
   if (billingAction === "switch-org") {
-    if (plan === "agency") {
+    if (canAddExtraOrgs) {
       return `${switchOrgPhrase(ownBillingOrgName)} to add extra organizations.`;
+    }
+
+    if (status === "trialing" || status === "beta") {
+      return `${switchOrgPhrase(ownBillingOrgName)} to choose a paid plan for more organizations.`;
     }
 
     if (plan === null) {
       return `${switchOrgPhrase(ownBillingOrgName)} to upgrade or add extra organizations.`;
     }
 
-    return `${switchOrgPhrase(ownBillingOrgName)} to upgrade to Agency for more organizations.`;
+    return `${switchOrgPhrase(ownBillingOrgName)} to upgrade for more organizations.`;
   }
 
-  if (plan === "agency") {
+  if (canAddExtraOrgs) {
     return "Contact support to add extra organizations.";
   }
 
-  return "Contact support to upgrade to Agency or adjust your plan limit.";
+  return "Contact support to upgrade or adjust your plan limit.";
 };
 
 const createOrganizationErrorMessage = (
@@ -130,8 +149,13 @@ const createOrganizationErrorMessage = (
       BillingAccountReadOnly: () =>
         readOnlyErrorMessage(billingAction, ownBillingOrgName),
       OrganizationLimitReached: (limitError) =>
-        organizationLimitReachedMessage(limitError, (plan) =>
-          organizationLimitNextStep(billingAction, plan, ownBillingOrgName)
+        organizationLimitReachedMessage(limitError, (plan, status) =>
+          organizationLimitNextStep(
+            billingAction,
+            plan,
+            ownBillingOrgName,
+            status
+          )
         ),
     },
   });
@@ -203,14 +227,14 @@ const upgradeLimitNextStep = (
   ownBillingOrgName?: string
 ) => {
   if (billingAction === "open") {
-    return "Upgrade to Agency in Billing to create more.";
+    return "Upgrade your plan in Billing to create more.";
   }
 
   if (billingAction === "switch-org") {
-    return `${switchOrgPhrase(ownBillingOrgName)} to upgrade to Agency for more organizations.`;
+    return `${switchOrgPhrase(ownBillingOrgName)} to upgrade for more organizations.`;
   }
 
-  return "Contact support to upgrade to Agency or adjust your plan limit.";
+  return "Contact support to upgrade or adjust your plan limit.";
 };
 
 const resolveBillingNotice = (
@@ -240,9 +264,12 @@ const resolveBillingNotice = (
 
     let nextStep = upgradeLimitNextStep(billingAction, ownBillingOrgName);
 
-    if (billingAccount.status === "beta") {
+    if (
+      billingAccount.status === "beta" ||
+      billingAccount.status === "trialing"
+    ) {
       nextStep = betaLimitNextStep(billingAction, ownBillingOrgName);
-    } else if (billingAccount.plan === "agency") {
+    } else if (planSupportsExtraOrganizations(billingAccount.plan)) {
       nextStep = agencyLimitNextStep(billingAction, ownBillingOrgName);
     }
 

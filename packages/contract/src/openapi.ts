@@ -333,7 +333,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "billing.updatePlan",
     {
       description:
-        "Updates an active hosted subscription's Plan, billing interval, extra Organizations, or extra 10M send-volume blocks (Billing Account owner only).",
+        "Updates an active hosted subscription's Plan, billing interval, extra Organizations, extra 1M burst packs, or extra 10M send-volume blocks (Billing Account owner only).",
       summary: "Update billing Plan and add-ons",
     },
   ],
@@ -1860,7 +1860,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "billing",
-    "Hosted Billing Accounts (`bac_…`), Plans (`pro`, `scale`, `agency`), checkout/portal sessions, and add-on management.",
+    "Hosted Billing Accounts (`bac_…`), Plans (`starter`, `pro`, `agency`, `scale`), checkout/portal sessions, and add-on management.",
   ],
   [
     "apiKeys",

@@ -23,7 +23,7 @@ export const AgencyUsageBreakdownSection = ({
   perOrganizationAllowance,
 }: {
   readonly breakdown: readonly AgencyOrganizationUsage[] | null;
-  readonly perOrganizationAllowance: number;
+  readonly perOrganizationAllowance: number | null;
 }) => {
   const [page, setPage] = useState(0);
   const pagerRef = useRef<HTMLDivElement>(null);
@@ -64,11 +64,16 @@ export const AgencyUsageBreakdownSection = ({
   const rangeStart = pageStart + 1;
   const rangeEnd = pageStart + pageRows.length;
 
+  const aboutText =
+    perOrganizationAllowance === null
+      ? "Organizations share this billing account’s monthly send pool while keeping contacts, lists, and sending domains isolated."
+      : `Each organization keeps its own ${formatCount(perOrganizationAllowance)} monthly cap and stays isolated from the others.`;
+
+  const shareColumnLabel =
+    perOrganizationAllowance === null ? "Pool share" : "Per-org share";
+
   return (
-    <SettingsSection
-      about={`Each organization keeps its own ${formatCount(perOrganizationAllowance)} monthly cap and stays isolated from the others.`}
-      title="Usage by organization"
-    >
+    <SettingsSection about={aboutText} title="Usage by organization">
       <LayerCard className="overflow-hidden">
         <Table
           aria-label="Usage by organization"
@@ -83,7 +88,7 @@ export const AgencyUsageBreakdownSection = ({
                 Sent this period
               </Table.Head>
               <Table.Head className="px-4 py-2.5 text-right font-medium">
-                Per-org share
+                {shareColumnLabel}
               </Table.Head>
             </Table.Row>
           </Table.Header>

@@ -175,7 +175,7 @@ P2 Core ships in three incremental minor releases so self-hosters and hosted bet
 ### 7. Paid launch & Cloud fairness (`v0.4.0`)
 
 - Four priority `pg-boss` queues (`send-transactional`, `send-automation`, `send-campaign-scale`, `send-campaign`) and sliding-window Campaign batch dispatch (max 4 in-flight batches per Campaign) for Postgres-only tenant fairness and Scale priority ([ADR 0027](docs/adr/0027-campaigns-dispatch-in-a-bounded-sliding-window-across-priority-queues.md))
-- Billing Accounts (`bac_…`) and Creem billing behind a `BillingProvider` port for Pro, Scale, and Agency (5-Org bundle + extra Orgs), cardless 14-day trial (10,000-send cap), instance-admin `beta` status, 7-day `past_due` grace period, and 30-day `read_only` export window before automated deletion ([ADR 0028](docs/adr/0028-hosted-billing-attaches-to-a-billing-account-rather-than-an-organization.md))
+- Billing Accounts (`bac_…`) and Creem billing behind a `BillingProvider` port for Starter, Pro, Agency, and Scale (with extra Organizations, +1M burst packs, and +10M volume blocks), cardless 14-day trial (10,000-send cap), instance-admin `beta` status, 7-day `past_due` grace period, and 30-day `read_only` export window before automated deletion ([ADR 0028](docs/adr/0028-hosted-billing-attaches-to-a-billing-account-rather-than-an-organization.md))
 - Monthly send-volume metering (`billing_usage_periods`), 80%/100% owner alerts, explicit 1-click Creem upgrade / `+10M block` flow (no silent charges), soft buffers for in-flight Campaigns and Transactional/Automation sends, and one-time admin verification before bursts past 10M/mo
 - Data Processing Agreement (`/legal/dpa`) and public Subprocessor List (`/legal/subprocessors`), mirrored in `apps/docs`
 

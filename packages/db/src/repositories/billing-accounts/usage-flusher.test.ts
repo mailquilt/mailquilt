@@ -37,6 +37,7 @@ const makeAccountRow = (overrides?: Partial<RawBillingAccountRow>) =>
     billingInterval: "month",
     createdAt: PERIOD_START,
     deleteAfter: null,
+    extraBurstBlocks: 0,
     extraOrganizations: 0,
     extraVolumeBlocks: 0,
     firstSendAt: PERIOD_START,
@@ -67,6 +68,7 @@ const makeAccountSelectArrayRow = (account: RawBillingAccountRow) => [
   account.plan,
   account.billingInterval,
   account.status,
+  account.extraBurstBlocks,
   account.extraOrganizations,
   account.extraVolumeBlocks,
   account.betaMonthlyLimit,
@@ -204,6 +206,7 @@ const seedUnder75Guard = (
     hasUsageSnapshot: true,
     limits: {
       betaMonthlyLimit: 1000,
+      extraBurstBlocks: 0,
       extraVolumeBlocks: 0,
       plan: "pro",
       status: "beta",
@@ -833,6 +836,7 @@ describe("billing usage flusher & alerts unit guards", () => {
           hasUsageSnapshot: true,
           limits: {
             betaMonthlyLimit: 1000,
+            extraBurstBlocks: 0,
             extraVolumeBlocks: 0,
             plan: "pro",
             status: "beta",
