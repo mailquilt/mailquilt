@@ -1,4 +1,4 @@
-import { Banner, Checkbox, LinkButton, Radio, Select } from "@cloudflare/kumo";
+import { Banner, Checkbox, LinkButton, Select } from "@cloudflare/kumo";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { Schema } from "effect";
 import { useEffect, useId, useRef } from "react";
@@ -7,6 +7,7 @@ import { isApiErrorTag } from "../../api-errors.ts";
 import { RecentSignInErrorBanner } from "../../auth/recent-sign-in-notice.tsx";
 import { SquareChip } from "../../brand/quilt-block.tsx";
 import { useFieldError } from "../../forms/field-error.tsx";
+import { CardRadioGroup, Radio } from "../../layout/radio.tsx";
 import { SettingsSection } from "../../layout/settings-section.tsx";
 import type { DiscoveredSendingDomain } from "../provider-assistants.tsx";
 import { SES_REGIONS, sesRegionLabel } from "../ses-regions.ts";
@@ -315,12 +316,7 @@ export const ProviderPickerControl = ({
   if (named) {
     return (
       <div className="flex flex-col gap-3">
-        <Radio.Group
-          appearance="card"
-          controlPosition="start"
-          onValueChange={onSelect}
-          value={currentProvider}
-        >
+        <CardRadioGroup onValueChange={onSelect} value={currentProvider}>
           <Radio.Legend className="sr-only">Provider</Radio.Legend>
           {PROVIDERS.map((option) => (
             <Radio.Item
@@ -343,7 +339,7 @@ export const ProviderPickerControl = ({
               value={option.value}
             />
           ))}
-        </Radio.Group>
+        </CardRadioGroup>
         {currentProvider === "ses" ? (
           <p className="text-sm text-pretty text-kumo-subtle">
             <strong className="font-medium text-kumo-strong">
@@ -359,12 +355,7 @@ export const ProviderPickerControl = ({
   }
 
   return (
-    <Radio.Group
-      appearance="card"
-      controlPosition="start"
-      onValueChange={onSelect}
-      value={currentProvider}
-    >
+    <CardRadioGroup onValueChange={onSelect} value={currentProvider}>
       <Radio.Legend className="sr-only">Provider</Radio.Legend>
       {PROVIDERS.map((option) => (
         <Radio.Item
@@ -374,7 +365,7 @@ export const ProviderPickerControl = ({
           value={option.value}
         />
       ))}
-    </Radio.Group>
+    </CardRadioGroup>
   );
 };
 

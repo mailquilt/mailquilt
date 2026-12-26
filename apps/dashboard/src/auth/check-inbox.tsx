@@ -182,7 +182,7 @@ const ResendLink = ({
       <BusyButton
         busy={send.isPending}
         busyLabel="Sending…"
-        className="w-full justify-center max-sm:h-11"
+        className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
         disabled={waiting}
         onClick={() => {
           if (send.isPending || waiting) {
@@ -250,7 +250,7 @@ const Sent = ({
     <div className="flex flex-col gap-3">
       {inbox ? (
         <LinkButton
-          className="w-full justify-center max-sm:h-11"
+          className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           href={inbox.url}
           rel="noopener noreferrer"
           target="_blank"

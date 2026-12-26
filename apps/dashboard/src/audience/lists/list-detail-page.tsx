@@ -4,7 +4,6 @@ import {
   DropdownMenu,
   InlineCopyText,
   LinkButton,
-  Tabs,
 } from "@cloudflare/kumo";
 import type {
   Contact,
@@ -51,6 +50,7 @@ import {
   TableRegion,
   Toolbar,
 } from "../../layout/table-region.tsx";
+import { Tabs } from "../../layout/tabs.tsx";
 import { useConfirmationToast } from "../../layout/toast.tsx";
 import {
   useContactFields,
@@ -402,12 +402,10 @@ const ScrollableStatusTabs = ({
       >
         <Tabs
           className="h-9"
-          indicatorClassName="mq-tabs-indicator"
           listClassName="h-9"
           onValueChange={onValueChange}
           tabs={tabs}
           value={value}
-          variant="segmented"
         />
       </div>
       {fade.canScrollLeft ? (

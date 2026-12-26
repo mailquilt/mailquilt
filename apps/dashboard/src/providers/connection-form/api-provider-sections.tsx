@@ -1,4 +1,4 @@
-import { Checkbox, Radio } from "@cloudflare/kumo";
+import { Checkbox } from "@cloudflare/kumo";
 import { MailgunRegionSchema, PostmarkStreamTypeSchema } from "@repo/domain";
 import type {
   MailgunAccountInspection,
@@ -10,6 +10,7 @@ import { Schema } from "effect";
 
 import { PasswordField } from "../../auth/password-field.tsx";
 import { FormField } from "../../forms/form-field.tsx";
+import { Radio, RadioGroup } from "../../layout/radio.tsx";
 import type { DiscoveredSendingDomain } from "../provider-assistants.tsx";
 import {
   MailgunVerifyAndDiscover,
@@ -120,7 +121,7 @@ const PostmarkStreamTypeField = ({
   );
 
   return (
-    <Radio.Group
+    <RadioGroup
       appearance="segmented"
       legend="Stream type"
       name={field.name}
@@ -144,7 +145,7 @@ const PostmarkStreamTypeField = ({
           value={option.value}
         />
       ))}
-    </Radio.Group>
+    </RadioGroup>
   );
 };
 
@@ -337,7 +338,7 @@ export const MailgunSections = ({
 
             return (
               <div className="flex flex-col gap-1.5">
-                <Radio.Group
+                <RadioGroup
                   appearance="segmented"
                   legend="Region"
                   name={field.name}
@@ -355,7 +356,7 @@ export const MailgunSections = ({
                       value={option.value}
                     />
                   ))}
-                </Radio.Group>
+                </RadioGroup>
                 <p className="text-sm text-kumo-subtle">
                   {region === "eu"
                     ? "Sends through api.eu.mailgun.net."

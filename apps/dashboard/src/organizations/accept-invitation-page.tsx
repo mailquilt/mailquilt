@@ -196,7 +196,7 @@ const InviteSignUpSection = ({
           variant="alert"
         />
         <Button
-          className="w-full justify-center max-sm:h-11"
+          className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           onClick={onGoToSignIn}
           ref={existingAccountButtonRef}
           type="button"
@@ -274,7 +274,7 @@ const InviteSignUpSection = ({
         <BusyButton
           busy={acceptNewAccount.isPending}
           busyLabel="Creating account and joining…"
-          className="mt-1 w-full justify-center max-sm:h-11"
+          className="mt-1 w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           type="submit"
           variant="primary"
         >
@@ -316,7 +316,7 @@ const MissingInvitationToken = ({
         Invitation not found
       </AuthHeading>
       <LinkButton
-        className="w-full justify-center max-sm:h-11"
+        className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
         href="/"
         variant="primary"
       >
@@ -332,7 +332,7 @@ const InvitationExpired = () => (
       Invitation expired
     </AuthHeading>
     <LinkButton
-      className="w-full justify-center max-sm:h-11"
+      className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
       href="/"
       variant="primary"
     >
@@ -397,7 +397,7 @@ const SignedInInviteActions = ({
         <BusyButton
           busy={accept.isPending}
           busyLabel="Joining…"
-          className="w-full justify-center max-sm:h-11"
+          className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           onClick={onAccept}
           type="button"
           variant="primary"
@@ -407,7 +407,7 @@ const SignedInInviteActions = ({
         <BusyButton
           busy={signOutPending}
           busyLabel="Signing out…"
-          className="w-full justify-center max-sm:h-11"
+          className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           onClick={onSignOut}
           type="button"
           variant="secondary"

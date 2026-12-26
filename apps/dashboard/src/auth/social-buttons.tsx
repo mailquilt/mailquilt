@@ -72,7 +72,7 @@ const SocialProviderButton = ({
     aria-label={compact ? `Continue with ${label}` : undefined}
     busy={activeProvider === provider}
     busyLabel="Continuing…"
-    className="w-full justify-center gap-2.5 max-sm:h-11"
+    className="w-full justify-center gap-2.5 max-sm:h-11 pointer-coarse:h-11"
     onClick={() => onSelect(provider)}
     type="button"
     variant="secondary"

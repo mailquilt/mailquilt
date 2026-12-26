@@ -71,7 +71,8 @@ Prefer mechanical enforcement over prose reminders. Keep this table current when
 | No wall-clock `setTimeout` or `timers` imports in dashboard, core, API, and provider tests | Lint | `oxlint.config.mts` (`no-restricted-globals`, `no-restricted-imports`) |
 | No URL substring `.includes("http(s)://...")` checks in tests (CodeQL) | Lint | `oxlint.config.mts` (`no-restricted-syntax`) |
 | No ReDoS nested or unanchored trailing quantifiers in regex literals (CodeQL) | CI / Script | `bun run check:regex` (`scripts/check-regex-safety.ts`) |
-| Dashboard UI primitives, icon barrel (ADR 0013), `updateQueryData`, and `matchApiError` | Lint | `oxlint.config.mts` (`no-restricted-imports`, `no-restricted-properties`) |
+| Dashboard UI primitives (`src/layout/{radio,tabs,table}.tsx`, `Badge`/`Dialog`/`Code` bans), org-scoped storage (`src/layout/org-storage.ts`), icon barrel (ADR 0013), `updateQueryData`, and `matchApiError` | Architecture / Lint | `oxlint.config.mts` (`no-restricted-imports`, `no-restricted-properties`), `apps/dashboard/src/layout/{radio,tabs,table}.tsx`, `apps/dashboard/src/layout/org-storage.ts` |
+| Visual capture harness fixture parity against `@repo/domain` schemas | Test | `apps/dashboard/src/capture-fixtures.test.ts` (`bun run verify:pr`) |
 | No `HttpServerResponse.jsonUnsafe`, `crypto.subtle` on core hot paths, or raw `html-to-text` `convert()` | Lint | `oxlint.config.mts` |
 | Asset budgets, precompressed sidecars, `e2e/smoke.test.ts` & test file line ceilings | CI / Script | `bun run check:budgets` (`scripts/check-budgets.ts`) |
 | Drizzle migration journal & schema integrity | CI / Script / Test | `bun run check:migrations`, `packages/db/test/migrate.test.ts` |

@@ -1,4 +1,4 @@
-import { Banner, Button, LinkButton, Radio } from "@cloudflare/kumo";
+import { Banner, Button, LinkButton } from "@cloudflare/kumo";
 import { hasRole, DnsLookupFailed } from "@repo/domain";
 import type {
   CampaignId,
@@ -24,6 +24,7 @@ import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
@@ -240,9 +241,7 @@ const DmarcPolicyPicker = ({
         not add a second one.
       </p>
     ) : null}
-    <Radio.Group
-      appearance="card"
-      controlPosition="start"
+    <CardRadioGroup
       legend="DMARC policy"
       name={`dmarc-policy-${domain}`}
       onValueChange={(value) =>
@@ -268,7 +267,7 @@ const DmarcPolicyPicker = ({
         }
         value="quarantine"
       />
-    </Radio.Group>
+    </CardRadioGroup>
     <p className="max-w-[42rem] text-sm text-pretty text-kumo-subtle">
       Optional: add{" "}
       <span className="mq-inline-mono">; rua=mailto:dmarc@{domain}</span> to

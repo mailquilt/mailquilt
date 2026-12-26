@@ -1,4 +1,4 @@
-import { Banner, Radio } from "@cloudflare/kumo";
+import { Banner } from "@cloudflare/kumo";
 import { hasRole } from "@repo/domain";
 import type {
   AddressCheckAction,
@@ -14,6 +14,7 @@ import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { Radio, RadioGroup } from "../layout/radio.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -103,7 +104,7 @@ const PolicySegmentedControl = ({
   const groupName = useId();
 
   return (
-    <Radio.Group
+    <RadioGroup
       appearance="segmented"
       className="shrink-0"
       disabled={disabled}
@@ -121,7 +122,7 @@ const PolicySegmentedControl = ({
       {ACTION_OPTIONS.map((option) => (
         <Radio.Item key={option} label={ACTION_LABELS[option]} value={option} />
       ))}
-    </Radio.Group>
+    </RadioGroup>
   );
 };
 

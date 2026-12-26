@@ -1,4 +1,4 @@
-import { Banner, Button, Input, Radio, Switch } from "@cloudflare/kumo";
+import { Banner, Button, Input, Switch } from "@cloudflare/kumo";
 import {
   AddressVerificationVendorSchema,
   MAX_CREDENTIAL_LENGTH,
@@ -23,6 +23,7 @@ import { WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { CardRadioGroup, Radio, RadioGroup } from "../layout/radio.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -130,7 +131,7 @@ const BinaryPolicyControl = <T extends string>({
   const groupName = useId();
 
   return (
-    <Radio.Group
+    <RadioGroup
       appearance="segmented"
       className="shrink-0"
       disabled={disabled}
@@ -152,7 +153,7 @@ const BinaryPolicyControl = <T extends string>({
           value={option.value}
         />
       ))}
-    </Radio.Group>
+    </RadioGroup>
   );
 };
 
@@ -467,9 +468,7 @@ const DisconnectedAddressVerificationBody = ({
           noValidate
           onSubmit={handleConnect}
         >
-          <Radio.Group
-            appearance="card"
-            controlPosition="start"
+          <CardRadioGroup
             disabled={connect.isPending}
             legend="Verification provider"
             onValueChange={handleVendorChange}
@@ -487,7 +486,7 @@ const DisconnectedAddressVerificationBody = ({
                 />
               );
             })}
-          </Radio.Group>
+          </CardRadioGroup>
           <div className="flex flex-col gap-1.5">
             <label
               className="text-sm font-medium text-kumo-strong"

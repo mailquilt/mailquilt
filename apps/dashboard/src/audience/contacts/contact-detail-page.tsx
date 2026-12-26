@@ -5,7 +5,6 @@ import {
   DropdownMenu,
   InlineCopyText,
   LinkButton,
-  Tabs,
 } from "@cloudflare/kumo";
 import {
   hasRole,
@@ -54,6 +53,7 @@ import {
 } from "../../layout/empty-state.tsx";
 import { PageFrame } from "../../layout/page-frame.tsx";
 import { PageAreaLoading } from "../../layout/page-states.tsx";
+import { UnderlineTabs } from "../../layout/tabs.tsx";
 import { useConfirmationToast, useProblemToast } from "../../layout/toast.tsx";
 import {
   UnsavedChangesDialog,
@@ -1492,41 +1492,17 @@ const ContactDetailContent = ({
           </div>
         </dl>
 
-        <div
-          className="mq-settings-tabs relative isolate"
-          ref={tabsContainerRef}
-        >
-          <Tabs
-            indicatorClassName="mq-tabs-indicator"
-            listClassName="h-auto min-h-10 gap-3 overflow-x-auto overflow-y-hidden whitespace-nowrap pb-0"
-            onValueChange={(value) => {
-              if (isContactDetailTab(value)) {
-                setActiveTab(value);
-              }
-            }}
-            tabs={tabs.map((tab) => ({
-              ...tab,
-              className:
-                "min-h-10 px-1.5 py-2 text-base hover:bg-transparent focus-visible:ring-inset aria-selected:hover:bg-transparent",
-            }))}
-            value={activeTab}
-            variant="underline"
-          />
-          {scrollOverflow.canScrollLeft ? (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-0 bottom-[1px] left-0 z-10 w-8 bg-linear-to-r from-kumo-base to-transparent"
-              data-scroll-fade="left"
-            />
-          ) : null}
-          {scrollOverflow.canScrollRight ? (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-0 right-0 bottom-[1px] z-10 w-8 bg-linear-to-r from-transparent to-kumo-base"
-              data-scroll-fade="right"
-            />
-          ) : null}
-        </div>
+        <UnderlineTabs
+          containerRef={tabsContainerRef}
+          onValueChange={(value) => {
+            if (isContactDetailTab(value)) {
+              setActiveTab(value);
+            }
+          }}
+          scrollFade={scrollOverflow}
+          tabs={tabs}
+          value={activeTab}
+        />
 
         <div
           aria-labelledby={`${tabsId}-tab-${activeTab}`}

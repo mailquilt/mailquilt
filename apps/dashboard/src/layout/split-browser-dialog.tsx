@@ -206,7 +206,12 @@ const DesktopWideLayout = ({
       <div className="flex shrink-0 items-center justify-between gap-3 border-t border-kumo-hairline bg-kumo-base px-5 py-3">
         <div className="min-w-0 flex-1">{desktopFooterLeft}</div>
         <div className="flex shrink-0 items-center gap-2">
-          <Dialog.Close disabled={busy} render={<Button variant="secondary" />}>
+          <Dialog.Close
+            disabled={busy}
+            render={
+              <Button className="pointer-coarse:h-11" variant="secondary" />
+            }
+          >
             Cancel
           </Dialog.Close>
           {desktopFooterAction}
@@ -299,7 +304,12 @@ const DesktopCompactLayout = ({
       <div className="flex shrink-0 items-center justify-between gap-3 border-t border-kumo-hairline bg-kumo-base px-5 py-3">
         <div className="min-w-0 flex-1">{desktopFooterLeft}</div>
         <div className="flex shrink-0 items-center gap-2">
-          <Dialog.Close disabled={busy} render={<Button variant="secondary" />}>
+          <Dialog.Close
+            disabled={busy}
+            render={
+              <Button className="pointer-coarse:h-11" variant="secondary" />
+            }
+          >
             Cancel
           </Dialog.Close>
           {desktopFooterAction}
@@ -527,7 +537,7 @@ export const SplitBrowserDialog = ({
                 disabled={busy}
                 render={
                   <Button
-                    className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
+                    className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11"
                     variant="secondary"
                   />
                 }

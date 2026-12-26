@@ -1,4 +1,3 @@
-import { Radio } from "@cloudflare/kumo";
 import { SmtpSecuritySchema } from "@repo/domain";
 import type {
   OrganizationId,
@@ -9,6 +8,7 @@ import { Schema } from "effect";
 
 import { PasswordField } from "../../auth/password-field.tsx";
 import { FormField } from "../../forms/form-field.tsx";
+import { CardRadioGroup, Radio } from "../../layout/radio.tsx";
 import type {
   DiscoveredSendingDomain,
   SesSetupSessionFailure,
@@ -214,9 +214,7 @@ export const SmtpSections = ({
       </div>
       <form.Field listeners={serverListeners} name="security">
         {(field) => (
-          <Radio.Group
-            appearance="card"
-            controlPosition="start"
+          <CardRadioGroup
             legend="Encryption"
             onValueChange={(value) => {
               const security =
@@ -240,7 +238,7 @@ export const SmtpSections = ({
                 value={option.value}
               />
             ))}
-          </Radio.Group>
+          </CardRadioGroup>
         )}
       </form.Field>
     </Part>

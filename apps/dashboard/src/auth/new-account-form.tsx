@@ -102,7 +102,7 @@ export const NewAccountForm = ({
       <BusyButton
         busy={busy}
         busyLabel={busyLabel}
-        className="mt-1 w-full justify-center max-sm:h-11"
+        className="mt-1 w-full justify-center max-sm:h-11 pointer-coarse:h-11"
         type="submit"
         variant="primary"
       >

@@ -1,11 +1,4 @@
-import {
-  Banner,
-  Button,
-  Checkbox,
-  LayerCard,
-  Link,
-  Radio,
-} from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, LayerCard, Link } from "@cloudflare/kumo";
 import {
   API_KEY_SCOPES,
   ApiKeyName,
@@ -56,6 +49,7 @@ import { BusyButton } from "../layout/busy-button.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -451,9 +445,7 @@ const InviteMemberDialog = ({
                 >
                   Role
                 </span>
-                <Radio.Group
-                  appearance="card"
-                  controlPosition="start"
+                <CardRadioGroup
                   onValueChange={(value) =>
                     field.handleChange(
                       Schema.decodeUnknownSync(RoleSchema)(value)
@@ -477,7 +469,7 @@ const InviteMemberDialog = ({
                     label="Owner"
                     value="owner"
                   />
-                </Radio.Group>
+                </CardRadioGroup>
               </div>
             )}
           </form.Field>

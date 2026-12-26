@@ -7,7 +7,6 @@ import {
   LayerCard,
   Link,
   LinkButton,
-  Radio,
   Switch,
 } from "@cloudflare/kumo";
 import {
@@ -69,6 +68,7 @@ import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import { AccountContext } from "../layout/session-gates.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
@@ -152,9 +152,7 @@ const SignUpSection = ({
           }
         }}
       >
-        <Radio.Group
-          appearance="card"
-          controlPosition="start"
+        <CardRadioGroup
           onValueChange={(value) => {
             if (update.isError) {
               update.reset();
@@ -175,7 +173,7 @@ const SignUpSection = ({
             label="Anyone with the address"
             value="open"
           />
-        </Radio.Group>
+        </CardRadioGroup>
         <output className="block empty:hidden">
           {chosen === "open" && !systemMailerConfigured ? (
             <Banner
