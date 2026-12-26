@@ -8,6 +8,7 @@ import type {
   TemplateDraft,
   TemplateFormat,
   TemplateId,
+  TemplateImportRequest,
   TemplateNotFound,
   TemplatePage,
   TemplateRevisionConflict,
@@ -20,11 +21,13 @@ import type {
 } from "@repo/domain";
 import {
   campaignHtmlBytes,
+  importTemplateSource,
   InvalidTemplateContent,
   MAX_TEMPLATE_CONTENT_BYTES,
   MAX_TEMPLATE_TEXT_BYTES,
   normalizeTemplateVariables,
   TemplateDocument,
+  TemplateImportResult,
   templateContentBytes,
 } from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
@@ -392,6 +395,54 @@ export const rollbackTemplateVersion = (
       expectedRevision: request.expectedRevision,
       note: request.note ?? null,
       publish: request.publish ?? false,
+    });
+  });
+
+/**
+ * Sanitizes and converts legacy Mailchimp, Klaviyo, or generic HTML/MJML
+ * template source into Mailquilt's safe Liquid format. When `dryRun` is true,
+ * returns the conversion report without creating a Template; otherwise creates
+ * a draft Template via `createTemplate` and returns both `{ template, report }`.
+ */
+export const importTemplate = (request: typeof TemplateImportRequest.Type) =>
+  Effect.gen(function* importOrganizationTemplate() {
+    const outcome = importTemplateSource({
+      compiledHtml: request.compiledHtml,
+      format: request.format,
+      name: request.name,
+      platform: request.platform,
+      source: request.source,
+      subject: request.subject,
+    });
+
+    if (!outcome.ok) {
+      return yield* new InvalidTemplateContent({ detail: outcome.detail });
+    }
+
+    const { report } = outcome;
+
+    const draft = {
+      format: report.format,
+      html: report.html,
+      mjml: report.mjml,
+      name: report.name,
+      subject: report.subject,
+    };
+
+    if (request.dryRun === true) {
+      yield* normalizeTemplateDraft(draft);
+
+      return new TemplateImportResult({
+        report,
+        template: null,
+      });
+    }
+
+    const created = yield* createTemplate(draft);
+
+    return new TemplateImportResult({
+      report,
+      template: created,
     });
   });
 

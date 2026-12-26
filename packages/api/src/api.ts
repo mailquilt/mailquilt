@@ -86,6 +86,10 @@ const CONTENT_API_BODY_ROUTES: readonly {
 }[] = [
   { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/templates$/u },
   {
+    method: "POST",
+    pattern: /^\/api\/organizations\/[^/]+\/templates\/import$/u,
+  },
+  {
     method: "PUT",
     pattern: /^\/api\/organizations\/[^/]+\/templates\/[^/]+$/u,
   },

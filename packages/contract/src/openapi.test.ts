@@ -113,6 +113,7 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["templates.createCampaign", ["campaigns:write"]],
   ["templates.get", ["templates:read", "campaigns:read"]],
   ["templates.getVersion", ["templates:read", "campaigns:read"]],
+  ["templates.import", ["templates:write", "campaigns:write"]],
   ["templates.list", ["templates:read", "campaigns:read"]],
   ["templates.listVersions", ["templates:read", "campaigns:read"]],
   ["templates.publish", ["templates:write", "campaigns:write"]],

@@ -6,6 +6,8 @@ import {
   Template,
   TemplateDraft,
   TemplateIdSchema,
+  TemplateImportRequest,
+  TemplateImportResult,
   TemplatePage,
   TemplateUpdateDraft,
   TemplateVersion,
@@ -79,6 +81,25 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
       payload: TemplateDraft,
       success: Template.pipe(HttpApiSchema.status(201)),
     })
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "import",
+      "/organizations/:organizationId/templates/import",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          InvalidTemplateContentError,
+        ],
+        params: organizationParams,
+        payload: TemplateImportRequest,
+        success: TemplateImportResult,
+      }
+    )
   )
   .add(
     HttpApiEndpoint.get(

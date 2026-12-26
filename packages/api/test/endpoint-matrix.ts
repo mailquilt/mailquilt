@@ -1433,6 +1433,21 @@ export const ENDPOINT_MATRIX = {
       }),
     scopes: [],
   },
+  "POST /api/organizations/:organizationId/templates/import": {
+    access: "api-key",
+    anyOfScopes: ["templates:write", "campaigns:write"],
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.templates.import({
+        params: { organizationId },
+        payload: {
+          dryRun: true,
+          format: "html",
+          source: "<p>Hello *|FNAME|*</p>",
+        },
+      }),
+    scopes: [],
+  },
   "POST /api/organizations/:organizationId/templates/:templateId/publish": {
     access: "api-key",
     anyOfScopes: ["templates:write", "campaigns:write"],

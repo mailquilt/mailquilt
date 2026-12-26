@@ -21,6 +21,7 @@ import { SquareChip } from "../brand/quilt-block.tsx";
 import {
   CopyIcon,
   DotsThreeIcon,
+  FileArrowUpIcon,
   PencilSimpleIcon,
   PlusIcon,
   TrashIcon,
@@ -34,6 +35,7 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { oneCursor } from "../search-in-url.ts";
+import { ImportTemplateDialog } from "./import-template-dialog.tsx";
 import { StarterBrowserDialog } from "./starter-browser.tsx";
 import type { TemplateSearch } from "./template-search.ts";
 import { TemplateStatusLabel } from "./template-status.tsx";
@@ -301,10 +303,12 @@ export const TemplatesPage = ({
   const navigate = useNavigate();
   const toast = useConfirmationToast();
   const deleteDialog = useDialog();
+  const importDialog = useDialog();
   const starterDialog = useDialog();
   const { setOpen: setStarterOpen } = starterDialog;
   const isFirstLoad = loadingFirstTime(page);
   const newTemplateRef = useRef<HTMLAnchorElement>(null);
+  const importTemplateRef = useRef<HTMLButtonElement>(null);
   const browseStartersRef = useRef<HTMLButtonElement>(null);
   const deleteTriggerRef = useRef<HTMLElement | null>(null);
   const [deleting, setDeleting] = useState<TemplateSummary | null>(null);
@@ -365,6 +369,17 @@ export const TemplatesPage = ({
   const count = failed ? undefined : page.data?.total;
   const totalCapped = !failed && page.data?.totalCapped === true;
 
+  const importButton = (
+    <Button
+      icon={FileArrowUpIcon}
+      onClick={() => importDialog.setOpen(true)}
+      ref={importTemplateRef}
+      variant="secondary"
+    >
+      Import HTML / MJML
+    </Button>
+  );
+
   const browseStartersButton = (
     <Button
       onClick={() => starterDialog.setOpen(true)}
@@ -406,6 +421,7 @@ export const TemplatesPage = ({
             <>
               {newButton}
               {browseStartersButton}
+              {importButton}
             </>
           }
           description="Design reusable emails in the visual Mailquilt editor, MJML, or raw HTML. Creating a campaign from a template copies its content so later edits never touch past campaigns."
@@ -446,6 +462,7 @@ export const TemplatesPage = ({
         actions={
           count === undefined || count === 0 ? undefined : (
             <>
+              {importButton}
               {browseStartersButton}
               {newButton}
             </>
@@ -460,6 +477,23 @@ export const TemplatesPage = ({
         }
       />
       {body}
+      <ImportTemplateDialog
+        finalFocus={importTemplateRef}
+        key={importDialog.key}
+        onExited={importDialog.handleExited}
+        onImported={(created) => {
+          toast.add({
+            title: `Imported “${created.name}” as a draft template.`,
+          });
+          void navigate({
+            params: { templateId: created.id },
+            to: "/templates/$templateId",
+          });
+        }}
+        onOpenChange={importDialog.handleOpenChange}
+        open={importDialog.open}
+        organization={organization}
+      />
       <StarterBrowserDialog
         finalFocus={browseStartersRef}
         initialParam={search.starters}
