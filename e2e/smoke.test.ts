@@ -198,7 +198,9 @@ const sendCampaign = async (page: Page) => {
     .getByRole("button", { name: "Send now" })
     .click();
 
-  await expect(page.getByText(/^Sent$/u)).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page.getByRole("strong").filter({ hasText: /^Sent$/u })
+  ).toBeVisible({ timeout: 30_000 });
 };
 
 test("sets up an install, sends a Campaign to a subscribed Contact, and delivers it to Mailpit", async ({
