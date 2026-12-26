@@ -142,9 +142,47 @@ export type TypedContactFieldValue =
   | { readonly type: "date"; readonly value: string }
   | { readonly type: "boolean"; readonly value: boolean };
 
+const isContactFieldKey = Schema.is(ContactFieldKey);
+
+const normalizeContactFieldRecordKeys = <V>(
+  record: Readonly<Record<string, V>>
+) =>
+  Object.fromEntries(
+    Object.entries(record).map(([key, value]) => [
+      key.trim().toLowerCase(),
+      value,
+    ])
+  );
+
+/**
+ * Builds a strict `Schema.Record` keyed by `ContactFieldKey` that trims and
+ * lowercases keys on decode while rejecting invalid, reserved, or NUL keys on
+ * decode, `Schema.is`, and encode (never silently stripping them).
+ */
+export const contactFieldRecordSchema = <A>(
+  valueSchema: Schema.Codec<A, A, never, never>
+) =>
+  Schema.Record(Schema.String, valueSchema).pipe(
+    Schema.decodeTo(
+      Schema.Record(Schema.String, valueSchema).check(
+        Schema.makeFilter(
+          (record) =>
+            Object.keys(record).every((key) => isContactFieldKey(key)),
+          {
+            message:
+              "Start with a letter and use only lowercase letters, numbers and underscores.",
+          }
+        )
+      ),
+      SchemaTransformation.transform({
+        decode: normalizeContactFieldRecordKeys,
+        encode: (record) => record,
+      })
+    )
+  );
+
 /** A Contact's set custom field values, keyed by each field's `key`. */
-export const ContactFieldsSchema = Schema.Record(
-  ContactFieldKey,
+export const ContactFieldsSchema = contactFieldRecordSchema(
   ContactFieldValueSchema
 );
 
@@ -154,8 +192,7 @@ export type ContactFields = typeof ContactFieldsSchema.Type;
  * Custom field values supplied when creating or updating a Contact. Passing
  * `null` clears that field; omitting a key on update leaves it unchanged.
  */
-export const ContactFieldsInput = Schema.Record(
-  ContactFieldKey,
+export const ContactFieldsInput = contactFieldRecordSchema(
   Schema.NullOr(ContactFieldValueSchema)
 );
 

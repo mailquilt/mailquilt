@@ -21,6 +21,7 @@ import { SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 
 import { Database } from "../database.ts";
+import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
 import {
   accounts,
@@ -48,9 +49,8 @@ const decodePendingInvitations = Schema.decodeUnknownEffect(
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
 
-const decodeTrackingDomainCheck = Schema.decodeUnknownEffect(
-  Schema.toCodecJson(TrackingDomainCheck)
-);
+const { decode: decodeTrackingDomainCheck } =
+  makeJsonbCodec(TrackingDomainCheck);
 
 interface InvitationRow {
   readonly id: string;

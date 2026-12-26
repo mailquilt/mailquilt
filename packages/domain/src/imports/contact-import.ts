@@ -2,9 +2,9 @@ import { Schema } from "effect";
 
 import { AddressVerificationVendorSchema } from "../address-checks/integration.ts";
 import {
-  ContactFieldKey,
-  MAX_CONTACT_FIELD_TEXT_LENGTH,
+  contactFieldRecordSchema,
   isValidIsoDate,
+  MAX_CONTACT_FIELD_TEXT_LENGTH,
 } from "../contacts/contact-field.ts";
 import type {
   ContactFieldType,
@@ -125,10 +125,14 @@ export const ContactImportColumnIndex = Schema.Int.check(
   Schema.isLessThan(MAX_CSV_IMPORT_COLUMNS)
 );
 
+const ContactImportMappingFieldsSchema = contactFieldRecordSchema(
+  ContactImportColumnIndex
+);
+
 const ContactImportMappingInputSchema = Schema.Struct({
   attributesColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
   emailColumn: ContactImportColumnIndex,
-  fields: Schema.Record(ContactFieldKey, ContactImportColumnIndex),
+  fields: ContactImportMappingFieldsSchema,
   tagsColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
 });
 
@@ -146,7 +150,7 @@ export type ContactImportMappingInput =
 export const ContactImportMappingSchema = Schema.Struct({
   attributesColumn: Schema.NullOr(ContactImportColumnIndex),
   emailColumn: ContactImportColumnIndex,
-  fields: Schema.Record(ContactFieldKey, ContactImportColumnIndex),
+  fields: ContactImportMappingFieldsSchema,
   tagsColumn: Schema.NullOr(ContactImportColumnIndex),
 });
 

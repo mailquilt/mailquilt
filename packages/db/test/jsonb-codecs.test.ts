@@ -1,0 +1,528 @@
+import { assert, describe, it } from "@effect/vitest";
+import {
+  AddressCheckSettingsSchema,
+  AddressVerificationSettingsSchema,
+  ContactImport,
+  ContactImportMappingSchema,
+  DEFAULT_ADDRESS_CHECK_SETTINGS,
+  DEFAULT_ADDRESS_VERIFICATION_SETTINGS,
+  DomainName,
+  EMPTY_CONTACT_IMPORT_PREVIEW_SUMMARY,
+  EMPTY_INCOMING_WEBHOOK_MAPPING,
+  EventProperties,
+  IncomingWebhookMappingSchema,
+  ListIdSchema,
+  MailgunTarget,
+  PostmarkTarget,
+  SegmentDefinitionSchema,
+  SmtpServer,
+  StepIdSchema,
+  SystemMailerSesAccount,
+  TagIdSchema,
+  TemplateDocument,
+} from "@repo/domain";
+import { getTableConfig } from "drizzle-orm/pg-core";
+import { DateTime, Effect, Schema } from "effect";
+
+import { makeJsonbCodec } from "../src/helpers/jsonb-codec.ts";
+import {
+  decodeAutomationDefinition,
+  decodeAutomationSteps,
+  decodeAutomationTrigger,
+  decodeAutomationTriggerContext,
+  encodeAutomationDefinitionJson,
+  encodeAutomationStepsJson,
+  encodeAutomationTriggerContextJson,
+  encodeAutomationTriggerJson,
+} from "../src/repositories/automations/shared.ts";
+import {
+  decodeTrackingDomainCheck,
+  encodeTrackingDomainCheck,
+} from "../src/repositories/organizations.ts";
+import {
+  decodeStoredMailgunAccountJson,
+  decodeStoredPostmarkAccountJson,
+  decodeStoredSendGridAccountJson,
+  decodeStoredSesAccountJson,
+  encodeAccount,
+  encodeMailgunAccount,
+  encodePostmarkAccount,
+  encodeSendGridAccount,
+} from "../src/repositories/provider-connections.ts";
+import {
+  decodeSendingDomainCheckJson,
+  encodeSendingDomainCheckJson,
+} from "../src/repositories/sending-domains.ts";
+import * as schema from "../src/schema.ts";
+
+const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
+const TAG_ID = TagIdSchema.make("tag_01h455vb4pex5vsknk084sn02q");
+const TIMESTAMP = DateTime.makeUnsafe("2026-12-30T12:00:00.000Z");
+const TIMESTAMP_ISO = "2026-12-30T12:00:00.000Z";
+
+const parseJson = (serialized: string) =>
+  Schema.decodeUnknownSync(Schema.Json)(JSON.parse(serialized));
+
+const roundTripViaJson = <A>(
+  encode: (value: A) => Effect.Effect<Schema.Json, unknown>,
+  decode: (wire: Schema.Json) => Effect.Effect<A, unknown>,
+  sample: A
+) =>
+  Effect.gen(function* runRoundTrip() {
+    const encoded = yield* encode(sample);
+    const wire = parseJson(JSON.stringify(encoded));
+    const decoded = yield* decode(wire);
+
+    assert.deepStrictEqual(decoded, sample);
+
+    return encoded;
+  });
+
+const roundTripSchema = <A, E>(
+  targetSchema: Schema.Codec<A, E, never, never>,
+  sample: A
+) => {
+  const codec = makeJsonbCodec(targetSchema);
+
+  return roundTripViaJson(codec.encode, codec.decode, sample);
+};
+
+interface JsonbColumnEntry {
+  readonly roundTrip: Effect.Effect<void, unknown>;
+}
+
+const sampleTrackingDomainCheck = {
+  checkedAt: TIMESTAMP,
+  cnameTarget: "track.mailquilt.example",
+  dnsHost: "cloudflare" as const,
+  dnsZoneApex: DomainName.make("acme.example"),
+  foundTargets: ["track.mailquilt.example"],
+  problem: null,
+  status: "verified" as const,
+};
+
+const sampleSendingDomainCheck = {
+  checkedAt: TIMESTAMP,
+  dkim: [
+    {
+      name: "s1._domainkey.acme.example",
+      problem: null,
+      selector: "s1",
+      status: "pass" as const,
+    },
+  ] as const,
+  dmarc: {
+    name: "_dmarc.acme.example",
+    policy: "reject" as const,
+    problem: null,
+    record: "v=DMARC1; p=reject",
+    status: "pass" as const,
+  },
+  dnsHost: "route53" as const,
+  dnsZoneApex: DomainName.make("acme.example"),
+  returnPath: {
+    aligned: true,
+    hasMx: true,
+    name: "mail.acme.example",
+    status: "pass" as const,
+  },
+  spf: {
+    name: "acme.example",
+    problem: null,
+    record: "v=spf1 include:amazonses.com ~all",
+    status: "pass" as const,
+  },
+  status: "ready" as const,
+};
+
+const sampleAutomationDefinition = {
+  entryStepId: StepIdSchema.make("wait_until_1"),
+  steps: [
+    {
+      id: StepIdSchema.make("wait_until_1"),
+      kind: "wait" as const,
+      nextStepId: StepIdSchema.make("send_1"),
+      schedule: {
+        kind: "until" as const,
+        until: TIMESTAMP,
+      },
+    },
+    {
+      document: null,
+      fromEmail: "news@example.com",
+      fromName: "Acme",
+      html: "<p>Hello</p>",
+      id: StepIdSchema.make("send_1"),
+      kind: "send" as const,
+      nextStepId: null,
+      providerConnectionId: null,
+      replyTo: null,
+      subject: "Welcome",
+      text: null,
+      trackClicks: false,
+      trackOpens: false,
+    },
+  ],
+  trigger: {
+    kind: "list_joined" as const,
+    listId: LIST_ID,
+    reEntry: "once" as const,
+  },
+};
+
+const JSONB_COLUMN_REGISTRY = {
+  "automation_runs.trigger_context": {
+    roundTrip: Effect.asVoid(
+      roundTripViaJson(
+        encodeAutomationTriggerContextJson,
+        decodeAutomationTriggerContext,
+        {
+          eventName: "signed_up",
+          eventProperties: { plan: "pro", seats: 3 },
+          kind: "event_recorded",
+        }
+      )
+    ),
+  },
+  "automation_versions.steps": {
+    roundTrip: Effect.gen(function* checkAutomationSteps() {
+      const encoded = yield* roundTripViaJson(
+        encodeAutomationStepsJson,
+        decodeAutomationSteps,
+        sampleAutomationDefinition.steps
+      );
+
+      assert.isTrue(JSON.stringify(encoded).includes(TIMESTAMP_ISO));
+    }),
+  },
+  "automation_versions.trigger": {
+    roundTrip: Effect.asVoid(
+      roundTripViaJson(encodeAutomationTriggerJson, decodeAutomationTrigger, {
+        kind: "tag_added",
+        reEntry: "when_not_active",
+        tagId: TAG_ID,
+      })
+    ),
+  },
+  "automations.draft_definition": {
+    roundTrip: Effect.gen(function* checkAutomationDefinition() {
+      const encoded = yield* roundTripViaJson(
+        encodeAutomationDefinitionJson,
+        decodeAutomationDefinition,
+        sampleAutomationDefinition
+      );
+
+      assert.isTrue(JSON.stringify(encoded).includes(TIMESTAMP_ISO));
+    }),
+  },
+  "contact_events.properties": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(EventProperties, {
+        active: true,
+        amount: 49.95,
+        coupon: null,
+        plan: "pro",
+      })
+    ),
+  },
+  "contact_import_rows.values": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.Array(Schema.String), [
+        "ada@example.com",
+        "Acme",
+        "pro",
+      ])
+    ),
+  },
+  "contact_imports.headers": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.Array(Schema.String), ["email", "company", "plan"])
+    ),
+  },
+  "contact_imports.list_ids": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.Array(ListIdSchema), [LIST_ID])
+    ),
+  },
+  "contact_imports.mapping": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.NullOr(ContactImportMappingSchema), {
+        attributesColumn: null,
+        emailColumn: 0,
+        fields: { company: 1 },
+        tagsColumn: 2,
+      })
+    ),
+  },
+  "contact_imports.preview_summary": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(ContactImport.fields.previewSummary, {
+        ...EMPTY_CONTACT_IMPORT_PREVIEW_SUMMARY,
+        detectedTagCount: 2,
+        sampleTags: ["vip", "founder"],
+        subscribed: 10,
+      })
+    ),
+  },
+  "contact_imports.sample_rows": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.Array(Schema.Array(Schema.String)), [
+        ["ada@example.com", "Acme"],
+      ])
+    ),
+  },
+  "contact_imports.source_files": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(ContactImport.fields.sourceFiles, [
+        {
+          disposition: "subscribed",
+          name: "subscribed_members.csv",
+          rowCount: 10,
+        },
+      ])
+    ),
+  },
+  "incoming_webhook_samples.headers_scrubbed": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.Record(Schema.String, Schema.String), {
+        "content-type": "application/json",
+        "x-signature": "[redacted]",
+      })
+    ),
+  },
+  "incoming_webhook_samples.payload": {
+    roundTrip: Effect.sync(() => {
+      const sample = {
+        data: { email: "ada@example.com", tags: ["vip"] },
+        ok: true,
+      };
+
+      assert.deepStrictEqual(parseJson(JSON.stringify(sample)), sample);
+    }),
+  },
+  "incoming_webhooks.mapping": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(IncomingWebhookMappingSchema, {
+        ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+        customFields: { company: "data.company" },
+        emailPath: "data.email",
+        listId: LIST_ID,
+        tagIds: [TAG_ID],
+      })
+    ),
+  },
+  "instance.system_mailer_settings": {
+    roundTrip: Effect.gen(function* checkSystemMailerSettings() {
+      yield* roundTripSchema(SystemMailerSesAccount, { region: "us-east-1" });
+      yield* roundTripSchema(MailgunTarget, {
+        domain: DomainName.make("mg.acme.example"),
+        region: "us",
+      });
+      yield* roundTripSchema(PostmarkTarget, {
+        messageStream: "outbound",
+        streamType: "transactional",
+      });
+      yield* roundTripSchema(SmtpServer, {
+        host: "smtp.example.com",
+        port: 587,
+        security: "starttls",
+      });
+    }),
+  },
+  "integrations.settings": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(
+        AddressVerificationSettingsSchema,
+        DEFAULT_ADDRESS_VERIFICATION_SETTINGS
+      )
+    ),
+  },
+  "organizations.address_check_settings": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(
+        AddressCheckSettingsSchema,
+        DEFAULT_ADDRESS_CHECK_SETTINGS
+      )
+    ),
+  },
+  "organizations.tracking_domain_last_check": {
+    roundTrip: Effect.gen(function* checkTrackingDomainLastCheck() {
+      const encoded = yield* roundTripViaJson(
+        encodeTrackingDomainCheck,
+        decodeTrackingDomainCheck,
+        sampleTrackingDomainCheck
+      );
+
+      assert.strictEqual(
+        Schema.is(Schema.Struct({ checkedAt: Schema.String }))(encoded),
+        true
+      );
+    }),
+  },
+  "provider_connections.settings": {
+    roundTrip: Effect.gen(function* checkProviderConnectionSettings() {
+      const sesAccount = {
+        authMode: "access-key" as const,
+        configurationSetName: "mailquilt-events",
+        region: "us-east-1",
+        roleArn: null,
+        snsConfirmedAt: TIMESTAMP,
+      };
+
+      const encodedSes = yield* roundTripViaJson(
+        encodeAccount,
+        decodeStoredSesAccountJson,
+        sesAccount
+      );
+
+      assert.strictEqual(
+        Schema.is(Schema.Struct({ snsConfirmedAt: Schema.String }))(encodedSes),
+        true
+      );
+
+      const legacySes = yield* decodeStoredSesAccountJson(
+        parseJson(JSON.stringify({ region: "eu-west-1" }))
+      );
+
+      assert.deepStrictEqual(legacySes, {
+        authMode: "access-key",
+        configurationSetName: null,
+        region: "eu-west-1",
+        roleArn: null,
+        snsConfirmedAt: null,
+      });
+
+      yield* roundTripViaJson(
+        encodeMailgunAccount,
+        decodeStoredMailgunAccountJson,
+        {
+          domain: DomainName.make("mg.acme.example"),
+          region: "eu",
+          webhookConfigured: true,
+        }
+      );
+
+      yield* roundTripViaJson(
+        encodePostmarkAccount,
+        decodeStoredPostmarkAccountJson,
+        {
+          messageStream: "broadcast",
+          streamType: "broadcast",
+          webhookConfigured: true,
+        }
+      );
+
+      yield* roundTripViaJson(
+        encodeSendGridAccount,
+        decodeStoredSendGridAccountJson,
+        {
+          webhookConfigured: true,
+          webhookId: "wh_123",
+        }
+      );
+
+      yield* roundTripSchema(SmtpServer, {
+        host: "smtp.example.com",
+        port: 587,
+        security: "starttls",
+      });
+    }),
+  },
+  "segments.definition": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(SegmentDefinitionSchema, {
+        match: "all",
+        rules: [
+          { kind: "opted_out", operator: "eq", value: false },
+          {
+            kind: "group",
+            match: "any",
+            rules: [
+              { kind: "tag", operator: "has", tagId: TAG_ID },
+              {
+                kind: "list_subscription",
+                listId: LIST_ID,
+                operator: "subscribed",
+              },
+            ],
+          },
+        ],
+      })
+    ),
+  },
+  "sending_domains.last_check": {
+    roundTrip: Effect.gen(function* checkSendingDomainLastCheck() {
+      const encoded = yield* roundTripViaJson(
+        encodeSendingDomainCheckJson,
+        decodeSendingDomainCheckJson,
+        sampleSendingDomainCheck
+      );
+
+      assert.strictEqual(
+        Schema.is(Schema.Struct({ checkedAt: Schema.String }))(encoded),
+        true
+      );
+
+      const {
+        dnsHost: _,
+        dnsZoneApex: __,
+        ...legacyWire
+      } = sampleSendingDomainCheck;
+
+      const decodedLegacy = yield* decodeSendingDomainCheckJson(
+        parseJson(
+          JSON.stringify({
+            ...legacyWire,
+            checkedAt: TIMESTAMP_ISO,
+          })
+        )
+      );
+
+      assert.strictEqual(decodedLegacy.dnsHost, "unknown");
+      assert.isNull(decodedLegacy.dnsZoneApex);
+    }),
+  },
+  "templates.document": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.NullOr(TemplateDocument), {
+        blocks: [{ id: "b1", text: "Welcome", type: "text" }],
+        version: 1,
+      })
+    ),
+  },
+} satisfies Readonly<Record<string, JsonbColumnEntry>>;
+
+const discoverSchemaJsonbColumns = () => {
+  const columns: string[] = [];
+
+  for (const table of Object.values(schema)) {
+    const config = getTableConfig(table);
+
+    for (const column of config.columns) {
+      if (column.columnType === "PgJsonb") {
+        columns.push(`${config.name}.${column.name}`);
+      }
+    }
+  }
+
+  return columns.toSorted();
+};
+
+describe("Postgres JSONB column codec registry", () => {
+  it("registers every jsonb column declared in packages/db/src/schema.ts", () => {
+    const discovered = discoverSchemaJsonbColumns();
+    const registered = Object.keys(JSONB_COLUMN_REGISTRY).toSorted();
+
+    assert.isAbove(discovered.length, 0);
+    assert.deepStrictEqual(registered, discovered);
+  });
+
+  it.effect(
+    "round-trips every registered jsonb column codec through JSON.parse(JSON.stringify(...))",
+    () =>
+      Effect.forEach(
+        Object.entries(JSONB_COLUMN_REGISTRY),
+        ([, entry]) => entry.roundTrip
+      )
+  );
+});

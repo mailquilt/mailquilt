@@ -85,6 +85,11 @@ const confirmSend = async () => {
   return dialog;
 };
 
+const confirmSendAndClose = async () => {
+  await confirmSend();
+  await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+};
+
 const answering = (...answers: readonly object[]) => {
   let asked = 0;
 
@@ -173,10 +178,9 @@ describe("one campaign's page", () => {
     );
     renderPage();
 
-    await confirmSend();
+    await confirmSendAndClose();
 
     await expect.poll(statusLine).toContain("Sending to 3 contacts since");
-    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
     expect(sends).toBe(1);
     expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
 
@@ -379,10 +383,9 @@ describe("one campaign's page", () => {
       );
       renderPage();
 
-      await confirmSend();
+      await confirmSendAndClose();
 
       await expect(screen.findByText(title)).resolves.toBeDefined();
-      await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
 
       const sendNow = screen.queryByRole<HTMLButtonElement>("button", {
         name: "Send now",
@@ -409,12 +412,11 @@ describe("one campaign's page", () => {
     );
     renderPage();
 
-    await confirmSend();
+    await confirmSendAndClose();
 
     await expect(
       screen.findByRole("heading", { name: "This campaign isn’t here" })
     ).resolves.toBeDefined();
-    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
     expect(
       screen.getByRole("link", { name: "Go to Campaigns" }).getAttribute("href")
@@ -563,11 +565,10 @@ describe("one campaign's page", () => {
     const queryClient = createTestQueryClient();
     renderPage(organization, queryClient);
 
-    await confirmSend();
+    await confirmSendAndClose();
     await expect(
       screen.findByText("No one to send to yet")
     ).resolves.toBeDefined();
-    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
 
     await queryClient.invalidateQueries({ refetchType: "none" });
     act(() => {
@@ -649,12 +650,11 @@ describe("one campaign's page", () => {
     );
     renderWithOrganizations(<AddressAddedLater />);
 
-    await confirmSend();
+    await confirmSendAndClose();
 
     await expect(
       screen.findByText("Add a postal address before sending")
     ).resolves.toBeDefined();
-    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Address added elsewhere" })
@@ -739,12 +739,11 @@ describe("one campaign's page", () => {
     );
     renderPage();
 
-    await confirmSend();
+    await confirmSendAndClose();
 
     await expect(
       screen.findByText("Sending for this organization is suspended")
     ).resolves.toBeDefined();
-    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty(
       "disabled",
       true
@@ -823,13 +822,12 @@ describe("one campaign's page", () => {
       { queryClient }
     );
 
-    await confirmSend();
+    await confirmSendAndClose();
     await Effect.runPromise(Deferred.await(refetched));
 
     await expect(
       screen.findByText("Add a tracking domain before sending")
     ).resolves.toBeDefined();
-    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
     expect(
       screen
         .getByRole("link", { name: "Set up tracking domain" })
@@ -887,13 +885,12 @@ describe("one campaign's page", () => {
       { queryClient }
     );
 
-    await confirmSend();
+    await confirmSendAndClose();
     await Effect.runPromise(Deferred.await(refetched));
 
     await expect(
       screen.findByText("Add a tracking domain before sending")
     ).resolves.toBeDefined();
-    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty(
       "disabled",
       true
@@ -1018,10 +1015,9 @@ describe("one campaign's page", () => {
     );
     renderPage(unverifiedOrg);
 
-    await confirmSend();
+    await confirmSendAndClose();
 
     await screen.findByText("Verify your tracking domain before sending");
-    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
 
     const refusedState = {
       actionHref: screen
