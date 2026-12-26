@@ -1,31 +1,45 @@
 import { Banner, Button, InlineCopyText } from "@cloudflare/kumo";
 import type {
+  OrganizationId,
   ProviderConnectionId,
   SendFailureReason,
   TemplateId,
+  TransactionalAttachmentMetadataValue,
   TransactionalMessage,
+  TransactionalMessageId,
   TransactionalMessageStatus,
 } from "@repo/domain";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { DateTime } from "effect";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
+import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
-import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
-import { WarningCircleIcon, XIcon } from "../icons/icons.tsx";
+import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
+import { LockSimpleIcon, WarningCircleIcon, XIcon } from "../icons/icons.tsx";
+import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { trapMobileInspectorTab } from "../layout/focus-trap.ts";
+import { useConfirmationToast } from "../layout/toast.tsx";
 import { MAX_BELOW_XL_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
+import {
+  useCancelTransactionalMessage,
+  useReplayTransactionalMessage,
+} from "./transactional-api.ts";
 
 /** Display labels for transactional delivery statuses. */
 export const TRANSACTIONAL_STATUS_LABELS: Record<
   TransactionalMessageStatus,
   string
 > = {
+  cancelled: "Cancelled",
   failed: "Failed",
   queued: "Queued",
+  sandbox: "Sandbox",
+  scheduled: "Scheduled",
   sending: "Sending",
   sent: "Sent",
 };
@@ -35,6 +49,10 @@ const TransactionalStatusBlock = ({
 }: {
   readonly status: TransactionalMessageStatus;
 }) => {
+  if (status === "scheduled") {
+    return <QuiltStatusBlock tone="slot-warn" />;
+  }
+
   if (status === "queued") {
     return <QuiltStatusBlock tone="slot" />;
   }
@@ -47,6 +65,10 @@ const TransactionalStatusBlock = ({
     return <QuiltStatusBlock tone="danger" />;
   }
 
+  if (status === "cancelled" || status === "sandbox") {
+    return <QuiltStatusBlock tone="grey" />;
+  }
+
   return <QuiltStatusBlock tone="ink" />;
 };
 
@@ -54,6 +76,25 @@ const formatDateTime = (value: DateTime.Utc | null) =>
   value === null
     ? "—"
     : DateTime.formatLocal(value, { dateStyle: "medium", timeStyle: "medium" });
+
+const formatAttachmentBytes = (bytes: number) => {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+
+  const kib = bytes / 1024;
+
+  if (kib < 1024) {
+    return `${kib < 10 ? kib.toFixed(1) : Math.round(kib)} KB`;
+  }
+
+  return `${(kib / 1024).toFixed(1)} MB`;
+};
+
+const formatRetentionSummary = (days: number) =>
+  days === 0
+    ? "0 days (immediate redact-on-delivery)"
+    : `${days} ${days === 1 ? "day" : "days"}`;
 
 /** Mailquilt 12x12 quilt block status indicator paired with the delivery status label. */
 export const TransactionalStatusLabel = ({
@@ -63,7 +104,9 @@ export const TransactionalStatusLabel = ({
 }) => (
   <span
     className={`inline-flex items-center gap-2 text-sm whitespace-nowrap ${
-      status === "queued" ? "text-kumo-subtle" : "text-kumo-strong"
+      status === "queued" || status === "cancelled" || status === "sandbox"
+        ? "text-kumo-subtle"
+        : "text-kumo-strong"
     }`}
   >
     <TransactionalStatusBlock status={status} />
@@ -101,7 +144,7 @@ const FailureRemediationLink = ({
   readonly reason: SendFailureReason | null;
 }) => {
   const linkClass =
-    "mt-1.5 inline-block font-medium underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus";
+    "mt-1.5 inline-flex min-h-6 items-center font-medium underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus";
 
   if (reason === "auth") {
     return (
@@ -161,7 +204,7 @@ const FailureBanner = ({
       : FAILURE_FALLBACKS[reason]);
 
   return (
-    <div className="mb-5">
+    <div className="mb-4">
       <Banner
         description={
           <div>
@@ -177,6 +220,160 @@ const FailureBanner = ({
         title={title}
         variant="error"
       />
+    </div>
+  );
+};
+
+const SandboxNotice = () => (
+  <div className="mb-4 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3.5 py-2.5 text-sm text-kumo-default">
+    <p className="font-medium text-kumo-strong">Sandbox dry-run</p>
+    <p className="mt-0.5 text-kumo-subtle">
+      Validated without sending through a provider or counting toward send
+      volume.
+    </p>
+  </div>
+);
+
+const BodyRedactedNotice = ({
+  message,
+}: {
+  readonly message: TransactionalMessage;
+}) => {
+  if (message.bodyRedactedAt === null) {
+    return null;
+  }
+
+  return (
+    <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3.5 py-2.5 text-sm text-kumo-default">
+      <LockSimpleIcon
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0 text-kumo-subtle"
+      />
+      <div className="min-w-0">
+        <p className="font-medium text-kumo-strong">Body redacted</p>
+        <p className="mt-0.5 text-kumo-subtle">
+          Rendered HTML, plain text, and attachments were cleared on{" "}
+          {formatDateTime(message.bodyRedactedAt)}.
+          {message.bodyRetentionDays === 0
+            ? " Immediate 0-day redact-on-delivery is enabled for this message."
+            : " Delivery metadata and bounce tracking are kept."}
+        </p>
+      </div>
+    </div>
+  );
+};
+
+const cancelErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t cancel this scheduled message. Check your connection, then try again.",
+    overrides: {
+      TransactionalMessageNotScheduled:
+        "This message is no longer scheduled and cannot be cancelled.",
+    },
+  });
+
+const replayErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t replay this message. Check your connection, then try again.",
+    overrides: {
+      RecipientSuppressed:
+        "A recipient on this message is suppressed from a bounce or complaint.",
+      TransactionalBodyRedacted:
+        "This message’s body was redacted and can no longer be replayed.",
+      TransactionalMessageNotFailed:
+        "Only failed transactional messages can be replayed.",
+    },
+  });
+
+const InspectorActions = ({
+  cancelButtonRef,
+  cancelPending,
+  message,
+  onOpenCancelDialog,
+  onSelectMessage,
+  organizationId,
+}: {
+  readonly cancelButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly cancelPending: boolean;
+  readonly message: TransactionalMessage;
+  readonly onOpenCancelDialog: (message: TransactionalMessage) => void;
+  readonly onSelectMessage: (messageId: TransactionalMessageId) => void;
+  readonly organizationId: OrganizationId;
+}) => {
+  const replayMutation = useReplayTransactionalMessage(organizationId);
+  const toasts = useConfirmationToast();
+
+  if (message.status !== "scheduled" && message.status !== "failed") {
+    return null;
+  }
+
+  if (message.status === "scheduled") {
+    return (
+      <div className="mb-5 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+            disabled={cancelPending}
+            onClick={() => {
+              onOpenCancelDialog(message);
+            }}
+            ref={cancelButtonRef}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Cancel schedule
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const redacted = message.bodyRedactedAt !== null;
+
+  return (
+    <div className="mb-5 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <BusyButton
+          busy={replayMutation.isPending}
+          busyLabel="Replaying…"
+          className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
+          disabled={redacted}
+          onClick={() => {
+            if (redacted || replayMutation.isPending) {
+              return;
+            }
+
+            replayMutation.mutate(message.id, {
+              onSuccess: (accepted) => {
+                toasts.add({ title: "Queued replay message" });
+                onSelectMessage(accepted.id);
+              },
+            });
+          }}
+          size="sm"
+          type="button"
+          variant={redacted ? "secondary" : "primary"}
+        >
+          Replay message
+        </BusyButton>
+      </div>
+
+      {redacted ? (
+        <p className="text-sm text-kumo-subtle">
+          Cannot replay because the message body was redacted.
+        </p>
+      ) : null}
+
+      {replayMutation.isError ? (
+        <Banner
+          role="alert"
+          title={replayErrorMessage(replayMutation.error)}
+          variant="error"
+        />
+      ) : null}
     </div>
   );
 };
@@ -205,6 +402,41 @@ const CopyableId = ({
   </div>
 );
 
+const AttachmentMetadataList = ({
+  attachments,
+}: {
+  readonly attachments: readonly TransactionalAttachmentMetadataValue[];
+}) => (
+  <ul className="mt-1 divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline">
+    {attachments.map((attachment, index) => (
+      <li
+        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+        key={`${attachment.filename}-${attachment.contentId ?? index}`}
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium break-all text-kumo-strong">
+              {attachment.filename}
+            </span>
+            {attachment.disposition === "inline" ? (
+              <SquareChip>Inline</SquareChip>
+            ) : null}
+          </div>
+          <p className="mt-0.5 text-xs break-all text-kumo-subtle">
+            {attachment.contentType}
+            {attachment.contentId === null
+              ? ""
+              : `, cid:${attachment.contentId}`}
+          </p>
+        </div>
+        <span className="shrink-0 text-xs text-kumo-subtle tabular-nums">
+          {formatAttachmentBytes(attachment.sizeBytes)}
+        </span>
+      </li>
+    ))}
+  </ul>
+);
+
 const resolveProviderLabel = (
   providerConnectionId: ProviderConnectionId | null,
   providersById: ReadonlyMap<ProviderConnectionId, string>,
@@ -224,12 +456,22 @@ const resolveProviderLabel = (
 };
 
 const InspectorDetails = ({
+  cancelButtonRef,
+  cancelPending,
   message,
+  onOpenCancelDialog,
+  onSelectMessage,
+  organizationId,
   providersById,
   providersLoaded,
   templatesById,
 }: {
+  readonly cancelButtonRef: React.RefObject<HTMLButtonElement | null>;
+  readonly cancelPending: boolean;
   readonly message: TransactionalMessage;
+  readonly onOpenCancelDialog: (message: TransactionalMessage) => void;
+  readonly onSelectMessage: (messageId: TransactionalMessageId) => void;
+  readonly organizationId: OrganizationId;
   readonly providersById: ReadonlyMap<ProviderConnectionId, string>;
   readonly providersLoaded: boolean;
   readonly templatesById: ReadonlyMap<TemplateId, string>;
@@ -244,9 +486,21 @@ const InspectorDetails = ({
       ? null
       : (templatesById.get(message.templateId) ?? message.templateId);
 
+  const headerEntries = Object.entries(message.headers);
+
   return (
     <>
       <FailureBanner message={message} />
+      {message.sandbox ? <SandboxNotice /> : null}
+      <BodyRedactedNotice message={message} />
+      <InspectorActions
+        cancelButtonRef={cancelButtonRef}
+        cancelPending={cancelPending}
+        message={message}
+        onOpenCancelDialog={onOpenCancelDialog}
+        onSelectMessage={onSelectMessage}
+        organizationId={organizationId}
+      />
 
       <dl className="flex flex-col gap-4 text-base">
         <div>
@@ -272,6 +526,27 @@ const InspectorDetails = ({
           </dd>
         </div>
 
+        {message.replayedFromMessageId === null ? null : (
+          <div>
+            <dt className="text-sm font-medium text-kumo-subtle">
+              Replayed from
+            </dt>
+            <dd className="mt-0.5">
+              <button
+                className="mq-inline-mono inline-flex min-h-6 cursor-pointer items-center text-left text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                onClick={() => {
+                  if (message.replayedFromMessageId !== null) {
+                    onSelectMessage(message.replayedFromMessageId);
+                  }
+                }}
+                type="button"
+              >
+                {message.replayedFromMessageId}
+              </button>
+            </dd>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 gap-4 border-t border-kumo-hairline pt-4 sm:grid-cols-2 xl:grid-cols-1">
           <div>
             <dt className="text-sm font-medium text-kumo-subtle">To</dt>
@@ -279,6 +554,25 @@ const InspectorDetails = ({
               <Breakable value={message.to} />
             </dd>
           </div>
+
+          {message.cc.length > 0 ? (
+            <div>
+              <dt className="text-sm font-medium text-kumo-subtle">Cc</dt>
+              <dd className="mt-0.5 text-kumo-default">
+                <Breakable value={message.cc.join(", ")} />
+              </dd>
+            </div>
+          ) : null}
+
+          {message.bcc.length > 0 ? (
+            <div>
+              <dt className="text-sm font-medium text-kumo-subtle">Bcc</dt>
+              <dd className="mt-0.5 text-kumo-default">
+                <Breakable value={message.bcc.join(", ")} />
+              </dd>
+            </div>
+          ) : null}
+
           <div>
             <dt className="text-sm font-medium text-kumo-subtle">From</dt>
             <dd className="mt-0.5 break-words text-kumo-strong">
@@ -298,7 +592,7 @@ const InspectorDetails = ({
                 <span className="text-kumo-subtle">Inline HTML</span>
               ) : (
                 <Link
-                  className="text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  className="inline-flex min-h-6 items-center text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
                   params={{ templateId: message.templateId }}
                   to="/templates/$templateId"
                 >
@@ -317,7 +611,44 @@ const InspectorDetails = ({
               )}
             </dd>
           </div>
+          <div>
+            <dt className="text-sm font-medium text-kumo-subtle">
+              Body retention
+            </dt>
+            <dd className="mt-0.5 text-kumo-default">
+              {formatRetentionSummary(message.bodyRetentionDays)}
+            </dd>
+          </div>
         </div>
+
+        {message.attachments.length > 0 ? (
+          <div className="border-t border-kumo-hairline pt-4">
+            <dt className="text-sm font-medium text-kumo-subtle">
+              Attachments ({message.attachments.length})
+            </dt>
+            <dd>
+              <AttachmentMetadataList attachments={message.attachments} />
+            </dd>
+          </div>
+        ) : null}
+
+        {headerEntries.length > 0 ? (
+          <div className="border-t border-kumo-hairline pt-4">
+            <dt className="text-sm font-medium text-kumo-subtle">
+              Custom headers
+            </dt>
+            <dd className="mt-1 flex flex-col gap-1">
+              {headerEntries.map(([name, value]) => (
+                <code
+                  className="mq-inline-mono block text-xs break-all text-kumo-default"
+                  key={name}
+                >
+                  {name}: {value}
+                </code>
+              ))}
+            </dd>
+          </div>
+        ) : null}
 
         <div className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-kumo-hairline pt-4">
           <div>
@@ -326,18 +657,48 @@ const InspectorDetails = ({
               {formatDateTime(message.createdAt)}
             </dd>
           </div>
+          {message.scheduledFor === null ? null : (
+            <div>
+              <dt className="text-sm font-medium text-kumo-subtle">
+                Scheduled for
+              </dt>
+              <dd className="mt-0.5 text-kumo-default tabular-nums">
+                {formatDateTime(message.scheduledFor)}
+              </dd>
+            </div>
+          )}
           <div>
             <dt className="text-sm font-medium text-kumo-subtle">Sent</dt>
             <dd className="mt-0.5 text-kumo-default tabular-nums">
               {formatDateTime(message.sentAt)}
             </dd>
           </div>
+          {message.cancelledAt === null ? null : (
+            <div>
+              <dt className="text-sm font-medium text-kumo-subtle">
+                Cancelled
+              </dt>
+              <dd className="mt-0.5 text-kumo-default tabular-nums">
+                {formatDateTime(message.cancelledAt)}
+              </dd>
+            </div>
+          )}
           <div>
             <dt className="text-sm font-medium text-kumo-subtle">Failed</dt>
             <dd className="mt-0.5 text-kumo-default tabular-nums">
               {formatDateTime(message.failedAt)}
             </dd>
           </div>
+          {message.bodyRedactedAt === null ? null : (
+            <div>
+              <dt className="text-sm font-medium text-kumo-subtle">
+                Body redacted
+              </dt>
+              <dd className="mt-0.5 text-kumo-default tabular-nums">
+                {formatDateTime(message.bodyRedactedAt)}
+              </dd>
+            </div>
+          )}
           <div>
             <dt className="text-sm font-medium text-kumo-subtle">
               Hard bounce
@@ -383,12 +744,16 @@ const focusReturnOrMain = (target: HTMLElement | null) => {
 
 /**
  * Docked desktop inspector pane / mobile bottom sheet showing full metadata,
- * copyable IDs, failure remediation, and delivery timestamps for one
- * Transactional Message. Polls every 3 seconds while queued or sending.
+ * copyable IDs, attachment/header details, body redaction status, schedule
+ * cancel and failed replay actions, failure remediation, and delivery
+ * timestamps for one Transactional Message. Polls every 3 seconds while queued
+ * or sending.
  */
 export const TransactionalInspector = ({
   blockedByDialog = false,
   onClose,
+  onSelectMessage,
+  organizationId,
   providersById,
   providersLoaded,
   query,
@@ -397,6 +762,8 @@ export const TransactionalInspector = ({
 }: {
   readonly blockedByDialog?: boolean;
   readonly onClose: () => void;
+  readonly onSelectMessage: (messageId: TransactionalMessageId) => void;
+  readonly organizationId: OrganizationId;
   readonly providersById: ReadonlyMap<ProviderConnectionId, string>;
   readonly providersLoaded: boolean;
   readonly query: UseQueryResult<TransactionalMessage | null>;
@@ -405,7 +772,33 @@ export const TransactionalInspector = ({
 }) => {
   const asideRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const cancelFinalFocusRef = useRef<HTMLElement | null>(null);
+  const cancelledSuccessfullyRef = useRef(false);
+  const cancelDialogOpenRef = useRef(false);
+  const cancelDialog = useDialog();
+  const cancelMutation = useCancelTransactionalMessage(organizationId);
+  const cancelFormId = useId();
+  const toasts = useConfirmationToast();
+
+  const [cancelTarget, setCancelTarget] = useState<{
+    readonly id: TransactionalMessageId;
+    readonly scheduledFor: DateTime.Utc | null;
+  } | null>(null);
+
   const isMobileSheet = useMediaQuery(MAX_BELOW_XL_QUERY, false);
+
+  useEffect(() => {
+    cancelDialogOpenRef.current = cancelDialog.open;
+
+    if (!cancelDialog.open && cancelledSuccessfullyRef.current) {
+      closeRef.current?.focus();
+    }
+
+    return () => {
+      cancelDialogOpenRef.current = false;
+    };
+  }, [cancelDialog.open]);
 
   useEffect(() => {
     if (isMobileSheet) {
@@ -429,7 +822,11 @@ export const TransactionalInspector = ({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (blockedByDialog || event.defaultPrevented) {
+      if (
+        blockedByDialog ||
+        cancelDialogOpenRef.current ||
+        event.defaultPrevented
+      ) {
         return;
       }
 
@@ -451,6 +848,14 @@ export const TransactionalInspector = ({
 
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [blockedByDialog, onClose, returnFocusRef]);
+
+  const openCancelDialog = (target: TransactionalMessage) => {
+    cancelMutation.reset();
+    cancelledSuccessfullyRef.current = false;
+    cancelFinalFocusRef.current = cancelButtonRef.current;
+    setCancelTarget({ id: target.id, scheduledFor: target.scheduledFor });
+    cancelDialog.setOpen(true);
+  };
 
   const handleClose = () => {
     onClose();
@@ -500,7 +905,12 @@ export const TransactionalInspector = ({
 
     return (
       <InspectorDetails
+        cancelButtonRef={cancelButtonRef}
+        cancelPending={cancelMutation.isPending}
         message={message}
+        onOpenCancelDialog={openCancelDialog}
+        onSelectMessage={onSelectMessage}
+        organizationId={organizationId}
         providersById={providersById}
         providersLoaded={providersLoaded}
         templatesById={templatesById}
@@ -534,8 +944,11 @@ export const TransactionalInspector = ({
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-xl:px-4">
           <div className="min-w-0 flex-1">
             {message ? (
-              <div className="mb-1.5">
+              <div className="mb-1.5 flex flex-wrap items-center gap-2">
                 <TransactionalStatusLabel status={message.status} />
+                {message.bodyRedactedAt === null ? null : (
+                  <SquareChip>Redacted</SquareChip>
+                )}
               </div>
             ) : null}
             <h2 className="font-display text-display-xs font-semibold break-words text-kumo-strong">
@@ -572,6 +985,60 @@ export const TransactionalInspector = ({
           </div>
         ) : null}
       </aside>
+
+      <ActionDialog
+        actionLabel="Cancel schedule"
+        busy={cancelMutation.isPending}
+        description={
+          cancelTarget === null || cancelTarget.scheduledFor === null
+            ? "This stops the scheduled message from being delivered. Cancelled messages cannot be resumed."
+            : `This stops the message scheduled for ${formatDateTime(cancelTarget.scheduledFor)}. Cancelled messages cannot be resumed.`
+        }
+        destructive
+        dismissLabel="Keep scheduled"
+        finalFocus={cancelFinalFocusRef}
+        formId={cancelFormId}
+        key={cancelDialog.key}
+        onExited={() => {
+          cancelDialog.handleExited();
+
+          if (cancelledSuccessfullyRef.current) {
+            cancelledSuccessfullyRef.current = false;
+            closeRef.current?.focus();
+          }
+        }}
+        onOpenChange={cancelDialog.handleOpenChange}
+        open={cancelDialog.open}
+        title="Cancel scheduled message?"
+      >
+        <form
+          id={cancelFormId}
+          onSubmit={(event) => {
+            event.preventDefault();
+
+            if (cancelTarget === null || cancelMutation.isPending) {
+              return;
+            }
+
+            cancelMutation.mutate(cancelTarget.id, {
+              onSuccess: () => {
+                cancelledSuccessfullyRef.current = true;
+                cancelFinalFocusRef.current = closeRef.current;
+                cancelDialog.setOpen(false);
+                toasts.add({ title: "Cancelled scheduled message" });
+              },
+            });
+          }}
+        >
+          {cancelMutation.isError ? (
+            <Banner
+              role="alert"
+              title={cancelErrorMessage(cancelMutation.error)}
+              variant="error"
+            />
+          ) : null}
+        </form>
+      </ActionDialog>
     </>
   );
 };

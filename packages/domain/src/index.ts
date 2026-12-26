@@ -547,7 +547,10 @@ export type {
 export { Count } from "./shared/count.ts";
 
 export {
+  DEFAULT_TRANSACTIONAL_BODY_RETENTION_DAYS,
   hasRole,
+  MAX_TRANSACTIONAL_BODY_RETENTION_DAYS,
+  MIN_TRANSACTIONAL_BODY_RETENTION_DAYS,
   OnboardingGoalSchema,
   Organization,
   OrganizationName,
@@ -556,6 +559,7 @@ export {
   SidebarCounts,
   SuspensionReason,
   TrackingDomainCheck,
+  TransactionalBodyRetentionDays,
 } from "./organizations/organization.ts";
 
 export type { OnboardingGoal, Role } from "./organizations/organization.ts";
@@ -996,7 +1000,11 @@ export type { SecurityEventKind } from "./organizations/security-event.ts";
 
 export {
   RecipientSuppressed,
+  TransactionalBodyRedacted,
+  TransactionalMessageNotFailed,
   TransactionalMessageNotFound,
+  TransactionalMessageNotScheduled,
+  TransactionalScheduleTooFar,
   TransactionalSuppressionReasonSchema,
 } from "./transactional/transactional-errors.ts";
 
@@ -1004,9 +1012,18 @@ export type { TransactionalSuppressionReason } from "./transactional/transaction
 
 export {
   IdempotencyKey,
+  MAX_TRANSACTIONAL_SCHEDULE_AHEAD_DAYS,
+  normalizeTransactionalAttachments,
+  normalizeTransactionalRecipients,
+  RescheduleTransactionalMessageInput,
+  SendTransactionalBatchInput,
   SendTransactionalMessageInput,
+  StoredTransactionalAttachment,
   TRANSACTIONAL_DNS_CACHE_TTL_MINUTES,
   TRANSACTIONAL_IDEMPOTENCY_TTL_HOURS,
+  TransactionalAttachmentMetadata,
+  TransactionalBatchAccepted,
+  TransactionalCustomHeaders,
   TransactionalMessage,
   TransactionalMessageAccepted,
   TransactionalMessagePage,
@@ -1027,7 +1044,10 @@ export {
 } from "./transactional/transactional-message.ts";
 
 export type {
+  SendTransactionalBatchPayload,
   SendTransactionalMessagePayload,
+  StoredTransactionalAttachmentValue,
+  TransactionalAttachmentMetadataValue,
   TransactionalMessageStatus,
 } from "./transactional/transactional-message.ts";
 

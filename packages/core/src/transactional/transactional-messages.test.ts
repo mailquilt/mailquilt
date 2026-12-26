@@ -50,13 +50,19 @@ const runTransactionalWithWait = (
       loadForDelivery: () =>
         Effect.succeed(
           Option.some({
+            attachments: null,
+            bccEmails: [],
+            ccEmails: [],
             claimedAt: null,
+            customHeaders: {},
             fromEmail: "noreply@acme.example",
             fromName: "Acme",
             html: "<p>Hello</p>",
             id: MSG_ID,
             providerConnectionId: CONN_ID,
             replyTo: null,
+            sandbox: false,
+            scheduledFor: null,
             status: "queued" as const,
             subject: "Hello",
             text: "Hello",
@@ -243,13 +249,19 @@ describe("Transactional Messages review regressions", () => {
           loadForDelivery: () =>
             Effect.succeed(
               Option.some({
+                attachments: null,
+                bccEmails: [],
+                ccEmails: [],
                 claimedAt: NOW,
+                customHeaders: {},
                 fromEmail: "noreply@acme.example",
                 fromName: "Acme",
                 html: "<p>Reset</p>",
                 id: MSG_ID,
                 providerConnectionId: CONN_ID,
                 replyTo: null,
+                sandbox: false,
+                scheduledFor: null,
                 status: "sending" as const,
                 subject: "Reset",
                 text: "Reset",
@@ -357,13 +369,19 @@ describe("Transactional Messages review regressions", () => {
           loadForDelivery: () =>
             Effect.succeed(
               Option.some({
+                attachments: null,
+                bccEmails: [],
+                ccEmails: [],
                 claimedAt: null,
+                customHeaders: {},
                 fromEmail: "noreply@acme.example",
                 fromName: "Acme",
                 html: "<p>Secret body</p>",
                 id: MSG_ID,
                 providerConnectionId: CONN_ID,
                 replyTo: null,
+                sandbox: false,
+                scheduledFor: null,
                 status: "queued" as const,
                 subject: "Hello",
                 text: "Secret body",
@@ -409,6 +427,103 @@ describe("Transactional Messages review regressions", () => {
         assert.lengthOf(recorded, 1);
         assert.strictEqual(recorded[0]?.reason, "failed");
         assert.include(recorded[0]?.detail ?? "", "read-only");
+      })
+  );
+
+  it.effect(
+    "meters hosted billing volume by total recipient count (1 + cc + bcc) on accepted transactional delivery",
+    () =>
+      Effect.gen(function* metersMultiRecipientTransactional() {
+        const meteredCounts = yield* Ref.make<readonly number[]>([]);
+
+        const messagesLayer = Layer.mock(TransactionalMessages, {
+          claim: () => Effect.succeed("claimed" as const),
+          loadForDelivery: () =>
+            Effect.succeed(
+              Option.some({
+                attachments: null,
+                bccEmails: ["audit@example.com"],
+                ccEmails: ["billing@example.com", "finance@example.com"],
+                claimedAt: null,
+                customHeaders: {},
+                fromEmail: "noreply@acme.example",
+                fromName: "Acme",
+                html: "<p>Receipt</p>",
+                id: MSG_ID,
+                providerConnectionId: CONN_ID,
+                replyTo: null,
+                sandbox: false,
+                scheduledFor: null,
+                status: "queued" as const,
+                subject: "Receipt",
+                text: "Receipt",
+                toEmail: "alice@example.com",
+              })
+            ),
+          recordFailed: () => Effect.void,
+          recordSent: () => Effect.void,
+        });
+
+        const connectionsLayer = Layer.mock(ProviderConnections, {
+          takeSendSlot: (_id, _interval, now) =>
+            Effect.succeed(Option.some(now)),
+          withCredentials: () =>
+            Effect.succeed({
+              connection: {
+                bounceMailbox: null,
+                createdAt: NOW,
+                defaultForCampaigns: false,
+                defaultForTransactional: true,
+                emailsPerMinute: 60,
+                from: { email: "noreply@acme.example", name: "Acme" },
+                id: CONN_ID,
+                name: "SMTP",
+                provider: "smtp" as const,
+                signsIn: false,
+                smtp: {
+                  host: "smtp.acme.example",
+                  port: 587,
+                  security: "starttls" as const,
+                },
+                webhookConfigured: false,
+              },
+              credentials: Option.none(),
+              provider: "smtp" as const,
+            }),
+        });
+
+        const env = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.mock(BillingAccounts, {
+            checkSendVolume: () => Effect.void,
+            isCurrentOrganizationReadOnly: Effect.succeed(false),
+            recordAcceptedSends: (count) =>
+              Ref.update(meteredCounts, (list) => [...list, count]).pipe(
+                Effect.as(Option.none())
+              ),
+          }),
+          Layer.mock(SignedTokens, {
+            sign: () => Effect.succeed("signed-feedback-token"),
+          }),
+          messagesLayer,
+          connectionsLayer,
+          RecordingSmtpProviderLive,
+          RecordingSesProviderLive,
+          RecordingMailgunProviderLive,
+          RecordingPostmarkProviderLive,
+          RecordingSendGridProviderLive
+        );
+
+        yield* deliverTransactionalMessage(
+          new SendTransactionalMessage({
+            messageId: MSG_ID,
+            organizationId: ORG_ID,
+          }),
+          1
+        ).pipe(Effect.provide(env));
+
+        assert.deepStrictEqual(yield* Ref.get(meteredCounts), [4]);
       })
   );
 });

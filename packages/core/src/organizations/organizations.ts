@@ -130,6 +130,14 @@ export class Organizations extends Context.Service<
       OrganizationNotFound | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
+    /** Saves the default Transactional Message body retention window (`0–365` days) for the current Organization, rechecking acting admin/owner under lock. */
+    readonly updateTransactionalSettings?: (settings: {
+      readonly bodyRetentionDays: number;
+    }) => Effect.Effect<
+      Organization,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
     /** Sets or clears the custom hostname used for open and click tracking links, clearing verification state when changed and rechecking acting admin/owner under lock. */
     readonly updateTrackingDomain: (
       trackingDomain: string | null
@@ -710,6 +718,24 @@ export const updateRecipientSettings = (settings: {
     }
 
     return updated;
+  });
+
+/** Saves the Organization's default Transactional Message body retention window (`0–365` days, admin or owner). */
+export const updateTransactionalSettings = (settings: {
+  readonly bodyRetentionDays: number;
+}) =>
+  Effect.gen(function* saveTransactionalSettings() {
+    const organizations = yield* Organizations;
+
+    if (organizations.updateTransactionalSettings === undefined) {
+      return yield* Effect.die(
+        new Error(
+          "Organizations.updateTransactionalSettings is not implemented"
+        )
+      );
+    }
+
+    return yield* organizations.updateTransactionalSettings(settings);
   });
 
 const hostnameFromOrigin = (origin: string) =>

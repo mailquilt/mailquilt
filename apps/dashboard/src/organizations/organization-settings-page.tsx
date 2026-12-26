@@ -1,7 +1,9 @@
-import { Banner, Button, LinkButton } from "@cloudflare/kumo";
+import { Banner, Button, Input, LinkButton } from "@cloudflare/kumo";
 import {
   GERMAN_IMPRESSUM_TEMPLATE,
   hasRole,
+  MAX_TRANSACTIONAL_BODY_RETENTION_DAYS,
+  MIN_TRANSACTIONAL_BODY_RETENTION_DAYS,
   OptionalLegalFooter,
   OrganizationName,
   PostalAddress,
@@ -9,6 +11,7 @@ import {
   RECIPIENT_LOCALE_CATALOG,
   RECIPIENT_LOCALE_INFO,
   RecipientLocaleSchema,
+  TransactionalBodyRetentionDays,
 } from "@repo/domain";
 import type {
   CampaignId,
@@ -58,6 +61,7 @@ import {
   useUpdateOrganizationName,
   useUpdatePostalAddress,
   useUpdateRecipientSettings,
+  useUpdateTransactionalSettings,
 } from "./organizations.tsx";
 import {
   PostalAddressFooterPreview,
@@ -651,6 +655,256 @@ const RecipientSettingsSection = ({
   );
 };
 
+const RETENTION_DAYS_PATTERN = /^\d+$/u;
+
+const RetentionDaysInputSchema = Schema.Trim.check(
+  Schema.isPattern(RETENTION_DAYS_PATTERN, {
+    message: `Enter a whole number from ${MIN_TRANSACTIONAL_BODY_RETENTION_DAYS} to ${MAX_TRANSACTIONAL_BODY_RETENTION_DAYS}.`,
+  }),
+  Schema.makeFilter(
+    (raw) => Schema.is(TransactionalBodyRetentionDays)(Number(raw)),
+    {
+      message: `Enter a whole number from ${MIN_TRANSACTIONAL_BODY_RETENTION_DAYS} to ${MAX_TRANSACTIONAL_BODY_RETENTION_DAYS}.`,
+    }
+  )
+);
+
+const TransactionalSettingsForm = Schema.Struct({
+  bodyRetentionDays: RetentionDaysInputSchema,
+});
+
+const transactionalSettingsErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t save transactional body retention. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can change transactional body retention.",
+    },
+  });
+
+const TransactionalSettingsSection = ({
+  organization,
+}: {
+  readonly organization: Organization;
+}) => {
+  const canManage = hasRole(organization.role, "admin");
+  const update = useUpdateTransactionalSettings(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const inputId = useId();
+  const labelId = useId();
+  const descriptionId = useId();
+  const errorId = useId();
+
+  const synced = useSyncedDraft(
+    {
+      bodyRetentionDays: String(organization.transactionalBodyRetentionDays),
+    },
+    {
+      isEqual: (a, b) => a.bodyRetentionDays === b.bodyRetentionDays,
+      resetKey: organization.id,
+    }
+  );
+
+  const form = useForm({
+    defaultValues: synced.draft,
+    onSubmit: ({ value }) => {
+      if (update.isPending) {
+        return;
+      }
+
+      const decoded = Schema.decodeSync(TransactionalSettingsForm)(value);
+      const bodyRetentionDays = Number(decoded.bodyRetentionDays);
+
+      update.mutate(
+        { bodyRetentionDays },
+        {
+          onSuccess: (saved) => {
+            const next = {
+              bodyRetentionDays: String(saved.transactionalBodyRetentionDays),
+            };
+
+            synced.markSaved(next);
+            form.reset(next);
+            toasts.add({ title: "Saved transactional body retention" });
+          },
+        }
+      );
+    },
+    validators: {
+      onSubmit: Schema.toStandardSchemaV1(TransactionalSettingsForm),
+    },
+  });
+
+  const isDirty = useStore(form.store, (state) => state.isDirty);
+
+  useEffect(() => {
+    if (isDirty || update.isPending) {
+      return;
+    }
+
+    if (
+      form.state.values.bodyRetentionDays !== synced.draft.bodyRetentionDays
+    ) {
+      form.reset(synced.draft);
+    }
+  }, [form, isDirty, synced.draft, update.isPending]);
+
+  const typedDays = useStore(
+    form.store,
+    (state) => state.values.bodyRetentionDays
+  );
+
+  const isZeroDays = typedDays.trim() === "0";
+
+  if (!canManage) {
+    const days = organization.transactionalBodyRetentionDays;
+
+    return (
+      <SettingsSection
+        about="Choose how long Mailquilt keeps rendered HTML, plain text, and attachments after delivery so failed messages can be replayed. Delivery metadata and bounce tracking are always kept."
+        title="Transactional messages"
+      >
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <p className="text-xs font-medium text-kumo-subtle">
+              Body retention
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-medium text-kumo-strong tabular-nums">
+                {days} {days === 1 ? "day" : "days"}
+              </p>
+              {days === 0 ? (
+                <SquareChip tone="strong">
+                  Immediate redact-on-delivery
+                </SquareChip>
+              ) : null}
+            </div>
+          </div>
+          <p className="text-sm text-kumo-subtle">
+            Only an organization owner or admin can change transactional body
+            retention.
+          </p>
+        </div>
+      </SettingsSection>
+    );
+  }
+
+  return (
+    <SettingsSection
+      about="Choose how long Mailquilt keeps rendered HTML, plain text, and attachments after delivery so failed messages can be replayed. Delivery metadata and bounce tracking are always kept."
+      footer={
+        <BusyButton
+          busy={update.isPending}
+          busyLabel="Saving…"
+          form={formId}
+          type="submit"
+          variant="primary"
+        >
+          Save changes
+        </BusyButton>
+      }
+      title="Transactional messages"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field
+          listeners={{
+            onChange: () => {
+              if (update.isError) {
+                update.reset();
+              }
+            },
+          }}
+          name="bodyRetentionDays"
+        >
+          {(field) => {
+            const [firstError] = field.state.meta.errors;
+
+            let errorMessage: string | undefined;
+
+            if (firstError !== undefined) {
+              errorMessage = Schema.is(Schema.String)(firstError)
+                ? firstError
+                : firstError.message;
+            }
+
+            return (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label
+                    className="text-base font-medium text-kumo-default"
+                    htmlFor={inputId}
+                    id={labelId}
+                  >
+                    Body retention (0–365 days)
+                  </label>
+                  {isZeroDays ? (
+                    <SquareChip tone="strong">
+                      Immediate redact-on-delivery
+                    </SquareChip>
+                  ) : null}
+                </div>
+                <p className="text-sm text-kumo-subtle" id={descriptionId}>
+                  Set to 0 days to immediately redact message bodies and
+                  attachments on delivery for OTPs, password resets, or
+                  sensitive health data (disables 1-click replay). Individual
+                  API requests can override this window.
+                </p>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2.5">
+                  <Input
+                    aria-describedby={
+                      errorMessage === undefined
+                        ? descriptionId
+                        : `${descriptionId} ${errorId}`
+                    }
+                    aria-invalid={errorMessage !== undefined || undefined}
+                    aria-labelledby={labelId}
+                    className="w-32 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                    disabled={update.isPending}
+                    id={inputId}
+                    inputMode="numeric"
+                    max={MAX_TRANSACTIONAL_BODY_RETENTION_DAYS}
+                    min={MIN_TRANSACTIONAL_BODY_RETENTION_DAYS}
+                    name={field.name}
+                    onBlur={field.handleBlur}
+                    onChange={(event) => field.handleChange(event.target.value)}
+                    step={1}
+                    type="number"
+                    value={field.state.value}
+                  />
+                  <span className="text-sm text-kumo-subtle">days</span>
+                </div>
+                {errorMessage === undefined ? null : (
+                  <p
+                    className="text-sm text-kumo-danger"
+                    id={errorId}
+                    role="alert"
+                  >
+                    {errorMessage}
+                  </p>
+                )}
+              </div>
+            );
+          }}
+        </form.Field>
+        {update.isError ? (
+          <Banner
+            role="alert"
+            title={transactionalSettingsErrorMessage(update.error)}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </SettingsSection>
+  );
+};
+
 const TrackingDomainSection = ({
   hosted,
   organization,
@@ -1034,6 +1288,7 @@ const SettingsTabPanel = ({
         />
         <PostalAddressSection organization={organization} />
         <RecipientSettingsSection organization={organization} />
+        <TransactionalSettingsSection organization={organization} />
         <TrackingDomainSection
           hosted={hosted}
           organization={organization}

@@ -701,6 +701,28 @@ describe("Postmark provider adapter", () => {
           Option.some({ kind: "complaint", providerMessageId: "pm-comp-1" })
         );
 
+        const targetedBounce = yield* verifyPostmarkWebhook({
+          expectedSecret,
+          rawBody: JSON.stringify({
+            Email: "cc-bounced@example.com",
+            ID: 78,
+            MessageID: "pm-cc-1",
+            RecordType: "Bounce",
+            Type: "HardBounce",
+            TypeCode: 1,
+          }),
+          secretHeader: WEBHOOK_SECRET,
+        });
+
+        assert.deepStrictEqual(
+          targetedBounce.feedback,
+          Option.some({
+            expectedRecipient: "cc-bounced@example.com",
+            kind: "hard-bounce",
+            providerMessageId: "pm-cc-1",
+          })
+        );
+
         const ignored = yield* verifyPostmarkWebhook({
           expectedSecret,
           rawBody: JSON.stringify({

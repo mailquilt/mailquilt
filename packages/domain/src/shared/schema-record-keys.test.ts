@@ -83,7 +83,7 @@ const REGISTERED_SCHEMA_RECORDS = {
     expectedKeyArg: "Schema.String",
   },
   "transactional/transactional-message.ts": {
-    expectedCount: 1,
+    expectedCount: 2,
     expectedKeyArg: "Schema.String",
   },
 } as const satisfies Readonly<Record<string, RegisteredSchemaRecord>>;
@@ -248,6 +248,21 @@ describe("Schema.Record key rejection guardrails", () => {
           subject: "Hi",
           to: "ada@example.com",
           variables: badVars,
+        })
+      );
+    }
+
+    for (const badHeaders of [
+      { "X-Bad\0Header": "1", "X-Entity-Ref-ID": "ok" },
+      { From: "spoof@example.com", "X-Entity-Ref-ID": "ok" },
+      { "X-Mailquilt-Feedback": "spoof" },
+    ]) {
+      assert.throws(() =>
+        decodeTransactional({
+          headers: badHeaders,
+          html: "<p>Hello</p>",
+          subject: "Hi",
+          to: "ada@example.com",
         })
       );
     }

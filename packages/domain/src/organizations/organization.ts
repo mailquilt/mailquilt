@@ -27,6 +27,30 @@ const MAX_POSTAL_ADDRESS_LENGTH = 300;
 
 const MAX_SUSPENSION_REASON_LENGTH = 500;
 
+/** Default number of days Mailquilt retains rendered Transactional Message bodies and attachments before redacting them. */
+export const DEFAULT_TRANSACTIONAL_BODY_RETENTION_DAYS = 30;
+
+/** Minimum allowed Transactional Message body retention window (`0` = immediate redact-on-delivery). */
+export const MIN_TRANSACTIONAL_BODY_RETENTION_DAYS = 0;
+
+/** Maximum allowed Transactional Message body retention window, in days. */
+export const MAX_TRANSACTIONAL_BODY_RETENTION_DAYS = 365;
+
+/**
+ * How many days (`0` to `365`) an Organization retains rendered Transactional
+ * Message bodies and attachments after delivery. `0` enables immediate
+ * redact-on-delivery for OTPs, password resets, and sensitive data while
+ * keeping delivery metadata and bounce/complaint correlation.
+ */
+export const TransactionalBodyRetentionDays = Schema.Int.check(
+  Schema.isBetween({
+    maximum: MAX_TRANSACTIONAL_BODY_RETENTION_DAYS,
+    minimum: MIN_TRANSACTIONAL_BODY_RETENTION_DAYS,
+  })
+).annotate({
+  description: `Transactional Message body retention window in days (${MIN_TRANSACTIONAL_BODY_RETENTION_DAYS}–${MAX_TRANSACTIONAL_BODY_RETENTION_DAYS}; 0 = immediate redact-on-delivery).`,
+});
+
 /** Why an instance admin suspended an Organization. */
 export const SuspensionReason = Schema.Trim.check(
   Schema.isNonEmpty({
@@ -101,6 +125,8 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   recipientLocale: RecipientLocaleSchema,
   /** Optional statutory legal disclosure lines (such as a German § 5 DDG Impressum) appended to marketing and confirmation emails. */
   legalFooter: Schema.NullOr(LegalFooter),
+  /** Default number of days (`0–365`) to retain rendered Transactional Message bodies and attachments before redaction (`0` = immediate redact-on-delivery). */
+  transactionalBodyRetentionDays: TransactionalBodyRetentionDays,
   /** Optional onboarding goal selected during setup, or `null` when skipped. */
   onboardingGoal: Schema.NullOr(OnboardingGoalSchema),
   /** Custom hostname used for open and click tracking URLs, or `null` when unset. Required on hosted installs to enable tracking. */

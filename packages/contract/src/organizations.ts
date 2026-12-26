@@ -10,6 +10,7 @@ import {
   RecipientLocaleSchema,
   SidebarCounts,
   TrackingDomainCloudflareDnsResult,
+  TransactionalBodyRetentionDays,
 } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
@@ -146,6 +147,26 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         payload: Schema.Struct({
           legalFooter: Schema.NullOr(LegalFooter),
           recipientLocale: RecipientLocaleSchema,
+        }),
+        success: Organization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "updateTransactionalSettings",
+      "/organizations/:organizationId/transactional-settings",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({
+          bodyRetentionDays: TransactionalBodyRetentionDays,
         }),
         success: Organization,
       }

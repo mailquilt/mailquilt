@@ -148,6 +148,7 @@ const decodeSignedWebhookResponse = Schema.decodeUnknownOption(
 );
 
 const SendGridWebhookItemSchema = Schema.Struct({
+  email: Schema.optionalKey(Schema.String),
   event: Schema.optionalKey(Schema.String),
   sg_event_id: Schema.optionalKey(Schema.String),
   sg_message_id: Schema.optionalKey(Schema.String),
@@ -235,9 +236,14 @@ const mapSendGridEventItem = (item: typeof SendGridWebhookItemSchema.Type) => {
     return Option.none<VerifiedSendGridWebhookItem>();
   }
 
+  const trimmedEmail = item.email?.trim() ?? "";
+
   return Option.some<VerifiedSendGridWebhookItem>({
     eventId,
-    feedback: { kind, providerMessageId },
+    feedback:
+      trimmedEmail === ""
+        ? { kind, providerMessageId }
+        : { expectedRecipient: trimmedEmail, kind, providerMessageId },
   });
 };
 
@@ -396,16 +402,29 @@ export const verifySendGridWebhook = (input: SendGridVerifyWebhookInput) =>
     } satisfies VerifiedSendGridWebhook);
   });
 
+interface SendGridAttachment {
+  readonly content: string;
+  readonly content_id?: string;
+  readonly disposition: "attachment" | "inline";
+  readonly filename: string;
+  readonly type: string;
+}
+
+interface SendGridPersonalization {
+  bcc?: readonly { readonly email: string }[];
+  cc?: readonly { readonly email: string }[];
+  readonly to: readonly { readonly email: string }[];
+}
+
 interface SendGridMailSendPayload {
+  attachments?: readonly SendGridAttachment[];
   readonly content: readonly {
     readonly type: string;
     readonly value: string;
   }[];
   readonly from: { readonly email: string; readonly name?: string };
   headers?: Readonly<Record<string, string>>;
-  readonly personalizations: readonly {
-    readonly to: readonly { readonly email: string }[];
-  }[];
+  readonly personalizations: readonly SendGridPersonalization[];
   reply_to?: { readonly email: string };
   readonly subject: string;
 }
@@ -426,10 +445,22 @@ const buildSendPayload = (email: OutgoingEmail) => {
     content.push({ type: "text/html", value: email.html });
   }
 
+  const personalization: SendGridPersonalization = {
+    to: [{ email: email.to }],
+  };
+
+  if (email.cc !== undefined && email.cc.length > 0) {
+    personalization.cc = email.cc.map((address) => ({ email: address }));
+  }
+
+  if (email.bcc !== undefined && email.bcc.length > 0) {
+    personalization.bcc = email.bcc.map((address) => ({ email: address }));
+  }
+
   const payload: SendGridMailSendPayload = {
     content,
     from,
-    personalizations: [{ to: [{ email: email.to }] }],
+    personalizations: [personalization],
     subject: email.subject.replaceAll(LINE_BREAKS, ""),
   };
 
@@ -439,6 +470,27 @@ const buildSendPayload = (email: OutgoingEmail) => {
 
   if (email.headers !== undefined && Object.keys(email.headers).length > 0) {
     payload.headers = email.headers;
+  }
+
+  if (email.attachments !== undefined && email.attachments.length > 0) {
+    payload.attachments = email.attachments.map((attachment) => {
+      if (attachment.disposition === "inline") {
+        return {
+          content: attachment.contentBase64,
+          content_id: attachment.contentId ?? attachment.filename,
+          disposition: attachment.disposition,
+          filename: attachment.filename,
+          type: attachment.contentType,
+        };
+      }
+
+      return {
+        content: attachment.contentBase64,
+        disposition: attachment.disposition,
+        filename: attachment.filename,
+        type: attachment.contentType,
+      };
+    });
   }
 
   return payload;

@@ -745,7 +745,7 @@ export const OperationalRetentionLive = Layer.effect(
                   with doomed as (
                     select id
                     from transactional_messages
-                    where status in ('sent', 'failed')
+                    where status in ('sent', 'failed', 'cancelled', 'sandbox')
                       and created_at < ${eventCutoff}::timestamptz
                     order by created_at asc, id asc
                     limit ${chunkSize}

@@ -191,6 +191,7 @@ const MailgunWebhookPayloadSchema = Schema.fromJsonString(
           ),
         })
       ),
+      recipient: Schema.optionalKey(Schema.String),
       severity: Schema.optionalKey(Schema.String),
     }),
     signature: Schema.Struct({
@@ -284,7 +285,8 @@ const urlsFromWebhookEntry = (
 const mapMailgunFeedback = (
   event: string,
   severity: string | undefined,
-  rawMessageId: string | undefined
+  rawMessageId: string | undefined,
+  rawRecipient: string | undefined
 ) => {
   const providerMessageId =
     rawMessageId === undefined ? "" : normalizeMailgunMessageId(rawMessageId);
@@ -293,25 +295,25 @@ const mapMailgunFeedback = (
     return Option.none<ProviderFeedback>();
   }
 
+  const trimmedRecipient = rawRecipient?.trim() ?? "";
+
+  const withRecipient = (kind: ProviderFeedback["kind"]) =>
+    Option.some<ProviderFeedback>(
+      trimmedRecipient === ""
+        ? { kind, providerMessageId }
+        : { expectedRecipient: trimmedRecipient, kind, providerMessageId }
+    );
+
   if (event === "failed" && severity === "permanent") {
-    return Option.some<ProviderFeedback>({
-      kind: "hard-bounce",
-      providerMessageId,
-    });
+    return withRecipient("hard-bounce");
   }
 
   if (event === "failed" && severity === "temporary") {
-    return Option.some<ProviderFeedback>({
-      kind: "soft-bounce",
-      providerMessageId,
-    });
+    return withRecipient("soft-bounce");
   }
 
   if (event === "complained") {
-    return Option.some<ProviderFeedback>({
-      kind: "complaint",
-      providerMessageId,
-    });
+    return withRecipient("complaint");
   }
 
   return Option.none<ProviderFeedback>();
@@ -415,7 +417,8 @@ export const verifyMailgunWebhook = (input: MailgunVerifyWebhookInput) =>
       feedback: mapMailgunFeedback(
         eventData.event,
         eventData.severity,
-        eventData.message?.headers?.["message-id"]
+        eventData.message?.headers?.["message-id"],
+        eventData.recipient
       ),
       timestamp: DateTime.makeUnsafe(timestampSeconds * MS_PER_SECOND),
       token: signature.token,
@@ -427,6 +430,15 @@ const buildSendFormData = (email: OutgoingEmail) => {
 
   form.append("from", mailbox(email.from));
   form.append("to", email.to);
+
+  for (const address of email.cc ?? []) {
+    form.append("cc", address);
+  }
+
+  for (const address of email.bcc ?? []) {
+    form.append("bcc", address);
+  }
+
   form.append("subject", email.subject.replaceAll(LINE_BREAKS, ""));
 
   if (email.html !== undefined) {
@@ -443,6 +455,17 @@ const buildSendFormData = (email: OutgoingEmail) => {
 
   for (const [name, value] of Object.entries(email.headers ?? {})) {
     form.append(`h:${name}`, value);
+  }
+
+  for (const attachment of email.attachments ?? []) {
+    const bytes = Buffer.from(attachment.contentBase64, "base64");
+    const blob = new Blob([bytes], { type: attachment.contentType });
+
+    if (attachment.disposition === "inline") {
+      form.append("inline", blob, attachment.contentId ?? attachment.filename);
+    } else {
+      form.append("attachment", blob, attachment.filename);
+    }
   }
 
   return form;

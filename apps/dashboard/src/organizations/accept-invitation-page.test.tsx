@@ -137,6 +137,7 @@ describe("Accept invitation page", () => {
           trackingDomain: null,
           trackingDomainLastCheck: null,
           trackingDomainVerifiedAt: null,
+          transactionalBodyRetentionDays: 30,
         });
       })
     );
@@ -207,6 +208,7 @@ describe("Accept invitation page", () => {
             trackingDomain: null,
             trackingDomainLastCheck: null,
             trackingDomainVerifiedAt: null,
+            transactionalBodyRetentionDays: 30,
           },
           { status: 201 }
         );
@@ -384,6 +386,7 @@ describe("Accept invitation page", () => {
           trackingDomain: null,
           trackingDomainLastCheck: null,
           trackingDomainVerifiedAt: null,
+          transactionalBodyRetentionDays: 30,
         });
       })
     );
@@ -611,6 +614,7 @@ describe("Accept invitation page", () => {
           trackingDomain: null,
           trackingDomainLastCheck: null,
           trackingDomainVerifiedAt: null,
+          transactionalBodyRetentionDays: 30,
         });
       }),
       http.get("*/api/organizations", async () => {

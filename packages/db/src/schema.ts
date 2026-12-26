@@ -3,6 +3,8 @@ import type {
   IncomingWebhookDeliveryOutcome,
   IncomingWebhookMapping,
   JsonValue,
+  StoredTransactionalAttachmentValue,
+  TransactionalAttachmentMetadataValue,
 } from "@repo/domain";
 import { sql } from "drizzle-orm";
 import {
@@ -373,6 +375,10 @@ export const organizations = pgTable(
     recipientLocale: text("recipient_locale").notNull().default("en"),
     /** Optional statutory legal disclosure text appended to marketing and confirmation emails. */
     legalFooter: text("legal_footer"),
+    /** Default retention window (`0–365` days) for Transactional Message bodies and attachments (`0` = immediate redact-on-delivery). */
+    transactionalBodyRetentionDays: integer("transactional_body_retention_days")
+      .notNull()
+      .default(30),
     /** Optional onboarding goal picked during setup, or `null` when skipped. */
     onboardingGoal: text("onboarding_goal"),
     /** Custom hostname for open and click tracking links, or `null` when unset. */
@@ -417,6 +423,10 @@ export const organizations = pgTable(
     check(
       "organizations_legal_footer_check",
       sql`${table.legalFooter} is null or (char_length(${table.legalFooter}) > 0 and char_length(${table.legalFooter}) <= 2000)`
+    ),
+    check(
+      "organizations_transactional_body_retention_days_check",
+      sql`${table.transactionalBodyRetentionDays} between 0 and 365`
     ),
     check(
       "organizations_suspension_pair_check",
@@ -2683,15 +2693,42 @@ export const transactionalMessages = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     toEmail: text("to_email").notNull(),
+    ccEmails: text("cc_emails")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    bccEmails: text("bcc_emails")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     fromName: text("from_name"),
     fromEmail: text("from_email").notNull(),
     replyTo: text("reply_to"),
     subject: text("subject").notNull(),
-    html: text("html").notNull(),
-    text: text("text").notNull(),
+    html: text("html"),
+    text: text("text"),
+    customHeaders: jsonb("custom_headers")
+      .$type<Readonly<Record<string, string>>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    attachments:
+      jsonb("attachments").$type<
+        readonly StoredTransactionalAttachmentValue[]
+      >(),
+    attachmentMetadata: jsonb("attachment_metadata")
+      .$type<readonly TransactionalAttachmentMetadataValue[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     templateId: text("template_id"),
     providerConnectionId: text("provider_connection_id"),
+    replayedFromMessageId: text("replayed_from_message_id"),
     status: text("status").notNull().default("queued"),
+    sandbox: boolean("sandbox").notNull().default(false),
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    bodyRetentionDays: integer("body_retention_days").notNull().default(30),
+    bodyRedactAfter: timestamp("body_redact_after", { withTimezone: true }),
+    bodyRedactedAt: timestamp("body_redacted_at", { withTimezone: true }),
     providerMessageId: text("provider_message_id"),
     failureReason: text("failure_reason"),
     failureDetail: text("failure_detail"),
@@ -2709,6 +2746,10 @@ export const transactionalMessages = pgTable(
     updatedAt: updatedAt(),
   },
   (table) => [
+    uniqueIndex("transactional_messages_org_id_uidx").on(
+      table.organizationId,
+      table.id
+    ),
     index("transactional_messages_organization_id_id_idx").on(
       table.organizationId,
       table.id
@@ -2737,7 +2778,18 @@ export const transactionalMessages = pgTable(
     ),
     index("transactional_messages_terminal_retention_idx")
       .on(table.createdAt, table.id)
-      .where(sql`${table.status} in ('sent', 'failed')`),
+      .where(
+        sql`${table.status} in ('sent', 'failed', 'cancelled', 'sandbox')`
+      ),
+    index("transactional_messages_body_redaction_idx")
+      .on(table.bodyRedactAfter, table.id)
+      .where(
+        sql`${table.bodyRedactedAt} is null and ${table.bodyRedactAfter} is not null`
+      ),
+    index("transactional_messages_replayed_from_idx").on(
+      table.organizationId,
+      table.replayedFromMessageId
+    ),
     index("transactional_messages_provider_connection_idx").on(
       table.organizationId,
       table.providerConnectionId
@@ -2773,9 +2825,15 @@ export const transactionalMessages = pgTable(
       ],
       name: "transactional_messages_provider_connection_fkey",
     }).onDelete("set null"),
+    // WARNING: the migration narrows this to `on delete set null (replayed_from_message_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
+    foreignKey({
+      columns: [table.organizationId, table.replayedFromMessageId],
+      foreignColumns: [table.organizationId, table.id],
+      name: "transactional_messages_replayed_from_fkey",
+    }).onDelete("set null"),
     check(
       "transactional_messages_status_check",
-      sql`${table.status} in ('queued', 'sending', 'sent', 'failed')`
+      sql`${table.status} in ('scheduled', 'queued', 'sending', 'sent', 'failed', 'cancelled', 'sandbox')`
     ),
     check(
       "transactional_messages_failure_pair_check",
@@ -2788,6 +2846,30 @@ export const transactionalMessages = pgTable(
     check(
       "transactional_messages_sent_state_check",
       sql`(${table.status} = 'sent') = (${table.sentAt} is not null)`
+    ),
+    check(
+      "transactional_messages_cancelled_state_check",
+      sql`(${table.status} = 'cancelled') = (${table.cancelledAt} is not null)`
+    ),
+    check(
+      "transactional_messages_sandbox_state_check",
+      sql`(${table.status} = 'sandbox') = ${table.sandbox}`
+    ),
+    check(
+      "transactional_messages_scheduled_state_check",
+      sql`${table.status} <> 'scheduled' or ${table.scheduledFor} is not null`
+    ),
+    check(
+      "transactional_messages_body_retention_days_check",
+      sql`${table.bodyRetentionDays} between 0 and 365`
+    ),
+    check(
+      "transactional_messages_body_redacted_check",
+      sql`(${table.bodyRedactedAt} is null) = (${table.html} is not null and ${table.text} is not null) and (${table.bodyRedactedAt} is null or ${table.attachments} is null)`
+    ),
+    check(
+      "transactional_messages_jsonb_types_check",
+      sql`jsonb_typeof(${table.customHeaders}) = 'object' and jsonb_typeof(${table.attachmentMetadata}) = 'array' and (${table.attachments} is null or jsonb_typeof(${table.attachments}) = 'array')`
     ),
     check(
       "transactional_messages_idempotency_pair_check",

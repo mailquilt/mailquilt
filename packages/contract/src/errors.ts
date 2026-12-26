@@ -102,7 +102,11 @@ import {
   TemplateVersionNotFound,
   TrackingDomainRequired,
   TrackingDomainUnavailable,
+  TransactionalBodyRedacted,
+  TransactionalMessageNotFailed,
   TransactionalMessageNotFound,
+  TransactionalMessageNotScheduled,
+  TransactionalScheduleTooFar,
   TrialExtensionNotEligible,
   TwoFactorSignInRequired,
 } from "@repo/domain";
@@ -485,6 +489,23 @@ export const RecipientSuppressedError = RecipientSuppressed.pipe(
 /** No Transactional Message with this ID exists in the Organization. */
 export const TransactionalMessageNotFoundError =
   TransactionalMessageNotFound.pipe(HttpApiSchema.status(404));
+
+/** The Transactional Message is not currently scheduled and cannot be rescheduled or cancelled. */
+export const TransactionalMessageNotScheduledError =
+  TransactionalMessageNotScheduled.pipe(HttpApiSchema.status(409));
+
+/** Only a failed Transactional Message can be replayed. */
+export const TransactionalMessageNotFailedError =
+  TransactionalMessageNotFailed.pipe(HttpApiSchema.status(409));
+
+/** The failed Transactional Message's rendered body and attachments have already been redacted. */
+export const TransactionalBodyRedactedError = TransactionalBodyRedacted.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** The requested `sendAt` timestamp exceeds the 30-day Transactional Message scheduling horizon. */
+export const TransactionalScheduleTooFarError =
+  TransactionalScheduleTooFar.pipe(HttpApiSchema.status(422));
 
 /** No Incoming Webhook with this ID exists in the Organization. */
 export const IncomingWebhookNotFoundError = IncomingWebhookNotFound.pipe(

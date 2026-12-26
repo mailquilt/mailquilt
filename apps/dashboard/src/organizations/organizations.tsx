@@ -919,6 +919,27 @@ export const useUpdateRecipientSettings = (organizationId: OrganizationId) => {
   });
 };
 
+/**
+ * Saves the Organization's default Transactional Message body retention window
+ * (`0-365` days) and updates the cached Organization immediately.
+ */
+export const useUpdateTransactionalSettings = (
+  organizationId: OrganizationId
+) => {
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: (settings: { readonly bodyRetentionDays: number }) =>
+      callApi((client) =>
+        client.organizations.updateTransactionalSettings({
+          params: { organizationId },
+          payload: settings,
+        })
+      ),
+    onSuccess: (saved) => keep(saved),
+  });
+};
+
 const trackingDomainWriteGenerations = new Map<string, number>();
 
 const currentTrackingDomainGeneration = (organizationId: OrganizationId) =>

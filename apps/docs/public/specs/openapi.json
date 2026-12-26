@@ -1480,6 +1480,141 @@
         "description": "Sets the Organization's recipient-facing locale (for email footers, confirmation emails, and public pages) and optional statutory legal footer lines. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/transactional-settings": {
+      "put": {
+        "tags": ["organizations"],
+        "operationId": "organizations.updateTransactionalSettings",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "bodyRetentionDays": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 365,
+                    "description": "Transactional Message body retention window in days (0–365; 0 = immediate redact-on-delivery)."
+                  }
+                },
+                "required": ["bodyRetentionDays"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update transactional body retention",
+        "description": "Sets the Organization's default Transactional Message body retention window (`0–365` days; `0` enables immediate redact-on-delivery for OTPs, password resets, and sensitive payloads while retaining delivery metadata). Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/tracking-domain": {
       "put": {
         "tags": ["organizations"],
@@ -28196,10 +28331,18 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["queued", "sending", "sent", "failed"]
+              "enum": [
+                "scheduled",
+                "queued",
+                "sending",
+                "sent",
+                "failed",
+                "cancelled",
+                "sandbox"
+              ]
             },
             "required": false,
-            "description": "Filter Transactional Messages by delivery status (`queued`, `sending`, `sent`, or `failed`).",
+            "description": "Filter Transactional Messages by delivery status (`scheduled`, `queued`, `sending`, `sent`, `failed`, `cancelled`, or `sandbox`).",
             "example": "sent"
           },
           {
@@ -28419,7 +28562,7 @@
             }
           },
           "422": {
-            "description": "TemplateVariablesInvalid | InvalidTemplateContent | RecipientSuppressed",
+            "description": "TemplateVariablesInvalid | InvalidTemplateContent | RecipientSuppressed | ScheduleInPast | TransactionalScheduleTooFar",
             "content": {
               "application/json": {
                 "schema": {
@@ -28432,6 +28575,12 @@
                     },
                     {
                       "$ref": "#/components/schemas/RecipientSuppressedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ScheduleInPastEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransactionalScheduleTooFarEncoded"
                     }
                   ]
                 }
@@ -28497,6 +28646,57 @@
                   {
                     "type": "object",
                     "properties": {
+                      "attachments": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "contentBase64": {
+                              "type": "string"
+                            },
+                            "contentId": {
+                              "type": "string"
+                            },
+                            "contentType": {
+                              "type": "string"
+                            },
+                            "disposition": {
+                              "type": "string",
+                              "enum": ["attachment", "inline"]
+                            },
+                            "filename": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "contentBase64",
+                            "contentType",
+                            "filename"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 10
+                      },
+                      "bcc": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 49
+                      },
+                      "bodyRetentionDays": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 365,
+                        "description": "Transactional Message body retention window in days (0–365; 0 = immediate redact-on-delivery)."
+                      },
+                      "cc": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 49
+                      },
                       "fromEmail": {
                         "type": "string"
                       },
@@ -28509,6 +28709,13 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "headers": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "description": "Up to 10 safe custom headers (In-Reply-To, References, X-Entity-Ref-ID, or custom X-* headers excluding X-Mailquilt-* and provider-reserved prefixes). Printable ASCII only, no CR/LF/NUL."
                       },
                       "providerConnectionId": {
                         "type": "string",
@@ -28523,6 +28730,12 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "sandbox": {
+                        "type": "boolean"
+                      },
+                      "sendAt": {
+                        "type": "string"
                       },
                       "to": {
                         "type": "string"
@@ -28548,6 +28761,57 @@
                   {
                     "type": "object",
                     "properties": {
+                      "attachments": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "contentBase64": {
+                              "type": "string"
+                            },
+                            "contentId": {
+                              "type": "string"
+                            },
+                            "contentType": {
+                              "type": "string"
+                            },
+                            "disposition": {
+                              "type": "string",
+                              "enum": ["attachment", "inline"]
+                            },
+                            "filename": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "contentBase64",
+                            "contentType",
+                            "filename"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 10
+                      },
+                      "bcc": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 49
+                      },
+                      "bodyRetentionDays": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 365,
+                        "description": "Transactional Message body retention window in days (0–365; 0 = immediate redact-on-delivery)."
+                      },
+                      "cc": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 49
+                      },
                       "fromEmail": {
                         "type": "string"
                       },
@@ -28560,6 +28824,13 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "headers": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "description": "Up to 10 safe custom headers (In-Reply-To, References, X-Entity-Ref-ID, or custom X-* headers excluding X-Mailquilt-* and provider-reserved prefixes). Printable ASCII only, no CR/LF/NUL."
                       },
                       "providerConnectionId": {
                         "type": "string",
@@ -28574,6 +28845,12 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "sandbox": {
+                        "type": "boolean"
+                      },
+                      "sendAt": {
+                        "type": "string"
                       },
                       "to": {
                         "type": "string"
@@ -28603,7 +28880,450 @@
           "required": true
         },
         "summary": "Send a Transactional Message",
-        "description": "Validates a single-recipient Transactional Message synchronously (suspension, optional 24-hour `Idempotency-Key` header, Template or inline merge-tag rendering, bounce/complaint Suppressions while ignoring Subscriptions and Opt-outs, and 15-minute cached Sending Domain DKIM/DMARC) and enqueues it onto the high-priority `send-transactional` queue before returning `202 Accepted`.\n\nRequires a signed-in session or an Organization API key with the `transactional:send` scope."
+        "description": "Validates a Transactional Message synchronously (suspension, optional 24-hour `Idempotency-Key` header, Template or inline Liquid rendering, attachments & inline CID images, `cc`/`bcc`, safe custom headers, bounce/complaint Suppressions across all recipients, and 15-minute cached Sending Domain DKIM/DMARC), persists it, and enqueues or schedules (`sendAt`) delivery on `send-transactional` before returning `202 Accepted`. Pass `sandbox: true` for dry-run validation without Provider dispatch or billing metering, and optional `bodyRetentionDays` (`0–365`) to override the Organization default.\n\nRequires a signed-in session or an Organization API key with the `transactional:send` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/transactional/send-batch": {
+      "post": {
+        "tags": ["transactional"],
+        "operationId": "transactional.sendBatch",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "TransactionalBatchAccepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionalBatchAcceptedEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ProviderConnectionNotFound | TemplateNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderConnectionNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TemplateNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PlanVolumeLimitReached | SendingDomainRequired | SendingDomainNotReady",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PlanVolumeLimitReachedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SendingDomainRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SendingDomainNotReadyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "TemplateVariablesInvalid | InvalidTemplateContent | RecipientSuppressed | ScheduleInPast | TransactionalScheduleTooFar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TemplateVariablesInvalidEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidTemplateContentEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecipientSuppressedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ScheduleInPastEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransactionalScheduleTooFarEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "DnsLookupFailed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsLookupFailedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "attachments": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "contentBase64": {
+                                    "type": "string"
+                                  },
+                                  "contentId": {
+                                    "type": "string"
+                                  },
+                                  "contentType": {
+                                    "type": "string"
+                                  },
+                                  "disposition": {
+                                    "type": "string",
+                                    "enum": ["attachment", "inline"]
+                                  },
+                                  "filename": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "contentBase64",
+                                  "contentType",
+                                  "filename"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 10
+                            },
+                            "bcc": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 49
+                            },
+                            "bodyRetentionDays": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 365,
+                              "description": "Transactional Message body retention window in days (0–365; 0 = immediate redact-on-delivery)."
+                            },
+                            "cc": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 49
+                            },
+                            "fromEmail": {
+                              "type": "string"
+                            },
+                            "fromName": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "headers": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "description": "Up to 10 safe custom headers (In-Reply-To, References, X-Entity-Ref-ID, or custom X-* headers excluding X-Mailquilt-* and provider-reserved prefixes). Printable ASCII only, no CR/LF/NUL."
+                            },
+                            "providerConnectionId": {
+                              "type": "string",
+                              "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                            },
+                            "replyTo": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "sandbox": {
+                              "type": "boolean"
+                            },
+                            "sendAt": {
+                              "type": "string"
+                            },
+                            "to": {
+                              "type": "string"
+                            },
+                            "variables": {
+                              "type": "object",
+                              "description": "Structured Liquid template variables: scalars, arrays (up to 100 items), and nested objects up to depth 4 (root = 1), at most 100 keys per object, 2000 total keys, 10000 total nodes, 4096 chars per string, no NUL or prototype-reserved keys, max 64 KiB serialized UTF-8 JSON."
+                            },
+                            "html": {
+                              "not": {}
+                            },
+                            "idempotencyKey": {
+                              "type": "string"
+                            },
+                            "subject": {
+                              "type": "string"
+                            },
+                            "templateId": {
+                              "type": "string",
+                              "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                            }
+                          },
+                          "required": ["to", "templateId"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "attachments": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "contentBase64": {
+                                    "type": "string"
+                                  },
+                                  "contentId": {
+                                    "type": "string"
+                                  },
+                                  "contentType": {
+                                    "type": "string"
+                                  },
+                                  "disposition": {
+                                    "type": "string",
+                                    "enum": ["attachment", "inline"]
+                                  },
+                                  "filename": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "contentBase64",
+                                  "contentType",
+                                  "filename"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 10
+                            },
+                            "bcc": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 49
+                            },
+                            "bodyRetentionDays": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 365,
+                              "description": "Transactional Message body retention window in days (0–365; 0 = immediate redact-on-delivery)."
+                            },
+                            "cc": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "maxItems": 49
+                            },
+                            "fromEmail": {
+                              "type": "string"
+                            },
+                            "fromName": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "headers": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "description": "Up to 10 safe custom headers (In-Reply-To, References, X-Entity-Ref-ID, or custom X-* headers excluding X-Mailquilt-* and provider-reserved prefixes). Printable ASCII only, no CR/LF/NUL."
+                            },
+                            "providerConnectionId": {
+                              "type": "string",
+                              "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                            },
+                            "replyTo": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "sandbox": {
+                              "type": "boolean"
+                            },
+                            "sendAt": {
+                              "type": "string"
+                            },
+                            "to": {
+                              "type": "string"
+                            },
+                            "variables": {
+                              "type": "object",
+                              "description": "Structured Liquid template variables: scalars, arrays (up to 100 items), and nested objects up to depth 4 (root = 1), at most 100 keys per object, 2000 total keys, 10000 total nodes, 4096 chars per string, no NUL or prototype-reserved keys, max 64 KiB serialized UTF-8 JSON."
+                            },
+                            "html": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "idempotencyKey": {
+                              "type": "string"
+                            },
+                            "subject": {
+                              "type": "string"
+                            },
+                            "templateId": {
+                              "not": {}
+                            }
+                          },
+                          "required": ["to", "html", "subject"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 100
+                  }
+                },
+                "required": ["messages"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Send a batch of Transactional Messages",
+        "description": "Validates 1–100 Transactional Messages synchronously with optional per-item `idempotencyKey`, persists them in one transaction, and enqueues immediate and scheduled sends onto `send-transactional` before returning `202 Accepted`.\n\nRequires a signed-in session or an Organization API key with the `transactional:send` scope."
       }
     },
     "/api/organizations/{organizationId}/transactional/{messageId}": {
@@ -28729,7 +29449,518 @@
           }
         },
         "summary": "Get a Transactional Message",
-        "description": "Returns delivery status (`queued`, `sending`, `sent`, or `failed`), timestamps, provider message ID, and failure or bounce/complaint details for one Transactional Message.\n\nRequires a signed-in session or an Organization API key with the `transactional:read` scope."
+        "description": "Returns delivery status (`scheduled`, `queued`, `sending`, `sent`, `failed`, `cancelled`, or `sandbox`), recipient/attachment metadata, redaction status, timestamps, provider message ID, and failure or bounce/complaint details for one Transactional Message.\n\nRequires a signed-in session or an Organization API key with the `transactional:read` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/transactional/{messageId}/schedule": {
+      "patch": {
+        "tags": ["transactional"],
+        "operationId": "transactional.reschedule",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Transactional Message identifier (`trx_…`).",
+            "example": "trx_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TransactionalMessage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionalMessageEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | TransactionalMessageNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransactionalMessageNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TransactionalMessageNotScheduled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionalMessageNotScheduledEncoded"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ScheduleInPast | TransactionalScheduleTooFar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ScheduleInPastEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransactionalScheduleTooFarEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sendAt": {
+                    "type": "string"
+                  }
+                },
+                "required": ["sendAt"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Reschedule a Transactional Message",
+        "description": "Moves a `scheduled` Transactional Message to a new future UTC `sendAt` timestamp (up to 30 days ahead), making the prior delayed queue job a no-op.\n\nRequires a signed-in session or an Organization API key with the `transactional:send` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/transactional/{messageId}/cancel": {
+      "post": {
+        "tags": ["transactional"],
+        "operationId": "transactional.cancel",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Transactional Message identifier (`trx_…`).",
+            "example": "trx_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TransactionalMessage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionalMessageEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "BillingAccountReadOnly | InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | TransactionalMessageNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransactionalMessageNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TransactionalMessageNotScheduled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionalMessageNotScheduledEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cancel a scheduled Transactional Message",
+        "description": "Cancels a `scheduled` Transactional Message (`scheduled` → `cancelled`) so its delayed queue job becomes a no-op. Idempotent on already-cancelled messages.\n\nRequires a signed-in session or an Organization API key with the `transactional:send` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/transactional/{messageId}/replay": {
+      "post": {
+        "tags": ["transactional"],
+        "operationId": "transactional.replay",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Transactional Message identifier (`trx_…`).",
+            "example": "trx_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "TransactionalMessageAccepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionalMessageAcceptedEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ProviderConnectionNotFound | TemplateNotFound | TransactionalMessageNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderConnectionNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TemplateNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransactionalMessageNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PlanVolumeLimitReached | SendingDomainRequired | SendingDomainNotReady | TransactionalMessageNotFailed | TransactionalBodyRedacted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PlanVolumeLimitReachedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SendingDomainRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SendingDomainNotReadyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransactionalMessageNotFailedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransactionalBodyRedactedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "RecipientSuppressed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipientSuppressedEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "DnsLookupFailed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsLookupFailedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Replay a failed Transactional Message",
+        "description": "Creates and enqueues a new Transactional Message (`trx_…`) copying a `failed` message whose body has not been redacted (`409 TransactionalBodyRedacted` if already redacted).\n\nRequires a signed-in session or an Organization API key with the `transactional:send` scope."
       }
     },
     "/api/organizations/{organizationId}/templates": {
@@ -35025,209 +36256,6 @@
         "additionalProperties": false,
         "description": "Template Summary schema."
       },
-      "TransactionalMessageNotFoundEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["TransactionalMessageNotFound"]
-          }
-        },
-        "required": ["_tag"],
-        "additionalProperties": false,
-        "description": "Returned with `404` when the requested Transactional Message does not exist in this scope."
-      },
-      "TransactionalMessageEncoded": {
-        "type": "object",
-        "properties": {
-          "complainedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "failedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "failureDetail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "failureReason": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "blocked",
-                  "host-not-found",
-                  "unreachable",
-                  "tls",
-                  "auth",
-                  "rejected",
-                  "unavailable",
-                  "failed"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "from": {
-            "type": "object",
-            "properties": {
-              "email": {
-                "type": "string"
-              },
-              "name": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": ["email", "name"],
-            "additionalProperties": false
-          },
-          "hardBouncedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "id": {
-            "type": "string",
-            "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "providerConnectionId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "providerMessageId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "replyTo": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "sentAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "softBouncedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": ["queued", "sending", "sent", "failed"]
-          },
-          "subject": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1000
-          },
-          "templateId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "to": {
-            "type": "string"
-          },
-          "updatedAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "complainedAt",
-          "createdAt",
-          "failedAt",
-          "failureDetail",
-          "failureReason",
-          "from",
-          "hardBouncedAt",
-          "id",
-          "providerConnectionId",
-          "providerMessageId",
-          "replyTo",
-          "sentAt",
-          "softBouncedAt",
-          "status",
-          "subject",
-          "templateId",
-          "to",
-          "updatedAt"
-        ],
-        "additionalProperties": false,
-        "description": "Transactional Message record with delivery status, provider message ID, timestamps, and bounce/failure details."
-      },
       "DnsLookupFailedEncoded": {
         "type": "object",
         "properties": {
@@ -35262,46 +36290,29 @@
         "additionalProperties": false,
         "description": "Recipient Suppressed schema."
       },
-      "TemplateVariablesInvalidEncoded": {
+      "TransactionalBodyRedactedEncoded": {
         "type": "object",
         "properties": {
           "_tag": {
             "type": "string",
-            "enum": ["TemplateVariablesInvalid"]
-          },
-          "detail": {
-            "type": "string"
-          },
-          "invalid": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "actualType": {
-                  "type": "string"
-                },
-                "expectedType": {
-                  "type": "string",
-                  "enum": ["string", "number", "boolean", "array", "object"]
-                },
-                "key": {
-                  "type": "string"
-                }
-              },
-              "required": ["actualType", "expectedType", "key"],
-              "additionalProperties": false
-            }
-          },
-          "missing": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+            "enum": ["TransactionalBodyRedacted"]
           }
         },
-        "required": ["_tag", "detail", "invalid", "missing"],
+        "required": ["_tag"],
         "additionalProperties": false,
-        "description": "Template Variables Invalid schema."
+        "description": "Transactional Body Redacted schema."
+      },
+      "TransactionalMessageNotFailedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TransactionalMessageNotFailed"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Transactional Message Not Failed schema."
       },
       "SendingDomainNotReadyEncoded": {
         "type": "object",
@@ -35412,6 +36423,18 @@
         "additionalProperties": false,
         "description": "Organization Suspended schema."
       },
+      "TransactionalMessageNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TransactionalMessageNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Transactional Message does not exist in this scope."
+      },
       "TransactionalMessageAcceptedEncoded": {
         "type": "object",
         "properties": {
@@ -35419,14 +36442,456 @@
             "type": "string",
             "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
           },
+          "sandbox": {
+            "type": "boolean"
+          },
+          "scheduledFor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "type": "string",
-            "enum": ["queued", "sending", "sent", "failed"]
+            "enum": [
+              "scheduled",
+              "queued",
+              "sending",
+              "sent",
+              "failed",
+              "cancelled",
+              "sandbox"
+            ]
           }
         },
-        "required": ["id", "status"],
+        "required": ["id", "sandbox", "scheduledFor", "status"],
         "additionalProperties": false,
         "description": "Accepted Transactional Message receipt returned with `202 Accepted` once queued for delivery."
+      },
+      "TransactionalMessageNotScheduledEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TransactionalMessageNotScheduled"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Transactional Message Not Scheduled schema."
+      },
+      "TransactionalMessageEncoded": {
+        "type": "object",
+        "properties": {
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "contentId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "contentType": {
+                  "type": "string"
+                },
+                "disposition": {
+                  "type": "string",
+                  "enum": ["attachment", "inline"]
+                },
+                "filename": {
+                  "type": "string"
+                },
+                "sizeBytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "contentId",
+                "contentType",
+                "disposition",
+                "filename",
+                "sizeBytes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "bcc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bodyRedactedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bodyRetentionDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 365,
+            "description": "Transactional Message body retention window in days (0–365; 0 = immediate redact-on-delivery)."
+          },
+          "cancelledAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "complainedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "failedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failureDetail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failureReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "blocked",
+                  "host-not-found",
+                  "unreachable",
+                  "tls",
+                  "auth",
+                  "rejected",
+                  "unavailable",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from": {
+            "type": "object",
+            "properties": {
+              "email": {
+                "type": "string"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["email", "name"],
+            "additionalProperties": false
+          },
+          "hardBouncedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Up to 10 safe custom headers (In-Reply-To, References, X-Entity-Ref-ID, or custom X-* headers excluding X-Mailquilt-* and provider-reserved prefixes). Printable ASCII only, no CR/LF/NUL."
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "providerConnectionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providerMessageId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replayedFromMessageId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replyTo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sandbox": {
+            "type": "boolean"
+          },
+          "scheduledFor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sentAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "softBouncedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "queued",
+              "sending",
+              "sent",
+              "failed",
+              "cancelled",
+              "sandbox"
+            ]
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "templateId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attachments",
+          "bcc",
+          "bodyRedactedAt",
+          "bodyRetentionDays",
+          "cancelledAt",
+          "cc",
+          "complainedAt",
+          "createdAt",
+          "failedAt",
+          "failureDetail",
+          "failureReason",
+          "from",
+          "hardBouncedAt",
+          "headers",
+          "id",
+          "providerConnectionId",
+          "providerMessageId",
+          "replayedFromMessageId",
+          "replyTo",
+          "sandbox",
+          "scheduledFor",
+          "sentAt",
+          "softBouncedAt",
+          "status",
+          "subject",
+          "templateId",
+          "to",
+          "updatedAt"
+        ],
+        "additionalProperties": false,
+        "description": "Transactional Message record with delivery status, provider message ID, timestamps, and bounce/failure details."
+      },
+      "TransactionalScheduleTooFarEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TransactionalScheduleTooFar"]
+          },
+          "maxDays": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": ["Infinity", "-Infinity", "NaN"]
+              }
+            ]
+          }
+        },
+        "required": ["_tag", "maxDays"],
+        "additionalProperties": false,
+        "description": "Transactional Schedule Too Far schema."
+      },
+      "ScheduleInPastEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["ScheduleInPast"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Schedule In Past schema."
+      },
+      "TemplateVariablesInvalidEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TemplateVariablesInvalid"]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "invalid": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "actualType": {
+                  "type": "string"
+                },
+                "expectedType": {
+                  "type": "string",
+                  "enum": ["string", "number", "boolean", "array", "object"]
+                },
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": ["actualType", "expectedType", "key"],
+              "additionalProperties": false
+            }
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["_tag", "detail", "invalid", "missing"],
+        "additionalProperties": false,
+        "description": "Template Variables Invalid schema."
+      },
+      "TransactionalBatchAcceptedEncoded": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransactionalMessageAcceptedEncoded"
+            }
+          }
+        },
+        "required": ["messages"],
+        "additionalProperties": false,
+        "description": "Transactional Batch Accepted schema."
       },
       "TransactionalMessagePageEncoded": {
         "type": "object",
@@ -37928,18 +39393,6 @@
         "required": ["_tag"],
         "additionalProperties": false,
         "description": "Campaign Not Draft schema."
-      },
-      "ScheduleInPastEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["ScheduleInPast"]
-          }
-        },
-        "required": ["_tag"],
-        "additionalProperties": false,
-        "description": "Schedule In Past schema."
       },
       "NoSubscribedContactsEncoded": {
         "type": "object",
@@ -43125,7 +44578,15 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["queued", "sending", "sent", "failed"]
+                      "enum": [
+                        "scheduled",
+                        "queued",
+                        "sending",
+                        "sent",
+                        "failed",
+                        "cancelled",
+                        "sandbox"
+                      ]
                     },
                     "subject": {
                       "type": "string"
@@ -45036,6 +46497,12 @@
               }
             ]
           },
+          "transactionalBodyRetentionDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 365,
+            "description": "Transactional Message body retention window in days (0–365; 0 = immediate redact-on-delivery)."
+          },
           "onboardingGoal": {
             "anyOf": [
               {
@@ -45179,6 +46646,7 @@
           "postalAddress",
           "recipientLocale",
           "legalFooter",
+          "transactionalBodyRetentionDays",
           "onboardingGoal",
           "trackingDomain",
           "trackingDomainVerifiedAt",

@@ -253,7 +253,17 @@ export const verifyPostmarkWebhook = (input: PostmarkVerifyWebhookInput) =>
     return parsePostmarkWebhookPayload(input.rawBody);
   });
 
+interface PostmarkAttachment {
+  readonly Content: string;
+  readonly ContentID?: string;
+  readonly ContentType: string;
+  readonly Name: string;
+}
+
 interface PostmarkSendBody {
+  Attachments?: readonly PostmarkAttachment[];
+  Bcc?: string;
+  Cc?: string;
   readonly From: string;
   Headers?: readonly { readonly Name: string; readonly Value: string }[];
   HtmlBody?: string;
@@ -277,6 +287,14 @@ const buildSendBody = (messageStream: string, email: OutgoingEmail) => {
     To: email.to,
   };
 
+  if (email.cc !== undefined && email.cc.length > 0) {
+    body.Cc = email.cc.join(", ");
+  }
+
+  if (email.bcc !== undefined && email.bcc.length > 0) {
+    body.Bcc = email.bcc.join(", ");
+  }
+
   if (headers.length > 0) {
     body.Headers = headers;
   }
@@ -291,6 +309,25 @@ const buildSendBody = (messageStream: string, email: OutgoingEmail) => {
 
   if (email.text !== undefined) {
     body.TextBody = email.text;
+  }
+
+  if (email.attachments !== undefined && email.attachments.length > 0) {
+    body.Attachments = email.attachments.map((attachment) => {
+      if (attachment.disposition === "inline") {
+        return {
+          Content: attachment.contentBase64,
+          ContentID: `cid:${attachment.contentId ?? attachment.filename}`,
+          ContentType: attachment.contentType,
+          Name: attachment.filename,
+        };
+      }
+
+      return {
+        Content: attachment.contentBase64,
+        ContentType: attachment.contentType,
+        Name: attachment.filename,
+      };
+    });
   }
 
   return body;

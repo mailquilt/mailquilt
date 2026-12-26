@@ -103,12 +103,26 @@ const stringToSign = (envelope: Envelope) =>
     })
     .join("");
 
+const SesRecipient = Schema.Struct({
+  emailAddress: Schema.optionalKey(Schema.String),
+});
+
 // WARNING: SES writes `notificationType` for an identity's notifications and `eventType` for a configuration set's; the rest of the two is the same.
 const SesEvent = Schema.Struct({
-  notificationType: Schema.optionalKey(Schema.String),
+  bounce: Schema.optionalKey(
+    Schema.Struct({
+      bouncedRecipients: Schema.optionalKey(Schema.Array(SesRecipient)),
+      bounceType: Schema.String,
+    })
+  ),
+  complaint: Schema.optionalKey(
+    Schema.Struct({
+      complainedRecipients: Schema.optionalKey(Schema.Array(SesRecipient)),
+    })
+  ),
   eventType: Schema.optionalKey(Schema.String),
   mail: Schema.Struct({ messageId: Schema.String }),
-  bounce: Schema.optionalKey(Schema.Struct({ bounceType: Schema.String })),
+  notificationType: Schema.optionalKey(Schema.String),
 });
 
 const decodeSesEvent = Schema.decodeUnknownOption(
@@ -131,19 +145,63 @@ const feedbackKind = (event: typeof SesEvent.Type) => {
   return Option.none<SesFeedbackKind>();
 };
 
-const feedbackOf = (message: string) =>
+const extractSesRecipients = (
+  event: typeof SesEvent.Type,
+  kind: SesFeedbackKind
+) => {
+  const rawList =
+    kind === "complaint"
+      ? (event.complaint?.complainedRecipients ?? [])
+      : (event.bounce?.bouncedRecipients ?? []);
+
+  const seen = new Set<string>();
+  const recipients: string[] = [];
+
+  for (const entry of rawList) {
+    const trimmed = entry.emailAddress?.trim() ?? "";
+
+    if (trimmed === "") {
+      continue;
+    }
+
+    const lowered = trimmed.toLowerCase();
+
+    if (!seen.has(lowered)) {
+      seen.add(lowered);
+      recipients.push(trimmed);
+    }
+  }
+
+  return recipients;
+};
+
+const EMPTY_FEEDBACK_ITEMS: readonly SesFeedback[] = [];
+
+const feedbackItemsOf = (message: string) =>
   decodeSesEvent(message).pipe(
     Option.flatMap((event) =>
       feedbackKind(event).pipe(
-        Option.map(
-          (kind) =>
-            ({
-              kind,
-              providerMessageId: event.mail.messageId,
-            }) satisfies SesFeedback
-        )
+        Option.map((kind) => {
+          const recipients = extractSesRecipients(event, kind);
+
+          if (recipients.length === 0) {
+            return [
+              { kind, providerMessageId: event.mail.messageId },
+            ] satisfies readonly SesFeedback[];
+          }
+
+          return recipients.map(
+            (expectedRecipient) =>
+              ({
+                expectedRecipient,
+                kind,
+                providerMessageId: event.mail.messageId,
+              }) satisfies SesFeedback
+          );
+        })
       )
-    )
+    ),
+    Option.getOrElse(() => EMPTY_FEEDBACK_ITEMS)
   );
 
 const snsUrl = (text: string) => {
@@ -377,9 +435,21 @@ const messageOf = (envelope: Envelope) =>
     };
 
     if (envelope.Type === "Notification") {
+      const feedbackItems = feedbackItemsOf(envelope.Message);
+      const [firstFeedback] = feedbackItems;
+
+      if (feedbackItems.length > 0) {
+        return {
+          ...base,
+          feedback: Option.fromUndefinedOr(firstFeedback),
+          feedbackItems,
+          type: envelope.Type,
+        } satisfies SnsMessage;
+      }
+
       return {
         ...base,
-        feedback: feedbackOf(envelope.Message),
+        feedback: Option.none(),
         type: envelope.Type,
       } satisfies SnsMessage;
     }

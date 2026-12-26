@@ -68,6 +68,7 @@ import {
   QUEUE_RETRIES,
   QUEUE_RETRY_DELAY_SECONDS,
   RateLimiter,
+  redactExpiredTransactionalBodies,
   recordQueueJobMetrics,
   scrubLogText,
   QueueMessageSchema,
@@ -1958,6 +1959,12 @@ export const runMaintenanceJob = (jobId: string) =>
       pruneExpiredTransactionalIdempotencyKeys
     );
 
+    const transactionalBodyRedactionFailure = yield* runMaintenanceTask(
+      "redactExpiredTransactionalBodies",
+      jobId,
+      redactExpiredTransactionalBodies
+    );
+
     const webhookSamplesFailure = yield* runMaintenanceTask(
       "pruneExpiredIncomingWebhookSamples",
       jobId,
@@ -2040,6 +2047,10 @@ export const runMaintenanceJob = (jobId: string) =>
 
     if (Option.isSome(transactionalKeysFailure)) {
       return yield* Effect.failCause(transactionalKeysFailure.value);
+    }
+
+    if (Option.isSome(transactionalBodyRedactionFailure)) {
+      return yield* Effect.failCause(transactionalBodyRedactionFailure.value);
     }
 
     if (Option.isSome(webhookSamplesFailure)) {

@@ -23,6 +23,7 @@ const ORG = Schema.decodeSync(Organization)({
   trackingDomain: null,
   trackingDomainLastCheck: null,
   trackingDomainVerifiedAt: null,
+  transactionalBodyRetentionDays: 30,
 });
 
 const preventAnchorNav = (event: MouseEvent) => {

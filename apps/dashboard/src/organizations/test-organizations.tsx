@@ -49,6 +49,7 @@ export const ACME = {
   trackingDomain: null,
   trackingDomainLastCheck: null,
   trackingDomainVerifiedAt: null,
+  transactionalBodyRetentionDays: 30,
 } as const;
 
 export const BOLT = {
@@ -65,6 +66,7 @@ export const BOLT = {
   trackingDomain: null,
   trackingDomainLastCheck: null,
   trackingDomainVerifiedAt: null,
+  transactionalBodyRetentionDays: 30,
 } as const;
 
 export const LATE = {
@@ -81,6 +83,7 @@ export const LATE = {
   trackingDomain: null,
   trackingDomainLastCheck: null,
   trackingDomainVerifiedAt: null,
+  transactionalBodyRetentionDays: 30,
 } as const;
 
 /** MSW handler for `GET /api/organizations` returning the given list (defaults to `[ACME]`). */

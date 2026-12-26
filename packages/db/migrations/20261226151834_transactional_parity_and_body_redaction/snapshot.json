@@ -1,0 +1,875 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "65438f32-d99c-4a76-8b94-29af45716ea6",
+  "prevIds": ["8cfa8479-d340-4000-adae-c42fd0d48954"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "transactional_body_retention_days"
+      ],
+      "writes": [
+        "s|col|public.organizations.transactional_body_retention_days",
+        "n|col|public.organizations.transactional_body_retention_days",
+        "e|col|public.organizations.transactional_body_retention_days"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "transactional_messages",
+        "cc_emails"
+      ],
+      "writes": [
+        "s|col|public.transactional_messages.cc_emails",
+        "n|col|public.transactional_messages.cc_emails",
+        "e|col|public.transactional_messages.cc_emails"
+      ],
+      "reads": ["n|tbl|public.transactional_messages", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "transactional_messages",
+        "bcc_emails"
+      ],
+      "writes": [
+        "s|col|public.transactional_messages.bcc_emails",
+        "n|col|public.transactional_messages.bcc_emails",
+        "e|col|public.transactional_messages.bcc_emails"
+      ],
+      "reads": ["n|tbl|public.transactional_messages", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "transactional_messages",
+        "custom_headers"
+      ],
+      "writes": [
+        "s|col|public.transactional_messages.custom_headers",
+        "n|col|public.transactional_messages.custom_headers",
+        "e|col|public.transactional_messages.custom_headers"
+      ],
+      "reads": ["n|tbl|public.transactional_messages", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "transactional_messages",
+        "attachments"
+      ],
+      "writes": [
+        "s|col|public.transactional_messages.attachments",
+        "n|col|public.transactional_messages.attachments",
+        "e|col|public.transactional_messages.attachments"
+      ],
+      "reads": ["n|tbl|public.transactional_messages", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "transactional_messages",
+        "attachment_metadata"
+      ],
+      "writes": [
+        "s|col|public.transactional_messages.attachment_metadata",
+        "n|col|public.transactional_messages.attachment_metadata",
+        "e|col|public.transactional_messages.attachment_metadata"
+      ],
+      "reads": ["n|tbl|public.transactional_messages", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "transactional_messages",
+        "replayed_from_message_id"
+      ],
+      "writes": [
+        "s|col|public.transactional_messages.replayed_from_message_id",
+        "n|col|public.transactional_messages.replayed_from_message_id",
+        "e|col|public.transactional_messages.replayed_from_message_id"
+      ],
+      "reads": ["n|tbl|public.transactional_messages", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "transactional_messages",
+        "sandbox"
+      ],
+      "writes": [
+        "s|col|public.transactional_messages.sandbox",
+        "n|col|public.transactional_messages.sandbox",
+        "e|col|public.transactional_messages.sandbox"
+      ],
+      "reads": ["n|tbl|public.transactional_messages", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "transactional_messages",
+        "scheduled_for"
+      ],
+      "writes": [
+        "s|col|public.transactional_messages.scheduled_for",
+        "n|col|public.transactional_messages.scheduled_for",
+        "e|col|public.transactional_messages.scheduled_for"
+      ],
+      "reads": ["n|tbl|public.transactional_messages", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "transactional_messages",
+        "cancelled_at"
+      ],
+      "writes": [
+        "s|col|public.transactional_messages.cancelled_at",
+        "n|col|public.transactional_messages.cancelled_at",
+        "e|col|public.transactional_messages.cancelled_at"
+      ],
+      "reads": ["n|tbl|public.transactional_messages", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "transactional_messages",
+        "body_retention_days"
+      ],
+      "writes": [
+        "s|col|public.transactional_messages.body_retention_days",
+        "n|col|public.transactional_messages.body_retention_days",
+        "e|col|public.transactional_messages.body_retention_days"
+      ],
+      "reads": ["n|tbl|public.transactional_messages", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "transactional_messages",
+        "body_redact_after"
+      ],
+      "writes": [
+        "s|col|public.transactional_messages.body_redact_after",
+        "n|col|public.transactional_messages.body_redact_after",
+        "e|col|public.transactional_messages.body_redact_after"
+      ],
+      "reads": ["n|tbl|public.transactional_messages", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "transactional_messages",
+        "body_redacted_at"
+      ],
+      "writes": [
+        "s|col|public.transactional_messages.body_redacted_at",
+        "n|col|public.transactional_messages.body_redacted_at",
+        "e|col|public.transactional_messages.body_redacted_at"
+      ],
+      "reads": ["n|tbl|public.transactional_messages", "n|sch|public"]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "transactional_messages", "html"],
+      "writes": ["s|colprop|public.transactional_messages.html.notNull"],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.html"
+      ],
+      "sqlHash": "1620e4fc4e524bb0"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "transactional_messages", "text"],
+      "writes": ["s|colprop|public.transactional_messages.text.notNull"],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.text"
+      ],
+      "sqlHash": "1476e6dce6e14be0"
+    },
+    {
+      "statementType": "recreate_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "transactional_messages",
+        "transactional_messages_terminal_retention_idx"
+      ],
+      "writes": [
+        "s|idx|public.transactional_messages_terminal_retention_idx",
+        "n|idx|public.transactional_messages_terminal_retention_idx",
+        "e|idx|public.transactional_messages_terminal_retention_idx",
+        "n|rel|public.transactional_messages_terminal_retention_idx"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.created_at",
+        "n|col|public.transactional_messages.id"
+      ],
+      "sharedWrites": [],
+      "sqlHash": "b7fdacf857a02a0b"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "transactional_messages",
+        "transactional_messages_org_id_uidx"
+      ],
+      "writes": [
+        "s|idx|public.transactional_messages_org_id_uidx",
+        "n|idx|public.transactional_messages_org_id_uidx",
+        "e|idx|public.transactional_messages_org_id_uidx",
+        "n|rel|public.transactional_messages_org_id_uidx"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.organization_id",
+        "n|col|public.transactional_messages.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "transactional_messages",
+        "transactional_messages_body_redaction_idx"
+      ],
+      "writes": [
+        "s|idx|public.transactional_messages_body_redaction_idx",
+        "n|idx|public.transactional_messages_body_redaction_idx",
+        "e|idx|public.transactional_messages_body_redaction_idx",
+        "n|rel|public.transactional_messages_body_redaction_idx"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.body_redact_after",
+        "n|col|public.transactional_messages.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "transactional_messages",
+        "transactional_messages_replayed_from_idx"
+      ],
+      "writes": [
+        "s|idx|public.transactional_messages_replayed_from_idx",
+        "n|idx|public.transactional_messages_replayed_from_idx",
+        "e|idx|public.transactional_messages_replayed_from_idx",
+        "n|rel|public.transactional_messages_replayed_from_idx"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.organization_id",
+        "n|col|public.transactional_messages.replayed_from_message_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "transactional_messages"],
+      "writes": [
+        "s|fk|public.transactional_messages.transactional_messages_replayed_from_fkey",
+        "n|fk|public.transactional_messages.transactional_messages_replayed_from_fkey",
+        "e|fk|public.transactional_messages.transactional_messages_replayed_from_fkey",
+        "n|con|public.transactional_messages.transactional_messages_replayed_from_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.organization_id",
+        "n|col|public.transactional_messages.replayed_from_message_id",
+        "n|col|public.transactional_messages.organization_id",
+        "n|col|public.transactional_messages.id",
+        "e|uniqueness|public.transactional_messages.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_transactional_body_retention_days_check",
+        "n|ck|public.organizations.organizations_transactional_body_retention_days_check",
+        "e|ck|public.organizations.organizations_transactional_body_retention_days_check",
+        "n|con|public.organizations.organizations_transactional_body_retention_days_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.transactional_body_retention_days"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "transactional_messages"],
+      "writes": [
+        "s|ck|public.transactional_messages.transactional_messages_cancelled_state_check",
+        "n|ck|public.transactional_messages.transactional_messages_cancelled_state_check",
+        "e|ck|public.transactional_messages.transactional_messages_cancelled_state_check",
+        "n|con|public.transactional_messages.transactional_messages_cancelled_state_check"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.status",
+        "n|col|public.transactional_messages.cancelled_at"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "transactional_messages"],
+      "writes": [
+        "s|ck|public.transactional_messages.transactional_messages_sandbox_state_check",
+        "n|ck|public.transactional_messages.transactional_messages_sandbox_state_check",
+        "e|ck|public.transactional_messages.transactional_messages_sandbox_state_check",
+        "n|con|public.transactional_messages.transactional_messages_sandbox_state_check"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.status",
+        "n|col|public.transactional_messages.sandbox"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "transactional_messages"],
+      "writes": [
+        "s|ck|public.transactional_messages.transactional_messages_scheduled_state_check",
+        "n|ck|public.transactional_messages.transactional_messages_scheduled_state_check",
+        "e|ck|public.transactional_messages.transactional_messages_scheduled_state_check",
+        "n|con|public.transactional_messages.transactional_messages_scheduled_state_check"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.status",
+        "n|col|public.transactional_messages.scheduled_for"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "transactional_messages"],
+      "writes": [
+        "s|ck|public.transactional_messages.transactional_messages_body_retention_days_check",
+        "n|ck|public.transactional_messages.transactional_messages_body_retention_days_check",
+        "e|ck|public.transactional_messages.transactional_messages_body_retention_days_check",
+        "n|con|public.transactional_messages.transactional_messages_body_retention_days_check"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.body_retention_days"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "transactional_messages"],
+      "writes": [
+        "s|ck|public.transactional_messages.transactional_messages_body_redacted_check",
+        "n|ck|public.transactional_messages.transactional_messages_body_redacted_check",
+        "e|ck|public.transactional_messages.transactional_messages_body_redacted_check",
+        "n|con|public.transactional_messages.transactional_messages_body_redacted_check"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.body_redacted_at",
+        "n|col|public.transactional_messages.html",
+        "n|col|public.transactional_messages.text",
+        "n|col|public.transactional_messages.attachments"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "transactional_messages"],
+      "writes": [
+        "s|ck|public.transactional_messages.transactional_messages_jsonb_types_check",
+        "n|ck|public.transactional_messages.transactional_messages_jsonb_types_check",
+        "e|ck|public.transactional_messages.transactional_messages_jsonb_types_check",
+        "n|con|public.transactional_messages.transactional_messages_jsonb_types_check"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.custom_headers",
+        "n|col|public.transactional_messages.attachment_metadata",
+        "n|col|public.transactional_messages.attachments"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "transactional_messages"],
+      "writes": [
+        "s|ck|public.transactional_messages.transactional_messages_status_check"
+      ],
+      "reads": [
+        "n|tbl|public.transactional_messages",
+        "n|sch|public",
+        "n|col|public.transactional_messages.status",
+        "n|col|public.transactional_messages.sandbox",
+        "e|col|public.transactional_messages.status"
+      ],
+      "sqlHash": "593b72a8c8320fc6"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "transactional_body_retention_days",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "30",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "cc_emails",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "bcc_emails",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "custom_headers",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "attachments",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "attachment_metadata",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "replayed_from_message_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "sandbox",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "scheduled_for",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "cancelled_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "body_retention_days",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "30",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "body_redact_after",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "body_redacted_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "transactional_messages_org_id_uidx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "transactional_messages_body_redaction_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "body_redact_after",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"body_redacted_at\" is null and \"body_redact_after\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "transactional_messages_replayed_from_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "replayed_from_message_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "transactional_messages_replayed_from_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "replayed_from_message_id"],
+        "schemaTo": "public",
+        "tableTo": "transactional_messages",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_transactional_body_retention_days_check",
+        "value": "\"transactional_body_retention_days\" between 0 and 365",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "transactional_messages_cancelled_state_check",
+        "value": "(\"status\" = 'cancelled') = (\"cancelled_at\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "transactional_messages_sandbox_state_check",
+        "value": "(\"status\" = 'sandbox') = \"sandbox\"",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "transactional_messages_scheduled_state_check",
+        "value": "\"status\" <> 'scheduled' or \"scheduled_for\" is not null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "transactional_messages_body_retention_days_check",
+        "value": "\"body_retention_days\" between 0 and 365",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "transactional_messages_body_redacted_check",
+        "value": "(\"body_redacted_at\" is null) = (\"html\" is not null and \"text\" is not null) and (\"body_redacted_at\" is null or \"attachments\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "transactional_messages",
+        "name": "transactional_messages_jsonb_types_check",
+        "value": "jsonb_typeof(\"custom_headers\") = 'object' and jsonb_typeof(\"attachment_metadata\") = 'array' and (\"attachments\" is null or jsonb_typeof(\"attachments\") = 'array')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"transactional_messages\",\"html\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"transactional_messages\",\"text\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"transactional_messages_terminal_retention_idx\"]",
+      "set": {
+        "where": "\"status\" in ('sent', 'failed', 'cancelled', 'sandbox')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"transactional_messages\",\"transactional_messages_status_check\"]",
+      "set": {
+        "value": "\"status\" in ('scheduled', 'queued', 'sending', 'sent', 'failed', 'cancelled', 'sandbox')"
+      }
+    }
+  ]
+}
