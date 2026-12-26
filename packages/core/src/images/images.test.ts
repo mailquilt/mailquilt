@@ -42,13 +42,12 @@ import {
   uploadImage,
 } from "./images.ts";
 import { StorageError, Storage } from "./storage.ts";
+import { VALID_TINY_PNG } from "./test-images.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const IMAGE_ID = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02q");
 
-const PNG_BYTES = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-]);
+const PNG_BYTES = VALID_TINY_PNG;
 
 const SENSITIVE_DETAIL =
   "S3 failed for https://s3.internal.example/bucket/key with Bearer tok_secret, mq_live_abc, Credential=AKIA123456789/20261205, ?token=1.sig.val, and o'brien@example.com";

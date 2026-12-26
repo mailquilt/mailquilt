@@ -12,6 +12,7 @@ import {
   SmtpOutbox,
   SystemMailerOutbox,
   TelemetryOutbox,
+  VALID_TINY_PNG,
 } from "@repo/core/testing";
 import {
   BILLING_PAYMENT_FAILED_EMAIL_SUBJECT,
@@ -60,9 +61,7 @@ import {
 } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
 
-const PNG_BYTES = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-]);
+const PNG_BYTES = VALID_TINY_PNG;
 
 let lastCheckoutSuccessUrl: string | null = null;
 
