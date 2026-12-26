@@ -8,6 +8,7 @@ import { Schema } from "effect";
 
 import { PasswordField } from "../../auth/password-field.tsx";
 import { FormField } from "../../forms/form-field.tsx";
+import { WarningIcon } from "../../icons/icons.tsx";
 import { CardRadioGroup, Radio } from "../../layout/radio.tsx";
 import type {
   DiscoveredSendingDomain,
@@ -19,6 +20,7 @@ import {
   SmtpPresetStrip,
   SmtpVerifyControl,
 } from "../provider-assistants.tsx";
+import { isCloudflareEmailSmtpHost } from "../smtp-presets.ts";
 import {
   Part,
   RegionField,
@@ -212,6 +214,32 @@ export const SmtpSections = ({
           )}
         </form.Field>
       </div>
+      <form.Subscribe selector={(state) => state.values.host}>
+        {(hostValue) =>
+          activePresetId !== "cloudflare-email" &&
+          isCloudflareEmailSmtpHost(hostValue) ? (
+            <div
+              className="flex items-start gap-2.5 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-2.5 text-sm leading-5 text-pretty text-(--mq-warning-text)"
+              role="note"
+            >
+              <WarningIcon
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0"
+              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="font-semibold">
+                  Cloudflare Email is transactional only
+                </p>
+                <p>
+                  Cloudflare Email Sending prohibits bulk and marketing email
+                  and has no open or click tracking. Use this connection for
+                  Transactional Messages only.
+                </p>
+              </div>
+            </div>
+          ) : null
+        }
+      </form.Subscribe>
       <form.Field listeners={serverListeners} name="security">
         {(field) => (
           <CardRadioGroup

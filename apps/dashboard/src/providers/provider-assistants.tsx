@@ -34,7 +34,7 @@ import {
   matchApiError,
   rateLimitedMessage,
 } from "../api-errors.ts";
-import { ArrowSquareOutIcon } from "../icons/icons.tsx";
+import { ArrowSquareOutIcon, WarningIcon } from "../icons/icons.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import {
   useCreatePostmarkBroadcastStream,
@@ -213,6 +213,28 @@ export const SmtpPresetStrip = ({
               </ExternalLink>
             </div>
           )}
+          {active.transactionalOnly === true ? (
+            <div
+              className="flex items-start gap-2.5 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-2.5 text-sm leading-5 text-pretty text-(--mq-warning-text)"
+              role="note"
+            >
+              <WarningIcon
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0"
+              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="font-semibold">
+                  Transactional email only (not for campaigns)
+                </p>
+                <p>
+                  Cloudflare Email Sending prohibits bulk and marketing email
+                  and has no open or click tracking. Use this connection for
+                  Transactional Messages only, and connect Amazon SES, Mailgun,
+                  Postmark, or SendGrid for Campaigns.
+                </p>
+              </div>
+            </div>
+          ) : null}
         </div>
       )}
     </div>

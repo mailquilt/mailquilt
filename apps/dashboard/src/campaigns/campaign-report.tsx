@@ -1,10 +1,17 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: LinkClicksLedger uses CSS Grid rows to align columns on desktop and restack on phones, which drops native <table> semantics in Safari, so each element keeps its ARIA table role explicitly. */
-import { Button, LinkButton } from "@cloudflare/kumo";
-import { isFeedbackCapableConnection } from "@repo/domain";
+import { Button, LayerCard, LinkButton } from "@cloudflare/kumo";
+import {
+  evaluateIspSpike,
+  formatComplaintRate,
+  formatHardBounceRate,
+  isFeedbackCapableConnection,
+} from "@repo/domain";
 import type {
   Campaign,
+  CampaignIspBreakdown,
   CampaignLinkClick,
   CampaignReport,
+  MailboxProvider,
   OrganizationId,
   ProviderConnection,
 } from "@repo/domain";
@@ -14,8 +21,9 @@ import { loadingFirstTime } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import type { QuiltStatusTone } from "../brand/quilt-block.tsx";
-import { ArrowSquareOutIcon } from "../icons/icons.tsx";
+import { ArrowSquareOutIcon, WarningIcon } from "../icons/icons.tsx";
 import { PatchLoader } from "../layout/empty-state.tsx";
+import { Table } from "../layout/table.tsx";
 import { CampaignDeliveryIssues } from "./campaign-delivery-issues.tsx";
 import { useCampaignReport } from "./campaigns-api.ts";
 
@@ -404,6 +412,273 @@ const LinkClicksLedger = ({
   );
 };
 
+const MAILBOX_PROVIDER_LABEL: Record<MailboxProvider, string> = {
+  apple: "Apple / iCloud",
+  gmail: "Gmail",
+  other: "Corporate / Other",
+  outlook: "Outlook / Hotmail",
+  yahoo: "Yahoo / AOL",
+};
+
+const ispSpikeMessages = (rows: readonly CampaignIspBreakdown[]) => {
+  const alerts: string[] = [];
+
+  for (const row of rows) {
+    const spike = evaluateIspSpike(row);
+
+    if (!spike.hasSpike) {
+      continue;
+    }
+
+    const label = MAILBOX_PROVIDER_LABEL[row.provider];
+    const reasons: string[] = [];
+
+    if (spike.hardBounceSpike) {
+      reasons.push(
+        `hard-bounce rate reached ${formatHardBounceRate(row.hardBounced, spike.bounceDenominator)} (limit: 2.0%)`
+      );
+    }
+
+    if (spike.complaintSpike) {
+      reasons.push(
+        `complaint rate reached ${formatComplaintRate(row.complained, row.sent)} (limit: 0.08%)`
+      );
+    }
+
+    alerts.push(`${label} ${reasons.join(" and ")}.`);
+  }
+
+  return alerts;
+};
+
+const MailboxProvidersLedger = ({
+  feedbackTracked,
+  rows,
+  trackClicks,
+}: {
+  readonly feedbackTracked: boolean;
+  readonly rows: readonly CampaignIspBreakdown[];
+  readonly trackClicks: boolean;
+}) => {
+  if (rows.length === 0) {
+    return null;
+  }
+
+  const spikeAlerts = feedbackTracked ? ispSpikeMessages(rows) : [];
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-base font-semibold text-kumo-strong">
+          Mailbox providers
+        </h2>
+        <span className="text-xs text-kumo-subtle">
+          Grouped by recipient domain
+        </span>
+      </div>
+
+      {spikeAlerts.length > 0 ? (
+        <div
+          className="flex items-start gap-2.5 rounded-xl border border-(--mq-danger-border) bg-(--mq-danger-bg) px-4 py-3 text-sm text-(--mq-danger-text)"
+          role="alert"
+        >
+          <WarningIcon
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-(--mq-danger-text)"
+          />
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="font-semibold">
+              Single-provider deliverability spike detected
+            </p>
+            <p className="text-pretty">
+              {spikeAlerts.join(" ")} Check DNS authentication and provider
+              bounce logs for affected domains.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      <LayerCard className="overflow-hidden">
+        <Table
+          aria-label="Mailbox providers"
+          className="mq-isp-table w-full border-collapse text-sm"
+        >
+          <Table.Header>
+            <Table.Row className="border-b border-kumo-hairline">
+              <Table.Head className="px-4 py-2.5 text-left">
+                Provider
+              </Table.Head>
+              <Table.Head className="px-4 py-2.5 text-right">
+                {feedbackTracked ? "Delivered" : "Sent"}
+              </Table.Head>
+              {feedbackTracked ? (
+                <>
+                  <Table.Head className="px-4 py-2.5 text-right">
+                    Hard bounced
+                  </Table.Head>
+                  <Table.Head className="px-4 py-2.5 text-right">
+                    Complained
+                  </Table.Head>
+                </>
+              ) : null}
+              {trackClicks ? (
+                <Table.Head className="px-4 py-2.5 text-right">
+                  Clicked
+                </Table.Head>
+              ) : null}
+            </Table.Row>
+          </Table.Header>
+          <Table.Body className="divide-y divide-kumo-hairline">
+            {rows.map((row) => {
+              const spike = feedbackTracked
+                ? evaluateIspSpike(row)
+                : {
+                    bounceDenominator: row.sent,
+                    complaintSpike: false,
+                    hardBounceSpike: false,
+                    hasSpike: false,
+                  };
+
+              const primaryCount = feedbackTracked ? row.delivered : row.sent;
+
+              const primaryRate = feedbackTracked
+                ? pct(row.delivered, row.sent)
+                : null;
+
+              return (
+                <Table.Row key={row.provider} role="row">
+                  <Table.Cell
+                    className="px-4 py-3 text-left align-middle font-medium text-kumo-strong"
+                    data-col="provider"
+                    role="cell"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <QuiltStatusBlock
+                        tone={spike.hasSpike ? "danger" : "ink"}
+                      />
+                      <span>{MAILBOX_PROVIDER_LABEL[row.provider]}</span>
+                    </span>
+                  </Table.Cell>
+                  <Table.Cell
+                    className="px-4 py-3 text-right align-middle whitespace-nowrap tabular-nums"
+                    data-col="delivered"
+                    role="cell"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="block text-xs text-kumo-subtle sm:hidden"
+                    >
+                      {feedbackTracked ? "Delivered" : "Sent"}
+                    </span>
+                    <span className="font-medium text-kumo-strong">
+                      {formatCount(primaryCount)}
+                    </span>
+                    {primaryRate === null ? null : (
+                      <span className="ml-2 inline-block w-12 text-right text-xs text-kumo-subtle max-sm:w-auto max-sm:text-left">
+                        {primaryRate}
+                      </span>
+                    )}
+                  </Table.Cell>
+                  {feedbackTracked ? (
+                    <>
+                      <Table.Cell
+                        className="px-4 py-3 text-right align-middle whitespace-nowrap tabular-nums"
+                        data-col="hardBounced"
+                        role="cell"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="block text-xs text-kumo-subtle sm:hidden"
+                        >
+                          Hard bounced
+                        </span>
+                        <span
+                          className={
+                            spike.hardBounceSpike
+                              ? "font-medium text-kumo-danger"
+                              : "text-kumo-default"
+                          }
+                        >
+                          {formatCount(row.hardBounced)}
+                        </span>
+                        <span
+                          className={`ml-2 inline-block w-11 text-right text-xs max-sm:w-auto max-sm:text-left ${
+                            spike.hardBounceSpike
+                              ? "font-medium text-kumo-danger"
+                              : "text-kumo-subtle"
+                          }`}
+                        >
+                          {formatHardBounceRate(
+                            row.hardBounced,
+                            spike.bounceDenominator
+                          )}
+                        </span>
+                      </Table.Cell>
+                      <Table.Cell
+                        className="px-4 py-3 text-right align-middle whitespace-nowrap tabular-nums"
+                        data-col="complained"
+                        role="cell"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="block text-xs text-kumo-subtle sm:hidden"
+                        >
+                          Complained
+                        </span>
+                        <span
+                          className={
+                            spike.complaintSpike
+                              ? "font-medium text-kumo-danger"
+                              : "text-kumo-default"
+                          }
+                        >
+                          {formatCount(row.complained)}
+                        </span>
+                        <span
+                          className={`ml-2 inline-block w-12 text-right text-xs max-sm:w-auto max-sm:text-left ${
+                            spike.complaintSpike
+                              ? "font-medium text-kumo-danger"
+                              : "text-kumo-subtle"
+                          }`}
+                        >
+                          {formatComplaintRate(row.complained, row.sent)}
+                        </span>
+                      </Table.Cell>
+                    </>
+                  ) : null}
+                  {trackClicks ? (
+                    <Table.Cell
+                      className="px-4 py-3 text-right align-middle whitespace-nowrap tabular-nums"
+                      data-col="clicked"
+                      role="cell"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="block text-xs text-kumo-subtle sm:hidden"
+                      >
+                        Clicked
+                      </span>
+                      <span className="text-kumo-default">
+                        {formatCount(row.clicked)}
+                      </span>
+                      <span className="ml-2 inline-block w-12 text-right text-xs text-kumo-subtle max-sm:w-auto max-sm:text-left">
+                        {pct(
+                          row.clicked,
+                          feedbackTracked ? row.delivered : row.sent
+                        )}
+                      </span>
+                    </Table.Cell>
+                  ) : null}
+                </Table.Row>
+              );
+            })}
+          </Table.Body>
+        </Table>
+      </LayerCard>
+    </div>
+  );
+};
+
 const ReportLoadFailed = ({
   onRetry,
   retrying,
@@ -588,8 +863,8 @@ const ReportLedger = ({
 
   const bounceDetail =
     report.bounced > 0
-      ? `${formatCount(report.hardBounced)} hard, ${formatCount(report.softBounced)} soft. Auto-pause limit: 5% hard bounces`
-      : "Auto-pause limit: 5% hard bounces";
+      ? `${formatCount(report.hardBounced)} hard, ${formatCount(report.softBounced)} soft. Auto-pause limit: 2.0% hard bounces`
+      : "Auto-pause limit: 2.0% hard bounces";
 
   const syncBounceDetail =
     report.bounced > 0
@@ -659,7 +934,7 @@ const ReportLedger = ({
                 />
               ) : null}
               <LedgerRow
-                detail="Auto-pause limit: 0.2%"
+                detail="Auto-pause limit: 0.08%"
                 label="Complained"
                 rate={pct(report.complained, report.sent)}
                 tone="pale"
@@ -755,6 +1030,12 @@ const ReportLedger = ({
           connection={connection}
         />
       )}
+
+      <MailboxProvidersLedger
+        feedbackTracked={report.feedbackTracked}
+        rows={report.ispBreakdown}
+        trackClicks={campaign.trackClicks}
+      />
 
       {campaign.trackClicks ? <LinkClicksLedger links={report.links} /> : null}
     </div>

@@ -51,10 +51,7 @@ import {
   compileAutomationStepTemplate,
   renderCompiledAutomationEmail,
 } from "../campaigns/campaign-render.ts";
-import {
-  unsubscribeHeaders,
-  unsubscribeUrl,
-} from "../campaigns/unsubscribe.ts";
+import { marketingHeaders, unsubscribeUrl } from "../campaigns/unsubscribe.ts";
 import { DeploymentMode } from "../instance/instance-config.ts";
 import { preferencesUrl } from "../lists/preferences-link.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
@@ -819,7 +816,18 @@ const buildAutomationStepEmail = (
       unsubscribeUrl: unsubscribe,
     });
 
-    const baseHeaders = unsubscribeHeaders(unsubscribe);
+    const listIdScope =
+      run.trigger.kind === "list_joined"
+        ? run.trigger.listId
+        : run.automationId;
+
+    const baseHeaders = marketingHeaders({
+      displayName: claim.organizationName,
+      fromEmail: step.fromEmail,
+      organizationId,
+      scopeId: listIdScope,
+      unsubscribeUrl: unsubscribe,
+    });
 
     const target = {
       automationRunId: run.runId,

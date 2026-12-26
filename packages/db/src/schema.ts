@@ -1707,6 +1707,53 @@ export const campaignTotals = pgTable(
 );
 
 /**
+ * Per-mailbox-provider delivery counts for one Campaign, stored separately
+ * from `delivery_events` so single-ISP bounce or complaint spikes survive
+ * monthly partition retention. The composite primary key
+ * `(organization_id, campaign_id, mailbox_provider)` also provides the leading
+ * non-partial index for the Campaign cascade foreign key.
+ */
+export const campaignIspTotals = pgTable(
+  "campaign_isp_totals",
+  {
+    organizationId: text("organization_id").notNull(),
+    campaignId: text("campaign_id").notNull(),
+    mailboxProvider: text("mailbox_provider").notNull(),
+    sent: integer("sent").notNull().default(0),
+    bounced: integer("bounced").notNull().default(0),
+    syncBounced: integer("sync_bounced").notNull().default(0),
+    hardBounced: integer("hard_bounced").notNull().default(0),
+    softBounced: integer("soft_bounced").notNull().default(0),
+    complained: integer("complained").notNull().default(0),
+    clicked: integer("clicked").notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.organizationId, table.campaignId, table.mailboxProvider],
+      name: "campaign_isp_totals_pkey",
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.campaignId],
+      foreignColumns: [campaigns.organizationId, campaigns.id],
+      name: "campaign_isp_totals_campaign_fkey",
+    }).onDelete("cascade"),
+    check(
+      "campaign_isp_totals_provider_check",
+      sql`${table.mailboxProvider} in ('gmail', 'outlook', 'yahoo', 'apple', 'other')`
+    ),
+    check(
+      "campaign_isp_totals_non_negative_check",
+      sql`${table.sent} >= 0 and ${table.bounced} >= 0 and ${table.hardBounced} >= 0 and ${table.softBounced} >= 0 and ${table.complained} >= 0 and ${table.clicked} >= 0`
+    ),
+    check(
+      "campaign_isp_totals_sync_bounced_check",
+      sql`${table.syncBounced} >= 0 and ${table.syncBounced} <= ${table.bounced}`
+    ),
+  ]
+);
+
+/**
  * Per-link click totals for one Campaign, stored separately from
  * `delivery_events` so dropping old monthly partitions never loses history.
  * `url_hash` holds the 64-character lowercase SHA-256 hex digest of the

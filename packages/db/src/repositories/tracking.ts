@@ -7,11 +7,16 @@ import type {
   RecordedTrackingEvent,
   TrackingEventInput,
 } from "@repo/core";
-import { ContactIdSchema, isLikelyMachineOpen } from "@repo/domain";
+import {
+  classifyMailboxProvider,
+  ContactIdSchema,
+  isLikelyMachineOpen,
+} from "@repo/domain";
 import type {
   AutomationRunId,
   CampaignId,
   ContactId,
+  MailboxProvider,
   OrganizationId,
   StepId,
 } from "@repo/domain";
@@ -22,6 +27,7 @@ import { DateTime, Effect, Layer } from "effect";
 import { Database } from "../database.ts";
 
 interface TrackingRecipientRow {
+  readonly email: string | null;
   readonly provider_message_id: string | null;
   readonly opened_at: Date | null;
   readonly clicked_at: Date | null;
@@ -41,6 +47,7 @@ interface LockedCampaignRecipientRow {
   readonly campaign_id: string;
   readonly clicked_at: Date | null;
   readonly contact_id: string;
+  readonly email: string | null;
   readonly opened_at: Date | null;
 }
 
@@ -110,6 +117,12 @@ interface ContactEngagementDelta {
 interface CampaignTotalsDelta {
   clicked: number;
   opened: number;
+}
+
+interface CampaignIspClickDelta {
+  readonly campaignId: string;
+  clicked: number;
+  readonly mailboxProvider: MailboxProvider;
 }
 
 interface LinkClickTotals {
@@ -248,6 +261,7 @@ const updateCampaignRecipientFlags = (
   organization: OrganizationId,
   recipientUpdates: Map<string, CampaignRecipientFlagUpdate>,
   campaignDeltas: Map<string, CampaignTotalsDelta>,
+  campaignIspClickDeltas: Map<string, CampaignIspClickDelta>,
   engagementByContact: Map<ContactId, ContactEngagementDelta>
 ) =>
   Effect.gen(function* lockAndUpdateCampaignFlags() {
@@ -267,6 +281,7 @@ const updateCampaignRecipientFlags = (
         select
           cr.campaign_id,
           cr.contact_id,
+          cr.email,
           cr.opened_at,
           cr.clicked_at
         from campaign_recipients cr
@@ -329,6 +344,20 @@ const updateCampaignRecipientFlags = (
       if (setClick) {
         campaignDelta.clicked += 1;
         engagementDelta.clickedDelta += 1;
+
+        const provider = classifyMailboxProvider(row.email);
+        const ispKey = `${row.campaign_id}:${provider}`;
+        const existingIsp = campaignIspClickDeltas.get(ispKey);
+
+        if (existingIsp === undefined) {
+          campaignIspClickDeltas.set(ispKey, {
+            campaignId: row.campaign_id,
+            clicked: 1,
+            mailboxProvider: provider,
+          });
+        } else {
+          existingIsp.clicked += 1;
+        }
       }
     }
 
@@ -749,12 +778,14 @@ const persistCampaignBatch = (
     `);
 
     const campaignDeltas = new Map<string, CampaignTotalsDelta>();
+    const campaignIspClickDeltas = new Map<string, CampaignIspClickDelta>();
 
     yield* updateCampaignRecipientFlags(
       db,
       organization,
       recipientUpdates,
       campaignDeltas,
+      campaignIspClickDeltas,
       engagementByContact
     );
 
@@ -779,6 +810,39 @@ const persistCampaignBatch = (
         on conflict (campaign_id) do update
           set opened = campaign_totals.opened + excluded.opened,
             clicked = campaign_totals.clicked + excluded.clicked,
+            updated_at = now()
+      `);
+    }
+
+    if (campaignIspClickDeltas.size > 0) {
+      const sortedIspClicks = [...campaignIspClickDeltas.values()]
+        .toSorted(
+          (left, right) =>
+            compareStrings(left.campaignId, right.campaignId) ||
+            compareStrings(left.mailboxProvider, right.mailboxProvider)
+        )
+        .map((delta) => ({
+          campaign_id: delta.campaignId,
+          clicked: delta.clicked,
+          mailbox_provider: delta.mailboxProvider,
+        }));
+
+      yield* db.execute(sql`
+        insert into campaign_isp_totals (
+          organization_id,
+          campaign_id,
+          mailbox_provider,
+          clicked
+        )
+        select ${organization}, x.campaign_id, x.mailbox_provider, x.clicked
+        from jsonb_to_recordset(${JSON.stringify(sortedIspClicks)}::jsonb) as x(
+          campaign_id text,
+          mailbox_provider text,
+          clicked int
+        )
+        order by x.campaign_id asc, x.mailbox_provider asc
+        on conflict (organization_id, campaign_id, mailbox_provider) do update
+          set clicked = campaign_isp_totals.clicked + excluded.clicked,
             updated_at = now()
       `);
     }
@@ -1170,7 +1234,7 @@ export const TrackingEventsLive = Layer.effect(
 
             // WARNING: locked so concurrent pixel loads only increment `campaign_totals` and `contact_engagement` counts once per recipient.
             const { rows } = yield* db.execute<TrackingRecipientRow>(sql`
-              select provider_message_id, opened_at, clicked_at, processed_at
+              select email, provider_message_id, opened_at, clicked_at, processed_at
               from campaign_recipients
               where organization_id = ${organization}
                 and campaign_id = ${campaignId}
@@ -1269,9 +1333,9 @@ export const TrackingEventsLive = Layer.effect(
       db
         .transaction(() =>
           Effect.gen(function* recordCampaignClickTx() {
-            // WARNING: locked so concurrent clicks only increment `campaign_totals`, `campaign_link_clicks.unique_clicks`, and `contact_engagement` counts once per recipient.
+            // WARNING: locked so concurrent clicks only increment `campaign_totals`, `campaign_isp_totals`, `campaign_link_clicks.unique_clicks`, and `contact_engagement` counts once per recipient.
             const { rows } = yield* db.execute<TrackingRecipientRow>(sql`
-              select provider_message_id, opened_at, clicked_at, processed_at
+              select email, provider_message_id, opened_at, clicked_at, processed_at
               from campaign_recipients
               where organization_id = ${organization}
                 and campaign_id = ${campaignId}
@@ -1306,6 +1370,21 @@ export const TrackingEventsLive = Layer.effect(
                 values (${organization}, ${campaignId}, 1)
                 on conflict (campaign_id) do update
                   set clicked = campaign_totals.clicked + 1,
+                    updated_at = now()
+              `);
+
+              const provider = classifyMailboxProvider(recipient.email);
+
+              yield* db.execute(sql`
+                insert into campaign_isp_totals (
+                  organization_id,
+                  campaign_id,
+                  mailbox_provider,
+                  clicked
+                )
+                values (${organization}, ${campaignId}, ${provider}, 1)
+                on conflict (organization_id, campaign_id, mailbox_provider) do update
+                  set clicked = campaign_isp_totals.clicked + 1,
                     updated_at = now()
               `);
             }

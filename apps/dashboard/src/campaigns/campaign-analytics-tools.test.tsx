@@ -4,10 +4,12 @@ import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { ACME_DOMAIN } from "../domains/test-domains.ts";
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { CLOUDFLARE_EMAIL_SMTP_HOST } from "../providers/smtp-presets.ts";
 import { server } from "../test-setup.ts";
 import { CampaignPage } from "./campaign-page.tsx";
 import {
@@ -73,6 +75,7 @@ const HEALTHY_REPORT = {
   failed: 0,
   feedbackTracked: true,
   hardBounced: 9,
+  ispBreakdown: [],
   links: [],
   opened: 1184,
   opensInflatedByPrivacyProtection: true,
@@ -132,7 +135,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
     }).toMatchObject({
       hasCouldntBeSent: false,
       text: expect.stringContaining(
-        "9 hard, 5 soft. Auto-pause limit: 5% hard bounces"
+        "9 hard, 5 soft. Auto-pause limit: 2.0% hard bounces"
       ),
     });
     expect(report.textContent).toContain("99.5%");
@@ -163,6 +166,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
           failed: 4,
           feedbackTracked: true,
           hardBounced: 4,
+          ispBreakdown: [],
           links: [],
           opened: 0,
           opensInflatedByPrivacyProtection: false,
@@ -214,6 +218,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
           failed: 4,
           feedbackTracked: false,
           hardBounced: 3,
+          ispBreakdown: [],
           links: [],
           opened: 400,
           opensInflatedByPrivacyProtection: false,
@@ -707,6 +712,129 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
     await expect(within(dialog).findByRole("alert")).resolves.toHaveProperty(
       "textContent",
       "You’ve sent 10 test emails in the last 10 minutes. Try again in 3 minutes."
+    );
+  });
+
+  it("renders the Mailbox providers breakdown table and flags single-ISP bounce spikes", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          trackClicks: true,
+          trackOpens: true,
+        })
+      ),
+      http.get(REPORT, () =>
+        HttpResponse.json({
+          ...HEALTHY_REPORT,
+          ispBreakdown: [
+            {
+              bounced: 1,
+              clicked: 120,
+              complained: 0,
+              delivered: 599,
+              hardBounced: 1,
+              provider: "gmail",
+              sent: 600,
+              softBounced: 0,
+            },
+            {
+              bounced: 6,
+              clicked: 15,
+              complained: 0,
+              delivered: 174,
+              hardBounced: 5,
+              provider: "outlook",
+              sent: 180,
+              softBounced: 1,
+            },
+          ],
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const table = await screen.findByRole("table", {
+      name: "Mailbox providers",
+    });
+
+    expect(table.textContent).toContain("Gmail");
+    expect(table.textContent).toContain("Outlook / Hotmail");
+
+    const spikeAlert = screen.getByRole("alert");
+
+    expect(spikeAlert.textContent).toContain(
+      "Single-provider deliverability spike detected"
+    );
+    expect(spikeAlert.textContent).toContain(
+      "Outlook / Hotmail hard-bounce rate reached 2.8% (limit: 2.0%)"
+    );
+  });
+
+  it("surfaces SPF bulk-sender, shared-domain, and Cloudflare Email transactional-only warnings in CampaignPreflight", async () => {
+    const cloudflareConn = {
+      ...POSTMARK,
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      from: { email: "news@acme.example", name: "Acme News" },
+      name: "Cloudflare SMTP",
+      smtp: {
+        host: CLOUDFLARE_EMAIL_SMTP_HOST,
+        port: 465,
+        security: "tls",
+      },
+    };
+
+    const missingSpfDomain = {
+      ...ACME_DOMAIN,
+      check: {
+        ...ACME_DOMAIN.check,
+        spf: {
+          name: "acme.example",
+          problem: "missing",
+          record: null,
+          status: "warn",
+        },
+        status: "warning",
+      },
+    };
+
+    server.use(
+      ...ready({
+        connections: [cloudflareConn],
+        domains: [missingSpfDomain],
+        recipients: 6000,
+      }),
+      http.get(CONTACTS, () => HttpResponse.json(CONTACT_PAGE)),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.post(PREVIEW, () =>
+        HttpResponse.json({
+          html: DRAFT.html,
+          preheader: null,
+          subject: DRAFT.subject,
+          text: "Hello",
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const preflight = await screen.findByRole("region", {
+      name: "Ready to send",
+    });
+
+    expect(preflight.textContent).toContain(
+      "SPF required for bulk delivery (6,000 recipients)"
+    );
+    expect(preflight.textContent).toContain("550 5.7.515");
+    expect(preflight.textContent).toContain("550 5.7.27");
+    expect(preflight.textContent).toContain(
+      "Cloudflare Email is transactional only"
+    );
+    expect(preflight.textContent).toContain(
+      "Same From address as transactional mail (news@acme.example)"
     );
   });
 });

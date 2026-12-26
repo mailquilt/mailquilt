@@ -73,6 +73,7 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
+import { isCloudflareEmailSmtpConnection } from "../providers/smtp-presets.ts";
 import {
   buildMergeTagOptions,
   literalFallbackWarning,
@@ -289,7 +290,7 @@ const sampleFirstDescription = ({
   }
 
   if (!effectiveChecked) {
-    return `Send a 5% test slice (100–1,000 contacts) and wait ${SAMPLE_FIRST_WAIT_MINUTES} min. The rest sends only if complaints stay under 0.2% and hard bounces under 5%.`;
+    return `Send a 5% test slice (100–1,000 contacts) and wait ${SAMPLE_FIRST_WAIT_MINUTES} min. The rest sends only if complaints stay under 0.08% and hard bounces under 2.0%.`;
   }
 
   const sampleN =
@@ -297,8 +298,8 @@ const sampleFirstDescription = ({
 
   const sendSummary =
     sampleN !== null && recipientCount !== undefined
-      ? `Sends 5% (${formatCount(sampleN)} contacts), waits ${SAMPLE_FIRST_WAIT_MINUTES} min, then sends the remaining ${formatCount(recipientCount - sampleN)} if complaints stay under 0.2% and hard bounces under 5%.`
-      : `Sends a 5% test slice (100–1,000 contacts), waits ${SAMPLE_FIRST_WAIT_MINUTES} min, then sends the rest if complaints stay under 0.2% and hard bounces under 5%.`;
+      ? `Sends 5% (${formatCount(sampleN)} contacts), waits ${SAMPLE_FIRST_WAIT_MINUTES} min, then sends the remaining ${formatCount(recipientCount - sampleN)} if complaints stay under 0.08% and hard bounces under 2.0%.`
+      : `Sends a 5% test slice (100–1,000 contacts), waits ${SAMPLE_FIRST_WAIT_MINUTES} min, then sends the rest if complaints stay under 0.08% and hard bounces under 2.0%.`;
 
   const [firstImported] = importedLists;
 
@@ -1477,18 +1478,37 @@ export const CampaignForm = ({
             }}
           >
             {(field) => (
-              <ConnectionField
-                description={
-                  connection === undefined
-                    ? undefined
-                    : `It sends as ${connection.from.email} unless you change the from email below.`
-                }
-                field={field}
-                label="Provider connection"
-                options={connectionOptions}
-                placeholder="Choose a connection"
-                valueLabel={connection?.name}
-              />
+              <div className="flex flex-col gap-2">
+                <ConnectionField
+                  description={
+                    connection === undefined
+                      ? undefined
+                      : `It sends as ${connection.from.email} unless you change the from email below.`
+                  }
+                  field={field}
+                  label="Provider connection"
+                  options={connectionOptions}
+                  placeholder="Choose a connection"
+                  valueLabel={connection?.name}
+                />
+                {isCloudflareEmailSmtpConnection(connection) ? (
+                  <div
+                    className="flex items-start gap-2.5 rounded-lg border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-2.5 text-sm leading-5 text-pretty text-(--mq-warning-text)"
+                    role="note"
+                  >
+                    <WarningIcon
+                      aria-hidden="true"
+                      className="mt-0.5 size-4 shrink-0"
+                    />
+                    <span>
+                      Cloudflare Email Sending is transactional only. It
+                      prohibits bulk and marketing campaigns and does not
+                      support open or click tracking. Choose another provider
+                      connection for this campaign.
+                    </span>
+                  </div>
+                ) : null}
+              </div>
             )}
           </form.Field>
         ) : (

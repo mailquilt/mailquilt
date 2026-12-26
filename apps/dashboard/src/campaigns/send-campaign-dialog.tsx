@@ -192,7 +192,7 @@ export const SendCampaignDialog = ({
   if (sampleActive) {
     const remaining = count - sampleSize;
 
-    description = `Mailquilt sends to a random 5% sample (${formatCount(sampleSize)} of ${formatCount(count)} contacts) through ${connectionName}, waits 30 minutes, and automatically sends the remaining ${formatCount(remaining)} if complaints stay under 0.2% and hard bounces under 5%.`;
+    description = `Mailquilt sends to a random 5% sample (${formatCount(sampleSize)} of ${formatCount(count)} contacts) through ${connectionName}, waits 30 minutes, and automatically sends the remaining ${formatCount(remaining)} if complaints stay under 0.08% and hard bounces under 2.0%.`;
   } else if (count !== undefined) {
     description = `It goes now, through ${connectionName}, to the ${contacts(count)} who would get it. You can pause or cancel it while it’s sending, though emails already delivered can’t be unsent.`;
   }

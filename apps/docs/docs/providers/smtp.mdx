@@ -26,7 +26,7 @@ In **Deliverability → Providers → Connect a provider → SMTP server**, clic
 | **Resend** | `smtp.resend.com` | `587` | `STARTTLS` | Username is always `resend`; password is your Resend API key. |
 | **Brevo** | `smtp-relay.brevo.com` | `587` | `STARTTLS` | Use your Brevo SMTP login and SMTP key. |
 | **SendGrid** | `smtp.sendgrid.net` | `587` | `STARTTLS` | Username is always `apikey`; password is your SendGrid API key. |
-| **Cloudflare Email** | `smtp.mx.cloudflare.net` | `465` | `TLS` | **Transactional only** (Cloudflare prohibits bulk/marketing email). Username is always `api_token`; password is a Cloudflare API token with `Email Sending: Edit`. |
+| **Cloudflare Email** | `smtp.mx.cloudflare.net` | `465` | `TLS` | **Transactional only.** Cloudflare Email Sending prohibits bulk/marketing email and has no open or click tracking. Use only for Transactional Messages—never set as Campaigns default. Username is always `api_token`; password is a Cloudflare API token with `Email Sending: Edit`. |
 | **Microsoft 365** | `smtp.office365.com` | `587` | `STARTTLS` | Pre-fills a recommended rate of `30` emails/minute to match Microsoft 365's submission cap. |
 
 ## Connect an SMTP server

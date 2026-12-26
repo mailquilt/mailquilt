@@ -94,39 +94,41 @@ describe("campaign deliverability guardrails", () => {
     assert.isTrue(isAutoPauseReason("sample-failed"));
   });
 
-  it("never triggers live auto-pause below 100 sent and triggers accurately at 0.2% complaints or 5% hard bounces", () => {
+  it("never triggers live auto-pause below 100 sent and triggers accurately at 0.08% complaints or 2.0% hard bounces", () => {
     assert.isNull(
       evaluateDeliveryHealth({ complained: 5, hardBounced: 20, sent: 99 })
     );
     assert.isNull(
-      evaluateDeliveryHealth({ complained: 1, hardBounced: 24, sent: 501 })
+      evaluateDeliveryHealth({ complained: 1, hardBounced: 24, sent: 1251 })
     );
     assert.isNull(
-      evaluateDeliveryHealth({ complained: 0, hardBounced: 4, sent: 100 })
+      evaluateDeliveryHealth({ complained: 0, hardBounced: 1, sent: 100 })
     );
 
     const complaintBoundary = evaluateDeliveryHealth({
       complained: 1,
       hardBounced: 0,
-      sent: 500,
+      sent: 1250,
     });
 
     assert.strictEqual(complaintBoundary?.reason, "complaint-rate");
-    assert.include(complaintBoundary?.detail ?? "", "0.20%");
+    assert.include(complaintBoundary?.detail ?? "", "0.08%");
+    assert.include(complaintBoundary?.detail ?? "", "limit: 0.08%");
 
     const bounceBoundary = evaluateDeliveryHealth({
       complained: 0,
-      hardBounced: 5,
+      hardBounced: 2,
       sent: 100,
     });
 
     assert.strictEqual(bounceBoundary?.reason, "hard-bounce-rate");
-    assert.include(bounceBoundary?.detail ?? "", "5.0%");
+    assert.include(bounceBoundary?.detail ?? "", "2.0%");
+    assert.include(bounceBoundary?.detail ?? "", "limit: 2.0%");
 
-    assert.isFalse(exceedsComplaintRateLimit(1, 501));
-    assert.isTrue(exceedsComplaintRateLimit(1, 500));
-    assert.isFalse(exceedsHardBounceRateLimit(11, 240));
-    assert.isTrue(exceedsHardBounceRateLimit(12, 240));
+    assert.isFalse(exceedsComplaintRateLimit(1, 1251));
+    assert.isTrue(exceedsComplaintRateLimit(1, 1250));
+    assert.isFalse(exceedsHardBounceRateLimit(4, 240));
+    assert.isTrue(exceedsHardBounceRateLimit(5, 240));
   });
 
   it("evaluates sample health and fails when all sample sends failed or rates exceed ceilings", () => {
@@ -144,12 +146,13 @@ describe("campaign deliverability guardrails", () => {
 
     const bounceFailed = evaluateSampleHealth({
       complained: 0,
-      hardBounced: 14,
+      hardBounced: 5,
       sent: 240,
     });
 
     assert.strictEqual(bounceFailed?.reason, "sample-failed");
-    assert.include(bounceFailed?.detail ?? "", "5.8%");
+    assert.include(bounceFailed?.detail ?? "", "2.1%");
+    assert.include(bounceFailed?.detail ?? "", "limit: 2.0%");
 
     const complaintFailed = evaluateSampleHealth({
       complained: 1,
@@ -159,6 +162,7 @@ describe("campaign deliverability guardrails", () => {
 
     assert.strictEqual(complaintFailed?.reason, "sample-failed");
     assert.include(complaintFailed?.detail ?? "", "0.42%");
+    assert.include(complaintFailed?.detail ?? "", "limit: 0.08%");
   });
 
   it("formats complaint and hard-bounce percentages consistently", () => {

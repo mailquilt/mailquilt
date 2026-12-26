@@ -3,6 +3,7 @@ import {
   CampaignIdSchema,
   ContactIdSchema,
   EMPTY_CONSENT_PROOF,
+  formatMarketingListId,
   OrganizationIdSchema,
   StepIdSchema,
 } from "@repo/domain";
@@ -162,6 +163,18 @@ export const unsubscribeUrl = (target: UnsubscribeTarget) =>
 export const unsubscribeHeaders = (url: string) => ({
   "List-Unsubscribe": `<${url}>`,
   "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+});
+
+/** Marketing email headers combining a deterministic RFC 2919 `List-Id` with RFC 8058 one-click unsubscribe. */
+export const marketingHeaders = (input: {
+  readonly displayName?: string | null | undefined;
+  readonly fromEmail: string;
+  readonly organizationId: OrganizationId;
+  readonly scopeId?: string | null | undefined;
+  readonly unsubscribeUrl: string;
+}) => ({
+  "List-Id": formatMarketingListId(input),
+  ...unsubscribeHeaders(input.unsubscribeUrl),
 });
 
 const targetOf = (token: string) =>

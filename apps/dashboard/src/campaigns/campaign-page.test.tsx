@@ -2087,6 +2087,7 @@ describe("one campaign's page", () => {
           failed: 0,
           feedbackTracked: true,
           hardBounced: 0,
+          ispBreakdown: [],
           links: [],
           opened: 0,
           opensInflatedByPrivacyProtection: false,

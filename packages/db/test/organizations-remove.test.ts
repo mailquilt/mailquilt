@@ -169,6 +169,10 @@ const seedTenantTables = (
       values (${organizationId}, ${campaignId}, ${highVolumeCount})
     `;
     yield* sql`
+      insert into campaign_isp_totals (organization_id, campaign_id, mailbox_provider, sent)
+      values (${organizationId}, ${campaignId}, 'gmail', ${highVolumeCount})
+    `;
+    yield* sql`
       insert into campaign_link_clicks (organization_id, campaign_id, url_hash, url, total_clicks, unique_clicks)
       select
         ${organizationId},
@@ -526,6 +530,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly subscriptions: number;
                 readonly confirmation_deliveries: number;
                 readonly campaigns: number;
+                readonly campaign_isp_totals: number;
                 readonly campaign_link_clicks: number;
                 readonly campaign_lists: number;
                 readonly campaign_recipient_link_clicks: number;
@@ -569,6 +574,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from subscriptions where organization_id = ${ORG_ID}) as subscriptions,
                 (select count(*)::int from confirmation_deliveries where organization_id = ${ORG_ID}) as confirmation_deliveries,
                 (select count(*)::int from campaigns where organization_id = ${ORG_ID}) as campaigns,
+                (select count(*)::int from campaign_isp_totals where organization_id = ${ORG_ID}) as campaign_isp_totals,
                 (select count(*)::int from campaign_link_clicks where organization_id = ${ORG_ID}) as campaign_link_clicks,
                 (select count(*)::int from campaign_lists where organization_id = ${ORG_ID}) as campaign_lists,
                 (select count(*)::int from campaign_recipient_link_clicks where organization_id = ${ORG_ID}) as campaign_recipient_link_clicks,
@@ -607,6 +613,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 readonly automations: number;
                 readonly automation_runs: number;
                 readonly contacts: number;
+                readonly campaign_isp_totals: number;
                 readonly campaign_link_clicks: number;
                 readonly campaign_recipient_link_clicks: number;
                 readonly contact_events: number;
@@ -624,6 +631,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 (select count(*)::int from automations where organization_id = ${OTHER_ORG_ID}) as automations,
                 (select count(*)::int from automation_runs where organization_id = ${OTHER_ORG_ID}) as automation_runs,
                 (select count(*)::int from contacts where organization_id = ${OTHER_ORG_ID}) as contacts,
+                (select count(*)::int from campaign_isp_totals where organization_id = ${OTHER_ORG_ID}) as campaign_isp_totals,
                 (select count(*)::int from campaign_link_clicks where organization_id = ${OTHER_ORG_ID}) as campaign_link_clicks,
                 (select count(*)::int from campaign_recipient_link_clicks where organization_id = ${OTHER_ORG_ID}) as campaign_recipient_link_clicks,
                 (select count(*)::int from contact_events where organization_id = ${OTHER_ORG_ID}) as contact_events,
@@ -669,6 +677,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             automation_step_counts: 0,
             automation_versions: 0,
             automations: 0,
+            campaign_isp_totals: 0,
             campaign_link_clicks: 0,
             campaign_lists: 0,
             campaign_recipient_link_clicks: 0,
@@ -708,6 +717,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           assert.deepStrictEqual(verification.orgBCounts, {
             automation_runs: 3,
             automations: 1,
+            campaign_isp_totals: 1,
             campaign_link_clicks: 3,
             campaign_recipient_link_clicks: 3,
             campaign_recipients: 3,

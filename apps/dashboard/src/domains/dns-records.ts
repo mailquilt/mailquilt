@@ -190,14 +190,18 @@ const spfFound = (domain: SendingDomain) => {
   }
 
   if (spf.problem === "missing") {
-    return { found: "No SPF record here.", mark: "warn" as const };
+    return {
+      found:
+        "No SPF record here. Required alongside DKIM and DMARC (at least p=none) for bulk senders (>5,000/day) by Microsoft Outlook.com (550 5.7.515) and Gmail (550 5.7.27).",
+      mark: "warn" as const,
+    };
   }
 
   if (spf.problem === "several") {
     return {
       existing: true,
       found:
-        "There’s more than one SPF record here, which inboxes treat as an error. Merge them into one.",
+        "There’s more than one SPF record here, causing an SPF PermError and bulk rejections on Outlook.com (550 5.7.515) and Gmail (550 5.7.27). Merge them into one.",
       mark: "warn" as const,
     };
   }

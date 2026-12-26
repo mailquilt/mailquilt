@@ -1,7 +1,7 @@
 import { assert, layer } from "@effect/vitest";
 import { EventRetention, maintainDeliveryEventPartitions } from "@repo/core";
 import { SesOutbox } from "@repo/core/testing";
-import { CampaignIdSchema } from "@repo/domain";
+import { CampaignIdSchema, CampaignIspBreakdown } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
 import { DateTime, Effect, Layer, pipe } from "effect";
 import { SqlClient } from "effect/sql";
@@ -92,6 +92,7 @@ layer(TestApp, { timeout: "2 minutes" })(
               failed: 0,
               feedbackTracked: true,
               hardBounced: 0,
+              ispBreakdown: [],
               links: [],
               opened: 0,
               opensInflatedByPrivacyProtection: true,
@@ -226,6 +227,18 @@ layer(TestApp, { timeout: "2 minutes" })(
             failed: 0,
             feedbackTracked: true,
             hardBounced: 2,
+            ispBreakdown: [
+              new CampaignIspBreakdown({
+                bounced: 3,
+                clicked: 0,
+                complained: 1,
+                delivered: 3,
+                hardBounced: 2,
+                provider: "other",
+                sent: 6,
+                softBounced: 2,
+              }),
+            ],
             links: [],
             opened: 0,
             opensInflatedByPrivacyProtection: true,
@@ -524,6 +537,18 @@ layer(TestApp, { timeout: "2 minutes" })(
               failed: 0,
               feedbackTracked: true,
               hardBounced: 1,
+              ispBreakdown: [
+                new CampaignIspBreakdown({
+                  bounced: 1,
+                  clicked: 0,
+                  complained: 1,
+                  delivered: 2,
+                  hardBounced: 1,
+                  provider: "other",
+                  sent: 3,
+                  softBounced: 0,
+                }),
+              ],
               links: [],
               opened: 0,
               opensInflatedByPrivacyProtection: true,

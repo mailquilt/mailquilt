@@ -1825,6 +1825,36 @@ html[data-theme="mailquilt"]:has(.mq-frame-bar) {
   }
 }
 
+/* Campaign report mailbox-provider breakdown table: columnar on >=40rem, clean 2-column grid rows on phones so numbers never overflow horizontally. */
+@media (max-width: 39.999rem) {
+  .mq-isp-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .mq-isp-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    row-gap: 0.5rem;
+    column-gap: 0.75rem;
+    padding: 0.75rem 1rem;
+  }
+
+  .mq-isp-table tbody tr > td {
+    padding: 0;
+    text-align: left;
+  }
+
+  .mq-isp-table tbody tr > td[data-col="provider"] {
+    grid-column: 1 / -1;
+  }
+}
+
 /* Where a CSV file is dropped: the logo's dashed slot, a piece not there yet. */
 .mq-dropzone {
   border: var(--mq-slot-dash) dashed var(--mq-logo-slot);

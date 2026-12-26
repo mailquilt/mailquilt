@@ -147,7 +147,7 @@ describe("system email rendering", () => {
       campaignSubject: "December <Roast> & Drop",
       campaignUrl:
         "https://app.mailquilt.example/campaigns/cmp_01h455vb4pex5vsknk084sn02q",
-      detail: "Complaint rate reached 0.28% (4 of 1420 sent, limit: 0.2%).",
+      detail: "Complaint rate reached 0.28% (4 of 1420 sent, limit: 0.08%).",
       organizationName: "Acme <HQ>",
       reason: "complaint-rate",
       remaining: 3380,
@@ -156,6 +156,7 @@ describe("system email rendering", () => {
     assert.notInclude(autoPaused.html, "<Roast>");
     assert.notInclude(autoPaused.html, "<HQ>");
     assert.include(autoPaused.html, "December &lt;Roast&gt; &amp; Drop");
+    assert.include(autoPaused.html, "Complaint rate exceeded 0.08%");
     assert.include(autoPaused.html, "3,380 unsent");
     assert.include(
       autoPaused.text,
