@@ -6,6 +6,9 @@ export default defineMeta({
   pages: [
     "index",
     "mailchimp",
+    "klaviyo",
+    "beehiiv",
+    "brevo",
     "dittofeed",
     "aws-pinpoint",
     "kit",

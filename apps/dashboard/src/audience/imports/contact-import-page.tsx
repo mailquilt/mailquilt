@@ -127,7 +127,7 @@ const useFocusHeadingOnStepChange = (
 
 /**
  * Stepped 3-step guided platform contact importer (Design Pack C):
- * 1. Choose export source (Mailchimp, Kit, Substack, Sendy, listmonk, Standard CSV) & upload file
+ * 1. Choose export source (Mailchimp, Klaviyo, Beehiiv, Brevo, Kit, Substack, Sendy, listmonk, Standard CSV) & upload file
  * 2. Review detected files/statuses, map columns & custom fields, pick target Lists, and toggle opt-out
  * 3. Watch background batch progress and inspect flush hairline summary counts + paginated skipped rows
  */

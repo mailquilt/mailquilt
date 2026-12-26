@@ -52,6 +52,9 @@ export const ContactImportFilename = Schema.Trim.check(
 export const ContactImportSourcePlatformSchema = Schema.Literals([
   "csv",
   "mailchimp",
+  "klaviyo",
+  "beehiiv",
+  "brevo",
   "kit",
   "substack",
   "sendy",
@@ -143,9 +146,9 @@ export type ContactImportMappingInput =
  * Stored column-to-field mapping for a Contact import. `emailColumn` selects
  * which column holds Contact email addresses; `fields` maps Organization-defined
  * Contact custom field keys to their column indices; `tagsColumn` maps a
- * platform tag column (Mailchimp `TAGS` or Kit `tags`); `attributesColumn` maps
- * a JSON object column (listmonk `attributes`). Any column not referenced is
- * ignored.
+ * platform tag/list column (Mailchimp `TAGS`, Kit/Beehiiv/Klaviyo `tags`, or
+ * Brevo `TAGS`/`LISTS`); `attributesColumn` maps a JSON object column
+ * (listmonk `attributes`). Any column not referenced is ignored.
  */
 export const ContactImportMappingSchema = Schema.Struct({
   attributesColumn: Schema.NullOr(ContactImportColumnIndex),

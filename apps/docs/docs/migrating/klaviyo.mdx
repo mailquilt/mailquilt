@@ -1,0 +1,56 @@
+---
+title: Switching from Klaviyo
+description: Import Klaviyo profile and suppression CSV exports into Mailquilt while preserving email marketing consent, never-subscribed profiles, unsubscribes, bounces, spam complaints, custom properties, and Tags.
+---
+
+Mailquilt’s Klaviyo importer (`sourcePlatform=klaviyo`) reads Klaviyo profile and suppression list `.csv` exports with fail-closed consent handling—so suppressed, bounced, complained, unsubscribed, and never-subscribed profiles are never accidentally emailed after you switch.
+
+## Export profiles and suppressions from Klaviyo
+
+1. **Active and full profile list:** In Klaviyo, open **Audience → Lists & Segments**, select your list or segment (or **All Profiles**), click **Manage List → Export List to CSV** (or **Export Segment to CSV**), and select `Email`, `First Name`, `Last Name`, `Phone Number`, `Email Marketing Consent`, `Email Marketing Never Subscribed`, `Email Marketing Suppressions`, `Email Marketing List Suppressions`, and any custom properties you want to keep.
+2. **Global suppression list:** Open **Audience → Profiles → View Suppressed Profiles** (or **Suppressed Profiles**) and click **Export CSV** (`Email`, `Reason`, `Timestamp`).
+
+<Callout type="tip" title="Upload Suppressed Profiles too">
+  Even if your main list export includes `Email Marketing Suppressions`,
+  uploading Klaviyo’s **Suppressed Profiles** CSV guarantees that globally
+  suppressed bounces, spam reports, and manual suppressions are recorded in
+  Mailquilt before your first send.
+</Callout>
+
+## How Klaviyo consent and suppression columns map
+
+Mailquilt evaluates every consent and suppression column on each row and applies strict precedence (`complaint > hard_bounce > opted_out > unsubscribed > non_subscribed > subscribed`), so a suppression always overrides a stale `SUBSCRIBED` consent value:
+
+| Klaviyo column / value | Disposition in Mailquilt | Result |
+| --- | --- | --- |
+| `Email Marketing Consent` = `SUBSCRIBED` (or legacy `Consent` containing `email`) with no suppressions | `subscribed` | Imported and subscribed to your selected target Lists. |
+| `Email Marketing Consent` = `NEVER_SUBSCRIBED`, blank, SMS-only (`["sms"]`), unknown value, or `Email Marketing Never Subscribed` = `true` | `non_subscribed` | Imported as a Contact with mapped fields and Tags, without subscribing to any marketing List. |
+| `Email Marketing Consent` = `UNSUBSCRIBED`, or `Email Marketing List Suppressions` containing `UNSUBSCRIBE` | `unsubscribed` | Imported and marked `unsubscribed` on target Lists (and Organization-wide **Opt-out** when **Also mark unsubscribed rows as organization-wide opt-out** is enabled, which defaults to on in the dashboard for Klaviyo). |
+| `Email Marketing Suppressions` or Suppressed Profiles `Reason` containing `UNSUBSCRIBE`, `USER_SUPPRESSED`, `MANUALLY_SUPPRESSED`, or any unrecognized suppression string | `opted_out` | Imported with an Organization-wide **Opt-out** (`opted_out_at`). |
+| `Email Marketing Suppressions` / `Reason` containing `HARD_BOUNCE`, `INVALID_EMAIL`, or `BOUNCE` | `hard_bounce` | Recorded as a non-removable `hard-bounce` **Suppression**. |
+| `Email Marketing Suppressions` / `Reason` containing `SPAM_REPORT`, `MARKED_AS_SPAM`, or `COMPLAINT` | `complaint` | Recorded as a non-removable `complaint` **Suppression**. |
+
+### Auto-detected columns and custom properties
+
+- **Email column:** Automatically matches `Email` / `Email Address`.
+- **Tags (`Tags` / `Tag`):** Splits comma-separated, quoted, or JSON-array Tag lists and attaches them to each Contact.
+- **Custom field suggestions:** `First Name` (`first_name`/`name`), `Last Name` (`last_name`), `Phone Number` (`phone_number`/`phone`), `Klaviyo ID` (`klaviyo_id`/`external_id`), `Timezone` (`timezone`/`time_zone`), `Created` (`created_at`/`subscribed_at`/`joined_at`), `Updated` (`updated_at`), `Source` (`source`/`signup_source`), `Organization` (`company`/`organization`), and `Zip` (`zip`/`postal_code`) auto-suggest matching Organization custom fields—plus exact key matches for any custom properties you define under **Audience → Contacts → Custom fields** (or inline via **`+ Add custom field`**).
+- **ISO-8601 timestamps:** Any column mapped to a `date` field accepts Klaviyo timestamps (for example `2026-04-12 14:30:00+00:00`) and stores `YYYY-MM-DD`.
+
+## Import into Mailquilt
+
+<Steps>
+  <Step title="Prepare custom fields and target List">
+    Create any [custom fields](/guides/contacts-lists-and-signup-forms) you want auto-suggested (such as `first_name`, `last_name`, `phone_number`, or `timezone`) under **Audience → Contacts → Custom fields**, and create your target List under **Audience → Lists** (with double opt-in off while importing existing subscribers).
+  </Step>
+
+<Step title="Upload your Klaviyo CSV exports">
+  Open **Audience → Contacts → Import CSV**, choose **Klaviyo**, and upload your
+  **Suppressed Profiles** `.csv` first, followed by your list or segment `.csv`
+  exports. Review the detected consent and suppression counts before processing.
+</Step>
+
+  <Step title="Confirm mapping, templates, and start">
+    Verify email, status, Tags, and custom property mappings, select your target List(s), review **Also mark unsubscribed rows as organization-wide opt-out** (enabled by default in the dashboard for Klaviyo when unsubscribed rows are detected), and click **Start import**. You can also migrate Klaviyo HTML templates directly under **Send → Templates → Import HTML / MJML** and compare capabilities in [Mailquilt vs Klaviyo](/compare/klaviyo).
+  </Step>
+</Steps>

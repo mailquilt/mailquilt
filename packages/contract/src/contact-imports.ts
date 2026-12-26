@@ -51,10 +51,11 @@ const ContactImportSkippedRowQuery = cursorPageQuery(RowNumberFromString);
 
 /**
  * Contact imports for an Organization. Members upload a CSV or Mailchimp
- * audience export ZIP (capped at 10 MiB), map columns to `email`, custom
- * fields, platform tags, or listmonk JSON attributes, and start the background
- * import job. Progress, consent/suppression counts, and skipped rows with
- * reasons can be polled until completion.
+ * audience export ZIP (capped at 10 MiB) from Mailchimp, Klaviyo, Beehiiv,
+ * Brevo, Kit, Substack, Sendy, listmonk, or standard CSV, map columns to
+ * `email`, custom fields, platform tags, or listmonk JSON attributes, and
+ * start the background import job. Progress, consent/suppression counts, and
+ * skipped rows with reasons can be polled until completion.
  */
 export class ContactImportsApi extends HttpApiGroup.make("contactImports")
   .add(

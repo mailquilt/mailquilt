@@ -232,13 +232,20 @@ export const StepUpload = ({
         title="1. Choose export source"
       >
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {PLATFORMS.map((item) => {
+          {PLATFORMS.map((item, index) => {
             const selected = item.id === platform.id;
+
+            const spanFullOnMobile =
+              PLATFORMS.length % 2 === 1 && index === PLATFORMS.length - 1;
 
             return (
               <button
                 aria-pressed={selected}
-                className="mq-import-plat-tile"
+                className={
+                  spanFullOnMobile
+                    ? "mq-import-plat-tile max-sm:col-span-2"
+                    : "mq-import-plat-tile"
+                }
                 disabled={busy}
                 key={item.id}
                 onClick={() => {

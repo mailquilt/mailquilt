@@ -9,8 +9,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   collectUnmappedListmonkKeys,
+  EMAIL_TARGET,
+  initialMappingFor,
   platformOptionFor,
+  SKIP_COLUMN,
   statusColumnIndicesFor,
+  TAGS_TARGET,
   validateFile,
 } from "./shared.tsx";
 
@@ -156,6 +160,201 @@ describe(statusColumnIndicesFor, () => {
     expect([...statusColumnIndicesFor(kit)]).toStrictEqual([2]);
     expect([...statusColumnIndicesFor(listmonk)]).toStrictEqual([1]);
   });
+
+  it("identifies all status, consent, and suppression columns for Klaviyo, Beehiiv, and Brevo", () => {
+    const klaviyo = makeJob({
+      headers: [
+        "Email",
+        "First Name",
+        "Email Marketing Consent",
+        "Email Marketing Never Subscribed",
+        "Email Marketing Suppressions",
+        "Email Marketing List Suppressions",
+      ],
+      sourcePlatform: "klaviyo",
+    });
+
+    const beehiiv = makeJob({
+      headers: ["email", "status", "unsubscribe_reason", "tier", "tags"],
+      sourcePlatform: "beehiiv",
+    });
+
+    const brevo = makeJob({
+      headers: [
+        "EMAIL",
+        "FIRSTNAME",
+        "EMAIL_BLACKLISTED",
+        "OPT_IN",
+        "DOUBLE_OPT-IN",
+        "HARD_BOUNCE",
+        "SPAM_COMPLAINT",
+        "UNSUBSCRIBED",
+      ],
+      sourcePlatform: "brevo",
+    });
+
+    expect(statusColumnIndicesFor(klaviyo)).toStrictEqual(
+      new Set([2, 3, 4, 5])
+    );
+    expect(statusColumnIndicesFor(beehiiv)).toStrictEqual(new Set([1, 2]));
+    expect(statusColumnIndicesFor(brevo)).toStrictEqual(
+      new Set([2, 3, 4, 5, 6, 7])
+    );
+  });
+
+  it("highlights all duplicate alias headers and guards generic Reason columns on full exports", () => {
+    const klaviyoMultiAlias = makeJob({
+      headers: [
+        "Email",
+        "Consent",
+        "Email Marketing Consent",
+        "Status",
+        "Reason",
+      ],
+      sourcePlatform: "klaviyo",
+    });
+
+    const klaviyoSuppressionOnly = makeJob({
+      headers: ["Email", "Reason", "Timestamp"],
+      sourcePlatform: "klaviyo",
+    });
+
+    const brevoMultiAlias = makeJob({
+      headers: [
+        "EMAIL",
+        "BLACKLISTED",
+        "EMAIL_BLACKLISTED",
+        "Bounced",
+        "HARD_BOUNCE",
+        "Spam",
+        "SPAM_COMPLAINT",
+        "REASON",
+      ],
+      sourcePlatform: "brevo",
+    });
+
+    const brevoBlocklistOnly = makeJob({
+      headers: ["EMAIL", "REASON"],
+      sourcePlatform: "brevo",
+    });
+
+    const beehiivMultiStatus = makeJob({
+      headers: ["email", "subscription_status", "status"],
+      sourcePlatform: "beehiiv",
+    });
+
+    expect(statusColumnIndicesFor(klaviyoMultiAlias)).toStrictEqual(
+      new Set([1, 2, 3])
+    );
+    expect(statusColumnIndicesFor(klaviyoSuppressionOnly)).toStrictEqual(
+      new Set([1])
+    );
+    expect(statusColumnIndicesFor(brevoMultiAlias)).toStrictEqual(
+      new Set([1, 2, 3, 4, 5, 6])
+    );
+    expect(statusColumnIndicesFor(brevoBlocklistOnly)).toStrictEqual(
+      new Set([1])
+    );
+    expect(statusColumnIndicesFor(beehiivMultiStatus)).toStrictEqual(
+      new Set([1, 2])
+    );
+  });
+
+  it("highlights generic Reason when only unevaluated cross-platform columns are present", () => {
+    const klaviyoUnevaluatedBlacklisted = makeJob({
+      filename: "suppressed_profiles.csv",
+      headers: ["Email", "Blacklisted", "Reason"],
+      sourcePlatform: "klaviyo",
+    });
+
+    const brevoUnevaluatedConsent = makeJob({
+      filename: "blocklisted_contacts.csv",
+      headers: ["EMAIL", "CONSENT", "REASON"],
+      sourcePlatform: "brevo",
+    });
+
+    expect(statusColumnIndicesFor(klaviyoUnevaluatedBlacklisted)).toStrictEqual(
+      new Set([2])
+    );
+    expect(statusColumnIndicesFor(brevoUnevaluatedConsent)).toStrictEqual(
+      new Set([2])
+    );
+  });
+});
+
+describe(initialMappingFor, () => {
+  it("auto-maps Email, Tags/LISTS, and aliased custom fields for Klaviyo, Beehiiv, and Brevo", () => {
+    const customFields = [
+      decodeField({
+        createdAt: DateTime.makeUnsafe("2026-11-01T00:00:00.000Z"),
+        id: "fld_01h455vb4pex5vsknk084sn02q",
+        key: "first_name",
+        name: "First name",
+        type: "text",
+      }),
+      decodeField({
+        createdAt: DateTime.makeUnsafe("2026-11-01T00:00:00.000Z"),
+        id: "fld_01h455vb4pex5vsknk084sn02r",
+        key: "phone_number",
+        name: "Phone number",
+        type: "text",
+      }),
+      decodeField({
+        createdAt: DateTime.makeUnsafe("2026-11-01T00:00:00.000Z"),
+        id: "fld_01h455vb4pex5vsknk084sn02s",
+        key: "tier",
+        name: "Tier",
+        type: "text",
+      }),
+    ];
+
+    expect(
+      initialMappingFor(
+        "klaviyo",
+        [
+          "Email",
+          "First Name",
+          "Phone Number",
+          "Email Marketing Consent",
+          "Tags",
+        ],
+        customFields
+      )
+    ).toStrictEqual({
+      0: EMAIL_TARGET,
+      1: "first_name",
+      2: "phone_number",
+      3: SKIP_COLUMN,
+      4: TAGS_TARGET,
+    });
+
+    expect(
+      initialMappingFor(
+        "beehiiv",
+        ["email", "status", "tier", "tags"],
+        customFields
+      )
+    ).toStrictEqual({
+      0: EMAIL_TARGET,
+      1: SKIP_COLUMN,
+      2: "tier",
+      3: TAGS_TARGET,
+    });
+
+    expect(
+      initialMappingFor(
+        "brevo",
+        ["EMAIL", "FIRSTNAME", "SMS", "EMAIL_BLACKLISTED", "LISTS"],
+        customFields
+      )
+    ).toStrictEqual({
+      0: EMAIL_TARGET,
+      1: "first_name",
+      2: "phone_number",
+      3: SKIP_COLUMN,
+      4: TAGS_TARGET,
+    });
+  });
 });
 
 describe(collectUnmappedListmonkKeys, () => {
@@ -224,5 +423,19 @@ describe(validateFile, () => {
         mailchimpPlatform
       )
     ).toContain("isn’t a ZIP or CSV file");
+
+    for (const platformId of ["klaviyo", "beehiiv", "brevo"] as const) {
+      const platform = platformOptionFor(platformId);
+
+      expect(
+        validateFile(makeFileWithSize("export.csv", 100), platform)
+      ).toBeUndefined();
+      expect(
+        validateFile(
+          makeFileWithSize("export.zip", 100, "application/zip"),
+          platform
+        )
+      ).toContain("isn’t a CSV file");
+    }
   });
 });

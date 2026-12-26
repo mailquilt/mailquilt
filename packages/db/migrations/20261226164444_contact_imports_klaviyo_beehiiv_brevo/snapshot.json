@@ -1,0 +1,32 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "654aa176-eb66-4fa5-9cd3-137f934da0b4",
+  "prevIds": ["65438f32-d99c-4a76-8b94-29af45716ea6"],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "contact_imports"],
+      "writes": [
+        "s|ck|public.contact_imports.contact_imports_source_platform_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_imports",
+        "n|sch|public",
+        "n|col|public.contact_imports.source_platform",
+        "e|col|public.contact_imports.source_platform"
+      ],
+      "sqlHash": "ec43f2f058e2e087"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"contact_imports\",\"contact_imports_source_platform_check\"]",
+      "set": {
+        "value": "\"source_platform\" in ('csv', 'mailchimp', 'klaviyo', 'beehiiv', 'brevo', 'kit', 'substack', 'sendy', 'listmonk')"
+      }
+    }
+  ]
+}

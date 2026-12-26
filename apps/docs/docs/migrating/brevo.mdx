@@ -1,0 +1,54 @@
+---
+title: Switching from Brevo
+description: Import Brevo (Sendinblue) contact and blocklist CSV exports into Mailquilt while preserving email blocklists, opt-in flags, hard bounces, spam complaints, unsubscribes, and lists.
+---
+
+Mailquilt’s Brevo importer (`sourcePlatform=brevo`) reads Brevo (formerly Sendinblue) contact and blocklist `.csv` exports and enforces fail-closed rules so blocklisted contacts, `OPT_IN=false` rows, hard bounces, and spam complaints are never subscribed.
+
+## Export contacts and blocklisted contacts from Brevo
+
+1. **Contacts export:** In Brevo, open **CRM → Contacts**, select all contacts, click **More actions → Export**, choose the attributes to include (`EMAIL`, `FIRSTNAME`, `LASTNAME`, `SMS`, `EMAIL_BLACKLISTED`, `OPT_IN`, `DOUBLE_OPT-IN`, `LISTS`, `ADDED_TIME`, `MODIFIED_TIME`, plus any custom attributes), and select **Comma (`,`)** as the CSV field separator.
+2. **Blocklisted / unsubscribed / bounced contacts:** If your main export does not include blocklist reasons, also export your **Blocklisted contacts** list (or filter by Hard Bounce / Spam Complaint / Unsubscribed) as comma-separated UTF-8 CSV.
+
+<Callout type="warning" title="Use comma-separated UTF-8 CSV">
+  Brevo sometimes defaults to semicolon (`;`) delimiters for European locales.
+  Select **Comma (`,`)** when exporting from Brevo—or convert the file to
+  standard comma-separated UTF-8 CSV—before uploading to Mailquilt.
+</Callout>
+
+## How Brevo columns map
+
+Mailquilt evaluates every consent, blocklist, and suppression column on each row and merges them in strict precedence (`complaint > hard_bounce > opted_out > unsubscribed > non_subscribed > subscribed`):
+
+| Brevo column / value | Disposition in Mailquilt | Result |
+| --- | --- | --- |
+| `SPAM_COMPLAINT` / `COMPLAINED` truthy, or `REASON` containing spam/complaint | `complaint` | Recorded as a non-removable `complaint` **Suppression**. |
+| `HARD_BOUNCE` truthy, or `REASON` containing `hardBounce`/bounce | `hard_bounce` | Recorded as a non-removable `hard-bounce` **Suppression**. |
+| `EMAIL_BLACKLISTED` / `BLACKLISTED` truthy (or non-falsy value), or blocklist `REASON` (`unsubscribed`, `admin`, `blocked`, blank, or unrecognized) | `opted_out` | Imported with an Organization-wide **Opt-out** (`opted_out_at`). |
+| `UNSUBSCRIBED` truthy or `STATUS` = `unsubscribed` | `unsubscribed` | Imported and marked `unsubscribed` on target Lists (and Organization-wide **Opt-out** when **Also mark unsubscribed rows as organization-wide opt-out** is enabled, which defaults to on in the dashboard for Brevo). |
+| `OPT_IN` = `false`, `0`, `no`, `disabled`, or `DOUBLE_OPT-IN` = `pending` / `unconfirmed` | `non_subscribed` | Imported as a Contact without subscribing to any marketing List. |
+| Not blocklisted, not bounced/complained/unsubscribed, and `OPT_IN` not falsy | `subscribed` | Imported and subscribed to your selected target Lists. |
+
+### Auto-detected columns and lists
+
+- **Email column:** Automatically matches `EMAIL` / `Email Address`.
+- **Tags and `LISTS`:** Automatically maps `TAGS` / `TAG` (or falls back to `LISTS` when no `TAGS` column is present), parsing comma-separated, quoted, or JSON-array values into Mailquilt Tags. Switch `LISTS` to **Skip column** during Step 2 if your Brevo export contains raw numeric list IDs you do not want as Tags.
+- **Custom field suggestions:** `FIRSTNAME` (`first_name`/`name`), `LASTNAME` (`last_name`), `SMS` (`phone_number`/`phone`/`sms`), `WHATSAPP` (`whatsapp`/`phone_number`/`phone`), `ADDED_TIME` (`created_at`/`subscribed_at`/`joined_at`), `MODIFIED_TIME` (`updated_at`), and `EXT_ID` (`external_id`/`ext_id`) map automatically when matching custom fields exist—or add fields inline via **`+ Add custom field`**.
+
+## Import into Mailquilt
+
+<Steps>
+  <Step title="Prepare custom fields and target List">
+    Optionally create custom fields (`first_name`, `last_name`, `phone_number`, `created_at`) under **Audience → Contacts → Custom fields**, and create your target List under **Audience → Lists** (with double opt-in off during migration).
+  </Step>
+
+<Step title="Upload your Brevo CSV exports">
+  Open **Audience → Contacts → Import CSV**, choose **Brevo**, and upload your
+  blocklist/bounced CSV first (if exported separately), followed by your main
+  contacts `.csv`.
+</Step>
+
+  <Step title="Confirm mapping and start">
+    Verify email, status, `LISTS`/Tags, and custom field mappings, pick your target List(s), review **Also mark unsubscribed rows as organization-wide opt-out** (enabled by default in the dashboard for Brevo when unsubscribed rows are detected), and click **Start import**. You can also keep sending through Brevo’s SMTP relay temporarily via Mailquilt’s built-in Brevo SMTP preset under **Deliverability → Providers**, or switch directly to [Amazon SES](/providers/amazon-ses) or another [Provider](/providers).
+  </Step>
+</Steps>

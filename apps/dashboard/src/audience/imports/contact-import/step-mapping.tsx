@@ -4,6 +4,7 @@ import type {
   ContactField,
   ContactImport,
   ContactImportId,
+  ContactImportSourcePlatform,
   List,
   ListId,
   Organization,
@@ -148,6 +149,13 @@ const buildMappingDraft = (
   return { mapping, ok: true as const };
 };
 
+const OPT_OUT_DEFAULT_PLATFORMS = new Set<ContactImportSourcePlatform>([
+  "mailchimp",
+  "klaviyo",
+  "beehiiv",
+  "brevo",
+]);
+
 const isVerificationBlocking = (
   mappedEmailColumn: number | undefined,
   estimate: { readonly isError: boolean; readonly isPending: boolean }
@@ -222,7 +230,7 @@ export const StepMapping = ({
   const [optOutUnsubscribed, setOptOutUnsubscribed] = useState(
     () =>
       job.previewSummary.unsubscribed > 0 &&
-      (lists.length === 0 || job.sourcePlatform === "mailchimp")
+      (lists.length === 0 || OPT_OUT_DEFAULT_PLATFORMS.has(job.sourcePlatform))
   );
 
   const [skipAddressVerification, setSkipAddressVerification] = useState(false);
@@ -356,13 +364,16 @@ export const StepMapping = ({
     if (
       job.sourcePlatform === "mailchimp" ||
       job.sourcePlatform === "kit" ||
+      job.sourcePlatform === "klaviyo" ||
+      job.sourcePlatform === "beehiiv" ||
+      job.sourcePlatform === "brevo" ||
       job.previewSummary.detectedTagCount > 0
     ) {
       specialOptions.push({
         detail: "Organization tags",
         id: TAGS_TARGET,
         label: "Import as Tags",
-        searchText: "tags labels mailchimp kit",
+        searchText: "tags labels lists mailchimp kit klaviyo beehiiv brevo",
       });
     }
 
