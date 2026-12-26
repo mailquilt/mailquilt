@@ -774,7 +774,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
       {
         heading: "Wave 1 · Anti-switch-back",
         items: [
-          "2% / 0.08% auto-pause, List-Id headers & SPF+DKIM bulk gate",
+          "2% / 0.08% auto-pause, List-Id, SPF+DKIM & ISP breakdown",
           "Fast-ack webhook queue, SES health polling & bounce preflight",
           "Lifted content cap, 102 KiB Gmail clip meter & preheader",
           "Recipient i18n/RTL, Signup Form v2 + ALTCHA & bot-click filter",
@@ -784,11 +784,11 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
       {
         heading: "Wave 2 · Providers, AI & API",
         items: [
-          "Native Lettermint, Scaleway TEM, Sweego, Resend & Brevo",
+          "Native Lettermint, Scaleway TEM, Sweego, Resend, Brevo & warm-up",
           "Remote OAuth MCP server (/mcp), mailquilt CLI & TypeScript SDK",
-          "Transactional attachments, scheduling, SMTP relay & versioning",
-          "Safe Liquid loops/conditionals, Markdown, Brand Kit & RSS archive",
-          "Outbound webhooks, n8n/Stripe/WP & Coolify/PikaPods templates",
+          "Transactional parity, 0-day body redaction & drop-in SMTP relay",
+          "Template versioning, Liquid loops, image optimization & RSS archive",
+          "Outbound webhooks, retry UI, Klaviyo/Beehiiv/HTML & PaaS templates",
         ],
       },
       {
@@ -796,9 +796,9 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         items: [
           "AWS SES Tenant Isolation & Multi-Org Health Dashboard",
           "Zero-seat client proofing/approval & live report links",
-          "Cross-org cloning, locked brand regions & 1-click Org transfer",
+          "Cross-org cloning, multilingual variants & 1-click Org transfer",
           "Quebec/CNIL default-off tracking, CASL expiry & DPDPA readiness",
-          "Preference Snooze, automated sunset & EU Cloud sovereignty",
+          "Preference Snooze, sunset, trial anti-abuse & EU Cloud sovereignty",
         ],
       },
     ],
@@ -828,7 +828,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         items: [
           "Google Postmaster Tools v2 API & Microsoft JMRP attribution",
           "BIMI (VMC/CMC) validator & free Apple Branded Mail guide",
-          "Human-click A/B tests, warm-up schedules & opt-in failover",
+          "Human-click A/B tests & opt-in Provider failover",
           "Recipient time-zone sending & cross-stream frequency caps",
         ],
       },
