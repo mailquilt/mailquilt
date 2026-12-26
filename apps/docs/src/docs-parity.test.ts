@@ -144,6 +144,14 @@ const DPA_RETENTION_TABLE_SPECS = {
     legalPageLabel: "Contact import skipped rows",
     tier: "90 days",
   },
+  outbound_webhook_deliveries: {
+    legalPageLabel: "outbound webhook delivery logs",
+    tier: "90 days",
+  },
+  provider_webhook_deliveries: {
+    legalPageLabel: "incoming provider webhook delivery logs",
+    tier: "90 days",
+  },
   sessions: {
     legalPageLabel: "Expired authentication sessions",
     tier: "Until expiration",

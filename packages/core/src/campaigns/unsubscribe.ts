@@ -22,6 +22,7 @@ import { PublicPagesUrl } from "../instance/instance-config.ts";
 import { preferencesPath } from "../lists/preferences-link.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
+import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
 
 /** Whom an unsubscribe link is for: one Contact from either a Campaign or an Automation Send Step. */
@@ -301,6 +302,14 @@ export const unsubscribe = (
     if (!found) {
       return yield* new InvalidToken();
     }
+
+    yield* enqueueOutboundWebhookEvent("contact.unsubscribed", {
+      contactId: target.contactId,
+      source: writeOptions.source ?? "unsubscribe-link",
+      ...("campaignId" in target
+        ? { campaignId: target.campaignId }
+        : { automationRunId: target.automationRunId }),
+    }).pipe(inOrganizationOf(target));
   });
 
 /** Records an Opt-out for the link's Contact: no more marketing emails from the Organization. */
@@ -342,4 +351,12 @@ export const stopAllEmail = (
     if (!found) {
       return yield* new InvalidToken();
     }
+
+    yield* enqueueOutboundWebhookEvent("contact.opted_out", {
+      contactId: target.contactId,
+      source: writeOptions.source ?? "unsubscribe-link",
+      ...("campaignId" in target
+        ? { campaignId: target.campaignId }
+        : { automationRunId: target.automationRunId }),
+    }).pipe(inOrganizationOf(target));
   });

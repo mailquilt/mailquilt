@@ -901,7 +901,37 @@ export {
   pruneExpiredSnsMessages,
 } from "./delivery/delivery-feedback.ts";
 
+export { OutboundWebhookDeliveryDeferred } from "./outbound-webhooks/deliver-outbound-webhook.ts";
+
+export {
+  createOutboundWebhook,
+  deleteOutboundWebhook,
+  getOutboundWebhook,
+  listFailedJobs,
+  listOutboundWebhookDeliveries,
+  listOutboundWebhooks,
+  listProviderWebhookDeliveries,
+  OutboundWebhooks,
+  OutboundWebhookSender,
+  retryOutboundWebhookDelivery,
+  rotateOutboundWebhookSecret,
+  sendTestOutboundWebhook,
+  updateOutboundWebhook,
+} from "./outbound-webhooks/outbound-webhooks.ts";
+
 export type {
+  OutboundWebhookDeliveryDispatchRecord,
+  OutboundWebhookSendOutcome,
+} from "./outbound-webhooks/outbound-webhooks.ts";
+
+export {
+  retryFailedJob,
+  retryProviderWebhookDelivery,
+} from "./outbound-webhooks/retry-failed-job.ts";
+
+export type {
+  AppliedDeliveryFeedbackOutcome,
+  AppliedUnsubscribeOutcome,
   AutoPausedCampaign,
   DeliveryFeedbackBatchItem,
   ProviderFeedback,

@@ -2410,7 +2410,7 @@ export const apiKeys = pgTable(
     ),
     check(
       "api_keys_scopes_valid_check",
-      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'templates:read', 'templates:write', 'suppressions:read', 'suppressions:write', 'transactional:send', 'transactional:read', 'automations:read', 'automations:write']::text[]`
+      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'templates:read', 'templates:write', 'suppressions:read', 'suppressions:write', 'transactional:send', 'transactional:read', 'automations:read', 'automations:write', 'webhooks:read', 'webhooks:write']::text[]`
     ),
   ]
 );
@@ -3717,6 +3717,173 @@ export const onboardingLifecycleEmails = pgTable(
     check(
       "onboarding_lifecycle_emails_kind_check",
       sql`${table.emailKind} in ('welcome', 'stalled_setup', 'stalled_no_org', 'stalled_first_send', 'trial_ending_day_10', 'trial_ending_day_13')`
+    ),
+  ]
+);
+
+/**
+ * Organization-scoped Outbound Webhook endpoints (`owh_…`) subscribing to
+ * domain events. Signing secrets (`whsec_…`) are sealed at rest under
+ * `CredentialCipher` bound to `outbound_webhooks:<organization>:<id>`
+ * (ADR 0009) and never returned in GET/LIST responses.
+ */
+export const outboundWebhooks = pgTable(
+  "outbound_webhooks",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    description: text("description"),
+    events: text("events").array().notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    secretSealed: text("secret_sealed").notNull(),
+    secretKeyVersion: integer("secret_key_version").notNull(),
+    lastDeliveryStatus: text("last_delivery_status"),
+    lastDeliveredAt: timestamp("last_delivered_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("outbound_webhooks_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    index("outbound_webhooks_organization_id_idx").on(table.organizationId),
+    check(
+      "outbound_webhooks_secret_key_version_check",
+      sql`${table.secretKeyVersion} >= 1`
+    ),
+    check(
+      "outbound_webhooks_last_delivery_status_check",
+      sql`${table.lastDeliveryStatus} is null or ${table.lastDeliveryStatus} in ('pending', 'delivered', 'retrying', 'failed')`
+    ),
+  ]
+);
+
+/**
+ * Outbound Webhook delivery attempts (`owd_…`) with bounded retries, scrubbed
+ * response snippets (`<= 4 KiB`), and 1-click safe retry support.
+ */
+export const outboundWebhookDeliveries = pgTable(
+  "outbound_webhook_deliveries",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    webhookId: text("webhook_id").notNull(),
+    eventType: text("event_type").notNull(),
+    payload: jsonb("payload").$type<Record<string, JsonValue>>().notNull(),
+    status: text("status").notNull().default("pending"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(5),
+    httpStatus: integer("http_status"),
+    responseSnippet: text("response_snippet"),
+    errorMessage: text("error_message"),
+    nextRetryAt: timestamp("next_retry_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    failedAt: timestamp("failed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.organizationId, table.webhookId],
+      foreignColumns: [outboundWebhooks.organizationId, outboundWebhooks.id],
+      name: "outbound_webhook_deliveries_webhook_fkey",
+    }).onDelete("cascade"),
+    index("outbound_webhook_deliveries_org_created_idx").on(
+      table.organizationId,
+      table.createdAt,
+      table.id
+    ),
+    index("outbound_webhook_deliveries_org_webhook_created_idx").on(
+      table.organizationId,
+      table.webhookId,
+      table.createdAt,
+      table.id
+    ),
+    index("outbound_webhook_deliveries_status_next_retry_idx").on(
+      table.status,
+      table.nextRetryAt
+    ),
+    check(
+      "outbound_webhook_deliveries_status_check",
+      sql`${table.status} in ('pending', 'delivered', 'retrying', 'failed')`
+    ),
+    check(
+      "outbound_webhook_deliveries_attempt_count_check",
+      sql`${table.attemptCount} >= 0`
+    ),
+    check(
+      "outbound_webhook_deliveries_max_attempts_check",
+      sql`${table.maxAttempts} between 1 and 10`
+    ),
+    check(
+      "outbound_webhook_deliveries_http_status_check",
+      sql`${table.httpStatus} is null or ${table.httpStatus} between 100 and 599`
+    ),
+  ]
+);
+
+/**
+ * Organization-scoped log of incoming Provider delivery-feedback webhooks
+ * (`pwd_…`, SES/Postmark/Mailgun/SendGrid/SMTP) with optional verified replay
+ * payload cleared upon processing so failed deliveries support 1-click retry.
+ */
+export const providerWebhookDeliveries = pgTable(
+  "provider_webhook_deliveries",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    providerConnectionId: text("provider_connection_id"),
+    provider: text("provider").notNull(),
+    status: text("status").notNull(),
+    httpStatus: integer("http_status").notNull(),
+    eventCount: integer("event_count").notNull().default(0),
+    detail: text("detail").notNull(),
+    retryPayload: jsonb("retry_payload").$type<JsonValue>(),
+    receivedAt: timestamp("received_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.organizationId],
+      foreignColumns: [organizations.id],
+      name: "provider_webhook_deliveries_org_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.providerConnectionId],
+      foreignColumns: [providerConnections.id],
+      name: "provider_webhook_deliveries_conn_fkey",
+    }).onDelete("set null"),
+    index("provider_webhook_deliveries_org_received_idx").on(
+      table.organizationId,
+      table.receivedAt,
+      table.id
+    ),
+    index("provider_webhook_deliveries_org_status_received_idx").on(
+      table.organizationId,
+      table.status,
+      table.receivedAt
+    ),
+    check(
+      "provider_webhook_deliveries_provider_check",
+      sql`${table.provider} in ('ses', 'postmark', 'mailgun', 'sendgrid', 'smtp', 'lettermint')`
+    ),
+    check(
+      "provider_webhook_deliveries_status_check",
+      sql`${table.status} in ('accepted', 'processed', 'rejected', 'failed')`
+    ),
+    check(
+      "provider_webhook_deliveries_http_status_check",
+      sql`${table.httpStatus} between 100 and 599`
+    ),
+    check(
+      "provider_webhook_deliveries_event_count_check",
+      sql`${table.eventCount} >= 0`
     ),
   ]
 );

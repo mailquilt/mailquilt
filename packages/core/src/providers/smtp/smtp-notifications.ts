@@ -13,8 +13,12 @@ import type {
   DeliveryFeedbackBatchItem,
   ProviderFeedback,
 } from "../../delivery/delivery-feedback.ts";
-import { ProcessProviderFeedback } from "../../delivery/provider-feedback-job.ts";
+import {
+  ProcessProviderFeedback,
+  ProcessProviderFeedbackJson,
+} from "../../delivery/provider-feedback-job.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
+import { recordIncomingProviderWebhook } from "../../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../../queue/queue.ts";
 import { verifyHmacSha256 } from "../../security/hmac-sha256.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
@@ -416,10 +420,28 @@ export const receiveSmtpNotification = (
       return;
     }
 
+    const jobPayload = new ProcessProviderFeedback({
+      items: batchItems,
+      organizationId: target.organizationId,
+    });
+
+    const deliveryIdOpt = yield* recordIncomingProviderWebhook({
+      detail: `Accepted ${batchItems.length} SMTP feedback ${batchItems.length === 1 ? "event" : "events"}.`,
+      eventCount: batchItems.length,
+      httpStatus: 200,
+      provider: "smtp",
+      providerConnectionId: target.providerConnectionId,
+      retryPayload: Schema.encodeSync(ProcessProviderFeedbackJson)(jobPayload),
+      status: "accepted",
+    }).pipe(inOrganizationOf(target));
+
     yield* queue.enqueue([
-      new ProcessProviderFeedback({
-        items: batchItems,
-        organizationId: target.organizationId,
-      }),
+      Option.isSome(deliveryIdOpt)
+        ? new ProcessProviderFeedback({
+            items: batchItems,
+            organizationId: target.organizationId,
+            providerWebhookDeliveryId: deliveryIdOpt.value,
+          })
+        : jobPayload,
     ]);
   });

@@ -101,6 +101,10 @@ import {
   Organizations,
   requireOrganizationNotSuspended,
 } from "../organizations/organizations.ts";
+import {
+  deliverOutboundWebhook,
+  enqueueOutboundWebhookEvent,
+} from "../outbound-webhooks/outbound-webhooks.ts";
 import type { LettermintProvider } from "../providers/lettermint/lettermint-provider.ts";
 import type { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import type { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
@@ -1435,6 +1439,12 @@ export const pauseCampaign = (id: CampaignId) =>
       properties: { action: "paused" },
     });
 
+    yield* enqueueOutboundWebhookEvent("campaign.paused", {
+      campaignId: paused.id,
+      reason: "manual",
+      subject: paused.subject,
+    });
+
     return paused;
   });
 
@@ -1963,18 +1973,26 @@ const settleCampaignBatchWithRefill = (
         )
     );
 
-    if (completed !== undefined && completed.provider !== null) {
-      yield* captureTelemetry({
-        dedupKey: message.campaignId,
-        event: "campaign_completed",
-        organizationId: message.organizationId,
-        properties: {
-          duration_bucket: bucketDurationMs(completed.durationMs),
-          failed_bucket: bucketCount(completed.failed),
-          had_failures: completed.failed > 0,
-          provider: completed.provider,
-          sent_bucket: bucketCount(completed.sent),
-        },
+    if (completed !== undefined) {
+      if (completed.provider !== null) {
+        yield* captureTelemetry({
+          dedupKey: message.campaignId,
+          event: "campaign_completed",
+          organizationId: message.organizationId,
+          properties: {
+            duration_bucket: bucketDurationMs(completed.durationMs),
+            failed_bucket: bucketCount(completed.failed),
+            had_failures: completed.failed > 0,
+            provider: completed.provider,
+            sent_bucket: bucketCount(completed.sent),
+          },
+        });
+      }
+
+      yield* enqueueOutboundWebhookEvent("campaign.completed", {
+        campaignId: message.campaignId,
+        failed: completed.failed,
+        sent: completed.sent,
       });
     }
 
@@ -3110,6 +3128,10 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
       return yield* advanceCampaignWarmup(message);
     }
 
+    if (message._tag === "DeliverOutboundWebhook") {
+      return yield* deliverOutboundWebhook(message, attempt);
+    }
+
     if (message._tag === "EvaluateCampaignSample") {
       return yield* evaluateCampaignSample(message);
     }
@@ -3135,7 +3157,9 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
     }
 
     if (message._tag === "ProcessProviderFeedback") {
-      return yield* processProviderFeedback(message).pipe(asQueuedFor(message));
+      return yield* processProviderFeedback(message, attempt).pipe(
+        asQueuedFor(message)
+      );
     }
 
     if (message._tag === "SendCampaignBatch") {

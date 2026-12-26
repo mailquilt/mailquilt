@@ -1387,6 +1387,146 @@ export const createDefaultCaptureFixtures = ({
       start: 0,
       total: 6,
     },
+    outboundWebhooks: [
+      {
+        createdAt: nowIso,
+        description: "Sync contact changes and bounces to CRM",
+        enabled: true,
+        events: [
+          "contact.created",
+          "contact.opted_out",
+          "email.bounced",
+          "transactional.failed",
+        ],
+        id: "owh_01h455vb4pex5vsknk084sn02q",
+        lastDeliveredAt: nowIso,
+        lastDeliveryStatus: "delivered",
+        updatedAt: nowIso,
+        url: "https://hooks.fernhill.example/mailquilt",
+      },
+      {
+        createdAt: nowIso,
+        description: "Ops alert stream for campaign pauses",
+        enabled: true,
+        events: ["campaign.paused", "campaign.completed"],
+        id: "owh_01h455vb4pex5vsknk084sn02r",
+        lastDeliveredAt: null,
+        lastDeliveryStatus: "failed",
+        updatedAt: nowIso,
+        url: "https://ops.fernhill.example/alerts",
+      },
+    ],
+    outboundWebhookDeliveries: {
+      deliveries: [
+        {
+          attemptCount: 1,
+          createdAt: nowIso,
+          deliveredAt: nowIso,
+          errorMessage: null,
+          eventType: "contact.created",
+          failedAt: null,
+          httpStatus: 200,
+          id: "owd_01h455vb4pex5vsknk084sn02q",
+          maxAttempts: 5,
+          nextRetryAt: null,
+          responseSnippet: '{"received":true}',
+          status: "delivered",
+          updatedAt: nowIso,
+          webhookId: "owh_01h455vb4pex5vsknk084sn02q",
+          webhookUrl: "https://hooks.fernhill.example/mailquilt",
+        },
+        {
+          attemptCount: 5,
+          createdAt: nowIso,
+          deliveredAt: null,
+          errorMessage: "Endpoint answered with HTTP 503.",
+          eventType: "campaign.paused",
+          failedAt: nowIso,
+          httpStatus: 503,
+          id: "owd_01h455vb4pex5vsknk084sn02r",
+          maxAttempts: 5,
+          nextRetryAt: null,
+          responseSnippet: "upstream unavailable",
+          status: "failed",
+          updatedAt: nowIso,
+          webhookId: "owh_01h455vb4pex5vsknk084sn02r",
+          webhookUrl: "https://ops.fernhill.example/alerts",
+        },
+      ],
+      nextCursor: null,
+      prevCursor: null,
+      total: 2,
+      totalCapped: false,
+    },
+    providerWebhookDeliveries: {
+      deliveries: [
+        {
+          detail: "Processed 2 feedback events.",
+          eventCount: 2,
+          httpStatus: 200,
+          id: "pwd_01h455vb4pex5vsknk084sn02q",
+          processedAt: nowIso,
+          provider: "ses",
+          providerConnectionId: DEFAULT_PROVIDER_ID,
+          providerConnectionName: "Amazon SES (us-east-1)",
+          receivedAt: nowIso,
+          retryable: false,
+          status: "processed",
+        },
+        {
+          detail: "Feedback processing failed after 6 attempts.",
+          eventCount: 1,
+          httpStatus: 200,
+          id: "pwd_01h455vb4pex5vsknk084sn02r",
+          processedAt: null,
+          provider: "postmark",
+          providerConnectionId: DEFAULT_PROVIDER_ID,
+          providerConnectionName: "Postmark Transactional",
+          receivedAt: nowIso,
+          retryable: true,
+          status: "failed",
+        },
+      ],
+      nextCursor: null,
+      prevCursor: null,
+      total: 2,
+      totalCapped: false,
+    },
+    failedJobs: {
+      jobs: [
+        {
+          detail: "Endpoint answered with HTTP 503.",
+          id: "owd_01h455vb4pex5vsknk084sn02r",
+          kind: "outbound_webhook_delivery",
+          nonRetryableReason: null,
+          occurredAt: nowIso,
+          retryable: true,
+          status: "failed",
+          title: "campaign.paused to https://ops.fernhill.example/alerts",
+        },
+        {
+          detail: "SMTP 451 temporary local problem.",
+          id: "trx_01h455vb4pex5vsknk084sn02s",
+          kind: "transactional_message",
+          nonRetryableReason: null,
+          occurredAt: nowIso,
+          retryable: true,
+          status: "failed",
+          title: "Order #9910 receipt (ops@northstar.example)",
+        },
+        {
+          detail: "Provider connection timed out.",
+          id: "trx_01h455vb4pex5vsknk084sn02t",
+          kind: "transactional_message",
+          nonRetryableReason:
+            "Message body was redacted per your body retention policy and cannot be replayed.",
+          occurredAt: nowIso,
+          retryable: false,
+          status: "failed",
+          title: "Password reset code (alice@northstar.example)",
+        },
+      ],
+    },
   };
 };
 
@@ -1936,6 +2076,33 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
         fixtures.segments[0];
 
       return json(route, found);
+    }
+
+    if (p.endsWith("/outbound-webhooks")) {
+      if (route.request().method() === "POST") {
+        return json(
+          route,
+          {
+            secret: "whsec_aaaa_aaaa_aaaa_1111",
+            webhook: fixtures.outboundWebhooks[0],
+          },
+          201
+        );
+      }
+
+      return json(route, fixtures.outboundWebhooks);
+    }
+
+    if (p.endsWith("/outbound-webhooks/deliveries")) {
+      return json(route, fixtures.outboundWebhookDeliveries);
+    }
+
+    if (p.endsWith("/operations/incoming-webhooks")) {
+      return json(route, fixtures.providerWebhookDeliveries);
+    }
+
+    if (p.endsWith("/operations/failed-jobs")) {
+      return json(route, fixtures.failedJobs);
     }
 
     if (

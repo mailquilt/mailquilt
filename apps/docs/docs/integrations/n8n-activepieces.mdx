@@ -1,0 +1,132 @@
+---
+title: n8n & Activepieces
+description: Build self-hosted workflows with n8n or Activepieces using Mailquilt Outbound Webhooks (with HMAC-SHA256 verification), /identify, /track, and the Transactional Messages API.
+---
+
+**n8n** and **Activepieces** pair naturally with self-hosted Mailquilt because both run on your own infrastructure and include native Webhook triggers, Code nodes, and HTTP Request actions—with zero vendor connector lock-in.
+
+## Receive and verify Mailquilt Outbound Webhooks
+
+<Steps>
+  <Step title="Add a Webhook trigger node">
+    - **n8n:** Add a **Webhook** node (`HTTP Method: POST`, enable **Raw Body** under Options so HMAC verification hashes the exact bytes). Copy the **Production URL** (`https://n8n.example.com/webhook/mailquilt`).
+    - **Activepieces:** Add a **Webhook → Catch Webhook** trigger and copy the live HTTPS URL.
+  </Step>
+
+<Step title="Create the Outbound Webhook in Mailquilt">
+  Open **Settings → Outbound webhooks → Endpoints → Add endpoint**, paste the
+  HTTPS URL, pick events (for example `email.bounced`, `email.complained`,
+  `contact.opted_out`, `transactional.failed`), click **Create endpoint**, and
+  save the one-time `whsec_…` signing secret as an environment variable
+  (`MAILQUILT_WEBHOOK_SECRET`) in n8n or Activepieces.
+</Step>
+
+  <Step title="Verify X-Mailquilt-Signature in a Code node">
+    In n8n (JavaScript **Code** node) or Activepieces (**Code** piece), validate `X-Mailquilt-Signature` before executing downstream CRM or Slack actions:
+
+    ```js
+    const crypto = require("node:crypto");
+
+    const rawBody = $input.first().binary
+      ? Buffer.from($input.first().binary.data.data, "base64").toString("utf8")
+      : JSON.stringify($input.first().json.body);
+
+    const header = $input.first().json.headers["x-mailquilt-signature"] || "";
+    const parts = Object.fromEntries(header.split(",").map((p) => p.split("=")));
+    const timestamp = Number(parts.t);
+    const v1 = parts.v1 || "";
+
+    if (!Number.isFinite(timestamp) || Math.abs(Date.now() / 1000 - timestamp) > 300) {
+      throw new Error("Stale or invalid Mailquilt webhook timestamp");
+    }
+
+    const secret = process.env.MAILQUILT_WEBHOOK_SECRET;
+    if (!secret) {
+      throw new Error("Missing MAILQUILT_WEBHOOK_SECRET environment variable");
+    }
+    const expected = crypto
+      .createHmac("sha256", secret)
+      .update(`${timestamp}.${rawBody}`)
+      .digest("hex");
+
+    const a = Buffer.from(expected, "hex");
+    const b = Buffer.from(v1, "hex");
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      throw new Error("Invalid Mailquilt webhook signature");
+    }
+
+    return [{ json: JSON.parse(rawBody) }];
+    ```
+
+  </Step>
+</Steps>
+
+<Callout type="warning" title="Private-network n8n or Activepieces URLs">
+  On Mailquilt Cloud (`MAILQUILT_HOSTED=true`), `OutboundGuard` blocks private
+  RFC 1918 and loopback addresses, so your n8n/Activepieces webhook must be
+  reachable over public HTTPS. On self-hosted Mailquilt installs
+  (`MAILQUILT_HOSTED=false`), private-network HTTPS endpoints are permitted by
+  default while cloud metadata and link-local addresses remain blocked.
+</Callout>
+
+## Call Mailquilt from n8n or Activepieces HTTP nodes
+
+Store your scoped `mq_…` API key as an HTTP Header Auth credential (`Authorization: Bearer mq_…`):
+
+### Sync Contacts with `/identify`
+
+```http
+POST https://mail.example.com/api/organizations/org_.../identify
+Authorization: Bearer mq_...
+Content-Type: application/json
+
+{
+  "email": "ada@example.com",
+  "userId": "usr_42",
+  "traits": {
+    "first_name": "Ada",
+    "company": "Analytical Engines"
+  },
+  "listIds": ["lst_..."]
+}
+```
+
+### Record product or CRM events with `/track`
+
+```http
+POST https://mail.example.com/api/organizations/org_.../track
+Authorization: Bearer mq_...
+Content-Type: application/json
+
+{
+  "email": "ada@example.com",
+  "event": "Subscription Upgraded",
+  "messageId": "n8n-exec-9014",
+  "properties": {
+    "tier": "pro",
+    "mrr_usd": 49
+  }
+}
+```
+
+### Trigger Transactional emails with idempotency
+
+```http
+POST https://mail.example.com/api/organizations/org_.../transactional/send
+Authorization: Bearer mq_...
+Idempotency-Key: ap-run-8812
+Content-Type: application/json
+
+{
+  "to": "ada@example.com",
+  "templateId": "tpl_...",
+  "variables": {
+    "first_name": "Ada",
+    "action_url": "https://app.example.com/welcome"
+  }
+}
+```
+
+If an n8n or Activepieces workflow retries a request after a transient timeout, passing `Idempotency-Key` (for `/transactional/send`) or `messageId` (for `/track`) guarantees Mailquilt will not double-send or double-enroll within the 24-hour deduplication window.
+
+See [Events API & Incoming Webhooks](/guides/events-and-incoming-webhooks) and [Transactional Messages API](/guides/transactional-messages) for full field limits and error codes.

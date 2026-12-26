@@ -1,0 +1,1346 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ebdd7ac9-e7d0-44fb-968a-5df1024bf498",
+  "prevIds": ["70da46d0-4d5b-4856-ac33-78128f1c3e84"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "outbound_webhook_deliveries"],
+      "writes": [
+        "s|tbl|public.outbound_webhook_deliveries",
+        "n|tbl|public.outbound_webhook_deliveries",
+        "e|tbl|public.outbound_webhook_deliveries",
+        "n|rel|public.outbound_webhook_deliveries",
+        "n|type|public.outbound_webhook_deliveries",
+        "n|rel|public.outbound_webhook_deliveries_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "outbound_webhooks"],
+      "writes": [
+        "s|tbl|public.outbound_webhooks",
+        "n|tbl|public.outbound_webhooks",
+        "e|tbl|public.outbound_webhooks",
+        "n|rel|public.outbound_webhooks",
+        "n|type|public.outbound_webhooks",
+        "n|rel|public.outbound_webhooks_pkey",
+        "n|rel|public.outbound_webhooks_organization_id_id_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "provider_webhook_deliveries"],
+      "writes": [
+        "s|tbl|public.provider_webhook_deliveries",
+        "n|tbl|public.provider_webhook_deliveries",
+        "e|tbl|public.provider_webhook_deliveries",
+        "n|rel|public.provider_webhook_deliveries",
+        "n|type|public.provider_webhook_deliveries",
+        "n|rel|public.provider_webhook_deliveries_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "outbound_webhook_deliveries",
+        "outbound_webhook_deliveries_org_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.outbound_webhook_deliveries_org_created_idx",
+        "n|idx|public.outbound_webhook_deliveries_org_created_idx",
+        "e|idx|public.outbound_webhook_deliveries_org_created_idx",
+        "n|rel|public.outbound_webhook_deliveries_org_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.outbound_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.outbound_webhook_deliveries.organization_id",
+        "n|col|public.outbound_webhook_deliveries.created_at",
+        "n|col|public.outbound_webhook_deliveries.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "outbound_webhook_deliveries",
+        "outbound_webhook_deliveries_org_webhook_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.outbound_webhook_deliveries_org_webhook_created_idx",
+        "n|idx|public.outbound_webhook_deliveries_org_webhook_created_idx",
+        "e|idx|public.outbound_webhook_deliveries_org_webhook_created_idx",
+        "n|rel|public.outbound_webhook_deliveries_org_webhook_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.outbound_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.outbound_webhook_deliveries.organization_id",
+        "n|col|public.outbound_webhook_deliveries.webhook_id",
+        "n|col|public.outbound_webhook_deliveries.created_at",
+        "n|col|public.outbound_webhook_deliveries.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "outbound_webhook_deliveries",
+        "outbound_webhook_deliveries_status_next_retry_idx"
+      ],
+      "writes": [
+        "s|idx|public.outbound_webhook_deliveries_status_next_retry_idx",
+        "n|idx|public.outbound_webhook_deliveries_status_next_retry_idx",
+        "e|idx|public.outbound_webhook_deliveries_status_next_retry_idx",
+        "n|rel|public.outbound_webhook_deliveries_status_next_retry_idx"
+      ],
+      "reads": [
+        "n|tbl|public.outbound_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.outbound_webhook_deliveries.status",
+        "n|col|public.outbound_webhook_deliveries.next_retry_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "outbound_webhooks",
+        "outbound_webhooks_organization_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.outbound_webhooks_organization_id_idx",
+        "n|idx|public.outbound_webhooks_organization_id_idx",
+        "e|idx|public.outbound_webhooks_organization_id_idx",
+        "n|rel|public.outbound_webhooks_organization_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.outbound_webhooks",
+        "n|sch|public",
+        "n|col|public.outbound_webhooks.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "provider_webhook_deliveries",
+        "provider_webhook_deliveries_org_received_idx"
+      ],
+      "writes": [
+        "s|idx|public.provider_webhook_deliveries_org_received_idx",
+        "n|idx|public.provider_webhook_deliveries_org_received_idx",
+        "e|idx|public.provider_webhook_deliveries_org_received_idx",
+        "n|rel|public.provider_webhook_deliveries_org_received_idx"
+      ],
+      "reads": [
+        "n|tbl|public.provider_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.provider_webhook_deliveries.organization_id",
+        "n|col|public.provider_webhook_deliveries.received_at",
+        "n|col|public.provider_webhook_deliveries.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "provider_webhook_deliveries",
+        "provider_webhook_deliveries_org_status_received_idx"
+      ],
+      "writes": [
+        "s|idx|public.provider_webhook_deliveries_org_status_received_idx",
+        "n|idx|public.provider_webhook_deliveries_org_status_received_idx",
+        "e|idx|public.provider_webhook_deliveries_org_status_received_idx",
+        "n|rel|public.provider_webhook_deliveries_org_status_received_idx"
+      ],
+      "reads": [
+        "n|tbl|public.provider_webhook_deliveries",
+        "n|sch|public",
+        "n|col|public.provider_webhook_deliveries.organization_id",
+        "n|col|public.provider_webhook_deliveries.status",
+        "n|col|public.provider_webhook_deliveries.received_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "outbound_webhook_deliveries"],
+      "writes": [
+        "s|fk|public.outbound_webhook_deliveries.outbound_webhook_deliveries_webhook_fkey",
+        "n|fk|public.outbound_webhook_deliveries.outbound_webhook_deliveries_webhook_fkey",
+        "e|fk|public.outbound_webhook_deliveries.outbound_webhook_deliveries_webhook_fkey",
+        "n|con|public.outbound_webhook_deliveries.outbound_webhook_deliveries_webhook_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.outbound_webhook_deliveries",
+        "n|sch|public",
+        "n|tbl|public.outbound_webhooks",
+        "n|sch|public",
+        "n|col|public.outbound_webhook_deliveries.organization_id",
+        "n|col|public.outbound_webhook_deliveries.webhook_id",
+        "n|col|public.outbound_webhooks.organization_id",
+        "n|col|public.outbound_webhooks.id",
+        "e|uniqueness|public.outbound_webhooks.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "outbound_webhooks"],
+      "writes": [
+        "s|fk|public.outbound_webhooks.outbound_webhooks_organization_id_organizations_id_fkey",
+        "n|fk|public.outbound_webhooks.outbound_webhooks_organization_id_organizations_id_fkey",
+        "e|fk|public.outbound_webhooks.outbound_webhooks_organization_id_organizations_id_fkey",
+        "n|con|public.outbound_webhooks.outbound_webhooks_organization_id_organizations_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.outbound_webhooks",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.outbound_webhooks.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "provider_webhook_deliveries"],
+      "writes": [
+        "s|fk|public.provider_webhook_deliveries.provider_webhook_deliveries_org_fkey",
+        "n|fk|public.provider_webhook_deliveries.provider_webhook_deliveries_org_fkey",
+        "e|fk|public.provider_webhook_deliveries.provider_webhook_deliveries_org_fkey",
+        "n|con|public.provider_webhook_deliveries.provider_webhook_deliveries_org_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.provider_webhook_deliveries",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.provider_webhook_deliveries.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "provider_webhook_deliveries"],
+      "writes": [
+        "s|fk|public.provider_webhook_deliveries.provider_webhook_deliveries_conn_fkey",
+        "n|fk|public.provider_webhook_deliveries.provider_webhook_deliveries_conn_fkey",
+        "e|fk|public.provider_webhook_deliveries.provider_webhook_deliveries_conn_fkey",
+        "n|con|public.provider_webhook_deliveries.provider_webhook_deliveries_conn_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.provider_webhook_deliveries",
+        "n|sch|public",
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_webhook_deliveries.provider_connection_id",
+        "n|col|public.provider_connections.id",
+        "e|uniqueness|public.provider_connections.id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "api_keys"],
+      "writes": ["s|ck|public.api_keys.api_keys_scopes_valid_check"],
+      "reads": [
+        "n|tbl|public.api_keys",
+        "n|sch|public",
+        "n|col|public.api_keys.scopes",
+        "e|col|public.api_keys.scopes"
+      ],
+      "sqlHash": "28164fd4c1ad5172"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "outbound_webhook_deliveries",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "outbound_webhooks",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "provider_webhook_deliveries",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "webhook_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "event_type",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "payload",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'pending'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "attempt_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "max_attempts",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "5",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "http_status",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "response_snippet",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "error_message",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "next_retry_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "delivered_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "failed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "url",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "description",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "events",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "secret_sealed",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "secret_key_version",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "last_delivery_status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "last_delivered_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_connection_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "http_status",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "event_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "detail",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "retry_payload",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "received_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "processed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "outbound_webhook_deliveries_org_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "outbound_webhook_deliveries_org_webhook_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "webhook_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "outbound_webhook_deliveries_status_next_retry_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "next_retry_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "outbound_webhooks_organization_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_webhook_deliveries_org_received_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "received_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_webhook_deliveries_org_status_received_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "received_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "outbound_webhook_deliveries_webhook_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "webhook_id"],
+        "schemaTo": "public",
+        "tableTo": "outbound_webhooks",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "outbound_webhooks_organization_id_organizations_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_webhook_deliveries_org_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_webhook_deliveries_conn_fkey",
+        "nameExplicit": true,
+        "columns": ["provider_connection_id"],
+        "schemaTo": "public",
+        "tableTo": "provider_connections",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "outbound_webhook_deliveries_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "outbound_webhooks_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_webhook_deliveries_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "outbound_webhooks_organization_id_id_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "outbound_webhook_deliveries_status_check",
+        "value": "\"status\" in ('pending', 'delivered', 'retrying', 'failed')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "outbound_webhook_deliveries_attempt_count_check",
+        "value": "\"attempt_count\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "outbound_webhook_deliveries_max_attempts_check",
+        "value": "\"max_attempts\" between 1 and 10",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhook_deliveries",
+        "name": "outbound_webhook_deliveries_http_status_check",
+        "value": "\"http_status\" is null or \"http_status\" between 100 and 599",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "outbound_webhooks_secret_key_version_check",
+        "value": "\"secret_key_version\" >= 1",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "outbound_webhooks",
+        "name": "outbound_webhooks_last_delivery_status_check",
+        "value": "\"last_delivery_status\" is null or \"last_delivery_status\" in ('pending', 'delivered', 'retrying', 'failed')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_webhook_deliveries_provider_check",
+        "value": "\"provider\" in ('ses', 'postmark', 'mailgun', 'sendgrid', 'smtp', 'lettermint')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_webhook_deliveries_status_check",
+        "value": "\"status\" in ('accepted', 'processed', 'rejected', 'failed')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_webhook_deliveries_http_status_check",
+        "value": "\"http_status\" between 100 and 599",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_webhook_deliveries",
+        "name": "provider_webhook_deliveries_event_count_check",
+        "value": "\"event_count\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"api_keys\",\"api_keys_scopes_valid_check\"]",
+      "set": {
+        "value": "\"scopes\" <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'templates:read', 'templates:write', 'suppressions:read', 'suppressions:write', 'transactional:send', 'transactional:read', 'automations:read', 'automations:write', 'webhooks:read', 'webhooks:write']::text[]"
+      }
+    }
+  ]
+}

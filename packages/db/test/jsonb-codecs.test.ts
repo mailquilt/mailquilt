@@ -449,6 +449,21 @@ const JSONB_COLUMN_REGISTRY = {
       );
     }),
   },
+  "outbound_webhook_deliveries.payload": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.Json, {
+        data: { email: "ada@example.com" },
+        event: "contact.created",
+      })
+    ),
+  },
+  "provider_webhook_deliveries.retry_payload": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.NullOr(Schema.Json), {
+        events: [{ kind: "hard_bounce", providerMessageId: "msg-1" }],
+      })
+    ),
+  },
   "provider_connections.settings": {
     roundTrip: Effect.gen(function* checkProviderConnectionSettings() {
       const sesAccount = {

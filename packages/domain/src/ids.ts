@@ -439,3 +439,41 @@ export const ConsentArtifactIdSchema = Schema.String.check(
 export const newConsentArtifactId = newId("art").pipe(
   Effect.map((id) => ConsentArtifactIdSchema.make(id))
 );
+
+/** An Outbound Webhook endpoint's ID, `owh_…`. */
+export const OutboundWebhookIdSchema = Schema.String.check(
+  hasPrefix("owh")
+).pipe(Schema.brand("OutboundWebhookId"));
+
+export type OutboundWebhookId = typeof OutboundWebhookIdSchema.Type;
+
+/** A new Outbound Webhook ID. IDs made later sort after earlier ones. */
+export const newOutboundWebhookId = newId("owh").pipe(
+  Effect.map((id) => OutboundWebhookIdSchema.make(id))
+);
+
+/** An Outbound Webhook delivery attempt's ID, `owd_…`. */
+export const OutboundWebhookDeliveryIdSchema = Schema.String.check(
+  hasPrefix("owd")
+).pipe(Schema.brand("OutboundWebhookDeliveryId"));
+
+export type OutboundWebhookDeliveryId =
+  typeof OutboundWebhookDeliveryIdSchema.Type;
+
+/** A new Outbound Webhook Delivery ID. IDs made later sort after earlier ones. */
+export const newOutboundWebhookDeliveryId = newId("owd").pipe(
+  Effect.map((id) => OutboundWebhookDeliveryIdSchema.make(id))
+);
+
+/** An Incoming Provider Webhook delivery log entry's ID, `pwd_…`. */
+export const ProviderWebhookDeliveryIdSchema = Schema.String.check(
+  hasPrefix("pwd")
+).pipe(Schema.brand("ProviderWebhookDeliveryId"));
+
+export type ProviderWebhookDeliveryId =
+  typeof ProviderWebhookDeliveryIdSchema.Type;
+
+/** A new Provider Webhook Delivery ID. IDs made later sort after earlier ones. */
+export const newProviderWebhookDeliveryId = newId("pwd").pipe(
+  Effect.map((id) => ProviderWebhookDeliveryIdSchema.make(id))
+);

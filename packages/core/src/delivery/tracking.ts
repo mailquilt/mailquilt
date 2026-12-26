@@ -34,6 +34,7 @@ import {
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";
+import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
 import { TrackingDomainCache } from "./tracking-domain-cache.ts";
 
@@ -219,6 +220,7 @@ export type RecordedTrackingEvent =
   | {
       readonly automationRunId?: AutomationRunId | undefined;
       readonly automationStepId?: StepId | undefined;
+      readonly campaignId?: CampaignId | undefined;
       readonly contactId: ContactId;
       readonly deliveryId?: string | null | undefined;
       readonly kind: "open";
@@ -229,6 +231,7 @@ export type RecordedTrackingEvent =
       readonly automationStepId?: StepId | undefined;
       readonly botReasons: readonly ClickBotReason[];
       readonly botScore: number;
+      readonly campaignId?: CampaignId | undefined;
       readonly classification: ClickClassification;
       readonly contactId: ContactId;
       readonly deliveryId?: string | null | undefined;
@@ -800,6 +803,14 @@ export const recordVerifiedOpen = (
         kind: "email_opened",
         likelyMachineOpen: result.likelyMachineOpen,
       }).pipe(inOrganizationOf(target));
+
+      yield* enqueueOutboundWebhookEvent("email.opened", {
+        contactId: target.contactId,
+        likelyMachineOpen: result.likelyMachineOpen,
+        ...("campaignId" in target
+          ? { campaignId: target.campaignId }
+          : { automationRunId: target.automationRunId }),
+      }).pipe(inOrganizationOf(target));
     }
   });
 
@@ -868,6 +879,14 @@ export const recordVerifiedClick = (
         contactId: target.contactId,
         kind: "link_clicked",
         url: target.url,
+      }).pipe(inOrganizationOf(target));
+
+      yield* enqueueOutboundWebhookEvent("email.clicked", {
+        contactId: target.contactId,
+        url: target.url,
+        ...("campaignId" in target
+          ? { campaignId: target.campaignId }
+          : { automationRunId: target.automationRunId }),
       }).pipe(inOrganizationOf(target));
     }
   });

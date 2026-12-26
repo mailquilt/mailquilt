@@ -1,113 +1,221 @@
-import {
-  AutomationRunIdSchema,
-  CampaignIdSchema,
-  ContactIdSchema,
-  OrganizationIdSchema,
-  StepIdSchema,
-  TransactionalMessageIdSchema,
-} from "@repo/domain";
-import { Effect, Option, Schema } from "effect";
+import type { OutboundWebhookEvent } from "@repo/domain";
+import { Cause, Effect, Option } from "effect";
 
+import {
+  enqueueOutboundWebhookEvent,
+  markIncomingProviderWebhookFailed,
+  markIncomingProviderWebhookProcessed,
+  OutboundWebhooks,
+} from "../outbound-webhooks/outbound-webhooks.ts";
+import type { OutboundWebhookPayload } from "../outbound-webhooks/outbound-webhooks.ts";
+import { QUEUE_RETRIES } from "../queue/queue.ts";
 import {
   DeliveryFeedback,
   notifyOwnersCampaignAutoPaused,
 } from "./delivery-feedback.ts";
+import type {
+  AppliedDeliveryFeedbackOutcome,
+  AppliedUnsubscribeOutcome,
+} from "./delivery-feedback.ts";
+import type { ProcessProviderFeedback } from "./provider-feedback-message.ts";
 
-const ReceivedWebhookEventSchema = Schema.Struct({
-  expiresAt: Schema.DateTimeUtc,
-  id: Schema.String,
-});
+export {
+  ProcessProviderFeedback,
+  ProcessProviderFeedbackJson,
+} from "./provider-feedback-message.ts";
 
-const DeliveryFeedbackTargetSchema = Schema.Union([
-  Schema.Struct({
-    campaignId: CampaignIdSchema,
-    contactId: ContactIdSchema,
-    kind: Schema.Literal("campaign"),
-  }),
-  Schema.Struct({
-    automationRunId: AutomationRunIdSchema,
-    automationStepId: StepIdSchema,
-    contactId: ContactIdSchema,
-    kind: Schema.Literal("automation"),
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("transactional"),
-    messageId: TransactionalMessageIdSchema,
-  }),
-  Schema.Struct({
-    contactId: ContactIdSchema,
-    kind: Schema.Literal("confirmation"),
-  }),
-]);
+const FEEDBACK_WEBHOOK_EVENTS = [
+  "transactional.bounced",
+  "transactional.complained",
+  "email.bounced",
+  "email.complained",
+  "contact.opted_out",
+] as const satisfies readonly OutboundWebhookEvent[];
 
-const ProviderFeedbackKindSchema = Schema.Literals([
-  "hard-bounce",
-  "soft-bounce",
-  "complaint",
-]);
-
-const ProviderFeedbackPayloadSchema = Schema.Union([
-  Schema.Struct({
-    expectedRecipient: Schema.optionalKey(Schema.String),
-    kind: ProviderFeedbackKindSchema,
-    providerMessageId: Schema.String,
-  }),
-  Schema.Struct({
-    expectedRecipient: Schema.String,
-    kind: ProviderFeedbackKindSchema,
-    target: DeliveryFeedbackTargetSchema,
-  }),
-]);
-
-const DeliveryFeedbackBatchItemSchema = Schema.Struct({
-  feedback: ProviderFeedbackPayloadSchema,
-  message: ReceivedWebhookEventSchema,
-});
-
-const ProviderUnsubscribePayloadSchema = Schema.Struct({
-  providerMessageId: Schema.NullOr(Schema.String),
-  recipient: Schema.String,
-});
-
-/**
- * Durable queue job carrying one or more cryptographically verified provider
- * delivery-feedback events (bounces, complaints, unsubscribes, or replay
- * claims) from fast-ack webhook ingestion to `DeliveryFeedback` workers
- * (ADR 0032).
- */
-export class ProcessProviderFeedback extends Schema.TaggedClass<ProcessProviderFeedback>()(
-  "ProcessProviderFeedback",
-  {
-    additionalClaims: Schema.optionalKey(
-      Schema.Array(ReceivedWebhookEventSchema)
-    ),
-    items: Schema.Array(DeliveryFeedbackBatchItemSchema),
-    organizationId: OrganizationIdSchema,
-    unsubscribe: Schema.optionalKey(
-      Schema.Struct({
-        message: ReceivedWebhookEventSchema,
-        unsubscribe: ProviderUnsubscribePayloadSchema,
-      })
-    ),
+const buildOutcomePayload = (outcome: AppliedDeliveryFeedbackOutcome) => {
+  if (outcome.source === "transactional") {
+    return {
+      kind: outcome.kind,
+      messageId: outcome.messageId,
+      recipient: outcome.recipientEmail,
+      source: outcome.source,
+    } satisfies OutboundWebhookPayload;
   }
-) {}
+
+  if (outcome.source === "campaign") {
+    return {
+      campaignId: outcome.campaignId,
+      contactId: outcome.contactId,
+      kind: outcome.kind,
+      recipient: outcome.recipientEmail,
+      source: outcome.source,
+    } satisfies OutboundWebhookPayload;
+  }
+
+  if (outcome.source === "automation") {
+    return {
+      automationRunId: outcome.runId,
+      automationStepId: outcome.stepId,
+      contactId: outcome.contactId,
+      kind: outcome.kind,
+      recipient: outcome.recipientEmail,
+      source: outcome.source,
+    } satisfies OutboundWebhookPayload;
+  }
+
+  return {
+    kind: outcome.kind,
+    providerMessageId: outcome.providerMessageId,
+    recipient: outcome.recipientEmail,
+    source: outcome.source,
+  } satisfies OutboundWebhookPayload;
+};
+
+const emitFeedbackOutboundEvents = (
+  outcomes: readonly AppliedDeliveryFeedbackOutcome[],
+  unsubscribeOutcome: AppliedUnsubscribeOutcome | undefined
+) =>
+  Effect.gen(function* emitProviderFeedbackWebhooks() {
+    const hasUnsubscribe = unsubscribeOutcome?.optedOut === true;
+
+    if (outcomes.length === 0 && !hasUnsubscribe) {
+      return;
+    }
+
+    const webhooksOpt = yield* Effect.serviceOption(OutboundWebhooks);
+
+    if (Option.isNone(webhooksOpt)) {
+      return;
+    }
+
+    let activeEvents: ReadonlySet<OutboundWebhookEvent> | null = null;
+
+    if (webhooksOpt.value.activeSubscribedEvents !== undefined) {
+      activeEvents = yield* webhooksOpt.value.activeSubscribedEvents(
+        FEEDBACK_WEBHOOK_EVENTS
+      );
+
+      if (activeEvents.size === 0) {
+        return;
+      }
+    }
+
+    const shouldEmit = (eventType: OutboundWebhookEvent) =>
+      activeEvents === null || activeEvents.has(eventType);
+
+    for (const outcome of outcomes) {
+      const isComplaint = outcome.kind === "complaint";
+      const payload = buildOutcomePayload(outcome);
+
+      if (outcome.source === "transactional") {
+        const transactionalEvent: OutboundWebhookEvent = isComplaint
+          ? "transactional.complained"
+          : "transactional.bounced";
+
+        if (shouldEmit(transactionalEvent)) {
+          yield* enqueueOutboundWebhookEvent(transactionalEvent, payload);
+        }
+      }
+
+      const emailEvent: OutboundWebhookEvent = isComplaint
+        ? "email.complained"
+        : "email.bounced";
+
+      if (shouldEmit(emailEvent)) {
+        yield* enqueueOutboundWebhookEvent(emailEvent, payload);
+      }
+    }
+
+    if (hasUnsubscribe && shouldEmit("contact.opted_out")) {
+      yield* enqueueOutboundWebhookEvent("contact.opted_out", {
+        recipient: unsubscribeOutcome.recipientEmail,
+        source: "provider-webhook",
+      });
+    }
+  });
+
+const recordUnsubscribe = (
+  feedback: DeliveryFeedback["Service"],
+  entry: NonNullable<ProcessProviderFeedback["unsubscribe"]>
+) => {
+  if (
+    Object.hasOwn(feedback, "recordUnsubscribeWithOutcome") &&
+    feedback.recordUnsubscribeWithOutcome !== undefined
+  ) {
+    return feedback.recordUnsubscribeWithOutcome(
+      entry.message,
+      entry.unsubscribe
+    );
+  }
+
+  return feedback
+    .recordUnsubscribe(entry.message, entry.unsubscribe)
+    .pipe(Effect.as(undefined));
+};
+
+const EMPTY_FEEDBACK_OUTCOMES: readonly AppliedDeliveryFeedbackOutcome[] = [];
+
+const recordSingleWithClaims = (
+  feedback: DeliveryFeedback["Service"],
+  item: ProcessProviderFeedback["items"][number],
+  additionalClaims: NonNullable<ProcessProviderFeedback["additionalClaims"]>
+) => {
+  if (
+    Object.hasOwn(feedback, "recordWithOutcomes") &&
+    feedback.recordWithOutcomes !== undefined
+  ) {
+    return feedback.recordWithOutcomes(
+      item.message,
+      item.feedback,
+      additionalClaims
+    );
+  }
+
+  return feedback.record(item.message, item.feedback, additionalClaims).pipe(
+    Effect.map((autoPaused) => ({
+      autoPaused,
+      outcomes: EMPTY_FEEDBACK_OUTCOMES,
+    }))
+  );
+};
+
+const recordBatchItems = (
+  feedback: DeliveryFeedback["Service"],
+  items: ProcessProviderFeedback["items"]
+) => {
+  if (
+    Object.hasOwn(feedback, "recordBatchWithOutcomes") &&
+    feedback.recordBatchWithOutcomes !== undefined
+  ) {
+    return feedback.recordBatchWithOutcomes(items);
+  }
+
+  return feedback.recordBatch(items).pipe(
+    Effect.map((autoPaused) => ({
+      autoPaused,
+      outcomes: EMPTY_FEEDBACK_OUTCOMES,
+    }))
+  );
+};
 
 /**
  * Processes one queued `ProcessProviderFeedback` job inside
  * `CurrentOrganization`: applies replay claims, records delivery feedback
  * idempotently with monotonic state transitions, handles provider-reported
- * unsubscribes, and alerts Organization owners once if a Campaign auto-pauses.
+ * unsubscribes, emits outbound webhooks strictly for newly matched/applied
+ * transitions, and alerts Organization owners once if a Campaign auto-pauses.
  */
-export const processProviderFeedback = (message: ProcessProviderFeedback) =>
+export const processProviderFeedback = (
+  message: ProcessProviderFeedback,
+  attempt = 1
+) =>
   Effect.gen(function* handleProviderFeedback() {
     const feedback = yield* DeliveryFeedback;
 
-    if (message.unsubscribe !== undefined) {
-      yield* feedback.recordUnsubscribe(
-        message.unsubscribe.message,
-        message.unsubscribe.unsubscribe
-      );
-    }
+    const unsubscribeOutcome =
+      message.unsubscribe === undefined
+        ? undefined
+        : yield* recordUnsubscribe(feedback, message.unsubscribe);
 
     const additionalClaims = message.additionalClaims ?? [];
 
@@ -122,6 +230,17 @@ export const processProviderFeedback = (message: ProcessProviderFeedback) =>
         }
       }
 
+      if (message.providerWebhookDeliveryId !== undefined) {
+        yield* markIncomingProviderWebhookProcessed(
+          message.providerWebhookDeliveryId,
+          message.unsubscribe === undefined
+            ? "Processed provider webhook verification claim."
+            : "Processed provider unsubscribe feedback."
+        );
+      }
+
+      yield* emitFeedbackOutboundEvents([], unsubscribeOutcome);
+
       return;
     }
 
@@ -132,9 +251,9 @@ export const processProviderFeedback = (message: ProcessProviderFeedback) =>
       singleItem !== undefined &&
       additionalClaims.length > 0
     ) {
-      const autoPaused = yield* feedback.record(
-        singleItem.message,
-        singleItem.feedback,
+      const { autoPaused, outcomes } = yield* recordSingleWithClaims(
+        feedback,
+        singleItem,
         additionalClaims
       );
 
@@ -142,12 +261,48 @@ export const processProviderFeedback = (message: ProcessProviderFeedback) =>
         yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
       }
 
+      if (message.providerWebhookDeliveryId !== undefined) {
+        yield* markIncomingProviderWebhookProcessed(
+          message.providerWebhookDeliveryId,
+          "Processed 1 feedback event."
+        );
+      }
+
+      yield* emitFeedbackOutboundEvents(outcomes, unsubscribeOutcome);
+
       return;
     }
 
-    const autoPausedCampaigns = yield* feedback.recordBatch(message.items);
+    const { autoPaused: autoPausedCampaigns, outcomes } =
+      yield* recordBatchItems(feedback, message.items);
 
     for (const paused of autoPausedCampaigns) {
       yield* notifyOwnersCampaignAutoPaused(paused);
     }
-  });
+
+    if (message.providerWebhookDeliveryId !== undefined) {
+      const count = message.items.length;
+
+      yield* markIncomingProviderWebhookProcessed(
+        message.providerWebhookDeliveryId,
+        `Processed ${count} feedback ${count === 1 ? "event" : "events"}.`
+      );
+    }
+
+    yield* emitFeedbackOutboundEvents(outcomes, unsubscribeOutcome);
+  }).pipe(
+    Effect.tapCause((cause) => {
+      if (
+        message.providerWebhookDeliveryId === undefined ||
+        attempt <= QUEUE_RETRIES ||
+        Cause.hasInterruptsOnly(cause)
+      ) {
+        return Effect.void;
+      }
+
+      return markIncomingProviderWebhookFailed(
+        message.providerWebhookDeliveryId,
+        `Feedback processing failed after ${attempt} attempts.`
+      );
+    })
+  );

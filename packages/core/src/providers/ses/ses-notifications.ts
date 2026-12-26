@@ -8,9 +8,13 @@ import { Context, DateTime, Duration, Effect, Option, Schema } from "effect";
 
 import { DeliveryFeedback } from "../../delivery/delivery-feedback.ts";
 import type { SesFeedback } from "../../delivery/delivery-feedback.ts";
-import { ProcessProviderFeedback } from "../../delivery/provider-feedback-job.ts";
+import {
+  ProcessProviderFeedback,
+  ProcessProviderFeedbackJson,
+} from "../../delivery/provider-feedback-job.ts";
 import { PublicUrl } from "../../instance/instance-config.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
+import { recordIncomingProviderWebhook } from "../../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
@@ -235,11 +239,31 @@ export const receiveSesNotification = (
           },
         }));
 
+        const jobPayload = new ProcessProviderFeedback({
+          items,
+          organizationId: target.organizationId,
+        });
+
+        const deliveryIdOpt = yield* recordIncomingProviderWebhook({
+          detail: `Accepted ${items.length} SES feedback ${items.length === 1 ? "event" : "events"}.`,
+          eventCount: items.length,
+          httpStatus: 200,
+          provider: "ses",
+          providerConnectionId: target.providerConnectionId,
+          retryPayload: Schema.encodeSync(ProcessProviderFeedbackJson)(
+            jobPayload
+          ),
+          status: "accepted",
+        }).pipe(inOrganizationOf(target));
+
         yield* queue.enqueue([
-          new ProcessProviderFeedback({
-            items,
-            organizationId: target.organizationId,
-          }),
+          Option.isSome(deliveryIdOpt)
+            ? new ProcessProviderFeedback({
+                items,
+                organizationId: target.organizationId,
+                providerWebhookDeliveryId: deliveryIdOpt.value,
+              })
+            : jobPayload,
         ]);
       }
     }

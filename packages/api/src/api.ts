@@ -39,6 +39,10 @@ import { HttpMetricsMiddleware, MetricsRoutes } from "./metrics.ts";
 import { OnboardingUnsubscribeRoutes } from "./onboarding-unsubscribe/routes.ts";
 import { OpenApiRoutes } from "./openapi.ts";
 import { OrganizationsHandlers } from "./organizations.ts";
+import {
+  OperationsHandlers,
+  OutboundWebhooksHandlers,
+} from "./outbound-webhooks.ts";
 import { PreferencesRoutes } from "./preferences/routes.ts";
 import { ProviderConnectionsHandlers } from "./provider-connections.ts";
 import { extractRequestHostname, hostnameFromOrigin } from "./request-host.ts";
@@ -450,7 +454,9 @@ export const ApiLive = Layer.mergeAll(
           InvitationsHandlers,
           ListsHandlers,
           MembersHandlers,
+          OperationsHandlers,
           OrganizationsHandlers,
+          OutboundWebhooksHandlers,
           ProviderConnectionsHandlers,
           SecurityEventsHandlers,
           SegmentsHandlers,

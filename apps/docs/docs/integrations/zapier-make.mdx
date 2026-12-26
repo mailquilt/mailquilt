@@ -1,0 +1,125 @@
+---
+title: Zapier & Make
+description: Connect Mailquilt to Zapier and Make using signed Outbound Webhooks, /identify, /track, and the Transactional Messages API.
+---
+
+Use **Zapier** (`Webhooks by Zapier`) or **Make** (`Webhooks` + `HTTP` modules) to sync Contacts, fire Automations from SaaS events, and react to Mailquilt bounces, unsubscribes, or transactional failures—without waiting for a hosted marketplace app.
+
+## Prerequisites
+
+- A Mailquilt Organization with a scoped `mq_…` API key (**Settings → API keys**) carrying only the scopes your workflow needs (`contacts:write`, `lists:write`, `events:write`, or `transactional:send`).
+- Your Mailquilt base URL (`https://mail.example.com` for self-hosted installs, or your Mailquilt Cloud base URL from [mailquilt.com](https://mailquilt.com)).
+- Your Organization ID (`org_…`) from **Settings → General**.
+
+## Trigger Zapier or Make from Mailquilt events
+
+<Steps>
+  <Step title="Create a Catch Hook URL in Zapier or Make">
+    - **Zapier:** Create a Zap with trigger **Webhooks by Zapier → Catch Raw Hook** (use Catch Raw Hook if you want to verify `X-Mailquilt-Signature` in a Code step; otherwise Catch Hook parses JSON directly). Copy the generated `https://hooks.zapier.com/...` URL.
+    - **Make:** Create a scenario with **Webhooks → Custom webhook**, click **Add**, and copy the `https://hook.*.make.com/...` URL.
+  </Step>
+
+  <Step title="Register the Outbound Webhook in Mailquilt">
+    In Mailquilt, open **Settings → Outbound webhooks → Endpoints** and click **Add endpoint**:
+
+    1. Paste the Zapier or Make HTTPS webhook URL.
+    2. Select the events you need—for example `contact.unsubscribed`, `contact.opted_out`, `email.bounced`, `campaign.completed`, or `transactional.failed`.
+    3. Click **Create endpoint** and copy the one-time `whsec_…` signing secret (for example `whsec_aaaa_aaaa_aaaa_1111`) into your Zapier/Make secret storage if you verify signatures.
+
+  </Step>
+
+  <Step title="Send a signed test ping">
+    Click **Send test** on the endpoint row in Mailquilt. Mailquilt immediately queues a signed `webhook.test` JSON payload (`X-Mailquilt-Event: webhook.test`) so Zapier or Make captures the schema automatically. Inspect the HTTP status code and response body under **Settings → Outbound webhooks → Outbound deliveries**.
+  </Step>
+</Steps>
+
+### Example Mailquilt Outbound Webhook payload
+
+```json
+{
+  "id": "owd_01h455vb4pex5vsknk084sn02q",
+  "event": "contact.unsubscribed",
+  "organizationId": "org_01h455vb4pex5vsknk084sn02q",
+  "occurredAt": "2026-12-26T12:00:00.000Z",
+  "data": {
+    "contactId": "cnt_01h455vb4pex5vsknk084sn02q",
+    "email": "ada@example.com",
+    "listId": "lst_01h455vb4pex5vsknk084sn02q"
+  }
+}
+```
+
+<Callout type="tip" title="Idempotent Zap/Make runs">
+  Mailquilt retries failed deliveries up to 5 times with exponential backoff and
+  supports 1-click manual retries. Store `X-Mailquilt-Delivery-Id` (or `id` in
+  the JSON body) in a Zapier Storage / Make Data Store check if your downstream
+  action is not naturally idempotent.
+</Callout>
+
+## Push Contacts and Events into Mailquilt
+
+### Recipe 1: Upsert a Contact and subscribe to a List (`/identify`)
+
+Configure a Zapier **Webhooks by Zapier → Custom Request (`POST`)** or Make **HTTP → Make a request (`POST`)**:
+
+- **URL:** `https://mail.example.com/api/organizations/<org_id>/identify`
+- **Headers:**
+  - `Authorization: Bearer mq_...` (scopes: `contacts:write`, plus `lists:write` when passing `listIds`)
+  - `Content-Type: application/json`
+- **Body:**
+
+```json
+{
+  "email": "{{trigger.email}}",
+  "userId": "{{trigger.customer_id}}",
+  "traits": {
+    "first_name": "{{trigger.first_name}}",
+    "plan": "{{trigger.plan_name}}"
+  },
+  "listIds": ["lst_01h455vb4pex5vsknk084sn02q"]
+}
+```
+
+`/identify` maps matching `traits` onto your Organization’s custom fields (ignoring unknown fields) and never lifts an Opt-out or re-subscribes an already-unsubscribed Contact.
+
+### Recipe 2: Trigger an Automation with `/track`
+
+- **URL:** `https://mail.example.com/api/organizations/<org_id>/track`
+- **Headers:** `Authorization: Bearer mq_...` (scope: `events:write`), `Content-Type: application/json`
+- **Body:**
+
+```json
+{
+  "email": "{{trigger.email}}",
+  "event": "Demo Booked",
+  "messageId": "zap-{{trigger.event_id}}",
+  "properties": {
+    "source": "calendly",
+    "seats": 10
+  }
+}
+```
+
+Mailquilt normalizes `"Demo Booked"` to `demo_booked`, deduplicates `messageId` for 24 hours, and enrolls the Contact in matching [Automations](/guides/automations).
+
+### Recipe 3: Send a Transactional email from a Zap or Make scenario
+
+- **URL:** `https://mail.example.com/api/organizations/<org_id>/transactional/send`
+- **Headers:**
+  - `Authorization: Bearer mq_...` (scope: `transactional:send`)
+  - `Idempotency-Key: zap-{{trigger.event_id}}`
+  - `Content-Type: application/json`
+- **Body:**
+
+```json
+{
+  "to": "{{trigger.email}}",
+  "templateId": "tpl_01h455vb4pex5vsknk084sn02q",
+  "variables": {
+    "first_name": "{{trigger.first_name}}",
+    "order_number": "{{trigger.order_id}}"
+  }
+}
+```
+
+Mailquilt delivers the message through your Organization’s configured [Provider Connection](/providers) (Amazon SES, Postmark, Mailgun, SendGrid, or SMTP) and surfaces any failures under **Settings → Outbound webhooks → Failed jobs** for 1-click replay.

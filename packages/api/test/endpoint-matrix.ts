@@ -6,6 +6,8 @@ import { VALID_TINY_PNG } from "@repo/core/testing";
 import {
   AutomationRunIdSchema,
   BillingAccountIdSchema,
+  OutboundWebhookDeliveryIdSchema,
+  ProviderWebhookDeliveryIdSchema,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
 import type {
@@ -24,8 +26,11 @@ import type {
   ListId,
   MemberId,
   OrganizationId,
+  OutboundWebhookDeliveryId,
+  OutboundWebhookId,
   ProviderConnectionId,
   ProviderSetupSessionId,
+  ProviderWebhookDeliveryId,
   Role,
   SegmentId,
   SendingDomainId,
@@ -59,7 +64,10 @@ export interface EndpointMatrixTarget {
   readonly listId: ListId;
   readonly memberId: MemberId;
   readonly organizationId: OrganizationId;
+  readonly outboundDeliveryId: OutboundWebhookDeliveryId;
+  readonly outboundWebhookId: OutboundWebhookId;
   readonly providerConnectionId: ProviderConnectionId;
+  readonly providerDeliveryId: ProviderWebhookDeliveryId;
   readonly segmentId: SegmentId;
   readonly sendingDomainId: SendingDomainId;
   readonly setupSessionId: ProviderSetupSessionId;
@@ -255,6 +263,17 @@ export const ENDPOINT_MATRIX = {
     call: (client, { memberId, organizationId }) =>
       client.members.remove({ params: { memberId, organizationId } }),
   },
+  "DELETE /api/organizations/:organizationId/outbound-webhooks/:outboundWebhookId":
+    {
+      access: "api-key",
+      role: "admin",
+      call: (client, { organizationId, outboundWebhookId }) =>
+        client.outboundWebhooks.remove({
+          params: { organizationId, outboundWebhookId },
+        }),
+      destructive: true,
+      scopes: ["webhooks:write"],
+    },
   "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId":
     {
       access: "session-only",
@@ -674,6 +693,124 @@ export const ENDPOINT_MATRIX = {
     call: (client, { organizationId }) =>
       client.members.list({ params: { organizationId } }),
   },
+  "GET /api/organizations/:organizationId/operations/failed-jobs": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.operations.listFailedJobs({ params: { organizationId } }),
+  },
+  "GET /api/organizations/:organizationId/operations/incoming-webhooks": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.operations.listIncomingWebhooks({
+        params: { organizationId },
+        query: {},
+      }),
+  },
+  "GET /api/organizations/:organizationId/outbound-webhooks": {
+    access: "api-key",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.outboundWebhooks.list({ params: { organizationId } }),
+    scopes: ["webhooks:read"],
+  },
+  "GET /api/organizations/:organizationId/outbound-webhooks/deliveries": {
+    access: "api-key",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.outboundWebhooks.listDeliveries({
+        params: { organizationId },
+        query: {},
+      }),
+    scopes: ["webhooks:read"],
+  },
+  "GET /api/organizations/:organizationId/outbound-webhooks/:outboundWebhookId":
+    {
+      access: "api-key",
+      role: "admin",
+      call: (client, { organizationId, outboundWebhookId }) =>
+        client.outboundWebhooks.get({
+          params: { organizationId, outboundWebhookId },
+        }),
+      scopes: ["webhooks:read"],
+    },
+  "POST /api/organizations/:organizationId/operations/failed-jobs/retry": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId, transactionalMessageId }) =>
+      client.operations.retryFailedJob({
+        params: { organizationId },
+        payload: {
+          id: transactionalMessageId,
+          kind: "transactional_message",
+        },
+      }),
+  },
+  "POST /api/organizations/:organizationId/operations/incoming-webhooks/:providerDeliveryId/retry":
+    {
+      access: "session-only",
+      role: "admin",
+      call: (client, { organizationId, providerDeliveryId }) =>
+        client.operations.retryIncomingWebhook({
+          params: { organizationId, providerDeliveryId },
+        }),
+    },
+  "POST /api/organizations/:organizationId/outbound-webhooks": {
+    access: "api-key",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.outboundWebhooks.create({
+        params: { organizationId },
+        payload: {
+          description: "Matrix endpoint",
+          events: ["contact.created"],
+          url: "https://hooks.example.com/matrix",
+        },
+      }),
+    scopes: ["webhooks:write"],
+  },
+  "POST /api/organizations/:organizationId/outbound-webhooks/deliveries/:outboundDeliveryId/retry":
+    {
+      access: "api-key",
+      role: "admin",
+      call: (client, { organizationId, outboundDeliveryId }) =>
+        client.outboundWebhooks.retryDelivery({
+          params: { organizationId, outboundDeliveryId },
+        }),
+      scopes: ["webhooks:write"],
+    },
+  "POST /api/organizations/:organizationId/outbound-webhooks/:outboundWebhookId/rotate-secret":
+    {
+      access: "api-key",
+      role: "admin",
+      call: (client, { organizationId, outboundWebhookId }) =>
+        client.outboundWebhooks.rotateSecret({
+          params: { organizationId, outboundWebhookId },
+        }),
+      scopes: ["webhooks:write"],
+    },
+  "POST /api/organizations/:organizationId/outbound-webhooks/:outboundWebhookId/test":
+    {
+      access: "api-key",
+      role: "admin",
+      call: (client, { organizationId, outboundWebhookId }) =>
+        client.outboundWebhooks.test({
+          params: { organizationId, outboundWebhookId },
+        }),
+      scopes: ["webhooks:write"],
+    },
+  "PUT /api/organizations/:organizationId/outbound-webhooks/:outboundWebhookId":
+    {
+      access: "api-key",
+      role: "admin",
+      call: (client, { organizationId, outboundWebhookId }) =>
+        client.outboundWebhooks.update({
+          params: { organizationId, outboundWebhookId },
+          payload: { enabled: true },
+        }),
+      scopes: ["webhooks:write"],
+    },
   "GET /api/organizations/:organizationId/provider-connections": {
     access: "session-only",
     role: "member",
@@ -2439,6 +2576,7 @@ export const seedEndpointMatrixTarget = (
       template,
       contentBlock,
       incomingWebhook,
+      createdOutboundWebhook,
       membersList,
     ] = yield* Effect.all(
       [
@@ -2526,6 +2664,14 @@ export const seedEndpointMatrixTarget = (
             secret: Redacted.make("acme_webhook_secret"),
           },
         }),
+        owner.outboundWebhooks.create({
+          params,
+          payload: {
+            description: "Acme Outbound Hook",
+            events: ["contact.created"],
+            url: "https://hooks.example.com/acme",
+          },
+        }),
         owner.members.list({ params }),
       ],
       { concurrency: 8 }
@@ -2599,7 +2745,14 @@ export const seedEndpointMatrixTarget = (
       listId: list.id,
       memberId: resolvedMemberId ?? assert.fail(),
       organizationId,
+      outboundDeliveryId: OutboundWebhookDeliveryIdSchema.make(
+        "owd_01h455vb4pex5vsknk084sn02q"
+      ),
+      outboundWebhookId: createdOutboundWebhook.webhook.id,
       providerConnectionId: connection.id,
+      providerDeliveryId: ProviderWebhookDeliveryIdSchema.make(
+        "pwd_01h455vb4pex5vsknk084sn02q"
+      ),
       segmentId: segment.id,
       sendingDomainId: sendingDomain.id,
       setupSessionId: setupSession.id,

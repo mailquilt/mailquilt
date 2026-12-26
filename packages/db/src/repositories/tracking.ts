@@ -1020,6 +1020,7 @@ const persistCampaignBatch = (
 
         engagement.touchedOpen = true;
         recorded.push({
+          campaignId: event.target.campaignId,
           contactId: event.target.contactId,
           kind: "open",
           likelyMachineOpen,
@@ -1090,6 +1091,7 @@ const persistCampaignBatch = (
       recorded.push({
         botReasons: classified.botReasons,
         botScore: classified.botScore,
+        campaignId: event.target.campaignId,
         classification: classified.classification,
         contactId: event.target.contactId,
         kind: "click",

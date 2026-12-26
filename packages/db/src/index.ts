@@ -25,6 +25,7 @@ import { ListsLive } from "./repositories/lists.ts";
 import { MembersLive } from "./repositories/members.ts";
 import { OnboardingEmailsLive } from "./repositories/onboarding-emails.ts";
 import { OrganizationsLive } from "./repositories/organizations.ts";
+import { OutboundWebhooksLive } from "./repositories/outbound-webhooks.ts";
 import { PreferencesLive } from "./repositories/preferences.ts";
 import { ProviderConnectionsLive } from "./repositories/provider-connections.ts";
 import { ProviderSetupSessionsLive } from "./repositories/provider-setup-sessions.ts";
@@ -90,6 +91,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   OnboardingEmailsLive,
   OperationalRetentionLive,
   OrganizationsLive,
+  OutboundWebhooksLive,
   PreferencesLive,
   ProviderConnectionsLive,
   ProviderSetupSessionsLive,

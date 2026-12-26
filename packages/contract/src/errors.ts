@@ -34,6 +34,7 @@ import {
   CredentialsRequired,
   DatabaseUnreachable,
   DnsLookupFailed,
+  FailedJobNotRetryable,
   HighVolumeVerificationRequired,
   ImageNotFound,
   IncomingWebhookMappingRequired,
@@ -63,11 +64,17 @@ import {
   OrganizationLimitReached,
   OrganizationNotFound,
   OrganizationSuspended,
+  OutboundWebhookDeliveryNotFound,
+  OutboundWebhookDeliveryNotRetryable,
+  OutboundWebhookLimitReached,
+  OutboundWebhookNotFound,
+  OutboundWebhookUrlBlocked,
   PasswordCompromised,
   PasswordNotSet,
   PlanVolumeLimitReached,
   PostalAddressRequired,
   ProviderConnectionNotFound,
+  ProviderWebhookDeliveryNotFound,
   RateLimited,
   RecentSignInRequired,
   RecipientSuppressed,
@@ -522,6 +529,37 @@ export const TransactionalScheduleTooFarError =
 /** No Incoming Webhook with this ID exists in the Organization. */
 export const IncomingWebhookNotFoundError = IncomingWebhookNotFound.pipe(
   HttpApiSchema.status(404)
+);
+
+/** No Outbound Webhook with this ID exists in the Organization. */
+export const OutboundWebhookNotFoundError = OutboundWebhookNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** No Outbound Webhook delivery with this ID exists in the Organization. */
+export const OutboundWebhookDeliveryNotFoundError =
+  OutboundWebhookDeliveryNotFound.pipe(HttpApiSchema.status(404));
+
+/** No Incoming Provider Webhook delivery with this ID exists in the Organization. */
+export const ProviderWebhookDeliveryNotFoundError =
+  ProviderWebhookDeliveryNotFound.pipe(HttpApiSchema.status(404));
+
+/** The Organization already has the maximum number of Outbound Webhooks. */
+export const OutboundWebhookLimitReachedError =
+  OutboundWebhookLimitReached.pipe(HttpApiSchema.status(409));
+
+/** The Outbound Webhook URL resolved to a blocked address or failed host validation. */
+export const OutboundWebhookUrlBlockedError = OutboundWebhookUrlBlocked.pipe(
+  HttpApiSchema.status(422)
+);
+
+/** The Outbound Webhook delivery cannot be retried in its current state. */
+export const OutboundWebhookDeliveryNotRetryableError =
+  OutboundWebhookDeliveryNotRetryable.pipe(HttpApiSchema.status(409));
+
+/** The selected failed job cannot be retried safely in its current state. */
+export const FailedJobNotRetryableError = FailedJobNotRetryable.pipe(
+  HttpApiSchema.status(409)
 );
 
 /** An Incoming Webhook cannot be enabled until its email JSON path is configured. */

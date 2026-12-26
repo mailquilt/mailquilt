@@ -14,6 +14,7 @@ import type {
   TransactionalMessageStatus,
 } from "@repo/domain";
 import {
+  FailedJobNotRetryable,
   newTransactionalMessageId,
   normalizeSenderName,
   OrganizationSuspended,
@@ -931,6 +932,148 @@ export const TransactionalMessagesLive = Layer.effect(
 
               if (record.templateId !== null && !guard.has_template) {
                 return yield* new TemplateNotFound();
+              }
+
+              const orgRetentionDays =
+                guard.transactional_body_retention_days ?? 30;
+
+              const { accepted, created } = yield* insertSingleRecord(
+                organization,
+                orgRetentionDays,
+                record
+              );
+
+              if (created && record.sandbox !== true) {
+                yield* enqueue(accepted.id);
+              }
+
+              return accepted;
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      replayOnceAndEnqueue: (sourceMessageId, record, enqueue) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* insertReplayOnceTransactional() {
+              const organization = yield* currentOrganizationId;
+
+              const allRecipients = [
+                record.toEmail,
+                ...(record.ccEmails ?? []),
+                ...(record.bccEmails ?? []),
+              ];
+
+              const loweredRecipients = [
+                ...new Set(allRecipients.map((addr) => addr.toLowerCase())),
+              ];
+
+              // WARNING: locks organizations -> provider_connections -> templates -> source transactional_messages row `for update` so concurrent failed-job replay clicks serialize and never send duplicate emails.
+              const { rows: guardRows } = yield* db
+                .execute<{
+                  readonly has_connection: boolean;
+                  readonly has_template: boolean;
+                  readonly suspended_at: Date | null;
+                  readonly suppression_reason: string | null;
+                  readonly transactional_body_retention_days: number | null;
+                }>(sql`
+                  with locked_org as materialized (
+                    select suspended_at, transactional_body_retention_days
+                    from organizations
+                    where id = ${organization}
+                    for key share
+                  ),
+                  locked_connection as materialized (
+                    select id
+                    from provider_connections
+                    where organization_id = ${organization}
+                      and id = ${record.providerConnectionId}
+                    for key share
+                  ),
+                  locked_template as materialized (
+                    select id
+                    from templates
+                    where organization_id = ${organization}
+                      and id = ${record.templateId}
+                    for key share
+                  )
+                  select
+                    (select suspended_at from locked_org limit 1) as suspended_at,
+                    (select transactional_body_retention_days from locked_org limit 1) as transactional_body_retention_days,
+                    (
+                      select s.reason
+                      from suppressions s
+                      where s.organization_id = ${organization}
+                        and lower(s.email) = any(${sqlTextArray(loweredRecipients)})
+                        and s.reason in ('hard-bounce', 'soft-bounce', 'complaint')
+                      limit 1
+                    ) as suppression_reason,
+                    exists (select 1 from locked_connection) as has_connection,
+                    case
+                      when ${record.templateId}::text is null then true
+                      else exists (select 1 from locked_template)
+                    end as has_template
+                `)
+                .pipe(Effect.orDie);
+
+              const [guard] = guardRows;
+
+              if (guard !== undefined && guard.suspended_at !== null) {
+                return yield* new OrganizationSuspended();
+              }
+
+              if (guard !== undefined && guard.suppression_reason !== null) {
+                return yield* new RecipientSuppressed({
+                  reason: yield* decodeBlockingSuppressionReason(
+                    guard.suppression_reason
+                  ).pipe(Effect.orDie),
+                });
+              }
+
+              if (guard === undefined || !guard.has_connection) {
+                return yield* new ProviderConnectionNotFound();
+              }
+
+              if (record.templateId !== null && !guard.has_template) {
+                return yield* new TemplateNotFound();
+              }
+
+              const { rows: sourceRows } = yield* db
+                .execute<{
+                  readonly status: string;
+                }>(sql`
+                  select status
+                  from transactional_messages
+                  where organization_id = ${organization}
+                    and id = ${sourceMessageId}
+                  for update
+                `)
+                .pipe(Effect.orDie);
+
+              const [sourceRow] = sourceRows;
+
+              if (sourceRow === undefined || sourceRow.status !== "failed") {
+                return yield* new FailedJobNotRetryable({
+                  detail:
+                    "Only failed transactional messages can be replayed from the failed jobs queue.",
+                });
+              }
+
+              const { rows: existingReplays } = yield* db
+                .execute<{ readonly id: string }>(sql`
+                  select id
+                  from transactional_messages
+                  where organization_id = ${organization}
+                    and replayed_from_message_id = ${sourceMessageId}
+                  limit 1
+                `)
+                .pipe(Effect.orDie);
+
+              if (existingReplays.length > 0) {
+                return yield* new FailedJobNotRetryable({
+                  detail:
+                    "This failed transactional message has already been replayed.",
+                });
               }
 
               const orgRetentionDays =

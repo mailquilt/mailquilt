@@ -1,0 +1,113 @@
+---
+title: Integrations & Connector Recipes
+description: Connect Mailquilt to Zapier, Make, n8n, Activepieces, WordPress, EmDash, and Stripe using signed Outbound Webhooks, /identify and /track aliases, Incoming Webhooks, and the Transactional Messages API.
+sidebar:
+  label: Overview
+---
+
+Mailquilt connects to external tools using standard, inspectable HTTP primitives—no proprietary vendor lock-in or third-party middleware required.
+
+<Callout type="note" title="Standard HTTP, webhook, and API connectors">
+  Mailquilt does not bundle hosted vendor marketplace apps inside the server
+  repository. Every integration below uses Mailquilt’s shipped **Signed Outbound
+  Webhooks**, **Incoming Webhooks**, **`/identify` & `/track` HTTP aliases**,
+  and **Transactional Messages HTTP API** with your tool’s built-in webhook or
+  HTTP modules.
+</Callout>
+
+<CardGroup cols={2}>
+  <Card title="Zapier & Make" href="/integrations/zapier-make" icon="zap">
+    Trigger Zaps and Make scenarios from Mailquilt Outbound Webhooks and push
+    Contacts, Events, or Transactional emails back with standard Webhooks/HTTP
+    actions.
+  </Card>
+  <Card
+    title="n8n & Activepieces"
+    href="/integrations/n8n-activepieces"
+    icon="git-branch"
+  >
+    Self-host end-to-end email workflows with HMAC-SHA256 webhook verification,
+    `/identify`, `/track`, and idempotent Transactional sends.
+  </Card>
+  <Card
+    title="WordPress & EmDash"
+    href="/integrations/wordpress-emdash"
+    icon="globe"
+  >
+    Sync form submissions, newsletter signups, and member events from WordPress
+    and EmDash into Mailquilt Lists, Tags, and Automations.
+  </Card>
+  <Card title="Stripe" href="/integrations/stripe" icon="credit-card">
+    Send billing receipts, trial-ending reminders, and payment-failed sequences
+    by wiring Stripe webhooks to Mailquilt Incoming Webhooks, `/track`, and the
+    Transactional API.
+  </Card>
+</CardGroup>
+
+## Building blocks
+
+| Capability | Endpoint / Location | Auth | Best for |
+| --- | --- | --- | --- |
+| **Signed Outbound Webhooks** | **Settings → Outbound webhooks** (`POST /api/organizations/:organizationId/outbound-webhooks`) | Owner/admin or `webhooks:write` | Pushing real-time `contact.*`, `campaign.*`, `transactional.*`, and `email.*` events to Zapier, Make, n8n, Activepieces, or your backend |
+| **Segment-compatible `/identify`** | `POST /api/organizations/:organizationId/identify` | `contacts:write` (+ `lists:write` if `listIds` is set) | Upserting Contacts, mapping `traits` onto custom fields, and subscribing to Lists without ever lifting Opt-outs |
+| **Segment-compatible `/track`** | `POST /api/organizations/:organizationId/track` | `events:write` | Recording normalized Events (`Order Completed` → `order_completed`) with 24-hour `messageId` deduplication to trigger Automations and Segments |
+| **Incoming Webhooks** | **Settings → Incoming webhooks** (`POST /api/webhooks/incoming/:token`) | Per-endpoint HMAC or shared secret | No-code JSON-path mapping from forms, booking tools, or Stripe into Contacts, Lists, Tags, and Events |
+| **Transactional Messages API** | `POST /api/organizations/:organizationId/transactional/send` | `transactional:send` | Sending single-recipient app emails (receipts, password resets, notifications) through your configured [Provider Connection](/providers) (Amazon SES, Postmark, Mailgun, SendGrid, or SMTP) |
+
+## Verifying Outbound Webhook signatures
+
+Every Outbound Webhook delivery from Mailquilt is an `HTTPS POST` with JSON body and three headers:
+
+- `X-Mailquilt-Signature`: `t=<unix-seconds>,v1=<hex-hmac-sha256>`
+- `X-Mailquilt-Delivery-Id`: unique delivery ID (`owd_…`) for idempotent handling
+- `X-Mailquilt-Event`: subscribed event name (or `webhook.test` for test pings)
+
+Compute HMAC-SHA256 over the exact string `${t}.${rawBody}` using your one-time `whsec_…` signing secret, check that `t` is within 5 minutes of current UTC time, and compare `v1` in constant time:
+
+```ts verify-mailquilt-webhook.ts
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export const verifyMailquiltSignature = (
+  rawBody: string,
+  signatureHeader: string,
+  secret: string,
+  maxSkewSeconds = 300
+): boolean => {
+  const parts = Object.fromEntries(
+    signatureHeader
+      .split(",")
+      .map((entry) => entry.split("=") as [string, string])
+  );
+  const timestamp = Number(parts.t);
+  const receivedHex = parts.v1;
+
+  if (!Number.isFinite(timestamp) || !receivedHex) {
+    return false;
+  }
+
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (Math.abs(nowSeconds - timestamp) > maxSkewSeconds) {
+    return false;
+  }
+
+  const expectedHex = createHmac("sha256", secret)
+    .update(`${timestamp}.${rawBody}`)
+    .digest("hex");
+
+  const expected = Buffer.from(expectedHex, "hex");
+  const received = Buffer.from(receivedHex, "hex");
+  return (
+    expected.length === received.length && timingSafeEqual(expected, received)
+  );
+};
+```
+
+## Inspecting deliveries and 1-click retries
+
+Under **Settings → Outbound webhooks**, Organization owners and admins can inspect:
+
+- **Outbound deliveries:** HTTP status, attempt count (`1–5` with exponential backoff), scrubbed response snippet, and 1-click **Retry** for failed deliveries.
+- **Provider webhooks:** Incoming bounce/complaint deliveries from Amazon SES, Postmark, Mailgun, SendGrid, and SMTP connections scoped to your Organization.
+- **Failed jobs:** Unified view of failed Transactional sends (automatically guarding 0-day redacted bodies), paused Campaigns, failed Contact Imports, and exhausted webhook deliveries with 1-click safe **Retry** / **Replay** / **Resume**.
+
+Need help choosing between self-hosting and Mailquilt Cloud? Visit [mailquilt.com](https://mailquilt.com) or read the [Quickstart](/quickstart).
