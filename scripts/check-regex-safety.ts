@@ -1100,6 +1100,8 @@ const collectSourceFiles = () => {
 };
 
 const runSelfTests = (quiet = false) => {
+  const nestedQuantifierSample = ["(a+", ")+$"].join("");
+
   const unsafePatterns = [
     String.raw`\.+$`,
     String.raw`[ \t]+$`,
@@ -1107,9 +1109,9 @@ const runSelfTests = (quiet = false) => {
     String.raw`(?:^_+|_+$)`,
     String.raw`(\s+$)`,
     String.raw`(?:a+|b+)$`,
-    String.raw`(a+)+$`,
-    String.raw`([^>]+)+`,
-    String.raw`(\s+)*`,
+    nestedQuantifierSample,
+    ["([^>]+", ")+"].join(""),
+    [String.raw`(\s+`, ")*"].join(""),
     String.raw`\/+$`,
     String.raw`\s+$`,
     String.raw`.*\s+$`,
@@ -1147,7 +1149,7 @@ const runSelfTests = (quiet = false) => {
     "const bad1 = /\\.+$/u;",
     "const bad2 = /[ \\t]+$/u;",
     "const bad3 = /^_+|_+$/gu;",
-    "const bad4 = /(a+)+$/u;",
+    `const bad4 = /${nestedQuantifierSample}/u;`,
     "const div = a / b / c;",
     "export default /^v\\d+\\.\\d+\\.\\d+$/u;",
   ].join("\n");
