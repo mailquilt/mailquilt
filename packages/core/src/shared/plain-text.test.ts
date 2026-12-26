@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { withPreheaderHtml } from "@repo/domain";
 
 import { plainTextOf } from "./plain-text.ts";
 
@@ -67,6 +68,18 @@ describe("a Campaign's plain-text part", () => {
         '<ol type="i" style="display:none"><li>Hidden</li></ol><p>Hello!</p>'
       ),
       "Hello!"
+    );
+  });
+
+  it("excludes injected Mailquilt preheader blocks and padding completely", () => {
+    const html = withPreheaderHtml(
+      "<html><body><h1>Spring Harvest</h1><p>Fresh beans are in.</p></body></html>",
+      "Roasting Friday — order by noon"
+    );
+
+    assert.strictEqual(
+      plainTextOf(html),
+      "SPRING HARVEST\n\nFresh beans are in."
     );
   });
 });

@@ -3,6 +3,7 @@ import { QueueInbox, SmtpOutbox } from "@repo/core/testing";
 import { TEST_EMAIL_LIMIT } from "@repo/domain";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 
 import {
   clientWithApiKey,
@@ -558,6 +559,204 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           assert.isTrue(afterWindowReset.messageId.length > 0);
+        })
+    );
+
+    test.effect(
+      "renders preheader merge tags in Campaign preview, duplicate, live send, and Automation send steps while excluding preheader from plain text and decoding legacy Automation JSON without preheader",
+      () =>
+        Effect.gen(function* verifyPreheaderEndToEnd() {
+          const { client, connection, list, params } = yield* signInAsNewOwner;
+          const outbox = yield* SmtpOutbox;
+          const worker = yield* QueueWorker;
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* client.contactFields.create({
+            params,
+            payload: { key: "roast", name: "Roast", type: "text" },
+          });
+
+          const subscriber = yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              fields: { roast: "Light & <Bright>" },
+              listIds: [list.id],
+            },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@acme.example", name: "Acme" },
+              html: "<html><body><h1>Weekly Roast</h1><p>Order today.</p></body></html>",
+              listIds: [list.id],
+              preheader: "Picked for {{ roast | default: 'you' }} lovers",
+              providerConnectionId: connection.id,
+              subject: "Weekly Roast",
+            },
+          });
+
+          assert.strictEqual(
+            campaign.preheader,
+            "Picked for {{ roast | default: 'you' }} lovers"
+          );
+
+          const duplicated = yield* client.campaigns.duplicate({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.strictEqual(duplicated.preheader, campaign.preheader);
+
+          const preview = yield* client.campaigns.preview({
+            params: { ...params, campaignId: campaign.id },
+            payload: { contactId: subscriber.id },
+          });
+
+          assert.strictEqual(
+            preview.preheader,
+            "Picked for Light & <Bright> lovers"
+          );
+          assert.include(
+            preview.html,
+            "Picked for Light &amp; &lt;Bright&gt; lovers"
+          );
+          assert.notInclude(preview.text, "Picked for");
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+          yield* worker.deliverAll;
+
+          const campaignSent = (yield* outbox.sent).filter(
+            (entry) =>
+              entry.email.to === subscriber.email &&
+              entry.email.subject === "Weekly Roast"
+          );
+
+          assert.strictEqual(campaignSent.length, 1);
+
+          const [deliveredCampaign] = campaignSent;
+
+          assert.isDefined(deliveredCampaign);
+          assert.include(
+            deliveredCampaign.email.html ?? "",
+            "Picked for Light &amp; &lt;Bright&gt; lovers"
+          );
+          assert.notInclude(deliveredCampaign.email.text ?? "", "Picked for");
+
+          const autoList = yield* client.lists.create({
+            params,
+            payload: { name: "Preheader Automation List" },
+          });
+
+          const automation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_1",
+                steps: [
+                  {
+                    document: null,
+                    fromEmail: "news@acme.example",
+                    fromName: "Acme",
+                    html: "<html><body><p>Welcome aboard!</p></body></html>",
+                    id: "send_1",
+                    kind: "send",
+                    nextStepId: null,
+                    preheader: "Your {{ roast }} welcome note",
+                    providerConnectionId: connection.id,
+                    replyTo: null,
+                    subject: "Welcome aboard",
+                    text: null,
+                    trackClicks: false,
+                    trackOpens: false,
+                  },
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: autoList.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Preheader Welcome",
+              providerConnectionId: connection.id,
+            },
+          });
+
+          const [firstStep] = automation.draftDefinition.steps;
+
+          assert.strictEqual(firstStep?.kind, "send");
+
+          if (firstStep?.kind === "send") {
+            assert.strictEqual(
+              firstStep.preheader,
+              "Your {{ roast }} welcome note"
+            );
+          }
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: automation.id },
+          });
+
+          yield* client.lists.addContacts({
+            params: { ...params, listId: autoList.id },
+            payload: { contactIds: [subscriber.id] },
+          });
+
+          yield* TestClock.withLive(worker.deliverAll);
+
+          const autoSent = (yield* outbox.sent).filter(
+            (entry) =>
+              entry.email.to === subscriber.email &&
+              entry.email.subject === "Welcome aboard"
+          );
+
+          assert.strictEqual(autoSent.length, 1);
+          assert.include(
+            autoSent[0]?.email.html ?? "",
+            "Your Light &amp; &lt;Bright&gt; welcome note"
+          );
+          assert.notInclude(autoSent[0]?.email.text ?? "", "welcome note");
+
+          yield* sql`
+            update automations
+            set draft_definition = jsonb_set(
+              draft_definition,
+              '{steps,0}',
+              (draft_definition->'steps'->0) - 'preheader'
+            )
+            where id = ${automation.id}
+          `;
+
+          yield* sql`
+            update automation_versions
+            set steps = jsonb_set(
+              steps,
+              '{0}',
+              (steps->0) - 'preheader'
+            )
+            where automation_id = ${automation.id}
+          `;
+
+          const reloadedLegacy = yield* client.automations.get({
+            params: { ...params, automationId: automation.id },
+          });
+
+          const [legacyDraftStep] = reloadedLegacy.draftDefinition.steps;
+          const legacyPublishedStep = reloadedLegacy.publishedVersion?.steps[0];
+
+          assert.strictEqual(legacyDraftStep?.kind, "send");
+          assert.strictEqual(legacyPublishedStep?.kind, "send");
+
+          if (legacyDraftStep?.kind === "send") {
+            assert.isNull(legacyDraftStep.preheader);
+          }
+
+          if (legacyPublishedStep?.kind === "send") {
+            assert.isNull(legacyPublishedStep.preheader);
+          }
         })
     );
   }

@@ -246,6 +246,7 @@ export const createDefaultCaptureFixtures = ({
     listIds: [DEFAULT_LIST_ID],
     pauseDetail: null,
     pauseReason: null,
+    preheader: "Fresh single-origin bags roasting Friday",
     providerConnectionId: DEFAULT_PROVIDER_ID,
     recipients: {
       failed: 2,
@@ -301,6 +302,7 @@ export const createDefaultCaptureFixtures = ({
       id: "step_welcome_email",
       kind: "send",
       nextStepId: "step_wait_3d",
+      preheader: "Here is what we are roasting this week",
       providerConnectionId: null,
       replyTo: null,
       subject: "Welcome to Fernhill Coffee",
@@ -829,6 +831,10 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
       return json(route, fixtures.campaignOverview);
     }
 
+    if (p.endsWith("/campaigns/recipient-count")) {
+      return json(route, { recipients: 1_240 });
+    }
+
     if (p.endsWith("/contacts")) {
       return json(route, fixtures.contacts);
     }
@@ -839,6 +845,47 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (p.endsWith("/campaigns")) {
       return json(route, fixtures.campaigns);
+    }
+
+    if (/\/campaigns\/cmp_[a-z0-9]+\/report$/u.test(p)) {
+      return json(route, {
+        bounced: 2,
+        clicked: 214,
+        complained: 0,
+        delivered: 1_236,
+        failed: 2,
+        feedbackTracked: true,
+        hardBounced: 1,
+        links: [],
+        opened: 682,
+        opensInflatedByPrivacyProtection: true,
+        sent: 1_238,
+        softBounced: 1,
+        unsubscribed: 3,
+      });
+    }
+
+    if (/\/campaigns\/cmp_[a-z0-9]+\/issues$/u.test(p)) {
+      return json(route, {
+        issues: [],
+        next: null,
+        previous: null,
+        start: 0,
+        total: 0,
+      });
+    }
+
+    if (/\/campaigns\/cmp_[a-z0-9]+\/preview$/u.test(p)) {
+      return json(route, {
+        html: fixtures.campaign.html,
+        preheader: fixtures.campaign.preheader,
+        subject: fixtures.campaign.subject,
+        text: "Spring single-origin coffee bags are roasting this week.",
+      });
+    }
+
+    if (/\/campaigns\/cmp_[a-z0-9]+$/u.test(p)) {
+      return json(route, fixtures.campaign);
     }
 
     if (p.endsWith("/templates")) {

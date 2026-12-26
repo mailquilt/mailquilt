@@ -723,6 +723,7 @@ export const makeCampaignDispatchMethods = (deps: {
             legalFooter: organizations.legalFooter,
             organizationName: organizations.name,
             postalAddress: organizations.postalAddress,
+            preheader: campaigns.preheader,
             providerConnectionId: campaigns.providerConnectionId,
             recipientLocale: organizations.recipientLocale,
             replyTo: campaigns.replyTo,
@@ -755,6 +756,7 @@ export const makeCampaignDispatchMethods = (deps: {
           legalFooter: campaign.legalFooter,
           organizationName: campaign.organizationName,
           postalAddress: campaign.postalAddress,
+          preheader: campaign.preheader,
           providerConnectionId:
             campaign.providerConnectionId === null
               ? null
@@ -797,7 +799,9 @@ export const makeCampaignDispatchMethods = (deps: {
 
         const needsContactFields =
           recipients.length > 0 &&
-          (campaign.html.includes("{{") || campaign.subject.includes("{{"));
+          (campaign.html.includes("{{") ||
+            campaign.subject.includes("{{") ||
+            (campaign.preheader?.includes("{{") ?? false));
 
         const fieldsByContact = needsContactFields
           ? groupContactFieldValuesByContact(

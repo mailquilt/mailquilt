@@ -938,7 +938,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "automations.create",
     {
       description:
-        "Creates a new draft Automation (`aut_…`) after validating its acyclic Step graph (max 50 Steps, max 60 KiB HTML per Send Step) and referenced Lists, Tags, custom fields, and Provider Connections.",
+        "Creates a new draft Automation (`aut_…`) after validating its acyclic Step graph (max 50 Steps; per Send Step: optional single-line preheader up to 200 characters, max 256 KiB rendered HTML, 512 KiB visual document, 256 KiB plain text, and 900 KiB combined within the 1 MiB content-route JSON body limit) and referenced Lists, Tags, custom fields, and Provider Connections.",
       summary: "Create an Automation",
     },
   ],
@@ -1534,7 +1534,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.create",
     {
       description:
-        "Creates a new draft Campaign targeting up to 20 included Lists, 20 excluded Lists, 10 included Segments, and 10 excluded Segments (at least one included List or Segment required; HTML capped at 60 KiB UTF-8 JSON), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid with webhooks configured, or SMTP with an IMAP bounce mailbox or feedback webhook signing secret).",
+        "Creates a new draft Campaign targeting up to 20 included Lists, 20 excluded Lists, 10 included Segments, and 10 excluded Segments (at least one included List or Segment required; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON within the 1 MiB content-route JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid with webhooks configured, or SMTP with an IMAP bounce mailbox or feedback webhook signing secret).",
       summary: "Create a Campaign",
     },
   ],
@@ -1677,7 +1677,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "templates.create",
     {
       description:
-        "Creates a reusable Template storing its editor document or source alongside rendered HTML and generated plain text (60 KiB combined budget).",
+        "Creates a reusable Template storing its editor document or source alongside rendered HTML and generated plain text (up to 256 KiB rendered HTML, 512 KiB visual document or MJML source, 256 KiB plain text, and 900 KiB combined UTF-8 JSON within the 1 MiB content-route JSON body limit).",
       summary: "Create a Template",
     },
   ],
@@ -1708,7 +1708,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "templates.createCampaign",
     {
       description:
-        "Creates an independent draft Campaign copying the Template's rendered HTML (and default subject when omitted).",
+        "Creates an independent draft Campaign copying the Template's rendered HTML (and default subject when omitted), with optional single-line `preheader`.",
       summary: "Create Campaign from Template",
     },
   ],

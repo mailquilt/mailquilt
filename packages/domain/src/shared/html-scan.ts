@@ -894,6 +894,25 @@ export const scanHtmlOpenTags = (html: string, tagName?: string) => {
 };
 
 /**
+ * Returns the end index of the first `<body ...>` opening tag outside HTML5
+ * comments, tag attribute values, and RAWTEXT/RCDATA/SCRIPT elements, or
+ * `undefined` when none exists.
+ */
+export const findFirstOpeningBodyEndIndex = (html: string) => {
+  let firstEnd: number | undefined;
+
+  visitHtmlTags(html, {
+    onOpenTag: (tag) => {
+      if (firstEnd === undefined && tag.name === "body") {
+        firstEnd = tag.end;
+      }
+    },
+  });
+
+  return firstEnd;
+};
+
+/**
  * Returns the start index of the last `</body>` closing tag outside HTML5
  * comments, tag attribute values, and RAWTEXT/RCDATA/SCRIPT elements, or
  * `undefined` when none exists.

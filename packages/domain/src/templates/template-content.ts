@@ -4,11 +4,12 @@ import {
   atLeastOneCampaignTarget,
   CampaignHtml,
   CampaignLists,
+  CampaignPreheader,
   CampaignSubject,
-  MAX_CAMPAIGN_HTML_BYTES,
   campaignHtmlBytes,
   neverBothCampaignLists,
   neverBothCampaignSegments,
+  utf8ByteLength,
 } from "../campaigns/campaign-content.ts";
 import { ProviderConnectionIdSchema } from "../ids.ts";
 import { MailAddress, SenderInput } from "../providers/provider-connection.ts";
@@ -20,11 +21,24 @@ import {
 const MAX_TEMPLATE_NAME_LENGTH = 100;
 
 /**
- * Maximum combined UTF-8 JSON size of a Template's content fields (`document`,
- * `mjml`, `html`, `text`), keeping every create/update request under the API's
- * 64 KiB JSON body limit.
+ * Maximum UTF-8 JSON byte size of a Template's authoring source (`document`
+ * JSON for visual templates, or `mjml` source for MJML templates): 512 KiB.
  */
-export const MAX_TEMPLATE_CONTENT_BYTES = MAX_CAMPAIGN_HTML_BYTES;
+export const MAX_TEMPLATE_SOURCE_BYTES = 512 * 1024;
+
+/**
+ * Maximum UTF-8 JSON byte size of a Template's or Automation Send Step's
+ * plain-text representation: 256 KiB.
+ */
+export const MAX_TEMPLATE_TEXT_BYTES = 256 * 1024;
+
+/**
+ * Maximum combined UTF-8 JSON byte size of a Template's or Automation Send
+ * Step's content fields (`document`, `mjml`, `html`, `text`): 900 KiB. Keeps
+ * every template create/update request safely under the 1 MiB content-route
+ * JSON body limit while allowing visual and MJML newsletters to exceed 60 KiB.
+ */
+export const MAX_TEMPLATE_CONTENT_BYTES = 900 * 1024;
 
 const TEMPLATE_FORMATS = ["visual", "html", "mjml"] as const;
 
@@ -49,8 +63,8 @@ export const TemplateMjml = Schema.String.check(
   Schema.isNonEmpty({ message: "Enter the template’s MJML." }),
   noNulCharacters,
   Schema.makeFilter(
-    (mjml) => campaignHtmlBytes(mjml) <= MAX_TEMPLATE_CONTENT_BYTES,
-    { message: "The MJML is too large to save. Keep it under 60 KB." }
+    (mjml) => campaignHtmlBytes(mjml) <= MAX_TEMPLATE_SOURCE_BYTES,
+    { message: "The MJML is too large to save. Keep it under 512 KB." }
   )
 );
 
@@ -58,53 +72,41 @@ export const TemplateMjml = Schema.String.check(
 export const TemplateText = Schema.String.check(
   noNulCharacters,
   Schema.makeFilter(
-    (text) => campaignHtmlBytes(text) <= MAX_TEMPLATE_CONTENT_BYTES,
-    { message: "The plain text is too large to save. Keep it under 60 KB." }
+    (text) => campaignHtmlBytes(text) <= MAX_TEMPLATE_TEXT_BYTES,
+    { message: "The plain text is too large to save. Keep it under 256 KB." }
   )
 );
+
+const RawTemplateDocument = Schema.Record(Schema.String, Schema.Unknown);
+
+type RawTemplateDocumentValue = typeof RawTemplateDocument.Type;
+
+const serializedJsonBytes = (value: RawTemplateDocumentValue) => {
+  const serialized = JSON.stringify(value);
+
+  return serialized === undefined ? 0 : utf8ByteLength(serialized);
+};
 
 /**
  * Serialized `@mailquilt/editor` `BlocksDocument` JSON object. Structural
  * validation against `@mailquilt/core`'s `loadBlocksDocument` runs in `@repo/core`.
  */
-export const TemplateDocument = Schema.Record(
-  Schema.String,
-  Schema.Unknown
-).check(noNulCharactersInJson);
+export const TemplateDocument = RawTemplateDocument.check(
+  noNulCharactersInJson,
+  Schema.makeFilter(
+    (document) => serializedJsonBytes(document) <= MAX_TEMPLATE_SOURCE_BYTES,
+    {
+      message:
+        "The visual document is too large to save. Keep it under 512 KB.",
+    }
+  )
+);
 
 export type TemplateDocumentValue = typeof TemplateDocument.Type;
 
-const ONE_BYTE = 0x80;
-const TWO_BYTES = 0x8_00;
-const THREE_BYTES = 0x1_00_00;
-
-const utf8CodePointBytes = (codePoint: number) => {
-  if (codePoint < ONE_BYTE) {
-    return 1;
-  }
-
-  if (codePoint < TWO_BYTES) {
-    return 2;
-  }
-
-  return codePoint < THREE_BYTES ? 3 : 4;
-};
-
-const utf8JsonBytes = (value: TemplateDocumentValue) => {
-  const serialized = JSON.stringify(value);
-
-  if (serialized === undefined) {
-    return 0;
-  }
-
-  let bytes = 0;
-
-  for (const character of serialized) {
-    bytes += utf8CodePointBytes(character.codePointAt(0) ?? 0);
-  }
-
-  return bytes;
-};
+/** Serialized UTF-8 JSON byte size of a visual editor `BlocksDocument`. */
+export const templateDocumentBytes = (value: TemplateDocumentValue) =>
+  serializedJsonBytes(value);
 
 /** Combined serialized JSON byte size of a Template's content fields. */
 export const templateContentBytes = (content: {
@@ -115,7 +117,7 @@ export const templateContentBytes = (content: {
 }) =>
   (content.document === undefined || content.document === null
     ? 0
-    : utf8JsonBytes(content.document)) +
+    : templateDocumentBytes(content.document)) +
   (content.mjml === undefined || content.mjml === null
     ? 0
     : campaignHtmlBytes(content.mjml)) +
@@ -167,7 +169,7 @@ export const TemplateDraft = Schema.Struct({
     (draft) => templateContentBytes(draft) <= MAX_TEMPLATE_CONTENT_BYTES,
     {
       message:
-        "The template content is too large to save. Keep the combined content under 60 KB.",
+        "The template content is too large to save. Keep the combined content under 900 KB.",
     }
   )
 );
@@ -180,6 +182,7 @@ export const TemplateDraft = Schema.Struct({
  */
 export const CampaignFromTemplateDraft = Schema.Struct({
   subject: Schema.optionalKey(CampaignSubject),
+  preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   from: SenderInput,
   replyTo: Schema.optionalKey(MailAddress),
   ...CampaignLists.fields,

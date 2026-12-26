@@ -80,6 +80,29 @@ const SwitchToBoltButton = () => {
   );
 };
 
+const CAMPAIGN_SUMMARY_BASE = {
+  excludedListIds: [],
+  excludedSegmentIds: [],
+  from: { email: "news@acme.example", name: null },
+  listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
+  pauseDetail: null,
+  pauseReason: null,
+  preheader: null,
+  providerConnectionId: POSTMARK.id,
+  recipients: { failed: 0, sent: 0, total: 0 },
+  replyTo: null,
+  sampleEvaluateAt: null,
+  sampleEvaluatedAt: null,
+  sampleFirst: false,
+  sampleSize: null,
+  schedule: null,
+  segmentIds: [],
+  sendingStartedAt: null,
+  sentAt: null,
+  trackClicks: false,
+  trackOpens: false,
+};
+
 describe("setup steps", () => {
   beforeEach(() => {
     server.use(
@@ -503,29 +526,14 @@ describe("setup steps", () => {
             params.organizationId === ACME.id
               ? [
                   {
+                    ...CAMPAIGN_SUMMARY_BASE,
                     createdAt: "2026-11-22T09:00:00.000Z",
-                    excludedListIds: [],
-                    excludedSegmentIds: [],
-                    from: { email: "news@acme.example", name: null },
                     id: "cmp_01h455vb4pex5vsknk084sn02q",
-                    listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
-                    pauseDetail: null,
-                    pauseReason: null,
-                    providerConnectionId: POSTMARK.id,
                     recipients: { failed: 0, sent: 12, total: 12 },
-                    replyTo: null,
-                    sampleEvaluateAt: null,
-                    sampleEvaluatedAt: null,
-                    sampleFirst: false,
-                    sampleSize: null,
-                    schedule: null,
-                    segmentIds: [],
                     sendingStartedAt: "2026-11-22T09:05:00.000Z",
                     sentAt: "2026-11-22T09:06:00.000Z",
                     status: "sent",
                     subject: "November issue",
-                    trackClicks: false,
-                    trackOpens: false,
                   },
                 ]
               : [],
@@ -566,29 +574,11 @@ describe("setup steps", () => {
 
   it("keeps step 5 done and renders HomeOverview when the only sent Campaign is older than 50 newer drafts", async () => {
     const fiftyDrafts = Array.from({ length: 50 }, (_, index) => ({
+      ...CAMPAIGN_SUMMARY_BASE,
       createdAt: "2026-12-08T09:00:00.000Z",
-      excludedListIds: [],
-      excludedSegmentIds: [],
-      from: { email: "news@acme.example", name: null },
       id: `cmp_01h455vb4pex5vsknk084sn${String(index).padStart(3, "0")}`,
-      listIds: ["lst_01h455vb4pex5vsknk084sn02q"],
-      pauseDetail: null,
-      pauseReason: null,
-      providerConnectionId: POSTMARK.id,
-      recipients: { failed: 0, sent: 0, total: 0 },
-      replyTo: null,
-      sampleEvaluateAt: null,
-      sampleEvaluatedAt: null,
-      sampleFirst: false,
-      sampleSize: null,
-      schedule: null,
-      segmentIds: [],
-      sendingStartedAt: null,
-      sentAt: null,
       status: "draft",
       subject: `Draft ${index + 1}`,
-      trackClicks: false,
-      trackOpens: false,
     }));
 
     server.use(

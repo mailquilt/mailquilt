@@ -2,8 +2,9 @@ import { Schema } from "effect";
 
 import {
   CampaignHtml,
+  campaignHtmlBytes,
+  CampaignPreheader,
   CampaignSubject,
-  MAX_CAMPAIGN_HTML_BYTES,
 } from "../campaigns/campaign-content.ts";
 import {
   AutomationIdSchema,
@@ -18,6 +19,7 @@ import {
 import { Count } from "../shared/count.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
 import { SuppressionReasonSchema } from "../suppressions/suppression-reason.ts";
+import { MAX_TEMPLATE_TEXT_BYTES } from "../templates/template-content.ts";
 import {
   AutomationDefinitionSchema,
   AutomationName,
@@ -151,8 +153,11 @@ export class AutomationSimulationResult extends Schema.Class<AutomationSimulatio
 
 const OptionalTestPlainText = Schema.NullOr(
   Schema.String.check(
-    Schema.isMaxLength(MAX_CAMPAIGN_HTML_BYTES),
-    noNulCharacters
+    noNulCharacters,
+    Schema.makeFilter(
+      (text) => campaignHtmlBytes(text) <= MAX_TEMPLATE_TEXT_BYTES,
+      { message: "Plain text must be at most 256 KB." }
+    )
   )
 );
 
@@ -165,6 +170,7 @@ export const AutomationTestSendRequest = Schema.Struct({
   fromEmail: Schema.optionalKey(MailAddress),
   fromName: Schema.optionalKey(Schema.NullOr(SenderNameInput)),
   html: Schema.optionalKey(CampaignHtml),
+  preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   providerConnectionId: Schema.optionalKey(
     Schema.NullOr(ProviderConnectionIdSchema)
   ),

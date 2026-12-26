@@ -3011,6 +3011,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   --mq-preview-head-fg: #71717a;
   --mq-preview-head-strong: #111113;
   --mq-preview-subject: #111113;
+  --mq-preview-preheader: #52525b;
 
   margin-inline: auto;
   overflow: hidden;
@@ -3038,6 +3039,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   --mq-preview-head-fg: #a1a1aa;
   --mq-preview-head-strong: #f4f4f5;
   --mq-preview-subject: #ffffff;
+  --mq-preview-preheader: #a1a1aa;
 }
 
 .mq-preview-head {
@@ -3062,6 +3064,15 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   line-height: 1.25rem;
   font-weight: 600;
   color: var(--mq-preview-subject);
+}
+
+.mq-preview-preheader {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  color: var(--mq-preview-preheader);
 }
 
 .mq-preview-frame-dark {

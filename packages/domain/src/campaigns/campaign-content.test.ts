@@ -5,41 +5,73 @@ import { ListIdSchema, ProviderConnectionIdSchema } from "../ids.ts";
 import { CampaignFromTemplateDraft } from "../templates/template-content.ts";
 import {
   CampaignHtml,
+  CampaignPreheader,
   CampaignSubject,
   duplicateCampaignSubject,
+  MAX_CAMPAIGN_HTML_BYTES,
+  MAX_CAMPAIGN_PREHEADER_LENGTH,
   MAX_CAMPAIGN_SUBJECT_LENGTH,
 } from "./campaign-content.ts";
 
 const fits = Schema.is(CampaignHtml);
+const validPreheader = Schema.decodeUnknownOption(CampaignPreheader);
 
 const KIB = 1024;
 
 describe("a Campaign's HTML", () => {
   it.each([
     [
-      "fits when it fills 60 KiB as a JSON string",
-      () => "a".repeat(60 * KIB - 2),
+      "fits when it fills 256 KiB as a JSON string",
+      () => "a".repeat(MAX_CAMPAIGN_HTML_BYTES - 2),
       true,
     ],
-    ["doesn't fit one byte over", () => "a".repeat(60 * KIB - 1), false],
+    [
+      "doesn't fit one byte over 256 KiB",
+      () => "a".repeat(MAX_CAMPAIGN_HTML_BYTES - 1),
+      false,
+    ],
+    [
+      "allows rich newsletters larger than the old 60 KiB limit",
+      () => `<p>${"a".repeat(95 * KIB)}</p>`,
+      true,
+    ],
     [
       "counts three-byte characters as three bytes",
-      () => "界".repeat(23_000),
+      () => "界".repeat(90_000),
       false,
     ],
     [
       "counts quotes as JSON escapes them, two bytes each",
-      () => '"'.repeat(31 * KIB),
+      () => '"'.repeat(129 * KIB),
       false,
     ],
     ["can't be empty", () => "", false],
     [
       "counts four-byte characters, such as emoji, as four bytes",
-      () => "😀".repeat(15_360),
+      () => "😀".repeat(65_536),
       false,
     ],
   ])("%s", (_, html, expected) => {
     expect(fits(html())).toBe(expected);
+  });
+});
+
+describe("a Campaign's preheader", () => {
+  it("trims whitespace, enforces 200-char max, and rejects empty, multiline, or NUL values", () => {
+    expect(validPreheader("  Fresh roast notes inside  ")).toMatchObject({
+      _tag: "Some",
+      value: "Fresh roast notes inside",
+    });
+    expect(validPreheader("a".repeat(MAX_CAMPAIGN_PREHEADER_LENGTH))._tag).toBe(
+      "Some"
+    );
+    expect([
+      validPreheader("a".repeat(MAX_CAMPAIGN_PREHEADER_LENGTH + 1))._tag,
+      validPreheader("   ")._tag,
+      validPreheader("Line 1\nLine 2")._tag,
+      validPreheader("Line 1\rLine 2")._tag,
+      validPreheader("Bad\0preheader")._tag,
+    ]).toStrictEqual(["None", "None", "None", "None", "None"]);
   });
 });
 

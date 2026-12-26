@@ -144,10 +144,7 @@ const readyDnsFor = (domain: string) =>
 
 const makeCampaign = (
   status: CampaignStatus,
-  overrides?: {
-    readonly fromEmail?: string;
-    readonly schedule?: Campaign["schedule"];
-  }
+  overrides?: { fromEmail?: string; schedule?: Campaign["schedule"] }
 ) =>
   new Campaign({
     createdAt: CREATED_AT,
@@ -159,6 +156,7 @@ const makeCampaign = (
     listIds: [LIST_ID],
     pauseDetail: null,
     pauseReason: null,
+    preheader: null,
     providerConnectionId: CONN_ID,
     recipients: { failed: 0, sent: 0, total: 2 },
     replyTo: null,
@@ -182,6 +180,7 @@ const makeBatch = (status: CampaignStatus = "sending") =>
     html: "<p>Hello</p>",
     organizationName: "Acme",
     postalAddress: "123 Main St",
+    preheader: null,
     providerConnectionId: CONN_ID,
     recipients:
       status === "sending"

@@ -216,7 +216,7 @@ curl -X POST "https://mail.example.com/api/organizations/org_.../events" \
 
 ### Request size limits
 
-- Standard JSON API requests: **64 KiB** (Campaign HTML and Template content are capped at **60 KiB** UTF-8 JSON); oversized bodies are rejected with `413 Payload Too Large` before authentication.
+- Standard JSON API requests: **64 KiB**; email content routes (Templates create/update, Campaigns create/update/preview/test-send, Automations create/update/test-send, and Transactional send): **1 MiB** JSON body (with decoupled UTF-8 JSON limits of **256 KiB** rendered HTML, **512 KiB** visual document or MJML source, **256 KiB** plain text, and **900 KiB** combined Template or Send Step content). Oversized bodies are rejected with `413 Payload Too Large` before authentication.
 - Image uploads (`POST /api/organizations/:organizationId/images`): **5 MiB** (PNG, JPEG, GIF, WebP validated via magic bytes; SVG rejected).
 - Contact imports (`POST /api/organizations/:organizationId/contact-imports`): **10 MiB** (UTF-8 CSV or standard Mailchimp audience ZIP), up to 100 columns, 100,000 rows, and 4,096 characters per cell.
 
@@ -252,7 +252,7 @@ Domain errors return structured JSON envelopes tagged with `_tag` plus error-spe
 | `403` | `InsufficientScope` (includes `required`), `BillingAccountReadOnly` (hosted Billing Account is in read-only mode; reads/exports stay open while writes and sends are blocked), `OrganizationSuspended`, or `InsufficientRole` |
 | `404` | Resource does not exist in this Organization (or caller is not authorized for the Organization ID), such as `OrganizationNotFound`, `ContactNotFound`, `CampaignNotFound`, `ListNotFound`, `TransactionalMessageNotFound` |
 | `409` | State conflict or quota limit, such as `ContactAlreadyExists`, `CampaignNotDraft`, `PlanVolumeLimitReached`, `SendingDomainRequired`, `SendingDomainNotReady`, `PostalAddressRequired`, `TagLimitReached`, `ContactTagLimitReached`, `ListInUse`, `SegmentInUse`, `ContactImportNotStartable` |
-| `413` | Request body exceeded the route’s byte limit (64 KiB JSON, 5 MiB image, or 10 MiB Contact import) |
+| `413` | Request body exceeded the route’s byte limit (64 KiB standard JSON, 1 MiB email content JSON, 5 MiB image, or 10 MiB Contact import) |
 | `422` | Semantic or file validation failure, such as `InvalidCsvFile` (`detail`), `InvalidContactImportMapping` (`detail`), `InvalidContactFieldValue`, `InvalidSegmentDefinition`, `InvalidTemplateContent`, `AddressBlocked`, `RecipientSuppressed` (`reason`: `hard-bounce` \| `soft-bounce` \| `complaint`), `ScheduleInPast` |
 | `429` | `RateLimited` (`retryAfterSeconds`, plus `Retry-After` header) |
 | `502` / `503` | Upstream or infrastructure failure: `502` (`SendFailed`, `DnsLookupFailed`, `AddressVerificationUnavailable`, `BillingProviderUnavailable`) or `503` (`DatabaseUnreachable`, `StorageUnavailable`, `BillingNotConfigured`) |

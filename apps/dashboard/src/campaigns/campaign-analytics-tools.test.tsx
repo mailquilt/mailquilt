@@ -556,6 +556,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       http.post(PREVIEW, () =>
         HttpResponse.json({
           html: "<p>Hi there</p>",
+          preheader: null,
           subject: "Hello friend",
           text: "Hi there",
         })
@@ -618,6 +619,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
         if (body.contactId === PRIYA.id) {
           return HttpResponse.json({
             html: "<p>Hi Priya</p>",
+            preheader: null,
             subject: "Hello Priya",
             text: "Hi Priya",
           });
@@ -625,6 +627,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
 
         return HttpResponse.json({
           html: "<p>Hi there</p>",
+          preheader: null,
           subject: "Hello friend",
           text: "Hi there",
         });
@@ -675,6 +678,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       http.post(PREVIEW, () =>
         HttpResponse.json({
           html: DRAFT.html,
+          preheader: null,
           subject: DRAFT.subject,
           text: "Hello",
         })

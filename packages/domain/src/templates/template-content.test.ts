@@ -1,8 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Option, Schema } from "effect";
 
+import { MAX_CAMPAIGN_HTML_BYTES } from "../campaigns/campaign-content.ts";
 import {
   MAX_TEMPLATE_CONTENT_BYTES,
+  MAX_TEMPLATE_SOURCE_BYTES,
+  MAX_TEMPLATE_TEXT_BYTES,
   templateContentBytes,
   TemplateDraft,
 } from "./template-content.ts";
@@ -99,56 +102,70 @@ describe(TemplateDraft, () => {
     );
   });
 
-  it("enforces the 60 KiB combined UTF-8 byte cap across document, html, and text including multi-byte characters", () => {
-    const emoji = "🚀";
-    const document = { note: emoji.repeat(5000) };
-    const html = `<p>${"€".repeat(6000)}</p>`;
-    const usedBytes = templateContentBytes({ document, html });
-
-    assert.isBelow(usedBytes, MAX_TEMPLATE_CONTENT_BYTES);
-
-    const remaining = MAX_TEMPLATE_CONTENT_BYTES - usedBytes - 2;
-
-    const atLimit = {
-      document,
+  it("decouples source, HTML, and plain-text limits so newsletters above 60 KiB save while oversized fields are rejected", () => {
+    const realisticVisual = {
+      document: { note: "a".repeat(45 * 1024) },
       format: "visual" as const,
-      html,
-      name: "Boundary Template",
-      text: "a".repeat(remaining),
+      html: `<p>${"b".repeat(45 * 1024)}</p>`,
+      name: "Rich Newsletter",
+      text: "c".repeat(8 * 1024),
     };
 
-    assert.strictEqual(
-      templateContentBytes(atLimit),
-      MAX_TEMPLATE_CONTENT_BYTES
-    );
-    assert.isTrue(Option.isSome(decodeDraft(atLimit)));
+    assert.isAbove(templateContentBytes(realisticVisual), 60 * 1024);
+    assert.isTrue(Option.isSome(decodeDraft(realisticVisual)));
 
-    const overByOneByte = {
-      ...atLimit,
-      text: "a".repeat(remaining + 1),
+    const oversizedHtml = {
+      document: { kind: "blocks", rows: [] },
+      format: "visual" as const,
+      html: "a".repeat(MAX_CAMPAIGN_HTML_BYTES - 1),
+      name: "Oversized HTML",
     };
 
-    assert.strictEqual(
-      templateContentBytes(overByOneByte),
-      MAX_TEMPLATE_CONTENT_BYTES + 1
-    );
-    assert.isTrue(Option.isNone(decodeDraft(overByOneByte)));
+    assert.isTrue(Option.isNone(decodeDraft(oversizedHtml)));
 
-    const overViaMultibyte = {
-      document: { note: "🚀".repeat(16_000) },
+    const oversizedDocument = {
+      document: { note: "🚀".repeat(132_000) },
       format: "visual" as const,
       html: "<p>hi</p>",
-      name: "Multibyte Overflow",
+      name: "Oversized Visual Document",
     };
 
-    assert.isBelow(
-      JSON.stringify(overViaMultibyte.document).length,
-      MAX_TEMPLATE_CONTENT_BYTES
-    );
     assert.isAbove(
-      templateContentBytes(overViaMultibyte),
+      templateContentBytes(oversizedDocument),
+      MAX_TEMPLATE_SOURCE_BYTES
+    );
+    assert.isTrue(Option.isNone(decodeDraft(oversizedDocument)));
+
+    const oversizedMjml = {
+      format: "mjml" as const,
+      html: "<p>hi</p>",
+      mjml: "a".repeat(MAX_TEMPLATE_SOURCE_BYTES - 1),
+      name: "Oversized MJML",
+    };
+
+    assert.isTrue(Option.isNone(decodeDraft(oversizedMjml)));
+
+    const oversizedText = {
+      format: "html" as const,
+      html: "<p>hi</p>",
+      name: "Oversized Plain Text",
+      text: "a".repeat(MAX_TEMPLATE_TEXT_BYTES - 1),
+    };
+
+    assert.isTrue(Option.isNone(decodeDraft(oversizedText)));
+
+    const overCombined = {
+      document: { note: "a".repeat(500 * 1024) },
+      format: "visual" as const,
+      html: "b".repeat(250 * 1024),
+      name: "Over Combined Limit",
+      text: "c".repeat(200 * 1024),
+    };
+
+    assert.isAbove(
+      templateContentBytes(overCombined),
       MAX_TEMPLATE_CONTENT_BYTES
     );
-    assert.isTrue(Option.isNone(decodeDraft(overViaMultibyte)));
+    assert.isTrue(Option.isNone(decodeDraft(overCombined)));
   });
 });

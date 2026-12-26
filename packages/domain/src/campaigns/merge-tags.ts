@@ -38,7 +38,7 @@ export const MAX_MERGE_TAG_SUBSTITUTIONS = 500;
 /**
  * Maximum rendered length (in UTF-16 code units) permitted when expanding
  * merge tags in an HTML body. Well above any normal newsletter (Campaign HTML
- * is capped at 60 KiB) while preventing multi-megabyte amplification.
+ * is capped at 256 KiB UTF-8 JSON) while preventing multi-megabyte amplification.
  */
 export const MAX_MERGE_TAG_HTML_LENGTH = 512 * 1024;
 

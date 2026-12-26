@@ -22108,6 +22108,16 @@
                   "subject": {
                     "type": "string"
                   },
+                  "preheader": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "from": {
                     "type": "object",
                     "properties": {
@@ -22200,7 +22210,7 @@
           "required": true
         },
         "summary": "Create a Campaign",
-        "description": "Creates a new draft Campaign targeting up to 20 included Lists, 20 excluded Lists, 10 included Segments, and 10 excluded Segments (at least one included List or Segment required; HTML capped at 60 KiB UTF-8 JSON), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid with webhooks configured, or SMTP with an IMAP bounce mailbox or feedback webhook signing secret).\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Creates a new draft Campaign targeting up to 20 included Lists, 20 excluded Lists, 10 included Segments, and 10 excluded Segments (at least one included List or Segment required; optional single-line preheader up to 200 characters; rendered HTML capped at 256 KiB UTF-8 JSON within the 1 MiB content-route JSON body limit), with optional open/click tracking and Sample-first sending on feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid with webhooks configured, or SMTP with an IMAP bounce mailbox or feedback webhook signing secret).\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns/overview": {
@@ -22789,6 +22799,16 @@
                 "properties": {
                   "subject": {
                     "type": "string"
+                  },
+                  "preheader": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "from": {
                     "type": "object",
@@ -24586,6 +24606,16 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "preheader": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "subject": {
                     "type": "string"
                   }
@@ -24799,6 +24829,16 @@
                   "html": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "preheader": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "subject": {
                     "type": "string"
@@ -25074,7 +25114,7 @@
           "required": true
         },
         "summary": "Create an Automation",
-        "description": "Creates a new draft Automation (`aut_…`) after validating its acyclic Step graph (max 50 Steps, max 60 KiB HTML per Send Step) and referenced Lists, Tags, custom fields, and Provider Connections.\n\nRequires a signed-in session or an Organization API key with the `automations:write` scope."
+        "description": "Creates a new draft Automation (`aut_…`) after validating its acyclic Step graph (max 50 Steps; per Send Step: optional single-line preheader up to 200 characters, max 256 KiB rendered HTML, 512 KiB visual document, 256 KiB plain text, and 900 KiB combined within the 1 MiB content-route JSON body limit) and referenced Lists, Tags, custom fields, and Provider Connections.\n\nRequires a signed-in session or an Organization API key with the `automations:write` scope."
       }
     },
     "/api/organizations/{organizationId}/automations/{automationId}": {
@@ -26823,6 +26863,16 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "preheader": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "providerConnectionId": {
                     "anyOf": [
                       {
@@ -26853,8 +26903,7 @@
                   "text": {
                     "anyOf": [
                       {
-                        "type": "string",
-                        "maxLength": 61440
+                        "type": "string"
                       },
                       {
                         "type": "null"
@@ -27955,7 +28004,7 @@
           "required": true
         },
         "summary": "Create a Template",
-        "description": "Creates a reusable Template storing its editor document or source alongside rendered HTML and generated plain text (60 KiB combined budget).\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Creates a reusable Template storing its editor document or source alongside rendered HTML and generated plain text (up to 256 KiB rendered HTML, 512 KiB visual document or MJML source, 256 KiB plain text, and 900 KiB combined UTF-8 JSON within the 1 MiB content-route JSON body limit).\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/templates/{templateId}": {
@@ -28585,6 +28634,16 @@
                   "subject": {
                     "type": "string"
                   },
+                  "preheader": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "from": {
                     "type": "object",
                     "properties": {
@@ -28673,7 +28732,7 @@
           "required": true
         },
         "summary": "Create Campaign from Template",
-        "description": "Creates an independent draft Campaign copying the Template's rendered HTML (and default subject when omitted).\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Creates an independent draft Campaign copying the Template's rendered HTML (and default subject when omitted), with optional single-line `preheader`.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/images": {
@@ -32007,6 +32066,16 @@
           "subject": {
             "type": "string"
           },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "from": {
             "type": "object",
             "properties": {
@@ -32257,6 +32326,7 @@
         "required": [
           "id",
           "subject",
+          "preheader",
           "from",
           "replyTo",
           "listIds",
@@ -34151,8 +34221,7 @@
           "text": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 61440
+                "type": "string"
               },
               {
                 "type": "null"
@@ -34174,6 +34243,16 @@
                 "type": "null"
               }
             ]
+          },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -34189,7 +34268,8 @@
           "text",
           "trackClicks",
           "trackOpens",
-          "document"
+          "document",
+          "preheader"
         ],
         "additionalProperties": false,
         "description": "Automation Send Step schema."
@@ -34467,8 +34547,7 @@
           "text": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 61440
+                "type": "string"
               },
               {
                 "type": "null"
@@ -34485,6 +34564,16 @@
             "anyOf": [
               {
                 "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -34607,6 +34696,16 @@
           "html": {
             "type": "string"
           },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "subject": {
             "type": "string"
           },
@@ -34614,7 +34713,7 @@
             "type": "string"
           }
         },
-        "required": ["html", "subject", "text"],
+        "required": ["html", "preheader", "subject", "text"],
         "additionalProperties": false,
         "description": "Rendered Campaign subject, HTML, and plain-text output with merge tags and required footer applied."
       },
@@ -35040,6 +35139,16 @@
           "subject": {
             "type": "string"
           },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "from": {
             "type": "object",
             "properties": {
@@ -35286,6 +35395,7 @@
         "required": [
           "id",
           "subject",
+          "preheader",
           "from",
           "replyTo",
           "listIds",

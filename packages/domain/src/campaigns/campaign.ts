@@ -10,6 +10,7 @@ import { MailAddress, Sender } from "../providers/provider-connection.ts";
 import { Count } from "../shared/count.ts";
 import {
   CampaignHtml,
+  CampaignPreheader,
   CampaignStatusSchema,
   CampaignSubject,
   ExcludedListIds,
@@ -43,6 +44,7 @@ export class CampaignSummary extends Schema.Class<CampaignSummary>(
 )({
   id: CampaignIdSchema,
   subject: CampaignSubject,
+  preheader: Schema.NullOr(CampaignPreheader),
   from: Sender,
   replyTo: Schema.NullOr(MailAddress),
   listIds: StoredCampaignListIds,
@@ -118,18 +120,21 @@ export const CampaignPreviewRequest = Schema.Struct({
   email: Schema.optionalKey(MailAddress),
   fields: Schema.optionalKey(ContactFieldsSchema),
   html: Schema.optionalKey(CampaignHtml),
+  preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   subject: Schema.optionalKey(CampaignSubject),
 });
 
 /**
  * Rendered preview of a Campaign with merge tags substituted (HTML-escaped in
- * `html`, raw in `text`, CR/LF-stripped in `subject`) and the Campaign footer
- * appended. Render `html` inside a sandboxed `<iframe>` without scripts.
+ * `html`, raw in `text`, CR/LF-stripped in `subject` and `preheader`) and the
+ * Campaign preheader and footer applied. Render `html` inside a sandboxed
+ * `<iframe>` without scripts.
  */
 export class CampaignPreview extends Schema.Class<CampaignPreview>(
   "CampaignPreview"
 )({
   html: Schema.String,
+  preheader: Schema.NullOr(Schema.String),
   subject: Schema.String,
   text: Schema.String,
 }) {}
@@ -142,6 +147,7 @@ export const CampaignTestSendRequest = Schema.Struct({
   contactId: Schema.optionalKey(ContactIdSchema),
   fields: Schema.optionalKey(ContactFieldsSchema),
   html: Schema.optionalKey(CampaignHtml),
+  preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   subject: Schema.optionalKey(CampaignSubject),
   to: Schema.optionalKey(MailAddress),
 });

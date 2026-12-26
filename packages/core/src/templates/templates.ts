@@ -10,8 +10,10 @@ import type {
   TemplatePage,
 } from "@repo/domain";
 import {
+  campaignHtmlBytes,
   InvalidTemplateContent,
   MAX_TEMPLATE_CONTENT_BYTES,
+  MAX_TEMPLATE_TEXT_BYTES,
   TemplateDocument,
   templateContentBytes,
 } from "@repo/domain";
@@ -133,10 +135,16 @@ const normalizeTemplateDraft = (draft: typeof TemplateDraft.Type) =>
       text,
     } satisfies NormalizedTemplateInput;
 
+    if (campaignHtmlBytes(normalized.text) > MAX_TEMPLATE_TEXT_BYTES) {
+      return yield* new InvalidTemplateContent({
+        detail: "The plain text is too large to save. Keep it under 256 KB.",
+      });
+    }
+
     if (templateContentBytes(normalized) > MAX_TEMPLATE_CONTENT_BYTES) {
       return yield* new InvalidTemplateContent({
         detail:
-          "The template content is too large to save. Keep the combined content under 60 KB.",
+          "The template content is too large to save. Keep the combined content under 900 KB.",
       });
     }
 

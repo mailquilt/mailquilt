@@ -1,6 +1,7 @@
 import { Button, LayerCard, LinkButton } from "@cloudflare/kumo";
 import {
   isFeedbackCapableConnection,
+  lintAppleIntelligenceOpening,
   SAMPLE_FIRST_MIN_RECIPIENTS,
   hasRole,
 } from "@repo/domain";
@@ -43,6 +44,7 @@ import {
   sesAccountConsoleUrl,
 } from "../providers/ses-sandbox.ts";
 import { audienceNamesOf, listsInWords } from "./campaign-lists.tsx";
+import { estimateForOrganization, formatClipKiB } from "./email-clip-meter.tsx";
 import { failedToCount } from "./list-choice.tsx";
 import type { SendRefusal } from "./send-campaign-dialog.tsx";
 
@@ -668,6 +670,95 @@ const buildSesSandboxCheck = ({
   } satisfies PreflightCheck;
 };
 
+const buildGmailClipCheck = ({
+  campaign,
+  editHref,
+  organization,
+  publicPagesOrigin,
+}: {
+  readonly campaign: Campaign;
+  readonly editHref: string;
+  readonly organization: Organization;
+  readonly publicPagesOrigin: string | null | undefined;
+}) => {
+  const estimate = estimateForOrganization({
+    html: campaign.html,
+    organization,
+    preheader: campaign.preheader,
+    publicPagesOrigin,
+    targetKind: "campaign",
+    trackClicks: campaign.trackClicks,
+    trackOpens: campaign.trackOpens,
+  });
+
+  if (estimate.status === "ok") {
+    return;
+  }
+
+  const sizeLabel = formatClipKiB(estimate.totalBytes);
+
+  const trackingDetail =
+    estimate.clickTrackingDeltaBytes > 0
+      ? ` Click tracking across ${estimate.trackedLinkCount} ${estimate.trackedLinkCount === 1 ? "link" : "links"} adds about ${formatClipKiB(estimate.clickTrackingDeltaBytes)}.`
+      : "";
+
+  if (estimate.status === "clipping") {
+    return {
+      action: { href: editHref, label: "Edit email" },
+      description: `Gmail clips messages over 102 KB and hides footers and unsubscribe links behind a “View entire message” link.${trackingDetail}`,
+      id: "gmail-clip",
+      mark: "warn",
+      title: `Gmail will clip this email (~${sizeLabel})`,
+    } satisfies PreflightCheck;
+  }
+
+  return {
+    action: { href: editHref, label: "Edit email" },
+    description: `Gmail clips messages over 102 KB and hides footers and unsubscribe links.${trackingDetail}`,
+    id: "gmail-clip",
+    mark: "warn",
+    title: `Approaching Gmail’s 102 KB clip limit (~${sizeLabel})`,
+  } satisfies PreflightCheck;
+};
+
+const buildAppleIntelligenceCheck = ({
+  campaign,
+  editHref,
+}: {
+  readonly campaign: Campaign;
+  readonly editHref: string;
+}) => {
+  const warnings = lintAppleIntelligenceOpening(campaign.html);
+
+  if (warnings.length === 0) {
+    return;
+  }
+
+  if (warnings.length === 1) {
+    const [warning] = warnings;
+
+    if (warning === undefined) {
+      return;
+    }
+
+    return {
+      action: { href: editHref, label: "Edit email" },
+      description: warning.message,
+      id: "apple-intelligence",
+      mark: "warn",
+      title: warning.title,
+    } satisfies PreflightCheck;
+  }
+
+  return {
+    action: { href: editHref, label: "Edit email" },
+    description: warnings.map((warning) => warning.message).join(" "),
+    id: "apple-intelligence",
+    mark: "warn",
+    title: "Apple Mail may summarize this email poorly",
+  } satisfies PreflightCheck;
+};
+
 const buildPreflightChecks = ({
   campaign,
   connection,
@@ -678,6 +769,7 @@ const buildPreflightChecks = ({
   editHref,
   lists,
   organization,
+  publicPagesOrigin,
   refusal,
   segments,
   trackingDomainRequired,
@@ -755,6 +847,23 @@ const buildPreflightChecks = ({
 
   if (sampleRecommendation !== undefined) {
     checks.push(sampleRecommendation);
+  }
+
+  const gmailClip = buildGmailClipCheck({
+    campaign,
+    editHref,
+    organization,
+    publicPagesOrigin,
+  });
+
+  if (gmailClip !== undefined) {
+    checks.push(gmailClip);
+  }
+
+  const appleLint = buildAppleIntelligenceCheck({ campaign, editHref });
+
+  if (appleLint !== undefined) {
+    checks.push(appleLint);
   }
 
   return checks;
@@ -1001,6 +1110,7 @@ interface CampaignPreflightProps {
   readonly lists: readonly List[];
   readonly organization: Organization;
   readonly problem: Problem | undefined;
+  readonly publicPagesOrigin?: string | null;
   readonly refusal: SendRefusal | undefined;
   readonly segments: readonly Segment[];
   readonly trackingDomainRequired: boolean;

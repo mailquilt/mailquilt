@@ -1166,6 +1166,7 @@ const PageBanner = ({
   lists,
   organization,
   problem,
+  publicPagesOrigin,
   refusal,
   segments,
   trackingDomainRequired,
@@ -1182,6 +1183,7 @@ const PageBanner = ({
   lists: readonly List[];
   organization: Organization;
   problem: Problem | undefined;
+  publicPagesOrigin?: string | null;
   refusal: SendRefusal | undefined;
   segments: readonly Segment[];
   trackingDomainRequired: boolean;
@@ -1263,6 +1265,7 @@ const PageBanner = ({
         lists={lists}
         organization={organization}
         problem={problem}
+        publicPagesOrigin={publicPagesOrigin}
         refusal={refusal}
         segments={segments}
         trackingDomainRequired={trackingDomainRequired}
@@ -1972,6 +1975,7 @@ const CampaignView = ({
   onTestOpened,
   openTestOnMount,
   organization,
+  publicPagesOrigin,
   segments,
   trackingDomainRequired,
   trialCap,
@@ -1987,6 +1991,7 @@ const CampaignView = ({
   onTestOpened?: () => void;
   openTestOnMount?: boolean;
   organization: Organization;
+  publicPagesOrigin?: string | null;
   segments: readonly Segment[];
   trackingDomainRequired: boolean;
   trialCap?: TrialCapInfo;
@@ -2361,6 +2366,7 @@ const CampaignView = ({
             lists={lists}
             organization={organization}
             problem={problem}
+            publicPagesOrigin={publicPagesOrigin}
             refusal={refusal}
             segments={segments}
             trackingDomainRequired={trackingDomainRequired}
@@ -2408,6 +2414,7 @@ const CampaignView = ({
                 from={campaign.from}
                 html={campaign.html}
                 organization={organization}
+                preheader={campaign.preheader}
                 subject={campaign.subject}
                 useServerPreview
               />
@@ -2934,6 +2941,7 @@ export const CampaignPage = ({
       onTestOpened={onTestOpened}
       openTestOnMount={openTestOnMount}
       organization={organization}
+      publicPagesOrigin={instanceStatus.data?.publicPagesOrigin ?? null}
       segments={segments.data}
       trackingDomainRequired={instanceStatus.data?.hosted === true}
       trialCap={resolveTrialCap(billing.data)}

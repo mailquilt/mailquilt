@@ -46,24 +46,36 @@ const hasLiteralFallbackPlaceholder = (value: string) =>
 export const literalFallbackWarning = (
   subject: string,
   body: string,
-  bodyLabel: string
+  bodyLabel: string,
+  preheader = ""
 ) => {
-  const inSubject = hasLiteralFallbackPlaceholder(subject);
-  const inBody = hasLiteralFallbackPlaceholder(body);
+  const locations: string[] = [];
 
-  if (inSubject && inBody) {
-    return `subject and ${bodyLabel}`;
+  if (hasLiteralFallbackPlaceholder(subject)) {
+    locations.push("subject");
   }
 
-  if (inSubject) {
-    return "subject";
+  if (hasLiteralFallbackPlaceholder(preheader)) {
+    locations.push("preheader");
   }
 
-  if (inBody) {
-    return bodyLabel;
+  if (hasLiteralFallbackPlaceholder(body)) {
+    locations.push(bodyLabel);
   }
 
-  return null;
+  if (locations.length === 0) {
+    return null;
+  }
+
+  if (locations.length === 1) {
+    return locations[0] ?? null;
+  }
+
+  if (locations.length === 2) {
+    return `${locations[0]} and ${locations[1]}`;
+  }
+
+  return `${locations.slice(0, -1).join(", ")}, and ${locations.at(-1)}`;
 };
 
 /** One merge tag offered in the insertion popover. */

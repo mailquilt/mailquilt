@@ -203,7 +203,7 @@ The server sends no CORS headers, so other origins can't read API responses.
 
 ### Resource limits
 
-- Request body size limits (64 KiB on JSON APIs, 10 MiB on CSV imports, 5 MiB on image uploads) and maximum page sizes (#25, #28).
+- Request body size limits (64 KiB on ordinary JSON APIs, 1 MiB on email content routes for Templates/Campaigns/Automations/Transactional, 10 MiB on CSV imports, 5 MiB on image uploads) and maximum page sizes (#25, #28, #809).
 - Postgres `statement_timeout` is set to 30 seconds for the database role in Mailquilt's database, so every pool connecting as it (the Bun 1.5 app and pg-boss) enforces it without connection startup parameters. Boot migrations (`migrateDatabase` and `pg-boss` schema/BAM migration in `migrateOnBoot`) clear `statement_timeout` on their own connection pools so slow migrations or replicas waiting behind one aren't cut short, while the runtime `pg-boss` pool disables automatic migrations and `REINDEX` (`migrate: false`, `reindex: false`) (#154, #405).
 - `RATE_LIMITER_BACKEND` selects the rate-limiter storage backend (`postgres` by default, `redis` auto-selected when `REDIS_URL` is configured for fail-closed multi-replica atomic rate limiting, plus opt-in single-replica `memory`).
 - Hosted runs behind a reverse proxy for TLS termination and edge protection (#38).

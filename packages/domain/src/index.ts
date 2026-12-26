@@ -129,14 +129,29 @@ export {
   CampaignHtml,
   campaignHtmlBytes,
   CampaignLists,
+  CampaignPreheader,
   CampaignSubject,
   duplicateCampaignSubject,
   ExcludedListIds,
   ExcludedSegmentIds,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_CAMPAIGN_LISTS,
+  MAX_CAMPAIGN_PREHEADER_LENGTH,
   MAX_CAMPAIGN_SEGMENTS,
+  utf8ByteLength,
 } from "./campaigns/campaign-content.ts";
+
+export {
+  normalizePreheaderText,
+  withPreheaderHtml,
+} from "./campaigns/campaign-preheader.ts";
+
+export {
+  estimateDeliveredEmailSize,
+  GMAIL_CLIP_LIMIT_BYTES,
+} from "./campaigns/email-clip-meter.ts";
+
+export { lintAppleIntelligenceOpening } from "./campaigns/apple-intelligence-lint.ts";
 
 export type { CampaignStatus } from "./campaigns/campaign-content.ts";
 
@@ -981,8 +996,11 @@ export {
 export {
   CampaignFromTemplateDraft,
   MAX_TEMPLATE_CONTENT_BYTES,
+  MAX_TEMPLATE_SOURCE_BYTES,
+  MAX_TEMPLATE_TEXT_BYTES,
   templateContentBytes,
   TemplateDocument,
+  templateDocumentBytes,
   TemplateDraft,
   TemplateName,
 } from "./templates/template-content.ts";

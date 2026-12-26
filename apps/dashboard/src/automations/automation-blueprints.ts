@@ -348,6 +348,7 @@ const makeSendStep = ({
     id,
     kind: "send",
     nextStepId,
+    preheader: null,
     providerConnectionId: null,
     replyTo: null,
     subject: toSubject(subject),

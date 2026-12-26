@@ -158,7 +158,7 @@ const SwitchableEditTemplate = () => {
 };
 
 const readBudgetIndicator = () => {
-  const el = screen.getByText(/^\d+\.\d \/ 60 KB$/u);
+  const el = screen.getByText(/^\d+\.\d \/ 900 KB$/u);
 
   return {
     kb: Number((el.textContent ?? "").split(" ")[0] ?? "0"),
@@ -1118,7 +1118,7 @@ describe("templates dashboard UI", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
   });
 
-  it("flags templates exceeding Mailquilt's 60 KB combined budget in Check Mode", () => {
+  it("flags templates exceeding Mailquilt's decoupled content budgets in Check Mode", () => {
     const smallDoc = createEmail();
 
     expect(
@@ -1133,7 +1133,7 @@ describe("templates dashboard UI", () => {
       ...smallDoc,
       settings: {
         ...smallDoc.settings,
-        preheader: `\0${"x".repeat(MAX_TEMPLATE_CONTENT_BYTES)}`,
+        preheader: `\0${"x".repeat(520 * 1024)}`,
       },
     };
 
@@ -1145,30 +1145,22 @@ describe("templates dashboard UI", () => {
 
     expect(oversizedDoc).toMatchObject([
       {
-        code: "mailquilt-template-size",
+        code: "mailquilt-template-document-size",
         severity: "problem",
       },
     ]);
 
-    const exactBoundaryHtml = "a".repeat(
-      MAX_TEMPLATE_CONTENT_BYTES +
-        1 -
-        JSON.stringify(smallDoc).length -
-        '""'.length -
-        '""'.length
-    );
-
     const boundaryFindings = checkTemplateContentBudget({
       document: smallDoc,
-      html: exactBoundaryHtml,
+      html: "a".repeat(256 * 1024 + 50),
       text: "",
     });
 
     expect(boundaryFindings).toHaveLength(1);
     expect(boundaryFindings).toMatchObject([
       {
-        code: "mailquilt-template-size",
-        message: expect.stringContaining("60.1 KB"),
+        code: "mailquilt-template-html-size",
+        message: expect.stringContaining("256.1 KB"),
       },
     ]);
   });
@@ -1311,7 +1303,7 @@ describe("templates dashboard UI", () => {
       mergeTags: editor.mergeTags,
       sender: editor.sender,
     }).toStrictEqual({
-      checkRuleCount: 1,
+      checkRuleCount: 3,
       chrome: "docked",
       hasMedia: true,
       hasUploadImage: true,
@@ -1390,7 +1382,7 @@ describe("templates dashboard UI", () => {
     expect(editor.uploadImage).toBeUndefined();
   });
 
-  it("displays the combined 60 KB template budget and flags content over the limit", async () => {
+  it("displays the 900 KB template budget and flags content over the HTML or combined limit", async () => {
     server.use(
       organizationsHandler,
       instanceStatusHandler(),
@@ -1403,29 +1395,29 @@ describe("templates dashboard UI", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "HTML" }));
 
-    expect(screen.getByText(/^\d+\.\d \/ 60 KB$/u)).toBeDefined();
+    expect(screen.getByText(/^\d+\.\d \/ 900 KB$/u)).toBeDefined();
 
     const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML source");
 
     fireEvent.change(htmlInput, {
-      target: { value: "x".repeat(31 * 1024) },
+      target: { value: "x".repeat(257 * 1024) },
     });
 
-    const overWithPlainText = screen.getByText(/62\.\d \/ 60 KB/u);
+    const overHtmlCap = screen.getByText(/514\.\d \/ 900 KB/u);
 
     expect({
-      overLimit: overWithPlainText.dataset.overLimit,
-      title: overWithPlainText.getAttribute("title"),
+      overLimit: overHtmlCap.dataset.overLimit,
+      title: overHtmlCap.getAttribute("title"),
     }).toStrictEqual({
       overLimit: "true",
-      title: "Combined HTML and estimated plain text size limit (60 KB).",
+      title: "HTML up to 256 KB, combined HTML and plain text up to 900 KB.",
     });
 
     fireEvent.change(htmlInput, {
       target: { value: "x".repeat(MAX_TEMPLATE_CONTENT_BYTES + 10) },
     });
 
-    const overBudget = screen.getByText(/120\.\d \/ 60 KB/u);
+    const overBudget = screen.getByText(/1800\.\d \/ 900 KB/u);
 
     expect(overBudget.dataset.overLimit).toBe("true");
   });
@@ -1549,7 +1541,7 @@ describe("templates dashboard UI", () => {
     const compiledBudget = readBudgetIndicator();
 
     expect(compiledBudget.title).toBe(
-      "Combined MJML source, compiled HTML, and estimated plain text size limit (60 KB)."
+      "MJML source up to 512 KB, compiled HTML up to 256 KB, combined up to 900 KB."
     );
 
     const mjmlInput = screen.getByLabelText<HTMLTextAreaElement>("MJML source");
@@ -1568,7 +1560,7 @@ describe("templates dashboard UI", () => {
     }).toStrictEqual({
       belowOneKb: true,
       title:
-        "MJML source size (60 KB limit; compiled HTML and plain text excluded until MJML compiles).",
+        "MJML source up to 512 KB (900 KB combined; compiled HTML excluded until MJML compiles).",
     });
 
     const guideLink = screen.getByRole("link", {

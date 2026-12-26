@@ -1,3 +1,4 @@
+import { withPreheaderHtml } from "@repo/domain";
 import { describe, expect, it } from "vitest";
 
 import { estimatePlainText } from "./plain-text.ts";
@@ -57,5 +58,16 @@ describe(estimatePlainText, () => {
     ].join("");
 
     expect(estimatePlainText(obfuscated)).toBe("Safe body");
+  });
+
+  it("omits injected Mailquilt preheader blocks and hidden padding from plain text", () => {
+    const html = withPreheaderHtml(
+      "<html><body><h1>Spring release</h1><p>Fresh beans are ready.</p></body></html>",
+      "Roasting Friday — order early"
+    );
+
+    expect(estimatePlainText(html)).toBe(
+      "Spring release\n\nFresh beans are ready."
+    );
   });
 });

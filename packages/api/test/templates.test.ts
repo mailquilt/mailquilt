@@ -2,7 +2,12 @@ import { assert, layer } from "@effect/vitest";
 import { TemplateIdSchema } from "@repo/domain";
 import { Effect } from "effect";
 
-import { ownOrganization } from "./accounts.ts";
+import {
+  clientWithCookie,
+  ownOrganization,
+  send as request,
+  signedInPerson,
+} from "./accounts.ts";
 import { TestApp } from "./harness.ts";
 
 const VALID_EDITOR_DOCUMENT = {
@@ -217,8 +222,9 @@ layer(TestApp, { timeout: "120 seconds" })("templates", (it) => {
           client.templates.create({
             params,
             payload: {
-              format: "html",
-              html: `<p>${"a".repeat(35_000)}</p>`,
+              format: "mjml",
+              html: `<p>${"a".repeat(220 * 1024)}</p>`,
+              mjml: `<mjml><mj-body><mj-section><mj-column><mj-text>${"b".repeat(500 * 1024)}</mj-text></mj-column></mj-section></mj-body></mjml>`,
               name: "Too large with generated text",
             },
           })
@@ -344,6 +350,129 @@ layer(TestApp, { timeout: "120 seconds" })("templates", (it) => {
         );
 
         assert.strictEqual(missingSubject._tag, "InvalidTemplateContent");
+      })
+  );
+
+  it.effect(
+    "accepts >64 KiB visual templates and >64 KiB campaign HTML on content routes up to 1 MiB while keeping the 64 KiB cap on ordinary routes",
+    () =>
+      Effect.gen(function* testContentBodyCaps() {
+        const cookie = yield* signedInPerson;
+        const client = yield* clientWithCookie(cookie);
+
+        const organization = yield* client.organizations.create({
+          payload: { name: "Acme Content Caps" },
+        });
+
+        const params = { organizationId: organization.id };
+
+        const largeDocument = {
+          ...VALID_EDITOR_DOCUMENT,
+          rows: [
+            {
+              columns: [
+                {
+                  blocks: [
+                    {
+                      id: "blk_01",
+                      props: {
+                        content: {
+                          content: [
+                            {
+                              content: [
+                                { text: "a".repeat(45 * 1024), type: "text" },
+                              ],
+                              type: "paragraph",
+                            },
+                          ],
+                          type: "doc",
+                        },
+                      },
+                      type: "text",
+                    },
+                  ],
+                  id: "col_01",
+                  props: {},
+                  width: 100,
+                },
+              ],
+              id: "row_01",
+              props: {},
+            },
+          ],
+        };
+
+        const largeHtml = `<html><body><p>${"b".repeat(45 * 1024)}</p></body></html>`;
+
+        const savedTemplate = yield* client.templates.create({
+          params,
+          payload: {
+            document: largeDocument,
+            format: "visual",
+            html: largeHtml,
+            name: "Large Visual Newsletter",
+            subject: "Big issue",
+          },
+        });
+
+        assert.strictEqual(savedTemplate.html.length, largeHtml.length);
+
+        const list = yield* client.lists.create({
+          params,
+          payload: { name: "Large Campaign Audience" },
+        });
+
+        const connection = yield* client.providerConnections.create({
+          params,
+          payload: {
+            from: { email: "news@example.com" },
+            name: "SMTP Relay",
+            smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+          },
+        });
+
+        const largeCampaignHtml = `<html><body><p>${"c".repeat(110 * 1024)}</p></body></html>`;
+
+        const savedCampaign = yield* client.campaigns.create({
+          params,
+          payload: {
+            from: { email: "news@example.com" },
+            html: largeCampaignHtml,
+            listIds: [list.id],
+            preheader: "Previewing a large issue",
+            providerConnectionId: connection.id,
+            subject: "Large HTML Campaign",
+          },
+        });
+
+        assert.strictEqual(savedCampaign.html.length, largeCampaignHtml.length);
+        assert.strictEqual(savedCampaign.preheader, "Previewing a large issue");
+
+        const ordinaryOver64K = yield* request(
+          "POST",
+          `/api/organizations/${params.organizationId}/lists`,
+          {
+            body: { name: "x".repeat(66 * 1024) },
+            headers: { cookie },
+          }
+        );
+
+        assert.strictEqual(ordinaryOver64K.status, 413);
+
+        const contentOver1M = yield* request(
+          "POST",
+          `/api/organizations/${params.organizationId}/templates`,
+          {
+            body: {
+              format: "html",
+              html: "x".repeat(1025 * 1024),
+              name: "Too Big",
+            },
+            headers: { cookie },
+          }
+        );
+
+        assert.strictEqual(contentOver1M.status, 413);
       })
   );
 });

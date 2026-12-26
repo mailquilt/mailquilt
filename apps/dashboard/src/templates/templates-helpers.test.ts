@@ -1,9 +1,16 @@
-import { MAX_IMAGE_FILENAME_LENGTH, OrganizationIdSchema } from "@repo/domain";
+import { createEmail } from "@mailquilt/core";
+import {
+  MAX_IMAGE_FILENAME_LENGTH,
+  OrganizationIdSchema,
+  TemplateDraft,
+} from "@repo/domain";
+import { Option, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { server } from "../test-setup.ts";
 import {
+  checkTemplateContentBudget,
   escapeHtmlAttribute,
   imageMarkupForFormat,
 } from "./template-editor-page.tsx";
@@ -145,5 +152,35 @@ describe("uploadEditorImage edge cases", () => {
 
     expect(uploaded.url).toBe("https://cdn.example/img.png");
     expect(receivedFilename).toBe(longName.slice(0, MAX_IMAGE_FILENAME_LENGTH));
+  });
+});
+
+describe(checkTemplateContentBudget, () => {
+  it("matches @repo/domain JSON byte counting for quote- and newline-heavy plain text", async () => {
+    const decodeDraft = Schema.decodeUnknownOption(TemplateDraft);
+    const jsonExpandedText = '"\n'.repeat(64 * 1024 + 1);
+    const document = createEmail();
+
+    expect(
+      Option.isNone(
+        decodeDraft({
+          document,
+          format: "visual",
+          html: "<p>Hello</p>",
+          name: "Budget parity",
+          text: jsonExpandedText,
+        })
+      )
+    ).toBeTruthy();
+
+    const issues = await checkTemplateContentBudget({
+      document,
+      html: "<p>Hello</p>",
+      text: jsonExpandedText,
+    });
+
+    expect(issues.map((issue) => issue.code)).toStrictEqual([
+      "mailquilt-template-text-size",
+    ]);
   });
 });

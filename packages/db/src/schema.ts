@@ -1312,6 +1312,7 @@ export const campaigns = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     subject: text("subject").notNull(),
+    preheader: text("preheader"),
     fromName: text("from_name"),
     fromEmail: text("from_email").notNull(),
     replyTo: text("reply_to"),
