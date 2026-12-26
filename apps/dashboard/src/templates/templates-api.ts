@@ -5,10 +5,14 @@ import type {
 } from "@mailquilt/editor";
 import type {
   OrganizationId,
+  PublishTemplateRequest,
+  RollbackTemplateVersionRequest,
   Template,
   TemplateDraft,
   TemplateId,
   TemplateSummary,
+  TemplateUpdateDraft,
+  TemplateVersionId,
 } from "@repo/domain";
 import {
   ImageIdSchema,
@@ -42,6 +46,11 @@ const allTemplatesKey = (organizationId: OrganizationId) =>
 
 const templateKey = (organizationId: OrganizationId, templateId: TemplateId) =>
   [...templatesKey(organizationId), "one", templateId] as const;
+
+const templateVersionsKey = (
+  organizationId: OrganizationId,
+  templateId: TemplateId
+) => [...templatesKey(organizationId), "versions", templateId] as const;
 
 const MAX_TEMPLATE_LOOKUP_PAGES = 20;
 
@@ -194,7 +203,7 @@ export const useUpdateTemplate = (
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (payload: typeof TemplateDraft.Type) =>
+    mutationFn: (payload: typeof TemplateUpdateDraft.Type) =>
       callApi((client) =>
         client.templates.update({
           params: { organizationId, templateId },
@@ -212,6 +221,105 @@ export const useUpdateTemplate = (
       });
       void queryClient.invalidateQueries({
         queryKey: allTemplatesKey(organizationId),
+      });
+    },
+  });
+};
+
+/** Lists one page of immutable published versions for a Template, newest first. */
+export const useTemplateVersions = (
+  organizationId: OrganizationId,
+  templateId: TemplateId,
+  query: {
+    readonly after?: TemplateVersionId;
+    readonly before?: TemplateVersionId;
+  },
+  options?: { readonly enabled?: boolean }
+) =>
+  useQuery({
+    enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.templates.listVersions({
+            params: { organizationId, templateId },
+            query,
+          }),
+        signal
+      ),
+    queryKey: [...templateVersionsKey(organizationId, templateId), query],
+  });
+
+/** Publishes a Template's current draft into a new immutable version. */
+export const usePublishTemplate = (
+  organizationId: OrganizationId,
+  templateId: TemplateId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: typeof PublishTemplateRequest.Type) =>
+      callApi((client) =>
+        client.templates.publish({
+          params: { organizationId, templateId },
+          payload,
+        })
+      ),
+    onSuccess: async (published: Template) => {
+      await updateQueryData(
+        queryClient,
+        templateKey(organizationId, published.id),
+        published
+      );
+      void queryClient.invalidateQueries({
+        queryKey: pagesKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: allTemplatesKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: templateVersionsKey(organizationId, published.id),
+      });
+    },
+  });
+};
+
+/** Rolls a Template back to a historical immutable published version. */
+export const useRollbackTemplateVersion = (
+  organizationId: OrganizationId,
+  templateId: TemplateId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      payload,
+      versionId,
+    }: {
+      readonly payload: typeof RollbackTemplateVersionRequest.Type;
+      readonly versionId: TemplateVersionId;
+    }) =>
+      callApi((client) =>
+        client.templates.rollback({
+          params: { organizationId, templateId, versionId },
+          payload,
+        })
+      ),
+    onSuccess: async (updated: Template) => {
+      await updateQueryData(
+        queryClient,
+        templateKey(organizationId, updated.id),
+        updated
+      );
+      void queryClient.invalidateQueries({
+        queryKey: pagesKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: allTemplatesKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: templateVersionsKey(organizationId, updated.id),
       });
     },
   });

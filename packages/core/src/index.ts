@@ -150,10 +150,16 @@ export {
   createTemplate,
   deleteTemplate,
   getTemplate,
+  getTemplateVersion,
   listTemplates,
+  listTemplateVersions,
+  publishTemplate,
+  rollbackTemplateVersion,
   Templates,
   updateTemplate,
 } from "./templates/templates.ts";
+
+export type { TemplateForTransactionalSend } from "./templates/templates.ts";
 
 export {
   ContactEventPartitions,

@@ -1,4 +1,5 @@
 import { HttpApi, OpenApi } from "effect/http-api";
+import type { HttpApiGroup } from "effect/http-api";
 
 import { AccountApi } from "./account.ts";
 import { ApiKeysApi } from "./api-keys.ts";
@@ -27,42 +28,74 @@ import { TagsApi } from "./tags.ts";
 import { TemplatesApi } from "./templates.ts";
 import { TransactionalApi } from "./transactional.ts";
 
+type ApiGroupUnderPrefix =
+  | typeof AccountApi
+  | typeof OrganizationsApi
+  | typeof BillingApi
+  | typeof ApiKeysApi
+  | typeof MembersApi
+  | typeof InvitationsApi
+  | typeof ContactFieldsApi
+  | typeof ContactImportsApi
+  | typeof ContactsApi
+  | typeof EventsApi
+  | typeof SuppressionsApi
+  | typeof ListsApi
+  | typeof SegmentsApi
+  | typeof TagsApi
+  | typeof ProviderConnectionsApi
+  | typeof IntegrationsApi
+  | typeof IncomingWebhooksApi
+  | typeof SecurityEventsApi
+  | typeof SendingDomainsApi
+  | typeof CampaignsApi
+  | typeof AutomationsApi
+  | typeof TransactionalApi
+  | typeof TemplatesApi
+  | typeof ImagesApi
+  | typeof InstanceApi;
+
+type MailquiltApiGroups =
+  | HttpApiGroup.AddPrefix<ApiGroupUnderPrefix, "/api">
+  | typeof SystemApi;
+
 /**
  * The public API. Every group is served under `/api` (ADR 0004): add new
  * groups before `.prefix("/api")`. Only `system` stays at the root, so
  * health checks can reach `/health`.
  */
-export class MailquiltApi extends HttpApi.make("mailquilt")
-  .add(AccountApi)
-  .add(OrganizationsApi)
-  .add(BillingApi)
-  .add(ApiKeysApi)
-  .add(MembersApi)
-  .add(InvitationsApi)
-  .add(ContactFieldsApi)
-  .add(ContactImportsApi)
-  .add(ContactsApi)
-  .add(EventsApi)
-  .add(SuppressionsApi)
-  .add(ListsApi)
-  .add(SegmentsApi)
-  .add(TagsApi)
-  .add(ProviderConnectionsApi)
-  .add(IntegrationsApi)
-  .add(IncomingWebhooksApi)
-  .add(SecurityEventsApi)
-  .add(SendingDomainsApi)
-  .add(CampaignsApi)
-  .add(AutomationsApi)
-  .add(TransactionalApi)
-  .add(TemplatesApi)
-  .add(ImagesApi)
-  .add(InstanceApi)
-  .prefix("/api")
-  .add(SystemApi)
-  .annotate(OpenApi.Title, "Mailquilt API")
-  .annotate(OpenApi.Version, "1.0.0")
-  .annotate(
-    OpenApi.Description,
-    "Mailquilt public HTTP API. Operations declaring `bearerAuth` accept server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled) as well as signed-in browser sessions (`cookieAuth`). Session-only endpoints declaring `cookieAuth` (Account, Organization, Billing, Member, Invitation, API Key, Incoming Webhook, Provider Connection, Integration, Sending Domain, Security Event, Instance admin endpoints, `contacts.export`, and `campaigns.testSend`) require a signed-in browser session cookie (`__Secure-mailquilt.session_token`) and reject API keys with `401 SignInRequired`."
-  ) {}
+export const MailquiltApi: HttpApi.HttpApi<"mailquilt", MailquiltApiGroups> =
+  HttpApi.make("mailquilt")
+    .add(AccountApi)
+    .add(OrganizationsApi)
+    .add(BillingApi)
+    .add(ApiKeysApi)
+    .add(MembersApi)
+    .add(InvitationsApi)
+    .add(ContactFieldsApi)
+    .add(ContactImportsApi)
+    .add(ContactsApi)
+    .add(EventsApi)
+    .add(SuppressionsApi)
+    .add(ListsApi)
+    .add(SegmentsApi)
+    .add(TagsApi)
+    .add(ProviderConnectionsApi)
+    .add(IntegrationsApi)
+    .add(IncomingWebhooksApi)
+    .add(SecurityEventsApi)
+    .add(SendingDomainsApi)
+    .add(CampaignsApi)
+    .add(AutomationsApi)
+    .add(TransactionalApi)
+    .add(TemplatesApi)
+    .add(ImagesApi)
+    .add(InstanceApi)
+    .prefix("/api")
+    .add(SystemApi)
+    .annotate(OpenApi.Title, "Mailquilt API")
+    .annotate(OpenApi.Version, "1.0.0")
+    .annotate(
+      OpenApi.Description,
+      "Mailquilt public HTTP API. Operations declaring `bearerAuth` accept server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled) as well as signed-in browser sessions (`cookieAuth`). Session-only endpoints declaring `cookieAuth` (Account, Organization, Billing, Member, Invitation, API Key, Incoming Webhook, Provider Connection, Integration, Sending Domain, Security Event, Instance admin endpoints, `contacts.export`, and `campaigns.testSend`) require a signed-in browser session cookie (`__Secure-mailquilt.session_token`) and reject API keys with `401 SignInRequired`."
+    );

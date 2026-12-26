@@ -3388,6 +3388,8 @@
                           "events:write",
                           "campaigns:read",
                           "campaigns:write",
+                          "templates:read",
+                          "templates:write",
                           "suppressions:read",
                           "suppressions:write",
                           "transactional:send",
@@ -3413,6 +3415,8 @@
                         "events:write",
                         "campaigns:read",
                         "campaigns:write",
+                        "templates:read",
+                        "templates:write",
                         "suppressions:read",
                         "suppressions:write",
                         "transactional:send",
@@ -27592,11 +27596,14 @@
             }
           },
           "422": {
-            "description": "InvalidTemplateContent | RecipientSuppressed",
+            "description": "TemplateVariablesInvalid | InvalidTemplateContent | RecipientSuppressed",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TemplateVariablesInvalidEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InvalidTemplateContentEncoded"
                     },
@@ -28029,7 +28036,7 @@
           }
         },
         "summary": "List Templates",
-        "description": "Returns a cursor-paged list of reusable Templates (`visual`, `mjml`, or `html`), newest first.\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
+        "description": "Returns a cursor-paged list of reusable Templates (`visual`, `mjml`, or `html`), newest first.\n\nRequires a signed-in session or an Organization API key with the `templates:read` or `campaigns:read` scope."
       },
       "post": {
         "tags": ["templates"],
@@ -28157,13 +28164,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "subject": {
+                  "document": {
                     "anyOf": [
                       {
-                        "type": "string"
+                        "type": "object"
                       },
                       {
                         "type": "null"
@@ -28174,15 +28178,12 @@
                     "type": "string",
                     "enum": ["visual", "html", "mjml"]
                   },
-                  "document": {
-                    "anyOf": [
-                      {
-                        "type": "object"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                  "fromStarter": {
+                    "type": "boolean"
+                  },
+                  "html": {
+                    "type": "string",
+                    "minLength": 1
                   },
                   "mjml": {
                     "anyOf": [
@@ -28195,9 +28196,55 @@
                       }
                     ]
                   },
-                  "html": {
-                    "type": "string",
-                    "minLength": 1
+                  "name": {
+                    "type": "string"
+                  },
+                  "requiredVariables": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "description": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "required": {
+                          "type": "boolean"
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "array",
+                            "object"
+                          ]
+                        }
+                      },
+                      "required": ["key"],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 50
+                  },
+                  "subject": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "text": {
                     "anyOf": [
@@ -28208,12 +28255,9 @@
                         "type": "null"
                       }
                     ]
-                  },
-                  "fromStarter": {
-                    "type": "boolean"
                   }
                 },
-                "required": ["name", "format", "html"],
+                "required": ["format", "html", "name"],
                 "additionalProperties": false
               }
             }
@@ -28221,7 +28265,7 @@
           "required": true
         },
         "summary": "Create a Template",
-        "description": "Creates a reusable Template storing its editor document or source alongside rendered HTML and generated plain text (up to 256 KiB rendered HTML, 512 KiB visual document or MJML source, 256 KiB plain text, and 900 KiB combined UTF-8 JSON within the 1 MiB content-route JSON body limit).\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Creates a reusable Template storing its editor document or source alongside rendered HTML and generated plain text (up to 256 KiB rendered HTML, 512 KiB visual document or MJML source, 256 KiB plain text, and 900 KiB combined UTF-8 JSON within the 1 MiB content-route JSON body limit).\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/templates/{templateId}": {
@@ -28347,7 +28391,7 @@
           }
         },
         "summary": "Get a Template",
-        "description": "Returns a single Template by ID.\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
+        "description": "Returns a single Template by ID.\n\nRequires a signed-in session or an Organization API key with the `templates:read` or `campaigns:read` scope."
       },
       "put": {
         "tags": ["templates"],
@@ -28436,6 +28480,16 @@
               }
             }
           },
+          "409": {
+            "description": "TemplateRevisionConflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateRevisionConflictEncoded"
+                }
+              }
+            }
+          },
           "422": {
             "description": "InvalidTemplateContent",
             "content": {
@@ -28493,13 +28547,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "subject": {
+                  "document": {
                     "anyOf": [
                       {
-                        "type": "string"
+                        "type": "object"
                       },
                       {
                         "type": "null"
@@ -28510,15 +28561,12 @@
                     "type": "string",
                     "enum": ["visual", "html", "mjml"]
                   },
-                  "document": {
-                    "anyOf": [
-                      {
-                        "type": "object"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                  "fromStarter": {
+                    "type": "boolean"
+                  },
+                  "html": {
+                    "type": "string",
+                    "minLength": 1
                   },
                   "mjml": {
                     "anyOf": [
@@ -28531,9 +28579,55 @@
                       }
                     ]
                   },
-                  "html": {
-                    "type": "string",
-                    "minLength": 1
+                  "name": {
+                    "type": "string"
+                  },
+                  "requiredVariables": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "description": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "required": {
+                          "type": "boolean"
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "array",
+                            "object"
+                          ]
+                        }
+                      },
+                      "required": ["key"],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 50
+                  },
+                  "subject": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "text": {
                     "anyOf": [
@@ -28545,11 +28639,13 @@
                       }
                     ]
                   },
-                  "fromStarter": {
-                    "type": "boolean"
+                  "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
                   }
                 },
-                "required": ["name", "format", "html"],
+                "required": ["format", "html", "name"],
                 "additionalProperties": false
               }
             }
@@ -28557,7 +28653,7 @@
           "required": true
         },
         "summary": "Update a Template",
-        "description": "Updates a Template without altering any Campaigns previously created from it.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Updates a Template draft without altering live published Transactional sends or Campaigns previously created from it. Accepts an optional `expectedRevision` for optimistic concurrency control (`409 TemplateRevisionConflict` on mismatch).\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
       },
       "delete": {
         "tags": ["templates"],
@@ -28681,7 +28777,654 @@
           }
         },
         "summary": "Delete a Template",
-        "description": "Deletes a Template without affecting existing Campaigns created from it.\n\nRequires a signed-in session or an Organization API key with the `campaigns:write` scope."
+        "description": "Deletes a Template without affecting existing Campaigns created from it.\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/templates/{templateId}/publish": {
+      "post": {
+        "tags": ["templates"],
+        "operationId": "templates.publish",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "templateId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Template identifier (`tpl_…`).",
+            "example": "tpl_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | TemplateNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TemplateNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TemplateRevisionConflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateRevisionConflictEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Publish a Template version",
+        "description": "Snapshots the Template's current draft (format, subject, source, HTML, plain text, and `requiredVariables`) into a new immutable published version (`tpv_…`) used by live Transactional Messages. Accepts an optional `note` and `expectedRevision`.\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/templates/{templateId}/versions": {
+      "get": {
+        "tags": ["templates"],
+        "operationId": "templates.listVersions",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "templateId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Template identifier (`tpl_…`).",
+            "example": "tpl_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^tpv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false,
+            "description": "Forward pagination cursor (last item ID from the previous page); returns the next page of older records. Cannot be combined with `before`.",
+            "example": "tpv_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^tpv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false,
+            "description": "Backward pagination cursor (first item ID from the current page); returns the previous page of newer records. Cannot be combined with `after`.",
+            "example": "tpv_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TemplateVersionPage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateVersionPageEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | TemplateNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TemplateNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Template versions",
+        "description": "Returns a cursor-paged list of immutable published versions (`tpv_…`) for a Template, newest first.\n\nRequires a signed-in session or an Organization API key with the `templates:read` or `campaigns:read` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/templates/{templateId}/versions/{versionId}": {
+      "get": {
+        "tags": ["templates"],
+        "operationId": "templates.getVersion",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "templateId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Template identifier (`tpl_…`).",
+            "example": "tpl_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "versionId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^tpv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Published Template version identifier (`tpv_…`).",
+            "example": "tpv_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TemplateVersion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateVersionEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | TemplateNotFound | TemplateVersionNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TemplateNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TemplateVersionNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get a Template version",
+        "description": "Returns the full immutable snapshot for one published Template version (`tpv_…`).\n\nRequires a signed-in session or an Organization API key with the `templates:read` or `campaigns:read` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/templates/{templateId}/versions/{versionId}/rollback": {
+      "post": {
+        "tags": ["templates"],
+        "operationId": "templates.rollback",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "templateId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Template identifier (`tpl_…`).",
+            "example": "tpl_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "versionId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^tpv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Published Template version identifier (`tpv_…`).",
+            "example": "tpv_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | TemplateNotFound | TemplateVersionNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TemplateNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TemplateVersionNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TemplateRevisionConflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateRevisionConflictEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "publish": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Roll back a Template to a version",
+        "description": "Copies a historical immutable Template version (`tpv_…`) back into the editable draft, and optionally publishes a new immutable version from it (`publish: true`) without ever mutating past versions.\n\nRequires a signed-in session or an Organization API key with the `templates:write` or `campaigns:write` scope."
       }
     },
     "/api/organizations/{organizationId}/templates/{templateId}/campaigns": {
@@ -32067,6 +32810,8 @@
               "events:write",
               "campaigns:read",
               "campaigns:write",
+              "templates:read",
+              "templates:write",
               "suppressions:read",
               "suppressions:write",
               "transactional:send",
@@ -32570,6 +33315,40 @@
         "additionalProperties": false,
         "description": "Full Campaign record including subject, content, audience Lists and Segments, schedule, and delivery state."
       },
+      "TemplateRevisionConflictEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TemplateRevisionConflict"]
+          },
+          "currentRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["_tag", "currentRevision", "expectedRevision"],
+        "additionalProperties": false,
+        "description": "Template Revision Conflict schema."
+      },
+      "TemplateVersionNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TemplateVersionNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Template Version does not exist in this scope."
+      },
       "TemplateEncoded": {
         "type": "object",
         "properties": {
@@ -32593,6 +33372,37 @@
                 "type": "null"
               }
             ]
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "publishedVersionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tpv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publishedVersionNumber": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hasUnpublishedChanges": {
+            "type": "boolean"
           },
           "createdAt": {
             "type": "string"
@@ -32627,6 +33437,37 @@
           },
           "text": {
             "type": "string"
+          },
+          "requiredVariables": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "key": {
+                  "type": "string"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": ["string", "number", "boolean", "array", "object"]
+                }
+              },
+              "required": ["description", "key", "required", "type"],
+              "additionalProperties": false
+            },
+            "maxItems": 50
           }
         },
         "required": [
@@ -32634,15 +33475,277 @@
           "name",
           "format",
           "subject",
+          "revision",
+          "publishedVersionId",
+          "publishedVersionNumber",
+          "hasUnpublishedChanges",
           "createdAt",
           "updatedAt",
+          "document",
+          "mjml",
+          "html",
+          "text",
+          "requiredVariables"
+        ],
+        "additionalProperties": false,
+        "description": "Reusable email Template (`visual`, `mjml`, or `html`) with editor source and rendered HTML/plain-text bodies."
+      },
+      "TemplateVersionEncoded": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^tpv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "templateId": {
+            "type": "string",
+            "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "versionNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "format": {
+            "type": "string",
+            "enum": ["visual", "html", "mjml"]
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requiredVariables": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "key": {
+                  "type": "string"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": ["string", "number", "boolean", "array", "object"]
+                }
+              },
+              "required": ["description", "key", "required", "type"],
+              "additionalProperties": false
+            },
+            "maxItems": 50
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mjml": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "html": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "templateId",
+          "versionNumber",
+          "format",
+          "subject",
+          "note",
+          "requiredVariables",
+          "createdAt",
           "document",
           "mjml",
           "html",
           "text"
         ],
         "additionalProperties": false,
-        "description": "Reusable email Template (`visual`, `mjml`, or `html`) with editor source and rendered HTML/plain-text bodies."
+        "description": "Template Version schema."
+      },
+      "TemplateVersionPageEncoded": {
+        "type": "object",
+        "properties": {
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateVersionSummaryEncoded"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tpv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tpv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["versions", "total", "start", "previous", "next"],
+        "additionalProperties": false,
+        "description": "Cursor-paginated page of Template Version records with next/previous pagination cursors."
+      },
+      "TemplateVersionSummaryEncoded": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^tpv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "templateId": {
+            "type": "string",
+            "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "versionNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "format": {
+            "type": "string",
+            "enum": ["visual", "html", "mjml"]
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requiredVariables": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "key": {
+                  "type": "string"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": ["string", "number", "boolean", "array", "object"]
+                }
+              },
+              "required": ["description", "key", "required", "type"],
+              "additionalProperties": false
+            },
+            "maxItems": 50
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "templateId",
+          "versionNumber",
+          "format",
+          "subject",
+          "note",
+          "requiredVariables",
+          "createdAt"
+        ],
+        "additionalProperties": false,
+        "description": "Template Version Summary schema."
       },
       "TemplatePageEncoded": {
         "type": "object",
@@ -32717,6 +33820,37 @@
               }
             ]
           },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "publishedVersionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tpv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publishedVersionNumber": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hasUnpublishedChanges": {
+            "type": "boolean"
+          },
           "createdAt": {
             "type": "string"
           },
@@ -32729,6 +33863,10 @@
           "name",
           "format",
           "subject",
+          "revision",
+          "publishedVersionId",
+          "publishedVersionNumber",
+          "hasUnpublishedChanges",
           "createdAt",
           "updatedAt"
         ],
@@ -32971,6 +34109,47 @@
         "required": ["_tag", "reason"],
         "additionalProperties": false,
         "description": "Recipient Suppressed schema."
+      },
+      "TemplateVariablesInvalidEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TemplateVariablesInvalid"]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "invalid": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "actualType": {
+                  "type": "string"
+                },
+                "expectedType": {
+                  "type": "string",
+                  "enum": ["string", "number", "boolean", "array", "object"]
+                },
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": ["actualType", "expectedType", "key"],
+              "additionalProperties": false
+            }
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["_tag", "detail", "invalid", "missing"],
+        "additionalProperties": false,
+        "description": "Template Variables Invalid schema."
       },
       "SendingDomainNotReadyEncoded": {
         "type": "object",
@@ -41924,6 +43103,8 @@
                   "events:write",
                   "campaigns:read",
                   "campaigns:write",
+                  "templates:read",
+                  "templates:write",
                   "suppressions:read",
                   "suppressions:write",
                   "transactional:send",
@@ -41949,6 +43130,8 @@
                 "events:write",
                 "campaigns:read",
                 "campaigns:write",
+                "templates:read",
+                "templates:write",
                 "suppressions:read",
                 "suppressions:write",
                 "transactional:send",

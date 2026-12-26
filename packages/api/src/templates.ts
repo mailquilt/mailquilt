@@ -4,7 +4,11 @@ import {
   createTemplate,
   deleteTemplate,
   getTemplate,
+  getTemplateVersion,
   listTemplates,
+  listTemplateVersions,
+  publishTemplate,
+  rollbackTemplateVersion,
   updateTemplate,
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
@@ -14,7 +18,15 @@ import {
   authorizeOrganizationWrite,
 } from "./auth/authorize.ts";
 
-/** An Organization's Templates, for its members or scoped API keys (ADR 0007). */
+const TEMPLATE_READ_SCOPE = {
+  anyOf: ["templates:read", "campaigns:read"],
+} as const;
+
+const TEMPLATE_WRITE_SCOPE = {
+  anyOf: ["templates:write", "campaigns:write"],
+} as const;
+
+/** An Organization's Templates and immutable published versions, for its members or scoped API keys (ADR 0007, ADR 0036). */
 export const TemplatesHandlers = HttpApiBuilder.group(
   MailquiltApi,
   "templates",
@@ -24,7 +36,7 @@ export const TemplatesHandlers = HttpApiBuilder.group(
         listTemplates(query).pipe(
           authorizeOrganization(params.organizationId, {
             role: "member",
-            scope: "campaigns:read",
+            scope: TEMPLATE_READ_SCOPE,
           })
         )
       )
@@ -32,7 +44,7 @@ export const TemplatesHandlers = HttpApiBuilder.group(
         createTemplate(payload).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
-            scope: "campaigns:write",
+            scope: TEMPLATE_WRITE_SCOPE,
           })
         )
       )
@@ -40,7 +52,7 @@ export const TemplatesHandlers = HttpApiBuilder.group(
         getTemplate(params.templateId).pipe(
           authorizeOrganization(params.organizationId, {
             role: "member",
-            scope: "campaigns:read",
+            scope: TEMPLATE_READ_SCOPE,
           })
         )
       )
@@ -48,7 +60,7 @@ export const TemplatesHandlers = HttpApiBuilder.group(
         updateTemplate(params.templateId, payload).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
-            scope: "campaigns:write",
+            scope: TEMPLATE_WRITE_SCOPE,
           })
         )
       )
@@ -56,7 +68,43 @@ export const TemplatesHandlers = HttpApiBuilder.group(
         deleteTemplate(params.templateId).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
-            scope: "campaigns:write",
+            scope: TEMPLATE_WRITE_SCOPE,
+          })
+        )
+      )
+      .handle("publish", ({ params, payload }) =>
+        publishTemplate(params.templateId, payload).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: TEMPLATE_WRITE_SCOPE,
+          })
+        )
+      )
+      .handle("listVersions", ({ params, query }) =>
+        listTemplateVersions(params.templateId, query).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: TEMPLATE_READ_SCOPE,
+          })
+        )
+      )
+      .handle("getVersion", ({ params }) =>
+        getTemplateVersion(params.templateId, params.versionId).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: TEMPLATE_READ_SCOPE,
+          })
+        )
+      )
+      .handle("rollback", ({ params, payload }) =>
+        rollbackTemplateVersion(
+          params.templateId,
+          params.versionId,
+          payload
+        ).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: TEMPLATE_WRITE_SCOPE,
           })
         )
       )

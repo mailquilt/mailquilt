@@ -2364,7 +2364,7 @@ export const apiKeys = pgTable(
     ),
     check(
       "api_keys_scopes_valid_check",
-      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'suppressions:read', 'suppressions:write', 'transactional:send', 'transactional:read', 'automations:read', 'automations:write']::text[]`
+      sql`${table.scopes} <@ array['contacts:read', 'contacts:write', 'lists:read', 'lists:write', 'segments:read', 'segments:write', 'tags:read', 'tags:write', 'events:read', 'events:write', 'campaigns:read', 'campaigns:write', 'templates:read', 'templates:write', 'suppressions:read', 'suppressions:write', 'transactional:send', 'transactional:read', 'automations:read', 'automations:write']::text[]`
     ),
   ]
 );
@@ -2495,6 +2495,15 @@ export const templates = pgTable(
     mjml: text("mjml"),
     html: text("html").notNull(),
     text: text("text").notNull(),
+    revision: integer("revision").notNull().default(1),
+    publishedVersionId: text("published_version_id"),
+    publishedVersionNumber: integer("published_version_number"),
+    hasUnpublishedChanges: boolean("has_unpublished_changes")
+      .notNull()
+      .default(false),
+    requiredVariables: jsonb("required_variables")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -2507,6 +2516,11 @@ export const templates = pgTable(
       table.organizationId,
       table.id
     ),
+    index("templates_published_version_idx").on(
+      table.organizationId,
+      table.publishedVersionId
+    ),
+    // WARNING: the migration adds the composite FK `(organization_id, published_version_id) -> template_versions(organization_id, id) on delete set null (published_version_id)` after `template_versions` is created to avoid a circular TypeScript table initializer.
     check(
       "templates_format_check",
       sql`${table.format} in ('visual', 'html', 'mjml')`
@@ -2516,6 +2530,92 @@ export const templates = pgTable(
       sql`(${table.format} = 'visual' and ${table.document} is not null and ${table.mjml} is null)
         or (${table.format} = 'mjml' and ${table.mjml} is not null and ${table.document} is null)
         or (${table.format} = 'html' and ${table.document} is null and ${table.mjml} is null)`
+    ),
+    check("templates_revision_check", sql`${table.revision} >= 1`),
+    check(
+      "templates_published_version_pair_check",
+      sql`(${table.publishedVersionId} is null) = (${table.publishedVersionNumber} is null)`
+    ),
+    check(
+      "templates_published_version_number_check",
+      sql`${table.publishedVersionNumber} is null or ${table.publishedVersionNumber} >= 1`
+    ),
+    check(
+      "templates_unpublished_changes_check",
+      sql`not (${table.publishedVersionId} is null and ${table.hasUnpublishedChanges} = true)`
+    ),
+    check(
+      "templates_required_variables_array_check",
+      sql`jsonb_typeof(${table.requiredVariables}) = 'array'`
+    ),
+  ]
+);
+
+/**
+ * One immutable published version of a Template (`tpv_…`, ADR 0036). Once
+ * created, its content and `required_variables` never change so live
+ * Transactional Messages render stably while members edit the draft.
+ */
+export const templateVersions = pgTable(
+  "template_versions",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    templateId: text("template_id").notNull(),
+    versionNumber: integer("version_number").notNull(),
+    format: text("format").notNull(),
+    subject: text("subject"),
+    document: jsonb("document"),
+    mjml: text("mjml"),
+    html: text("html").notNull(),
+    text: text("text").notNull(),
+    requiredVariables: jsonb("required_variables")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    unique("template_versions_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    unique("template_versions_org_template_version_key").on(
+      table.organizationId,
+      table.templateId,
+      table.versionNumber
+    ),
+    index("template_versions_org_template_id_idx").on(
+      table.organizationId,
+      table.templateId,
+      table.id
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.templateId],
+      foreignColumns: [templates.organizationId, templates.id],
+      name: "template_versions_template_fkey",
+    }).onDelete("cascade"),
+    check(
+      "template_versions_version_number_check",
+      sql`${table.versionNumber} >= 1`
+    ),
+    check(
+      "template_versions_format_check",
+      sql`${table.format} in ('visual', 'html', 'mjml')`
+    ),
+    check(
+      "template_versions_source_check",
+      sql`(${table.format} = 'visual' and ${table.document} is not null and ${table.mjml} is null)
+        or (${table.format} = 'mjml' and ${table.mjml} is not null and ${table.document} is null)
+        or (${table.format} = 'html' and ${table.document} is null and ${table.mjml} is null)`
+    ),
+    check(
+      "template_versions_required_variables_array_check",
+      sql`jsonb_typeof(${table.requiredVariables}) = 'array'`
+    ),
+    check(
+      "template_versions_note_check",
+      sql`${table.note} is null or (char_length(${table.note}) between 1 and 300 and ${table.note} = btrim(${table.note}))`
     ),
   ]
 );

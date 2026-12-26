@@ -1,10 +1,16 @@
 import {
   Campaign,
   CampaignFromTemplateDraft,
+  PublishTemplateRequest,
+  RollbackTemplateVersionRequest,
   Template,
   TemplateDraft,
   TemplateIdSchema,
   TemplatePage,
+  TemplateUpdateDraft,
+  TemplateVersion,
+  TemplateVersionIdSchema,
+  TemplateVersionPage,
 } from "@repo/domain";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
@@ -19,21 +25,31 @@ import {
   SegmentNotFoundError,
   SignInRequiredError,
   TemplateNotFoundError,
+  TemplateRevisionConflictError,
+  TemplateVersionNotFoundError,
   TrackingDomainRequiredError,
 } from "./errors.ts";
 import { cursorPageQuery, organizationParams } from "./params.ts";
 
 const templateParams = { ...organizationParams, templateId: TemplateIdSchema };
 
+const templateVersionParams = {
+  ...templateParams,
+  versionId: TemplateVersionIdSchema,
+};
+
 const TemplateQuery = cursorPageQuery(TemplateIdSchema);
 
+const TemplateVersionQuery = cursorPageQuery(TemplateVersionIdSchema);
+
 /**
- * An Organization's reusable email Templates (`tpl_…`). Each Template is
- * authored in the visual Mailquilt editor (`visual`), raw HTML (`html`), or
- * MJML (`mjml`), and stores its editor document or MJML source alongside its
- * rendered HTML and generated plain text. Creating a Campaign from a Template
- * copies the rendered HTML into the new Campaign so editing or deleting the
- * Template later never changes the Campaign.
+ * An Organization's reusable email Templates (`tpl_…`) and their immutable
+ * published versions (`tpv_…`). Each Template is authored in the visual
+ * Mailquilt editor (`visual`), raw HTML (`html`), or MJML (`mjml`), and stores
+ * its editor document or MJML source alongside rendered HTML, generated plain
+ * text, and optional `requiredVariables` validation rules. Publishing freezes
+ * an immutable version used by live Transactional Messages while draft edits
+ * stay isolated until explicitly published.
  */
 export class TemplatesApi extends HttpApiGroup.make("templates")
   .add(
@@ -93,10 +109,11 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
           BillingAccountReadOnlyError,
           RateLimitedError,
           TemplateNotFoundError,
+          TemplateRevisionConflictError,
           InvalidTemplateContentError,
         ],
         params: templateParams,
-        payload: TemplateDraft,
+        payload: TemplateUpdateDraft,
         success: Template,
       }
     )
@@ -116,6 +133,83 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         ],
         params: templateParams,
         success: HttpApiSchema.NoContent,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "publish",
+      "/organizations/:organizationId/templates/:templateId/publish",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          TemplateNotFoundError,
+          TemplateRevisionConflictError,
+        ],
+        params: templateParams,
+        payload: PublishTemplateRequest,
+        success: Template,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "listVersions",
+      "/organizations/:organizationId/templates/:templateId/versions",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          TemplateNotFoundError,
+        ],
+        params: templateParams,
+        query: TemplateVersionQuery,
+        success: TemplateVersionPage,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getVersion",
+      "/organizations/:organizationId/templates/:templateId/versions/:versionId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          TemplateNotFoundError,
+          TemplateVersionNotFoundError,
+        ],
+        params: templateVersionParams,
+        success: TemplateVersion,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "rollback",
+      "/organizations/:organizationId/templates/:templateId/versions/:versionId/rollback",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          TemplateNotFoundError,
+          TemplateVersionNotFoundError,
+          TemplateRevisionConflictError,
+        ],
+        params: templateVersionParams,
+        payload: RollbackTemplateVersionRequest,
+        success: Template,
       }
     )
   )

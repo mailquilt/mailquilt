@@ -6,7 +6,9 @@ import {
   RecipientSuppressed,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
+  TemplateVariablesInvalid,
   TRANSACTIONAL_IDEMPOTENCY_TTL_HOURS,
+  validateTemplateVariables,
 } from "@repo/domain";
 import { DateTime, Effect, Option, Result } from "effect";
 
@@ -69,7 +71,7 @@ export const sendTransactionalMessageRequest = (
     const loadTemplate =
       input.templateId === undefined
         ? Effect.succeed(null)
-        : templates.get(input.templateId);
+        : templates.getForTransactionalSend(input.templateId);
 
     const { connectionResult, suppression, templateResult } = yield* Effect.all(
       {
@@ -113,6 +115,19 @@ export const sendTransactionalMessageRequest = (
         return yield* Effect.die(
           new Error("Expected template lookup result for templateId")
         );
+      }
+
+      const variableCheck = validateTemplateVariables(
+        template.requiredVariables,
+        input.variables
+      );
+
+      if (!variableCheck.ok) {
+        return yield* new TemplateVariablesInvalid({
+          detail: variableCheck.detail,
+          invalid: variableCheck.invalid,
+          missing: variableCheck.missing,
+        });
       }
 
       const chosenSubject = input.subject ?? template.subject;

@@ -19,6 +19,10 @@ import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import {
+  makeTemplateSummaryFixture,
+  TEMPLATE_VERSION_DEFAULTS,
+} from "../templates/test-templates.ts";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { EditCampaignPage, NewCampaignPage } from "./campaign-form-pages.tsx";
@@ -1037,6 +1041,7 @@ describe("writing and editing a campaign", () => {
     const SECOND_TEMPLATE_ID = "tpl_01h455vb4pex5vsknk084sn02r";
 
     const firstTemplate = {
+      ...TEMPLATE_VERSION_DEFAULTS,
       createdAt: "2026-12-01T09:00:00.000Z",
       document: null,
       format: "html",
@@ -1044,6 +1049,7 @@ describe("writing and editing a campaign", () => {
       id: TEMPLATE_ID,
       mjml: null,
       name: "Spring Roast Template",
+      requiredVariables: [],
       subject: "Spring roast is here",
       text: "Spring Roast\nFresh harvest.",
       updatedAt: "2026-12-02T09:00:00.000Z",
@@ -1238,14 +1244,11 @@ describe("writing and editing a campaign", () => {
     let calls = 0;
     const retryGate = Promise.withResolvers<undefined>();
 
-    const templateSummary = {
-      createdAt: "2026-12-01T09:00:00.000Z",
-      format: "html",
+    const templateSummary = makeTemplateSummaryFixture({
       id: TEMPLATE_ID,
       name: "Spring Roast Template",
       subject: "Spring roast is here",
-      updatedAt: "2026-12-02T09:00:00.000Z",
-    };
+    });
 
     server.use(
       ...ready(),
@@ -1320,14 +1323,11 @@ describe("writing and editing a campaign", () => {
     const TEMPLATE_ID = "tpl_01h455vb4pex5vsknk084sn02q";
     let listCalls = 0;
 
-    const templateSummary = {
-      createdAt: "2026-12-01T09:00:00.000Z",
-      format: "html",
+    const templateSummary = makeTemplateSummaryFixture({
       id: TEMPLATE_ID,
       name: "Deleted Template",
       subject: "Gone soon",
-      updatedAt: "2026-12-02T09:00:00.000Z",
-    };
+    });
 
     server.use(
       ...ready(),

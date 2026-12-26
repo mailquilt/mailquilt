@@ -257,6 +257,18 @@ export const newTemplateId = newId("tpl").pipe(
   Effect.map((id) => TemplateIdSchema.make(id))
 );
 
+/** An immutable published Template version's ID, `tpv_…` (ADR 0006, ADR 0036). */
+export const TemplateVersionIdSchema = Schema.String.check(
+  hasPrefix("tpv")
+).pipe(Schema.brand("TemplateVersionId"));
+
+export type TemplateVersionId = typeof TemplateVersionIdSchema.Type;
+
+/** A new Template Version ID. IDs made later sort after earlier ones. */
+export const newTemplateVersionId = newId("tpv").pipe(
+  Effect.map((id) => TemplateVersionIdSchema.make(id))
+);
+
 /** A Tag's ID, `tag_…`. */
 export const TagIdSchema = Schema.String.check(hasPrefix("tag")).pipe(
   Schema.brand("TagId")

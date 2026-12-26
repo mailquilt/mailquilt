@@ -1,6 +1,8 @@
 import { loadBlocksDocument } from "@mailquilt/core";
 import type {
   CampaignFromTemplateDraft,
+  PublishTemplateRequest,
+  RollbackTemplateVersionRequest,
   Template,
   TemplateDocumentValue,
   TemplateDraft,
@@ -8,12 +10,20 @@ import type {
   TemplateId,
   TemplateNotFound,
   TemplatePage,
+  TemplateRevisionConflict,
+  TemplateUpdateDraft,
+  TemplateVariableValue,
+  TemplateVersion,
+  TemplateVersionId,
+  TemplateVersionNotFound,
+  TemplateVersionPage,
 } from "@repo/domain";
 import {
   campaignHtmlBytes,
   InvalidTemplateContent,
   MAX_TEMPLATE_CONTENT_BYTES,
   MAX_TEMPLATE_TEXT_BYTES,
+  normalizeTemplateVariables,
   TemplateDocument,
   templateContentBytes,
 } from "@repo/domain";
@@ -33,6 +43,12 @@ export interface TemplateFilter {
   readonly before?: TemplateId | undefined;
 }
 
+/** Which page of published Template versions to list (ADR 0008). */
+export interface TemplateVersionFilter {
+  readonly after?: TemplateVersionId | undefined;
+  readonly before?: TemplateVersionId | undefined;
+}
+
 /** Validated, normalized Template content ready to persist. */
 export interface NormalizedTemplateInput {
   readonly name: string;
@@ -42,6 +58,21 @@ export interface NormalizedTemplateInput {
   readonly mjml: string | null;
   readonly html: string;
   readonly text: string;
+  readonly requiredVariables: readonly TemplateVariableValue[];
+}
+
+/**
+ * Resolved Template content for a Transactional send: uses the currently
+ * published immutable version when `publishedVersionId` is set, falling back
+ * to the draft only for never-published Templates.
+ */
+export interface TemplateForTransactionalSend {
+  readonly html: string;
+  readonly id: TemplateId;
+  readonly publishedVersionId: TemplateVersionId | null;
+  readonly publishedVersionNumber: number | null;
+  readonly requiredVariables: readonly TemplateVariableValue[];
+  readonly subject: string | null;
 }
 
 /** Port: the Templates of the Organization the work acts in. */
@@ -52,29 +83,102 @@ export class Templates extends Context.Service<
     readonly create: (
       input: NormalizedTemplateInput
     ) => Effect.Effect<Template, never, CurrentOrganization>;
-    /** Replaces a Template's content in the current Organization. */
+    /**
+     * Replaces a Template's draft content in the current Organization,
+     * optionally enforcing `expectedRevision` (409 on mismatch).
+     */
     readonly update: (
       id: TemplateId,
-      input: NormalizedTemplateInput
-    ) => Effect.Effect<Template, TemplateNotFound, CurrentOrganization>;
+      input: NormalizedTemplateInput,
+      expectedRevision?: number
+    ) => Effect.Effect<
+      Template,
+      TemplateNotFound | TemplateRevisionConflict,
+      CurrentOrganization
+    >;
     /** Returns one Template in the current Organization. */
     readonly get: (
       id: TemplateId
     ) => Effect.Effect<Template, TemplateNotFound, CurrentOrganization>;
+    /**
+     * Resolves the published version's content (or draft for never-published
+     * Templates) for synchronous Transactional Message rendering.
+     */
+    readonly getForTransactionalSend: (
+      id: TemplateId
+    ) => Effect.Effect<
+      TemplateForTransactionalSend,
+      TemplateNotFound,
+      CurrentOrganization
+    >;
     /** One page of the current Organization's Templates, newest first (ADR 0008). */
     readonly page: (
       filter: TemplateFilter
     ) => Effect.Effect<TemplatePage, never, CurrentOrganization>;
-    /** Deletes a Template in the current Organization. */
+    /** Deletes a Template and its immutable versions in the current Organization. */
     readonly remove: (
       id: TemplateId
     ) => Effect.Effect<void, TemplateNotFound, CurrentOrganization>;
+    /**
+     * Snapshots the Template's current draft into a new immutable version
+     * (`versionNumber = max + 1`), updates `publishedVersionId`, clears
+     * `hasUnpublishedChanges`, and increments `revision`.
+     */
+    readonly publish: (
+      id: TemplateId,
+      options: {
+        readonly expectedRevision?: number | undefined;
+        readonly note: string | null;
+      }
+    ) => Effect.Effect<
+      Template,
+      TemplateNotFound | TemplateRevisionConflict,
+      CurrentOrganization
+    >;
+    /** One page of a Template's immutable published versions, newest first (ADR 0008). */
+    readonly listVersions: (
+      templateId: TemplateId,
+      filter: TemplateVersionFilter
+    ) => Effect.Effect<
+      TemplateVersionPage,
+      TemplateNotFound,
+      CurrentOrganization
+    >;
+    /** Returns one immutable published version of a Template. */
+    readonly getVersion: (
+      templateId: TemplateId,
+      versionId: TemplateVersionId
+    ) => Effect.Effect<
+      TemplateVersion,
+      TemplateNotFound | TemplateVersionNotFound,
+      CurrentOrganization
+    >;
+    /**
+     * Copies a historical immutable version back into the Template's draft
+     * and optionally publishes a new immutable version from it without ever
+     * mutating past versions.
+     */
+    readonly rollback: (
+      templateId: TemplateId,
+      versionId: TemplateVersionId,
+      options: {
+        readonly expectedRevision?: number | undefined;
+        readonly note: string | null;
+        readonly publish: boolean;
+      }
+    ) => Effect.Effect<
+      Template,
+      TemplateNotFound | TemplateVersionNotFound | TemplateRevisionConflict,
+      CurrentOrganization
+    >;
   }
 >()("@repo/core/Templates") {}
 
 const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
 
-const normalizeTemplateDraft = (draft: typeof TemplateDraft.Type) =>
+const normalizeTemplateDraft = (
+  draft: typeof TemplateDraft.Type | typeof TemplateUpdateDraft.Type
+) =>
   Effect.gen(function* validateAndNormalizeTemplate() {
     let document: TemplateDocumentValue | null = null;
     let mjml: string | null = null;
@@ -131,6 +235,7 @@ const normalizeTemplateDraft = (draft: typeof TemplateDraft.Type) =>
       html: draft.html,
       mjml,
       name: draft.name,
+      requiredVariables: normalizeTemplateVariables(draft.requiredVariables),
       subject: draft.subject ?? null,
       text,
     } satisfies NormalizedTemplateInput;
@@ -197,10 +302,10 @@ export const getTemplate = (id: TemplateId) =>
     return yield* templates.get(id);
   });
 
-/** Updates a Template in the current Organization. */
+/** Updates a Template draft in the current Organization. */
 export const updateTemplate = (
   id: TemplateId,
-  draft: typeof TemplateDraft.Type
+  draft: typeof TemplateUpdateDraft.Type
 ) =>
   Effect.gen(function* updateOrganizationTemplate() {
     const input = yield* normalizeTemplateDraft(draft);
@@ -208,7 +313,7 @@ export const updateTemplate = (
     const organizationId = yield* currentOrganizationId;
     const deployment = yield* Effect.serviceOption(DeploymentMode);
     const user = yield* Effect.serviceOption(CurrentUser);
-    const updated = yield* templates.update(id, input);
+    const updated = yield* templates.update(id, input, draft.expectedRevision);
 
     const userId =
       Option.isSome(deployment) &&
@@ -233,6 +338,61 @@ export const deleteTemplate = (id: TemplateId) =>
     const templates = yield* Templates;
 
     return yield* templates.remove(id);
+  });
+
+/** Publishes a Template's current draft into a new immutable version. */
+export const publishTemplate = (
+  id: TemplateId,
+  request: typeof PublishTemplateRequest.Type
+) =>
+  Effect.gen(function* publishOrganizationTemplate() {
+    const templates = yield* Templates;
+
+    return yield* templates.publish(id, {
+      expectedRevision: request.expectedRevision,
+      note: request.note ?? null,
+    });
+  });
+
+/** Lists one page of a Template's immutable published versions, newest first. */
+export const listTemplateVersions = (
+  templateId: TemplateId,
+  filter: TemplateVersionFilter
+) =>
+  Effect.gen(function* listOrganizationTemplateVersions() {
+    const templates = yield* Templates;
+
+    return yield* templates.listVersions(templateId, filter);
+  });
+
+/** Returns one immutable published version of a Template. */
+export const getTemplateVersion = (
+  templateId: TemplateId,
+  versionId: TemplateVersionId
+) =>
+  Effect.gen(function* getOrganizationTemplateVersion() {
+    const templates = yield* Templates;
+
+    return yield* templates.getVersion(templateId, versionId);
+  });
+
+/**
+ * Rolls a Template back to a historical published version by copying it into
+ * the draft and optionally publishing a new immutable version from it.
+ */
+export const rollbackTemplateVersion = (
+  templateId: TemplateId,
+  versionId: TemplateVersionId,
+  request: typeof RollbackTemplateVersionRequest.Type
+) =>
+  Effect.gen(function* rollbackOrganizationTemplateVersion() {
+    const templates = yield* Templates;
+
+    return yield* templates.rollback(templateId, versionId, {
+      expectedRevision: request.expectedRevision,
+      note: request.note ?? null,
+      publish: request.publish ?? false,
+    });
   });
 
 /**

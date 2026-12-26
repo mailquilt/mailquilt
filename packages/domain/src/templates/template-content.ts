@@ -17,8 +17,30 @@ import {
   noNulCharacters,
   noNulCharactersInJson,
 } from "../shared/no-nul-characters.ts";
+import { TemplateVariableInputs } from "./template-variables.ts";
 
 const MAX_TEMPLATE_NAME_LENGTH = 100;
+
+const MAX_TEMPLATE_VERSION_NOTE_LENGTH = 300;
+
+/** Optimistic concurrency revision counter on a Template (starts at 1). */
+export const TemplateRevision = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1)
+);
+
+/** Monotonic published version number for a Template (starts at 1). */
+export const TemplateVersionNumber = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1)
+);
+
+/** Optional human-readable note attached to a published Template version. */
+export const TemplateVersionNote = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter a version note or leave it blank." }),
+  Schema.isMaxLength(MAX_TEMPLATE_VERSION_NOTE_LENGTH, {
+    message: `Use at most ${MAX_TEMPLATE_VERSION_NOTE_LENGTH} characters.`,
+  }),
+  noNulCharacters
+);
 
 /**
  * Maximum UTF-8 JSON byte size of a Template's authoring source (`document`
@@ -126,6 +148,57 @@ export const templateContentBytes = (content: {
     ? 0
     : campaignHtmlBytes(content.text));
 
+const templateDraftFields = {
+  document: Schema.optionalKey(Schema.NullOr(TemplateDocument)),
+  format: TemplateFormatSchema,
+  fromStarter: Schema.optionalKey(Schema.Boolean),
+  html: TemplateHtml,
+  mjml: Schema.optionalKey(Schema.NullOr(TemplateMjml)),
+  name: TemplateName,
+  requiredVariables: Schema.optionalKey(TemplateVariableInputs),
+  subject: Schema.optionalKey(Schema.NullOr(CampaignSubject)),
+  text: Schema.optionalKey(Schema.NullOr(TemplateText)),
+};
+
+const templateFormatSourceMatch = Schema.makeFilter(
+  (draft: {
+    readonly document?: TemplateDocumentValue | null | undefined;
+    readonly format: TemplateFormat;
+    readonly mjml?: string | null | undefined;
+  }) => {
+    const hasDocument = draft.document !== undefined && draft.document !== null;
+
+    const hasMjml = draft.mjml !== undefined && draft.mjml !== null;
+
+    if (draft.format === "visual") {
+      return hasDocument && !hasMjml;
+    }
+
+    if (draft.format === "mjml") {
+      return hasMjml && !hasDocument;
+    }
+
+    return !hasDocument && !hasMjml;
+  },
+  {
+    message:
+      "Visual templates require an editor document, MJML templates require MJML source, and HTML templates accept neither.",
+  }
+);
+
+const templateContentBudgetCheck = Schema.makeFilter(
+  (draft: {
+    readonly document?: TemplateDocumentValue | null | undefined;
+    readonly html: string;
+    readonly mjml?: string | null | undefined;
+    readonly text?: string | null | undefined;
+  }) => templateContentBytes(draft) <= MAX_TEMPLATE_CONTENT_BYTES,
+  {
+    message:
+      "The template content is too large to save. Keep the combined content under 900 KB.",
+  }
+);
+
 /**
  * What a member saves into a Template. In `"visual"` format, `document` is
  * required and `mjml` must be absent or null; in `"mjml"` format, `mjml` is
@@ -133,46 +206,36 @@ export const templateContentBytes = (content: {
  * must be absent or null. If `text` is omitted or null, Mailquilt generates it
  * from `html`.
  */
-export const TemplateDraft = Schema.Struct({
-  name: TemplateName,
-  subject: Schema.optionalKey(Schema.NullOr(CampaignSubject)),
-  format: TemplateFormatSchema,
-  document: Schema.optionalKey(Schema.NullOr(TemplateDocument)),
-  mjml: Schema.optionalKey(Schema.NullOr(TemplateMjml)),
-  html: TemplateHtml,
-  text: Schema.optionalKey(Schema.NullOr(TemplateText)),
-  fromStarter: Schema.optionalKey(Schema.Boolean),
-}).check(
-  Schema.makeFilter(
-    (draft) => {
-      const hasDocument =
-        draft.document !== undefined && draft.document !== null;
-
-      const hasMjml = draft.mjml !== undefined && draft.mjml !== null;
-
-      if (draft.format === "visual") {
-        return hasDocument && !hasMjml;
-      }
-
-      if (draft.format === "mjml") {
-        return hasMjml && !hasDocument;
-      }
-
-      return !hasDocument && !hasMjml;
-    },
-    {
-      message:
-        "Visual templates require an editor document, MJML templates require MJML source, and HTML templates accept neither.",
-    }
-  ),
-  Schema.makeFilter(
-    (draft) => templateContentBytes(draft) <= MAX_TEMPLATE_CONTENT_BYTES,
-    {
-      message:
-        "The template content is too large to save. Keep the combined content under 900 KB.",
-    }
-  )
+export const TemplateDraft = Schema.Struct(templateDraftFields).check(
+  templateFormatSourceMatch,
+  templateContentBudgetCheck
 );
+
+/**
+ * What a member saves when updating an existing Template draft. Accepts an
+ * optional `expectedRevision` for optimistic concurrency control (409 on mismatch).
+ */
+export const TemplateUpdateDraft = Schema.Struct({
+  ...templateDraftFields,
+  expectedRevision: Schema.optionalKey(TemplateRevision),
+}).check(templateFormatSourceMatch, templateContentBudgetCheck);
+
+/** Request body for publishing a Template draft into a new immutable version. */
+export const PublishTemplateRequest = Schema.Struct({
+  expectedRevision: Schema.optionalKey(TemplateRevision),
+  note: Schema.optionalKey(Schema.NullOr(TemplateVersionNote)),
+});
+
+/**
+ * Request body for rolling a Template back to a historical published version.
+ * Copies the historical version into the draft and, when `publish: true`,
+ * immediately publishes a new immutable version from it.
+ */
+export const RollbackTemplateVersionRequest = Schema.Struct({
+  expectedRevision: Schema.optionalKey(TemplateRevision),
+  note: Schema.optionalKey(Schema.NullOr(TemplateVersionNote)),
+  publish: Schema.optionalKey(Schema.Boolean),
+});
 
 /**
  * What a member provides when creating a draft Campaign from a Template. The

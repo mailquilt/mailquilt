@@ -21,8 +21,12 @@ const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const templateSummary = (index: number) => ({
   createdAt: "2026-12-01T09:00:00.000Z",
   format: "html" as const,
+  hasUnpublishedChanges: false,
   id: `tpl_01h455vb4pex5vsknk084sn${String(index).padStart(3, "0")}`,
   name: `Template ${index}`,
+  publishedVersionId: null,
+  publishedVersionNumber: null,
+  revision: 1,
   subject: `Subject ${index}`,
   updatedAt: "2026-12-01T09:00:00.000Z",
 });
