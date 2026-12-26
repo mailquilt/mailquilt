@@ -1475,8 +1475,11 @@ export const ProviderConnectionsLive = Layer.effect(
               from provider_connections as pc
               inner join organizations as o
                 on o.id = pc.organization_id
+              left join billing_accounts as ba
+                on ba.id = o.billing_account_id
               where pc.provider = 'ses'
                 and o.suspended_at is null
+                and (ba.status is null or ba.status <> 'read_only')
                 and (
                   pc.ses_health_checked_at is null
                   or pc.ses_health_checked_at <= ${cutoffIso}::timestamptz
@@ -1564,6 +1567,25 @@ export const ProviderConnectionsLive = Layer.effect(
             })
           )
           .pipe(Effect.orDie),
+
+      touchSesHealthCheckedAt: (id, checkedAt) =>
+        Effect.gen(function* touchHealthCheckedAt() {
+          const organization = yield* currentOrganizationId;
+
+          yield* db
+            .update(providerConnections)
+            .set({
+              sesHealthCheckedAt: DateTime.toDateUtc(checkedAt),
+              updatedAt: sql`now()`,
+            })
+            .where(
+              and(
+                inOrganization(organization, id),
+                eq(providerConnections.provider, "ses")
+              )
+            )
+            .pipe(Effect.orDie);
+        }),
 
       recordSesBouncePreflightFailed: (id, startedAt) =>
         Effect.gen(function* markPreflightFailed() {

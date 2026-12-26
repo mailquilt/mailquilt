@@ -190,4 +190,69 @@ describe("SES GetAccount EnforcementStatus and accountHealth", () => {
         assert.isTrue(Option.isNone(transportHealth));
       })
   );
+
+  it.effect(
+    "parses SHUTDOWN and SendingEnabled=false even when GetAccount omits SendQuota or MaxSendRate",
+    () =>
+      Effect.gen(function* parsesWithoutSendQuota() {
+        for (const payload of [
+          {
+            EnforcementStatus: "SHUTDOWN",
+            ProductionAccessEnabled: true,
+            SendingEnabled: false,
+          },
+          {
+            EnforcementStatus: "SHUTDOWN",
+            ProductionAccessEnabled: false,
+            SendQuota: {},
+            SendingEnabled: false,
+          },
+        ]) {
+          const layer = sesLayerWithAccountResponse((url) => {
+            if (url.endsWith("/v2/email/identities")) {
+              return Response.json({ EmailIdentities: [] }, { status: 200 });
+            }
+
+            return Response.json(payload, { status: 200 });
+          });
+
+          const { health, inspected, rate } = yield* Effect.gen(
+            function* runCase() {
+              const ses = yield* SesProvider;
+              assert.isDefined(ses.accountHealth);
+
+              const healthValue =
+                ses.accountHealth === undefined
+                  ? Option.none()
+                  : yield* ses.accountHealth(SETTINGS);
+
+              const inspectedValue = yield* ses.inspect(SETTINGS);
+              const rateValue = yield* ses.maxSendRate(SETTINGS);
+
+              return {
+                health: healthValue,
+                inspected: inspectedValue,
+                rate: rateValue,
+              };
+            }
+          ).pipe(Effect.provide(layer));
+
+          assert.isTrue(Option.isSome(health));
+
+          if (Option.isSome(health)) {
+            assert.strictEqual(health.value.enforcementStatus, "SHUTDOWN");
+            assert.strictEqual(health.value.sendingEnabled, false);
+            assert.strictEqual(
+              health.value.productionAccessEnabled,
+              payload.ProductionAccessEnabled
+            );
+          }
+
+          assert.strictEqual(inspected.enforcementStatus, "SHUTDOWN");
+          assert.strictEqual(inspected.sendingEnabled, false);
+          assert.strictEqual(inspected.maxSendRate, 0);
+          assert.isTrue(Option.isNone(rate));
+        }
+      })
+  );
 });

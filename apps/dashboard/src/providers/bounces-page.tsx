@@ -74,6 +74,7 @@ import {
   SesBouncePreflightCard,
   SesHealthAlertBanner,
   SesProductionReadinessCard,
+  useSesBouncePreflightTimedOut,
 } from "./ses-readiness.tsx";
 import { SES_REGIONS } from "./ses-regions.ts";
 import {
@@ -464,7 +465,7 @@ const ManualWebhookKeyDrawer = ({
       onOpenChange(open);
     }}
   >
-    <Collapsible.DefaultTrigger className="w-full justify-between rounded-sm text-sm font-medium text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
+    <Collapsible.DefaultTrigger className="min-h-6 w-full justify-between rounded-sm text-sm font-medium text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
       {summary}
     </Collapsible.DefaultTrigger>
     <Collapsible.DefaultPanel>
@@ -523,12 +524,14 @@ const Steps = ({
   connection,
   onRefresh,
   organization,
+  preflightTimedOut,
   refreshing,
 }: {
   address: ReturnType<typeof useSesNotificationsUrl>;
   connection: SesConnection;
   onRefresh: () => void;
   organization: Organization;
+  preflightTimedOut: boolean;
   refreshing: boolean;
 }) => {
   const { configurationSetName, region, snsConfirmedAt } = connection.ses;
@@ -607,10 +610,12 @@ const Steps = ({
         onRefresh={onRefresh}
         organization={organization}
         refreshing={refreshing}
+        timedOut={preflightTimedOut}
       />
       <SesProductionReadinessCard
         connection={connection}
         organization={organization}
+        preflightTimedOut={preflightTimedOut}
       />
     </div>
   );
@@ -647,7 +652,7 @@ const Steps = ({
         </section>
         {preflightAndReadiness}
         <Collapsible className="rounded-xl bg-kumo-base px-4 py-3 ring ring-kumo-hairline">
-          <Collapsible.DefaultTrigger className="w-full justify-between rounded-sm text-sm font-medium text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
+          <Collapsible.DefaultTrigger className="min-h-6 w-full justify-between rounded-sm text-sm font-medium text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
             Manual setup steps
           </Collapsible.DefaultTrigger>
           <Collapsible.DefaultPanel>
@@ -1578,6 +1583,7 @@ const BouncesBody = ({
   onManualOpenChange,
   organization,
   postmarkAddress,
+  preflightTimedOut,
   sendGridAddress,
   sesAddress,
   smtpAddress,
@@ -1589,6 +1595,7 @@ const BouncesBody = ({
   onManualOpenChange: (open: boolean) => void;
   organization: Organization;
   postmarkAddress: ReturnType<typeof usePostmarkNotificationsUrl>;
+  preflightTimedOut: boolean;
   sendGridAddress: ReturnType<typeof useSendGridNotificationsUrl>;
   sesAddress: ReturnType<typeof useSesNotificationsUrl>;
   smtpAddress: ReturnType<typeof useSmtpNotificationsUrl>;
@@ -1645,6 +1652,7 @@ const BouncesBody = ({
             void connections.refetch();
           }}
           organization={organization}
+          preflightTimedOut={preflightTimedOut}
           refreshing={connections.isFetching}
         />
       );
@@ -1775,10 +1783,17 @@ export const BouncesPage = ({
     (candidate) => candidate.id === providerConnectionId
   );
 
+  const preflightTimedOut = useSesBouncePreflightTimedOut(
+    connection?.provider === "ses" ? connection.ses.bouncePreflight : null
+  );
+
   let nextPollIntervalMs: number | false = false;
 
   if (connection?.provider === "ses") {
-    if (connection.ses.bouncePreflight?.status === "pending") {
+    if (
+      connection.ses.bouncePreflight?.status === "pending" &&
+      !preflightTimedOut
+    ) {
       nextPollIntervalMs = SES_PREFLIGHT_POLL_MS;
     } else if (connection.ses.snsConfirmedAt === null) {
       nextPollIntervalMs = SES_SNS_POLL_MS;
@@ -1883,6 +1898,7 @@ export const BouncesPage = ({
           }}
           organization={organization}
           postmarkAddress={postmarkAddress}
+          preflightTimedOut={preflightTimedOut}
           sendGridAddress={sendGridAddress}
           sesAddress={sesAddress}
           smtpAddress={smtpAddress}

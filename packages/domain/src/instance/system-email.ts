@@ -820,12 +820,12 @@ const sesHealthStatusLabel = (
     return "Account shutdown (sending disabled by AWS)";
   }
 
-  if (enforcementStatus === "PROBATION") {
-    return "Account on probation";
-  }
-
   if (sendingEnabled === false) {
     return "Sending disabled on SES account";
+  }
+
+  if (enforcementStatus === "PROBATION") {
+    return "Account on probation";
   }
 
   return "Account health degraded";
@@ -839,12 +839,12 @@ const sesHealthActionGuidance = (
     return "AWS has disabled sending for this SES account in this region. Open the AWS SES Account dashboard to review the enforcement notice and submit a remediation case to AWS Support.";
   }
 
-  if (enforcementStatus === "PROBATION") {
-    return "AWS placed this SES account on probation due to elevated bounce or complaint rates. Review recent campaigns, verify bounce and complaint suppression routing, and address the cause before AWS suspends sending.";
-  }
-
   if (sendingEnabled === false) {
     return "Sending is currently turned off for this SES account in this region. Open the AWS SES Account dashboard to re-enable sending or review any AWS enforcement notice.";
+  }
+
+  if (enforcementStatus === "PROBATION") {
+    return "AWS placed this SES account on probation due to elevated bounce or complaint rates. Review recent campaigns, verify bounce and complaint suppression routing, and address the cause before AWS suspends sending.";
   }
 
   return "Open the AWS SES Account dashboard to inspect your account status in this region.";

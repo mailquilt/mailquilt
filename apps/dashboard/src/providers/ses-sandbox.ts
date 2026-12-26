@@ -5,10 +5,23 @@ import type {
   SendingDomainId,
   SesConnection,
 } from "@repo/domain";
+import { DateTime } from "effect";
 
 import { domainOf } from "../domains/dns-records.ts";
 import type { useConfirmationToast } from "../layout/toast.tsx";
 import { sesRegionLabel } from "./ses-regions.ts";
+
+/** Stop polling automatically and show troubleshooting guidance if a bounce-loop probe stays pending longer than 5 minutes. */
+export const SES_BOUNCE_PREFLIGHT_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** Returns true when a bounce-loop preflight probe has been pending for at least 5 minutes. */
+export const isSesBouncePreflightTimedOut = (
+  bouncePreflight: SesConnection["ses"]["bouncePreflight"],
+  nowMs = Date.now()
+) =>
+  bouncePreflight?.status === "pending" &&
+  nowMs - DateTime.toEpochMillis(bouncePreflight.startedAt) >=
+    SES_BOUNCE_PREFLIGHT_TIMEOUT_MS;
 
 /** Returns true when a connection is an Amazon SES account confirmed to be in Sandbox mode (`productionAccessEnabled === false`). */
 export const isSesSandboxConnection = (
@@ -88,31 +101,117 @@ export type SesReadinessAction =
       readonly label: string;
     };
 
+/** Status of one item in the SES Production-Access Readiness Audit. */
+export type SesReadinessCheckStatus = "error" | "loading" | "pass" | "warn";
+
 interface SesReadinessCheck {
   readonly action?: SesReadinessAction;
   readonly detail: string;
   readonly id: "domain" | "sns" | "bounce-preflight" | "postal-address";
   readonly label: string;
   readonly passed: boolean;
+  readonly status: SesReadinessCheckStatus;
 }
 
-/** Evaluates the 4 readiness checks operators should complete before requesting Amazon SES production access. */
-export const buildSesReadinessChecks = ({
-  connection,
+const buildDomainReadinessCheck = ({
   domains,
-  organization,
+  domainsState,
+  fromDomain,
 }: {
-  readonly connection: SesConnection;
   readonly domains: readonly SendingDomain[] | undefined;
-  readonly organization: Organization;
+  readonly domainsState: "error" | "loading" | "ready";
+  readonly fromDomain: string;
 }) => {
-  const fromDomain = domainOf(connection.from.email).toLowerCase();
+  if (domainsState === "loading") {
+    return {
+      detail: "Checking your sending domains…",
+      id: "domain",
+      label: "Sending domain DKIM and DMARC ready",
+      passed: false,
+      status: "loading",
+    } satisfies SesReadinessCheck;
+  }
+
+  if (domainsState === "error") {
+    return {
+      detail:
+        "Couldn’t load sending domains. Try again to check DKIM and DMARC.",
+      id: "domain",
+      label: "Sending domain DKIM and DMARC ready",
+      passed: false,
+      status: "error",
+    } satisfies SesReadinessCheck;
+  }
 
   const matchedDomain = domains?.find(
     (entry) => entry.domain.toLowerCase() === fromDomain
   );
 
   const domainReady = matchedDomain?.check?.status === "ready";
+
+  if (matchedDomain !== undefined && domainReady) {
+    return {
+      detail: `${matchedDomain.domain} passes DKIM and DMARC checks.`,
+      id: "domain",
+      label: "Sending domain DKIM and DMARC ready",
+      passed: true,
+      status: "pass",
+    } satisfies SesReadinessCheck;
+  }
+
+  if (matchedDomain !== undefined) {
+    return {
+      action: {
+        domainId: matchedDomain.id,
+        kind: "view-domain",
+        label: "Check DNS records",
+      },
+      detail: `${matchedDomain.domain} is added, but DKIM or DMARC still needs verification.`,
+      id: "domain",
+      label: "Sending domain DKIM and DMARC ready",
+      passed: false,
+      status: "warn",
+    } satisfies SesReadinessCheck;
+  }
+
+  return {
+    action: {
+      domain: fromDomain,
+      kind: "add-domain",
+      label: `Add ${fromDomain}`,
+    },
+    detail: `Add ${fromDomain} in Domains and verify its DKIM and DMARC records.`,
+    id: "domain",
+    label: "Sending domain DKIM and DMARC ready",
+    passed: false,
+    status: "warn",
+  } satisfies SesReadinessCheck;
+};
+
+/** Evaluates the 4 readiness checks operators should complete before requesting Amazon SES production access. */
+export const buildSesReadinessChecks = ({
+  connection,
+  domains,
+  domainsState,
+  organization,
+  preflightTimedOut = false,
+}: {
+  readonly connection: SesConnection;
+  readonly domains: readonly SendingDomain[] | undefined;
+  readonly domainsState?: "error" | "loading" | "ready";
+  readonly organization: Organization;
+  readonly preflightTimedOut?: boolean;
+}) => {
+  const fromDomain = domainOf(connection.from.email).toLowerCase();
+
+  let effectiveDomainsState: "error" | "loading" | "ready" = "ready";
+
+  if (domainsState !== undefined) {
+    effectiveDomainsState = domainsState;
+  } else if (domains === undefined) {
+    effectiveDomainsState = "loading";
+  }
+
   const snsReady = connection.ses.snsConfirmedAt !== null;
   const preflightReady = connection.ses.bouncePreflight?.status === "passed";
 
@@ -120,25 +219,11 @@ export const buildSesReadinessChecks = ({
     organization.postalAddress !== null &&
     organization.postalAddress.trim() !== "";
 
-  let domainDetail = `Add ${fromDomain} in Domains and verify its DKIM and DMARC records.`;
-
-  let domainAction: SesReadinessAction | undefined = {
-    domain: fromDomain,
-    kind: "add-domain",
-    label: `Add ${fromDomain}`,
-  };
-
-  if (matchedDomain !== undefined && domainReady) {
-    domainDetail = `${matchedDomain.domain} passes DKIM and DMARC checks.`;
-    domainAction = undefined;
-  } else if (matchedDomain !== undefined) {
-    domainDetail = `${matchedDomain.domain} is added, but DKIM or DMARC still needs verification.`;
-    domainAction = {
-      domainId: matchedDomain.id,
-      kind: "view-domain",
-      label: "Check DNS records",
-    };
-  }
+  const domainCheck = buildDomainReadinessCheck({
+    domains,
+    domainsState: effectiveDomainsState,
+    fromDomain,
+  });
 
   let preflightDetail =
     "Run the bounce-loop preflight above to prove SNS bounces reach Mailquilt end to end.";
@@ -146,26 +231,13 @@ export const buildSesReadinessChecks = ({
   if (preflightReady) {
     preflightDetail =
       "A simulator bounce reached Mailquilt through your SNS topic.";
+  } else if (preflightTimedOut) {
+    preflightDetail =
+      "No SNS bounce arrived within 5 minutes. Check your SNS topic policy and bounce feedback routing, then retry above.";
   } else if (connection.ses.bouncePreflight?.status === "pending") {
     preflightDetail =
       "Probe sent to bounce@simulator.amazonses.com. Waiting for the SNS bounce notification.";
   }
-
-  const domainCheck: SesReadinessCheck =
-    domainAction === undefined
-      ? {
-          detail: domainDetail,
-          id: "domain",
-          label: "Sending domain DKIM and DMARC ready",
-          passed: domainReady,
-        }
-      : {
-          action: domainAction,
-          detail: domainDetail,
-          id: "domain",
-          label: "Sending domain DKIM and DMARC ready",
-          passed: domainReady,
-        };
 
   const postalCheck: SesReadinessCheck = postalAddressReady
     ? {
@@ -173,6 +245,7 @@ export const buildSesReadinessChecks = ({
         id: "postal-address",
         label: "Organization postal address configured",
         passed: true,
+        status: "pass",
       }
     : {
         action: { kind: "settings", label: "Add postal address" },
@@ -180,6 +253,7 @@ export const buildSesReadinessChecks = ({
         id: "postal-address",
         label: "Organization postal address configured",
         passed: false,
+        status: "warn",
       };
 
   const checks: readonly SesReadinessCheck[] = [
@@ -191,12 +265,14 @@ export const buildSesReadinessChecks = ({
       id: "sns",
       label: "SNS bounce and complaint routing",
       passed: snsReady,
+      status: snsReady ? "pass" : "warn",
     },
     {
       detail: preflightDetail,
       id: "bounce-preflight",
       label: "Bounce-loop preflight verified",
       passed: preflightReady,
+      status: preflightReady ? "pass" : "warn",
     },
     postalCheck,
   ];

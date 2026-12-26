@@ -1,5 +1,5 @@
 import { assert, layer } from "@effect/vitest";
-import { SesOutbox, SystemMailerOutbox } from "@repo/core/testing";
+import { QueueInbox, SesOutbox, SystemMailerOutbox } from "@repo/core/testing";
 import {
   SendFailed,
   SES_BOUNCE_SIMULATOR_ADDRESS,
@@ -7,6 +7,7 @@ import {
 } from "@repo/domain";
 import { sesBounce } from "@repo/providers/testing";
 import { DateTime, Duration, Effect, Option } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { ownOrganization, startOwnClock } from "./accounts.ts";
@@ -103,6 +104,39 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
 
               yield* sesOutbox.setAccountHealth(
                 Option.some({
+                  enforcementStatus: "PROBATION",
+                  productionAccessEnabled: true,
+                  sendingEnabled: false,
+                })
+              );
+
+              yield* runHealthPollTick();
+
+              const afterProbationDisabled = yield* listSes();
+
+              assert.strictEqual(
+                afterProbationDisabled.ses.enforcementStatus,
+                "PROBATION"
+              );
+              assert.strictEqual(
+                afterProbationDisabled.ses.sendingEnabled,
+                false
+              );
+
+              const probationDisabledAlerts = yield* alertEmailsForOrg();
+
+              assert.strictEqual(probationDisabledAlerts.length, 2);
+              assert.include(
+                probationDisabledAlerts[1]?.text ?? "",
+                "Sending disabled on SES account"
+              );
+              assert.include(
+                probationDisabledAlerts[1]?.text ?? "",
+                "Sending is currently turned off for this SES account"
+              );
+
+              yield* sesOutbox.setAccountHealth(
+                Option.some({
                   enforcementStatus: "SHUTDOWN",
                   productionAccessEnabled: true,
                   sendingEnabled: false,
@@ -118,7 +152,7 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
                 "SHUTDOWN"
               );
               assert.strictEqual(afterShutdown.ses.sendingEnabled, false);
-              assert.strictEqual((yield* alertEmailsForOrg()).length, 2);
+              assert.strictEqual((yield* alertEmailsForOrg()).length, 3);
 
               yield* sesOutbox.setAccountHealth(
                 Option.some({
@@ -137,7 +171,7 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
                 "HEALTHY"
               );
               assert.strictEqual(afterRecovery.ses.sendingEnabled, true);
-              assert.strictEqual((yield* alertEmailsForOrg()).length, 2);
+              assert.strictEqual((yield* alertEmailsForOrg()).length, 3);
 
               yield* sesOutbox.setAccountHealth(
                 Option.some({
@@ -152,7 +186,7 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
               const afterDisabled = yield* listSes();
 
               assert.strictEqual(afterDisabled.ses.sendingEnabled, false);
-              assert.strictEqual((yield* alertEmailsForOrg()).length, 3);
+              assert.strictEqual((yield* alertEmailsForOrg()).length, 4);
 
               const checkedBeforeSendOnly = afterDisabled.ses.healthCheckedAt;
 
@@ -162,6 +196,10 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
               const afterSendOnly = yield* listSes();
 
               assert.strictEqual(afterSendOnly.ses.sendingEnabled, false);
+              assert.strictEqual(
+                afterSendOnly.ses.enforcementStatus,
+                "HEALTHY"
+              );
               assert.isNotNull(afterSendOnly.ses.healthCheckedAt);
               assert.isNotNull(checkedBeforeSendOnly);
 
@@ -169,17 +207,88 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
                 afterSendOnly.ses.healthCheckedAt !== null &&
                 checkedBeforeSendOnly !== null
               ) {
-                assert.strictEqual(
+                assert.isAbove(
                   DateTime.toEpochMillis(afterSendOnly.ses.healthCheckedAt),
                   DateTime.toEpochMillis(checkedBeforeSendOnly)
                 );
               }
 
-              assert.strictEqual((yield* alertEmailsForOrg()).length, 3);
+              assert.strictEqual((yield* alertEmailsForOrg()).length, 4);
+
+              const immediatelyRedue = yield* worker.dispatchSesHealthPolls;
+
+              assert.strictEqual(immediatelyRedue, 0);
             }),
             sesOutbox.setAccountHealth(null)
           );
         }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    it.effect(
+      "excludes read_only Billing Account Organizations from listSesDueForHealthPoll and dispatchDueSesHealthPolls",
+      () =>
+        Effect.gen(function* excludesReadOnlyBillingAccounts() {
+          const activeOwner = yield* sesSetup;
+          const readOnlyOwner = yield* sesSetup;
+          const sql = yield* SqlClient.SqlClient;
+          const worker = yield* QueueWorker;
+          const inbox = yield* QueueInbox;
+
+          const [billingRow] = yield* sql<{
+            readonly billing_account_id: string | null;
+          }>`
+            select billing_account_id
+            from organizations
+            where id = ${readOnlyOwner.params.organizationId}
+          `;
+
+          if (
+            billingRow?.billing_account_id !== null &&
+            billingRow?.billing_account_id !== undefined
+          ) {
+            yield* sql`
+              update billing_accounts
+              set status = 'read_only',
+                  read_only_since = now(),
+                  delete_after = now() + interval '30 days'
+              where id = ${billingRow.billing_account_id}
+            `;
+          } else {
+            const billingAccountId = `bac_ses_readonly_${Date.now()}`;
+
+            yield* sql`
+              insert into billing_accounts (id, status, read_only_since, delete_after)
+              values (${billingAccountId}, 'read_only', now(), now() + interval '30 days')
+            `;
+
+            yield* sql`
+              update organizations
+              set billing_account_id = ${billingAccountId}
+              where id = ${readOnlyOwner.params.organizationId}
+            `;
+          }
+
+          yield* sql`
+            update provider_connections
+            set ses_health_checked_at = null
+            where id in (${activeOwner.connectionId}, ${readOnlyOwner.connectionId})
+          `;
+
+          yield* inbox.takeAll;
+
+          const dispatched = yield* worker.dispatchSesHealthPolls;
+          const enqueued = yield* inbox.takeAll;
+
+          const polledIds = enqueued.flatMap((entry) =>
+            entry._tag === "PollSesAccountHealth"
+              ? [entry.providerConnectionId]
+              : []
+          );
+
+          assert.isAtLeast(dispatched, 1);
+          assert.include(polledIds, activeOwner.connectionId);
+          assert.notInclude(polledIds, readOnlyOwner.connectionId);
+        })
     );
 
     it.effect(

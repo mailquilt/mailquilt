@@ -1519,7 +1519,7 @@ describe("providers page", () => {
       hasConnectedText: row.textContent?.includes("Connected Nov 27"),
       hasDefaultChip: row.textContent?.includes("Default"),
       hasPreviewSummary:
-        within(callout).queryByText("Preview request template") !== null,
+        within(callout).queryByText("Preview 5-part AWS brief") !== null,
       hasRedundantProvider: row.textContent?.includes("Amazon SES, connected"),
       hasRfc8058: callout.textContent?.includes("RFC 8058"),
       hasSandboxInServer: row.textContent?.includes("Sandbox, 200/day"),
@@ -1541,7 +1541,7 @@ describe("providers page", () => {
 
     fireEvent.click(
       within(callout).getByRole("button", {
-        name: "Copy AWS request template",
+        name: "Copy 5-part AWS brief",
       })
     );
 

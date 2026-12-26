@@ -606,6 +606,7 @@ export const useRunSesBouncePreflight = (
   organizationId: OrganizationId,
   providerConnectionId: ProviderConnectionId
 ) => {
+  const queryClient = useQueryClient();
   const changeConnections = useChangeConnections(organizationId);
 
   return useMutation({
@@ -615,6 +616,11 @@ export const useRunSesBouncePreflight = (
           params: { organizationId, providerConnectionId },
         })
       ),
+    onError: () => {
+      void queryClient.invalidateQueries({
+        queryKey: connectionsKey(organizationId),
+      });
+    },
     onSuccess: (result) =>
       changeConnections((connections) =>
         connections.map((connection) =>

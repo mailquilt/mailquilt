@@ -159,11 +159,13 @@ const Sent = Schema.Struct({ MessageId: Schema.String });
 const Account = Schema.Struct({
   EnforcementStatus: Schema.optionalKey(Schema.String),
   ProductionAccessEnabled: Schema.optionalKey(Schema.Boolean),
-  SendQuota: Schema.Struct({
-    Max24HourSend: Schema.optionalKey(Schema.Number),
-    MaxSendRate: Schema.Number,
-    SentLast24Hours: Schema.optionalKey(Schema.Number),
-  }),
+  SendQuota: Schema.optionalKey(
+    Schema.Struct({
+      Max24HourSend: Schema.optionalKey(Schema.Number),
+      MaxSendRate: Schema.optionalKey(Schema.Number),
+      SentLast24Hours: Schema.optionalKey(Schema.Number),
+    })
+  ),
   SendingEnabled: Schema.optionalKey(Schema.Boolean),
 });
 
@@ -1317,12 +1319,12 @@ export const sesProviderLayer = Layer.effect(
               account.EnforcementStatus
             ),
             identities,
-            max24HourSend: account.SendQuota.Max24HourSend ?? 0,
-            maxSendRate: account.SendQuota.MaxSendRate,
+            max24HourSend: account.SendQuota?.Max24HourSend ?? 0,
+            maxSendRate: account.SendQuota?.MaxSendRate ?? 0,
             productionAccessEnabled: account.ProductionAccessEnabled ?? true,
             provider: "ses" as const,
             sendingEnabled: account.SendingEnabled ?? true,
-            sentLast24Hours: account.SendQuota.SentLast24Hours ?? 0,
+            sentLast24Hours: account.SendQuota?.SentLast24Hours ?? 0,
           } satisfies typeof SesAccountInspection.Type;
         }).pipe(
           Effect.catchTag("SendDeferred", (deferred) =>
@@ -1367,7 +1369,7 @@ export const sesProviderLayer = Layer.effect(
                   );
                 }),
                 Effect.map((account) =>
-                  Option.some(account.SendQuota.MaxSendRate).pipe(
+                  Option.fromUndefinedOr(account.SendQuota?.MaxSendRate).pipe(
                     Option.filter((value) => value > 0)
                   )
                 ),

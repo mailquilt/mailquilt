@@ -2,11 +2,13 @@ import { Banner, Button, LayerCard, LinkButton } from "@cloudflare/kumo";
 import { SendFailed, SES_BOUNCE_SIMULATOR_ADDRESS } from "@repo/domain";
 import type { Organization, SesConnection } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
+import { DateTime } from "effect";
 import { useEffect, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { formatDay } from "../audience/format.ts";
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
+import type { QuiltStatusTone } from "../brand/quilt-block.tsx";
 import { domainOf } from "../domains/dns-records.ts";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import {
@@ -25,10 +27,49 @@ import {
   buildSesProductionAccessTemplate,
   buildSesReadinessChecks,
   copySesRequestTemplate,
+  isSesBouncePreflightTimedOut,
+  SES_BOUNCE_PREFLIGHT_TIMEOUT_MS,
   sesAccountConsoleUrl,
   sesHealthSummary,
 } from "./ses-sandbox.ts";
-import type { SesReadinessAction } from "./ses-sandbox.ts";
+import type {
+  SesReadinessAction,
+  SesReadinessCheckStatus,
+} from "./ses-sandbox.ts";
+
+/** Tracks whether a pending SES bounce-loop preflight probe has exceeded the 5-minute auto-poll window. */
+export const useSesBouncePreflightTimedOut = (
+  bouncePreflight: SesConnection["ses"]["bouncePreflight"]
+) => {
+  const startedAtMs =
+    bouncePreflight?.status === "pending"
+      ? DateTime.toEpochMillis(bouncePreflight.startedAt)
+      : null;
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const timedOut = isSesBouncePreflightTimedOut(bouncePreflight, nowMs);
+
+  useEffect(() => {
+    if (startedAtMs === null || timedOut) {
+      return;
+    }
+
+    const remaining = Math.max(
+      0,
+      startedAtMs + SES_BOUNCE_PREFLIGHT_TIMEOUT_MS - Date.now()
+    );
+
+    const timer = setTimeout(() => {
+      setNowMs(Date.now());
+    }, remaining);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [startedAtMs, timedOut]);
+
+  return timedOut;
+};
 
 const READINESS_ACTION_CLASS =
   "inline-flex min-h-6 shrink-0 items-center rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus";
@@ -173,9 +214,11 @@ export const SesHealthAlertBanner = ({
 const SesBouncePreflightStatus = ({
   hasLiveError,
   state,
+  timedOut,
 }: {
   readonly hasLiveError: boolean;
   readonly state: SesConnection["ses"]["bouncePreflight"];
+  readonly timedOut: boolean;
 }) => {
   if (state?.status === "passed" && state.confirmedAt !== null) {
     return (
@@ -186,6 +229,30 @@ const SesBouncePreflightStatus = ({
         <p className="text-sm text-pretty text-(--mq-body)">
           AWS delivered a simulator bounce to Mailquilt’s signed SNS webhook and
           the feedback queue processed it cleanly.
+        </p>
+      </div>
+    );
+  }
+
+  if (state?.status === "pending" && timedOut) {
+    return (
+      <div className="space-y-1.5">
+        <div className="flex items-start gap-2.5 text-sm font-medium text-kumo-strong">
+          <span className="flex h-lh items-center">
+            <QuiltStatusBlock tone="warn" />
+          </span>
+          <span>No SNS bounce received after 5 minutes</span>
+        </div>
+        <p className="text-sm text-pretty text-(--mq-body)">
+          Automatic checking has paused. Confirm that your SNS subscription
+          shows Confirmed in AWS, that the topic access policy allows{" "}
+          <span className="mq-inline-mono text-kumo-strong">
+            ses.amazonaws.com
+          </span>{" "}
+          to call{" "}
+          <span className="mq-inline-mono text-kumo-strong">sns:Publish</span>,
+          and that Bounce feedback is attached to your verified identity or
+          configuration set. Then use Check status or Send again.
         </p>
       </div>
     );
@@ -255,15 +322,23 @@ export const SesBouncePreflightCard = ({
   onRefresh,
   organization,
   refreshing,
+  timedOut,
 }: {
   readonly connection: SesConnection;
   readonly onRefresh: () => void;
   readonly organization: Organization;
   readonly refreshing: boolean;
+  readonly timedOut?: boolean;
 }) => {
   const preflight = useRunSesBouncePreflight(organization.id, connection.id);
   const toasts = useConfirmationToast();
   const state = connection.ses.bouncePreflight;
+
+  const derivedTimedOut = useSesBouncePreflightTimedOut(
+    timedOut === undefined ? state : null
+  );
+
+  const isTimedOut = timedOut ?? derivedTimedOut;
 
   const handleRun = () => {
     if (preflight.isPending) {
@@ -281,7 +356,11 @@ export const SesBouncePreflightCard = ({
   };
 
   const statusContent = (
-    <SesBouncePreflightStatus hasLiveError={preflight.isError} state={state} />
+    <SesBouncePreflightStatus
+      hasLiveError={preflight.isError}
+      state={state}
+      timedOut={isTimedOut}
+    />
   );
 
   let runLabel = "Run bounce-loop test";
@@ -352,6 +431,14 @@ export const SesBouncePreflightCard = ({
 
 const COPY_RESET_MS = 2000;
 
+const READINESS_STATUS_TONE: Record<SesReadinessCheckStatus, QuiltStatusTone> =
+  {
+    error: "slot-danger",
+    loading: "slot",
+    pass: "ink",
+    warn: "slot-warn",
+  };
+
 /**
  * Interactive SES Production-Access Readiness Audit checklist and 5-part AWS
  * Support brief helper with explicit pricing and review-window guidance.
@@ -359,9 +446,11 @@ const COPY_RESET_MS = 2000;
 export const SesProductionReadinessCard = ({
   connection,
   organization,
+  preflightTimedOut = false,
 }: {
   readonly connection: SesConnection;
   readonly organization: Organization;
+  readonly preflightTimedOut?: boolean;
 }) => {
   const domains = useSendingDomains(organization.id);
   const toasts = useConfirmationToast();
@@ -377,12 +466,23 @@ export const SesProductionReadinessCard = ({
     []
   );
 
+  let domainsState: "error" | "loading" | "ready" = "loading";
+
+  if (domains.data !== undefined) {
+    domainsState = "ready";
+  } else if (domains.isError) {
+    domainsState = "error";
+  }
+
   const checks = buildSesReadinessChecks({
     connection,
     domains: domains.data,
+    domainsState,
     organization,
+    preflightTimedOut,
   });
 
+  const isProduction = connection.ses.productionAccessEnabled === true;
   const passedCount = checks.filter((item) => item.passed).length;
   const domain = domainOf(connection.from.email);
   const snsConfigured = connection.ses.snsConfirmedAt !== null;
@@ -424,6 +524,50 @@ export const SesProductionReadinessCard = ({
     }
   };
 
+  let subtitle: string;
+
+  if (domainsState === "loading") {
+    subtitle = isProduction
+      ? "Checking deliverability readiness…"
+      : "Checking readiness for AWS Trust & Safety review…";
+  } else if (domainsState === "error") {
+    subtitle =
+      "Couldn’t load sending domains — retry to complete the readiness audit.";
+  } else if (isProduction) {
+    subtitle = `${passedCount} of ${checks.length} deliverability checks ready.`;
+  } else {
+    subtitle = `${passedCount} of ${checks.length} checks ready for AWS Trust & Safety review.`;
+  }
+
+  const briefActions = (
+    <div className="flex flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
+      <Button
+        className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+        icon={copied ? CheckIcon : CopyIcon}
+        onClick={() => {
+          void handleCopy();
+        }}
+        size="base"
+        type="button"
+        variant="secondary"
+      >
+        {copied ? "Copied" : "Copy 5-part AWS brief"}
+      </Button>
+      <LinkButton
+        className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+        href={sesAccountConsoleUrl(connection.ses.region)}
+        rel="noopener noreferrer"
+        size="base"
+        target="_blank"
+        variant="secondary"
+      >
+        Open AWS console
+        <ArrowSquareOutIcon aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="sr-only"> (opens in a new tab)</span>
+      </LinkButton>
+    </div>
+  );
+
   return (
     <LayerCard aria-labelledby="ses-production-readiness-heading">
       <LayerCard.Secondary className="flex flex-wrap items-center justify-between gap-2">
@@ -434,12 +578,9 @@ export const SesProductionReadinessCard = ({
           >
             Production-access readiness audit
           </h2>
-          <p className="mt-0.5 text-sm text-kumo-subtle">
-            {passedCount} of {checks.length} checks ready for AWS Trust &amp;
-            Safety review.
-          </p>
+          <p className="mt-0.5 text-sm text-kumo-subtle">{subtitle}</p>
         </div>
-        {connection.ses.productionAccessEnabled === true ? (
+        {isProduction ? (
           <span className="inline-flex items-center gap-1.5 text-sm font-medium text-kumo-strong">
             <QuiltStatusBlock tone="ink" />
             Production access active
@@ -455,7 +596,10 @@ export const SesProductionReadinessCard = ({
             >
               <div className="flex min-w-0 flex-1 items-start gap-2.5">
                 <span className="flex h-lh items-center">
-                  <QuiltStatusBlock tone={item.passed ? "ink" : "slot-warn"} />
+                  <QuiltStatusBlock
+                    pulse={item.status === "loading"}
+                    tone={READINESS_STATUS_TONE[item.status]}
+                  />
                 </span>
                 <div className="min-w-0 space-y-0.5">
                   <p className="text-sm font-medium text-kumo-strong">
@@ -466,64 +610,81 @@ export const SesProductionReadinessCard = ({
                   </p>
                 </div>
               </div>
-              {item.action === undefined ? null : (
-                <ReadinessActionLink action={item.action} />
-              )}
+              {(() => {
+                if (item.id === "domain" && item.status === "error") {
+                  return (
+                    <BusyButton
+                      busy={domains.isFetching}
+                      busyLabel="Trying again…"
+                      className="h-8 shrink-0 max-sm:h-10 max-sm:text-base"
+                      onClick={() => {
+                        void domains.refetch();
+                      }}
+                      size="sm"
+                      type="button"
+                      variant="secondary"
+                    >
+                      Try again
+                    </BusyButton>
+                  );
+                }
+
+                if (item.action !== undefined) {
+                  return <ReadinessActionLink action={item.action} />;
+                }
+
+                return null;
+              })()}
             </li>
           ))}
         </ul>
 
-        <div className="rounded-lg border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-3 text-sm leading-5 text-(--mq-warning-text)">
-          <p className="font-medium">
-            Watch AWS’s $0.16/1k Essentials pricing default and 96-hour review
-            window
-          </p>
-          <p className="mt-1 text-pretty">
-            AWS defaults new SES production requests to SES Essentials ($0.16
-            per 1,000 emails). Choose À-la-carte ($0.10 per 1,000 emails) if you
-            do not need AWS Virtual Deliverability Manager, and plan for up to
-            96 hours for AWS Trust &amp; Safety to approve your request.
-          </p>
-        </div>
+        {isProduction ? (
+          <details className="border-t border-kumo-hairline pt-4">
+            <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center rounded-sm text-sm font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-4 hover:text-kumo-strong hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
+              Preview 5-part AWS brief (for another region)
+            </summary>
+            <div className="mt-3 flex flex-col gap-3">
+              <p className="text-sm text-pretty text-kumo-subtle">
+                Production access is already active in {connection.ses.region}.
+                If you request access in another AWS region, switch AWS’s
+                $0.16/1k Essentials default to À-la-carte ($0.10/1k) if you do
+                not need VDM, and allow up to 96 hours for review.
+              </p>
+              {briefActions}
+              <pre className="overflow-x-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
+                {template}
+              </pre>
+            </div>
+          </details>
+        ) : (
+          <>
+            <div className="rounded-lg border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-3 text-sm leading-5 text-(--mq-warning-text)">
+              <p className="font-medium">
+                Watch AWS’s $0.16/1k Essentials pricing default and 96-hour
+                review window
+              </p>
+              <p className="mt-1 text-pretty">
+                AWS defaults new SES production requests to SES Essentials
+                ($0.16 per 1,000 emails). Choose À-la-carte ($0.10 per 1,000
+                emails) if you do not need AWS Virtual Deliverability Manager,
+                and plan for up to 96 hours for AWS Trust &amp; Safety to
+                approve your request.
+              </p>
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
-          <Button
-            className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center"
-            icon={copied ? CheckIcon : CopyIcon}
-            onClick={() => {
-              void handleCopy();
-            }}
-            size="base"
-            type="button"
-            variant="secondary"
-          >
-            {copied ? "Copied" : "Copy 5-part AWS brief"}
-          </Button>
-          <LinkButton
-            className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center"
-            href={sesAccountConsoleUrl(connection.ses.region)}
-            rel="noopener noreferrer"
-            size="base"
-            target="_blank"
-            variant="secondary"
-          >
-            Open AWS console
-            <ArrowSquareOutIcon
-              aria-hidden="true"
-              className="size-3.5 shrink-0"
-            />
-            <span className="sr-only"> (opens in a new tab)</span>
-          </LinkButton>
-        </div>
+            {briefActions}
 
-        <details>
-          <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
-            Preview 5-part AWS brief
-          </summary>
-          <pre className="mt-3 overflow-x-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
-            {template}
-          </pre>
-        </details>
+            <details>
+              <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
+                Preview 5-part AWS brief
+              </summary>
+              <pre className="mt-3 overflow-x-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
+                {template}
+              </pre>
+            </details>
+          </>
+        )}
       </LayerCard.Primary>
     </LayerCard>
   );

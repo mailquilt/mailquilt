@@ -12,10 +12,13 @@ import {
 import { server } from "../test-setup.ts";
 import { BouncesPage } from "./bounces-page.tsx";
 import { ProvidersPage } from "./providers-page.tsx";
+import { SesProductionReadinessCard } from "./ses-readiness.tsx";
 import {
   buildSesProductionAccessTemplate,
   buildSesReadinessChecks,
+  isSesBouncePreflightTimedOut,
   isSesHealthDegraded,
+  SES_BOUNCE_PREFLIGHT_TIMEOUT_MS,
   sesHealthSummary,
 } from "./ses-sandbox.ts";
 import {
@@ -294,5 +297,244 @@ describe("SES health alerts and bounce-loop preflight UI", () => {
     });
 
     await screen.findByText("Waiting for AWS SNS bounce notification…");
+  });
+
+  it("shows a neutral loading line while sending domains load without false missing-domain warnings", async () => {
+    const sesConn = decodeSes(
+      makeSesConnection({
+        name: "SES Sandbox",
+        ses: {
+          productionAccessEnabled: false,
+          region: "us-east-1",
+          snsConfirmedAt: "2026-12-26T09:00:00.000Z",
+        },
+      })
+    );
+
+    const pendingDomains = Promise.withResolvers<Response>();
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(SENDING_DOMAINS_API, () => pendingDomains.promise)
+    );
+
+    renderWithOrganizations(
+      <SesProductionReadinessCard
+        connection={sesConn}
+        organization={organization}
+      />
+    );
+
+    await screen.findByText("Checking your sending domains…");
+
+    expect({
+      hasAddDomain: document.body.textContent?.includes("Add acme.example"),
+      hasCountLine: document.body.textContent?.includes("of 4 checks ready"),
+      hasLoadingSubtitle: document.body.textContent?.includes(
+        "Checking readiness for AWS Trust & Safety review…"
+      ),
+    }).toStrictEqual({
+      hasAddDomain: false,
+      hasCountLine: false,
+      hasLoadingSubtitle: true,
+    });
+
+    pendingDomains.resolve(HttpResponse.json([READY_DOMAIN]));
+    await screen.findByText("acme.example passes DKIM and DMARC checks.");
+  });
+
+  it("shows a retryable error state when sending domains fail to load without false missing-domain warnings", async () => {
+    const sesConn = decodeSes(
+      makeSesConnection({
+        name: "SES Sandbox",
+        ses: {
+          productionAccessEnabled: false,
+          region: "us-east-1",
+          snsConfirmedAt: "2026-12-26T09:00:00.000Z",
+        },
+      })
+    );
+
+    let domainAttempts = 0;
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(SENDING_DOMAINS_API, () => {
+        domainAttempts += 1;
+
+        if (domainAttempts === 1) {
+          return HttpResponse.json(
+            { _tag: "InsufficientRole", message: "Forbidden" },
+            { status: 403 }
+          );
+        }
+
+        return HttpResponse.json([READY_DOMAIN]);
+      })
+    );
+
+    renderWithOrganizations(
+      <SesProductionReadinessCard
+        connection={sesConn}
+        organization={organization}
+      />
+    );
+
+    await screen.findByText(
+      "Couldn’t load sending domains. Try again to check DKIM and DMARC."
+    );
+
+    expect({
+      hasAddDomain: document.body.textContent?.includes("Add acme.example"),
+      hasCountLine: document.body.textContent?.includes("of 4 checks ready"),
+    }).toStrictEqual({
+      hasAddDomain: false,
+      hasCountLine: false,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await screen.findByText("acme.example passes DKIM and DMARC checks.");
+    expect(domainAttempts).toBe(2);
+  });
+
+  it("shows a calm timed-out troubleshooting state when pending bounce-loop preflight exceeds 5 minutes while keeping Check status and Send again", async () => {
+    const staleStartedAt = new Date(
+      Date.now() - SES_BOUNCE_PREFLIGHT_TIMEOUT_MS - 60_000
+    ).toISOString();
+
+    const stalePendingConn = makeSesConnection({
+      name: "SES Stale",
+      ses: {
+        bouncePreflight: {
+          confirmedAt: null,
+          startedAt: staleStartedAt,
+          status: "pending",
+        },
+        productionAccessEnabled: false,
+        region: "us-east-1",
+        snsConfirmedAt: "2026-12-26T09:00:00.000Z",
+      },
+    });
+
+    const decodedStale = decodeSes(stalePendingConn);
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(CONNECTIONS_API, () => HttpResponse.json([stalePendingConn])),
+      http.get(SENDING_DOMAINS_API, () => HttpResponse.json([READY_DOMAIN])),
+      http.get(SES_ADDRESS_API, () =>
+        HttpResponse.json({
+          url: "https://mail.acme.example/api/webhooks/ses?token=1.abc.def",
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <BouncesPage
+        organization={organization}
+        providerConnectionId={decodedStale.id}
+      />
+    );
+
+    await screen.findByText("No SNS bounce received after 5 minutes");
+
+    expect({
+      hasCheckStatus:
+        screen.queryByRole("button", { name: "Check status" }) !== null,
+      hasSendAgain:
+        screen.queryByRole("button", { name: "Send again" }) !== null,
+      hasWaitingLine:
+        screen.queryByText("Waiting for AWS SNS bounce notification…") !== null,
+      timedOutHelper: isSesBouncePreflightTimedOut(
+        decodedStale.ses.bouncePreflight
+      ),
+    }).toStrictEqual({
+      hasCheckStatus: true,
+      hasSendAgain: true,
+      hasWaitingLine: false,
+      timedOutHelper: true,
+    });
+  });
+
+  it("invalidates provider connections and clears stale verified UI when a preflight re-run fails", async () => {
+    const verifiedConn = makeSesConnection({
+      name: "SES Verified",
+      ses: {
+        bouncePreflight: {
+          confirmedAt: "2026-12-26T10:05:00.000Z",
+          startedAt: "2026-12-26T10:00:00.000Z",
+          status: "passed",
+        },
+        productionAccessEnabled: true,
+        region: "us-east-1",
+        snsConfirmedAt: "2026-12-26T09:00:00.000Z",
+      },
+    });
+
+    const failedConn = {
+      ...verifiedConn,
+      ses: {
+        ...verifiedConn.ses,
+        bouncePreflight: {
+          confirmedAt: null,
+          startedAt: "2026-12-26T11:00:00.000Z",
+          status: "failed" as const,
+        },
+      },
+    };
+
+    let currentConn = verifiedConn;
+
+    server.use(
+      organizationsHandler([ACME]),
+      http.get(CONNECTIONS_API, () => HttpResponse.json([currentConn])),
+      http.get(SENDING_DOMAINS_API, () => HttpResponse.json([READY_DOMAIN])),
+      http.get(SES_ADDRESS_API, () =>
+        HttpResponse.json({
+          url: "https://mail.acme.example/api/webhooks/ses?token=1.abc.def",
+        })
+      ),
+      http.post(SES_PREFLIGHT_API, () => {
+        currentConn = failedConn;
+
+        return HttpResponse.json(
+          {
+            _tag: "SendFailed",
+            detail: "Identity not verified in SES",
+            reason: "rejected",
+          },
+          { status: 502 }
+        );
+      })
+    );
+
+    renderWithOrganizations(
+      <BouncesPage
+        organization={organization}
+        providerConnectionId={decodeSes(verifiedConn).id}
+      />
+    );
+
+    await screen.findByText(/Bounce-loop preflight verified on/u);
+
+    expect(
+      screen.queryByText(
+        "Watch AWS’s $0.16/1k Essentials pricing default and 96-hour review window"
+      )
+    ).toBeNull();
+    expect(
+      screen.getByText("Preview 5-part AWS brief (for another region)")
+    ).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run again" }));
+
+    await screen.findByText("Identity not verified in SES");
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText(/Bounce-loop preflight verified on/u)
+      ).toBeNull();
+    });
   });
 });

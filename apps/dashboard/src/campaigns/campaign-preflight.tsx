@@ -651,7 +651,7 @@ const buildSesSandboxCheck = ({
       {
         domain,
         kind: "copy-ses-template",
-        label: "Copy AWS request template",
+        label: "Copy 5-part AWS brief",
         organizationName: organization.name,
         region,
         snsConfigured,

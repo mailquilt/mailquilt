@@ -3,9 +3,7 @@
   "version": "10",
   "dialect": "postgres",
   "id": "2b44757b-d743-4cbe-b0f8-aa7f67130d94",
-  "prevIds": [
-    "2f0ee7a0-6cad-47f1-8120-8163171e0a13"
-  ],
+  "prevIds": ["2f0ee7a0-6cad-47f1-8120-8163171e0a13"],
   "footprints": [
     {
       "statementType": "add_column",
@@ -20,10 +18,7 @@
         "n|col|public.provider_connections.ses_enforcement_status",
         "e|col|public.provider_connections.ses_enforcement_status"
       ],
-      "reads": [
-        "n|tbl|public.provider_connections",
-        "n|sch|public"
-      ]
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
     },
     {
       "statementType": "add_column",
@@ -38,10 +33,7 @@
         "n|col|public.provider_connections.ses_sending_enabled",
         "e|col|public.provider_connections.ses_sending_enabled"
       ],
-      "reads": [
-        "n|tbl|public.provider_connections",
-        "n|sch|public"
-      ]
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
     },
     {
       "statementType": "add_column",
@@ -56,10 +48,7 @@
         "n|col|public.provider_connections.ses_health_checked_at",
         "e|col|public.provider_connections.ses_health_checked_at"
       ],
-      "reads": [
-        "n|tbl|public.provider_connections",
-        "n|sch|public"
-      ]
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
     },
     {
       "statementType": "add_column",
@@ -74,10 +63,7 @@
         "n|col|public.provider_connections.ses_health_alerted_status",
         "e|col|public.provider_connections.ses_health_alerted_status"
       ],
-      "reads": [
-        "n|tbl|public.provider_connections",
-        "n|sch|public"
-      ]
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
     },
     {
       "statementType": "add_column",
@@ -92,10 +78,7 @@
         "n|col|public.provider_connections.ses_bounce_preflight_status",
         "e|col|public.provider_connections.ses_bounce_preflight_status"
       ],
-      "reads": [
-        "n|tbl|public.provider_connections",
-        "n|sch|public"
-      ]
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
     },
     {
       "statementType": "add_column",
@@ -110,10 +93,7 @@
         "n|col|public.provider_connections.ses_bounce_preflight_message_id",
         "e|col|public.provider_connections.ses_bounce_preflight_message_id"
       ],
-      "reads": [
-        "n|tbl|public.provider_connections",
-        "n|sch|public"
-      ]
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
     },
     {
       "statementType": "add_column",
@@ -128,10 +108,7 @@
         "n|col|public.provider_connections.ses_bounce_preflight_started_at",
         "e|col|public.provider_connections.ses_bounce_preflight_started_at"
       ],
-      "reads": [
-        "n|tbl|public.provider_connections",
-        "n|sch|public"
-      ]
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
     },
     {
       "statementType": "add_column",
@@ -146,10 +123,7 @@
         "n|col|public.provider_connections.ses_bounce_preflight_confirmed_at",
         "e|col|public.provider_connections.ses_bounce_preflight_confirmed_at"
       ],
-      "reads": [
-        "n|tbl|public.provider_connections",
-        "n|sch|public"
-      ]
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
     },
     {
       "statementType": "create_index",
@@ -195,11 +169,7 @@
     },
     {
       "statementType": "add_check",
-      "statementTarget": [
-        "table",
-        "public",
-        "provider_connections"
-      ],
+      "statementTarget": ["table", "public", "provider_connections"],
       "writes": [
         "s|ck|public.provider_connections.provider_connections_ses_enforcement_status_check",
         "n|ck|public.provider_connections.provider_connections_ses_enforcement_status_check",
@@ -215,11 +185,7 @@
     },
     {
       "statementType": "add_check",
-      "statementTarget": [
-        "table",
-        "public",
-        "provider_connections"
-      ],
+      "statementTarget": ["table", "public", "provider_connections"],
       "writes": [
         "s|ck|public.provider_connections.provider_connections_ses_health_alerted_status_check",
         "n|ck|public.provider_connections.provider_connections_ses_health_alerted_status_check",
@@ -235,11 +201,7 @@
     },
     {
       "statementType": "add_check",
-      "statementTarget": [
-        "table",
-        "public",
-        "provider_connections"
-      ],
+      "statementTarget": ["table", "public", "provider_connections"],
       "writes": [
         "s|ck|public.provider_connections.provider_connections_ses_health_provider_check",
         "n|ck|public.provider_connections.provider_connections_ses_health_provider_check",
@@ -256,11 +218,7 @@
     },
     {
       "statementType": "add_check",
-      "statementTarget": [
-        "table",
-        "public",
-        "provider_connections"
-      ],
+      "statementTarget": ["table", "public", "provider_connections"],
       "writes": [
         "s|ck|public.provider_connections.provider_connections_ses_bounce_preflight_status_check",
         "n|ck|public.provider_connections.provider_connections_ses_bounce_preflight_status_check",
@@ -276,11 +234,7 @@
     },
     {
       "statementType": "add_check",
-      "statementTarget": [
-        "table",
-        "public",
-        "provider_connections"
-      ],
+      "statementTarget": ["table", "public", "provider_connections"],
       "writes": [
         "s|ck|public.provider_connections.provider_connections_ses_bounce_preflight_pair_check",
         "n|ck|public.provider_connections.provider_connections_ses_bounce_preflight_pair_check",
@@ -297,11 +251,7 @@
     },
     {
       "statementType": "add_check",
-      "statementTarget": [
-        "table",
-        "public",
-        "provider_connections"
-      ],
+      "statementTarget": ["table", "public", "provider_connections"],
       "writes": [
         "s|ck|public.provider_connections.provider_connections_ses_bounce_preflight_provider_check",
         "n|ck|public.provider_connections.provider_connections_ses_bounce_preflight_provider_check",

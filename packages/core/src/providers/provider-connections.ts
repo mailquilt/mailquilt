@@ -559,6 +559,16 @@ export class ProviderConnections extends Context.Service<
       CurrentOrganization
     >;
     /**
+     * Stamps `ses_health_checked_at` without modifying existing enforcement,
+     * sending-enabled, production-access, or alert-deduplication state so
+     * unpollable SES connections (e.g. send-only IAM keys or unreadable
+     * credentials) rotate cleanly to the back of the hourly poll queue.
+     */
+    readonly touchSesHealthCheckedAt?: (
+      id: ProviderConnectionId,
+      checkedAt: DateTime.Utc
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
      * Records that a guided SES bounce-loop simulator preflight probe was
      * submitted to SES and is waiting for the resulting SNS bounce.
      */

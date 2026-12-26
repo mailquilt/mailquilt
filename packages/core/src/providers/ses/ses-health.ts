@@ -37,12 +37,12 @@ const sesHealthAlertKeyFor = (
     return "SHUTDOWN" as const;
   }
 
-  if (enforcementStatus === "PROBATION") {
-    return "PROBATION" as const;
-  }
-
   if (sendingEnabled === false) {
     return "SENDING_DISABLED" as const;
+  }
+
+  if (enforcementStatus === "PROBATION") {
+    return "PROBATION" as const;
   }
 
   return null;
@@ -111,23 +111,37 @@ export const pollSesAccountHealth = (
     const opened = yield* connections
       .withCredentials(providerConnectionId)
       .pipe(
-        Effect.map((value) => Option.some(value)),
+        Effect.map((value) => ({ _tag: "opened" as const, value })),
         Effect.catchTags({
           CredentialsUnreadable: () =>
             Effect.logWarning(
               "Skipped SES account health poll because credentials could not be opened",
               { providerConnectionId }
-            ).pipe(Effect.as(Option.none())),
-          ProviderConnectionNotFound: () => Effect.succeed(Option.none()),
+            ).pipe(Effect.as({ _tag: "unreadable" as const })),
+          ProviderConnectionNotFound: () =>
+            Effect.succeed({ _tag: "not-found" as const }),
         })
       );
 
-    if (Option.isNone(opened) || opened.value.provider !== "ses") {
+    if (opened._tag === "not-found") {
+      return;
+    }
+
+    const now = yield* DateTime.now;
+
+    if (opened._tag === "unreadable") {
+      if (connections.touchSesHealthCheckedAt !== undefined) {
+        yield* connections.touchSesHealthCheckedAt(providerConnectionId, now);
+      }
+
+      return;
+    }
+
+    if (opened.value.provider !== "ses") {
       return;
     }
 
     const ses = yield* SesProvider;
-    const now = yield* DateTime.now;
 
     if (ses.accountHealth === undefined) {
       return;
@@ -139,6 +153,10 @@ export const pollSesAccountHealth = (
     });
 
     if (Option.isNone(snapshot)) {
+      if (connections.touchSesHealthCheckedAt !== undefined) {
+        yield* connections.touchSesHealthCheckedAt(providerConnectionId, now);
+      }
+
       return;
     }
 
