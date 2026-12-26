@@ -1,12 +1,53 @@
+import { MailquiltApi } from "@repo/contract";
 import { OrganizationIdSchema } from "@repo/domain";
-import { Stream } from "effect";
+import { ByteSize, Predicate, Schema, Stream } from "effect";
+import type { SchemaAST } from "effect";
+import { HttpApiError } from "effect/http-api";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { callApi } from "./api.ts";
+import { callApi, TERMINAL_CLIENT_ERROR_TAGS } from "./api.ts";
 import { server } from "./test-setup.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
+
+const extractSchemaTag = (ast: SchemaAST.AST) => {
+  const sentinels = ast.annotations?.["~sentinels"];
+
+  if (Array.isArray(sentinels)) {
+    const match = sentinels.find(
+      (entry): entry is { readonly key: string; readonly literal: string } =>
+        Predicate.isObject(entry) &&
+        Predicate.hasProperty(entry, "key") &&
+        entry.key === "_tag" &&
+        Predicate.hasProperty(entry, "literal") &&
+        Predicate.isString(entry.literal)
+    );
+
+    if (match !== undefined) {
+      return match.literal;
+    }
+  }
+
+  return Predicate.isString(ast.annotations?.identifier)
+    ? ast.annotations.identifier
+    : undefined;
+};
+
+const extractHttpApiStatus = (ast: SchemaAST.AST) => {
+  if (Predicate.isNumber(ast.annotations?.httpApiStatus)) {
+    return ast.annotations.httpApiStatus;
+  }
+
+  if (Predicate.isNumber(ast.context?.annotations?.httpApiStatus)) {
+    return ast.context.annotations.httpApiStatus;
+  }
+
+  return 500;
+};
+
+const isTerminalClientStatus = (status: number) =>
+  status >= 400 && status < 500 && status !== 408;
 
 const UPLOADED_JOB = {
   completedAt: null,
@@ -82,5 +123,72 @@ describe("dashboard API client", () => {
     expect(init?.body).toBeInstanceOf(Uint8Array);
     expect(init?.body).not.toBeInstanceOf(ReadableStream);
     expect(init !== undefined && "duplex" in init).toBeFalsy();
+  });
+
+  it("keeps TERMINAL_CLIENT_ERROR_TAGS in exact parity with all 4xx (excluding 408) contract and HttpApiError tags", () => {
+    const contract4xxTags = new Set<string>();
+    const contract5xxTags = new Set<string>();
+
+    for (const group of Object.values(MailquiltApi.groups)) {
+      for (const endpoint of Object.values(group.endpoints)) {
+        for (const schema of endpoint.error) {
+          const tag = extractSchemaTag(schema.ast);
+          const status = extractHttpApiStatus(schema.ast);
+
+          if (tag === undefined) {
+            continue;
+          }
+
+          if (isTerminalClientStatus(status)) {
+            contract4xxTags.add(tag);
+          } else if (status >= 500) {
+            contract5xxTags.add(tag);
+          }
+        }
+      }
+    }
+
+    const builtIn4xxTags = new Set<string>([
+      new HttpApiError.HttpApiPayloadTooLarge({
+        limit: "maxBytes",
+        size: ByteSize.bytes(0),
+      })._tag,
+    ]);
+
+    for (const candidate of Object.values(HttpApiError)) {
+      if (!Schema.isSchema(candidate)) {
+        continue;
+      }
+
+      const status = extractHttpApiStatus(candidate.ast);
+      const tag = extractSchemaTag(candidate.ast);
+
+      if (tag !== undefined && isTerminalClientStatus(status)) {
+        builtIn4xxTags.add(tag);
+      }
+    }
+
+    const expectedTerminalTags = new Set([
+      ...contract4xxTags,
+      ...builtIn4xxTags,
+    ]);
+
+    const missingTags = [...expectedTerminalTags].filter(
+      (tag) => !TERMINAL_CLIENT_ERROR_TAGS.has(tag)
+    );
+
+    const staleOrUnexpectedTags = [...TERMINAL_CLIENT_ERROR_TAGS].filter(
+      (tag) => !expectedTerminalTags.has(tag)
+    );
+
+    const leakedServerTags = [...contract5xxTags].filter((tag) =>
+      TERMINAL_CLIENT_ERROR_TAGS.has(tag)
+    );
+
+    expect(contract4xxTags.size).toBeGreaterThan(0);
+    expect(contract5xxTags.size).toBeGreaterThan(0);
+    expect(missingTags).toStrictEqual([]);
+    expect(staleOrUnexpectedTags).toStrictEqual([]);
+    expect(leakedServerTags).toStrictEqual([]);
   });
 });

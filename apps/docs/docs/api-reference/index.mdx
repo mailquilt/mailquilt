@@ -295,7 +295,7 @@ CAMPAIGN_ID=$(curl -sS -X POST "$MQ_BASE/campaigns" \
     "subject": "December product update",
     "from": { "email": "news@yourdomain.com", "name": "Acme" },
     "listIds": ["lst_..."],
-    "providerConnectionId": "pvc_...",
+    "providerConnectionId": "pcn_...",
     "html": "<p>Hi {{ first_name | \"there\" }}, here is what shipped this month.</p>",
     "trackOpens": true,
     "trackClicks": true

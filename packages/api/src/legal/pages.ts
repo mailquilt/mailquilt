@@ -308,9 +308,19 @@ export const renderDpaPage = (footer?: PublicPageFooter) =>
               h(
                 "td",
                 null,
-                "Organization security event log, double opt-in confirmation delivery logs, Contact import skipped rows, and billing webhook deduplication records"
+                "Organization security event log, double opt-in confirmation delivery logs and deduplication claims, Contact import skipped rows, and billing webhook deduplication records"
               ),
               h("td", null, "90 days, pruned daily.")
+            ),
+            h(
+              "tr",
+              null,
+              h(
+                "td",
+                null,
+                "Expired authentication sessions and verification tokens"
+              ),
+              h("td", null, "Until expiration, pruned daily once expired.")
             ),
             h(
               "tr",
