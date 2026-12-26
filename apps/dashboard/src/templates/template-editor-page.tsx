@@ -21,8 +21,15 @@ import type {
 } from "@mailquilt/editor";
 import "@mailquilt/editor/react";
 import {
+  campaignHtmlBytes,
   CampaignSubject,
+  estimateDeliveredEmailSize,
+  GMAIL_CLIP_LIMIT_BYTES,
+  lintAppleIntelligenceOpening,
+  MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
+  MAX_TEMPLATE_SOURCE_BYTES,
+  MAX_TEMPLATE_TEXT_BYTES,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
   TemplateDocument,
@@ -30,6 +37,8 @@ import {
   TemplateIdSchema,
   TemplateName,
   templateContentBytes,
+  templateDocumentBytes,
+  utf8ByteLength,
 } from "@repo/domain";
 import type {
   Organization,
@@ -54,6 +63,7 @@ import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useContactFields } from "../audience/audience-api.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { AppleLintNotice } from "../campaigns/apple-lint-notice.tsx";
 import { useContactPicker } from "../campaigns/campaign-contact-picker.ts";
 import {
   appendPreviewFooter,
@@ -65,6 +75,10 @@ import type {
   PreviewTheme,
   PreviewViewport,
 } from "../campaigns/campaign-preview.tsx";
+import {
+  EmailClipMeter,
+  formatClipKiB,
+} from "../campaigns/email-clip-meter.tsx";
 import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
@@ -136,7 +150,11 @@ const decodeTemplateDraft = Schema.decodeUnknownResult(TemplateDraft);
 const schemaErrorMessage = (error: Schema.SchemaError) =>
   error.message.split("\n")[0] ?? error.message;
 
+const MAX_HTML_KB = Math.floor(MAX_CAMPAIGN_HTML_BYTES / 1024);
+const MAX_SOURCE_KB = Math.floor(MAX_TEMPLATE_SOURCE_BYTES / 1024);
+const MAX_TEXT_KB = Math.floor(MAX_TEMPLATE_TEXT_BYTES / 1024);
 const MAX_TEMPLATE_KB = Math.floor(MAX_TEMPLATE_CONTENT_BYTES / 1024);
+const GMAIL_CLIP_KB = Math.round(GMAIL_CLIP_LIMIT_BYTES / 1024);
 
 const NEAR_LIMIT_THRESHOLD = MAX_TEMPLATE_CONTENT_BYTES * 0.85;
 
@@ -166,29 +184,31 @@ const EDITOR_STRINGS: MailquiltStrings = {
 
 const budgetTooltip = (format: TemplateFormat, mjmlHasError: boolean) => {
   if (format === "visual") {
-    return `Combined document, HTML, and plain text size limit (${MAX_TEMPLATE_KB} KB).`;
+    return `HTML up to ${MAX_HTML_KB} KB, visual document up to ${MAX_SOURCE_KB} KB, combined up to ${MAX_TEMPLATE_KB} KB.`;
   }
 
   if (format === "mjml") {
     return mjmlHasError
-      ? `MJML source size (${MAX_TEMPLATE_KB} KB limit; compiled HTML and plain text excluded until MJML compiles).`
-      : `Combined MJML source, compiled HTML, and estimated plain text size limit (${MAX_TEMPLATE_KB} KB).`;
+      ? `MJML source up to ${MAX_SOURCE_KB} KB (${MAX_TEMPLATE_KB} KB combined; compiled HTML excluded until MJML compiles).`
+      : `MJML source up to ${MAX_SOURCE_KB} KB, compiled HTML up to ${MAX_HTML_KB} KB, combined up to ${MAX_TEMPLATE_KB} KB.`;
   }
 
-  return `Combined HTML and estimated plain text size limit (${MAX_TEMPLATE_KB} KB).`;
+  return `HTML up to ${MAX_HTML_KB} KB, combined HTML and plain text up to ${MAX_TEMPLATE_KB} KB.`;
 };
 
 const TemplateBudgetIndicator = ({
   bytes,
   format,
   mjmlHasError,
+  overCap,
 }: {
   readonly bytes: number;
   readonly format: TemplateFormat;
   readonly mjmlHasError: boolean;
+  readonly overCap: boolean;
 }) => {
   const descriptionId = useId();
-  const overLimit = bytes > MAX_TEMPLATE_CONTENT_BYTES;
+  const overLimit = overCap || bytes > MAX_TEMPLATE_CONTENT_BYTES;
   const nearLimit = !overLimit && bytes >= NEAR_LIMIT_THRESHOLD;
   const explanation = budgetTooltip(format, mjmlHasError);
 
@@ -218,8 +238,9 @@ const TemplateBudgetIndicator = ({
 };
 
 /**
- * Custom Check Mode rule flagging visual templates whose combined serialized
- * document, HTML, and plain text exceed Mailquilt's 60 KB API limit.
+ * Custom Check Mode rule flagging visual templates that exceed Mailquilt's
+ * decoupled rendered HTML (256 KB), visual document (512 KB), plain text
+ * (256 KB), or combined (900 KB) limits.
  */
 export const checkTemplateContentBudget: CheckRule = ({
   document,
@@ -227,12 +248,52 @@ export const checkTemplateContentBudget: CheckRule = ({
   text,
 }) => {
   const rawDocument = decodeRawDocumentRecord(document);
+  const decodedDoc = Option.isSome(rawDocument) ? rawDocument.value : undefined;
+  const htmlBytes = campaignHtmlBytes(html);
+
+  const docBytes =
+    decodedDoc === undefined ? 0 : templateDocumentBytes(decodedDoc);
+
+  const textBytes = text === undefined ? 0 : utf8ByteLength(text);
 
   const bytes = templateContentBytes({
-    document: Option.isSome(rawDocument) ? rawDocument.value : undefined,
+    document: decodedDoc,
     html,
     text,
   });
+
+  if (htmlBytes > MAX_CAMPAIGN_HTML_BYTES) {
+    return [
+      {
+        code: "mailquilt-template-html-size",
+        message: `Rendered email HTML is ${formatClipKiB(htmlBytes)}. Mailquilt email HTML must stay under ${MAX_HTML_KB} KB to save.`,
+        severity: "problem",
+        title: `Email HTML exceeds ${MAX_HTML_KB} KB limit`,
+      },
+    ];
+  }
+
+  if (docBytes > MAX_TEMPLATE_SOURCE_BYTES) {
+    return [
+      {
+        code: "mailquilt-template-document-size",
+        message: `Visual editor document is ${formatClipKiB(docBytes)}. Template source must stay under ${MAX_SOURCE_KB} KB to save.`,
+        severity: "problem",
+        title: `Template document exceeds ${MAX_SOURCE_KB} KB limit`,
+      },
+    ];
+  }
+
+  if (textBytes > MAX_TEMPLATE_TEXT_BYTES) {
+    return [
+      {
+        code: "mailquilt-template-text-size",
+        message: `Plain-text content is ${formatClipKiB(textBytes)}. Plain text must stay under ${MAX_TEXT_KB} KB to save.`,
+        severity: "problem",
+        title: `Plain text exceeds ${MAX_TEXT_KB} KB limit`,
+      },
+    ];
+  }
 
   if (bytes <= MAX_TEMPLATE_CONTENT_BYTES) {
     return [];
@@ -250,7 +311,62 @@ export const checkTemplateContentBudget: CheckRule = ({
   ];
 };
 
-const TEMPLATE_CHECK_RULES: readonly CheckRule[] = [checkTemplateContentBudget];
+const checkGmailClipRisk: CheckRule = ({ html }) => {
+  if (html.trim() === "") {
+    return [];
+  }
+
+  const estimate = estimateDeliveredEmailSize({
+    html,
+    trackClicks: true,
+    trackOpens: true,
+  });
+
+  if (estimate.status === "ok") {
+    return [];
+  }
+
+  const sizeLabel = formatClipKiB(estimate.totalBytes);
+
+  const trackingNote =
+    estimate.clickTrackingDeltaBytes > 0
+      ? ` With click tracking across ${estimate.trackedLinkCount} ${estimate.trackedLinkCount === 1 ? "link" : "links"} (+${formatClipKiB(estimate.clickTrackingDeltaBytes)}), delivered HTML is estimated at ~${sizeLabel}.`
+      : ` Estimated delivered HTML is ~${sizeLabel}.`;
+
+  if (estimate.status === "clipping") {
+    return [
+      {
+        code: "mailquilt-gmail-clip",
+        message: `Gmail clips messages over ${GMAIL_CLIP_KB} KB and hides footers and unsubscribe links.${trackingNote}`,
+        severity: "advisory",
+        title: `Gmail will clip this email (~${sizeLabel})`,
+      },
+    ];
+  }
+
+  return [
+    {
+      code: "mailquilt-gmail-clip",
+      message: `Gmail clips messages over ${GMAIL_CLIP_KB} KB and hides footers and unsubscribe links.${trackingNote}`,
+      severity: "advisory",
+      title: `Approaching Gmail’s ${GMAIL_CLIP_KB} KB clip limit (~${sizeLabel})`,
+    },
+  ];
+};
+
+const checkAppleIntelligenceOpening: CheckRule = ({ html }) =>
+  lintAppleIntelligenceOpening(html).map((warning) => ({
+    code: warning.code,
+    message: warning.message,
+    severity: "advisory" as const,
+    title: warning.title,
+  }));
+
+export const TEMPLATE_CHECK_RULES: readonly CheckRule[] = [
+  checkTemplateContentBudget,
+  checkGmailClipRisk,
+  checkAppleIntelligenceOpening,
+];
 
 const readMode = () => {
   if (typeof document === "undefined") {
@@ -610,6 +726,37 @@ const MjmlWarningsBanner = ({
   );
 };
 
+const CodeTemplateAdvisoryNotices = ({
+  format,
+  html,
+  mjmlError,
+  organization,
+  publicPagesOrigin,
+}: {
+  readonly format: "html" | "mjml";
+  readonly html: string;
+  readonly mjmlError: string | null;
+  readonly organization: Organization;
+  readonly publicPagesOrigin?: string | null;
+}) => {
+  if (format === "mjml" && mjmlError !== null) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <EmailClipMeter
+        html={html}
+        organization={organization}
+        publicPagesOrigin={publicPagesOrigin}
+        trackClicks
+        trackOpens
+      />
+      <AppleLintNotice html={html} />
+    </div>
+  );
+};
+
 const CodeTemplatePane = ({
   compiledMjmlHtml,
   format,
@@ -621,6 +768,7 @@ const CodeTemplatePane = ({
   onChangeHtml,
   onChangeMjml,
   organization,
+  publicPagesOrigin,
   subject,
   uploadImage,
 }: {
@@ -634,6 +782,7 @@ const CodeTemplatePane = ({
   readonly onChangeHtml: (value: string) => void;
   readonly onChangeMjml: (value: string) => void;
   readonly organization: Organization;
+  readonly publicPagesOrigin?: string | null;
   readonly subject: string;
   readonly uploadImage:
     | ((
@@ -885,6 +1034,13 @@ const CodeTemplatePane = ({
             ref={codeTextareaRef}
             spellCheck={false}
             value={activeSource}
+          />
+          <CodeTemplateAdvisoryNotices
+            format={format}
+            html={rawPreviewHtml}
+            mjmlError={mjmlError}
+            organization={organization}
+            publicPagesOrigin={publicPagesOrigin}
           />
         </div>
         <div className="flex min-h-0 flex-col gap-2">
@@ -1274,6 +1430,7 @@ const StudioTopBar = ({
   onChangeName,
   onChangeSubject,
   onSave,
+  overCap,
   savedId,
   saving,
   subject,
@@ -1287,6 +1444,7 @@ const StudioTopBar = ({
   readonly onChangeName: (value: string) => void;
   readonly onChangeSubject: (value: string) => void;
   readonly onSave: () => void;
+  readonly overCap: boolean;
   readonly savedId: TemplateId | null;
   readonly saving: boolean;
   readonly subject: string;
@@ -1384,7 +1542,7 @@ const StudioTopBar = ({
                 tags={mergeTags}
                 targetLabel="subject"
                 targetRef={subjectInputRef}
-                triggerClassName="max-sm:h-11 pointer-coarse:h-11"
+                triggerClassName="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
               />
             </div>
           </div>
@@ -1407,6 +1565,7 @@ const StudioTopBar = ({
                 bytes={contentBytes}
                 format={format}
                 mjmlHasError={mjmlHasError}
+                overCap={overCap}
               />
               <FormatSwitcher
                 format={format}
@@ -1550,31 +1709,71 @@ const useTemplateBudgetBytes = ({
     }, 300);
   }, [cancelPendingMeasure, runMeasure]);
 
-  const contentBytes = useMemo(() => {
+  const budgetMetrics = useMemo(() => {
     if (format === "html") {
-      return templateContentBytes({
-        html: htmlSource,
-        text: estimatePlainText(htmlSource),
-      });
+      const text = estimatePlainText(htmlSource);
+      const htmlBytes = campaignHtmlBytes(htmlSource);
+      const textBytes = utf8ByteLength(text);
+      const total = templateContentBytes({ html: htmlSource, text });
+
+      return {
+        bytes: total,
+        overCap:
+          htmlBytes > MAX_CAMPAIGN_HTML_BYTES ||
+          textBytes > MAX_TEMPLATE_TEXT_BYTES ||
+          total > MAX_TEMPLATE_CONTENT_BYTES,
+      };
     }
 
     if (format === "mjml") {
       const effectiveHtml = mjmlError === null ? mjmlHtml : "";
+      const text = effectiveHtml === "" ? "" : estimatePlainText(effectiveHtml);
+      const mjmlBytes = utf8ByteLength(mjmlSource);
+      const htmlBytes = campaignHtmlBytes(effectiveHtml);
+      const textBytes = utf8ByteLength(text);
 
-      return templateContentBytes({
+      const total = templateContentBytes({
         html: effectiveHtml,
         mjml: mjmlSource,
-        text: effectiveHtml === "" ? "" : estimatePlainText(effectiveHtml),
+        text,
       });
+
+      return {
+        bytes: total,
+        overCap:
+          mjmlBytes > MAX_TEMPLATE_SOURCE_BYTES ||
+          htmlBytes > MAX_CAMPAIGN_HTML_BYTES ||
+          textBytes > MAX_TEMPLATE_TEXT_BYTES ||
+          total > MAX_TEMPLATE_CONTENT_BYTES,
+      };
     }
 
     const rawDocument = decodeRawDocumentRecord(documentValue);
 
-    return templateContentBytes({
-      document: Option.isSome(rawDocument) ? rawDocument.value : undefined,
+    const decodedDoc = Option.isSome(rawDocument)
+      ? rawDocument.value
+      : undefined;
+
+    const docBytes =
+      decodedDoc === undefined ? 0 : templateDocumentBytes(decodedDoc);
+
+    const htmlBytes = campaignHtmlBytes(visualRendered.html);
+    const textBytes = utf8ByteLength(visualRendered.text);
+
+    const total = templateContentBytes({
+      document: decodedDoc,
       html: visualRendered.html,
       text: visualRendered.text,
     });
+
+    return {
+      bytes: total,
+      overCap:
+        docBytes > MAX_TEMPLATE_SOURCE_BYTES ||
+        htmlBytes > MAX_CAMPAIGN_HTML_BYTES ||
+        textBytes > MAX_TEMPLATE_TEXT_BYTES ||
+        total > MAX_TEMPLATE_CONTENT_BYTES,
+    };
   }, [
     documentValue,
     format,
@@ -1587,8 +1786,9 @@ const useTemplateBudgetBytes = ({
   ]);
 
   return {
-    contentBytes,
+    contentBytes: budgetMetrics.bytes,
     measureNow,
+    overCap: budgetMetrics.overCap,
     scheduleMeasure,
     setVisualRendered: updateVisualRendered,
   };
@@ -1939,6 +2139,7 @@ const TemplateStudio = ({
         onSave={() => {
           void handleSave();
         }}
+        overCap={budget.overCap}
         savedId={initialValues.id}
         saving={saving}
         subject={subject}
@@ -1998,6 +2199,7 @@ const TemplateStudio = ({
             clearErrors();
           }}
           organization={organization}
+          publicPagesOrigin={instanceStatus.data?.publicPagesOrigin}
           subject={subject}
           uploadImage={imageUploadsEnabled ? uploadImage : undefined}
         />

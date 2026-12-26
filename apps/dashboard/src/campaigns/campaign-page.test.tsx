@@ -599,6 +599,7 @@ describe("one campaign's page", () => {
             preferencesUrl: null,
             unsubscribeUrl: null,
           }),
+          preheader: null,
           subject: DRAFT.subject,
           text: "Hello",
         });
@@ -683,6 +684,7 @@ describe("one campaign's page", () => {
             preferencesUrl: null,
             unsubscribeUrl: null,
           }),
+          preheader: null,
           subject: DRAFT.subject,
           text: "Hello",
         });
@@ -1284,6 +1286,7 @@ describe("one campaign's page", () => {
 
         return HttpResponse.json({
           html: DRAFT.html,
+          preheader: null,
           subject: DRAFT.subject,
           text: "Hello",
         });

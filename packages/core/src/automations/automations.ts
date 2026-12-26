@@ -17,6 +17,7 @@ import {
   AutomationNotPublishable,
   MAX_AUTOMATION_STEPS,
   MAX_TEMPLATE_CONTENT_BYTES,
+  normalizePreheaderText,
   postalAddressLine,
   ProviderConnectionNotFound,
   renderMergeTagsHtml,
@@ -31,6 +32,7 @@ import {
   validateAutomationDefinition,
   withFooterHtml,
   withFooterText,
+  withPreheaderHtml,
 } from "@repo/domain";
 import { Cause, DateTime, Duration, Effect, Option, Schema } from "effect";
 import type { Types } from "effect";
@@ -183,8 +185,10 @@ const normalizeAutomationDraft = (draft: AutomationDraft) =>
         continue;
       }
 
+      const preheader = step.preheader ?? null;
+
       if (step.document === undefined || step.document === null) {
-        normalizedSteps.push({ ...step, document: null });
+        normalizedSteps.push({ ...step, document: null, preheader });
         continue;
       }
 
@@ -212,11 +216,11 @@ const normalizeAutomationDraft = (draft: AutomationDraft) =>
         }) > MAX_TEMPLATE_CONTENT_BYTES
       ) {
         return yield* new AutomationInvalidDefinition({
-          message: `Send step "${step.id}" email content is too large to save. Keep the combined document, HTML, and plain text under 60 KB.`,
+          message: `Send step "${step.id}" email content is too large to save. Keep the combined document, HTML, and plain text under 900 KB.`,
         });
       }
 
-      normalizedSteps.push({ ...step, document: decoded.value });
+      normalizedSteps.push({ ...step, document: decoded.value, preheader });
     }
 
     return {
@@ -513,6 +517,7 @@ const resolveTestSendInput = (
     fromEmail,
     fromName: pickOptionalField(request.fromName, step?.fromName),
     rawHtml,
+    rawPreheader: pickOptionalField(request.preheader, step?.preheader),
     rawSubject,
     rawText: pickOptionalField(request.text, step?.text),
     replyTo: pickOptionalField(request.replyTo, step?.replyTo),
@@ -563,6 +568,7 @@ export const sendAutomationStepTest = (
       fromEmail,
       fromName,
       rawHtml,
+      rawPreheader,
       rawSubject,
       rawText,
       replyTo,
@@ -599,6 +605,13 @@ export const sendAutomationStepTest = (
 
     const renderedSubject = renderMergeTagsSubject(rawSubject, mergeContext);
 
+    const renderedPreheader =
+      rawPreheader === null
+        ? null
+        : normalizePreheaderText(
+            renderMergeTagsSubject(rawPreheader, mergeContext)
+          );
+
     const subject = renderedSubject.startsWith("[Test]")
       ? renderedSubject
       : `[Test] ${renderedSubject}`;
@@ -624,7 +637,10 @@ export const sendAutomationStepTest = (
         email: fromEmail,
         name: fromName,
       },
-      html: withFooterHtml(renderedBody, footer),
+      html: withPreheaderHtml(
+        withFooterHtml(renderedBody, footer),
+        renderedPreheader
+      ),
       subject,
       text: withFooterText(plainBody, footer),
       to: recipient,
@@ -781,6 +797,7 @@ const buildAutomationStepEmail = (
       cacheKey: `${organizationId}:${run.versionId}:${step.id}`,
       canTrack,
       html: step.html,
+      preheader: step.preheader,
       subject: step.subject,
       text: step.text,
       trackClicks: step.trackClicks,
@@ -1036,6 +1053,7 @@ const executeSendStep = (
           loadContactFields:
             step.html.includes("{{") ||
             step.subject.includes("{{") ||
+            (step.preheader?.includes("{{") ?? false) ||
             (step.text?.includes("{{") ?? false),
           runId: run.runId,
           stepId: step.id,

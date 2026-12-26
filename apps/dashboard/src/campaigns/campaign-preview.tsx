@@ -2,10 +2,12 @@ import {
   ContactIdSchema,
   findLastClosingBodyIndex,
   normalizeLegalFooter,
+  normalizePreheaderText,
   postalAddressLine,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
   withFooterHtml,
+  withPreheaderHtml,
 } from "@repo/domain";
 import type { CampaignId, Contact, Organization, Sender } from "@repo/domain";
 import { useMemo, useState } from "react";
@@ -311,13 +313,16 @@ export const PreviewToolbar = ({
 
 export const InboxHeader = ({
   from,
+  preheader,
   subject,
 }: {
   from: Pick<typeof Sender.Type, "email" | "name">;
+  preheader?: string | null;
   subject: string;
 }) => {
   const email = from.email || "news@example.com";
   const hasName = from.name !== null && from.name.trim() !== "";
+  const trimmedPreheader = preheader?.trim() ?? "";
 
   return (
     <div className="mq-preview-head">
@@ -337,6 +342,9 @@ export const InboxHeader = ({
       <p className="mq-preview-subject">
         {subject.trim() === "" ? "No subject" : subject}
       </p>
+      {trimmedPreheader === "" ? null : (
+        <p className="mq-preview-preheader">{trimmedPreheader}</p>
+      )}
     </div>
   );
 };
@@ -355,6 +363,7 @@ export const CampaignPreviewFrame = ({
   from,
   html,
   organization,
+  preheader,
   subject,
   useServerPreview = false,
 }: {
@@ -364,6 +373,7 @@ export const CampaignPreviewFrame = ({
   from: Pick<typeof Sender.Type, "email" | "name">;
   html: string;
   organization: Organization;
+  preheader?: string | null;
   subject: string;
   useServerPreview?: boolean;
 }) => {
@@ -404,13 +414,24 @@ export const CampaignPreviewFrame = ({
     [clientContext, subject]
   );
 
+  const clientPreheader = useMemo(() => {
+    const normalized = normalizePreheaderText(preheader);
+
+    return normalized === null
+      ? null
+      : renderMergeTagsSubject(normalized, clientContext);
+  }, [clientContext, preheader]);
+
   const clientHtml = useMemo(
     () =>
-      appendPreviewFooter(
-        renderMergeTagsHtml(html, clientContext),
-        organization
+      withPreheaderHtml(
+        appendPreviewFooter(
+          renderMergeTagsHtml(html, clientContext),
+          organization
+        ),
+        clientPreheader
       ),
-    [clientContext, html, organization]
+    [clientContext, clientPreheader, html, organization]
   );
 
   const hasCurrentServerPreview =
@@ -421,6 +442,10 @@ export const CampaignPreviewFrame = ({
   const renderedSubject = hasCurrentServerPreview
     ? serverPreview.data.subject
     : clientSubject;
+
+  const renderedPreheader = hasCurrentServerPreview
+    ? serverPreview.data.preheader
+    : clientPreheader;
 
   const renderedHtml = hasCurrentServerPreview
     ? withMissingAddressSlot(serverPreview.data.html, organization)
@@ -475,7 +500,11 @@ export const CampaignPreviewFrame = ({
           data-preview-theme={theme}
           data-preview-viewport={format === "text" ? "desktop" : viewport}
         >
-          <InboxHeader from={from} subject={renderedSubject} />
+          <InboxHeader
+            from={from}
+            preheader={renderedPreheader}
+            subject={renderedSubject}
+          />
           {format === "html" ? (
             <EmailPreview
               bare

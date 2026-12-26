@@ -31,6 +31,7 @@ import {
   CONNECTION_SES,
   DOMAIN_READY,
   LIST_ROAST,
+  makeNearCombinedCapDocument,
   TAG_ENGAGED,
   TEMPLATE_WELCOME,
 } from "./test-automations.ts";
@@ -1180,10 +1181,8 @@ describe("automation flowchart builder", () => {
     });
   });
 
-  it("preserves the visual document on plain-text-only HTML edits and rejects combined content over 60 KB", async () => {
-    const initialDoc = createEmail({
-      settings: { preheader: "z".repeat(25_000) },
-    });
+  it("preserves the visual document on plain-text-only HTML edits and rejects combined content over 900 KB", async () => {
+    const initialDoc = makeNearCombinedCapDocument();
 
     let savedStep:
       | (typeof AutomationDraftSchema.Type)["definition"]["steps"][number]
@@ -1248,11 +1247,9 @@ describe("automation flowchart builder", () => {
     const textArea =
       await within(dialog).findByLabelText<HTMLTextAreaElement>("Plain text");
 
-    expect(within(dialog).getByText(/KB of 60 KB combined/u)).toBeTruthy();
+    expect(within(dialog).getByText(/KB of 900 KB combined/u)).toBeTruthy();
 
-    fireEvent.change(textArea, {
-      target: { value: "t".repeat(12_000) },
-    });
+    fireEvent.change(textArea, { target: { value: "t".repeat(230 * 1024) } });
 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Apply content" })
@@ -1261,7 +1258,7 @@ describe("automation flowchart builder", () => {
     await expect(within(dialog).findByRole("alert")).resolves.toHaveProperty(
       "textContent",
       expect.stringContaining(
-        "60 KB limit (document, HTML, and plain text combined)"
+        "900 KB limit (document, HTML, and plain text combined)"
       )
     );
 

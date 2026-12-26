@@ -91,7 +91,7 @@ const InspectorContent = ({
   onUpdateStep,
   onUpdateTrigger,
   onValidationErrorChange,
-  organizationId,
+  organization,
   readOnly,
   selectedStep,
   sendRevision,
@@ -113,7 +113,7 @@ const InspectorContent = ({
   readonly onUpdateStep: (step: AutomationStep) => void;
   readonly onUpdateTrigger: (trigger: AutomationTrigger) => void;
   readonly onValidationErrorChange: (message: string | null) => void;
-  readonly organizationId: Organization["id"];
+  readonly organization: Organization;
   readonly readOnly: boolean;
   readonly selectedStep: AutomationStep | undefined;
   readonly sendRevision: number;
@@ -172,6 +172,7 @@ const InspectorContent = ({
         onOpenTemplatePicker={onOpenTemplatePicker}
         onOpenTestSend={onOpenTestSend}
         onValidationErrorChange={onValidationErrorChange}
+        organization={organization}
         readOnly={readOnly}
         step={selectedStep}
       />
@@ -182,10 +183,10 @@ const InspectorContent = ({
     return (
       <WaitStepInspectorBody
         automationId={automationId}
-        key={`${organizationId}:${automationId}:${selectedStep.id}`}
+        key={`${organization.id}:${automationId}:${selectedStep.id}`}
         onChange={onUpdateStep}
         onValidationErrorChange={onValidationErrorChange}
-        organizationId={organizationId}
+        organizationId={organization.id}
         readOnly={readOnly}
         step={selectedStep}
       />
@@ -856,7 +857,7 @@ export const StepInspector = ({
           onUpdateStep={onUpdateStep}
           onUpdateTrigger={onUpdateTrigger}
           onValidationErrorChange={reportValidationError}
-          organizationId={organization.id}
+          organization={organization}
           readOnly={readOnly}
           selectedStep={selectedStep}
           sendRevision={sendRevision}

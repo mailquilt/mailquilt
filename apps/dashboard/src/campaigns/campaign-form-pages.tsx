@@ -405,6 +405,8 @@ export const NewCampaignPage = ({
     return <SegmentUnavailable />;
   }
 
+  const publicPagesOrigin = instanceStatus.data?.publicPagesOrigin;
+
   return (
     <FormPage
       description="Save it as a draft. You’ll check it and send it from the next page."
@@ -457,6 +459,7 @@ export const NewCampaignPage = ({
           });
         }}
         organization={organization}
+        publicPagesOrigin={publicPagesOrigin}
         savingAction={savingAction}
         segments={choices.segments}
         submitLabel="Save draft"
@@ -704,6 +707,7 @@ export const EditCampaignPage = ({
             });
           }}
           organization={organization}
+          publicPagesOrigin={instanceStatus.data?.publicPagesOrigin ?? null}
           saveAndTestButtonRef={saveAndTestButton}
           savingAction={savingAction}
           segments={choices.segments}

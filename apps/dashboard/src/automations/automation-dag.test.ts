@@ -7,7 +7,6 @@ import {
   ContactFieldIdSchema,
   ListIdSchema,
   MailAddress,
-  MAX_TEMPLATE_CONTENT_BYTES,
   SendingDomain,
   StepIdSchema,
   TagIdSchema,
@@ -137,6 +136,7 @@ describe("automation DAG helpers", () => {
           id: s1,
           kind: "send",
           nextStepId: b1,
+          preheader: null,
           providerConnectionId: null,
           replyTo: null,
           subject: CampaignSubject.make("Welcome"),
@@ -191,13 +191,13 @@ describe("automation DAG helpers", () => {
     ).toBeTruthy();
   });
 
-  it("reports combined 60 KB limit issues when a visual send step exceeds the budget", () => {
+  it("reports combined 900 KB limit issues when a visual send step exceeds the budget", () => {
     const stepId = StepIdSchema.make("send_big");
 
     const document = Schema.decodeUnknownSync(TemplateDocument)(
       createEmail({
         settings: {
-          preheader: "x".repeat(MAX_TEMPLATE_CONTENT_BYTES - 1000),
+          preheader: "x".repeat(500 * 1024),
         },
       })
     );
@@ -209,14 +209,15 @@ describe("automation DAG helpers", () => {
           document,
           fromEmail: MailAddress.make("hello@example.com"),
           fromName: null,
-          html: CampaignHtml.make("<p>Short HTML</p>"),
+          html: CampaignHtml.make(`<p>${"a".repeat(250 * 1024)}</p>`),
           id: stepId,
           kind: "send",
           nextStepId: null,
+          preheader: null,
           providerConnectionId: null,
           replyTo: null,
           subject: CampaignSubject.make("Welcome"),
-          text: "y".repeat(2000),
+          text: "y".repeat(200 * 1024),
           trackClicks: true,
           trackOpens: false,
         },
@@ -230,7 +231,7 @@ describe("automation DAG helpers", () => {
 
     expect(issues).toContainEqual({
       message:
-        "Send email step: Email content exceeds the 60 KB limit (document, HTML, and plain text combined).",
+        "Send email step: Email content exceeds the 900 KB limit (document, HTML, and plain text combined).",
       stepId,
     });
   });
@@ -250,6 +251,7 @@ describe("automation DAG helpers", () => {
           id: sendId,
           kind: "send",
           nextStepId: branchId,
+          preheader: null,
           providerConnectionId: null,
           replyTo: null,
           subject: CampaignSubject.make("Welcome note"),
@@ -371,6 +373,7 @@ describe("automation DAG helpers", () => {
           id: n2,
           kind: "send",
           nextStepId: null,
+          preheader: null,
           providerConnectionId: null,
           replyTo: null,
           subject: CampaignSubject.make("Follow up"),
@@ -559,6 +562,7 @@ describe("automation DAG helpers", () => {
           id: s1,
           kind: "send",
           nextStepId: b1,
+          preheader: null,
           providerConnectionId: null,
           replyTo: null,
           subject: CampaignSubject.make("Welcome"),
@@ -581,6 +585,7 @@ describe("automation DAG helpers", () => {
           id: y1,
           kind: "send",
           nextStepId: null,
+          preheader: null,
           providerConnectionId: null,
           replyTo: null,
           subject: CampaignSubject.make("Yes email"),
@@ -713,6 +718,7 @@ describe("Reordering steps in an automation definition", () => {
           id: sendId,
           kind: "send",
           nextStepId: null,
+          preheader: null,
           providerConnectionId: null,
           replyTo: null,
           subject: CampaignSubject.make("Welcome"),
@@ -947,6 +953,7 @@ describe("Reordering steps in an automation definition", () => {
       id: sendId,
       kind: "send" as const,
       nextStepId: null,
+      preheader: null,
       providerConnectionId: null,
       replyTo: null,
       subject: CampaignSubject.make("Welcome"),
@@ -1087,7 +1094,7 @@ describe("Reordering steps in an automation definition", () => {
     });
   });
 
-  it("validates HTML and plain-text NUL characters and 60 KB limits in htmlSaveValidationError", () => {
+  it("validates HTML and plain-text NUL characters and 256 KB limits in htmlSaveValidationError", () => {
     const base = {
       decodedDocument: Option.none(),
       html: "<p>Hello</p>",
@@ -1106,8 +1113,8 @@ describe("Reordering steps in an automation definition", () => {
     expect(htmlSaveValidationError({ ...base, text: "Bad\0text" })).toBe(
       "Plain text cannot contain NUL characters."
     );
-    expect(htmlSaveValidationError({ ...base, text: "a".repeat(62_000) })).toBe(
-      "Plain text must stay under 60 KB."
-    );
+    expect(
+      htmlSaveValidationError({ ...base, text: "a".repeat(257 * 1024) })
+    ).toBe("Plain text must stay under 256 KB.");
   });
 });

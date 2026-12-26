@@ -32,6 +32,7 @@ import {
   CampaignNotDraft,
   CampaignNotSending,
   CampaignPreview,
+  normalizePreheaderText,
   postalAddressLine,
   ProviderConnectionNotFound,
   renderMergeTagsHtml,
@@ -45,6 +46,7 @@ import {
   TrackingDomainRequired,
   withFooterHtml,
   withFooterText,
+  withPreheaderHtml,
 } from "@repo/domain";
 import {
   Cause,
@@ -207,6 +209,7 @@ interface DeliverableRecipient extends QueuedRecipient {
 export interface CampaignBatch {
   readonly status: CampaignStatus;
   readonly subject: string;
+  readonly preheader: string | null;
   readonly from: typeof Sender.Type;
   readonly replyTo: string | null;
   readonly html: string;
@@ -858,6 +861,7 @@ const resolvePreviewContext = (
 
 const renderPreviewParts = (
   subjectTemplate: string,
+  preheaderTemplate: string | null,
   htmlTemplate: string,
   context: {
     readonly email: string;
@@ -871,6 +875,14 @@ const renderPreviewParts = (
   }
 ) => {
   const subject = renderMergeTagsSubject(subjectTemplate, context);
+
+  const preheader =
+    preheaderTemplate === null
+      ? null
+      : normalizePreheaderText(
+          renderMergeTagsSubject(preheaderTemplate, context)
+        );
+
   const bodyHtml = renderMergeTagsHtml(htmlTemplate, context);
   const bodyText = plainTextOf(bodyHtml);
 
@@ -888,7 +900,8 @@ const renderPreviewParts = (
   };
 
   return {
-    html: withFooterHtml(bodyHtml, footer),
+    html: withPreheaderHtml(withFooterHtml(bodyHtml, footer), preheader),
+    preheader,
     subject,
     text: withFooterText(bodyText, footer),
   };
@@ -896,8 +909,9 @@ const renderPreviewParts = (
 
 /**
  * Renders a Campaign preview with merge tags substituted (HTML-escaped in
- * `html`, raw in `text`, CR/LF-stripped in `subject`) and the Campaign footer
- * appended. Accepts optional sample/Contact data and unsaved draft overrides.
+ * `html`, raw in `text`, CR/LF-stripped in `subject` and `preheader`) and the
+ * Campaign preheader and footer applied. Accepts optional sample/Contact data
+ * and unsaved draft overrides.
  */
 export const previewCampaign = (
   id: CampaignId,
@@ -917,6 +931,7 @@ export const previewCampaign = (
 
     const rendered = renderPreviewParts(
       request.subject ?? campaign.subject,
+      request.preheader === undefined ? campaign.preheader : request.preheader,
       request.html ?? campaign.html,
       context,
       organization
@@ -967,6 +982,7 @@ export const sendCampaignTest = (
 
     const rendered = renderPreviewParts(
       request.subject ?? campaign.subject,
+      request.preheader === undefined ? campaign.preheader : request.preheader,
       request.html ?? campaign.html,
       context,
       organization
@@ -1805,6 +1821,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
       cacheKey: `campaign:${message.organizationId}:${message.campaignId}`,
       canTrack,
       html: batch.html,
+      preheader: batch.preheader,
       subject: batch.subject,
       trackClicks: batch.trackClicks,
       trackingDomain: batch.trackingDomain,

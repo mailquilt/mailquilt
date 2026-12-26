@@ -70,6 +70,7 @@ export const summaryColumns = {
   >`array(select list_id from ${campaignLists} where campaign_id = ${campaigns.id} and not excluded order by list_id)`,
   pauseDetail: campaigns.pauseDetail,
   pauseReason: campaigns.pauseReason,
+  preheader: campaigns.preheader,
   providerConnectionId: campaigns.providerConnectionId,
   replyTo: campaigns.replyTo,
   sampleEvaluateAt: campaigns.sampleEvaluateAt,
@@ -97,6 +98,7 @@ const campaignColumns = { ...summaryColumns, html: campaigns.html };
 interface SummaryRow {
   readonly id: string;
   readonly subject: string;
+  readonly preheader: string | null;
   readonly fromName: string | null;
   readonly fromEmail: string;
   readonly replyTo: string | null;
@@ -137,6 +139,7 @@ export const toSummary = (row: SummaryRow) => ({
   listIds: row.listIds,
   pauseDetail: row.pauseDetail,
   pauseReason: row.pauseReason,
+  preheader: row.preheader,
   providerConnectionId: row.providerConnectionId,
   recipients: { failed: row.failed, sent: row.sent, total: row.total },
   replyTo: row.replyTo,

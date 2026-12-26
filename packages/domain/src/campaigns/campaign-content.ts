@@ -11,14 +11,19 @@ import { noNulCharacters } from "../shared/no-nul-characters.ts";
 /** The most UTF-16 code units a Campaign's subject may have. */
 export const MAX_CAMPAIGN_SUBJECT_LENGTH = 200;
 
+/** The most UTF-16 code units a Campaign or Automation Send Step preheader may have. */
+export const MAX_CAMPAIGN_PREHEADER_LENGTH = 200;
+
 const DUPLICATE_SUBJECT_SUFFIX = " (copy)";
 
 /**
- * The most a Campaign's HTML may take in a request: 60 KiB as a JSON string
- * in UTF-8. The API refuses a request body over 64 KiB, and the rest of a
- * draft fits in what's left.
+ * The most a Campaign's, Template's, or Automation Send Step's rendered HTML
+ * may take as a JSON string in UTF-8: 256 KiB. Content routes accept up to
+ * 1 MiB JSON bodies separately from the 64 KiB default API cap, so rich visual
+ * and MJML newsletters save cleanly even when approaching or exceeding Gmail's
+ * 102 KiB clip threshold, while oversized HTML stays bounded.
  */
-export const MAX_CAMPAIGN_HTML_BYTES = 60 * 1024;
+export const MAX_CAMPAIGN_HTML_BYTES = 256 * 1024;
 
 const ONE_BYTE = 0x80;
 
@@ -38,22 +43,43 @@ const utf8Bytes = (codePoint: number) => {
   return codePoint < THREE_BYTES ? 3 : 4;
 };
 
-/** How many bytes `html` takes in a request: as a JSON string, in UTF-8. */
-export const campaignHtmlBytes = (html: string) => {
+/** Raw UTF-8 byte length of `text` (without JSON string encoding overhead). */
+export const utf8ByteLength = (text: string) => {
   let bytes = 0;
 
-  for (const character of JSON.stringify(html)) {
+  for (const character of text) {
     bytes += utf8Bytes(character.codePointAt(0) ?? 0);
   }
 
   return bytes;
 };
 
+/** How many bytes `html` takes in a request: as a JSON string, in UTF-8. */
+export const campaignHtmlBytes = (html: string) =>
+  utf8ByteLength(JSON.stringify(html));
+
+const SINGLE_LINE_PATTERN = /^[^\r\n]+$/u;
+
 /** A Campaign's subject line. Spaces around it are trimmed. */
 export const CampaignSubject = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter a subject." }),
   Schema.isMaxLength(MAX_CAMPAIGN_SUBJECT_LENGTH, {
     message: `Use at most ${MAX_CAMPAIGN_SUBJECT_LENGTH} characters.`,
+  }),
+  noNulCharacters
+);
+
+/**
+ * Optional single-line preview text shown beside the subject line in inboxes.
+ * Spaces around it are trimmed and line breaks are refused.
+ */
+export const CampaignPreheader = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter preview text or leave it blank." }),
+  Schema.isMaxLength(MAX_CAMPAIGN_PREHEADER_LENGTH, {
+    message: `Use at most ${MAX_CAMPAIGN_PREHEADER_LENGTH} characters.`,
+  }),
+  Schema.isPattern(SINGLE_LINE_PATTERN, {
+    message: "Preview text must stay on a single line.",
   }),
   noNulCharacters
 );
@@ -92,7 +118,7 @@ export const CampaignHtml = Schema.String.check(
   noNulCharacters,
   Schema.makeFilter(
     (html) => campaignHtmlBytes(html) <= MAX_CAMPAIGN_HTML_BYTES,
-    { message: "The HTML is too large to save. Keep it under 60 KB." }
+    { message: "The HTML is too large to save. Keep it under 256 KB." }
   )
 );
 
@@ -120,10 +146,7 @@ export const CampaignStatusSchema = Schema.Literals([
 export type CampaignStatus = typeof CampaignStatusSchema.Type;
 
 /**
- * The most Lists a Campaign can go to, and the most it can leave out. With
- * both full (alongside up to 10 target + 10 excluded Segments) and every other
- * field at its longest, a draft still fits in the API's 64 KiB request body
- * beside 60 KiB of HTML.
+ * The most Lists a Campaign can go to, and the most it can leave out.
  */
 export const MAX_CAMPAIGN_LISTS = 20;
 
@@ -237,6 +260,7 @@ export const CampaignLists = Schema.Struct({
  */
 export const CampaignDraft = Schema.Struct({
   subject: CampaignSubject,
+  preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
   from: SenderInput,
   replyTo: Schema.optionalKey(MailAddress),
   ...CampaignLists.fields,

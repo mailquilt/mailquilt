@@ -197,6 +197,11 @@ const hasDisplayNone = (attributes: string) => {
     }
 
     const name = attributes.slice(nameStart, nameEnd).toLowerCase();
+
+    if (name === "data-mailquilt-preheader") {
+      return true;
+    }
+
     const afterName = skipWhitespace(attributes, nameEnd);
 
     if (attributes[afterName] !== "=") {
@@ -207,8 +212,8 @@ const hasDisplayNone = (attributes: string) => {
     const valueStart = skipWhitespace(attributes, afterName + 1);
     const { next, value } = readAttrValue(attributes, valueStart);
 
-    if (name === "style") {
-      return styleDeclaresDisplayNone(value);
+    if (name === "style" && styleDeclaresDisplayNone(value)) {
+      return true;
     }
 
     index = next;

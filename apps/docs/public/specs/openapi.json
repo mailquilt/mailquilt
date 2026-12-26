@@ -22108,6 +22108,16 @@
                   "subject": {
                     "type": "string"
                   },
+                  "preheader": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "from": {
                     "type": "object",
                     "properties": {
@@ -22789,6 +22799,16 @@
                 "properties": {
                   "subject": {
                     "type": "string"
+                  },
+                  "preheader": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "from": {
                     "type": "object",
@@ -24586,6 +24606,16 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "preheader": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "subject": {
                     "type": "string"
                   }
@@ -24799,6 +24829,16 @@
                   "html": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "preheader": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "subject": {
                     "type": "string"
@@ -26823,6 +26863,16 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "preheader": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "providerConnectionId": {
                     "anyOf": [
                       {
@@ -26853,8 +26903,7 @@
                   "text": {
                     "anyOf": [
                       {
-                        "type": "string",
-                        "maxLength": 61440
+                        "type": "string"
                       },
                       {
                         "type": "null"
@@ -28584,6 +28633,16 @@
                 "properties": {
                   "subject": {
                     "type": "string"
+                  },
+                  "preheader": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "from": {
                     "type": "object",
@@ -32007,6 +32066,16 @@
           "subject": {
             "type": "string"
           },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "from": {
             "type": "object",
             "properties": {
@@ -32257,6 +32326,7 @@
         "required": [
           "id",
           "subject",
+          "preheader",
           "from",
           "replyTo",
           "listIds",
@@ -34151,8 +34221,7 @@
           "text": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 61440
+                "type": "string"
               },
               {
                 "type": "null"
@@ -34174,6 +34243,16 @@
                 "type": "null"
               }
             ]
+          },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -34189,7 +34268,8 @@
           "text",
           "trackClicks",
           "trackOpens",
-          "document"
+          "document",
+          "preheader"
         ],
         "additionalProperties": false,
         "description": "Automation Send Step schema."
@@ -34467,8 +34547,7 @@
           "text": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 61440
+                "type": "string"
               },
               {
                 "type": "null"
@@ -34485,6 +34564,16 @@
             "anyOf": [
               {
                 "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -34607,6 +34696,16 @@
           "html": {
             "type": "string"
           },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "subject": {
             "type": "string"
           },
@@ -34614,7 +34713,7 @@
             "type": "string"
           }
         },
-        "required": ["html", "subject", "text"],
+        "required": ["html", "preheader", "subject", "text"],
         "additionalProperties": false,
         "description": "Rendered Campaign subject, HTML, and plain-text output with merge tags and required footer applied."
       },
@@ -35040,6 +35139,16 @@
           "subject": {
             "type": "string"
           },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "from": {
             "type": "object",
             "properties": {
@@ -35286,6 +35395,7 @@
         "required": [
           "id",
           "subject",
+          "preheader",
           "from",
           "replyTo",
           "listIds",

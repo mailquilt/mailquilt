@@ -8,6 +8,7 @@ import {
 } from "@cloudflare/kumo";
 import {
   CampaignHtml,
+  CampaignPreheader,
   CampaignSubject,
   computeSampleSize,
   ExcludedListIds,
@@ -18,6 +19,7 @@ import {
   campaignHtmlBytes,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_CAMPAIGN_LISTS,
+  MAX_CAMPAIGN_PREHEADER_LENGTH,
   MAX_CAMPAIGN_SEGMENTS,
   ProviderConnectionIdSchema,
   SAMPLE_FIRST_MIN_RECIPIENTS,
@@ -77,10 +79,12 @@ import {
   MergeTagInsertPopover,
 } from "../templates/merge-tag-insert.tsx";
 import type { MergeTagOption } from "../templates/merge-tag-insert.tsx";
+import { AppleLintNotice } from "./apple-lint-notice.tsx";
 import { formatMoment } from "./campaign-dates.ts";
 import { CampaignPreviewFrame } from "./campaign-preview.tsx";
 import { CampaignTemplatePickerDialog } from "./campaign-template-picker-dialog.tsx";
 import { useRecipientCount } from "./campaigns-api.ts";
+import { EmailClipMeter } from "./email-clip-meter.tsx";
 import { AudienceCard, failedToCount } from "./list-choice.tsx";
 
 const KIB = 1024;
@@ -96,6 +100,7 @@ const CampaignFormValues = Schema.Struct({
   fromName: SenderNameInput,
   html: CampaignHtml,
   listIds: Schema.Array(ListIdSchema),
+  preheader: Schema.Trim,
   providerConnectionId: Schema.NullOr(ProviderConnectionIdSchema),
   replyTo: Schema.Trim,
   sampleFirst: Schema.Boolean,
@@ -109,6 +114,9 @@ const decodeValues = Schema.decodeSync(CampaignFormValues);
 
 const mailAddress = Schema.toStandardSchemaV1(MailAddress)["~standard"];
 
+const campaignPreheader =
+  Schema.toStandardSchemaV1(CampaignPreheader)["~standard"];
+
 const issue = (message: string) => ({ message });
 
 const optionalAddressIssue = (value: string) => {
@@ -117,6 +125,16 @@ const optionalAddressIssue = (value: string) => {
   }
 
   const result = mailAddress.validate(value);
+
+  return result instanceof Promise ? undefined : result.issues?.at(0);
+};
+
+const optionalPreheaderIssue = (value: string) => {
+  if (value.trim() === "") {
+    return;
+  }
+
+  const result = campaignPreheader.validate(value);
 
   return result instanceof Promise ? undefined : result.issues?.at(0);
 };
@@ -149,6 +167,9 @@ const CHECKS = {
         return issue(`Choose at most ${MAX_CAMPAIGN_LISTS} lists to send to.`);
       }
     },
+  },
+  preheader: {
+    onSubmit: ({ value }: { value: string }) => optionalPreheaderIssue(value),
   },
   replyTo: {
     onSubmit: ({ value }: { value: string }) => optionalAddressIssue(value),
@@ -319,6 +340,7 @@ const newCampaignDefaults = (
     fromName: connection?.from.name ?? "",
     html: template?.html ?? "",
     listIds: resolvedListIds,
+    preheader: "",
     providerConnectionId: connection?.id ?? null,
     replyTo: "",
     sampleFirst: defaultSampleFirst,
@@ -361,6 +383,7 @@ const defaultsFor = (
       fromName: campaign.from.name ?? "",
       html: campaign.html,
       listIds: knownLists(campaign.listIds),
+      preheader: campaign.preheader ?? "",
       providerConnectionId: chosenConnection?.id ?? null,
       replyTo: campaign.replyTo ?? "",
       sampleFirst: feedbackCapable ? campaign.sampleFirst : false,
@@ -393,6 +416,15 @@ const draftFrom = (
     segmentIds: value.segmentIds,
     subject: value.subject,
   };
+
+  if (value.preheader !== "") {
+    draft.preheader = CampaignPreheader.make(value.preheader);
+  } else if (
+    campaign?.preheader !== null &&
+    campaign?.preheader !== undefined
+  ) {
+    draft.preheader = null;
+  }
 
   if (value.replyTo !== "") {
     draft.replyTo = value.replyTo;
@@ -555,6 +587,87 @@ const SubjectField = ({
   );
 };
 
+const PreheaderField = ({
+  field,
+  mergeTags,
+}: {
+  field: AnyFieldApi;
+  mergeTags: readonly MergeTagOption[];
+}) => {
+  const { message, submissions } = useFieldError(field);
+  const id = useId();
+  const labelId = useId();
+  const hintId = useId();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const value = String(field.state.value);
+  const trimmedLength = value.trim().length;
+  const tooLong = trimmedLength > MAX_CAMPAIGN_PREHEADER_LENGTH;
+  const invalid = message !== undefined;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="mb-0.5 flex flex-wrap items-center justify-between gap-2">
+        <label
+          className="text-base font-medium text-kumo-default"
+          htmlFor={id}
+          id={labelId}
+        >
+          Preheader (optional)
+        </label>
+        <MergeTagInsertPopover
+          currentValue={value}
+          onInsert={(nextValue) => field.handleChange(nextValue)}
+          tags={mergeTags}
+          targetLabel="preheader"
+          targetRef={inputRef}
+        />
+      </div>
+      <Input
+        aria-describedby={hintId}
+        aria-invalid={invalid}
+        aria-labelledby={labelId}
+        autoComplete="off"
+        className={FIELD}
+        id={id}
+        name={field.name}
+        onBlur={field.handleBlur}
+        onChange={(event) => field.handleChange(event.target.value)}
+        placeholder="Short preview shown beside the subject line"
+        ref={inputRef}
+        size="base"
+        value={value}
+      />
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+        {invalid ? (
+          <p
+            className="min-w-[14rem] flex-1 text-sm text-kumo-danger"
+            id={hintId}
+            key={submissions}
+            role="alert"
+          >
+            {message}
+          </p>
+        ) : (
+          <p
+            className="min-w-[14rem] flex-1 text-sm text-pretty text-kumo-subtle"
+            id={hintId}
+          >
+            Preview text shown next to the subject line in inboxes. Excluded
+            from plain text.
+          </p>
+        )}
+        {trimmedLength > 0 ? (
+          <p
+            className={`shrink-0 text-sm tabular-nums ${tooLong ? "text-kumo-danger" : "text-kumo-subtle"}`}
+          >
+            {trimmedLength} / {MAX_CAMPAIGN_PREHEADER_LENGTH}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
 const ContentField = ({
   field,
   fromEmail,
@@ -563,9 +676,13 @@ const ContentField = ({
   onOpenTemplatePicker,
   onTab,
   organization,
+  preheader,
+  publicPagesOrigin,
   subject,
   tab,
   templatePickerButtonRef,
+  trackClicks,
+  trackOpens,
 }: {
   field: AnyFieldApi;
   fromEmail: string;
@@ -574,9 +691,13 @@ const ContentField = ({
   onOpenTemplatePicker: () => void;
   onTab: (tab: Tab) => void;
   organization: Organization;
+  preheader: string;
+  publicPagesOrigin?: string | null;
   subject: string;
   tab: Tab;
   templatePickerButtonRef: React.RefObject<HTMLButtonElement | null>;
+  trackClicks: boolean;
+  trackOpens: boolean;
 }) => {
   const { message, submissions } = useFieldError(field);
   const id = useId();
@@ -603,6 +724,7 @@ const ContentField = ({
       }}
       html={html}
       organization={organization}
+      preheader={preheader}
       subject={subject}
     />
   );
@@ -670,7 +792,7 @@ const ContentField = ({
           </Button>
           <Tabs
             className="[&>div]:h-8 max-sm:[&>div]:h-9"
-            listClassName="h-8 max-sm:h-9"
+            listClassName="h-8 ring ring-kumo-hairline max-sm:h-9"
             onValueChange={(value) =>
               onTab(value === "preview" ? "preview" : "html")
             }
@@ -708,6 +830,15 @@ const ContentField = ({
           {formatCount(kilobytes)} KB of {MAX_CAMPAIGN_HTML_BYTES / KIB} KB
         </p>
       </div>
+      <EmailClipMeter
+        html={html}
+        organization={organization}
+        preheader={preheader}
+        publicPagesOrigin={publicPagesOrigin}
+        trackClicks={trackClicks}
+        trackOpens={trackOpens}
+      />
+      <AppleLintNotice html={html} />
     </div>
   );
 };
@@ -932,6 +1063,7 @@ export const CampaignForm = ({
   onSaveAndTest,
   onSubmit,
   organization,
+  publicPagesOrigin,
   saveAndTestButtonRef,
   savingAction = "save",
   segments = EMPTY_SEGMENTS,
@@ -960,6 +1092,8 @@ export const CampaignForm = ({
     helpers: CampaignFormSubmitHelpers
   ) => void;
   organization: Organization;
+  /** Public pages origin used to estimate click-tracking link lengths when no custom tracking domain is verified. */
+  publicPagesOrigin?: string | null;
   saveAndTestButtonRef?: React.RefObject<HTMLButtonElement | null>;
   savingAction?: "save" | "test";
   segments?: readonly Segment[];
@@ -1083,7 +1217,10 @@ export const CampaignForm = ({
   );
 
   const subject = useStore(form.store, (state) => state.values.subject);
+  const preheader = useStore(form.store, (state) => state.values.preheader);
   const htmlValue = useStore(form.store, (state) => state.values.html);
+  const trackClicks = useStore(form.store, (state) => state.values.trackClicks);
+  const trackOpens = useStore(form.store, (state) => state.values.trackOpens);
   const formValues = useStore(form.store, (state) => state.values);
   const currentSnapshot = JSON.stringify(formValues);
   const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
@@ -1560,6 +1697,9 @@ export const CampaignForm = ({
         <form.Field name="subject" validators={CHECKS.subject}>
           {(field) => <SubjectField field={field} mergeTags={mergeTags} />}
         </form.Field>
+        <form.Field name="preheader" validators={CHECKS.preheader}>
+          {(field) => <PreheaderField field={field} mergeTags={mergeTags} />}
+        </form.Field>
         <form.Field name="html" validators={CHECKS.html}>
           {(field) => (
             <ContentField
@@ -1570,9 +1710,13 @@ export const CampaignForm = ({
               onOpenTemplatePicker={() => templatePicker.setOpen(true)}
               onTab={setTab}
               organization={organization}
+              preheader={preheader}
+              publicPagesOrigin={publicPagesOrigin}
               subject={subject}
               tab={tab}
               templatePickerButtonRef={templatePickerButton}
+              trackClicks={trackClicks}
+              trackOpens={trackOpens}
             />
           )}
         </form.Field>

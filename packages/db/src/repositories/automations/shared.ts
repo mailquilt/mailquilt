@@ -134,7 +134,13 @@ export const normalizeDraftSteps = (
   steps: AutomationDraft["definition"]["steps"]
 ) =>
   steps.map((step) =>
-    step.kind === "send" ? { ...step, document: step.document ?? null } : step
+    step.kind === "send"
+      ? {
+          ...step,
+          document: step.document ?? null,
+          preheader: step.preheader ?? null,
+        }
+      : step
   ) satisfies AutomationStep[];
 
 export const normalizeDraftDefinition = (

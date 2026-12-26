@@ -2,8 +2,10 @@ import { Button, Input, Switch } from "@cloudflare/kumo";
 import { loadBlocksDocument } from "@mailquilt/core";
 import type { BlocksDocument } from "@mailquilt/editor";
 import {
+  CampaignPreheader,
   CampaignSubject,
   MailAddress,
+  MAX_CAMPAIGN_PREHEADER_LENGTH,
   SenderNameInput,
   TemplateDocument,
 } from "@repo/domain";
@@ -19,6 +21,8 @@ import { Option, Predicate, Schema } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { LabeledSelect } from "../../audience/labeled-select.tsx";
+import { AppleLintNotice } from "../../campaigns/apple-lint-notice.tsx";
+import { EmailClipMeter } from "../../campaigns/email-clip-meter.tsx";
 import { EyeIcon, PencilSimpleIcon } from "../../icons/icons.tsx";
 import type { useDialog } from "../../layout/action-dialog.tsx";
 import { sendingDomainStatusForEmail } from "../automation-dag.ts";
@@ -38,6 +42,7 @@ import {
 const DEFAULT_PROVIDER_SENTINEL = "__org_default__";
 
 const decodeSubject = Schema.decodeUnknownOption(CampaignSubject);
+const decodePreheader = Schema.decodeUnknownOption(CampaignPreheader);
 
 const decodeMail = Schema.decodeUnknownOption(MailAddress);
 
@@ -61,16 +66,22 @@ export const encodeStepDocument = (document: BlocksDocument | null) =>
 const sendStepValidationMessage = ({
   fromEmailValid,
   fromNameValid,
+  preheaderValid,
   replyToValid,
   subjectValid,
 }: {
   readonly fromEmailValid: boolean;
   readonly fromNameValid: boolean;
+  readonly preheaderValid: boolean;
   readonly replyToValid: boolean;
   readonly subjectValid: boolean;
 }) => {
   if (!subjectValid) {
     return "Enter a subject line before saving.";
+  }
+
+  if (!preheaderValid) {
+    return "Enter a valid preheader before saving.";
   }
 
   if (!fromNameValid) {
@@ -420,6 +431,7 @@ export const SendStepInspectorBody = ({
   onOpenTemplatePicker,
   onOpenTestSend,
   onValidationErrorChange,
+  organization,
   readOnly,
   step,
 }: {
@@ -436,12 +448,16 @@ export const SendStepInspectorBody = ({
   readonly onOpenTemplatePicker: (trigger: HTMLButtonElement | null) => void;
   readonly onOpenTestSend: (trigger: HTMLButtonElement | null) => void;
   readonly onValidationErrorChange: (message: string | null) => void;
+  readonly organization: Organization;
   readonly readOnly: boolean;
   readonly step: AutomationSendStep;
 }) => {
   const subjectId = useId();
   const subjectLabelId = useId();
   const subjectErrorId = useId();
+  const preheaderId = useId();
+  const preheaderLabelId = useId();
+  const preheaderErrorId = useId();
 
   const editBtnRef = useRef<HTMLButtonElement>(null);
   const templateBtnRef = useRef<HTMLButtonElement>(null);
@@ -449,11 +465,20 @@ export const SendStepInspectorBody = ({
   const testBtnRef = useRef<HTMLButtonElement>(null);
 
   const [subjectText, setSubjectText] = useState<string>(step.subject);
+
+  const [preheaderText, setPreheaderText] = useState<string>(
+    step.preheader ?? ""
+  );
+
   const [fromNameText, setFromNameText] = useState<string>(step.fromName ?? "");
   const [fromEmailText, setFromEmailText] = useState<string>(step.fromEmail);
   const [replyToText, setReplyToText] = useState<string>(step.replyTo ?? "");
 
   const subjectValid = Option.isSome(decodeSubject(subjectText));
+
+  const preheaderValid =
+    preheaderText.trim() === "" ||
+    Option.isSome(decodePreheader(preheaderText));
 
   const fromNameValid =
     fromNameText.trim() === "" || Option.isSome(decodeSenderName(fromNameText));
@@ -466,6 +491,7 @@ export const SendStepInspectorBody = ({
   const validationError = sendStepValidationMessage({
     fromEmailValid,
     fromNameValid,
+    preheaderValid,
     replyToValid,
     subjectValid,
   });
@@ -534,6 +560,64 @@ export const SendStepInspectorBody = ({
             role="alert"
           >
             Enter a subject line before publishing.
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <label
+            className="text-base font-medium text-kumo-strong"
+            htmlFor={preheaderId}
+            id={preheaderLabelId}
+          >
+            Preheader
+          </label>
+          <span className="text-xs text-kumo-subtle tabular-nums">
+            {preheaderText.trim().length > 0
+              ? `${preheaderText.trim().length} / ${MAX_CAMPAIGN_PREHEADER_LENGTH}`
+              : "Optional"}
+          </span>
+        </div>
+        <Input
+          aria-describedby={preheaderValid ? undefined : preheaderErrorId}
+          aria-invalid={!preheaderValid || undefined}
+          aria-labelledby={preheaderLabelId}
+          className={`${INPUT_CLASS} ${preheaderValid ? "" : "!ring-kumo-danger"}`}
+          disabled={readOnly}
+          id={preheaderId}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setPreheaderText(raw);
+
+            if (raw.trim() === "") {
+              onChange({ ...step, preheader: null });
+
+              return;
+            }
+
+            const parsed = decodePreheader(raw);
+
+            if (Option.isSome(parsed)) {
+              onChange({ ...step, preheader: parsed.value });
+            }
+          }}
+          placeholder="Short preview beside the subject line"
+          value={preheaderText}
+        />
+        {preheaderValid ? (
+          <p className="text-xs text-kumo-subtle">
+            Preview text shown next to the subject line. Excluded from plain
+            text.
+          </p>
+        ) : (
+          <p
+            className="text-xs text-kumo-danger"
+            id={preheaderErrorId}
+            role="alert"
+          >
+            Use a single line of at most {MAX_CAMPAIGN_PREHEADER_LENGTH}{" "}
+            characters.
           </p>
         )}
       </div>
@@ -654,6 +738,17 @@ export const SendStepInspectorBody = ({
             Send test
           </Button>
         </div>
+
+        <EmailClipMeter
+          compact
+          html={step.html}
+          organization={organization}
+          preheader={step.preheader}
+          targetKind="automation"
+          trackClicks={step.trackClicks}
+          trackOpens={step.trackOpens}
+        />
+        <AppleLintNotice html={step.html} />
       </div>
 
       <SendStepProviderAndTracking

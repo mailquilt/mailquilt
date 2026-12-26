@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "40cb045f-f9c9-4d94-8f9f-24eeacc8eff6",
+  "prevIds": ["1f8917d7-690e-454e-aa38-50132499d0a2"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "preheader"],
+      "writes": [
+        "s|col|public.campaigns.preheader",
+        "n|col|public.campaigns.preheader",
+        "e|col|public.campaigns.preheader"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "preheader",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

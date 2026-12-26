@@ -69,6 +69,7 @@ export const DRAFT = {
   listIds: [ROAST.id],
   pauseDetail: null,
   pauseReason: null,
+  preheader: null,
   providerConnectionId: POSTMARK.id,
   recipients: { failed: 0, sent: 0, total: 0 },
   replyTo: null,
@@ -162,6 +163,7 @@ export const campaignPageDefaults = [
         preferencesUrl: null,
         unsubscribeUrl: null,
       }),
+      preheader: null,
       subject: DRAFT.subject,
       text: "Hello",
     })

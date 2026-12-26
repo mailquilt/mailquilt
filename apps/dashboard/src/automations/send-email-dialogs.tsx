@@ -18,13 +18,19 @@ import {
   MailAddress,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
+  MAX_TEMPLATE_SOURCE_BYTES,
+  MAX_TEMPLATE_TEXT_BYTES,
+  normalizePreheaderText,
   postalAddressLine,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
   renderMergeTagsText,
   TemplateDocument,
   templateContentBytes,
+  templateDocumentBytes,
+  utf8ByteLength,
   withFooterText,
+  withPreheaderHtml,
 } from "@repo/domain";
 import type {
   AutomationId,
@@ -51,6 +57,7 @@ import {
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { callApi, failedWithoutRealData } from "../api.ts";
 import { formatDay } from "../audience/format.ts";
+import { AppleLintNotice } from "../campaigns/apple-lint-notice.tsx";
 import { useContactPicker } from "../campaigns/campaign-contact-picker.ts";
 import {
   appendPreviewFooter,
@@ -63,6 +70,7 @@ import type {
   PreviewTheme,
   PreviewViewport,
 } from "../campaigns/campaign-preview.tsx";
+import { EmailClipMeter } from "../campaigns/email-clip-meter.tsx";
 import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { WarningCircleIcon, XIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
@@ -76,6 +84,7 @@ import {
   isEditorElementDefined,
   loadMailquiltEditor,
 } from "../templates/mailquilt-editor.ts";
+import { TEMPLATE_CHECK_RULES } from "../templates/template-editor-page.tsx";
 import type { TemplateSearch } from "../templates/template-search.ts";
 import {
   listEditorImages,
@@ -123,7 +132,10 @@ const sampleForField = (field: ContactField) => {
   return field.type === "boolean" ? "true" : field.name;
 };
 
-const MAX_KB = Math.floor(MAX_CAMPAIGN_HTML_BYTES / 1024);
+const MAX_HTML_KB = Math.floor(MAX_CAMPAIGN_HTML_BYTES / 1024);
+const MAX_SOURCE_KB = Math.floor(MAX_TEMPLATE_SOURCE_BYTES / 1024);
+const MAX_TEXT_KB = Math.floor(MAX_TEMPLATE_TEXT_BYTES / 1024);
+const MAX_COMBINED_KB = Math.floor(MAX_TEMPLATE_CONTENT_BYTES / 1024);
 const SAMPLE_EMAIL = "preview@example.com";
 const ADDRESS_SLOT = "Your postal address goes here";
 const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
@@ -139,11 +151,8 @@ const plainTextValidationError = (text: string | null) => {
     return "Plain text cannot contain NUL characters.";
   }
 
-  if (
-    text.length > MAX_CAMPAIGN_HTML_BYTES ||
-    campaignHtmlBytes(text) > MAX_CAMPAIGN_HTML_BYTES
-  ) {
-    return `Plain text must stay under ${MAX_KB} KB.`;
+  if (utf8ByteLength(text) > MAX_TEMPLATE_TEXT_BYTES) {
+    return `Plain text must stay under ${MAX_TEXT_KB} KB.`;
   }
 
   return null;
@@ -310,6 +319,8 @@ const htmlModeBudgetFor = ({
   readonly keepingDocument: boolean;
   readonly text: string | null;
 }) => {
+  const htmlBytes = campaignHtmlBytes(html);
+
   const combinedBytes =
     keepingDocument && Option.isSome(decodedDocument)
       ? templateContentBytes({
@@ -317,13 +328,20 @@ const htmlModeBudgetFor = ({
           html,
           text,
         })
-      : campaignHtmlBytes(html);
+      : htmlBytes;
+
+  const docBytes =
+    keepingDocument && Option.isSome(decodedDocument)
+      ? templateDocumentBytes(decodedDocument.value)
+      : 0;
 
   const sizeKb = (Math.ceil((combinedBytes / 1024) * 10) / 10).toFixed(1);
 
   const overBudget = keepingDocument
-    ? combinedBytes > MAX_TEMPLATE_CONTENT_BYTES
-    : combinedBytes > MAX_CAMPAIGN_HTML_BYTES;
+    ? htmlBytes > MAX_CAMPAIGN_HTML_BYTES ||
+      docBytes > MAX_TEMPLATE_SOURCE_BYTES ||
+      combinedBytes > MAX_TEMPLATE_CONTENT_BYTES
+    : htmlBytes > MAX_CAMPAIGN_HTML_BYTES;
 
   return { overBudget, sizeKb };
 };
@@ -356,9 +374,19 @@ export const htmlSaveValidationError = ({
     return textError;
   }
 
+  if (campaignHtmlBytes(html) > MAX_CAMPAIGN_HTML_BYTES) {
+    return `Email HTML must stay under ${MAX_HTML_KB} KB.`;
+  }
+
   if (keepingDocument) {
     if (Option.isNone(decodedDocument)) {
       return "The visual editor document isn’t valid.";
+    }
+
+    if (
+      templateDocumentBytes(decodedDocument.value) > MAX_TEMPLATE_SOURCE_BYTES
+    ) {
+      return `The visual editor document must stay under ${MAX_SOURCE_KB} KB.`;
     }
 
     if (
@@ -368,7 +396,7 @@ export const htmlSaveValidationError = ({
         text,
       }) > MAX_TEMPLATE_CONTENT_BYTES
     ) {
-      return `Email content exceeds the ${MAX_KB} KB limit (document, HTML, and plain text combined). Trim content before saving.`;
+      return `Email content exceeds the ${MAX_COMBINED_KB} KB limit (document, HTML, and plain text combined). Trim content before saving.`;
     }
 
     return Option.isNone(decodeCampaignHtml(html))
@@ -377,7 +405,7 @@ export const htmlSaveValidationError = ({
   }
 
   if (overBudget) {
-    return `Email HTML must stay under ${MAX_KB} KB.`;
+    return `Email HTML must stay under ${MAX_HTML_KB} KB.`;
   }
 
   return Option.isNone(decodeCampaignHtml(html))
@@ -877,6 +905,7 @@ export const SendStepTestDialog = ({
         fromEmail: step.fromEmail,
         fromName: step.fromName,
         html: step.html,
+        preheader: step.preheader,
         providerConnectionId:
           step.providerConnectionId ?? draftProviderConnectionId ?? null,
         replyTo: step.replyTo,
@@ -1015,12 +1044,14 @@ const SendStepPreviewFrame = ({
   from,
   html,
   organization,
+  preheader,
   subject,
   text,
 }: {
   readonly from: { readonly email: string; readonly name: string | null };
   readonly html: string;
   readonly organization: Organization;
+  readonly preheader?: string | null;
   readonly subject: string;
   readonly text: string;
 }) => {
@@ -1043,13 +1074,24 @@ const SendStepPreviewFrame = ({
     [clientContext, subject]
   );
 
+  const renderedPreheader = useMemo(() => {
+    const normalized = normalizePreheaderText(preheader);
+
+    return normalized === null
+      ? null
+      : renderMergeTagsSubject(normalized, clientContext);
+  }, [clientContext, preheader]);
+
   const renderedHtml = useMemo(
     () =>
-      appendPreviewFooter(
-        renderMergeTagsHtml(html, clientContext),
-        organization
+      withPreheaderHtml(
+        appendPreviewFooter(
+          renderMergeTagsHtml(html, clientContext),
+          organization
+        ),
+        renderedPreheader
       ),
-    [clientContext, html, organization]
+    [clientContext, html, organization, renderedPreheader]
   );
 
   const plainText = useMemo(() => {
@@ -1100,7 +1142,11 @@ const SendStepPreviewFrame = ({
           data-preview-theme={theme}
           data-preview-viewport={format === "text" ? "desktop" : viewport}
         >
-          <InboxHeader from={from} subject={renderedSubject} />
+          <InboxHeader
+            from={from}
+            preheader={renderedPreheader}
+            subject={renderedSubject}
+          />
           {format === "html" ? (
             <EmailPreview
               bare
@@ -1149,23 +1195,36 @@ export const SendStepPreviewDialog = ({
     open={open}
     title="Email preview"
   >
-    {step.text !== null && step.text.trim() !== "" ? (
-      <SendStepPreviewFrame
-        from={{ email: step.fromEmail, name: step.fromName }}
+    <div className="flex flex-col gap-3">
+      {step.text !== null && step.text.trim() !== "" ? (
+        <SendStepPreviewFrame
+          from={{ email: step.fromEmail, name: step.fromName }}
+          html={step.html}
+          organization={organization}
+          preheader={step.preheader}
+          subject={step.subject}
+          text={step.text}
+        />
+      ) : (
+        <CampaignPreviewFrame
+          className="h-96"
+          from={{ email: step.fromEmail, name: step.fromName }}
+          html={step.html}
+          organization={organization}
+          preheader={step.preheader}
+          subject={step.subject}
+        />
+      )}
+      <EmailClipMeter
         html={step.html}
         organization={organization}
-        subject={step.subject}
-        text={step.text}
+        preheader={step.preheader}
+        targetKind="automation"
+        trackClicks={step.trackClicks}
+        trackOpens={step.trackOpens}
       />
-    ) : (
-      <CampaignPreviewFrame
-        className="h-96"
-        from={{ email: step.fromEmail, name: step.fromName }}
-        html={step.html}
-        organization={organization}
-        subject={step.subject}
-      />
-    )}
+      <AppleLintNotice html={step.html} />
+    </div>
   </ActionDialog>
 );
 
@@ -1337,6 +1396,7 @@ const VisualSurface = ({
 
   return (
     <mailquilt-editor
+      checkRules={TEMPLATE_CHECK_RULES}
       chrome="docked"
       className="block min-h-[540px] w-full flex-1"
       media={media}
@@ -1429,6 +1489,32 @@ const exportVisualEmail = async (
     };
   }
 
+  if (campaignHtmlBytes(exportedHtml) > MAX_CAMPAIGN_HTML_BYTES) {
+    return {
+      error: `Email HTML must stay under ${MAX_HTML_KB} KB.`,
+      ok: false as const,
+    };
+  }
+
+  if (
+    templateDocumentBytes(decodedDocument.value) > MAX_TEMPLATE_SOURCE_BYTES
+  ) {
+    return {
+      error: `The visual editor document must stay under ${MAX_SOURCE_KB} KB.`,
+      ok: false as const,
+    };
+  }
+
+  if (
+    exportedPlainText !== null &&
+    utf8ByteLength(exportedPlainText) > MAX_TEMPLATE_TEXT_BYTES
+  ) {
+    return {
+      error: `Plain text must stay under ${MAX_TEXT_KB} KB.`,
+      ok: false as const,
+    };
+  }
+
   if (
     templateContentBytes({
       document: decodedDocument.value,
@@ -1437,7 +1523,7 @@ const exportVisualEmail = async (
     }) > MAX_TEMPLATE_CONTENT_BYTES
   ) {
     return {
-      error: `Email content exceeds the ${MAX_KB} KB limit (document, HTML, and plain text combined). Trim content before saving.`,
+      error: `Email content exceeds the ${MAX_COMBINED_KB} KB limit (document, HTML, and plain text combined). Trim content before saving.`,
       ok: false as const,
     };
   }
@@ -1457,12 +1543,16 @@ const HtmlEditorPane = ({
   keepingDocument,
   onChangeHtml,
   onChangeText,
+  organization,
   overBudget,
+  preheader,
   showDetachNotice,
   sizeKb,
   text,
   textId,
   textInvalid,
+  trackClicks,
+  trackOpens,
 }: {
   readonly html: string;
   readonly htmlId: string;
@@ -1470,12 +1560,16 @@ const HtmlEditorPane = ({
   readonly keepingDocument: boolean;
   readonly onChangeHtml: (value: string) => void;
   readonly onChangeText: (value: string) => void;
+  readonly organization: Organization;
   readonly overBudget: boolean;
+  readonly preheader: string | null;
   readonly showDetachNotice: boolean;
   readonly sizeKb: string;
   readonly text: string;
   readonly textId: string;
   readonly textInvalid: boolean;
+  readonly trackClicks: boolean;
+  readonly trackOpens: boolean;
 }) => (
   <div className="flex flex-1 flex-col gap-4 px-5 py-4">
     {showDetachNotice ? (
@@ -1500,8 +1594,8 @@ const HtmlEditorPane = ({
           className={`text-xs tabular-nums ${overBudget ? "text-kumo-danger" : "text-kumo-subtle"}`}
         >
           {keepingDocument
-            ? `${sizeKb} KB of ${MAX_KB} KB combined`
-            : `${sizeKb} KB of ${MAX_KB} KB`}
+            ? `${sizeKb} KB of ${MAX_COMBINED_KB} KB combined`
+            : `${sizeKb} KB of ${MAX_HTML_KB} KB`}
         </span>
       </div>
       <Textarea
@@ -1519,6 +1613,15 @@ const HtmlEditorPane = ({
         keys. Mailquilt adds unsubscribe links and your organization postal
         address automatically.
       </p>
+      <EmailClipMeter
+        html={html}
+        organization={organization}
+        preheader={preheader}
+        targetKind="automation"
+        trackClicks={trackClicks}
+        trackOpens={trackOpens}
+      />
+      <AppleLintNotice html={html} />
     </div>
 
     <div className="flex flex-col gap-1.5">
@@ -2197,12 +2300,16 @@ export const SendStepEmailEditorDialog = ({
                 setTextEditedSinceExport(true);
                 setError(null);
               }}
+              organization={organization}
               overBudget={overBudget}
+              preheader={step.preheader}
               showDetachNotice={hasDocument && htmlEditedSinceExport}
               sizeKb={sizeKb}
               text={text}
               textId={textId}
               textInvalid={plainTextValidationError(nextText) !== null}
+              trackClicks={step.trackClicks}
+              trackOpens={step.trackOpens}
             />
           )}
         </div>

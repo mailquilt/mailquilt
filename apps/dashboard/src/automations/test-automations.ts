@@ -1,3 +1,4 @@
+import { createEmail } from "@mailquilt/core";
 import { AutomationIdSchema, Organization } from "@repo/domain";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
@@ -130,6 +131,7 @@ export const ACTIVE_AUTOMATION = {
         id: "send_1",
         kind: "send",
         nextStepId: "wait_1",
+        preheader: null,
         providerConnectionId: null,
         replyTo: null,
         subject: "Welcome to Fernhill Coffee",
@@ -188,6 +190,7 @@ export const ACTIVE_AUTOMATION = {
         id: "send_1",
         kind: "send",
         nextStepId: "wait_1",
+        preheader: null,
         providerConnectionId: null,
         replyTo: null,
         subject: "Welcome to Fernhill Coffee",
@@ -309,3 +312,18 @@ export const commonAutomationHandlers = (automationId: string = AUT_ID) => [
     () => HttpResponse.json([])
   ),
 ];
+
+/** Builds a visual document (~255 KiB doc + ~245 KiB exported HTML) so adding 230 KiB plain text stays under each individual cap (512/256/256) while exceeding 900 KiB combined. */
+export const makeNearCombinedCapDocument = () => {
+  const base = createEmail({
+    settings: { preheader: "z".repeat(240 * 1024) },
+  });
+
+  return {
+    ...base,
+    rows: base.rows.map((row) => ({
+      ...row,
+      id: `r_${"z".repeat(15 * 1024)}`,
+    })),
+  };
+};

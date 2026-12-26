@@ -20,6 +20,7 @@ import {
   findLastClosingBodyIndex,
   MAX_MERGE_TAG_HTML_LENGTH,
   MAX_MERGE_TAG_SUBSTITUTIONS,
+  normalizePreheaderText,
   renderCompiledHtmlMergeTags,
   renderCompiledSubjectMergeTags,
   renderCompiledTextMergeTags,
@@ -31,6 +32,7 @@ import {
   withDocumentLocaleHtml,
   withFooterHtml,
   withFooterText,
+  withPreheaderHtml,
 } from "@repo/domain";
 import { Effect, Schema } from "effect";
 
@@ -480,13 +482,16 @@ export interface CompiledCampaignTemplate {
   readonly canTrack: boolean;
   readonly compiledExplicitTextMerge: CompiledTextMergeTemplate | null;
   readonly compiledHtmlMerge: CompiledHtmlMergeTemplate;
+  readonly compiledPreheaderMerge: CompiledSubjectMergeTemplate | null;
   readonly compiledSubjectMerge: CompiledSubjectMergeTemplate;
   readonly explicitText: string | null;
   readonly html: string;
   readonly htmlHasMergeTags: boolean;
   readonly precompiledText: PrecompiledTextTemplate | null;
+  readonly preheader: string | null;
   readonly prescannedClosingBodyIndex: number | undefined;
   readonly prescannedLinks: readonly PrescannedLink[] | null;
+  readonly sharedPreheader: string | null;
   readonly sharedSubject: string | null;
   readonly sharedText: string | null;
   readonly subject: string;
@@ -511,6 +516,7 @@ const matchesCachedTemplate = (
     readonly canTrack: boolean;
     readonly explicitText: string | null;
     readonly html: string;
+    readonly preheader: string | null;
     readonly publicOrigin: string;
     readonly publicPagesOrigin: string;
     readonly subject: string;
@@ -529,6 +535,7 @@ const matchesCachedTemplate = (
     template.trackOpens === input.trackOpens &&
     template.trackingDomain === input.trackingDomain &&
     template.explicitText === input.explicitText &&
+    template.preheader === input.preheader &&
     template.subject === input.subject &&
     template.html === input.html
   );
@@ -541,6 +548,7 @@ const getCachedTemplate = (
     readonly canTrack: boolean;
     readonly explicitText: string | null;
     readonly html: string;
+    readonly preheader: string | null;
     readonly publicOrigin: string;
     readonly publicPagesOrigin: string;
     readonly subject: string;
@@ -586,6 +594,7 @@ const compileTemplateWithCache = (
     readonly canTrack: boolean;
     readonly explicitText: string | null;
     readonly html: string;
+    readonly preheader?: string | null;
     readonly subject: string;
     readonly trackClicks: boolean;
     readonly trackingDomain: string | null;
@@ -593,6 +602,7 @@ const compileTemplateWithCache = (
   }
 ) =>
   Effect.gen(function* compileTemplate() {
+    const preheader = input.preheader ?? null;
     let publicOrigin = "";
     let publicPagesOrigin = "";
     let trackingOrigin = "";
@@ -608,6 +618,7 @@ const compileTemplateWithCache = (
         canTrack: input.canTrack,
         explicitText: input.explicitText,
         html: input.html,
+        preheader,
         publicOrigin,
         publicPagesOrigin,
         subject: input.subject,
@@ -624,6 +635,9 @@ const compileTemplateWithCache = (
     const compiledHtmlMerge = compileHtmlMergeTags(input.html);
     const compiledSubjectMerge = compileSubjectMergeTags(input.subject);
 
+    const compiledPreheaderMerge =
+      preheader === null ? null : compileSubjectMergeTags(preheader);
+
     const htmlHasMergeTags =
       !compiledHtmlMerge.stateInvariant || compiledHtmlMerge.tags.length > 0;
 
@@ -631,6 +645,11 @@ const compileTemplateWithCache = (
       compiledSubjectMerge.tags.length === 0
         ? renderMergeTagsSubject(input.subject, {})
         : null;
+
+    const sharedPreheader = resolveStaticPreheader(
+      preheader,
+      compiledPreheaderMerge
+    );
 
     let sharedText: string | null = null;
     let precompiledText: PrecompiledTextTemplate | null = null;
@@ -689,13 +708,16 @@ const compileTemplateWithCache = (
       canTrack: input.canTrack,
       compiledExplicitTextMerge,
       compiledHtmlMerge,
+      compiledPreheaderMerge,
       compiledSubjectMerge,
       explicitText: input.explicitText,
       html: input.html,
       htmlHasMergeTags,
       precompiledText,
+      preheader,
       prescannedClosingBodyIndex,
       prescannedLinks,
+      sharedPreheader,
       sharedSubject,
       sharedText,
       subject: input.subject,
@@ -715,6 +737,35 @@ const compileTemplateWithCache = (
     return compiled;
   });
 
+const resolveStaticPreheader = (
+  preheader: string | null,
+  compiled: ReturnType<typeof compileSubjectMergeTags> | null
+) =>
+  preheader !== null && compiled !== null && compiled.tags.length === 0
+    ? normalizePreheaderText(renderMergeTagsSubject(preheader, {}))
+    : null;
+
+const resolveRenderedPreheader = (
+  compiled: CompiledCampaignTemplate,
+  mergeContext: { readonly email: string; readonly fields: ContactFields }
+) => {
+  if (compiled.sharedPreheader !== null) {
+    return compiled.sharedPreheader;
+  }
+
+  if (compiled.preheader === null || compiled.compiledPreheaderMerge === null) {
+    return null;
+  }
+
+  return normalizePreheaderText(
+    renderCompiledSubjectMergeTags(
+      compiled.preheader,
+      compiled.compiledPreheaderMerge,
+      mergeContext
+    )
+  );
+};
+
 /**
  * Compiles a Campaign's subject, plain-text template, merge-tag spans,
  * trackable anchor offsets, and `</body>` insertion index ONCE (and caches
@@ -725,6 +776,7 @@ export const compileCampaignTemplate = (input: {
   readonly cacheKey?: string;
   readonly canTrack: boolean;
   readonly html: string;
+  readonly preheader?: string | null;
   readonly subject: string;
   readonly trackClicks: boolean;
   readonly trackingDomain: string | null;
@@ -743,6 +795,7 @@ export const compileAutomationStepTemplate = (input: {
   readonly cacheKey: string;
   readonly canTrack: boolean;
   readonly html: string;
+  readonly preheader?: string | null;
   readonly subject: string;
   readonly text: string | null;
   readonly trackClicks: boolean;
@@ -1055,8 +1108,14 @@ const renderCompiledEmailForTarget = (
         ? `${bodyHtml}${insertion}`
         : `${bodyHtml.slice(0, closingBodyIndex)}${insertion}${bodyHtml.slice(closingBodyIndex)}`;
 
+    const renderedPreheader = resolveRenderedPreheader(compiled, mergeContext);
+    const html = withDocumentLocaleHtml(
+      withPreheaderHtml(mergedWithFooter, renderedPreheader),
+      locale
+    );
+
     return {
-      html: withDocumentLocaleHtml(mergedWithFooter, locale),
+      html,
       subject,
       text: withFooterText(plainBody, footer),
     };

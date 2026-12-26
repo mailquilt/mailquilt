@@ -3,8 +3,9 @@ import { HttpClientRequest } from "effect/http";
 
 import {
   CampaignHtml,
+  campaignHtmlBytes,
+  CampaignPreheader,
   CampaignSubject,
-  MAX_CAMPAIGN_HTML_BYTES,
 } from "../campaigns/campaign-content.ts";
 import {
   EventName,
@@ -30,6 +31,7 @@ import {
 } from "../shared/no-nul-characters.ts";
 import {
   MAX_TEMPLATE_CONTENT_BYTES,
+  MAX_TEMPLATE_TEXT_BYTES,
   TemplateDocument,
   templateContentBytes,
 } from "../templates/template-content.ts";
@@ -39,8 +41,8 @@ const MAX_AUTOMATION_NAME_LENGTH = 100;
 /** Maximum number of Steps allowed in a single Automation definition (ADR 0026). */
 export const MAX_AUTOMATION_STEPS = 50;
 
-/** Maximum HTML size (in JSON-encoded UTF-8 bytes) per Send Step (60 KiB). */
-export const MAX_AUTOMATION_SEND_HTML_BYTES = MAX_CAMPAIGN_HTML_BYTES;
+/** Maximum HTML size (in JSON-encoded UTF-8 bytes) per Send Step (256 KiB). */
+export { MAX_CAMPAIGN_HTML_BYTES as MAX_AUTOMATION_SEND_HTML_BYTES } from "../campaigns/campaign-content.ts";
 
 /** Maximum concurrent active Runs per Contact per Automation under the `always` re-entry policy. */
 export const MAX_CONCURRENT_RUNS_PER_CONTACT = 10;
@@ -295,10 +297,11 @@ const BranchConditionSchema = Schema.Union([
 ]).annotate({ identifier: "BranchCondition" });
 
 const OptionalPlainText = Schema.String.check(
-  Schema.isMaxLength(MAX_AUTOMATION_SEND_HTML_BYTES, {
-    message: "Plain text must be at most 60 KB.",
-  }),
-  noNulCharacters
+  noNulCharacters,
+  Schema.makeFilter(
+    (text) => campaignHtmlBytes(text) <= MAX_TEMPLATE_TEXT_BYTES,
+    { message: "Plain text must be at most 256 KB." }
+  )
 );
 
 const sendStepBaseFields = {
@@ -336,12 +339,13 @@ const hasValidSendStepSize = (step: {
 
 const SEND_STEP_SIZE_FILTER = Schema.makeFilter(hasValidSendStepSize, {
   message:
-    "The email content is too large to save. Keep the combined document, HTML, and plain text under 60 KB.",
+    "The email content is too large to save. Keep the combined document, HTML, and plain text under 900 KB.",
 });
 
 const AutomationSendStepDraftSchema = Schema.Struct({
   ...sendStepBaseFields,
   document: Schema.optionalKey(Schema.NullOr(TemplateDocument)),
+  preheader: Schema.optionalKey(Schema.NullOr(CampaignPreheader)),
 })
   .check(SEND_STEP_SIZE_FILTER)
   .annotate({ identifier: "AutomationSendStepDraft" });
@@ -349,6 +353,7 @@ const AutomationSendStepDraftSchema = Schema.Struct({
 const AutomationSendStepSchema = Schema.Struct({
   ...sendStepBaseFields,
   document: Schema.NullOr(TemplateDocument),
+  preheader: Schema.NullOr(CampaignPreheader),
 })
   .check(SEND_STEP_SIZE_FILTER)
   .annotate({ identifier: "AutomationSendStep" });

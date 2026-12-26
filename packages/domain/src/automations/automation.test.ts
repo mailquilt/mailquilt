@@ -3,7 +3,7 @@ import { DateTime, Schema } from "effect";
 
 import { isLikelyMachineOpen } from "../campaigns/machine-open.ts";
 import { ListIdSchema, TagIdSchema } from "../ids.ts";
-import { MAX_TEMPLATE_CONTENT_BYTES } from "../templates/template-content.ts";
+import { MAX_TEMPLATE_SOURCE_BYTES } from "../templates/template-content.ts";
 import {
   AutomationDefinitionSchema,
   AutomationDraftSchema,
@@ -29,6 +29,7 @@ const sendStep = (id: string, nextStepId: string | null = null) =>
     id: StepIdSchema.make(id),
     kind: "send",
     nextStepId: nextStepId === null ? null : StepIdSchema.make(nextStepId),
+    preheader: null,
     providerConnectionId: null,
     replyTo: null,
     subject: "Welcome",
@@ -215,7 +216,7 @@ describe("Automation DAG validation", () => {
     assert.isFalse(validateAutomationDefinition(nonSend).ok);
   });
 
-  it("enforces max 50 steps and max 60 KiB HTML per Send Step", () => {
+  it("enforces max 50 steps and max 256 KiB HTML per Send Step", () => {
     const steps: AutomationStep[] = [];
 
     for (let index = 0; index <= MAX_AUTOMATION_STEPS; index += 1) {
@@ -265,6 +266,7 @@ describe("Automation DAG validation", () => {
           id: "send_1",
           kind: "send",
           nextStepId: "branch_1",
+          preheader: null,
           providerConnectionId: null,
           replyTo: null,
           subject: "Hello",
@@ -319,7 +321,7 @@ describe("Automation DAG validation", () => {
     ).toThrow(/valid http:\/\/ or https:\/\/ URL/u);
   });
 
-  it("round-trips visual document on Send steps, requires document in response schema, and enforces NUL and 60 KiB combined size limits", () => {
+  it("round-trips visual document and preheader on Send steps, allows optional draft fields, and enforces NUL and decoupled size limits", () => {
     const decodeDef = Schema.decodeUnknownSync(AutomationDefinitionSchema);
     const decodeDraft = Schema.decodeUnknownSync(AutomationDraftSchema);
 
@@ -337,6 +339,7 @@ describe("Automation DAG validation", () => {
           {
             ...sendStep("s1", null),
             document: blocksDocument,
+            preheader: "  Peek inside  ",
           },
         ],
         trigger: baseTrigger,
@@ -351,20 +354,25 @@ describe("Automation DAG validation", () => {
 
     if (draftStep?.kind === "send") {
       assert.deepStrictEqual(draftStep.document, blocksDocument);
+      assert.strictEqual(draftStep.preheader, "Peek inside");
     }
 
-    const { document: _omitted, ...sendWithoutDocument } = sendStep("s1", null);
+    const {
+      document: _omittedDoc,
+      preheader: _omittedPreheader,
+      ...sendWithoutOptionalFields
+    } = sendStep("s1", null);
 
-    const draftWithoutDocument = decodeDraft({
+    const draftWithoutOptional = decodeDraft({
       definition: {
         entryStepId: "s1",
-        steps: [sendWithoutDocument],
+        steps: [sendWithoutOptionalFields],
         trigger: baseTrigger,
       },
       name: "Legacy HTML flow",
     });
 
-    assert.strictEqual(draftWithoutDocument.definition.steps.length, 1);
+    assert.strictEqual(draftWithoutOptional.definition.steps.length, 1);
 
     const responseWithDocument = decodeDef({
       entryStepId: "s1",
@@ -372,6 +380,7 @@ describe("Automation DAG validation", () => {
         {
           ...sendStep("s1", null),
           document: blocksDocument,
+          preheader: "Peek inside",
         },
       ],
       trigger: baseTrigger,
@@ -383,12 +392,13 @@ describe("Automation DAG validation", () => {
 
     if (responseStep?.kind === "send") {
       assert.deepStrictEqual(responseStep.document, blocksDocument);
+      assert.strictEqual(responseStep.preheader, "Peek inside");
     }
 
     assert.throws(() =>
       decodeDef({
         entryStepId: "s1",
-        steps: [sendWithoutDocument],
+        steps: [sendWithoutOptionalFields],
         trigger: baseTrigger,
       })
     );
@@ -414,7 +424,26 @@ describe("Automation DAG validation", () => {
       /NUL/u
     );
 
-    const bigPadding = "x".repeat(MAX_TEMPLATE_CONTENT_BYTES - 10_000);
+    assert.throws(
+      () =>
+        decodeDraft({
+          definition: {
+            entryStepId: "s1",
+            steps: [
+              {
+                ...sendStep("s1", null),
+                document: {
+                  ...blocksDocument,
+                  padding: "x".repeat(MAX_TEMPLATE_SOURCE_BYTES + 100),
+                },
+              },
+            ],
+            trigger: baseTrigger,
+          },
+          name: "Oversized visual document",
+        }),
+      /512 KB/u
+    );
 
     assert.throws(
       () =>
@@ -424,15 +453,19 @@ describe("Automation DAG validation", () => {
             steps: [
               {
                 ...sendStep("s1", null),
-                document: { ...blocksDocument, padding: bigPadding },
-                html: `<p>${"a".repeat(12_000)}</p>`,
+                document: {
+                  ...blocksDocument,
+                  padding: "x".repeat(500 * 1024),
+                },
+                html: `<p>${"a".repeat(240 * 1024)}</p>`,
+                text: "b".repeat(200 * 1024),
               },
             ],
             trigger: baseTrigger,
           },
           name: "Oversized combined content",
         }),
-      /60 KB/u
+      /900 KB/u
     );
   });
 

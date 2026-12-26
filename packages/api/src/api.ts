@@ -78,6 +78,68 @@ import { SmtpWebhookRoutes } from "./webhooks/smtp.ts";
 
 const MAX_API_BODY_SIZE = ByteSize.kibibytes(64);
 
+const MAX_CONTENT_API_BODY_SIZE = ByteSize.mebibytes(1);
+
+const CONTENT_API_BODY_ROUTES: readonly {
+  readonly method: "POST" | "PUT";
+  readonly pattern: RegExp;
+}[] = [
+  { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/templates$/u },
+  {
+    method: "PUT",
+    pattern: /^\/api\/organizations\/[^/]+\/templates\/[^/]+$/u,
+  },
+  { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/campaigns$/u },
+  {
+    method: "PUT",
+    pattern: /^\/api\/organizations\/[^/]+\/campaigns\/[^/]+$/u,
+  },
+  {
+    method: "POST",
+    pattern:
+      /^\/api\/organizations\/[^/]+\/campaigns\/[^/]+\/(?:preview|test-send)$/u,
+  },
+  { method: "POST", pattern: /^\/api\/organizations\/[^/]+\/automations$/u },
+  {
+    method: "PUT",
+    pattern: /^\/api\/organizations\/[^/]+\/automations\/[^/]+$/u,
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/organizations\/[^/]+\/automations\/[^/]+\/test-send$/u,
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/organizations\/[^/]+\/transactional\/send$/u,
+  },
+];
+
+const isContentApiBodyRoute = (method: string, pathname: string) =>
+  CONTENT_API_BODY_ROUTES.some(
+    (route) => route.method === method && route.pattern.test(pathname)
+  );
+
+const ApiBodySizeMiddleware = HttpRouter.middleware(
+  Effect.sync(
+    () =>
+      <E, R>(
+        httpEffect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+      ) =>
+        Effect.gen(function* selectApiBodySize() {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const pathname = extractRequestPathname(request);
+
+          const limit = isContentApiBodyRoute(request.method, pathname)
+            ? MAX_CONTENT_API_BODY_SIZE
+            : MAX_API_BODY_SIZE;
+
+          return yield* httpEffect.pipe(
+            Effect.provideService(HttpIncomingMessage.MaxBodySize, limit)
+          );
+        })
+  )
+).layer;
+
 /**
  * `HttpRouter` configuration shared by the server and test harnesses.
  * Matching static path segments case-sensitively keeps `FindMyWay` aligned
@@ -328,10 +390,11 @@ export const AppOriginIsolationMiddleware = HttpRouter.middleware(
  * Every route the app serves: the public API, Better Auth behind our allow
  * list, the unsubscribe and preferences pages links in emails open, and the
  * webhook SES's bounces and complaints arrive at. The ports its use cases call are request requirements: each
- * runtime provides them per request. A request body larger than 64 KiB is
- * refused with 413, before anyone is signed in: at once when its
- * `Content-Length` says so, or else as soon as more than 64 KiB of it has
- * arrived.
+ * runtime provides them per request. Ordinary JSON API routes refuse request
+ * bodies larger than 64 KiB with 413 before anyone is signed in, while email
+ * content routes (templates, campaigns, automations, and inline transactional
+ * sends) accept up to 1 MiB JSON bodies so visual and MJML newsletters save
+ * cleanly without weakening the global cap.
  */
 export const ApiLive = Layer.mergeAll(
   Layer.mergeAll(
@@ -366,9 +429,7 @@ export const ApiLive = Layer.mergeAll(
           TransactionalHandlers
         )
       ),
-      HttpRouter.provideRequest(
-        Layer.succeed(HttpIncomingMessage.MaxBodySize, MAX_API_BODY_SIZE)
-      )
+      Layer.provide(ApiBodySizeMiddleware)
     ),
     AuthRoutes,
     ConfirmRoutes,

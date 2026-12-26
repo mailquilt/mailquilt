@@ -16,13 +16,19 @@ import {
   AutomationStepSchema,
   AutomationTriggerSchema,
   CampaignHtml,
+  CampaignPreheader,
   CampaignSubject,
   MailAddress,
   MAX_AUTOMATION_STEPS,
+  MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
+  MAX_TEMPLATE_SOURCE_BYTES,
+  MAX_TEMPLATE_TEXT_BYTES,
   StepIdSchema,
   TagIdSchema,
   templateContentBytes,
+  templateDocumentBytes,
+  utf8ByteLength,
   validateAutomationDefinition,
 } from "@repo/domain";
 import { Array as Arr, Option, Order, Predicate, Schema } from "effect";
@@ -135,8 +141,13 @@ export const BRANCH_OPERATOR_LABELS: Record<BranchComparisonOperator, string> =
 const PLACEHOLDER_TAG_ID = TagIdSchema.make("tag_00000000000000000000000000");
 
 const decodeSubject = Schema.decodeUnknownOption(CampaignSubject);
+const decodePreheader = Schema.decodeUnknownOption(CampaignPreheader);
 const decodeHtml = Schema.decodeUnknownOption(CampaignHtml);
 const decodeMail = Schema.decodeUnknownOption(MailAddress);
+const MAX_SEND_HTML_KB = Math.floor(MAX_CAMPAIGN_HTML_BYTES / 1024);
+const MAX_SEND_SOURCE_KB = Math.floor(MAX_TEMPLATE_SOURCE_BYTES / 1024);
+const MAX_SEND_TEXT_KB = Math.floor(MAX_TEMPLATE_TEXT_BYTES / 1024);
+const MAX_SEND_COMBINED_KB = Math.floor(MAX_TEMPLATE_CONTENT_BYTES / 1024);
 
 const generateStepId = (
   kind: StepKind,
@@ -373,6 +384,7 @@ export const createDefaultStep = (
       id,
       kind: "send",
       nextStepId: null,
+      preheader: null,
       providerConnectionId: null,
       replyTo: null,
       subject: CampaignSubject.make(DEFAULT_SEND_SUBJECT),
@@ -1342,10 +1354,36 @@ const validateSendStep = (
     }
   }
 
-  if (Option.isNone(decodeHtml(step.html))) {
+  if (
+    step.preheader !== null &&
+    Option.isNone(decodePreheader(step.preheader))
+  ) {
     issues.push({
       message:
-        "Send email step: Email HTML content is required and must stay within 60 KB.",
+        "Send email step: Preheader must be a single line of at most 200 characters.",
+      stepId: step.id,
+    });
+  }
+
+  if (Option.isNone(decodeHtml(step.html))) {
+    issues.push({
+      message: `Send email step: Email HTML content is required and must stay within ${MAX_SEND_HTML_KB} KB.`,
+      stepId: step.id,
+    });
+  } else if (
+    step.document !== null &&
+    templateDocumentBytes(step.document) > MAX_TEMPLATE_SOURCE_BYTES
+  ) {
+    issues.push({
+      message: `Send email step: Visual editor document must stay within ${MAX_SEND_SOURCE_KB} KB.`,
+      stepId: step.id,
+    });
+  } else if (
+    step.text !== null &&
+    utf8ByteLength(step.text) > MAX_TEMPLATE_TEXT_BYTES
+  ) {
+    issues.push({
+      message: `Send email step: Plain text must stay within ${MAX_SEND_TEXT_KB} KB.`,
       stepId: step.id,
     });
   } else if (
@@ -1357,8 +1395,7 @@ const validateSendStep = (
     }) > MAX_TEMPLATE_CONTENT_BYTES
   ) {
     issues.push({
-      message:
-        "Send email step: Email content exceeds the 60 KB limit (document, HTML, and plain text combined).",
+      message: `Send email step: Email content exceeds the ${MAX_SEND_COMBINED_KB} KB limit (document, HTML, and plain text combined).`,
       stepId: step.id,
     });
   }
