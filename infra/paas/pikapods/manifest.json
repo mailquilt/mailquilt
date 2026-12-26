@@ -1,0 +1,139 @@
+{
+  "authByDefault": true,
+  "database": {
+    "engine": "postgresql",
+    "migrations": "automatic-on-boot",
+    "version": "18"
+  },
+  "description": "Open-source email platform for newsletters, automations, and transactional email on your own Provider.",
+  "documentation": "https://mailquilt.com/docs/self-hosting/pikapods",
+  "environment": {
+    "optional": [
+      {
+        "description": "Reverse-proxy header carrying the real visitor IP (such as X-Real-IP or CF-Connecting-IP).",
+        "name": "CLIENT_IP_HEADER"
+      },
+      {
+        "description": "Set true to block SMTP/IMAP connections to RFC 1918 private networks and loopback.",
+        "name": "BLOCK_PRIVATE_NETWORKS"
+      },
+      {
+        "description": "Comma-separated DNS resolvers for Sending Domain checks (for example 1.1.1.1,8.8.8.8).",
+        "name": "DNS_SERVERS"
+      },
+      {
+        "description": "Months of raw delivery events to retain (1-1200 or forever; defaults to 13).",
+        "name": "EVENT_RETENTION_MONTHS"
+      },
+      {
+        "description": "Set true to disable the GitHub release update check.",
+        "name": "DISABLE_UPDATE_CHECK"
+      },
+      {
+        "description": "Set true to disable anonymous server-side usage telemetry.",
+        "name": "DISABLE_TELEMETRY"
+      },
+      {
+        "description": "Optional S3-compatible endpoint (AWS S3, Cloudflare R2, MinIO); overrides local disk storage when all S3_* values are set.",
+        "name": "S3_ENDPOINT"
+      },
+      {
+        "description": "Optional S3 bucket name for uploaded images.",
+        "name": "S3_BUCKET"
+      },
+      {
+        "description": "Optional S3 signing region (defaults to us-east-1; use auto for Cloudflare R2).",
+        "name": "S3_REGION"
+      },
+      {
+        "description": "Optional S3 access key ID.",
+        "name": "S3_ACCESS_KEY_ID",
+        "secret": true
+      },
+      {
+        "description": "Optional S3 secret access key.",
+        "name": "S3_SECRET_ACCESS_KEY",
+        "secret": true
+      },
+      {
+        "description": "Optional Google OAuth client ID (pair with GOOGLE_CLIENT_SECRET).",
+        "name": "GOOGLE_CLIENT_ID"
+      },
+      {
+        "description": "Optional Google OAuth client secret.",
+        "name": "GOOGLE_CLIENT_SECRET",
+        "secret": true
+      },
+      {
+        "description": "Optional GitHub OAuth client ID (pair with GITHUB_CLIENT_SECRET).",
+        "name": "GITHUB_CLIENT_ID"
+      },
+      {
+        "description": "Optional GitHub OAuth client secret.",
+        "name": "GITHUB_CLIENT_SECRET",
+        "secret": true
+      },
+      {
+        "description": "Optional Cloudflare Turnstile site key for public signup forms.",
+        "name": "TURNSTILE_SITE_KEY"
+      },
+      {
+        "description": "Optional Cloudflare Turnstile secret key.",
+        "name": "TURNSTILE_SECRET_KEY",
+        "secret": true
+      }
+    ],
+    "required": [
+      {
+        "description": "Exact HTTPS origin assigned to the pod (for example https://mail.example.com).",
+        "name": "APP_URL"
+      },
+      {
+        "description": "At least 32 random characters used by Better Auth to sign sessions and encrypt 2FA secrets.",
+        "generator": "base64:32",
+        "name": "AUTH_SECRET",
+        "secret": true
+      },
+      {
+        "description": "Versioned 32-byte base64 key in the format 1:<32-byte-base64> sealing Provider credentials and signed links.",
+        "generator": "versioned-base64:32",
+        "name": "ENCRYPTION_KEYS",
+        "secret": true
+      },
+      {
+        "description": "PostgreSQL connection URI injected from the managed PostgreSQL database.",
+        "name": "DATABASE_URL",
+        "secret": true
+      }
+    ]
+  },
+  "healthcheck": {
+    "intervalSeconds": 10,
+    "path": "/health",
+    "startPeriodSeconds": 30,
+    "timeoutSeconds": 5
+  },
+  "id": "mailquilt",
+  "image": "ghcr.io/mailquilt/mailquilt:0.9.0",
+  "license": "AGPL-3.0-only",
+  "name": "Mailquilt",
+  "port": 3000,
+  "resources": {
+    "minMemoryMb": 512,
+    "recommendedMemoryMb": 1024
+  },
+  "shutdownGracePeriodSeconds": 90,
+  "source": "https://github.com/mailquilt/mailquilt",
+  "user": {
+    "gid": 1000,
+    "uid": 1000
+  },
+  "version": "0.9.0",
+  "volumes": [
+    {
+      "description": "Persistent local disk storage for uploaded Template images (uid/gid 1000).",
+      "mountPath": "/var/lib/mailquilt/storage"
+    }
+  ],
+  "website": "https://mailquilt.com"
+}

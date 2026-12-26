@@ -3,7 +3,7 @@ title: Deploy on Coolify
 description: Deploy Mailquilt and PostgreSQL on Coolify with compose.coolify.yaml, automatic secrets, Traefik HTTPS routing, and persistent storage.
 ---
 
-Mailquilt ships a dedicated [`compose.coolify.yaml`](https://github.com/mailquilt/mailquilt/blob/main/compose.coolify.yaml) tailored for [Coolify](https://coolify.io). Coolify evaluates its `SERVICE_*` magic variables on first deploy to generate `AUTH_SECRET`, `ENCRYPTION_KEYS`, and the PostgreSQL password, and configures Traefik HTTPS routing automatically.
+Mailquilt ships a dedicated [`compose.coolify.yaml`](https://github.com/mailquilt/mailquilt/blob/main/compose.coolify.yaml) (also mirrored for Coolify's service catalog under [`infra/paas/coolify/`](https://github.com/mailquilt/mailquilt/tree/main/infra/paas/coolify)) tailored for [Coolify](https://coolify.io). Coolify evaluates its `SERVICE_*` magic variables on first deploy to generate `AUTH_SECRET`, `ENCRYPTION_KEYS`, and the PostgreSQL password, and configures Traefik HTTPS routing automatically.
 
 ## Deploy with Coolify
 

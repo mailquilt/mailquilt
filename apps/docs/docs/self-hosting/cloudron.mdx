@@ -1,0 +1,96 @@
+---
+title: Deploy on Cloudron
+description: Package and run Mailquilt on Cloudron using the postgresql and localstorage addons, read-only root filesystem, automatic secret generation, and /health probes.
+---
+
+Mailquilt ships an official [Cloudron](https://www.cloudron.io) package definition under [`infra/paas/cloudron/`](https://github.com/mailquilt/mailquilt/tree/main/infra/paas/cloudron) (`CloudronManifest.json`, `Dockerfile`, and `start.sh`). It wraps the official `ghcr.io/mailquilt/mailquilt` image, wires Cloudron's `postgresql` and `localstorage` addons automatically, and keeps the container root filesystem read-only.
+
+## How the Cloudron package works
+
+- **Addons (`CloudronManifest.json`):** Requests Cloudron's managed `postgresql` database (`CLOUDRON_POSTGRESQL_URL`) and `localstorage` persistent volume (`/app/data`), exposes HTTP port `3000`, and sets `healthCheckPath` to `/health`.
+- **First-boot secret generation (`start.sh`):** On initial start, `start.sh` generates `AUTH_SECRET` (`openssl rand -base64 32`) and `ENCRYPTION_KEYS` (`1:$(openssl rand -base64 32)`) and persists them to `/app/data/secrets.env` (`chmod 0600`) so they survive container updates and are included in Cloudron backups.
+- **Persistent image storage:** Sets `STORAGE_LOCAL_DIR=/app/data/storage` automatically unless `S3_ENDPOINT` is configured in `/app/data/env`, respecting Mailquilt's mutual-exclusion check between `S3_*` and `STORAGE_LOCAL_DIR`.
+- **Non-root runtime:** Drops privileges via `su-exec` to uid `1000` (`bun`) before launching Mailquilt, and directs `HOME` and `TMPDIR` to `/tmp` so nothing writes to the read-only container filesystem.
+
+## Build and install with Cloudron CLI
+
+<Steps>
+  <Step title="Install the Cloudron CLI">
+    Install and authenticate the Cloudron CLI against your Cloudron server:
+
+    ```bash
+    npm install -g cloudron
+    cloudron login my.example.com
+    ```
+
+  </Step>
+
+  <Step title="Build and push the Cloudron wrapper image">
+    From the `infra/paas/cloudron` directory, build the image referencing the Mailquilt release tag you want to deploy and push it to your container registry:
+
+    ```bash
+    cd infra/paas/cloudron
+    docker build --build-arg MAILQUILT_VERSION=0.9.0 -t registry.example.com/mailquilt-cloudron:0.9.0 .
+    docker push registry.example.com/mailquilt-cloudron:0.9.0
+    ```
+
+  </Step>
+
+  <Step title="Install on your Cloudron domain">
+    Install the package onto an HTTPS subdomain managed by Cloudron:
+
+    ```bash
+    cloudron install --image registry.example.com/mailquilt-cloudron:0.9.0 --location mail.example.com
+    ```
+
+    Cloudron provisions a dedicated PostgreSQL database, mounts `/app/data`, configures Let's Encrypt TLS, injects `CLOUDRON_APP_ORIGIN` and `CLOUDRON_POSTGRESQL_URL`, and waits for `GET /health` to pass.
+
+  </Step>
+
+  <Step title="Complete first-run setup">
+    Open `https://mail.example.com` in your browser to create the Instance admin account, then connect your sending Provider (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP).
+  </Step>
+</Steps>
+
+## Customizing environment variables
+
+To configure optional Mailquilt variables (such as `S3_*` object storage, Google/GitHub OAuth, `TURNSTILE_*`, `SYSTEM_MAILER_*`, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, or `DISABLE_TELEMETRY`), create or edit `/app/data/env` in Cloudron's **File Manager** (or via `cloudron push`) and restart the app:
+
+```bash
+# Example /app/data/env overrides
+DISABLE_TELEMETRY=true
+EVENT_RETENTION_MONTHS=24
+```
+
+<Callout type="info" title="Switching from local storage to S3 or R2">
+  When you add `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, and
+  `S3_SECRET_ACCESS_KEY` to `/app/data/env`, `start.sh` automatically skips
+  setting `STORAGE_LOCAL_DIR` so Mailquilt switches to S3 without a startup
+  conflict. Run `sync-local-to-s3` from the Cloudron web terminal to copy
+  existing images from `/app/data/storage` into your bucket: `su-exec bun:bun
+  bun apps/server/dist/main.mjs sync-local-to-s3 /app/data/storage`.
+</Callout>
+
+## Operational notes
+
+- **Backups include secrets and uploads.** Because `/app/data/secrets.env` and `/app/data/storage` live inside Cloudron's `localstorage` volume alongside the managed PostgreSQL dump, Cloudron's scheduled backups capture everything required for a full restore. Keep a separate offline copy of `/app/data/secrets.env` as an extra safeguard.
+- **Trusted reverse proxies.** `start.sh` defaults `CLIENT_IP_HEADER=X-Real-IP` for Cloudron's Nginx proxy. If you place Cloudflare or another proxy in front of Cloudron, add its IP ranges under **Network → Firewall → Trusted IPs** in Cloudron.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Configuration Reference"
+    href="/self-hosting/configuration"
+    icon="sliders-horizontal"
+  >
+    Full list of environment variables you can add to `/app/data/env`.
+  </Card>
+  <Card
+    title="Operations & Troubleshooting"
+    href="/self-hosting/operations-and-troubleshooting"
+    icon="wrench"
+  >
+    Upgrades, key rotation, backups, and common fixes.
+  </Card>
+</CardGroup>
