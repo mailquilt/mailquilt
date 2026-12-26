@@ -51,9 +51,6 @@ const MCP_OAUTH_RATE_LIMIT_RULE = {
   window: Duration.minutes(API_KEY_RATE_LIMIT.minutes),
 };
 
-const hashOpaqueToken = (raw: string) =>
-  createHash("sha256").update(raw, "utf-8").digest("hex");
-
 const generateOpaqueToken = (prefix: string) =>
   `${prefix}${randomBytes(OAUTH_SECRET_BYTES).toString("base64url")}`;
 
@@ -248,7 +245,7 @@ export const approveMcpAuthorization = (input: {
     });
 
     const rawCode = generateOpaqueToken(MCP_OAUTH_CODE_PREFIX);
-    const codeHash = hashOpaqueToken(rawCode);
+    const codeHash = yield* hashApiKeyToken(rawCode);
 
     yield* withSecurityEventTransaction(
       Effect.gen(function* persistCodeAndAudit() {
@@ -337,10 +334,8 @@ export const exchangeMcpAuthorizationCode = (input: {
     const store = yield* McpOAuthStore;
     const now = yield* DateTime.now;
 
-    const consumed = yield* store.consumeAuthorizationCode(
-      hashOpaqueToken(input.code),
-      now
-    );
+    const codeHash = yield* hashApiKeyToken(input.code);
+    const consumed = yield* store.consumeAuthorizationCode(codeHash, now);
 
     if (Option.isNone(consumed)) {
       return yield* new McpOAuthInvalidGrant({
@@ -379,15 +374,18 @@ export const exchangeMcpAuthorizationCode = (input: {
       days: MCP_OAUTH_REFRESH_TOKEN_TTL_DAYS,
     });
 
+    const accessTokenHash = yield* hashApiKeyToken(accessToken);
+    const refreshTokenHash = yield* hashApiKeyToken(refreshToken);
+
     yield* store.createTokenGrant({
       accessTokenExpiresAt,
-      accessTokenHash: hashOpaqueToken(accessToken),
+      accessTokenHash,
       clientHost: record.clientHost,
       clientId: record.clientId,
       clientName: record.clientName,
       organizationId: record.organizationId,
       refreshTokenExpiresAt,
-      refreshTokenHash: hashOpaqueToken(refreshToken),
+      refreshTokenHash,
       scopes: record.scopes,
       userId: record.userId,
     });
@@ -447,18 +445,22 @@ export const refreshMcpOAuthToken = (input: {
       MCP_OAUTH_REFRESH_TOKEN_PREFIX
     );
 
+    const nextAccessTokenHash = yield* hashApiKeyToken(nextAccessToken);
+    const nextRefreshTokenHash = yield* hashApiKeyToken(nextRefreshToken);
+    const refreshTokenHash = yield* hashApiKeyToken(input.refreshToken);
+
     const rotated = yield* store.rotateRefreshToken({
       clientId: input.clientId,
       nextAccessTokenExpiresAt: DateTime.add(now, {
         seconds: MCP_OAUTH_ACCESS_TOKEN_TTL_SECONDS,
       }),
-      nextAccessTokenHash: hashOpaqueToken(nextAccessToken),
+      nextAccessTokenHash,
       nextRefreshTokenExpiresAt: DateTime.add(now, {
         days: MCP_OAUTH_REFRESH_TOKEN_TTL_DAYS,
       }),
-      nextRefreshTokenHash: hashOpaqueToken(nextRefreshToken),
+      nextRefreshTokenHash,
       now,
-      refreshTokenHash: hashOpaqueToken(input.refreshToken),
+      refreshTokenHash,
     });
 
     if (Option.isNone(rotated)) {
@@ -492,8 +494,10 @@ export const revokeMcpOAuthToken = (
     const trimmedClientId = clientId?.trim();
     const store = yield* McpOAuthStore;
     const now = yield* DateTime.now;
+    const tokenHash = yield* hashApiKeyToken(trimmed);
+
     yield* store.revokeByTokenHash(
-      hashOpaqueToken(trimmed),
+      tokenHash,
       now,
       trimmedClientId === "" ? undefined : trimmedClientId
     );
@@ -528,8 +532,10 @@ export const authenticateMcpBearerToken = (rawToken: string) =>
       const store = yield* McpOAuthStore;
       const now = yield* DateTime.now;
 
+      const tokenHash = yield* hashApiKeyToken(rawToken);
+
       const found = yield* store.findActiveGrantByAccessTokenHash(
-        hashOpaqueToken(rawToken),
+        tokenHash,
         now
       );
 
