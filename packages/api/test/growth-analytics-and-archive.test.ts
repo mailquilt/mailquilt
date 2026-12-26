@@ -602,6 +602,9 @@ layer(TestApp, { timeout: 60_000 })(
           );
           assert.notInclude(bodyCsp, "allow-same-origin");
           assert.notInclude(bodyCsp, "allow-scripts");
+          assert.include(bodyCsp, "default-src 'none'");
+          assert.include(bodyCsp, "style-src 'unsafe-inline'");
+          assert.include(bodyCsp, "img-src https: data:");
           assert.include(bodyCsp, "frame-ancestors 'self'");
           assert.strictEqual(
             bodyRes.headers.get("x-content-type-options"),

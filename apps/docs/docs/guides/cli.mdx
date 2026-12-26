@@ -13,9 +13,9 @@ The official **Mailquilt CLI** (`@mailquilt/cli`, binary `mailquilt`) is a zero-
   - `templates:write` (or `campaigns:write`) for `templates push` and `--publish`.
   - `lists:read` (optional) so `status` and `whoami` also report List counts.
 
-## Building or running the CLI
+## Installing or building the CLI
 
-From the monorepo workspace, run the CLI directly with Bun or compile a standalone native binary:
+Download a signed standalone binary for Linux (`x64`/`arm64`), macOS (`arm64`/`x64`), or Windows (`x64`) from [GitHub Releases](https://github.com/mailquilt/mailquilt/releases), verify it against `SHA256SUMS` / Cosign `.sigstore.json`, or build locally from the monorepo workspace:
 
 ```bash
 # Run directly from source

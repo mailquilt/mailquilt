@@ -11,8 +11,8 @@ Mailquilt validates every environment variable on startup before running databas
   `DATABASE_PREPARE`, `QUEUE_LISTEN_NOTIFY`, `SMTP_RELAY_REQUIRE_TLS`) strictly
   accept `true`, `1`, `false`, `0`, or blank (unset). Values such as `yes` stop
   startup. `DATABASE_PREPARE` and `QUEUE_LISTEN_NOTIFY` default to `true`,
-  `SMTP_RELAY_REQUIRE_TLS` defaults to `true` when TLS files are configured, and
-  the rest default to `false`.
+  `SMTP_RELAY_REQUIRE_TLS` defaults to `true` when TLS files are configured or
+  `SMTP_RELAY_HOST` is non-loopback, and the rest default to `false`.
 </Callout>
 
 ## Compose variable forwarding
@@ -129,7 +129,7 @@ Mailquilt includes an optional authenticated SMTP submission listener disabled b
 | `SMTP_RELAY_PORT` | Unset (disabled) | TCP port (`1`–`65535`, such as `2587`) enabling the SMTP submission relay in `all` and `api` runtime modes. |
 | `SMTP_RELAY_HOST` | `127.0.0.1` | Bind address for the SMTP relay listener (set `0.0.0.0` inside Docker containers behind TLS or internal networks). |
 | `SMTP_RELAY_TLS_CERT_FILE`, `SMTP_RELAY_TLS_KEY_FILE` | Unset | Paired PEM certificate and private key paths enabling `STARTTLS` (TLS 1.2+). Set both or neither. |
-| `SMTP_RELAY_REQUIRE_TLS` | `true` with TLS files, `false` otherwise | Requires `STARTTLS` before `AUTH` (`530 5.7.0`). Setting `true` without TLS cert/key files stops startup. |
+| `SMTP_RELAY_REQUIRE_TLS` | `true` with TLS files or non-loopback host, `false` on loopback without TLS | Requires `STARTTLS` before `AUTH` (`530 5.7.0`). Binding a non-loopback host without TLS cert/key stops startup unless set to `false` explicitly. |
 | `SMTP_RELAY_MAX_MESSAGE_BYTES` | `15728640` (15 MiB) | Maximum raw RFC 5322 message size in bytes (`16384`–`26214400`). |
 | `SMTP_RELAY_MAX_CONNECTIONS` | `100` | Maximum concurrent SMTP relay TCP connections (`1`–`10000`). |
 | `SMTP_RELAY_IDLE_TIMEOUT_MS` | `30000` | Idle socket timeout in milliseconds (`1000`–`300000`). |

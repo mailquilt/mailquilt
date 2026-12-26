@@ -193,6 +193,7 @@ const STRIPPED_ARCHIVE_BLOCK_TAGS = new Set([
   "foreignobject",
   "form",
   "iframe",
+  "link",
   "math",
   "noframes",
   "noscript",
@@ -209,7 +210,7 @@ const NESTABLE_STRIPPED_ARCHIVE_TAGS = new Set([
   "svg",
 ]);
 
-const STRIPPED_ARCHIVE_VOID_TAGS = new Set(["base", "embed"]);
+const STRIPPED_ARCHIVE_VOID_TAGS = new Set(["base", "embed", "link"]);
 
 const TRACKING_OR_RECIPIENT_PATHS = [
   "/t/o",

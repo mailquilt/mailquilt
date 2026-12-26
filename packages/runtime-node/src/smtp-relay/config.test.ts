@@ -185,4 +185,61 @@ describe("SMTP relay configuration from env", () => {
         }
       })
   );
+
+  it.effect(
+    "requires TLS by default on non-loopback bind hosts unless SMTP_RELAY_REQUIRE_TLS=false is explicit",
+    () =>
+      Effect.gen(function* testNonLoopbackTlsPolicy() {
+        const disabledNonLoopback = yield* readSmtpRelayConfig.pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: { SMTP_RELAY_HOST: "0.0.0.0" },
+              })
+            )
+          )
+        );
+
+        assert.isTrue(Option.isNone(disabledNonLoopback));
+
+        const nonLoopbackWithoutTls = yield* Effect.exit(
+          readSmtpRelayConfig.pipe(
+            Effect.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: {
+                    SMTP_RELAY_HOST: "0.0.0.0",
+                    SMTP_RELAY_PORT: "2587",
+                  },
+                })
+              )
+            )
+          )
+        );
+
+        assert.isTrue(Exit.isFailure(nonLoopbackWithoutTls));
+
+        const explicitPlaintext = yield* readSmtpRelayConfig.pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: {
+                  SMTP_RELAY_HOST: "0.0.0.0",
+                  SMTP_RELAY_PORT: "2587",
+                  SMTP_RELAY_REQUIRE_TLS: "false",
+                },
+              })
+            )
+          )
+        );
+
+        assert.isTrue(Option.isSome(explicitPlaintext));
+
+        if (Option.isSome(explicitPlaintext)) {
+          assert.strictEqual(explicitPlaintext.value.host, "0.0.0.0");
+          assert.strictEqual(explicitPlaintext.value.requireTls, false);
+          assert.isNull(explicitPlaintext.value.tls);
+        }
+      })
+  );
 });
