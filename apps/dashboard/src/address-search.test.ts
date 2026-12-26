@@ -19,6 +19,16 @@ const AUTOMATION_RUN = "aur_01h455vb4pex5vsknk084sn02q";
 const OLDER_AUTOMATION_RUN = "aur_01h455vb4pex5vsknk084sn02p";
 const AUTOMATION_VERSION = "auv_01h455vb4pex5vsknk084sn02q";
 
+const stripTrailingSlashes = (value: string) => {
+  let end = value.length;
+
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+
+  return value.slice(0, end);
+};
+
 const searchRoutePaths = () => {
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -28,7 +38,7 @@ const searchRoutePaths = () => {
   return new Set(
     Object.values(router.routesById)
       .filter((route) => route.options.validateSearch !== undefined)
-      .map((route) => route.fullPath.replace(/\/+$/u, "") || "/")
+      .map((route) => stripTrailingSlashes(route.fullPath) || "/")
   );
 };
 
@@ -456,7 +466,7 @@ describe("the address of a page that keeps its search in it", () => {
 
         return fullPath === undefined
           ? undefined
-          : fullPath.replace(/\/+$/u, "") || "/";
+          : stripTrailingSlashes(fullPath) || "/";
       })
     );
 

@@ -56,9 +56,11 @@ const TRACKED_CLICK_PATTERN =
 const BYTES_PER_MIB = 1024 * 1024;
 const IDLE_WINDOW_SECONDS = 10;
 const HEALTH_POLL_INTERVAL_MS = 25;
+const TRANSACTIONAL_WARMUP_COUNT = 3;
 const TRANSACTIONAL_BURST_COUNT = 20;
 const CAMPAIGN_RECIPIENT_COUNT = 200;
 const NOISY_NEIGHBOR_TX_COUNT = 10;
+const HTTP_BURST_WARMUP_REQUESTS = 5;
 const PUBLIC_BURST_REQUESTS = 200;
 const PUBLIC_BURST_CONCURRENCY = 20;
 const WEBHOOK_BATCH_SIZE = 100;
@@ -99,6 +101,8 @@ interface BenchmarkReport {
       readonly dbQueriesPerEmail: number;
       readonly durationMs: number;
       readonly emailsPerSec: number;
+      readonly lagMaxMs: number;
+      readonly lagMinMs: number;
       readonly lagP50Ms: number;
       readonly lagP95Ms: number;
     };
@@ -106,6 +110,8 @@ interface BenchmarkReport {
   readonly w3: {
     readonly campaignCount: number;
     readonly txCount: number;
+    readonly txLagMaxMs: number;
+    readonly txLagMinMs: number;
     readonly txLagP50Ms: number;
     readonly txLagP95Ms: number;
   };
@@ -113,6 +119,8 @@ interface BenchmarkReport {
     readonly clickBurst: {
       readonly concurrency: number;
       readonly dbQueriesPerReq: number;
+      readonly maxMs: number;
+      readonly minMs: number;
       readonly p50Ms: number;
       readonly p95Ms: number;
       readonly requests: number;
@@ -121,12 +129,16 @@ interface BenchmarkReport {
     readonly openBurst: {
       readonly concurrency: number;
       readonly dbQueriesPerReq: number;
+      readonly maxMs: number;
+      readonly minMs: number;
       readonly p50Ms: number;
       readonly p95Ms: number;
       readonly requests: number;
       readonly rps: number;
     };
     readonly publicPagesCss: {
+      readonly maxMs: number;
+      readonly minMs: number;
       readonly p50Ms: number;
       readonly p95Ms: number;
       readonly requests: number;
@@ -164,6 +176,8 @@ interface BenchmarkReport {
     readonly apiKeyContacts: {
       readonly concurrency: number;
       readonly dbQueriesPerReq: number;
+      readonly maxMs: number;
+      readonly minMs: number;
       readonly p50Ms: number;
       readonly p95Ms: number;
       readonly requests: number;
@@ -172,6 +186,8 @@ interface BenchmarkReport {
     readonly sessionContacts: {
       readonly concurrency: number;
       readonly dbQueriesPerReq: number;
+      readonly maxMs: number;
+      readonly minMs: number;
       readonly p50Ms: number;
       readonly p95Ms: number;
       readonly requests: number;
@@ -199,6 +215,27 @@ const percentile = (values: readonly number[], ratio: number) => {
   );
 
   return sorted[index] ?? 0;
+};
+
+const minMax = (values: readonly number[]) => {
+  if (values.length === 0) {
+    return { max: 0, min: 0 };
+  }
+
+  let min = values[0] ?? 0;
+  let max = min;
+
+  for (const value of values) {
+    if (value < min) {
+      min = value;
+    }
+
+    if (value > max) {
+      max = value;
+    }
+  }
+
+  return { max, min };
 };
 
 interface JsonMapObject {
@@ -1296,21 +1333,21 @@ const formatMarkdownReport = (report: BenchmarkReport) => {
     `| W1 | Idle Postgres queries/sec (${IDLE_WINDOW_SECONDS}s) | ${round2(report.w1.idleDbQueriesPerSec)} q/s |`,
     `| W1 | Graceful \`SIGTERM\` drain | ${round2(report.w1.shutdownDrainMs)} ms |`,
     `| **W2a Transactional Burst (${report.w2.transactional.count})** | Throughput | ${round2(report.w2.transactional.emailsPerSec)} emails/s |`,
-    `| W2a | Enqueue-to-sent lag p50 / p95 | ${round2(report.w2.transactional.lagP50Ms)} / ${round2(report.w2.transactional.lagP95Ms)} ms |`,
+    `| W2a | Enqueue-to-sent lag p50 / p95 (min–max) | ${round2(report.w2.transactional.lagP50Ms)} / ${round2(report.w2.transactional.lagP95Ms)} ms (${round2(report.w2.transactional.lagMinMs)}–${round2(report.w2.transactional.lagMaxMs)} ms) |`,
     `| W2a | DB queries / email | ${round2(report.w2.transactional.dbQueriesPerEmail)} |`,
     `| **W2b Campaign Send (${report.w2.campaign.count})** | Throughput | ${round2(report.w2.campaign.emailsPerSec)} emails/s |`,
     `| W2b | Total send duration | ${round2(report.w2.campaign.durationMs)} ms |`,
     `| W2b | DB queries / email | ${round2(report.w2.campaign.dbQueriesPerEmail)} |`,
-    `| **W3 Noisy Neighbor (${report.w3.txCount} tx during ${report.w3.campaignCount} campaign)** | Transactional lag p50 / p95 | ${round2(report.w3.txLagP50Ms)} / ${round2(report.w3.txLagP95Ms)} ms |`,
-    `| **W4a Open Burst (\`/t/o\`, ${report.w4.openBurst.requests} @ c=${report.w4.openBurst.concurrency})** | RPS · p50 / p95 · DB q/req | ${round2(report.w4.openBurst.rps)} RPS · ${round2(report.w4.openBurst.p50Ms)} / ${round2(report.w4.openBurst.p95Ms)} ms · ${round2(report.w4.openBurst.dbQueriesPerReq)} q/req |`,
-    `| **W4b Click Burst (\`/t/c\`, ${report.w4.clickBurst.requests} @ c=${report.w4.clickBurst.concurrency})** | RPS · p50 / p95 · DB q/req | ${round2(report.w4.clickBurst.rps)} RPS · ${round2(report.w4.clickBurst.p50Ms)} / ${round2(report.w4.clickBurst.p95Ms)} ms · ${round2(report.w4.clickBurst.dbQueriesPerReq)} q/req |`,
-    `| **W4c \`/public-pages.css\`** | Transfer size · RPS · p50 / p95 | ${report.w4.publicPagesCss.transferBytes} B · ${round2(report.w4.publicPagesCss.rps)} RPS · ${round2(report.w4.publicPagesCss.p50Ms)} / ${round2(report.w4.publicPagesCss.p95Ms)} ms |`,
+    `| **W3 Noisy Neighbor (${report.w3.txCount} tx during ${report.w3.campaignCount} campaign)** | Transactional lag p50 / p95 (min–max) | ${round2(report.w3.txLagP50Ms)} / ${round2(report.w3.txLagP95Ms)} ms (${round2(report.w3.txLagMinMs)}–${round2(report.w3.txLagMaxMs)} ms) |`,
+    `| **W4a Open Burst (\`/t/o\`, ${report.w4.openBurst.requests} @ c=${report.w4.openBurst.concurrency})** | RPS · p50 / p95 (min–max) · DB q/req | ${round2(report.w4.openBurst.rps)} RPS · ${round2(report.w4.openBurst.p50Ms)} / ${round2(report.w4.openBurst.p95Ms)} ms (${round2(report.w4.openBurst.minMs)}–${round2(report.w4.openBurst.maxMs)} ms) · ${round2(report.w4.openBurst.dbQueriesPerReq)} q/req |`,
+    `| **W4b Click Burst (\`/t/c\`, ${report.w4.clickBurst.requests} @ c=${report.w4.clickBurst.concurrency})** | RPS · p50 / p95 (min–max) · DB q/req | ${round2(report.w4.clickBurst.rps)} RPS · ${round2(report.w4.clickBurst.p50Ms)} / ${round2(report.w4.clickBurst.p95Ms)} ms (${round2(report.w4.clickBurst.minMs)}–${round2(report.w4.clickBurst.maxMs)} ms) · ${round2(report.w4.clickBurst.dbQueriesPerReq)} q/req |`,
+    `| **W4c \`/public-pages.css\`** | Transfer size · RPS · p50 / p95 (min–max) | ${report.w4.publicPagesCss.transferBytes} B · ${round2(report.w4.publicPagesCss.rps)} RPS · ${round2(report.w4.publicPagesCss.p50Ms)} / ${round2(report.w4.publicPagesCss.p95Ms)} ms (${round2(report.w4.publicPagesCss.minMs)}–${round2(report.w4.publicPagesCss.maxMs)} ms) |`,
     `| **W4d Signed SMTP Webhook (${report.w4.smtpWebhook100.events} events)** | Latency · DB queries/POST | ${round2(report.w4.smtpWebhook100.latencyMs)} ms · ${round2(report.w4.smtpWebhook100.dbQueriesPerPost)} queries |`,
     `| **W5a CSV Import (${report.w5.csv10k.rows} rows)** | Duration · Peak RSS · Max \`/health\` stall | ${round2(report.w5.csv10k.durationMs)} ms · ${round2(report.w5.csv10k.peakRssMb)} MB · ${round2(report.w5.csv10k.maxHealthStallMs)} ms |`,
     `| **W5b Mailchimp ZIP (${round2(report.w5.mailchimpZip.uncompressedBytes / BYTES_PER_MIB)} MiB raw / ${round2(report.w5.mailchimpZip.compressedBytes / BYTES_PER_MIB)} MiB zip)** | Duration · Peak RSS · Max \`/health\` stall | ${round2(report.w5.mailchimpZip.durationMs)} ms · ${round2(report.w5.mailchimpZip.peakRssMb)} MB · ${round2(report.w5.mailchimpZip.maxHealthStallMs)} ms |`,
     `| **W5 Combined Imports** | Total duration · Peak RSS · Max \`/health\` stall | ${round2(report.w5.totalDurationMs)} ms · ${round2(report.w5.peakRssMb)} MB · ${round2(report.w5.maxHealthStallMs)} ms |`,
-    `| **W6a Signed-In Contacts (${report.w6.sessionContacts.requests} @ c=${report.w6.sessionContacts.concurrency})** | RPS · p50 / p95 · DB q/req | ${round2(report.w6.sessionContacts.rps)} RPS · ${round2(report.w6.sessionContacts.p50Ms)} / ${round2(report.w6.sessionContacts.p95Ms)} ms · ${round2(report.w6.sessionContacts.dbQueriesPerReq)} q/req |`,
-    `| **W6b Hot API-Key Contacts (${report.w6.apiKeyContacts.requests} @ c=${report.w6.apiKeyContacts.concurrency})** | RPS · p50 / p95 · DB q/req | ${round2(report.w6.apiKeyContacts.rps)} RPS · ${round2(report.w6.apiKeyContacts.p50Ms)} / ${round2(report.w6.apiKeyContacts.p95Ms)} ms · ${round2(report.w6.apiKeyContacts.dbQueriesPerReq)} q/req |`,
+    `| **W6a Signed-In Contacts (${report.w6.sessionContacts.requests} @ c=${report.w6.sessionContacts.concurrency})** | RPS · p50 / p95 (min–max) · DB q/req | ${round2(report.w6.sessionContacts.rps)} RPS · ${round2(report.w6.sessionContacts.p50Ms)} / ${round2(report.w6.sessionContacts.p95Ms)} ms (${round2(report.w6.sessionContacts.minMs)}–${round2(report.w6.sessionContacts.maxMs)} ms) · ${round2(report.w6.sessionContacts.dbQueriesPerReq)} q/req |`,
+    `| **W6b Hot API-Key Contacts (${report.w6.apiKeyContacts.requests} @ c=${report.w6.apiKeyContacts.concurrency})** | RPS · p50 / p95 (min–max) · DB q/req | ${round2(report.w6.apiKeyContacts.rps)} RPS · ${round2(report.w6.apiKeyContacts.p50Ms)} / ${round2(report.w6.apiKeyContacts.p95Ms)} ms (${round2(report.w6.apiKeyContacts.minMs)}–${round2(report.w6.apiKeyContacts.maxMs)} ms) · ${round2(report.w6.apiKeyContacts.dbQueriesPerReq)} q/req |`,
     "",
   ];
 
@@ -1653,6 +1690,37 @@ const runBenchmark = async () => {
       apiKeyToken
     );
 
+    logStep("Running pre-measurement transactional warmup burst...");
+    await clearMailpit(mailpitUrl);
+
+    const warmupTxIds = await Promise.all(
+      Array.from({ length: TRANSACTIONAL_WARMUP_COUNT }, async (_, index) => {
+        const responseText = await apiRequestText(
+          baseUrl,
+          `/api/organizations/${orgId}/transactional/send`,
+          {
+            auth: { bearer: apiKeyToken },
+            body: {
+              fromEmail: "bench@acme.example",
+              fromName: "Mailquilt Bench",
+              html: "<p>Warmup {{code}}</p>",
+              providerConnectionId,
+              subject: "Bench warmup {{code}}",
+              to: `warmup-tx-${index}@example.com`,
+              variables: { code: String(900_000 + index) },
+            },
+            expectedStatuses: [202],
+            method: "POST",
+          }
+        );
+
+        return parseIdResponse(responseText, "warmup transactional send");
+      })
+    );
+
+    await waitForMailpitCount(mailpitUrl, TRANSACTIONAL_WARMUP_COUNT);
+    await queryTransactionalLagsMs(adminSql, warmupTxIds);
+
     logStep("Running W2a (Transactional burst via Mailpit SMTP)...");
     await clearMailpit(mailpitUrl);
     await resetPgStatStatements(adminSql);
@@ -1824,6 +1892,50 @@ const runBenchmark = async () => {
       "Running W4 (Public burst: /t/o, /t/c, /public-pages.css, 100-event SMTP webhook)..."
     );
 
+    await runConcurrentPool(
+      HTTP_BURST_WARMUP_REQUESTS,
+      HTTP_BURST_WARMUP_REQUESTS,
+      async (index) => {
+        const openUrl = openUrls[index % openUrls.length];
+        const clickUrl = clickUrls[index % clickUrls.length];
+
+        if (openUrl !== undefined) {
+          const openWarmup = await fetch(openUrl);
+
+          await openWarmup.arrayBuffer();
+
+          if (openWarmup.status !== 200) {
+            throw new Error(
+              `Expected 200 on /t/o warmup, got ${openWarmup.status}`
+            );
+          }
+        }
+
+        if (clickUrl !== undefined) {
+          const clickWarmup = await fetch(clickUrl, { redirect: "manual" });
+
+          await clickWarmup.arrayBuffer();
+
+          if (clickWarmup.status !== 302) {
+            throw new Error(
+              `Expected 302 on /t/c warmup, got ${clickWarmup.status}`
+            );
+          }
+        }
+
+        const cssWarmup = await fetch(`${baseUrl}/public-pages.css`);
+
+        await cssWarmup.arrayBuffer();
+
+        if (cssWarmup.status !== 200) {
+          throw new Error(
+            `Expected 200 on /public-pages.css warmup, got ${cssWarmup.status}`
+          );
+        }
+      }
+    );
+
+    await sleepMs(350);
     await resetPgStatStatements(adminSql);
     const openStartMs = performance.now();
 
@@ -2076,6 +2188,42 @@ const runBenchmark = async () => {
       "Running W6 (Signed-in & hot API-key GET /api/organizations/:orgId/contacts)..."
     );
 
+    await runConcurrentPool(
+      HTTP_BURST_WARMUP_REQUESTS,
+      HTTP_BURST_WARMUP_REQUESTS,
+      async () => {
+        const sessionWarmup = await fetch(
+          `${baseUrl}/api/organizations/${orgId}/contacts`,
+          {
+            headers: { cookie: sessionCookie, origin: baseUrl },
+          }
+        );
+
+        await sessionWarmup.arrayBuffer();
+
+        if (sessionWarmup.status !== 200) {
+          throw new Error(
+            `Expected 200 on signed-in contacts warmup, got ${sessionWarmup.status}`
+          );
+        }
+
+        const apiKeyWarmup = await fetch(
+          `${baseUrl}/api/organizations/${orgId}/contacts`,
+          {
+            headers: { authorization: `Bearer ${apiKeyToken}` },
+          }
+        );
+
+        await apiKeyWarmup.arrayBuffer();
+
+        if (apiKeyWarmup.status !== 200) {
+          throw new Error(
+            `Expected 200 on API-key contacts warmup, got ${apiKeyWarmup.status}`
+          );
+        }
+      }
+    );
+
     await resetPgStatStatements(adminSql);
     const sessionStartMs = performance.now();
 
@@ -2143,6 +2291,14 @@ const runBenchmark = async () => {
     const apiKeyTotalMs = Math.max(1, performance.now() - apiKeyStartMs);
     const apiKeyPgStats = await readPgStatSummary(adminSql);
 
+    const txLagRange = minMax(txLagsMs);
+    const noisyTxLagRange = minMax(noisyTxLagsMs);
+    const clickRange = minMax(clickLatencies);
+    const openRange = minMax(openLatencies);
+    const cssRange = minMax(cssLatencies);
+    const apiKeyRange = minMax(apiKeyLatencies);
+    const sessionRange = minMax(sessionLatencies);
+
     const report: BenchmarkReport = {
       capturedAt: new Date().toISOString(),
       gitSha,
@@ -2180,6 +2336,8 @@ const runBenchmark = async () => {
           emailsPerSec: round2(
             (TRANSACTIONAL_BURST_COUNT * 1000) / txDurationMs
           ),
+          lagMaxMs: round2(txLagRange.max),
+          lagMinMs: round2(txLagRange.min),
           lagP50Ms: round2(percentile(txLagsMs, 0.5)),
           lagP95Ms: round2(percentile(txLagsMs, 0.95)),
         },
@@ -2187,6 +2345,8 @@ const runBenchmark = async () => {
       w3: {
         campaignCount: CAMPAIGN_RECIPIENT_COUNT,
         txCount: NOISY_NEIGHBOR_TX_COUNT,
+        txLagMaxMs: round2(noisyTxLagRange.max),
+        txLagMinMs: round2(noisyTxLagRange.min),
         txLagP50Ms: round2(percentile(noisyTxLagsMs, 0.5)),
         txLagP95Ms: round2(percentile(noisyTxLagsMs, 0.95)),
       },
@@ -2196,6 +2356,8 @@ const runBenchmark = async () => {
           dbQueriesPerReq: round2(
             clickPgStats.totalCalls / PUBLIC_BURST_REQUESTS
           ),
+          maxMs: round2(clickRange.max),
+          minMs: round2(clickRange.min),
           p50Ms: round2(percentile(clickLatencies, 0.5)),
           p95Ms: round2(percentile(clickLatencies, 0.95)),
           requests: PUBLIC_BURST_REQUESTS,
@@ -2206,12 +2368,16 @@ const runBenchmark = async () => {
           dbQueriesPerReq: round2(
             openPgStats.totalCalls / PUBLIC_BURST_REQUESTS
           ),
+          maxMs: round2(openRange.max),
+          minMs: round2(openRange.min),
           p50Ms: round2(percentile(openLatencies, 0.5)),
           p95Ms: round2(percentile(openLatencies, 0.95)),
           requests: PUBLIC_BURST_REQUESTS,
           rps: round2((PUBLIC_BURST_REQUESTS * 1000) / openTotalMs),
         },
         publicPagesCss: {
+          maxMs: round2(cssRange.max),
+          minMs: round2(cssRange.min),
           p50Ms: round2(percentile(cssLatencies, 0.5)),
           p95Ms: round2(percentile(cssLatencies, 0.95)),
           requests: PUBLIC_BURST_REQUESTS,
@@ -2255,6 +2421,8 @@ const runBenchmark = async () => {
           dbQueriesPerReq: round2(
             apiKeyPgStats.totalCalls / AUTH_BURST_REQUESTS
           ),
+          maxMs: round2(apiKeyRange.max),
+          minMs: round2(apiKeyRange.min),
           p50Ms: round2(percentile(apiKeyLatencies, 0.5)),
           p95Ms: round2(percentile(apiKeyLatencies, 0.95)),
           requests: AUTH_BURST_REQUESTS,
@@ -2265,6 +2433,8 @@ const runBenchmark = async () => {
           dbQueriesPerReq: round2(
             sessionPgStats.totalCalls / AUTH_BURST_REQUESTS
           ),
+          maxMs: round2(sessionRange.max),
+          minMs: round2(sessionRange.min),
           p50Ms: round2(percentile(sessionLatencies, 0.5)),
           p95Ms: round2(percentile(sessionLatencies, 0.95)),
           requests: AUTH_BURST_REQUESTS,

@@ -18,8 +18,6 @@ A broad review of the whole codebase runs only at the checkpoints in `ROADMAP.md
 - Check each sentence the pull request adds to the docs or the API descriptions against the code, by running it or by a test.
 - Check the change against `docs/agents/decisions.md` and `docs/adr/`. A change that goes against one of them says so and updates it.
 - When renaming an action label or shipping a new capability, grep the repo for the old label or claim (including READMEs and routes) so sibling pages and docs stay true.
-- When adding or removing an environment variable, confirm it is classified in `compose.yaml`, `compose.coolify.yaml`, or `compose.hosted.yaml`, covered by `packages/runtime-node/test/env-manifests.test.ts`, and listed in `turbo.json` `server#dev.passThroughEnv`.
-- When changing `Dockerfile` or build outputs, confirm the runtime image copies only production runtime artifacts (no `*.map` sourcemaps or unused build directories like `apps/dashboard/dist/server`).
 - Check response domain schemas against their input schemas and Postgres `CHECK` constraints so stored columns and API responses reuse input rules without optional keys (L-40).
 - Post-`v0.7.0` audit shift-left checks (`L-1`–`L-10`):
   - **Picker naming & validation (`L-1`):** custom picker triggers compose `aria-labelledby` (label + value IDs), forward `name` and `aria-invalid`, and keep combobox `aria-controls` pointing only to a mounted listbox.
@@ -33,8 +31,7 @@ A broad review of the whole codebase runs only at the checkpoints in `ROADMAP.md
   - **Shutdown layer ordering (`L-9`):** layer `pg-boss` worker lifecycle above batched flushers, `AsyncSystemMailer`, and dedicated direct Postgres pools so `SIGTERM` drains in-flight jobs before teardown.
   - **Zero-downtime migration safety (`L-10`):** avoid non-concurrent hot-table index DDL, live `SET UNLOGGED` rewrites, and unbounded single-transaction backfills; scope `lock_timeout = '0'` strictly around `CONCURRENTLY` index statements.
 - For a change to the dashboard, also run the checklist in `docs/agents/design.md` and verify any newly settled visual or UX pattern is recorded in `docs/agents/design-decisions.md` in the same pull request.
-- Check for CodeQL's two recurring hits before pushing: polynomial trailing-quantifier regexes (e.g., `/\.+$/`) and substring `.includes()` URL checks in tests (parse URLs with `new URL(...)` or assert exact `href` attributes instead).
-- Check new tests against `docs/agents/testing.md`: extend an existing test or add a pure unit case instead of duplicating full-page mounts, reuse shared fixtures (`endpoint-matrix.ts`, `test-turnstile.ts`, `test-*.ts`, `*.fixture.ts`), and never assert CSS classes or grow `e2e/smoke.test.ts` with feature rules.
+- Check new tests against `docs/agents/testing.md`: extend an existing test or add a pure unit case instead of duplicating full-page mounts, and reuse shared fixtures (`endpoint-matrix.ts`, `test-turnstile.ts`, `test-*.ts`, `*.fixture.ts`). Mechanical guards (CSS class assertions, `setTimeout`, URL substring checks, ReDoS regexes, line ceilings, env manifests, Docker image hygiene) are tracked in `AGENTS.md` under **Rule → Enforcement table**.
 - A change to the public API contract, a stored format, or a migration that isn't expand-then-contract is a breaking change, and the pull request says "Breaking".
 - Wait for every check to pass before merging. Nobody merges around a failed or unfinished check, admins included.
 

@@ -92,12 +92,38 @@ const EditFieldSchema = Schema.Struct({
   name: ContactFieldName,
 });
 
+const trimEdgeUnderscores = (value: string) => {
+  let start = 0;
+  let end = value.length;
+
+  while (start < end && value[start] === "_") {
+    start += 1;
+  }
+
+  while (end > start && value[end - 1] === "_") {
+    end -= 1;
+  }
+
+  return value.slice(start, end);
+};
+
+const trimTrailingUnderscores = (value: string) => {
+  let end = value.length;
+
+  while (end > 0 && value[end - 1] === "_") {
+    end -= 1;
+  }
+
+  return value.slice(0, end);
+};
+
 const suggestKeyFromName = (name: string) => {
-  const cleaned = name
-    .trim()
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/gu, "_")
-    .replaceAll(/^_+|_+$/gu, "");
+  const cleaned = trimEdgeUnderscores(
+    name
+      .trim()
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9]+/gu, "_")
+  );
 
   if (cleaned === "") {
     return "";
@@ -105,9 +131,9 @@ const suggestKeyFromName = (name: string) => {
 
   const suggested = /^[a-z]/u.test(cleaned) ? cleaned : `f_${cleaned}`;
 
-  return suggested
-    .slice(0, MAX_CONTACT_FIELD_KEY_LENGTH)
-    .replaceAll(/_+$/gu, "");
+  return trimTrailingUnderscores(
+    suggested.slice(0, MAX_CONTACT_FIELD_KEY_LENGTH)
+  );
 };
 
 const addFieldFailureMessage = (error: Error) =>

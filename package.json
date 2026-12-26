@@ -82,10 +82,11 @@
     "check": "bun fmt --check && bun lint",
     "check:budgets": "bun scripts/check-budgets.ts",
     "check:migrations": "bun --filter @repo/db check:migrations",
+    "check:regex": "bun scripts/check-regex-safety.ts",
     "fix": "bun fmt && bun lint --fix",
     "knip": "bun --bun ./node_modules/.bin/knip",
     "test": "turbo run test",
-    "verify:pr": "bun run check && bun run knip && bun run check:migrations && ./node_modules/.bin/turbo run check-types --ui=stream && bun --filter dashboard build && bun run check:budgets && bun --filter dashboard test"
+    "verify:pr": "bun run check && bun run check:regex && bun run knip && bun run check:migrations && ./node_modules/.bin/turbo run check-types --ui=stream && bun --filter dashboard build && bun run check:budgets && bun --filter docs test && bun --filter @repo/domain test && bun --filter @repo/contract test && bun --filter @repo/core test && bun --filter server test && bun --filter dashboard test"
   },
   "devDependencies": {
     "@astrojs/compiler-rs": "catalog:",

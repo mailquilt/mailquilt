@@ -136,6 +136,16 @@ export const deterministicUuidV5 = (name: string) =>
     return formatUuidBytes(uuidBytes);
   }).pipe(Effect.provide(Digest.layerWebCrypto));
 
+const stripTrailingSlashes = (value: string) => {
+  let end = value.length;
+
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+
+  return value.slice(0, end);
+};
+
 /**
  * Parses `POSTHOG_HOST`. Blank/unset returns `DEFAULT_POSTHOG_HOST`. Otherwise
  * requires an absolute `https:` origin without query string or fragment.
@@ -162,7 +172,7 @@ export const parsePostHogHost = (raw: string | undefined) => {
     );
   }
 
-  return Effect.succeed(trimmed.replace(/\/+$/u, ""));
+  return Effect.succeed(stripTrailingSlashes(trimmed));
 };
 
 const isAmbientTruthy = (raw: string | undefined) => {
@@ -223,7 +233,7 @@ export const makeTelemetryLayer = (options: TelemetryLayerOptions) =>
       const instance = yield* Instance;
       const scope = yield* Effect.scope;
 
-      const batchUrl = `${options.host.replace(/\/+$/u, "")}/batch/`;
+      const batchUrl = `${stripTrailingSlashes(options.host)}/batch/`;
       const deploymentMode = options.hosted ? "hosted" : "self-hosted";
       const stateCacheTtlMs = Duration.toMillis(TELEMETRY_STATE_CACHE_TTL);
 

@@ -3,7 +3,15 @@ import { useLocation } from "@tanstack/react-router";
 import { SetupGate, useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
 import { AuthLayout } from "./auth-layout.tsx";
 
-const TRAILING_SLASHES = /\/+$/u;
+const stripTrailingSlashes = (value: string) => {
+  let end = value.length;
+
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+
+  return value.slice(0, end);
+};
 
 const LEGAL_LINK_CLASS =
   "inline-flex min-h-6 items-center rounded-sm underline decoration-kumo-hairline underline-offset-4 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus";
@@ -52,7 +60,7 @@ const SignedOutAuthLayout = ({ children }: { children: React.ReactNode }) => {
   const { pathname } = useLocation();
   const status = useInstanceStatusOfGate();
 
-  const isSignUp = pathname.replace(TRAILING_SLASHES, "") === "/sign-up";
+  const isSignUp = stripTrailingSlashes(pathname) === "/sign-up";
 
   const legalOrigin =
     isSignUp && status.hosted && status.signUp === "open"
