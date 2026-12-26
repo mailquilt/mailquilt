@@ -79,7 +79,7 @@ add_action('woocommerce_order_status_completed', function ($order_id) {
 
 ## Pattern 3: EmDash server hooks & webhooks
 
-In **EmDash** (Cloudflare Workers / Astro / TypeScript server routes), use `fetch()` inside your signup, checkout, or publishing handlers to call Mailquilt:
+In **EmDash** (Astro / edge / TypeScript server routes), use `fetch()` inside your signup, checkout, or publishing handlers to call Mailquilt:
 
 ```ts
 export const syncMemberToMailquilt = async (
