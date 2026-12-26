@@ -941,7 +941,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             assert.strictEqual(firstPass.contactImportSkippedRows, 2);
             assert.strictEqual(firstPass.reachedLimit, true);
 
-            const afterFirst = yield* Effect.all({
+            const readWatermarkStates = Effect.all({
               campaigns: pg<{ readonly id: string; readonly pruned: boolean }>`
                 select id, link_clicks_pruned_at is not null as pruned
                 from campaigns
@@ -961,6 +961,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 order by id
               `,
             });
+
+            const afterFirst = yield* readWatermarkStates;
 
             assert.deepStrictEqual(afterFirst.campaigns, [
               { id: "cmp_wm_empty", pruned: true },
@@ -988,26 +990,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             assert.strictEqual(secondPass.contactImportSkippedRows, 1);
             assert.strictEqual(secondPass.reachedLimit, false);
 
-            const afterSecond = yield* Effect.all({
-              campaigns: pg<{ readonly id: string; readonly pruned: boolean }>`
-                select id, link_clicks_pruned_at is not null as pruned
-                from campaigns
-                where id in ('cmp_wm_multi', 'cmp_wm_empty')
-                order by id
-              `,
-              imports: pg<{ readonly id: string; readonly pruned: boolean }>`
-                select id, skipped_rows_pruned_at is not null as pruned
-                from contact_imports
-                where id in ('imp_wm_multi', 'imp_wm_empty')
-                order by id
-              `,
-              runs: pg<{ readonly id: string; readonly pruned: boolean }>`
-                select id, history_pruned_at is not null as pruned
-                from automation_runs
-                where id in ('aur_wm_multi', 'aur_wm_empty')
-                order by id
-              `,
-            });
+            const afterSecond = yield* readWatermarkStates;
 
             assert.deepStrictEqual(afterSecond.campaigns, [
               { id: "cmp_wm_empty", pruned: true },
