@@ -129,9 +129,9 @@ describe("lists page", () => {
 
     expect(newsItems.map((item) => item.textContent)).toStrictEqual([
       "View list",
-      "Rename",
+      "Rename list",
       "Copy signup link",
-      "Delete",
+      "Delete list",
     ]);
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy signup link" }));
@@ -149,8 +149,8 @@ describe("lists page", () => {
 
     expect(smallItems.map((item) => item.textContent)).toStrictEqual([
       "View list",
-      "Rename",
-      "Delete",
+      "Rename list",
+      "Delete list",
     ]);
     expect(signupFormRequests).toBe(0);
   });
@@ -181,7 +181,9 @@ describe("lists page", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "More for Weekly news" })
     );
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Rename list" })
+    );
 
     const nameInput = await screen.findByLabelText("List name");
 
@@ -239,7 +241,9 @@ describe("lists page", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "More for Weekly news" })
     );
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete list" })
+    );
 
     const confirmDialog = await screen.findByRole("dialog", {
       name: "Delete Weekly news?",
@@ -268,7 +272,9 @@ describe("lists page", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "More for Weekly news" })
     );
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete list" })
+    );
 
     const secondConfirm = await screen.findByRole("dialog", {
       name: "Delete Weekly news?",

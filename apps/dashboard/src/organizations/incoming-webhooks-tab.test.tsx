@@ -139,7 +139,7 @@ describe("Organization settings: Incoming webhooks tab", () => {
     });
 
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Create webhook" })
+      within(dialog).getByRole("button", { name: "Add webhook" })
     );
 
     await waitFor(() => {
@@ -401,7 +401,7 @@ describe("Organization settings: Incoming webhooks tab", () => {
       target: { value: "test-secret-aaaa" },
     });
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Create webhook" })
+      within(dialog).getByRole("button", { name: "Add webhook" })
     );
 
     await within(dialog).findByText(
@@ -427,7 +427,7 @@ describe("Organization settings: Incoming webhooks tab", () => {
     });
 
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Create webhook" })
+      within(dialog).getByRole("button", { name: "Add webhook" })
     );
 
     await within(dialog).findByText(

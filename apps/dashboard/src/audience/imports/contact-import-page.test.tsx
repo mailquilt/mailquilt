@@ -1951,12 +1951,12 @@ describe("Contact import page", () => {
     await screen.findByText("Tag limit may be reached");
 
     fireEvent.click(
-      screen.getAllByRole("button", { name: "Create custom field" })[0] ??
+      screen.getAllByRole("button", { name: "Add custom field" })[0] ??
         document.body
     );
 
     const dialog = await screen.findByRole("dialog", {
-      name: "Create custom field",
+      name: "Add custom field",
     });
 
     fireEvent.submit(dialog.querySelector("form") ?? document.body);

@@ -29,7 +29,7 @@ Mailquilt automatically detects listmonk’s `attributes` column (`attributesCol
 - Keys are matched against your Organization’s defined custom fields (`Audience → Contacts → Custom fields`)—either by exact key or normalized lowercase key.
 - Values are validated against each custom field’s declared type (`text`, `number`, `boolean`, or `date`, including ISO-8601 timestamps for `date` fields).
 - Unknown JSON keys that do not match an Organization custom field are ignored safely; nested objects or arrays on a matched key, or malformed JSON in `attributes`, skip only that row with a clear reason in the skipped-rows report.
-- During Step 2 (column mapping), Mailquilt inspects sample rows for unmapped JSON attribute keys and shows a 1-click **Create custom field** prompt so you can define missing fields without leaving the import flow (you can also pick **`+ Create custom field`** on any standard CSV column).
+- During Step 2 (column mapping), Mailquilt inspects sample rows for unmapped JSON attribute keys and shows a 1-click **Add custom field** prompt so you can define missing fields without leaving the import flow (you can also pick **`+ Add custom field`** on any standard CSV column).
 - `name` automatically suggests `name`, `full_name`, or `first_name` if defined as a custom field.
 
 ## Import into Mailquilt
@@ -45,7 +45,7 @@ Mailquilt automatically detects listmonk’s `attributes` column (`attributesCol
 </Step>
 
   <Step title="Confirm mapping and start">
-    Verify that `email` maps to **Email**, `attributes` maps to **Map JSON attributes**, and `name` maps to your chosen custom field. If sample rows include unmapped JSON keys, click **Create custom field** in the alert banner to define them on the spot. Pick your target List(s), toggle **Also mark unsubscribed rows as organization-wide opt-out** if desired, and click **Start import**.
+    Verify that `email` maps to **Email**, `attributes` maps to **Map JSON attributes**, and `name` maps to your chosen custom field. If sample rows include unmapped JSON keys, click **Add custom field** in the alert banner to define them on the spot. Pick your target List(s), toggle **Also mark unsubscribed rows as organization-wide opt-out** if desired, and click **Start import**.
   </Step>
 </Steps>
 

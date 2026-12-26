@@ -1437,7 +1437,7 @@ const MoreCampaignActions = ({
     </DropdownMenu.Trigger>
     <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
       {children}
-      <DropdownMenu.Item icon={CopyIcon} onClick={onDuplicate}>
+      <DropdownMenu.Item disabled={busy} icon={CopyIcon} onClick={onDuplicate}>
         {busy ? "Duplicating…" : "Duplicate"}
       </DropdownMenu.Item>
       {onDelete === undefined ? null : (

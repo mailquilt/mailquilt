@@ -23,9 +23,9 @@ const unsubscribeFailureMessage = (error: Error) =>
   });
 
 /**
- * Confirms manually unsubscribing a Contact from one List. Uses the standard
- * primary button rather than danger styling, reserving red for permanent
- * deletion.
+ * Confirms manually unsubscribing a Contact from one List. Uses destructive
+ * confirmation styling because an admin cannot undo this action—only the
+ * contact can re-subscribe from their preferences link.
  */
 export const UnsubscribeContactDialog = ({
   contact,
@@ -61,6 +61,7 @@ export const UnsubscribeContactDialog = ({
           : `${contact.email} will stop getting campaigns sent to this list. Only they can re-subscribe from their preferences link.`
       }
       dismissLabel={dismissLabel}
+      destructive
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}

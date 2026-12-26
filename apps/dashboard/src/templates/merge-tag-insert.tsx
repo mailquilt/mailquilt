@@ -238,7 +238,7 @@ export const MergeTagInsertPopover = ({
       <Popover.Portal>
         <Popover.Positioner align="end" side="bottom" sideOffset={6}>
           <Popover.Popup
-            className="w-80 max-w-[calc(100vw-2rem)] overflow-hidden p-0 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
+            className="max-h-[min(22rem,var(--available-height))] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto p-0 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
             finalFocus={!returnToTarget}
           >
             <div className="border-b border-kumo-hairline px-3.5 py-2.5">
@@ -250,7 +250,7 @@ export const MergeTagInsertPopover = ({
                 a contact field may be blank.
               </Popover.Description>
             </div>
-            <div className="max-h-64 overflow-y-auto py-1">
+            <div className="py-1">
               {grouped.map(([group, groupTags]) => (
                 <div className="py-1" key={group}>
                   <p className="px-3.5 pt-1 pb-1 text-sm font-medium text-kumo-subtle">

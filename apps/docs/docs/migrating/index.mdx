@@ -79,7 +79,7 @@ complaint > hard_bounce > opted_out > unsubscribed > non_subscribed > subscribed
 
 ## Mapping columns and inline custom fields
 
-Pre-creating [custom fields](/guides/contacts-lists-and-signup-forms) under **Audience → Contacts → Custom fields** lets Mailquilt auto-suggest column mappings as soon as your upload finishes. You do not have to create every field ahead of time: during Step 2 (column mapping), pick **`+ Create custom field`** inside any column’s dropdown to define a new typed field inline without leaving the import flow. For listmonk exports, Mailquilt also surfaces a 1-click **Create custom field** button for unmapped JSON `attributes` keys detected in sample rows.
+Pre-creating [custom fields](/guides/contacts-lists-and-signup-forms) under **Audience → Contacts → Custom fields** lets Mailquilt auto-suggest column mappings as soon as your upload finishes. You do not have to create every field ahead of time: during Step 2 (column mapping), pick **`+ Add custom field`** inside any column’s dropdown to define a new typed field inline without leaving the import flow. For listmonk exports, Mailquilt also surfaces a 1-click **Add custom field** button for unmapped JSON `attributes` keys detected in sample rows.
 
 When re-importing an existing Contact (matched case-insensitively by email), non-empty mapped cells update that Contact's custom field values while blank cells leave existing values untouched—empty cells never clear stored data.
 
@@ -100,7 +100,7 @@ Every completed or in-progress import stays visible in your Organization’s imp
 
 ## Recommended migration checklist
 
-1. Create any [custom fields](/guides/contacts-lists-and-signup-forms) (`Audience → Contacts → Custom fields`) you want auto-suggested before uploading—or add missing ones inline with **`+ Create custom field`** during Step 2.
+1. Create any [custom fields](/guides/contacts-lists-and-signup-forms) (`Audience → Contacts → Custom fields`) you want auto-suggested before uploading—or add missing ones inline with **`+ Add custom field`** during Step 2.
 2. Create your target **List(s)** (`Audience → Lists`) and confirm whether double opt-in should be off during historical import.
 3. Run the platform importer (**Audience → Contacts → Import CSV**) and inspect the summary counts (`createdCount`, `updatedCount`, `taggedCount`, `pendingCount`, `unsubscribedCount`, `optedOutCount`, `suppressedCount`, `skippedCount`).
 4. Connect your sending [Provider](/providers) and verify your [Sending Domain](/deliverability/sending-domains) and [Tracking Domain](/deliverability/tracking-domains) before sending your first Campaign.

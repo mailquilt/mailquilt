@@ -98,7 +98,7 @@ const ListRowActions = ({
             icon={PencilSimpleIcon}
             onClick={() => onRename(list, triggerRef.current)}
           >
-            Rename
+            Rename list
           </DropdownMenu.Item>
           {list.signupFormUrl === null ? null : (
             <DropdownMenu.Item
@@ -118,7 +118,7 @@ const ListRowActions = ({
             onClick={() => onDelete(list, triggerRef.current)}
             variant="danger"
           >
-            Delete
+            Delete list
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu>
@@ -318,7 +318,7 @@ const LEGEND = ["subscribed", "pending", "unsubscribed"] as const;
 /**
  * The Organization's Lists, with how many Contacts are subscribed, pending
  * and unsubscribed on each. Each row opens that List's detail page and offers
- * quick actions (`View list`, `Rename`, conditional `Copy signup link`, and `Delete`).
+ * quick actions (`View list`, `Rename list`, conditional `Copy signup link`, and `Delete list`).
  */
 export const ListsPage = ({ organization }: { organization: Organization }) => {
   const lists = useLists(organization.id);

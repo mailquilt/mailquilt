@@ -28,7 +28,7 @@ If you upload a single CSV whose filename does not match one of the patterns abo
 
 - **Email column:** Automatically matches `Email Address` (and common `email` variants).
 - **Tags (`TAGS` column):** Parses Mailchimp’s quoted comma-separated format (for example `"VIP","Press"`), creates missing Tags up to the 500-Tag Organization limit (up to 50 Tags per Contact, 64 characters per Tag), and attaches them to each Contact (case-insensitively deduplicated).
-- **Custom field suggestions:** Automatically suggests Organization custom fields for `FNAME` → `first_name`, `LNAME` → `last_name`, `ADDRESS` → `address`, and `PHONE_NUMBER` → `phone_number` / `phone` (plus any exact matching custom field key). You can pre-create these under **Audience → Contacts → Custom fields** or create them inline during Step 2 via **`+ Create custom field`**.
+- **Custom field suggestions:** Automatically suggests Organization custom fields for `FNAME` → `first_name`, `LNAME` → `last_name`, `ADDRESS` → `address`, and `PHONE_NUMBER` → `phone_number` / `phone` (plus any exact matching custom field key). You can pre-create these under **Audience → Contacts → Custom fields** or create them inline during Step 2 via **`+ Add custom field`**.
 
 ## Import into Mailquilt
 
@@ -45,7 +45,7 @@ If you upload a single CSV whose filename does not match one of the patterns abo
 </Step>
 
   <Step title="Review mapping and start">
-    Confirm the `email`, `TAGS`, and custom field column mappings (use **`+ Create custom field`** in any column dropdown to add missing custom fields inline), pick your target List(s), review the **Also mark unsubscribed rows as organization-wide opt-out** switch (turned on by default for Mailchimp imports), and click **Start import**.
+    Confirm the `email`, `TAGS`, and custom field column mappings (use **`+ Add custom field`** in any column dropdown to add missing custom fields inline), pick your target List(s), review the **Also mark unsubscribed rows as organization-wide opt-out** switch (turned on by default for Mailchimp imports), and click **Start import**.
   </Step>
 </Steps>
 

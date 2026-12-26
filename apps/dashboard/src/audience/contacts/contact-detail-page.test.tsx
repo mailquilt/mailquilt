@@ -491,7 +491,7 @@ describe("Contact detail page", () => {
     );
   });
 
-  it("manually unsubscribes a contact from a list via a non-destructive confirmation dialog", async () => {
+  it("manually unsubscribes a contact from a list via a destructive confirmation dialog", async () => {
     let currentContact = ACTIVE_CONTACT;
 
     setupHandlers();
@@ -525,11 +525,9 @@ describe("Contact detail page", () => {
 
     fireEvent.click(unsubButton);
 
-    const dialog = await screen.findByRole("dialog", {
+    const dialog = await screen.findByRole("alertdialog", {
       name: "Unsubscribe from Weekly roast notes?",
     });
-
-    expect(screen.queryByRole("alertdialog")).toBeNull();
 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Unsubscribe" })
@@ -537,7 +535,7 @@ describe("Contact detail page", () => {
 
     await waitFor(() => {
       expect(
-        screen.queryByRole("dialog", {
+        screen.queryByRole("alertdialog", {
           name: "Unsubscribe from Weekly roast notes?",
         })
       ).toBeNull();

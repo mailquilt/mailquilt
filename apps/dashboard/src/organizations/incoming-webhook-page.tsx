@@ -1634,8 +1634,8 @@ const EventSection = ({
         <>
           {totalErrorCount > 0 ? (
             <p className="mr-auto text-sm text-kumo-danger">
-              {totalErrorCount}{" "}
-              {totalErrorCount === 1 ? "field needs" : "fields need"} attention
+              Fix {totalErrorCount} {totalErrorCount === 1 ? "field" : "fields"}{" "}
+              to save webhook.
             </p>
           ) : null}
           <Button onClick={onCancel} type="button" variant="secondary">
@@ -2155,17 +2155,6 @@ const WebhookEditorForm = ({
       />
 
       <form id={formId} noValidate onSubmit={handleSubmit}>
-        {totalErrorCount > 0 ? (
-          <div className="mb-5">
-            <Banner
-              icon={<WarningCircleIcon />}
-              role="alert"
-              title={`Fix ${totalErrorCount} highlighted ${totalErrorCount === 1 ? "field" : "fields"} before saving this webhook.`}
-              variant="error"
-            />
-          </div>
-        ) : null}
-
         {updateWebhook.isError ? (
           <div className="mb-5">
             <Banner
