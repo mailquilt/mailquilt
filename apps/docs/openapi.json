@@ -35117,7 +35117,7 @@
           "ispBreakdown"
         ],
         "additionalProperties": false,
-        "description": "Aggregate delivery, engagement, privacy-protection open flag, and per-link click totals for a Campaign."
+        "description": "Aggregate delivery, engagement, privacy-protection open flag, per-mailbox-provider (`ispBreakdown`) deliverability metrics, and per-link click totals for a Campaign."
       },
       "CampaignIspBreakdownEncoded": {
         "type": "object",
@@ -35173,7 +35173,7 @@
           "clicked"
         ],
         "additionalProperties": false,
-        "description": "Campaign Isp Breakdown schema."
+        "description": "Per-mailbox-provider (`gmail`, `outlook`, `yahoo`, `apple`, `other`) delivery, bounce, complaint, and click counts for a Campaign."
       },
       "CampaignLinkClickEncoded": {
         "type": "object",

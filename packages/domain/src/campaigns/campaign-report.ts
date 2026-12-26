@@ -97,7 +97,10 @@ export class CampaignDeliveryIssuePage extends Schema.Class<CampaignDeliveryIssu
  * Protection and similar email proxies pre-fetch tracking pixels, inflating
  * reported opens beyond confirmed human opens. `links` lists per-link click
  * counts ordered by `uniqueClicks` descending, then `totalClicks` descending,
- * then `url` ascending.
+ * then `url` ascending. `ispBreakdown` lists per-mailbox-provider (`gmail`,
+ * `outlook`, `yahoo`, `apple`, `other`) delivery, bounce, complaint, and click
+ * counts ordered by `sent` descending so single-ISP deliverability spikes stay
+ * visible.
  */
 export class CampaignReport extends Schema.Class<CampaignReport>(
   "CampaignReport"

@@ -837,4 +837,133 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
       "Same From address as transactional mail (news@acme.example)"
     );
   });
+
+  it("keeps unaligned SPF return-path warnings visible in CampaignPreflight when SPF itself has no missing/several problem", async () => {
+    const unalignedReturnPathDomain = {
+      ...ACME_DOMAIN,
+      check: {
+        ...ACME_DOMAIN.check,
+        returnPath: {
+          aligned: false,
+          hasMx: true,
+          name: "bounces.other.example",
+          status: "warn",
+        },
+        spf: {
+          name: "bounces.other.example",
+          problem: null,
+          record: "v=spf1 include:_spf.other.example ~all",
+          status: "pass",
+        },
+        status: "warning",
+      },
+      returnPath: "bounces.other.example",
+    };
+
+    server.use(
+      ...ready({
+        domains: [unalignedReturnPathDomain],
+        recipients: 120,
+      }),
+      http.get(CONTACTS, () => HttpResponse.json(CONTACT_PAGE)),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.post(PREVIEW, () =>
+        HttpResponse.json({
+          html: DRAFT.html,
+          preheader: null,
+          subject: DRAFT.subject,
+          text: "Hello",
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const preflight = await screen.findByRole("region", {
+      name: "Ready to send",
+    });
+
+    expect(preflight.textContent).toContain(
+      "acme.example is ready, with 1 warning (re-checked when you send)."
+    );
+    expect(
+      within(preflight).getByRole("link", { name: "Review DNS" })
+    ).toBeDefined();
+  });
+
+  it("shows synchronous SMTP hard bounces and single-ISP spike alerts even when feedbackTracked is false", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          providerConnectionId: POSTMARK.id,
+          trackClicks: false,
+          trackOpens: false,
+        })
+      ),
+      http.get(REPORT, () =>
+        HttpResponse.json({
+          bounced: 10,
+          clicked: 0,
+          complained: 0,
+          delivered: 770,
+          failed: 10,
+          feedbackTracked: false,
+          hardBounced: 10,
+          ispBreakdown: [
+            {
+              bounced: 0,
+              clicked: 0,
+              complained: 0,
+              delivered: 600,
+              hardBounced: 0,
+              provider: "gmail",
+              sent: 600,
+              softBounced: 0,
+            },
+            {
+              bounced: 10,
+              clicked: 0,
+              complained: 0,
+              delivered: 170,
+              hardBounced: 10,
+              provider: "outlook",
+              sent: 170,
+              softBounced: 0,
+            },
+          ],
+          links: [],
+          opened: 0,
+          opensInflatedByPrivacyProtection: false,
+          sent: 770,
+          softBounced: 0,
+          unsubscribed: 0,
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const table = await screen.findByRole("table", {
+      name: "Mailbox providers",
+    });
+
+    const headers = within(table)
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent);
+
+    expect(headers).toStrictEqual(["Provider", "Sent", "Hard bounced"]);
+    expect(table.textContent).toContain("Outlook / Hotmail");
+    expect(table.textContent).toContain("5.6%");
+
+    const spikeAlert = screen.getByRole("alert");
+
+    expect(spikeAlert.textContent).toContain(
+      "Single-provider deliverability spike detected"
+    );
+    expect(spikeAlert.textContent).toContain(
+      "Outlook / Hotmail hard-bounce rate reached 5.6% (limit: 2.0%)"
+    );
+  });
 });

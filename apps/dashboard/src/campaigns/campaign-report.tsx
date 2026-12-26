@@ -420,13 +420,17 @@ const MAILBOX_PROVIDER_LABEL: Record<MailboxProvider, string> = {
   yahoo: "Yahoo / AOL",
 };
 
-const ispSpikeMessages = (rows: readonly CampaignIspBreakdown[]) => {
+const ispSpikeMessages = (
+  rows: readonly CampaignIspBreakdown[],
+  includeComplaints: boolean
+) => {
   const alerts: string[] = [];
 
   for (const row of rows) {
     const spike = evaluateIspSpike(row);
+    const complaintSpike = includeComplaints && spike.complaintSpike;
 
-    if (!spike.hasSpike) {
+    if (!spike.hardBounceSpike && !complaintSpike) {
       continue;
     }
 
@@ -439,7 +443,7 @@ const ispSpikeMessages = (rows: readonly CampaignIspBreakdown[]) => {
       );
     }
 
-    if (spike.complaintSpike) {
+    if (complaintSpike) {
       reasons.push(
         `complaint rate reached ${formatComplaintRate(row.complained, row.sent)} (limit: 0.08%)`
       );
@@ -449,6 +453,128 @@ const ispSpikeMessages = (rows: readonly CampaignIspBreakdown[]) => {
   }
 
   return alerts;
+};
+
+const IspMetricCell = ({
+  col,
+  danger = false,
+  label,
+  rate,
+  rateWidthClass = "w-12",
+  strongValue = false,
+  value,
+}: {
+  readonly col: string;
+  readonly danger?: boolean;
+  readonly label: string;
+  readonly rate: string | null;
+  readonly rateWidthClass?: string;
+  readonly strongValue?: boolean;
+  readonly value: number;
+}) => {
+  let valueClass = "text-kumo-default";
+
+  if (danger) {
+    valueClass = "font-medium text-kumo-danger";
+  } else if (strongValue) {
+    valueClass = "font-medium text-kumo-strong";
+  }
+
+  const rateClass = danger
+    ? "font-medium text-kumo-danger"
+    : "text-kumo-subtle";
+
+  return (
+    <Table.Cell
+      className="px-4 py-3 text-right align-middle whitespace-nowrap tabular-nums"
+      data-col={col}
+      role="cell"
+    >
+      <span
+        aria-hidden="true"
+        className="block text-xs text-kumo-subtle sm:hidden"
+      >
+        {label}
+      </span>
+      <span className={valueClass}>{formatCount(value)}</span>
+      {rate === null ? null : (
+        <span
+          className={`ml-2 inline-block ${rateWidthClass} text-right text-xs max-sm:w-auto max-sm:text-left ${rateClass}`}
+        >
+          {rate}
+        </span>
+      )}
+    </Table.Cell>
+  );
+};
+
+const MailboxProviderRow = ({
+  feedbackTracked,
+  row,
+  showHardBounces,
+  trackClicks,
+}: {
+  readonly feedbackTracked: boolean;
+  readonly row: CampaignIspBreakdown;
+  readonly showHardBounces: boolean;
+  readonly trackClicks: boolean;
+}) => {
+  const rawSpike = showHardBounces ? evaluateIspSpike(row) : null;
+  const hardBounceSpike = rawSpike?.hardBounceSpike ?? false;
+  const complaintSpike = feedbackTracked && (rawSpike?.complaintSpike ?? false);
+  const hasSpike = hardBounceSpike || complaintSpike;
+  const bounceDenominator = rawSpike?.bounceDenominator ?? row.sent;
+  const primaryCount = feedbackTracked ? row.delivered : row.sent;
+  const primaryRate = feedbackTracked ? pct(row.delivered, row.sent) : null;
+
+  return (
+    <Table.Row role="row">
+      <Table.Cell
+        className="px-4 py-3 text-left align-middle font-medium text-kumo-strong"
+        data-col="provider"
+        role="cell"
+      >
+        <span className="inline-flex items-center gap-2">
+          <QuiltStatusBlock tone={hasSpike ? "danger" : "ink"} />
+          <span>{MAILBOX_PROVIDER_LABEL[row.provider]}</span>
+        </span>
+      </Table.Cell>
+      <IspMetricCell
+        col="delivered"
+        label={feedbackTracked ? "Delivered" : "Sent"}
+        rate={primaryRate}
+        strongValue
+        value={primaryCount}
+      />
+      {showHardBounces ? (
+        <IspMetricCell
+          col="hardBounced"
+          danger={hardBounceSpike}
+          label="Hard bounced"
+          rate={formatHardBounceRate(row.hardBounced, bounceDenominator)}
+          rateWidthClass="w-11"
+          value={row.hardBounced}
+        />
+      ) : null}
+      {feedbackTracked ? (
+        <IspMetricCell
+          col="complained"
+          danger={complaintSpike}
+          label="Complained"
+          rate={formatComplaintRate(row.complained, row.sent)}
+          value={row.complained}
+        />
+      ) : null}
+      {trackClicks ? (
+        <IspMetricCell
+          col="clicked"
+          label="Clicked"
+          rate={pct(row.clicked, feedbackTracked ? row.delivered : row.sent)}
+          value={row.clicked}
+        />
+      ) : null}
+    </Table.Row>
+  );
 };
 
 const MailboxProvidersLedger = ({
@@ -464,7 +590,12 @@ const MailboxProvidersLedger = ({
     return null;
   }
 
-  const spikeAlerts = feedbackTracked ? ispSpikeMessages(rows) : [];
+  const showHardBounces =
+    feedbackTracked || rows.some((row) => row.bounced > 0);
+
+  const spikeAlerts = showHardBounces
+    ? ispSpikeMessages(rows, feedbackTracked)
+    : [];
 
   return (
     <div className="flex flex-col gap-3">
@@ -511,15 +642,15 @@ const MailboxProvidersLedger = ({
               <Table.Head className="px-4 py-2.5 text-right">
                 {feedbackTracked ? "Delivered" : "Sent"}
               </Table.Head>
+              {showHardBounces ? (
+                <Table.Head className="px-4 py-2.5 text-right">
+                  Hard bounced
+                </Table.Head>
+              ) : null}
               {feedbackTracked ? (
-                <>
-                  <Table.Head className="px-4 py-2.5 text-right">
-                    Hard bounced
-                  </Table.Head>
-                  <Table.Head className="px-4 py-2.5 text-right">
-                    Complained
-                  </Table.Head>
-                </>
+                <Table.Head className="px-4 py-2.5 text-right">
+                  Complained
+                </Table.Head>
               ) : null}
               {trackClicks ? (
                 <Table.Head className="px-4 py-2.5 text-right">
@@ -529,149 +660,15 @@ const MailboxProvidersLedger = ({
             </Table.Row>
           </Table.Header>
           <Table.Body className="divide-y divide-kumo-hairline">
-            {rows.map((row) => {
-              const spike = feedbackTracked
-                ? evaluateIspSpike(row)
-                : {
-                    bounceDenominator: row.sent,
-                    complaintSpike: false,
-                    hardBounceSpike: false,
-                    hasSpike: false,
-                  };
-
-              const primaryCount = feedbackTracked ? row.delivered : row.sent;
-
-              const primaryRate = feedbackTracked
-                ? pct(row.delivered, row.sent)
-                : null;
-
-              return (
-                <Table.Row key={row.provider} role="row">
-                  <Table.Cell
-                    className="px-4 py-3 text-left align-middle font-medium text-kumo-strong"
-                    data-col="provider"
-                    role="cell"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <QuiltStatusBlock
-                        tone={spike.hasSpike ? "danger" : "ink"}
-                      />
-                      <span>{MAILBOX_PROVIDER_LABEL[row.provider]}</span>
-                    </span>
-                  </Table.Cell>
-                  <Table.Cell
-                    className="px-4 py-3 text-right align-middle whitespace-nowrap tabular-nums"
-                    data-col="delivered"
-                    role="cell"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="block text-xs text-kumo-subtle sm:hidden"
-                    >
-                      {feedbackTracked ? "Delivered" : "Sent"}
-                    </span>
-                    <span className="font-medium text-kumo-strong">
-                      {formatCount(primaryCount)}
-                    </span>
-                    {primaryRate === null ? null : (
-                      <span className="ml-2 inline-block w-12 text-right text-xs text-kumo-subtle max-sm:w-auto max-sm:text-left">
-                        {primaryRate}
-                      </span>
-                    )}
-                  </Table.Cell>
-                  {feedbackTracked ? (
-                    <>
-                      <Table.Cell
-                        className="px-4 py-3 text-right align-middle whitespace-nowrap tabular-nums"
-                        data-col="hardBounced"
-                        role="cell"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="block text-xs text-kumo-subtle sm:hidden"
-                        >
-                          Hard bounced
-                        </span>
-                        <span
-                          className={
-                            spike.hardBounceSpike
-                              ? "font-medium text-kumo-danger"
-                              : "text-kumo-default"
-                          }
-                        >
-                          {formatCount(row.hardBounced)}
-                        </span>
-                        <span
-                          className={`ml-2 inline-block w-11 text-right text-xs max-sm:w-auto max-sm:text-left ${
-                            spike.hardBounceSpike
-                              ? "font-medium text-kumo-danger"
-                              : "text-kumo-subtle"
-                          }`}
-                        >
-                          {formatHardBounceRate(
-                            row.hardBounced,
-                            spike.bounceDenominator
-                          )}
-                        </span>
-                      </Table.Cell>
-                      <Table.Cell
-                        className="px-4 py-3 text-right align-middle whitespace-nowrap tabular-nums"
-                        data-col="complained"
-                        role="cell"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="block text-xs text-kumo-subtle sm:hidden"
-                        >
-                          Complained
-                        </span>
-                        <span
-                          className={
-                            spike.complaintSpike
-                              ? "font-medium text-kumo-danger"
-                              : "text-kumo-default"
-                          }
-                        >
-                          {formatCount(row.complained)}
-                        </span>
-                        <span
-                          className={`ml-2 inline-block w-12 text-right text-xs max-sm:w-auto max-sm:text-left ${
-                            spike.complaintSpike
-                              ? "font-medium text-kumo-danger"
-                              : "text-kumo-subtle"
-                          }`}
-                        >
-                          {formatComplaintRate(row.complained, row.sent)}
-                        </span>
-                      </Table.Cell>
-                    </>
-                  ) : null}
-                  {trackClicks ? (
-                    <Table.Cell
-                      className="px-4 py-3 text-right align-middle whitespace-nowrap tabular-nums"
-                      data-col="clicked"
-                      role="cell"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="block text-xs text-kumo-subtle sm:hidden"
-                      >
-                        Clicked
-                      </span>
-                      <span className="text-kumo-default">
-                        {formatCount(row.clicked)}
-                      </span>
-                      <span className="ml-2 inline-block w-12 text-right text-xs text-kumo-subtle max-sm:w-auto max-sm:text-left">
-                        {pct(
-                          row.clicked,
-                          feedbackTracked ? row.delivered : row.sent
-                        )}
-                      </span>
-                    </Table.Cell>
-                  ) : null}
-                </Table.Row>
-              );
-            })}
+            {rows.map((row) => (
+              <MailboxProviderRow
+                feedbackTracked={feedbackTracked}
+                key={row.provider}
+                row={row}
+                showHardBounces={showHardBounces}
+                trackClicks={trackClicks}
+              />
+            ))}
           </Table.Body>
         </Table>
       </LayerCard>

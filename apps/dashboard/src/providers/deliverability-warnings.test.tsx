@@ -171,5 +171,33 @@ describe("deliverability provider warnings", () => {
       sesTransactionalOnlyChip: null,
       sharedDomainNotice: null,
     });
+
+    cleanup();
+
+    const sharedMailSubdomainSes = makeSesConnection({
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      from: { email: "news@mail.acme.example", name: "Acme Mail" },
+      id: "pcn_01h455vb4pex5vsknk084sn054",
+      name: "Shared Mail SES",
+    });
+
+    withConnections([sharedMailSubdomainSes]);
+
+    renderWithOrganizations(
+      <ProvidersPage
+        organization={organization}
+        testEmailTo="ada@acme.example"
+      />
+    );
+
+    const subdomainNotice = await screen.findByRole("note", {
+      name: "Shared marketing and transactional sending domain",
+    });
+
+    expect(subdomainNotice.textContent).toContain(
+      "mail.acme.example and tx.acme.example"
+    );
+    expect(subdomainNotice.textContent).not.toContain("mail.mail.acme.example");
   });
 });

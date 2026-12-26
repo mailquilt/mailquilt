@@ -46,6 +46,10 @@ const APPLE_DOMAINS = new Set(["icloud.com", "me.com", "mac.com"]);
 
 const SECOND_LEVEL_TLDS = new Set(["co", "com", "ne", "org"]);
 
+const REPURPOSED_CCTLDS = new Set(["ai", "co", "io", "me", "tv"]);
+
+const CCTLD_PATTERN = /^[a-z]{2}$/u;
+
 const TRAILING_DOT = /\.$/u;
 
 const extractDomain = (emailOrDomain: string | null | undefined) => {
@@ -75,7 +79,12 @@ const matchesRegionalBrand = (
     return false;
   }
 
-  if (labels.length === 2 && second !== undefined && second.length >= 2) {
+  if (
+    labels.length === 2 &&
+    second !== undefined &&
+    CCTLD_PATTERN.test(second) &&
+    !REPURPOSED_CCTLDS.has(second)
+  ) {
     return true;
   }
 
@@ -84,7 +93,7 @@ const matchesRegionalBrand = (
     second !== undefined &&
     third !== undefined &&
     SECOND_LEVEL_TLDS.has(second) &&
-    third.length === 2
+    CCTLD_PATTERN.test(third)
   );
 };
 

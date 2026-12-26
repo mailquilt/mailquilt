@@ -27,6 +27,7 @@ import {
   domainLiveCheckAdvisory,
   domainOf,
   recordsOf,
+  separateSubdomainPhrase,
   statusOf,
 } from "../domains/dns-records.ts";
 import {
@@ -481,11 +482,15 @@ const buildDomainCheck = ({
     } satisfies PreflightCheck;
   }
 
-  const nonSpfWarnings = recordsOf(domain, []).filter(
-    (record) => record.mark === "warn" && record.key !== "spf"
+  const spfHandledSeparately =
+    domain.check !== null && domain.check.spf.problem !== null;
+
+  const domainWarnings = recordsOf(domain, []).filter(
+    (record) =>
+      record.mark === "warn" && !(spfHandledSeparately && record.key === "spf")
   ).length;
 
-  if (status === "warning" && nonSpfWarnings > 0) {
+  if (status === "warning" && domainWarnings > 0) {
     return {
       action: canManage
         ? {
@@ -493,7 +498,7 @@ const buildDomainCheck = ({
             label: "Review DNS",
           }
         : undefined,
-      description: `${domain.domain} is ready, with ${nonSpfWarnings} ${nonSpfWarnings === 1 ? "warning" : "warnings"} (re-checked when you send).`,
+      description: `${domain.domain} is ready, with ${domainWarnings} ${domainWarnings === 1 ? "warning" : "warnings"} (re-checked when you send).`,
       id: "domain",
       mark: "warn",
       title: "Sending domain",
@@ -615,7 +620,7 @@ const buildSharedDomainCheck = ({
 
   return {
     action: { href: editHref, label: "Edit draft" },
-    description: `Your transactional default (${transactionalDefault.name}, ${transactionalDefault.from.email}) also sends from ${overlap.domain}. Sending marketing campaigns from a separate subdomain (such as mail.${overlap.domain}) protects transactional receipts and password resets from Gmail’s Manage Subscriptions unsubscribes.`,
+    description: `Your transactional default (${transactionalDefault.name}, ${transactionalDefault.from.email}) also sends from ${overlap.domain}. ${separateSubdomainPhrase(overlap.domain)} protects transactional receipts and password resets from Gmail’s Manage Subscriptions unsubscribes.`,
     id: "shared-domain",
     mark: "warn",
     title,

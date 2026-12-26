@@ -24,7 +24,7 @@ import type { StackedArea } from "../audience/data-table.tsx";
 import { formatCount, formatDay } from "../audience/format.ts";
 import { StepUpReauthDialog } from "../auth/step-up-dialog.tsx";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
-import { domainOf } from "../domains/dns-records.ts";
+import { domainOf, separateSubdomainPhrase } from "../domains/dns-records.ts";
 import {
   ArrowSquareOutIcon,
   CheckIcon,
@@ -994,10 +994,9 @@ const SharedDomainWarningBanner = ({
             {title}
           </h2>
           <p className="text-sm leading-5 text-pretty text-(--mq-warning-text)">
-            {connectionContext} Sending marketing campaigns from a separate
-            subdomain (such as mail.{overlap.domain}) protects transactional
-            receipts and password resets from Gmail’s Manage Subscriptions
-            unsubscribes and bulk-sender reputation shifts.
+            {connectionContext} {separateSubdomainPhrase(overlap.domain)}{" "}
+            protects transactional receipts and password resets from Gmail’s
+            Manage Subscriptions unsubscribes and bulk-sender reputation shifts.
           </p>
         </div>
       </div>

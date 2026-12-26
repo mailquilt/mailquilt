@@ -1004,7 +1004,7 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
-      "auto-pauses a Campaign at >= 100 attempted sends (sent + syncBounced) when sync hard bounces reach 5%, stops remaining batches, and alerts owners",
+      "auto-pauses a Campaign at >= 100 attempted sends (sent + syncBounced) when sync hard bounces exceed the 2.0% limit, stops remaining batches, and alerts owners",
       () =>
         Effect.gen(function* campaignSyncAutoPause() {
           const domain = "sync-autopause.example";

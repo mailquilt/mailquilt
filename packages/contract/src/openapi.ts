@@ -2490,6 +2490,10 @@ const SCHEMA_DESCRIPTIONS = new Map<string, string>([
     "Full Campaign record including subject, content, audience Lists and Segments, schedule, and delivery state.",
   ],
   [
+    "CampaignIspBreakdownEncoded",
+    "Per-mailbox-provider (`gmail`, `outlook`, `yahoo`, `apple`, `other`) delivery, bounce, complaint, and click counts for a Campaign.",
+  ],
+  [
     "CampaignOverviewEncoded",
     "Aggregate Campaign counts and recent delivery overview metrics for an Organization.",
   ],
@@ -2499,7 +2503,7 @@ const SCHEMA_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "CampaignReportEncoded",
-    "Aggregate delivery, engagement, privacy-protection open flag, and per-link click totals for a Campaign.",
+    "Aggregate delivery, engagement, privacy-protection open flag, per-mailbox-provider (`ispBreakdown`) deliverability metrics, and per-link click totals for a Campaign.",
   ],
   [
     "CampaignSummaryEncoded",

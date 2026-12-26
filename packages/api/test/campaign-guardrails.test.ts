@@ -189,7 +189,7 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
-      "auto-pauses at >= 0.2% complaints once sent >= 100, stops in-flight batches, alerts owners once, and manual Resume overrides auto-pause",
+      "auto-pauses at >= 0.08% complaints once sent >= 100, stops in-flight batches, alerts owners once, and manual Resume overrides auto-pause",
       () =>
         Effect.gen(function* complaintSpikeAutoPauses() {
           const owner = yield* sesSetup;

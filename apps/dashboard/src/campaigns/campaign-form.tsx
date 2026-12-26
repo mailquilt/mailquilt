@@ -1493,7 +1493,7 @@ export const CampaignForm = ({
                 />
                 {isCloudflareEmailSmtpConnection(connection) ? (
                   <div
-                    className="flex items-start gap-2.5 rounded-lg border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-2.5 text-sm leading-5 text-pretty text-(--mq-warning-text)"
+                    className="flex items-start gap-2.5 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-2.5 text-sm leading-5 text-pretty text-(--mq-warning-text)"
                     role="note"
                   >
                     <WarningIcon
@@ -1517,7 +1517,7 @@ export const CampaignForm = ({
               Provider connection
             </span>
             <div
-              className="flex items-start gap-2.5 rounded-lg border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-2.5 text-sm leading-5 text-pretty text-(--mq-warning-text)"
+              className="flex items-start gap-2.5 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-2.5 text-sm leading-5 text-pretty text-(--mq-warning-text)"
               role="note"
             >
               <WarningIcon
