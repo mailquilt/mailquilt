@@ -4,6 +4,7 @@ import { Schema } from "effect";
 import {
   MAX_TRANSACTIONAL_VARIABLE_ARRAY_LENGTH,
   MAX_TRANSACTIONAL_VARIABLE_DEPTH,
+  MAX_TRANSACTIONAL_VARIABLE_TOTAL_NODES,
   SendTransactionalMessageInput,
 } from "./transactional-message.ts";
 
@@ -102,6 +103,56 @@ describe("TransactionalVariables nested schema", () => {
       decode({
         ...basePayload,
         variables: { rows: tooManyTotalKeys },
+      })
+    );
+
+    assert.strictEqual(MAX_TRANSACTIONAL_VARIABLE_TOTAL_NODES, 10_000);
+
+    const denseRow = Array.from({ length: 100 }, () => 1);
+    const denseMatrix = Array.from({ length: 100 }, () => [...denseRow]);
+
+    assert.throws(() =>
+      decode({
+        ...basePayload,
+        variables: { matrix: denseMatrix },
+      })
+    );
+  });
+
+  it("rejects parsed __proto__ own properties and handles null-prototype objects safely", () => {
+    const parsedProto: unknown = JSON.parse('{"__proto__":{"polluted":true}}');
+
+    assert.throws(() =>
+      decode({
+        ...basePayload,
+        variables: parsedProto,
+      })
+    );
+
+    const nullProtoValid = Object.assign(Object.create(null), {
+      customer: { name: "Ada" },
+    });
+
+    const decodedNullProto = decode({
+      ...basePayload,
+      variables: nullProtoValid,
+    });
+
+    assert.isDefined(decodedNullProto.variables);
+
+    const nullProtoBad = Object.create(null);
+
+    Object.defineProperty(nullProtoBad, "__proto__", {
+      configurable: true,
+      enumerable: true,
+      value: { polluted: true },
+      writable: true,
+    });
+
+    assert.throws(() =>
+      decode({
+        ...basePayload,
+        variables: nullProtoBad,
       })
     );
   });

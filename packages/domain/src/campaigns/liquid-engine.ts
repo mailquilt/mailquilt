@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import {
   advanceHtmlState,
+  decodeHtmlCharRefs,
   escapeHtml,
   escapeHtmlUnquotedAttr,
   INITIAL_HTML_SCAN_STATE,
@@ -164,7 +165,7 @@ const walkPathFromRecord = (
     current = stepValue(current, seg);
 
     if (current === undefined) {
-      return { found: true as const, value: undefined };
+      return { found: false as const, value: undefined };
     }
   }
 
@@ -286,22 +287,49 @@ const lookupFieldOrVariable = (
   }
 };
 
+const resolveScopedNamespace = (
+  context: MergeTagContext,
+  segments: readonly string[],
+  fieldSegments: readonly string[]
+) => {
+  if (context.fields !== undefined) {
+    const fromFields = walkPathFromRecord(context.fields, fieldSegments);
+
+    if (fromFields.found) {
+      return fromFields.value;
+    }
+  }
+
+  const fromScopedVars = walkPathFromRecord(context.variables, segments);
+
+  if (fromScopedVars.found) {
+    return fromScopedVars.value;
+  }
+
+  return walkPathFromRecord(context.variables, fieldSegments).value;
+};
+
 const resolveContactNamespace = (
   context: MergeTagContext,
-  rest: readonly string[]
+  segments: readonly string[]
 ) => {
+  const rest = segments.slice(1);
   const [second = ""] = rest;
   const secondLower = second.toLowerCase();
 
   if (secondLower === "email" && rest.length === 1) {
-    return context.email ?? undefined;
+    if (context.email !== null && context.email !== undefined) {
+      return context.email;
+    }
+
+    return walkPathFromRecord(context.variables, segments).value;
   }
 
   if (secondLower === "fields" && rest.length > 1) {
-    return lookupFieldOrVariable(context, rest.slice(1));
+    return resolveScopedNamespace(context, segments, rest.slice(1));
   }
 
-  return lookupFieldOrVariable(context, rest);
+  return resolveScopedNamespace(context, segments, rest);
 };
 
 const resolveLiquidPath = (
@@ -329,19 +357,29 @@ const resolveLiquidPath = (
   const root = first.toLowerCase();
 
   if (root === "event" && segments.length > 1) {
-    return walkPathFromRecord(context.event, segments.slice(1)).value;
+    const fromEvent = walkPathFromRecord(context.event, segments.slice(1));
+
+    if (fromEvent.found) {
+      return fromEvent.value;
+    }
+
+    return walkPathFromRecord(context.variables, segments).value;
   }
 
   if (root === "field" && segments.length > 1) {
-    return lookupFieldOrVariable(context, segments.slice(1));
+    return resolveScopedNamespace(context, segments, segments.slice(1));
   }
 
   if (root === "contact" && segments.length > 1) {
-    return resolveContactNamespace(context, segments.slice(1));
+    return resolveContactNamespace(context, segments);
   }
 
   if (root === "email" && segments.length === 1) {
-    return context.email ?? undefined;
+    if (context.email !== null && context.email !== undefined) {
+      return context.email;
+    }
+
+    return lookupFieldOrVariable(context, segments);
   }
 
   return lookupFieldOrVariable(context, segments);
@@ -438,13 +476,86 @@ const evaluateContains = (left: LiquidValue, right: LiquidValue) => {
   return false;
 };
 
+export interface LiquidRenderOptions {
+  readonly formatOutput: (value: string, state: HtmlScanState) => string;
+  readonly maxOutputLength: number;
+  readonly trackHtmlState: boolean;
+}
+
+interface LiquidEvalState {
+  emptyBeforeAttrValue: boolean;
+  htmlState: HtmlScanState;
+  limitReached: boolean;
+  loopDepth: number;
+  nestingDepth: number;
+  operations: number;
+  outputLength: number;
+  readonly parts: string[];
+  totalIterations: number;
+}
+
+const chargeOperation = (evalState: LiquidEvalState) => {
+  if (evalState.limitReached) {
+    return false;
+  }
+
+  evalState.operations += 1;
+
+  if (evalState.operations > MAX_LIQUID_OPERATIONS) {
+    evalState.limitReached = true;
+
+    return false;
+  }
+
+  return true;
+};
+
 type ExprEvaluator = (
   expr: LiquidExpr,
   context: MergeTagContext,
-  scopes: readonly LoopScopeFrame[]
+  scopes: readonly LoopScopeFrame[],
+  evalState: LiquidEvalState
 ) => LiquidValue;
 
-const evaluateExprValue: ExprEvaluator = (expr, context, scopes) => {
+const evaluateEqualityExpr = (
+  left: LiquidExpr,
+  right: LiquidExpr,
+  op: "==" | "!=",
+  context: MergeTagContext,
+  scopes: readonly LoopScopeFrame[],
+  evalState: LiquidEvalState,
+  evaluate: ExprEvaluator
+) => {
+  let equal: boolean;
+
+  if (right.kind === "empty") {
+    equal = isLiquidEmpty(evaluate(left, context, scopes, evalState));
+  } else if (left.kind === "empty") {
+    equal = isLiquidEmpty(evaluate(right, context, scopes, evalState));
+  } else {
+    const leftVal = evaluate(left, context, scopes, evalState);
+
+    if (evalState.limitReached) {
+      return false;
+    }
+
+    const rightVal = evaluate(right, context, scopes, evalState);
+
+    equal = liquidValuesEqual(leftVal, rightVal);
+  }
+
+  if (evalState.limitReached) {
+    return false;
+  }
+
+  return op === "==" ? equal : !equal;
+};
+
+const evaluateExprValue: ExprEvaluator = (expr, context, scopes, evalState) => {
+  if (!chargeOperation(evalState)) {
+    return false;
+  }
+
   if (expr.kind === "literal") {
     return expr.value;
   }
@@ -458,50 +569,60 @@ const evaluateExprValue: ExprEvaluator = (expr, context, scopes) => {
   }
 
   if (expr.kind === "not") {
-    return !isLiquidTruthy(evaluateExprValue(expr.expr, context, scopes));
+    const inner = evaluateExprValue(expr.expr, context, scopes, evalState);
+
+    return evalState.limitReached ? false : !isLiquidTruthy(inner);
   }
 
-  if (expr.op === "and") {
-    const leftVal = evaluateExprValue(expr.left, context, scopes);
+  if (expr.op === "and" || expr.op === "or") {
+    const leftVal = evaluateExprValue(expr.left, context, scopes, evalState);
 
-    return isLiquidTruthy(leftVal)
-      ? isLiquidTruthy(evaluateExprValue(expr.right, context, scopes))
-      : false;
-  }
+    if (evalState.limitReached) {
+      return false;
+    }
 
-  if (expr.op === "or") {
-    const leftVal = evaluateExprValue(expr.left, context, scopes);
+    const leftTruthy = isLiquidTruthy(leftVal);
 
-    return isLiquidTruthy(leftVal)
-      ? true
-      : isLiquidTruthy(evaluateExprValue(expr.right, context, scopes));
+    if (expr.op === "and" && !leftTruthy) {
+      return false;
+    }
+
+    if (expr.op === "or" && leftTruthy) {
+      return true;
+    }
+
+    const rightVal = evaluateExprValue(expr.right, context, scopes, evalState);
+
+    return evalState.limitReached ? false : isLiquidTruthy(rightVal);
   }
 
   if (expr.op === "==" || expr.op === "!=") {
-    let equal: boolean;
-
-    if (expr.right.kind === "empty") {
-      equal = isLiquidEmpty(evaluateExprValue(expr.left, context, scopes));
-    } else if (expr.left.kind === "empty") {
-      equal = isLiquidEmpty(evaluateExprValue(expr.right, context, scopes));
-    } else {
-      equal = liquidValuesEqual(
-        evaluateExprValue(expr.left, context, scopes),
-        evaluateExprValue(expr.right, context, scopes)
-      );
-    }
-
-    return expr.op === "==" ? equal : !equal;
+    return evaluateEqualityExpr(
+      expr.left,
+      expr.right,
+      expr.op,
+      context,
+      scopes,
+      evalState,
+      evaluateExprValue
+    );
   }
 
-  const leftVal = evaluateExprValue(expr.left, context, scopes);
-  const rightVal = evaluateExprValue(expr.right, context, scopes);
+  const leftVal = evaluateExprValue(expr.left, context, scopes, evalState);
 
-  if (expr.op === "contains") {
-    return evaluateContains(leftVal, rightVal);
+  if (evalState.limitReached) {
+    return false;
   }
 
-  return compareOrdered(leftVal, rightVal, expr.op);
+  const rightVal = evaluateExprValue(expr.right, context, scopes, evalState);
+
+  if (evalState.limitReached) {
+    return false;
+  }
+
+  return expr.op === "contains"
+    ? evaluateContains(leftVal, rightVal)
+    : compareOrdered(leftVal, rightVal, expr.op);
 };
 
 /** Evaluates a Liquid output expression (`base | filter1: ... | filter2`) to a string. */
@@ -536,42 +657,32 @@ export const evaluateLiquidOutput = (
 export const formatHtmlOutputValue = (value: string, state: HtmlScanState) => {
   let candidate = value;
 
+  const isUnquoted =
+    state.mode === "before-attr-value" || state.mode === "unquoted-attr";
+
   if (
-    (state.mode === "dq-attr" ||
-      state.mode === "sq-attr" ||
-      state.mode === "before-attr-value" ||
-      state.mode === "unquoted-attr") &&
+    (state.mode === "dq-attr" || state.mode === "sq-attr" || isUnquoted) &&
     isUrlAttribute(state.attrName)
   ) {
-    const combined = `${state.attrValuePrefix}${candidate}`;
+    let combined: string;
+
+    if (state.attrEntityBuffer.length > 0) {
+      const escapedCandidate = isUnquoted
+        ? escapeHtmlUnquotedAttr(candidate)
+        : escapeHtml(candidate);
+
+      combined = `${state.attrValuePrefix}${decodeHtmlCharRefs(`${state.attrEntityBuffer}${escapedCandidate}`)}`;
+    } else {
+      combined = `${state.attrValuePrefix}${candidate}`;
+    }
 
     if (!isSafeUrlAttributeValue(combined)) {
       candidate = "";
     }
   }
 
-  return state.mode === "before-attr-value" || state.mode === "unquoted-attr"
-    ? escapeHtmlUnquotedAttr(candidate)
-    : escapeHtml(candidate);
+  return isUnquoted ? escapeHtmlUnquotedAttr(candidate) : escapeHtml(candidate);
 };
-
-export interface LiquidRenderOptions {
-  readonly formatOutput: (value: string, state: HtmlScanState) => string;
-  readonly maxOutputLength: number;
-  readonly trackHtmlState: boolean;
-}
-
-interface LiquidEvalState {
-  emptyBeforeAttrValue: boolean;
-  htmlState: HtmlScanState;
-  limitReached: boolean;
-  loopDepth: number;
-  nestingDepth: number;
-  operations: number;
-  outputLength: number;
-  readonly parts: string[];
-  totalIterations: number;
-}
 
 const pushEvaluatedChunk = (
   evalState: LiquidEvalState,
@@ -719,14 +830,22 @@ const evaluateIfNode = (
   let matched = false;
 
   for (const branch of node.branches) {
-    evalState.operations += 1;
-
-    if (evalState.operations > MAX_LIQUID_OPERATIONS) {
-      evalState.limitReached = true;
+    if (!chargeOperation(evalState)) {
       break;
     }
 
-    if (isLiquidTruthy(evaluateExprValue(branch.condition, context, scopes))) {
+    const branchResult = evaluateExprValue(
+      branch.condition,
+      context,
+      scopes,
+      evalState
+    );
+
+    if (evalState.limitReached) {
+      break;
+    }
+
+    if (isLiquidTruthy(branchResult)) {
       visit(branch.body, context, scopes, evalState, options);
       matched = true;
       break;

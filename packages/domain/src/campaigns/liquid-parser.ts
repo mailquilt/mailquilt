@@ -1,6 +1,8 @@
 import {
   isForbiddenLiquidKey,
   MAX_LIQUID_AST_NODES,
+  MAX_LIQUID_CONDITION_TOKENS,
+  MAX_LIQUID_DIAGNOSTICS,
   MAX_LIQUID_EXPR_DEPTH,
   MAX_LIQUID_FILTERS_PER_TAG,
   MAX_LIQUID_LOOP_DEPTH,
@@ -82,40 +84,41 @@ const trimTrailingAsciiWhitespace = (text: string) => {
   return end === text.length ? text : text.slice(0, end);
 };
 
-const computeLineColumn = (source: string, offset: number) => {
-  let line = 1;
-  let column = 1;
-  const clamped = Math.min(offset, source.length);
+const buildLineStarts = (source: string) => {
+  const starts: number[] = [0];
+  let index = source.indexOf("\n");
 
-  for (let i = 0; i < clamped; i += 1) {
-    if (source[i] === "\n") {
-      line += 1;
-      column = 1;
+  while (index !== -1) {
+    starts.push(index + 1);
+    index = source.indexOf("\n", index + 1);
+  }
+
+  return starts;
+};
+
+const computeLineColumnFromStarts = (
+  lineStarts: readonly number[],
+  sourceLength: number,
+  offset: number
+) => {
+  const clamped = Math.max(0, Math.min(offset, sourceLength));
+  let low = 0;
+  let high = lineStarts.length - 1;
+
+  while (low < high) {
+    const mid = Math.floor((low + high + 1) / 2);
+
+    if ((lineStarts[mid] ?? 0) <= clamped) {
+      low = mid;
     } else {
-      column += 1;
+      high = mid - 1;
     }
   }
 
-  return { column, line };
-};
-
-const makeDiagnostic = (
-  source: string,
-  offset: number,
-  code: LiquidDiagnosticCode,
-  severity: "error" | "warning",
-  message: string
-) => {
-  const { column, line } = computeLineColumn(source, offset);
-
   return {
-    code,
-    column,
-    line,
-    message,
-    offset,
-    severity,
-  } satisfies LiquidDiagnostic;
+    column: clamped - (lineStarts[low] ?? 0) + 1,
+    line: low + 1,
+  };
 };
 
 const scanQuotedString = (input: string, start: number, quote: string) => {
@@ -664,24 +667,22 @@ export const scanOutputTag = (input: string, openIndex: number) => {
 
   const afterIdent = skipSpaces(input, firstIdent.end);
   const lowerName = firstIdent.value.toLowerCase();
+  const nextChar = input[afterIdent];
 
-  const isLegacySingleFallback =
-    input[afterIdent] !== ":" &&
-    input[afterIdent] !== "|" &&
-    !KNOWN_LIQUID_FILTERS.has(lowerName);
+  const isLiquidFilterChain =
+    KNOWN_LIQUID_FILTERS.has(lowerName) &&
+    (nextChar === ":" ||
+      nextChar === "|" ||
+      isOutputCloseAt(input, afterIdent) !== null);
 
-  if (isLegacySingleFallback) {
-    const legacy = scanLegacyPipeFallback(
+  if (!isLiquidFilterChain) {
+    return scanLegacyPipeFallback(
       input,
       afterFirstPipe,
       openIndex,
       base.expr,
       trimLeft
     );
-
-    if (legacy !== null) {
-      return legacy;
-    }
   }
 
   const filters: LiquidFilterCall[] = [];
@@ -833,6 +834,10 @@ const tokenizeCondition = (input: string) => {
 
     if (pos >= input.length) {
       break;
+    }
+
+    if (tokens.length >= MAX_LIQUID_CONDITION_TOKENS) {
+      return null;
     }
 
     const scanned = scanNextConditionToken(input, pos);
@@ -1163,22 +1168,79 @@ const scanBlockTagSpan = (input: string, openIndex: number) => {
   return null;
 };
 
-const checkPathForForbiddenKeys = (
-  segments: readonly string[],
+const addDiagnostic = (
+  state: ParserState,
   source: string,
   offset: number,
-  diagnostics: LiquidDiagnostic[]
+  code: LiquidDiagnosticCode,
+  severity: "error" | "warning",
+  message: string
+) => {
+  const isError = severity === "error";
+
+  if (state.diagnostics.length >= MAX_LIQUID_DIAGNOSTICS) {
+    if (!isError || state.hasError) {
+      return;
+    }
+
+    state.hasError = true;
+    state.lineStarts ??= buildLineStarts(source);
+
+    const { column, line } = computeLineColumnFromStarts(
+      state.lineStarts,
+      source.length,
+      offset
+    );
+
+    state.diagnostics[state.diagnostics.length - 1] = {
+      code,
+      column,
+      line,
+      message,
+      offset,
+      severity,
+    };
+
+    return;
+  }
+
+  if (isError) {
+    state.hasError = true;
+  }
+
+  state.lineStarts ??= buildLineStarts(source);
+
+  const { column, line } = computeLineColumnFromStarts(
+    state.lineStarts,
+    source.length,
+    offset
+  );
+
+  state.diagnostics.push({
+    code,
+    column,
+    line,
+    message,
+    offset,
+    severity,
+  });
+};
+
+const checkPathForForbiddenKeys = (
+  state: ParserState,
+  segments: readonly string[],
+  source: string,
+  offset: number
 ) => {
   for (const segment of segments) {
     if (isForbiddenLiquidKey(segment)) {
-      diagnostics.push(
-        makeDiagnostic(
-          source,
-          offset,
-          "forbidden_property",
-          "error",
-          `Property '${segment}' is blocked to prevent prototype traversal.`
-        )
+      addDiagnostic(
+        state,
+        source,
+        offset,
+        "forbidden_property",
+        "error",
+        `Property '${segment}' is blocked to prevent prototype traversal.`
       );
 
       return;
@@ -1187,10 +1249,10 @@ const checkPathForForbiddenKeys = (
 };
 
 const checkExprForForbiddenKeys = (
+  state: ParserState,
   expr: LiquidExpr,
   source: string,
-  offset: number,
-  diagnostics: LiquidDiagnostic[]
+  offset: number
 ) => {
   const stack: LiquidExpr[] = [expr];
 
@@ -1202,7 +1264,7 @@ const checkExprForForbiddenKeys = (
     }
 
     if (current.kind === "path") {
-      checkPathForForbiddenKeys(current.segments, source, offset, diagnostics);
+      checkPathForForbiddenKeys(state, current.segments, source, offset);
     } else if (current.kind === "not") {
       stack.push(current.expr);
     } else if (current.kind === "binary") {
@@ -1212,31 +1274,30 @@ const checkExprForForbiddenKeys = (
 };
 
 const checkOutputDiagnostics = (
+  state: ParserState,
   expr: LiquidOutputExpr,
   source: string,
-  offset: number,
-  diagnostics: LiquidDiagnostic[]
+  offset: number
 ) => {
   if (expr.base.kind === "path") {
-    checkPathForForbiddenKeys(expr.base.segments, source, offset, diagnostics);
+    checkPathForForbiddenKeys(state, expr.base.segments, source, offset);
   }
 
   for (const filter of expr.filters) {
     if (!filter.legacyFallback && !KNOWN_LIQUID_FILTERS.has(filter.name)) {
-      diagnostics.push(
-        makeDiagnostic(
-          source,
-          offset,
-          "unknown_filter",
-          "warning",
-          `Unknown Liquid filter '${filter.name}'.`
-        )
+      addDiagnostic(
+        state,
+        source,
+        offset,
+        "unknown_filter",
+        "warning",
+        `Unknown Liquid filter '${filter.name}'.`
       );
     }
 
     for (const arg of filter.args) {
       if (arg.kind === "path") {
-        checkPathForForbiddenKeys(arg.segments, source, offset, diagnostics);
+        checkPathForForbiddenKeys(state, arg.segments, source, offset);
       }
     }
   }
@@ -1383,12 +1444,35 @@ interface ParserState {
   astNodes: number;
   readonly diagnostics: LiquidDiagnostic[];
   hasControlFlow: boolean;
+  hasError: boolean;
+  lineStarts: number[] | null;
   loopDepth: number;
   nodeLimitReported: boolean;
+  readonly pendingText: string[];
   readonly root: LiquidNode[];
   readonly stack: BlockStackFrame[];
   trimNextLeading: boolean;
 }
+
+const flushPendingText = (state: ParserState) => {
+  if (state.pendingText.length === 0) {
+    return;
+  }
+
+  const combined =
+    state.pendingText.length === 1
+      ? (state.pendingText[0] ?? "")
+      : state.pendingText.join("");
+
+  state.pendingText.length = 0;
+  pushTextNode(activeNodeList(state.root, state.stack), combined);
+};
+
+const appendText = (state: ParserState, raw: string) => {
+  if (raw.length > 0) {
+    state.pendingText.push(raw);
+  }
+};
 
 const emitLiteralChunk = (state: ParserState, raw: string) => {
   let chunk = raw;
@@ -1399,7 +1483,7 @@ const emitLiteralChunk = (state: ParserState, raw: string) => {
   }
 
   if (chunk.length > 0) {
-    pushTextNode(activeNodeList(state.root, state.stack), chunk);
+    state.pendingText.push(chunk);
   }
 };
 
@@ -1408,14 +1492,13 @@ const recordAstNode = (state: ParserState, source: string, offset: number) => {
 
   if (state.astNodes > MAX_LIQUID_AST_NODES && !state.nodeLimitReported) {
     state.nodeLimitReported = true;
-    state.diagnostics.push(
-      makeDiagnostic(
-        source,
-        offset,
-        "node_limit_exceeded",
-        "error",
-        `Template exceeds the maximum of ${MAX_LIQUID_AST_NODES} Liquid nodes.`
-      )
+    addDiagnostic(
+      state,
+      source,
+      offset,
+      "node_limit_exceeded",
+      "error",
+      `Template exceeds the maximum of ${MAX_LIQUID_AST_NODES} Liquid nodes.`
     );
   }
 
@@ -1433,40 +1516,37 @@ const handleIfKeyword = (state: ParserState, input: BlockTagInput) => {
   const condition = parseConditionExpr(input.rest);
 
   if (condition === null) {
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        "invalid_tag",
-        "error",
-        "Malformed 'if' condition."
-      )
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      "invalid_tag",
+      "error",
+      "Malformed 'if' condition."
     );
-    pushTextNode(activeNodeList(state.root, state.stack), input.rawTag);
+    appendText(state, input.rawTag);
 
     return;
   }
 
   state.hasControlFlow = true;
-  checkExprForForbiddenKeys(
-    condition,
-    input.source,
-    input.offset,
-    state.diagnostics
-  );
+  checkExprForForbiddenKeys(state, condition, input.source, input.offset);
 
-  if (state.stack.length + 1 > MAX_LIQUID_NESTING_DEPTH) {
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        "max_nesting_depth_exceeded",
-        "error",
-        `Block nesting exceeds the maximum depth of ${MAX_LIQUID_NESTING_DEPTH}.`
-      )
+  if (state.stack.length >= MAX_LIQUID_NESTING_DEPTH) {
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      "max_nesting_depth_exceeded",
+      "error",
+      `Block nesting exceeds the maximum depth of ${MAX_LIQUID_NESTING_DEPTH}.`
     );
+    appendText(state, input.rawTag);
+
+    return;
   }
 
+  flushPendingText(state);
   state.stack.push({
     branches: [{ body: [], condition, rawTag: input.rawTag }],
     elseBody: [],
@@ -1481,16 +1561,15 @@ const handleElsifKeyword = (state: ParserState, input: BlockTagInput) => {
   const top = state.stack.at(-1);
 
   if (top?.kind !== "if" || top.inElse) {
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        "unexpected_tag",
-        "error",
-        "Unexpected 'elsif' tag outside an open 'if' block."
-      )
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      "unexpected_tag",
+      "error",
+      "Unexpected 'elsif' tag outside an open 'if' block."
     );
-    pushTextNode(activeNodeList(state.root, state.stack), input.rawTag);
+    appendText(state, input.rawTag);
 
     return;
   }
@@ -1498,26 +1577,21 @@ const handleElsifKeyword = (state: ParserState, input: BlockTagInput) => {
   const condition = parseConditionExpr(input.rest);
 
   if (condition === null) {
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        "invalid_tag",
-        "error",
-        "Malformed 'elsif' condition."
-      )
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      "invalid_tag",
+      "error",
+      "Malformed 'elsif' condition."
     );
-    pushTextNode(activeNodeList(state.root, state.stack), input.rawTag);
+    appendText(state, input.rawTag);
 
     return;
   }
 
-  checkExprForForbiddenKeys(
-    condition,
-    input.source,
-    input.offset,
-    state.diagnostics
-  );
+  checkExprForForbiddenKeys(state, condition, input.source, input.offset);
+  flushPendingText(state);
   top.branches.push({ body: [], condition, rawTag: input.rawTag });
 };
 
@@ -1527,22 +1601,22 @@ const handleElseKeyword = (state: ParserState, input: BlockTagInput) => {
   if (top === undefined || top.inElse || input.rest.length > 0) {
     const isUnexpected = top === undefined || top.inElse;
 
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        isUnexpected ? "unexpected_tag" : "invalid_tag",
-        "error",
-        input.rest.length > 0
-          ? "'else' tag does not accept arguments."
-          : "Unexpected 'else' tag."
-      )
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      isUnexpected ? "unexpected_tag" : "invalid_tag",
+      "error",
+      input.rest.length > 0
+        ? "'else' tag does not accept arguments."
+        : "Unexpected 'else' tag."
     );
-    pushTextNode(activeNodeList(state.root, state.stack), input.rawTag);
+    appendText(state, input.rawTag);
 
     return;
   }
 
+  flushPendingText(state);
   top.inElse = true;
   top.elseRawTag = input.rawTag;
 };
@@ -1551,50 +1625,48 @@ const handleEndIfKeyword = (state: ParserState, input: BlockTagInput) => {
   const top = state.stack.at(-1);
 
   if (input.rest.length > 0) {
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        "invalid_tag",
-        "error",
-        "'endif' tag does not accept arguments."
-      )
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      "invalid_tag",
+      "error",
+      "'endif' tag does not accept arguments."
     );
-    pushTextNode(activeNodeList(state.root, state.stack), input.rawTag);
+    appendText(state, input.rawTag);
 
     return;
   }
 
   if (top === undefined) {
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        "unexpected_tag",
-        "error",
-        "Unexpected 'endif' with no matching 'if'."
-      )
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      "unexpected_tag",
+      "error",
+      "Unexpected 'endif' with no matching 'if'."
     );
-    pushTextNode(activeNodeList(state.root, state.stack), input.rawTag);
+    appendText(state, input.rawTag);
 
     return;
   }
 
   if (top.kind !== "if") {
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        "mismatched_tag",
-        "error",
-        "Expected 'endfor' before 'endif'."
-      )
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      "mismatched_tag",
+      "error",
+      "Expected 'endfor' before 'endif'."
     );
-    pushTextNode(activeNodeList(state.root, state.stack), input.rawTag);
+    appendText(state, input.rawTag);
 
     return;
   }
 
+  flushPendingText(state);
   state.stack.pop();
 
   if (recordAstNode(state, input.source, top.offset)) {
@@ -1615,72 +1687,73 @@ const handleForKeyword = (state: ParserState, input: BlockTagInput) => {
   const header = parseForHeader(input.rest);
 
   if (header === null) {
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        "invalid_tag",
-        "error",
-        "Malformed 'for' tag. Expected: for <item> in <collection> [limit: N] [offset: N]."
-      )
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      "invalid_tag",
+      "error",
+      "Malformed 'for' tag. Expected: for <item> in <collection> [limit: N] [offset: N]."
     );
-    pushTextNode(activeNodeList(state.root, state.stack), input.rawTag);
+    appendText(state, input.rawTag);
 
     return;
   }
 
   state.hasControlFlow = true;
   checkPathForForbiddenKeys(
+    state,
     header.collection.segments,
     input.source,
-    input.offset,
-    state.diagnostics
+    input.offset
   );
 
   if (header.limit?.kind === "path") {
     checkPathForForbiddenKeys(
+      state,
       header.limit.segments,
       input.source,
-      input.offset,
-      state.diagnostics
+      input.offset
     );
   }
 
   if (header.offset?.kind === "path") {
     checkPathForForbiddenKeys(
+      state,
       header.offset.segments,
       input.source,
-      input.offset,
-      state.diagnostics
+      input.offset
     );
+  }
+
+  if (state.stack.length >= MAX_LIQUID_NESTING_DEPTH) {
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      "max_nesting_depth_exceeded",
+      "error",
+      `Block nesting exceeds the maximum depth of ${MAX_LIQUID_NESTING_DEPTH}.`
+    );
+    appendText(state, input.rawTag);
+
+    return;
   }
 
   state.loopDepth += 1;
 
   if (state.loopDepth > MAX_LIQUID_LOOP_DEPTH) {
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        "max_loop_depth_exceeded",
-        "error",
-        `Nested loops exceed the maximum depth of ${MAX_LIQUID_LOOP_DEPTH}.`
-      )
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      "max_loop_depth_exceeded",
+      "error",
+      `Nested loops exceed the maximum depth of ${MAX_LIQUID_LOOP_DEPTH}.`
     );
   }
 
-  if (state.stack.length + 1 > MAX_LIQUID_NESTING_DEPTH) {
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        "max_nesting_depth_exceeded",
-        "error",
-        `Block nesting exceeds the maximum depth of ${MAX_LIQUID_NESTING_DEPTH}.`
-      )
-    );
-  }
-
+  flushPendingText(state);
   state.stack.push({
     body: [],
     elseBody: [],
@@ -1697,50 +1770,48 @@ const handleEndForKeyword = (state: ParserState, input: BlockTagInput) => {
   const top = state.stack.at(-1);
 
   if (input.rest.length > 0) {
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        "invalid_tag",
-        "error",
-        "'endfor' tag does not accept arguments."
-      )
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      "invalid_tag",
+      "error",
+      "'endfor' tag does not accept arguments."
     );
-    pushTextNode(activeNodeList(state.root, state.stack), input.rawTag);
+    appendText(state, input.rawTag);
 
     return;
   }
 
   if (top === undefined) {
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        "unexpected_tag",
-        "error",
-        "Unexpected 'endfor' with no matching 'for'."
-      )
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      "unexpected_tag",
+      "error",
+      "Unexpected 'endfor' with no matching 'for'."
     );
-    pushTextNode(activeNodeList(state.root, state.stack), input.rawTag);
+    appendText(state, input.rawTag);
 
     return;
   }
 
   if (top.kind !== "for") {
-    state.diagnostics.push(
-      makeDiagnostic(
-        input.source,
-        input.offset,
-        "mismatched_tag",
-        "error",
-        "Expected 'endif' before 'endfor'."
-      )
+    addDiagnostic(
+      state,
+      input.source,
+      input.offset,
+      "mismatched_tag",
+      "error",
+      "Expected 'endif' before 'endfor'."
     );
-    pushTextNode(activeNodeList(state.root, state.stack), input.rawTag);
+    appendText(state, input.rawTag);
 
     return;
   }
 
+  flushPendingText(state);
   state.stack.pop();
   state.loopDepth = Math.max(0, state.loopDepth - 1);
 
@@ -1782,16 +1853,15 @@ const handleBlockKeyword = (
   const kwIdent = scanIdentifier(body, 0);
 
   if (kwIdent === null) {
-    state.diagnostics.push(
-      makeDiagnostic(
-        source,
-        offset,
-        "invalid_tag",
-        "error",
-        "Empty or malformed Liquid tag."
-      )
+    addDiagnostic(
+      state,
+      source,
+      offset,
+      "invalid_tag",
+      "error",
+      "Empty or malformed Liquid tag."
     );
-    pushTextNode(activeNodeList(state.root, state.stack), rawTag);
+    appendText(state, rawTag);
 
     return;
   }
@@ -1806,16 +1876,52 @@ const handleBlockKeyword = (
     return;
   }
 
-  state.diagnostics.push(
-    makeDiagnostic(
-      source,
-      offset,
-      "unknown_tag",
-      "error",
-      `Unsupported Liquid tag '${keyword}'.`
-    )
+  addDiagnostic(
+    state,
+    source,
+    offset,
+    "unknown_tag",
+    "error",
+    `Unsupported Liquid tag '${keyword}'.`
   );
-  pushTextNode(activeNodeList(state.root, state.stack), rawTag);
+  appendText(state, rawTag);
+};
+
+interface CloseDelimiterCache {
+  nextBlockClose: number;
+  nextOutputClose: number;
+}
+
+const hasClosingOutputTag = (
+  template: string,
+  from: number,
+  cache: CloseDelimiterCache
+) => {
+  if (cache.nextOutputClose === -1) {
+    return false;
+  }
+
+  if (cache.nextOutputClose < from) {
+    cache.nextOutputClose = template.indexOf("}}", from);
+  }
+
+  return cache.nextOutputClose !== -1;
+};
+
+const hasClosingBlockTag = (
+  template: string,
+  from: number,
+  cache: CloseDelimiterCache
+) => {
+  if (cache.nextBlockClose === -1) {
+    return false;
+  }
+
+  if (cache.nextBlockClose < from) {
+    cache.nextBlockClose = template.indexOf("%}", from);
+  }
+
+  return cache.nextBlockClose !== -1;
 };
 
 /** Parses a Liquid template into a bounded AST and diagnostics without throwing. */
@@ -1824,11 +1930,19 @@ export const parseLiquidTemplate = (template: string) => {
     astNodes: 0,
     diagnostics: [],
     hasControlFlow: false,
+    hasError: false,
+    lineStarts: null,
     loopDepth: 0,
     nodeLimitReported: false,
+    pendingText: [],
     root: [],
     stack: [],
     trimNextLeading: false,
+  };
+
+  const closeCache: CloseDelimiterCache = {
+    nextBlockClose: -2,
+    nextOutputClose: -2,
   };
 
   let cursor = 0;
@@ -1842,52 +1956,52 @@ export const parseLiquidTemplate = (template: string) => {
     }
 
     if (next.kind === "output") {
-      const parsed = scanOutputTag(template, next.index);
+      const hasClose = hasClosingOutputTag(
+        template,
+        next.index + 2,
+        closeCache
+      );
+
+      const parsed = hasClose ? scanOutputTag(template, next.index) : null;
 
       if (parsed === null) {
         if (!template.startsWith("{{{", next.index)) {
-          const closing = template.indexOf("}}", next.index + 2);
-
-          if (closing === -1) {
-            state.diagnostics.push(
-              makeDiagnostic(
-                template,
-                next.index,
-                "unclosed_delimiter",
-                "error",
-                "Unclosed '{{' merge tag."
-              )
+          if (hasClose) {
+            addDiagnostic(
+              state,
+              template,
+              next.index,
+              "invalid_tag",
+              "error",
+              "Malformed merge tag expression."
             );
           } else {
-            state.diagnostics.push(
-              makeDiagnostic(
-                template,
-                next.index,
-                "invalid_tag",
-                "error",
-                "Malformed merge tag expression."
-              )
+            addDiagnostic(
+              state,
+              template,
+              next.index,
+              "unclosed_delimiter",
+              "error",
+              "Unclosed '{{' merge tag."
             );
           }
         }
 
-        emitLiteralChunk(state, template.slice(cursor, next.index + 1));
-        cursor = next.index + 1;
+        const step = template.startsWith("{{{", next.index) ? 1 : 2;
+
+        emitLiteralChunk(state, template.slice(cursor, next.index + step));
+        cursor = next.index + step;
         continue;
       }
 
       emitLiteralChunk(state, template.slice(cursor, next.index));
+      flushPendingText(state);
 
       if (parsed.trimLeft) {
         trimTrailingFromTarget(activeNodeList(state.root, state.stack));
       }
 
-      checkOutputDiagnostics(
-        parsed.expr,
-        template,
-        next.index,
-        state.diagnostics
-      );
+      checkOutputDiagnostics(state, parsed.expr, template, next.index);
 
       if (recordAstNode(state, template, next.index)) {
         activeNodeList(state.root, state.stack).push({
@@ -1903,17 +2017,22 @@ export const parseLiquidTemplate = (template: string) => {
       continue;
     }
 
-    const block = scanBlockTagSpan(template, next.index);
+    const hasBlockClose = hasClosingBlockTag(
+      template,
+      next.index + 2,
+      closeCache
+    );
+
+    const block = hasBlockClose ? scanBlockTagSpan(template, next.index) : null;
 
     if (block === null) {
-      state.diagnostics.push(
-        makeDiagnostic(
-          template,
-          next.index,
-          "unclosed_delimiter",
-          "error",
-          "Unclosed '{%' Liquid tag."
-        )
+      addDiagnostic(
+        state,
+        template,
+        next.index,
+        "unclosed_delimiter",
+        "error",
+        "Unclosed '{%' Liquid tag."
       );
       emitLiteralChunk(state, template.slice(cursor, next.index + 2));
       cursor = next.index + 2;
@@ -1923,6 +2042,7 @@ export const parseLiquidTemplate = (template: string) => {
     emitLiteralChunk(state, template.slice(cursor, next.index));
 
     if (block.trimLeft) {
+      flushPendingText(state);
       trimTrailingFromTarget(activeNodeList(state.root, state.stack));
     }
 
@@ -1938,6 +2058,8 @@ export const parseLiquidTemplate = (template: string) => {
     cursor = block.end;
   }
 
+  flushPendingText(state);
+
   while (state.stack.length > 0) {
     const unclosed = state.stack.pop();
 
@@ -1945,14 +2067,13 @@ export const parseLiquidTemplate = (template: string) => {
       break;
     }
 
-    state.diagnostics.push(
-      makeDiagnostic(
-        template,
-        unclosed.offset,
-        "unclosed_tag",
-        "error",
-        `Unclosed '${unclosed.kind}' tag.`
-      )
+    addDiagnostic(
+      state,
+      template,
+      unclosed.offset,
+      "unclosed_tag",
+      "error",
+      `Unclosed '${unclosed.kind}' tag.`
     );
 
     flattenUnclosedFrame(unclosed, activeNodeList(state.root, state.stack));

@@ -27698,7 +27698,8 @@
                         "type": "string"
                       },
                       "variables": {
-                        "type": "object"
+                        "type": "object",
+                        "description": "Structured Liquid template variables: scalars, arrays (up to 100 items), and nested objects up to depth 4 (root = 1), at most 100 keys per object, 2000 total keys, 10000 total nodes, 4096 chars per string, no NUL or prototype-reserved keys, max 64 KiB serialized UTF-8 JSON."
                       },
                       "html": {
                         "not": {}
@@ -27748,7 +27749,8 @@
                         "type": "string"
                       },
                       "variables": {
-                        "type": "object"
+                        "type": "object",
+                        "description": "Structured Liquid template variables: scalars, arrays (up to 100 items), and nested objects up to depth 4 (root = 1), at most 100 keys per object, 2000 total keys, 10000 total nodes, 4096 chars per string, no NUL or prototype-reserved keys, max 64 KiB serialized UTF-8 JSON."
                       },
                       "html": {
                         "type": "string",

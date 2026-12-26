@@ -70,8 +70,28 @@ const WEEKDAY_NAMES = [
 
 const WEEKDAY_ABBR = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
-const ISO_DATE_PREFIX_PATTERN =
-  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})/u;
+const ISO_DATE_ONLY_PATTERN = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
+
+const ISO_DATE_TIME_PATTERN =
+  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})[Tt ](?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2})(?:\.(?<frac>\d{1,9}))?)?(?<tz>Z|z|[+-]\d{2}:?\d{2})?$/u;
+
+const RFC2822_DATE_PATTERN =
+  /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), +)?(?<day>\d{1,2}) +(?<month>Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) +(?<year>\d{4}) +(?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2}))? +(?<tz>GMT|UTC|[+-]\d{4})$/iu;
+
+const RFC2822_MONTH_INDEX = new Map<string, number>([
+  ["jan", 1],
+  ["feb", 2],
+  ["mar", 3],
+  ["apr", 4],
+  ["may", 5],
+  ["jun", 6],
+  ["jul", 7],
+  ["aug", 8],
+  ["sep", 9],
+  ["oct", 10],
+  ["nov", 11],
+  ["dec", 12],
+]);
 
 const CURRENCY_CODE_PATTERN = /^[A-Za-z]{3}$/u;
 
@@ -187,29 +207,163 @@ const toFiniteNumber = (value: LiquidValue) => {
   return null;
 };
 
-const isValidCalendarPrefix = (raw: string) => {
-  const match = ISO_DATE_PREFIX_PATTERN.exec(raw);
+interface StrictUtcDateParts {
+  readonly day: number;
+  readonly hour: number;
+  readonly minute: number;
+  readonly month: number;
+  readonly ms: number;
+  readonly offsetMinutes: number;
+  readonly second: number;
+  readonly year: number;
+}
 
-  if (match?.groups === undefined) {
-    return true;
-  }
+const makeStrictUtcDate = (parts: StrictUtcDateParts) => {
+  const { day, hour, minute, month, ms, offsetMinutes, second, year } = parts;
 
-  const year = Number(match.groups.year);
-  const month = Number(match.groups.month);
-  const day = Number(match.groups.day);
-
-  if (month < 1 || month > 12 || day < 1 || day > 31) {
-    return false;
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    second < 0 ||
+    second > 59 ||
+    ms < 0 ||
+    ms > 999
+  ) {
+    return null;
   }
 
   const probe = new Date(0);
-  probe.setUTCFullYear(year, month - 1, day);
 
-  return (
-    probe.getUTCFullYear() === year &&
-    probe.getUTCMonth() === month - 1 &&
-    probe.getUTCDate() === day
+  probe.setUTCFullYear(year, month - 1, day);
+  probe.setUTCHours(0, 0, 0, 0);
+
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  const epochMs =
+    probe.getTime() +
+    ((hour * 60 + minute - offsetMinutes) * 60 + second) * 1000 +
+    ms;
+
+  const date = new Date(epochMs);
+
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const parseTimezoneOffsetMinutes = (tz: string | undefined) => {
+  if (tz === undefined) {
+    return 0;
+  }
+
+  const upper = tz.toUpperCase();
+
+  if (upper === "Z" || upper === "GMT" || upper === "UTC") {
+    return 0;
+  }
+
+  const sign = tz[0] === "-" ? -1 : 1;
+  const digits = tz.slice(1).replace(":", "");
+
+  if (digits.length !== 4) {
+    return null;
+  }
+
+  const tzHour = Number(digits.slice(0, 2));
+  const tzMinute = Number(digits.slice(2, 4));
+
+  if (tzHour > 23 || tzMinute > 59) {
+    return null;
+  }
+
+  return sign * (tzHour * 60 + tzMinute);
+};
+
+const parseIsoDateString = (trimmed: string) => {
+  const dateOnly = ISO_DATE_ONLY_PATTERN.exec(trimmed);
+
+  if (dateOnly?.groups !== undefined) {
+    return makeStrictUtcDate({
+      day: Number(dateOnly.groups.day),
+      hour: 0,
+      minute: 0,
+      month: Number(dateOnly.groups.month),
+      ms: 0,
+      offsetMinutes: 0,
+      second: 0,
+      year: Number(dateOnly.groups.year),
+    });
+  }
+
+  const dateTime = ISO_DATE_TIME_PATTERN.exec(trimmed);
+
+  if (dateTime?.groups === undefined) {
+    return null;
+  }
+
+  const offsetMinutes = parseTimezoneOffsetMinutes(dateTime.groups.tz);
+
+  if (offsetMinutes === null) {
+    return null;
+  }
+
+  const frac = dateTime.groups.frac ?? "";
+  const ms = frac.length === 0 ? 0 : Number(frac.slice(0, 3).padEnd(3, "0"));
+
+  return makeStrictUtcDate({
+    day: Number(dateTime.groups.day),
+    hour: Number(dateTime.groups.hour),
+    minute: Number(dateTime.groups.minute),
+    month: Number(dateTime.groups.month),
+    ms,
+    offsetMinutes,
+    second:
+      dateTime.groups.second === undefined ? 0 : Number(dateTime.groups.second),
+    year: Number(dateTime.groups.year),
+  });
+};
+
+const parseRfc2822DateString = (trimmed: string) => {
+  const match = RFC2822_DATE_PATTERN.exec(trimmed);
+
+  if (match?.groups === undefined) {
+    return null;
+  }
+
+  const month = RFC2822_MONTH_INDEX.get(
+    (match.groups.month ?? "").toLowerCase()
   );
+
+  if (month === undefined) {
+    return null;
+  }
+
+  const offsetMinutes = parseTimezoneOffsetMinutes(match.groups.tz);
+
+  if (offsetMinutes === null) {
+    return null;
+  }
+
+  return makeStrictUtcDate({
+    day: Number(match.groups.day),
+    hour: Number(match.groups.hour),
+    minute: Number(match.groups.minute),
+    month,
+    ms: 0,
+    offsetMinutes,
+    second: match.groups.second === undefined ? 0 : Number(match.groups.second),
+    year: Number(match.groups.year),
+  });
 };
 
 const parseLiquidDate = (value: LiquidValue) => {
@@ -219,7 +373,6 @@ const parseLiquidDate = (value: LiquidValue) => {
     }
 
     const ms = Math.abs(value) < SECONDS_TO_MS_THRESHOLD ? value * 1000 : value;
-
     const date = new Date(ms);
 
     return Number.isNaN(date.getTime()) ? null : date;
@@ -235,33 +388,7 @@ const parseLiquidDate = (value: LiquidValue) => {
     return null;
   }
 
-  if (!isValidCalendarPrefix(trimmed)) {
-    return null;
-  }
-
-  let normalized = trimmed;
-
-  if (
-    normalized.length >= 19 &&
-    normalized[10] === " " &&
-    ISO_DATE_PREFIX_PATTERN.test(normalized)
-  ) {
-    normalized = `${normalized.slice(0, 10)}T${normalized.slice(11)}`;
-  }
-
-  const hasZone =
-    normalized.endsWith("Z") ||
-    normalized.endsWith("z") ||
-    (normalized.length > 10 &&
-      (normalized.includes("+", 10) || normalized.includes("-", 10)));
-
-  if (normalized.includes("T") && !hasZone) {
-    normalized = `${normalized}Z`;
-  }
-
-  const date = new Date(normalized);
-
-  return Number.isNaN(date.getTime()) ? null : date;
+  return parseIsoDateString(trimmed) ?? parseRfc2822DateString(trimmed);
 };
 
 const pad2 = (value: number) => String(value).padStart(2, "0");

@@ -47,6 +47,9 @@ export const MAX_TRANSACTIONAL_VARIABLE_ARRAY_LENGTH = 100;
 /** Maximum total object keys across all nesting levels in Transactional Message `variables`. */
 export const MAX_TRANSACTIONAL_VARIABLE_TOTAL_KEYS = 2000;
 
+/** Maximum total JSON nodes (objects, arrays, and scalars) across Transactional Message `variables`. */
+export const MAX_TRANSACTIONAL_VARIABLE_TOTAL_NODES = 10_000;
+
 /** Maximum UTF-8 JSON serialized byte size of Transactional Message `variables` (64 KiB). */
 export const MAX_TRANSACTIONAL_VARIABLES_BYTES = 64 * 1024;
 
@@ -126,6 +129,7 @@ interface VariableTreeWalkState {
   readonly seen: Set<object>;
   readonly stack: { readonly depth: number; readonly value: Schema.Json }[];
   totalKeys: number;
+  totalNodes: number;
 }
 
 const pushTransactionalObjectChildren = (
@@ -179,6 +183,7 @@ const isValidTransactionalVariablesTree = (
     seen: new Set<object>(),
     stack: [{ depth: 1, value: root }],
     totalKeys: 0,
+    totalNodes: 0,
   };
 
   while (walkState.stack.length > 0) {
@@ -186,6 +191,12 @@ const isValidTransactionalVariablesTree = (
 
     if (entry === undefined) {
       continue;
+    }
+
+    walkState.totalNodes += 1;
+
+    if (walkState.totalNodes > MAX_TRANSACTIONAL_VARIABLE_TOTAL_NODES) {
+      return false;
     }
 
     const { depth, value } = entry;
@@ -243,25 +254,30 @@ const transactionalVariablesBytes = (
   return serialized === undefined ? 0 : utf8ByteLength(serialized);
 };
 
-const TransactionalVariables = Schema.Record(Schema.String, Schema.Json).check(
-  Schema.makeFilter(
-    (variables) => Object.keys(variables).length <= MAX_TRANSACTIONAL_VARIABLES,
-    {
-      message: `Provide at most ${MAX_TRANSACTIONAL_VARIABLES} variables.`,
-    }
-  ),
-  Schema.makeFilter(isValidTransactionalVariablesTree, {
-    message: `Variables support scalars, arrays (up to ${MAX_TRANSACTIONAL_VARIABLE_ARRAY_LENGTH} items), and nested objects up to depth ${MAX_TRANSACTIONAL_VARIABLE_DEPTH} with valid non-NUL keys and values.`,
-  }),
-  Schema.makeFilter(
-    (variables) =>
-      transactionalVariablesBytes(variables) <=
-      MAX_TRANSACTIONAL_VARIABLES_BYTES,
-    {
-      message: "Variables must be at most 64 KiB when serialized as JSON.",
-    }
-  )
-);
+const TransactionalVariables = Schema.Record(Schema.String, Schema.Json)
+  .annotate({
+    description: `Structured Liquid template variables: scalars, arrays (up to ${MAX_TRANSACTIONAL_VARIABLE_ARRAY_LENGTH} items), and nested objects up to depth ${MAX_TRANSACTIONAL_VARIABLE_DEPTH} (root = 1), at most ${MAX_TRANSACTIONAL_VARIABLES} keys per object, ${MAX_TRANSACTIONAL_VARIABLE_TOTAL_KEYS} total keys, ${MAX_TRANSACTIONAL_VARIABLE_TOTAL_NODES} total nodes, ${MAX_TRANSACTIONAL_VARIABLE_VALUE_LENGTH} chars per string, no NUL or prototype-reserved keys, max 64 KiB serialized UTF-8 JSON.`,
+  })
+  .check(
+    Schema.makeFilter(
+      (variables) =>
+        Object.keys(variables).length <= MAX_TRANSACTIONAL_VARIABLES,
+      {
+        message: `Provide at most ${MAX_TRANSACTIONAL_VARIABLES} variables.`,
+      }
+    ),
+    Schema.makeFilter(isValidTransactionalVariablesTree, {
+      message: `Variables support scalars, arrays (up to ${MAX_TRANSACTIONAL_VARIABLE_ARRAY_LENGTH} items), and nested objects up to depth ${MAX_TRANSACTIONAL_VARIABLE_DEPTH} (max ${MAX_TRANSACTIONAL_VARIABLE_TOTAL_KEYS} keys, ${MAX_TRANSACTIONAL_VARIABLE_TOTAL_NODES} total nodes) with valid non-NUL keys and values.`,
+    }),
+    Schema.makeFilter(
+      (variables) =>
+        transactionalVariablesBytes(variables) <=
+        MAX_TRANSACTIONAL_VARIABLES_BYTES,
+      {
+        message: "Variables must be at most 64 KiB when serialized as JSON.",
+      }
+    )
+  );
 
 export type TransactionalVariablesValue = typeof TransactionalVariables.Type;
 

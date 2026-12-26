@@ -28,6 +28,8 @@ import { parseLiquidTemplate, scanOutputTag } from "./liquid-parser.ts";
 
 export {
   MAX_LIQUID_AST_NODES,
+  MAX_LIQUID_CONDITION_TOKENS,
+  MAX_LIQUID_DIAGNOSTICS,
   MAX_LIQUID_EXPR_DEPTH,
   MAX_LIQUID_FILTERS_PER_TAG,
   MAX_LIQUID_LOOP_DEPTH,
@@ -201,6 +203,11 @@ const renderFlatMergeTags = (
     const parsed = scanOutputTag(template, open);
 
     if (parsed === null) {
+      if (!template.includes("}}", open + 2)) {
+        emitLiteral(cursor, template.length);
+        break;
+      }
+
       emitLiteral(cursor, open + 1);
       cursor = open + 1;
       continue;
@@ -366,6 +373,10 @@ export const compileHtmlMergeTags = (template: string) => {
     const parsed = scanOutputTag(template, open);
 
     if (parsed === null) {
+      if (!template.includes("}}", open + 2)) {
+        break;
+      }
+
       htmlState = advanceHtmlState(htmlState, template, cursor, open + 1);
       cursor = open + 1;
       continue;
@@ -539,6 +550,10 @@ const compilePlainMergeTags = (template: string) => {
     const parsed = scanOutputTag(template, open);
 
     if (parsed === null) {
+      if (!template.includes("}}", open + 2)) {
+        break;
+      }
+
       cursor = open + 1;
       continue;
     }

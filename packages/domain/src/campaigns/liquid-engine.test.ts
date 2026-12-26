@@ -1,9 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 
+import { parseLiquidTemplate } from "./liquid-parser.ts";
 import {
   compileHtmlMergeTags,
   compileSubjectMergeTags,
   compileTextMergeTags,
+  MAX_LIQUID_DIAGNOSTICS,
   MAX_LIQUID_LOOP_ITEMS,
   MAX_LIQUID_TOTAL_ITERATIONS,
   MAX_MERGE_TAG_HTML_LENGTH,
@@ -423,7 +425,7 @@ describe("bounded Liquid-subset engine", () => {
     );
 
     const unknownFilterDiag = validateLiquidSyntax(
-      "{{ name | custom_nope | upcase }}"
+      "{{ name | upcase | custom_nope }}"
     );
 
     assert.isTrue(unknownFilterDiag.valid);
@@ -491,6 +493,193 @@ describe("bounded Liquid-subset engine", () => {
         context
       ),
       renderMergeTagsText(textTpl, context)
+    );
+  });
+
+  it("blocks entity-obfuscated and whitespace-prefixed javascript: URL payloads across quoted and unquoted attributes", () => {
+    const cases: readonly {
+      readonly context: { readonly fields: Record<string, string> };
+      readonly expected: string;
+      readonly template: string;
+    }[] = [
+      {
+        context: { fields: { a: " ", b: JS_XSS_URL } },
+        expected: "<a href=&#32;>click</a>",
+        template: "<a href={{ a }}{{ b }}>click</a>",
+      },
+      {
+        context: { fields: { url: JS_XSS_URL } },
+        expected: '<a href="&#x09;">click</a>',
+        template: '<a href="&#x09;{{ url }}">click</a>',
+      },
+      {
+        context: { fields: { p: "alert(1)" } },
+        expected: '<a href="&#x6a;avascript:">click</a>',
+        template: '<a href="&#x6a;avascript:{{ p }}">click</a>',
+      },
+      {
+        context: { fields: { p: "alert(1)" } },
+        expected: '<a href="javascript&#x3a;">click</a>',
+        template: '<a href="javascript&#x3a;{{ p }}">click</a>',
+      },
+      {
+        context: { fields: { p: "alert(1)" } },
+        expected: '<a href="&#X6A;avascript&colon;">click</a>',
+        template: '<a href="&#X6A;avascript&colon;{{ p }}">click</a>',
+      },
+      {
+        context: { fields: { url: JS_XSS_URL } },
+        expected: '<a href="&tab;&newline;&#x0a;">click</a>',
+        template: '<a href="&tab;&newline;&#x0a;{{ url }}">click</a>',
+      },
+      {
+        context: { fields: { p: "alert(1)" } },
+        expected: `<a href="${"&#32;".repeat(20)}javascript:">click</a>`,
+        template: `<a href="${"&#32;".repeat(20)}javascript:{{ p }}">click</a>`,
+      },
+      {
+        context: { fields: { url: JS_XSS_URL } },
+        expected: '<a href="&#x09">click</a>',
+        template: '<a href="&#x09{{ url }}">click</a>',
+      },
+      {
+        context: { fields: { id: "42" } },
+        expected: '<a href="https&#x3a;//example.com/42">ok</a>',
+        template: '<a href="https&#x3a;//example.com/{{ id }}">ok</a>',
+      },
+      {
+        context: { fields: { id: "42" } },
+        expected: '<a href="&sol;orders/42">ok</a>',
+        template: '<a href="&sol;orders/{{ id }}">ok</a>',
+      },
+    ];
+
+    for (const testCase of cases) {
+      assert.strictEqual(
+        renderMergeTagsHtml(testCase.template, testCase.context),
+        testCase.expected
+      );
+    }
+  });
+
+  it("parses repeated unclosed delimiters, deep nesting, and long boolean chains in linear time without throwing", () => {
+    const unclosedBlocks = "{% ".repeat(20_000);
+    const blockStart = Date.now();
+    const blockProgram = parseLiquidTemplate(unclosedBlocks);
+    const blockElapsedMs = Date.now() - blockStart;
+
+    assert.isBelow(blockElapsedMs, 50);
+    assert.lengthOf(blockProgram.diagnostics, MAX_LIQUID_DIAGNOSTICS);
+
+    const unclosedOutputs = "{{ ".repeat(20_000);
+    const outputStart = Date.now();
+    const outputProgram = parseLiquidTemplate(unclosedOutputs);
+    const outputElapsedMs = Date.now() - outputStart;
+
+    assert.isBelow(outputElapsedMs, 50);
+    assert.lengthOf(outputProgram.diagnostics, MAX_LIQUID_DIAGNOSTICS);
+
+    const longChain = `{% if ${Array.from({ length: 40_000 }, () => "true").join(" and ")} %}ok{% endif %}`;
+    const chainStart = Date.now();
+    const chainProgram = parseLiquidTemplate(longChain);
+    const chainRendered = renderMergeTagsText(longChain, {});
+    const chainElapsedMs = Date.now() - chainStart;
+
+    assert.isBelow(chainElapsedMs, 50);
+    assert.isTrue(
+      chainProgram.diagnostics.some((d) => d.code === "invalid_tag")
+    );
+    assert.strictEqual(chainRendered, longChain);
+
+    const deepIfs = "{% if true %}".repeat(500);
+    const deepProgram = parseLiquidTemplate(deepIfs);
+
+    assert.isTrue(
+      deepProgram.diagnostics.some(
+        (d) => d.code === "max_nesting_depth_exceeded"
+      )
+    );
+    assert.strictEqual(renderMergeTagsText(deepIfs, {}), deepIfs);
+
+    const manyOpsCondition = Array.from({ length: 15 }, () => "a == 1").join(
+      " and "
+    );
+
+    const manyOpsTemplate = `{% for x in items %}{% if ${manyOpsCondition} %}Y{% endif %}{% endfor %}`;
+
+    const manyOpsRendered = renderMergeTagsText(manyOpsTemplate, {
+      variables: {
+        a: 1,
+        items: Array.from({ length: 100 }, (_, i) => i),
+      },
+    });
+
+    assert.isAbove(manyOpsRendered.length, 50);
+    assert.isBelow(manyOpsRendered.length, 100);
+    assert.strictEqual(manyOpsRendered, "Y".repeat(manyOpsRendered.length));
+  });
+
+  it("resolves transactional variables named event, contact, and field alongside native namespaces", () => {
+    const txContext = {
+      email: "recipient@example.com",
+      variables: {
+        contact: { email: "fallback@example.com", name: "Ada" },
+        event: { title: "Demo Call" },
+        field: { label: "Size" },
+      },
+    };
+
+    assert.strictEqual(
+      renderMergeTagsText(
+        "{{ event.title }}|{{ contact.name }}|{{ contact.email }}|{{ field.label }}",
+        txContext
+      ),
+      "Demo Call|Ada|recipient@example.com|Size"
+    );
+
+    assert.strictEqual(
+      renderMergeTagsText("{{ contact.email }}", {
+        variables: { contact: { email: "fallback@example.com" } },
+      }),
+      "fallback@example.com"
+    );
+
+    assert.strictEqual(
+      renderMergeTagsText("{{ event.id }}|{{ event.title }}", {
+        event: { id: "evt_1" },
+        variables: { event: { title: "Demo Call" } },
+      }),
+      "evt_1|Demo Call"
+    );
+  });
+
+  it("preserves legacy multi-word and colon-containing fallbacks when the pipe is not a valid Liquid filter chain", () => {
+    assert.strictEqual(
+      renderMergeTagsText(
+        "{{ first_name | Default User }}|{{ first_name | Money Saver }}|{{ first_name | Round Table }}|{{ first_name | friend: VIP }}",
+        {}
+      ),
+      "Default User|Money Saver|Round Table|friend: VIP"
+    );
+  });
+
+  it("parses date values with strict UTC determinism across ISO, RFC 2822, numeric epochs, and pass-through strings", () => {
+    assert.strictEqual(
+      renderMergeTagsText(
+        "{{ iso_lower | date: '%Y-%m-%d %H:%M:%S' }}|{{ iso_space_short | date: '%Y-%m-%d %H:%M:%S' }}|{{ rfc_gmt | date: '%Y-%m-%d %H:%M:%S' }}|{{ rfc_offset | date: '%Y-%m-%d %H:%M:%S' }}|{{ human | date: '%Y-%m-%d' }}|{{ zero_str | date: '%Y-%m-%d' }}|{{ zero_num | date: '%Y-%m-%d' }}",
+        {
+          variables: {
+            human: "May 4, 2026",
+            iso_lower: "2026-05-04t14:05:09",
+            iso_space_short: "2026-05-04 14:05",
+            rfc_gmt: "Mon, 04 May 2026 14:05:09 GMT",
+            rfc_offset: "Mon, 04 May 2026 16:05:09 +0200",
+            zero_num: 0,
+            zero_str: "0",
+          },
+        }
+      ),
+      "2026-05-04 14:05:09|2026-05-04 14:05:00|2026-05-04 14:05:09|2026-05-04 14:05:09|May 4, 2026|0|1970-01-01"
     );
   });
 });

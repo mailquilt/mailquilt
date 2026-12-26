@@ -70,6 +70,12 @@ export const MAX_LIQUID_PATH_SEGMENTS = 8;
 /** Maximum nesting depth for parenthesized or boolean expressions in `{% if %}`. */
 export const MAX_LIQUID_EXPR_DEPTH = 16;
 
+/** Maximum tokens permitted inside a single `{% if %}` or `{% elsif %}` condition expression. */
+export const MAX_LIQUID_CONDITION_TOKENS = 64;
+
+/** Maximum diagnostics collected by `parseLiquidTemplate` and `validateLiquidSyntax`. */
+export const MAX_LIQUID_DIAGNOSTICS = 100;
+
 const FORBIDDEN_LIQUID_KEYS = new Set([
   "__proto__",
   "constructor",
