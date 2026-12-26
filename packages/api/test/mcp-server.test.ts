@@ -714,6 +714,25 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.isUndefined(diagRes.isError);
 
+          const missingContactRun = yield* callTool(
+            readTokens.access_token,
+            701,
+            "inspect_automation_run",
+            {
+              automationId: automation.id,
+              contactEmail: "nobody-here@alpha.example",
+            }
+          );
+
+          assert.isUndefined(missingContactRun.isError);
+
+          const missingEligibility = decodeJsonObject(
+            missingContactRun.content.contactEligibility
+          );
+
+          assert.strictEqual(missingEligibility.exists, false);
+          assert.strictEqual(missingEligibility.optedOut, false);
+
           const reqCampaignApproval = yield* callTool(
             writeTokens.access_token,
             8,

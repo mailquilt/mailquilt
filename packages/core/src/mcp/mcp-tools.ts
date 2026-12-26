@@ -1367,7 +1367,7 @@ const runInspectAutomation = (
       contactEligibility = {
         email: contactEmail,
         exists: exactContact !== null,
-        optedOut: exactContact?.optedOutAt !== null,
+        optedOut: exactContact !== null && exactContact.optedOutAt !== null,
         suppressed: exactSuppression !== null,
         suppressionReason: exactSuppression?.reason ?? null,
       };
@@ -1406,7 +1406,7 @@ const draftTemplateResource = (
     if (!hasWriteScope(caller, ["templates:write", "campaigns:write"])) {
       return errorToolResult(
         "insufficient_scope",
-        "draft_campaign_or_template requires mcp:write (or templates:write API key scope)."
+        "draft_campaign_or_template requires mcp:write (or templates:write / campaigns:write API key scope)."
       );
     }
 

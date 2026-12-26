@@ -3,6 +3,7 @@ import { SesOutbox, SmtpOutbox } from "@repo/core/testing";
 import { CampaignIspBreakdown, formatMarketingListId } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
 import { Effect, pipe } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { AppFetch, QueueWorker, TestApp } from "./harness.ts";
@@ -10,11 +11,30 @@ import { notification, postSignedSns, sesSetup } from "./sns-helpers.ts";
 
 const TRACK_CLICK_HREFS = /href="(?<href>[^"]*\/t\/c\?token=[^"]+)"/gu;
 
-const fetchRedirectPath = (url: string) =>
+const CHROME_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+const firstTrackedClickUrl = (html: string | undefined) => {
+  const [match] = [...(html ?? "").matchAll(TRACK_CLICK_HREFS)];
+
+  return match?.groups?.href;
+};
+
+const fetchRedirectPath = (
+  url: string,
+  headers?: Readonly<Record<string, string>>
+) =>
   Effect.gen(function* fetchClick() {
     const fetch = yield* AppFetch;
 
-    return yield* Effect.promise(() => fetch(url, { redirect: "manual" }));
+    return yield* Effect.promise(() =>
+      fetch(
+        url,
+        headers === undefined
+          ? { redirect: "manual" }
+          : { headers, redirect: "manual" }
+      )
+    );
   });
 
 layer(TestApp, { timeout: "3 minutes" })(
@@ -29,6 +49,7 @@ layer(TestApp, { timeout: "3 minutes" })(
           const worker = yield* QueueWorker;
           const sesOutbox = yield* SesOutbox;
           const smtpOutbox = yield* SmtpOutbox;
+          const sql = yield* SqlClient.SqlClient;
 
           const ispList = yield* client.lists.create({
             params,
@@ -128,22 +149,39 @@ layer(TestApp, { timeout: "3 minutes" })(
           assert.strictEqual(feedbackStatuses.length, 4);
           assert.isTrue(feedbackStatuses.every((status) => status === 200));
 
-          const gmailHtml = emailOf("a@gmail.com")?.html ?? "";
-          const [clickMatch] = [...gmailHtml.matchAll(TRACK_CLICK_HREFS)];
-          const clickUrl = clickMatch?.groups?.href;
+          const clickUrl = firstTrackedClickUrl(emailOf("a@gmail.com")?.html);
+
+          const outlookClickUrl = firstTrackedClickUrl(
+            emailOf("d@hotmail.co.uk")?.html
+          );
 
           assert.isDefined(clickUrl);
+          assert.isDefined(outlookClickUrl);
 
-          const resolvedClickUrl = clickUrl ?? "";
+          yield* sql`
+            update campaign_recipients
+            set processed_at = now() - interval '10 seconds'
+            where organization_id = ${params.organizationId}
+              and campaign_id = ${campaign.id}
+          `;
 
-          assert.strictEqual(
-            (yield* fetchRedirectPath(resolvedClickUrl)).status,
-            302
-          );
-          assert.strictEqual(
-            (yield* fetchRedirectPath(resolvedClickUrl)).status,
-            302
-          );
+          const prefetchRes = yield* fetchRedirectPath(outlookClickUrl ?? "", {
+            purpose: "prefetch",
+            "user-agent": CHROME_UA,
+          });
+
+          assert.strictEqual(prefetchRes.status, 302);
+
+          const firstHuman = yield* fetchRedirectPath(clickUrl ?? "", {
+            "user-agent": CHROME_UA,
+          });
+
+          const repeatHuman = yield* fetchRedirectPath(clickUrl ?? "", {
+            "user-agent": CHROME_UA,
+          });
+
+          assert.strictEqual(firstHuman.status, 302);
+          assert.strictEqual(repeatHuman.status, 302);
 
           const report = yield* client.campaigns.report({
             params: { ...params, campaignId: campaign.id },

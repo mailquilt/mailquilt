@@ -9228,7 +9228,7 @@
           }
         },
         "summary": "List Contact activity timeline",
-        "description": "Returns a cursor-paged chronological Activity Timeline for a single Contact uniting Campaign, Automation, and Transactional sends, opens, classified link clicks, bounces, complaints, consent changes, and Contact Events, newest first.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
+        "description": "Returns a cursor-paged chronological Activity Timeline for a single Contact uniting Campaign, Automation, and Transactional sends, opens, classified link clicks, bounces, complaints, consent changes, and Contact Events, newest first.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` and `events:read` and `transactional:read` scopes."
       }
     },
     "/api/organizations/{organizationId}/identify": {

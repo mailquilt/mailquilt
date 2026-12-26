@@ -127,7 +127,7 @@ const toSendTarget = (target: SystemMailerTarget) => {
 
 /**
  * The System Mailer: sends through the provider set by environment
- * variables (SMTP, Amazon SES, Mailgun, Postmark, or SendGrid), or else the
+ * variables (SMTP, Amazon SES, Mailgun, Postmark, SendGrid, or Lettermint), or else the
  * one saved in the instance settings. With neither, when the saved one can't
  * be read, or when the provider refuses, the email isn't sent and a warning
  * is logged; sending never fails. Warnings never log the address, subject

@@ -3068,15 +3068,30 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
 const advanceCampaignWarmup = (message: AdvanceCampaignWarmup) =>
   Effect.gen(function* advanceWarmup() {
     const organizations = yield* Organizations;
+    const campaigns = yield* Campaigns;
 
-    if (
+    const blockedByOrgState =
       (yield* organizations.isSuspended) ||
-      (yield* isOrganizationBillingReadOnly)
-    ) {
+      (yield* isOrganizationBillingReadOnly);
+
+    const withinVolumeLimit = blockedByOrgState
+      ? false
+      : yield* requireCampaignVolumeAvailable.pipe(
+          Effect.as(true),
+          Effect.catchTag("PlanVolumeLimitReached", () => Effect.succeed(false))
+        );
+
+    if (blockedByOrgState || !withinVolumeLimit) {
+      yield* campaigns.pause(message.campaignId).pipe(
+        Effect.catchTags({
+          CampaignNotFound: () => Effect.void,
+          CampaignNotSending: () => Effect.void,
+        })
+      );
+
       return;
     }
 
-    const campaigns = yield* Campaigns;
     const queue = yield* Queue;
     const lane = yield* resolveCampaignDispatchLane(message.organizationId);
     const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);

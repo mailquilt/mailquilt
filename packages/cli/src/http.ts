@@ -35,8 +35,9 @@ interface ApiSuccess<T> {
 /** Template draft create payload matching `POST /api/organizations/:orgId/templates`. */
 export interface CreateTemplatePayload {
   readonly document?: JsonObject | null;
-  readonly format: "html" | "mjml" | "visual";
+  readonly format: "html" | "markdown" | "mjml" | "visual";
   readonly html: string;
+  readonly markdown?: string | null;
   readonly mjml?: string | null;
   readonly name: string;
   readonly requiredVariables?: readonly TemplateVariable[];

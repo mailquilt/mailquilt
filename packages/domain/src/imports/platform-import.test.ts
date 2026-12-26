@@ -1139,5 +1139,40 @@ describe("platform import rules", () => {
       { ok: true, value: { type: "date", value: "2026-04-12" } },
       { ok: true, value: { type: "date", value: "2026-04-12" } },
     ]);
+
+    const klaviyoNeverTs = buildPlatformDispositionIndex([
+      "Email",
+      "Email Marketing Never Subscribed",
+    ]);
+
+    const beehiivSupp = buildPlatformDispositionIndex([
+      "email",
+      "status",
+      "suppressed",
+    ]);
+
+    expect([
+      resolvePlatformRowDisposition(
+        "klaviyo",
+        klaviyoNeverTs,
+        ["ts@example.com", "2025-01-12T10:00:00Z"],
+        null,
+        "klaviyo.csv"
+      ),
+      resolvePlatformRowDisposition(
+        "klaviyo",
+        klaviyoNeverTs,
+        ["ok@example.com", "false"],
+        null,
+        "klaviyo.csv"
+      ),
+      resolvePlatformRowDisposition(
+        "beehiiv",
+        beehiivSupp,
+        ["sup@example.com", "active", "manual"],
+        null,
+        "beehiiv.csv"
+      ),
+    ]).toStrictEqual(["non_subscribed", "subscribed", "opted_out"]);
   });
 });

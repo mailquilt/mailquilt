@@ -18,6 +18,7 @@ export const MAILQUILT_EVENT_HEADER = "x-mailquilt-event";
 
 const DEFAULT_MAX_SKEW_SECONDS = 900;
 const TIMESTAMP_PATTERN = /^\d{1,12}$/u;
+const HEX_64_PATTERN = /^[0-9a-f]{64}$/iu;
 const MAILQUILT_SIGNATURE_PATTERN = /^(?:v1=)?(?<hex>[0-9a-f]{64})$/iu;
 const SHA256_SIGNATURE_PATTERN = /^(?:sha256=)?(?<hex>[0-9a-f]{64})$/iu;
 
@@ -48,7 +49,7 @@ const timingSafeHexEqual = (expectedHex: string, actualHex: string) => {
   return timingSafeEqual(expected, actual);
 };
 
-/** Computes a Mailquilt `v1=<hex>` HMAC-SHA256 signature over `${timestamp}.${rawBody}`. */
+/** Computes a canonical Mailquilt `t=<unix>,v1=<hex>` HMAC-SHA256 signature over `${timestamp}.${rawBody}`. */
 export const signMailquiltWebhook = (
   secret: string,
   rawBody: string,
@@ -61,9 +62,55 @@ export const signMailquiltWebhook = (
     .digest("hex");
 
   return {
-    signature: `v1=${digest}`,
+    signature: `t=${timestamp},v1=${digest}`,
     timestamp,
   };
+};
+
+const parseCombinedMailquiltSignature = (header: string) => {
+  if (!header.includes(",")) {
+    return null;
+  }
+
+  let timestamp: string | undefined;
+  const signatures: string[] = [];
+
+  for (const part of header.split(",")) {
+    const trimmed = part.trim();
+
+    if (trimmed.length === 0) {
+      continue;
+    }
+
+    const eqIndex = trimmed.indexOf("=");
+
+    if (eqIndex <= 0) {
+      return { ok: false as const };
+    }
+
+    const key = trimmed.slice(0, eqIndex).trim().toLowerCase();
+    const value = trimmed.slice(eqIndex + 1).trim();
+
+    if (key === "t") {
+      if (timestamp !== undefined || !TIMESTAMP_PATTERN.test(value)) {
+        return { ok: false as const };
+      }
+
+      timestamp = value;
+    } else if (key === "v1") {
+      if (!HEX_64_PATTERN.test(value)) {
+        return { ok: false as const };
+      }
+
+      signatures.push(value);
+    }
+  }
+
+  if (timestamp === undefined || signatures.length === 0) {
+    return { ok: false as const };
+  }
+
+  return { ok: true as const, signatures, timestamp };
 };
 
 const verifyMailquiltV1 = (input: {
@@ -83,27 +130,6 @@ const verifyMailquiltV1 = (input: {
     secret,
   } = input;
 
-  if (mqTimestamp === undefined || !TIMESTAMP_PATTERN.test(mqTimestamp)) {
-    return {
-      reason: "Missing or malformed X-Mailquilt-Timestamp header.",
-      scheme: "mailquilt-v1",
-      status: "invalid",
-    } satisfies SignatureVerificationResult;
-  }
-
-  const parsedTimestamp = Number(mqTimestamp);
-
-  if (
-    !Number.isSafeInteger(parsedTimestamp) ||
-    Math.abs(nowSeconds - parsedTimestamp) > maxSkewSeconds
-  ) {
-    return {
-      reason: `Timestamp ${mqTimestamp} is outside the ±${maxSkewSeconds}s window.`,
-      scheme: "mailquilt-v1",
-      status: "expired",
-    } satisfies SignatureVerificationResult;
-  }
-
   if (mqSignature === undefined) {
     return {
       reason: "Missing X-Mailquilt-Signature header.",
@@ -112,22 +138,76 @@ const verifyMailquiltV1 = (input: {
     } satisfies SignatureVerificationResult;
   }
 
-  const match = MAILQUILT_SIGNATURE_PATTERN.exec(mqSignature);
-  const hex = match?.groups?.hex;
+  const combined = parseCombinedMailquiltSignature(mqSignature);
+  let resolvedTimestamp: string;
+  let candidateHexes: readonly string[];
 
-  if (hex === undefined) {
+  if (combined === null) {
+    if (mqTimestamp === undefined || !TIMESTAMP_PATTERN.test(mqTimestamp)) {
+      return {
+        reason: "Missing or malformed X-Mailquilt-Timestamp header.",
+        scheme: "mailquilt-v1",
+        status: "invalid",
+      } satisfies SignatureVerificationResult;
+    }
+
+    const match = MAILQUILT_SIGNATURE_PATTERN.exec(mqSignature);
+    const hex = match?.groups?.hex;
+
+    if (hex === undefined) {
+      return {
+        reason: "Malformed X-Mailquilt-Signature header.",
+        scheme: "mailquilt-v1",
+        status: "invalid",
+      } satisfies SignatureVerificationResult;
+    }
+
+    resolvedTimestamp = mqTimestamp;
+    candidateHexes = [hex];
+  } else {
+    if (!combined.ok) {
+      return {
+        reason: "Malformed X-Mailquilt-Signature header.",
+        scheme: "mailquilt-v1",
+        status: "invalid",
+      } satisfies SignatureVerificationResult;
+    }
+
+    if (mqTimestamp !== undefined && mqTimestamp !== combined.timestamp) {
+      return {
+        reason:
+          "X-Mailquilt-Timestamp header does not match timestamp in X-Mailquilt-Signature.",
+        scheme: "mailquilt-v1",
+        status: "invalid",
+      } satisfies SignatureVerificationResult;
+    }
+
+    resolvedTimestamp = combined.timestamp;
+    candidateHexes = combined.signatures;
+  }
+
+  const parsedTimestamp = Number(resolvedTimestamp);
+
+  if (
+    !Number.isSafeInteger(parsedTimestamp) ||
+    Math.abs(nowSeconds - parsedTimestamp) > maxSkewSeconds
+  ) {
     return {
-      reason: "Malformed X-Mailquilt-Signature header.",
+      reason: `Timestamp ${resolvedTimestamp} is outside the ±${maxSkewSeconds}s window.`,
       scheme: "mailquilt-v1",
-      status: "invalid",
+      status: "expired",
     } satisfies SignatureVerificationResult;
   }
 
   const expectedHex = createHmac("sha256", secret)
-    .update(`${mqTimestamp}.${rawBody}`, "utf-8")
+    .update(`${resolvedTimestamp}.${rawBody}`, "utf-8")
     .digest("hex");
 
-  if (!timingSafeHexEqual(expectedHex, hex)) {
+  const matched = candidateHexes.some((hex) =>
+    timingSafeHexEqual(expectedHex, hex)
+  );
+
+  if (!matched) {
     return {
       reason: "HMAC-SHA256 digest mismatch.",
       scheme: "mailquilt-v1",

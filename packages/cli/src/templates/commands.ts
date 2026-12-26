@@ -54,6 +54,7 @@ interface MutableCreateTemplatePayload {
   document: LocalTemplate["document"];
   format: LocalTemplate["metadata"]["format"];
   html: string;
+  markdown: string | null;
   mjml: string | null;
   name: string;
   requiredVariables: readonly TemplateVariable[];
@@ -192,6 +193,7 @@ const buildDraftPayload = (local: LocalTemplate) => {
     document: format === "visual" ? local.document : null,
     format,
     html: local.html,
+    markdown: format === "markdown" ? local.markdown : null,
     mjml: format === "mjml" ? local.mjml : null,
     name: local.metadata.name,
     requiredVariables: local.metadata.requiredVariables ?? [],

@@ -377,6 +377,7 @@ const DISPOSITION_HEADER_TO_COLUMN = new Map<string, DispositionColumnKey>([
   ["email_marketing_never_subscribed", "neverSubscribedCols"],
   ["email_marketing_suppressions", "suppressionsCols"],
   ["email_opt_in", "optInCols"],
+  ["email_suppressed", "suppressionsCols"],
   ["email_suppressions", "suppressionsCols"],
   ["email_unsubscribed", "unsubscribedCols"],
   ["emails_disabled", "emailDisabledCols"],
@@ -397,6 +398,7 @@ const DISPOSITION_HEADER_TO_COLUMN = new Map<string, DispositionColumnKey>([
   ["status", "statusCols"],
   ["subscriber_status", "statusCols"],
   ["subscription_status", "statusCols"],
+  ["suppressed", "suppressionsCols"],
   ["suppression_reason", "suppressionReasonCols"],
   ["suppressions", "suppressionsCols"],
   ["unsub_reason", "unsubscribeReasonCols"],
@@ -921,7 +923,11 @@ const resolveKlaviyoRowDisposition = (
     hasExplicitCols
   );
 
-  if (hasTruthyCell(cells, index.neverSubscribedCols)) {
+  if (
+    index.neverSubscribedCols.some((col) =>
+      isActiveFlagCell(readNormalizedCell(cells, col))
+    )
+  ) {
     disposition = mergeRowDisposition(disposition, "non_subscribed");
   }
 
@@ -1007,6 +1013,9 @@ const resolveBeehiivRowDisposition = (
     }
   } else if (
     index.unsubscribeReasonCols.length === 0 &&
+    index.suppressionsCols.length === 0 &&
+    index.listSuppressionsCols.length === 0 &&
+    index.suppressionReasonCols.length === 0 &&
     index.complainedCols.length === 0 &&
     index.bouncedCols.length === 0 &&
     index.unsubscribedCols.length === 0
@@ -1015,6 +1024,27 @@ const resolveBeehiivRowDisposition = (
   } else {
     disposition = "subscribed";
   }
+
+  disposition = mergeClassifiedCols(
+    disposition,
+    cells,
+    index.suppressionsCols,
+    classifyGlobalSuppressionCell
+  );
+
+  disposition = mergeClassifiedCols(
+    disposition,
+    cells,
+    index.listSuppressionsCols,
+    classifyListSuppressionCell
+  );
+
+  disposition = mergeClassifiedCols(
+    disposition,
+    cells,
+    index.suppressionReasonCols,
+    classifyGlobalSuppressionCell
+  );
 
   disposition = mergeClassifiedCols(
     disposition,

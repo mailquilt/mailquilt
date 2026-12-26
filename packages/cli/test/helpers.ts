@@ -54,7 +54,12 @@ interface MockRequestLog {
 }
 
 const parseFormat = (raw: JsonValue | undefined, fallback: TemplateFormat) => {
-  if (raw === "html" || raw === "mjml" || raw === "visual") {
+  if (
+    raw === "html" ||
+    raw === "markdown" ||
+    raw === "mjml" ||
+    raw === "visual"
+  ) {
     return raw;
   }
 
@@ -157,6 +162,7 @@ const buildCreatedTemplate = (payload: JsonObject, newId: string) => {
     hasUnpublishedChanges: false,
     html,
     id: newId,
+    markdown: isJsonString(payload.markdown) ? payload.markdown : null,
     mjml: isJsonString(payload.mjml) ? payload.mjml : null,
     name: isJsonString(payload.name) ? payload.name : "",
     publishedVersionId: null,
@@ -198,6 +204,10 @@ const buildUpdatedTemplate = (existing: TemplateRecord, payload: JsonObject) =>
     format: parseFormat(payload.format, existing.format),
     hasUnpublishedChanges: existing.publishedVersionId !== null,
     html: isJsonString(payload.html) ? payload.html : existing.html,
+    markdown: resolveNullableString(
+      payload.markdown,
+      existing.markdown ?? null
+    ),
     mjml: resolveNullableString(payload.mjml, existing.mjml),
     name: isJsonString(payload.name) ? payload.name : existing.name,
     requiredVariables: parseVariables(

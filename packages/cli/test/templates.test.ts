@@ -916,4 +916,94 @@ describe("mailquilt templates GitOps workflow", () => {
       rmSync(tempDir, { force: true, recursive: true });
     }
   });
+
+  it("pulls and pushes Markdown templates using body.md with revision locking", async () => {
+    const tempDir = mkdtempSync(path.join(tmpdir(), "mq-cli-md-"));
+
+    try {
+      const mdTemplate: TemplateRecord = {
+        createdAt: "2026-12-26T10:00:00.000Z",
+        document: null,
+        format: "markdown",
+        hasUnpublishedChanges: false,
+        html: "<p>Hello <strong>world</strong></p>",
+        id: "tpl_01h455vb4pex5vsknk084sn099",
+        markdown: "Hello **world**",
+        mjml: null,
+        name: "Release Note",
+        publishedVersionId: null,
+        publishedVersionNumber: null,
+        requiredVariables: [],
+        revision: 1,
+        subject: "v0.10.0 is out",
+        text: "Hello world",
+        updatedAt: "2026-12-26T10:00:00.000Z",
+      };
+
+      const api = createFakeMailquiltApi({
+        apiKey: API_KEY,
+        orgId: ORG_ID,
+        templates: [mdTemplate],
+      });
+
+      const pullIo = createTestIo({
+        cwd: tempDir,
+        env: baseAuthEnv,
+        fetchImpl: api.fetchImpl,
+        homeDir: tempDir,
+      });
+
+      const pullExit = await runCli(
+        ["templates", "pull", "--dir", "emails", "--json"],
+        pullIo.io
+      );
+
+      const mdDir = path.join(tempDir, "emails", "release-note");
+      const pulledMd = readFileSync(path.join(mdDir, "body.md"), "utf-8");
+
+      writeFileSync(
+        path.join(mdDir, "body.md"),
+        "Hello **updated** world",
+        "utf-8"
+      );
+
+      const pushIo = createTestIo({
+        cwd: tempDir,
+        env: baseAuthEnv,
+        fetchImpl: api.fetchImpl,
+        homeDir: tempDir,
+      });
+
+      const pushExit = await runCli(
+        ["templates", "push", "--dir", "emails", "--json"],
+        pushIo.io
+      );
+
+      const putReq = api
+        .getRequests()
+        .find(
+          (req) =>
+            req.method === "PUT" && req.path.endsWith(`/${mdTemplate.id}`)
+        );
+
+      const putBody =
+        putReq !== undefined && isJsonObject(putReq.body) ? putReq.body : null;
+
+      expect({
+        pulledMd,
+        pullExit,
+        pushedFormat: putBody?.format ?? null,
+        pushedMarkdown: putBody?.markdown ?? null,
+        pushExit,
+      }).toStrictEqual({
+        pulledMd: "Hello **world**",
+        pullExit: EXIT_CODES.OK,
+        pushedFormat: "markdown",
+        pushedMarkdown: "Hello **updated** world",
+        pushExit: EXIT_CODES.OK,
+      });
+    } finally {
+      rmSync(tempDir, { force: true, recursive: true });
+    }
+  });
 });

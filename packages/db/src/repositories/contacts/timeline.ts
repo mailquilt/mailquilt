@@ -390,6 +390,18 @@ const transactionalSentTitle = (status: string) => {
     return "Transactional email sending";
   }
 
+  if (status === "scheduled") {
+    return "Transactional email scheduled";
+  }
+
+  if (status === "cancelled") {
+    return "Transactional email cancelled";
+  }
+
+  if (status === "sandbox") {
+    return "Transactional email sandbox dry run";
+  }
+
   return "Transactional email sent";
 };
 
@@ -409,9 +421,9 @@ const loadTransactionalSentCandidates = (
     cursor === null
       ? sql``
       : sql`
-          and coalesce(tm.sent_at, tm.failed_at, tm.created_at) <= ${cursor.occurredAtIso}::timestamptz
+          and coalesce(tm.sent_at, tm.failed_at, tm.cancelled_at, tm.created_at) <= ${cursor.occurredAtIso}::timestamptz
           and (
-            coalesce(tm.sent_at, tm.failed_at, tm.created_at) < ${cursor.occurredAtIso}::timestamptz
+            coalesce(tm.sent_at, tm.failed_at, tm.cancelled_at, tm.created_at) < ${cursor.occurredAtIso}::timestamptz
             or (('trx:' || tm.id) collate "C" < ${cursor.id} collate "C")
           )
         `;
@@ -423,16 +435,26 @@ const loadTransactionalSentCandidates = (
         tm.subject,
         tm.status,
         tm.template_id,
-        coalesce(tm.sent_at, tm.failed_at, tm.created_at) as occurred_at,
+        coalesce(tm.sent_at, tm.failed_at, tm.cancelled_at, tm.created_at) as occurred_at,
         to_char(
-          coalesce(tm.sent_at, tm.failed_at, tm.created_at) at time zone 'UTC',
+          coalesce(tm.sent_at, tm.failed_at, tm.cancelled_at, tm.created_at) at time zone 'UTC',
           'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'
         ) as occurred_at_iso
       from transactional_messages tm
       where tm.organization_id = ${organization}
-        and lower(tm.to_email) = lower(${contactEmail})
+        and (
+          lower(tm.to_email) = lower(${contactEmail})
+          or exists (
+            select 1 from unnest(tm.cc_emails) as cc_email
+            where lower(cc_email) = lower(${contactEmail})
+          )
+          or exists (
+            select 1 from unnest(tm.bcc_emails) as bcc_email
+            where lower(bcc_email) = lower(${contactEmail})
+          )
+        )
         ${cursorClause}
-      order by coalesce(tm.sent_at, tm.failed_at, tm.created_at) desc, ('trx:' || tm.id) collate "C" desc
+      order by coalesce(tm.sent_at, tm.failed_at, tm.cancelled_at, tm.created_at) desc, ('trx:' || tm.id) collate "C" desc
       limit ${sourceLimit}
     `)
     .pipe(

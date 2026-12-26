@@ -780,7 +780,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
       {
         heading: "Wave 2 · Providers, AI & API",
         items: [
-          "Native Lettermint, Scaleway TEM, Sweego, Resend, Brevo & warm-up",
+          "Native EU Lettermint provider & progressive warm-up ramps",
           "Remote OAuth MCP server (/mcp), mailquilt CLI & TypeScript SDK",
           "Transactional parity, 0-day body redaction & drop-in SMTP relay",
           "Template versioning, Liquid loops, image optimization & RSS archive",

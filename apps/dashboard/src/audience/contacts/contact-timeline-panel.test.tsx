@@ -302,4 +302,63 @@ describe(ContactTimelinePanel, () => {
       "Confirmed subscription to Weekly roast notes"
     );
   });
+
+  it("renders distinct status chips for scheduled, cancelled, and sandbox transactional items", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(
+        "*/api/organizations/:organizationId/contacts/:contactId/timeline",
+        () =>
+          HttpResponse.json({
+            items: [
+              {
+                id: "trx:trx_01h455vb4pex5vsknk084sn0s1",
+                kind: "transactional_sent",
+                occurredAt: "2026-12-14T11:00:00.000Z",
+                status: "scheduled",
+                subject: "Upcoming reminder",
+                summary: "Upcoming reminder",
+                templateId: null,
+                title: "Transactional email scheduled",
+                transactionalMessageId: "trx_01h455vb4pex5vsknk084sn0s1",
+              },
+              {
+                id: "trx:trx_01h455vb4pex5vsknk084sn0s2",
+                kind: "transactional_sent",
+                occurredAt: "2026-12-14T10:30:00.000Z",
+                status: "cancelled",
+                subject: "Cancelled notice",
+                summary: "Cancelled notice",
+                templateId: null,
+                title: "Transactional email cancelled",
+                transactionalMessageId: "trx_01h455vb4pex5vsknk084sn0s2",
+              },
+              {
+                id: "trx:trx_01h455vb4pex5vsknk084sn0s3",
+                kind: "transactional_sent",
+                occurredAt: "2026-12-14T10:00:00.000Z",
+                status: "sandbox",
+                subject: "Dry-run receipt",
+                summary: "Dry-run receipt",
+                templateId: null,
+                title: "Transactional email sandbox dry run",
+                transactionalMessageId: "trx_01h455vb4pex5vsknk084sn0s3",
+              },
+            ],
+            nextCursor: null,
+          })
+      )
+    );
+
+    renderPanel();
+
+    const scheduledText = await screen.findByText(
+      "Transactional email scheduled"
+    );
+
+    expect(scheduledText.textContent).toBe("Transactional email scheduled");
+    expect(screen.getByText("Scheduled").textContent).toBe("Scheduled");
+    expect(screen.getByText("Cancelled").textContent).toBe("Cancelled");
+    expect(screen.getByText("Sandbox").textContent).toBe("Sandbox");
+  });
 });

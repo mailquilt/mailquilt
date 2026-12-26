@@ -115,6 +115,9 @@ const extractExifOrientation = (payload: Uint8Array) => {
   return 1;
 };
 
+const isIccProfileSegment = (marker: number, payload: Uint8Array) =>
+  marker === 0xe2 && matchesPrefix(payload, 0, ICC_PROFILE_HEADER);
+
 const shouldStripJpegSegment = (marker: number, payload: Uint8Array) => {
   if (marker === 0xfe) {
     return true;
@@ -128,7 +131,7 @@ const shouldStripJpegSegment = (marker: number, payload: Uint8Array) => {
     return false;
   }
 
-  if (marker === 0xe2 && matchesPrefix(payload, 0, ICC_PROFILE_HEADER)) {
+  if (isIccProfileSegment(marker, payload)) {
     return false;
   }
 
@@ -215,6 +218,26 @@ const parseSofDimensions = (
   return { ok: true as const, value: { height, width } };
 };
 
+const collectJpegMetadataSegment = (
+  marker: number,
+  payload: Uint8Array,
+  bytes: Uint8Array,
+  markerStart: number,
+  segmentEnd: number,
+  orientation: number,
+  iccProfileSegments: Uint8Array[]
+) => {
+  if (marker === 0xe1 && orientation === 1) {
+    return extractExifOrientation(payload);
+  }
+
+  if (isIccProfileSegment(marker, payload)) {
+    iccProfileSegments.push(bytes.subarray(markerStart, segmentEnd));
+  }
+
+  return orientation;
+};
+
 const parseJpegStructure = (bytes: Uint8Array) => {
   if (bytes.byteLength < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
     return failJpeg("Invalid JPEG signature.");
@@ -222,6 +245,7 @@ const parseJpegStructure = (bytes: Uint8Array) => {
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const stripRanges: ByteRange[] = [];
+  const iccProfileSegments: Uint8Array[] = [];
   let offset = 2;
   let width = 0;
   let height = 0;
@@ -283,8 +307,16 @@ const parseJpegStructure = (bytes: Uint8Array) => {
       ({ height, width } = dims.value);
       sofMarker = marker;
       foundSof = true;
-    } else if (marker === 0xe1 && orientation === 1) {
-      orientation = extractExifOrientation(payload);
+    } else {
+      orientation = collectJpegMetadataSegment(
+        marker,
+        payload,
+        bytes,
+        markerStart,
+        segmentEnd,
+        orientation,
+        iccProfileSegments
+      );
     }
 
     if (shouldStripJpegSegment(marker, payload)) {
@@ -313,6 +345,7 @@ const parseJpegStructure = (bytes: Uint8Array) => {
       hasStrippableMetadata: stripRanges.length > 0,
       hasTrailingBytes: eoiEnd < bytes.byteLength,
       height,
+      iccProfileSegments,
       orientation,
       sofMarker,
       stripRanges,
@@ -375,17 +408,74 @@ const isUnsupportedJpegDecodeMessage = (message: string, sofMarker: number) => {
   );
 };
 
-const encodeJpegRgba = (rgba: Uint8Array, width: number, height: number) => {
+const injectIccProfileSegments = (
+  encoded: Uint8Array,
+  iccProfileSegments: readonly Uint8Array[]
+) => {
+  if (
+    iccProfileSegments.length === 0 ||
+    encoded.byteLength < 2 ||
+    encoded[0] !== 0xff ||
+    encoded[1] !== 0xd8
+  ) {
+    return encoded;
+  }
+
+  let insertOffset = 2;
+
+  if (encoded.byteLength >= 6 && encoded[2] === 0xff && encoded[3] === 0xe0) {
+    const view = new DataView(
+      encoded.buffer,
+      encoded.byteOffset,
+      encoded.byteLength
+    );
+
+    const app0Length = view.getUint16(4, false);
+
+    if (app0Length >= 2 && 4 + app0Length <= encoded.byteLength) {
+      insertOffset = 4 + app0Length;
+    }
+  }
+
+  let iccTotalBytes = 0;
+
+  for (const segment of iccProfileSegments) {
+    iccTotalBytes += segment.byteLength;
+  }
+
+  const output = new Uint8Array(encoded.byteLength + iccTotalBytes);
+
+  output.set(encoded.subarray(0, insertOffset), 0);
+  let cursor = insertOffset;
+
+  for (const segment of iccProfileSegments) {
+    output.set(segment, cursor);
+    cursor += segment.byteLength;
+  }
+
+  output.set(encoded.subarray(insertOffset), cursor);
+
+  return output;
+};
+
+const encodeJpegRgba = (
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  iccProfileSegments: readonly Uint8Array[]
+) => {
   const encoded = jpeg.encode(
     { data: rgba, height, width },
     JPEG_ENCODE_QUALITY
   );
 
-  return new Uint8Array(
+  const raw = new Uint8Array(
     encoded.data.buffer,
     encoded.data.byteOffset,
     encoded.data.byteLength
   );
+
+  return injectIccProfileSegments(raw, iccProfileSegments);
 };
 
 /** Inspects a JPEG's parsed headers and metadata markers for validation and tests. */
@@ -477,7 +567,12 @@ export const optimizeJpeg = (bytes: Uint8Array) => {
         )
       : oriented.data;
 
-    const encoded = encodeJpegRgba(pixelData, target.width, target.height);
+    const encoded = encodeJpegRgba(
+      pixelData,
+      target.width,
+      target.height,
+      parsed.value.iccProfileSegments
+    );
 
     return {
       ok: true as const,
@@ -499,7 +594,8 @@ export const optimizeJpeg = (bytes: Uint8Array) => {
   const reencoded = encodeJpegRgba(
     oriented.data,
     oriented.width,
-    oriented.height
+    oriented.height,
+    parsed.value.iccProfileSegments
   );
 
   if (reencoded.byteLength < strippedCandidate.byteLength) {

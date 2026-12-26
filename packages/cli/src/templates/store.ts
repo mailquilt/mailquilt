@@ -51,6 +51,7 @@ export interface LocalTemplate {
   readonly dirPath: string;
   readonly document: JsonObject | null;
   readonly html: string;
+  readonly markdown: string | null;
   readonly metadata: LocalTemplateMetadata;
   readonly mjml: string | null;
   readonly sha256: string;
@@ -73,7 +74,12 @@ export interface TemplatesLockfile {
 }
 
 const parseTemplateFormat = (value: JsonValue | undefined) => {
-  if (value === "html" || value === "mjml" || value === "visual") {
+  if (
+    value === "html" ||
+    value === "markdown" ||
+    value === "mjml" ||
+    value === "visual"
+  ) {
     return value satisfies TemplateFormat;
   }
 
@@ -116,6 +122,7 @@ const computeTemplateSha256 = (input: {
   readonly document: JsonObject | null;
   readonly format: TemplateFormat;
   readonly html: string;
+  readonly markdown: string | null;
   readonly mjml: string | null;
   readonly name: string;
   readonly requiredVariables: readonly TemplateVariable[];
@@ -126,6 +133,7 @@ const computeTemplateSha256 = (input: {
     document: input.document,
     format: input.format,
     html: input.html,
+    markdown: input.markdown,
     mjml: input.mjml,
     name: input.name.trim(),
     requiredVariables: normalizeVariablesForHash(input.requiredVariables),
@@ -517,6 +525,17 @@ export const writeTemplateToDir = (
     removeFileNoFollow(rootDir, mjmlPath);
   }
 
+  const markdownPath = path.join(targetDir, "body.md");
+
+  const writtenMarkdown =
+    template.format === "markdown" ? (template.markdown ?? null) : null;
+
+  if (writtenMarkdown === null) {
+    removeFileNoFollow(rootDir, markdownPath);
+  } else {
+    writeFileAtomicNoFollow(rootDir, markdownPath, writtenMarkdown);
+  }
+
   const documentPath = path.join(targetDir, "document.json");
 
   if (template.format === "visual" && template.document !== null) {
@@ -542,6 +561,7 @@ export const writeTemplateToDir = (
     document: template.format === "visual" ? template.document : null,
     format: template.format,
     html: template.html,
+    markdown: writtenMarkdown,
     mjml: template.format === "mjml" ? template.mjml : null,
     name: template.name,
     requiredVariables: template.requiredVariables,
@@ -675,7 +695,7 @@ const parseLocalMetadata = (rawMeta: JsonObject, metaPath: string) => {
 
   if (format === null) {
     return {
-      error: `${metaPath}: "format" must be one of "html", "mjml", or "visual".`,
+      error: `${metaPath}: "format" must be one of "html", "markdown", "mjml", or "visual".`,
       ok: false as const,
     };
   }
@@ -760,6 +780,21 @@ const readBodyFiles = (
     mjml = readFileNoFollow(rootDir, mjmlPath);
   }
 
+  const markdownPath = path.join(dirPath, "body.md");
+  const markdownStat = assertNotSymlink(markdownPath);
+  let markdown: string | null = null;
+
+  if (format === "markdown") {
+    if (markdownStat === null) {
+      return {
+        error: `${dirPath}: Markdown template requires body.md.`,
+        ok: false as const,
+      };
+    }
+
+    markdown = readFileNoFollow(rootDir, markdownPath);
+  }
+
   const docPath = path.join(dirPath, "document.json");
   const docStat = assertNotSymlink(docPath);
   let document: JsonObject | null = null;
@@ -795,7 +830,7 @@ const readBodyFiles = (
   const textStat = assertNotSymlink(textPath);
   const text = textStat === null ? null : readFileNoFollow(rootDir, textPath);
 
-  return { document, html, mjml, ok: true as const, text };
+  return { document, html, markdown, mjml, ok: true as const, text };
 };
 
 const readOneLocalTemplate = (rootDir: string, dirName: string) => {
@@ -843,6 +878,7 @@ const readOneLocalTemplate = (rootDir: string, dirName: string) => {
     document: bodies.document,
     format: metaResult.metadata.format,
     html: bodies.html,
+    markdown: bodies.markdown,
     mjml: bodies.mjml,
     name: metaResult.metadata.name,
     requiredVariables: metaResult.metadata.requiredVariables ?? [],
@@ -857,6 +893,7 @@ const readOneLocalTemplate = (rootDir: string, dirName: string) => {
       dirPath,
       document: bodies.document,
       html: bodies.html,
+      markdown: bodies.markdown,
       metadata: metaResult.metadata,
       mjml: bodies.mjml,
       sha256,

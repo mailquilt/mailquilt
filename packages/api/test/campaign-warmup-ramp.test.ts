@@ -890,5 +890,96 @@ layer(AsyncWarmupApp, { timeout: "2 minutes" })(
           assert.isNotNull(afterDay2.warmupNextSliceAt);
         }).pipe(Effect.provide(TestClock.layer()))
     );
+
+    test.effect(
+      "pauses cleanly when AdvanceCampaignWarmup runs while Organization is suspended and resumes into Day 2 after unsuspension",
+      () =>
+        Effect.gen(function* warmupPausesOnSuspendedOrg() {
+          const owner = yield* sesSetup;
+          const worker = yield* QueueWorker;
+          const inbox = yield* QueueInbox;
+          const sql = yield* SqlClient.SqlClient;
+          const list = yield* newList(owner, "Warmup Suspended");
+
+          yield* seedSubscribedContacts(
+            owner.params.organizationId,
+            list.id,
+            "susp",
+            120
+          );
+
+          const draft = yield* createWarmupCampaign(owner, {
+            listId: list.id,
+            subject: `Warmup Suspended ${nextSnsMessageId()}`,
+            warmupRamp: {
+              dailyLimits: [50],
+              intervalHours: 24,
+              preset: "custom",
+            },
+          });
+
+          yield* owner.client.campaigns.send({
+            params: { ...owner.params, campaignId: draft.id },
+          });
+          yield* TestClock.withLive(worker.deliverAll);
+
+          const afterDay1 = yield* fetchCampaign(owner, draft.id);
+
+          assert.strictEqual(afterDay1.status, "sending");
+          assert.isNotNull(afterDay1.warmupNextSliceAt);
+
+          const day2SliceAt = afterDay1.warmupNextSliceAt;
+
+          assert.isNotNull(day2SliceAt);
+
+          yield* sql`
+            update organizations
+            set suspended_at = now(), suspended_reason = 'Test suspension'
+            where id = ${owner.params.organizationId}
+          `;
+
+          yield* TestClock.setTime(DateTime.toEpochMillis(day2SliceAt));
+
+          const day2Job = (yield* inbox.takeAll).find(
+            (msg) =>
+              msg._tag === "AdvanceCampaignWarmup" &&
+              msg.campaignId === draft.id
+          );
+
+          assert.isDefined(day2Job);
+
+          yield* worker.deliver(day2Job);
+
+          const pausedWhileSuspended = yield* fetchCampaign(owner, draft.id);
+
+          assert.strictEqual(pausedWhileSuspended.status, "paused");
+          assert.strictEqual(pausedWhileSuspended.warmupDay, 1);
+          assert.isNotNull(pausedWhileSuspended.warmupNextSliceAt);
+
+          yield* sql`
+            update organizations
+            set suspended_at = null, suspended_reason = null
+            where id = ${owner.params.organizationId}
+          `;
+
+          const resumeKey = yield* owner.client.apiKeys.create({
+            params: owner.params,
+            payload: { name: "Warmup resume", scopes: ["campaigns:write"] },
+          });
+
+          const clockedClient = yield* clockedApiClient(resumeKey.token);
+
+          yield* clockedClient.campaigns.resume({
+            params: { ...owner.params, campaignId: draft.id },
+          });
+          yield* TestClock.withLive(worker.deliverAll);
+
+          const completed = yield* fetchCampaign(owner, draft.id);
+
+          assert.strictEqual(completed.status, "sent");
+          assert.strictEqual(completed.recipients.sent, 120);
+          assert.strictEqual(completed.warmupDay, 2);
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
   }
 );
