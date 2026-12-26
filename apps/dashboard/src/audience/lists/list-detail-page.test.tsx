@@ -577,7 +577,7 @@ describe("list detail page", () => {
       await screen.findByRole("menuitem", { name: "Unsubscribe from list" })
     );
 
-    const unsubDialog = await screen.findByRole("dialog", {
+    const unsubDialog = await screen.findByRole("alertdialog", {
       name: "Unsubscribe from Weekly roast notes?",
     });
 

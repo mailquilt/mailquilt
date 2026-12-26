@@ -286,7 +286,7 @@ const CreateIncomingWebhookDialog = ({
 
   return (
     <ActionDialog
-      actionLabel="Create webhook"
+      actionLabel="Add webhook"
       busy={create.isPending}
       description="Choose a verification preset and paste your provider’s signing secret. You’ll map its JSON fields next."
       finalFocus={finalFocus}

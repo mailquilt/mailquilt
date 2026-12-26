@@ -677,13 +677,14 @@ const ReturnToCampaignBanner = ({
   readonly postalReady: boolean;
   readonly returnToCampaign: CampaignId;
 }) => (
-  <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
     <p className="text-sm text-kumo-default">
       {postalReady
         ? "Postal address saved. You can return to your campaign."
         : "Add your organization’s postal address below, then return to your campaign."}
     </p>
     <LinkButton
+      className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
       href={`/campaigns/${returnToCampaign}`}
       size="sm"
       variant={postalReady ? "primary" : "secondary"}
@@ -930,17 +931,17 @@ export const OrganizationSettingsPage = ({
   return (
     <PageFrame>
       <div className="mq-capped">
+        <PageHeader
+          description={`These apply to everyone in ${sentenceEnd(organization.name)}`}
+          title="Settings"
+          titleDetail={organization.name}
+        />
         {showReturnBanner ? (
           <ReturnToCampaignBanner
             postalReady={organization.postalAddress !== null}
             returnToCampaign={returnToCampaign}
           />
         ) : null}
-        <PageHeader
-          description={`These apply to everyone in ${sentenceEnd(organization.name)}`}
-          title="Settings"
-          titleDetail={organization.name}
-        />
         <div
           className="mq-settings-tabs relative isolate mt-6"
           ref={tabsContainerRef}

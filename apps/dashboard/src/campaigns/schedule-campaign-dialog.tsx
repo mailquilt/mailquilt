@@ -400,7 +400,7 @@ const DayField = ({
         </Popover.Trigger>
         <Popover.Content
           align="start"
-          className="max-w-[calc(100vw-2rem)] px-3.5 py-2.5 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
+          className="max-h-[var(--available-height)] max-w-[calc(100vw-2rem)] overflow-y-auto px-3.5 py-2.5 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
           side="bottom"
         >
           <DatePicker

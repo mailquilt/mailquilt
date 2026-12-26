@@ -96,6 +96,7 @@ const CampaignRowActions = ({
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" className="min-w-40 rounded-xl">
           <DropdownMenu.Item
+            disabled={duplicating}
             icon={CopyIcon}
             onClick={() => onDuplicate(campaign.id, menuButton.current)}
           >

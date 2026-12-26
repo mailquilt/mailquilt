@@ -97,7 +97,7 @@ export const ColumnMappingRow = ({
         onSelect={onSelect}
         options={mappingOptions}
         searchPlaceholder="Search fields"
-        triggerClassName="w-full"
+        triggerClassName="w-full max-sm:h-11 pointer-coarse:h-11"
         triggerRef={triggerRef}
         triggerValue={triggerLabel}
         value={currentTarget}
@@ -465,7 +465,7 @@ export const InlineCreateFieldDialog = ({
 
   return (
     <ActionDialog
-      actionLabel="Create field"
+      actionLabel="Add field"
       busy={create.isPending}
       description="Key and type are fixed once created. You can rename the display name anytime."
       finalFocus={finalFocus}
@@ -474,7 +474,7 @@ export const InlineCreateFieldDialog = ({
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Create custom field"
+      title="Add custom field"
     >
       <form
         className="flex flex-col gap-4"
@@ -743,7 +743,7 @@ export const MappingWarnings = ({
                 type="button"
                 variant="secondary"
               >
-                Create custom field
+                Add custom field
               </Button>
             )}
           </div>

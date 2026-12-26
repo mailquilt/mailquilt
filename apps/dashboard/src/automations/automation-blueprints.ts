@@ -236,7 +236,7 @@ export const buildBlueprintPreview = ({
         },
       ],
       trigger: {
-        kicker: "Trigger · Joins a list",
+        kicker: "Trigger: Joins a list",
         kind: "trigger",
         subline: "Enters once",
         title: listName ?? "No list selected yet",
@@ -250,7 +250,7 @@ export const buildBlueprintPreview = ({
         { kicker: "Send email", kind: "send", title: `Welcome to ${org}` },
       ],
       trigger: {
-        kicker: "Trigger · Joins a list",
+        kicker: "Trigger: Joins a list",
         kind: "trigger",
         subline: "Enters once",
         title: listName ?? "No list selected yet",
@@ -290,7 +290,7 @@ export const buildBlueprintPreview = ({
         },
       ],
       trigger: {
-        kicker: "Trigger · Tag added",
+        kicker: "Trigger: Tag added",
         kind: "trigger",
         subline: "Enters once",
         title: tagName ?? "No tag selected yet",
@@ -311,7 +311,7 @@ export const buildBlueprintPreview = ({
       },
     ],
     trigger: {
-      kicker: "Trigger · Event recorded",
+      kicker: "Trigger: Event recorded",
       kind: "trigger",
       subline: "Enters once",
       title: resolvedEvent,

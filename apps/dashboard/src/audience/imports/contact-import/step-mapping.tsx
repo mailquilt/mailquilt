@@ -381,7 +381,7 @@ export const StepMapping = ({
           {
             detail: "New field",
             id: CREATE_FIELD_TARGET,
-            label: "+ Create custom field",
+            label: "+ Add custom field",
             searchText: "create add new custom field",
           },
         ];
@@ -690,7 +690,7 @@ export const StepMapping = ({
               type="button"
               variant="secondary"
             >
-              Create custom field
+              Add custom field
             </Button>
           </div>
         </ImportSection>
