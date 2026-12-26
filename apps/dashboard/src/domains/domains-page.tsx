@@ -106,11 +106,13 @@ const COLUMNS = helper.columns([
     cell: ({ row: { original } }) => (
       <span className="block py-2">
         <Link
-          className="block font-medium text-kumo-strong underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          className="inline-flex min-h-6 max-w-full items-center font-medium text-kumo-strong underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
           params={{ sendingDomainId: original.domain.id }}
           to="/domains/$sendingDomainId"
         >
-          <Breakable value={original.domain.domain} />
+          <span className="min-w-0">
+            <Breakable value={original.domain.domain} />
+          </span>
         </Link>
         <span className="block text-sm text-kumo-subtle">
           Added {formatDay(original.domain.createdAt)}
@@ -145,7 +147,7 @@ const COLUMNS = helper.columns([
       const check = getValue();
 
       return (
-        <span className="text-kumo-default">
+        <span className="text-kumo-default tabular-nums">
           {check === null
             ? "Never"
             : sentenceCase(

@@ -26,6 +26,7 @@ import {
   CaretRightIcon,
   MagnifyingGlassIcon,
   WarningCircleIcon,
+  XIcon,
 } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
@@ -826,24 +827,38 @@ export const InstanceBillingAccountsSection = () => {
     return (
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative min-w-0 flex-1">
+          <search className="relative min-w-0 flex-1">
             <MagnifyingGlassIcon
               aria-hidden="true"
               className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
             />
             <Input
               aria-label="Search billing accounts"
-              className="w-full pl-9 max-sm:text-lg pointer-coarse:text-lg"
+              className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
               onChange={(event) => {
                 setSearch(event.target.value);
                 setPage(0);
               }}
-              placeholder="Search by owner email or bac_ ID…"
+              placeholder="Search by owner email or bac_ ID"
               ref={searchInputRef}
               type="search"
               value={search}
             />
-          </div>
+            {search === "" ? null : (
+              <button
+                aria-label="Clear billing account search"
+                className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                onClick={() => {
+                  setSearch("");
+                  setPage(0);
+                  searchInputRef.current?.focus();
+                }}
+                type="button"
+              >
+                <XIcon aria-hidden="true" className="size-3.5" />
+              </button>
+            )}
+          </search>
           <div className="w-full shrink-0 sm:w-48">
             <LabeledSelect
               aria-label="Filter by status"

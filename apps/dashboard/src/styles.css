@@ -1302,7 +1302,9 @@ html[data-theme="mailquilt"]:has(.mq-frame-bar) {
   max-width: min(var(--container-md), var(--available-width));
 }
 
-[data-theme="mailquilt"] [data-side]:has(> [role="listbox"]) {
+[data-theme="mailquilt"] [data-side]:has(> [role="listbox"]),
+[data-theme="mailquilt"]
+  [data-kumo-component="DropdownMenu"][data-kumo-part="popup"] {
   max-height: min(20rem, var(--available-height));
 }
 
@@ -1379,6 +1381,7 @@ html[data-theme="mailquilt"]:has(.mq-frame-bar) {
 /* A popup opened from inside a dialog or inspector sheet, such as a Select's list, sits above the dialog/sheet window (61); none of them has a z-index of its own. */
 [data-theme="mailquilt"]:has(
     [role="dialog"] [data-popup-open],
+    [role="alertdialog"] [data-popup-open],
     .mq-auto-inspector [data-popup-open]
   )
   [data-base-ui-portal]
@@ -2050,9 +2053,12 @@ html[data-theme="mailquilt"]:has(.mq-frame-bar) {
   border-bottom: 0;
 }
 
-/* In the card, the header row takes the elevated fill, as in the approved mockup. */
+/* In the card, the header row takes the elevated fill and matches the 14px medium subtle header grammar used by virtualized tables. */
 .mq-table-card .mq-table th {
   background: var(--color-kumo-elevated);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-color-kumo-subtle);
 }
 
 .mq-table tr > :first-child {
@@ -2852,8 +2858,8 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   align-items: center;
   padding: 0.5rem 1rem;
   border-bottom: 1px solid var(--color-kumo-hairline);
-  background: var(--color-kumo-canvas);
-  font-size: 0.75rem;
+  background: var(--color-kumo-elevated);
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--text-color-kumo-subtle);
 }

@@ -1208,7 +1208,7 @@ export const AutomationRunsView = ({
                 role="rowgroup"
               >
                 <div
-                  className="grid grid-cols-[minmax(0,1.35fr)_6.25rem_minmax(0,1.1fr)_5.5rem_1.25rem] items-center gap-3 px-4 py-2.5 text-xs font-medium text-kumo-subtle 2xl:grid-cols-[minmax(0,1.4fr)_6.75rem_4.25rem_minmax(0,1.2fr)_6rem_1.25rem]"
+                  className="grid grid-cols-[minmax(0,1.35fr)_6.25rem_minmax(0,1.1fr)_5.5rem_1.25rem] items-center gap-3 px-4 py-2.5 text-sm font-medium text-kumo-subtle 2xl:grid-cols-[minmax(0,1.4fr)_6.75rem_4.25rem_minmax(0,1.2fr)_6rem_1.25rem]"
                   role="row"
                 >
                   <div role="columnheader">Contact</div>

@@ -32,6 +32,7 @@ import { LabeledSelect } from "../audience/labeled-select.tsx";
 import {
   ArchiveIcon,
   DotsThreeIcon,
+  MagnifyingGlassIcon,
   PauseIcon,
   PencilSimpleIcon,
   PlayIcon,
@@ -39,6 +40,7 @@ import {
   TrashIcon,
   WarningCircleIcon,
   WarningIcon,
+  XIcon,
 } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -47,7 +49,7 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { TablePage } from "../layout/table-page.tsx";
-import { TableRegion } from "../layout/table-region.tsx";
+import { TableRegion, Toolbar } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { AutomationBlueprintsDialog } from "./automation-blueprints-dialog.tsx";
@@ -315,7 +317,7 @@ const StarterSearchableField = ({
         onSelect={onSelect}
         options={options}
         searchPlaceholder={searchPlaceholder}
-        triggerClassName="w-full"
+        triggerClassName="w-full max-sm:h-11 pointer-coarse:h-11"
         triggerDataEmpty={selected === undefined}
         triggerValue={selected?.label ?? placeholder}
         value={value}
@@ -1110,9 +1112,8 @@ const AutomationRow = ({
       <div className="flex items-center justify-end" role="cell">
         {isArchived ? (
           <LinkButton
-            className="h-8 justify-center px-2.5"
+            className="justify-center px-2.5"
             href={`/automations/${automation.id}`}
-            size="sm"
             variant="secondary"
           >
             View
@@ -1245,6 +1246,7 @@ export const AutomationsPage = ({
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchText, setSearchText] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [busyActionIds, setBusyActionIds] = useState<ReadonlySet<string>>(
@@ -1512,93 +1514,113 @@ export const AutomationsPage = ({
           </div>
         )}
 
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-            <Input
-              aria-label="Filter automations"
-              className="h-9 w-full max-sm:text-lg sm:w-60 pointer-coarse:text-lg"
-              onChange={(event) => setSearchText(event.target.value)}
-              placeholder="Filter automations"
-              type="search"
-              value={searchText}
-            />
-
-            <div className="hidden sm:block">
-              <div
-                aria-label="Status filter"
-                className="mq-auto-tabs h-9"
-                role="tablist"
-              >
-                {STATUS_TABS.map((tab, index) => (
-                  <button
-                    aria-selected={statusFilter === tab.value}
-                    className="mq-auto-tab h-full!"
-                    key={tab.value}
-                    onClick={() => setStatusFilter(tab.value)}
-                    onKeyDown={(event) => {
-                      let nextIndex = -1;
-
-                      if (event.key === "ArrowRight") {
-                        nextIndex = (index + 1) % STATUS_TABS.length;
-                      } else if (event.key === "ArrowLeft") {
-                        nextIndex =
-                          (index - 1 + STATUS_TABS.length) % STATUS_TABS.length;
-                      } else if (event.key === "Home") {
-                        nextIndex = 0;
-                      } else if (event.key === "End") {
-                        nextIndex = STATUS_TABS.length - 1;
-                      } else {
-                        return;
-                      }
-
-                      event.preventDefault();
-                      const nextTab = STATUS_TABS[nextIndex];
-
-                      const tablist =
-                        event.currentTarget.closest('[role="tablist"]');
-
-                      const tabs = [
-                        ...(tablist?.querySelectorAll<HTMLButtonElement>(
-                          '[role="tab"]'
-                        ) ?? []),
-                      ];
-
-                      if (nextTab !== undefined) {
-                        setStatusFilter(nextTab.value);
-                        tabs[nextIndex]?.focus();
-                      }
-                    }}
-                    role="tab"
-                    tabIndex={statusFilter === tab.value ? 0 : -1}
-                    type="button"
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+        <Toolbar>
+          <search className="min-w-56 flex-1 max-sm:w-full sm:max-w-60">
+            <div className="relative w-full">
+              <MagnifyingGlassIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
+              />
+              <Input
+                aria-label="Search automations"
+                className="h-9 w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
+                onChange={(event) => setSearchText(event.target.value)}
+                placeholder="Search automations"
+                ref={searchInputRef}
+                type="search"
+                value={searchText}
+              />
+              {searchText === "" ? null : (
+                <button
+                  aria-label="Clear automation search"
+                  className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  onClick={() => {
+                    setSearchText("");
+                    searchInputRef.current?.focus();
+                  }}
+                  type="button"
+                >
+                  <XIcon aria-hidden="true" className="size-3.5" />
+                </button>
+              )}
             </div>
+          </search>
 
-            <div className="sm:hidden">
-              <LabeledSelect
-                aria-label="Filter by status"
-                className="w-full"
-                items={STATUS_SELECT_ITEMS}
-                onValueChange={(value) => {
-                  if (Predicate.isString(value) && isStatusFilter(value)) {
-                    setStatusFilter(value);
-                  }
-                }}
-                value={statusFilter}
-              >
-                {STATUS_TABS.map((tab) => (
-                  <LabeledSelect.Option key={tab.value} value={tab.value}>
-                    {STATUS_SELECT_ITEMS[tab.value]}
-                  </LabeledSelect.Option>
-                ))}
-              </LabeledSelect>
+          <div className="hidden sm:block">
+            <div
+              aria-label="Status filter"
+              className="mq-auto-tabs h-9"
+              role="tablist"
+            >
+              {STATUS_TABS.map((tab, index) => (
+                <button
+                  aria-selected={statusFilter === tab.value}
+                  className="mq-auto-tab h-full!"
+                  key={tab.value}
+                  onClick={() => setStatusFilter(tab.value)}
+                  onKeyDown={(event) => {
+                    let nextIndex = -1;
+
+                    if (event.key === "ArrowRight") {
+                      nextIndex = (index + 1) % STATUS_TABS.length;
+                    } else if (event.key === "ArrowLeft") {
+                      nextIndex =
+                        (index - 1 + STATUS_TABS.length) % STATUS_TABS.length;
+                    } else if (event.key === "Home") {
+                      nextIndex = 0;
+                    } else if (event.key === "End") {
+                      nextIndex = STATUS_TABS.length - 1;
+                    } else {
+                      return;
+                    }
+
+                    event.preventDefault();
+                    const nextTab = STATUS_TABS[nextIndex];
+
+                    const tablist =
+                      event.currentTarget.closest('[role="tablist"]');
+
+                    const tabs = [
+                      ...(tablist?.querySelectorAll<HTMLButtonElement>(
+                        '[role="tab"]'
+                      ) ?? []),
+                    ];
+
+                    if (nextTab !== undefined) {
+                      setStatusFilter(nextTab.value);
+                      tabs[nextIndex]?.focus();
+                    }
+                  }}
+                  role="tab"
+                  tabIndex={statusFilter === tab.value ? 0 : -1}
+                  type="button"
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
           </div>
-        </div>
+
+          <div className="w-full sm:hidden">
+            <LabeledSelect
+              aria-label="Filter by status"
+              className="w-full"
+              items={STATUS_SELECT_ITEMS}
+              onValueChange={(value) => {
+                if (Predicate.isString(value) && isStatusFilter(value)) {
+                  setStatusFilter(value);
+                }
+              }}
+              value={statusFilter}
+            >
+              {STATUS_TABS.map((tab) => (
+                <LabeledSelect.Option key={tab.value} value={tab.value}>
+                  {STATUS_SELECT_ITEMS[tab.value]}
+                </LabeledSelect.Option>
+              ))}
+            </LabeledSelect>
+          </div>
+        </Toolbar>
 
         <TableRegion
           bordered
@@ -1634,7 +1656,7 @@ export const AutomationsPage = ({
                 role="rowgroup"
               >
                 <div
-                  className="grid grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_3.5rem] items-center gap-4 px-4 py-2.5 text-xs font-medium text-kumo-subtle"
+                  className="grid grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_3.5rem] items-center gap-4 px-4 py-2.5 text-sm font-medium text-kumo-subtle"
                   role="row"
                 >
                   <div role="columnheader">Automation</div>

@@ -159,7 +159,9 @@ const COLUMNS = helper.columns([
   }),
   helper.accessor((row) => row.template.updatedAt, {
     cell: ({ getValue }) => (
-      <span className="text-kumo-subtle">{formatDay(getValue())}</span>
+      <span className="text-kumo-subtle tabular-nums">
+        {formatDay(getValue())}
+      </span>
     ),
     header: "Updated",
     id: "updated",

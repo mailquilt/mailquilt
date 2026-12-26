@@ -173,12 +173,14 @@ const SCOPED_COLUMNS = helper.columns([
       return (
         <Link
           aria-label={email}
-          className="rounded-xs font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+          className="inline-flex min-h-6 max-w-full items-center rounded-xs font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
           params={{ contactId: row.original.contact.id }}
           title={email}
           to="/contacts/$contactId"
         >
-          <Breakable value={email} />
+          <span className="min-w-0 truncate max-sm:overflow-visible max-sm:whitespace-normal">
+            <Breakable value={email} />
+          </span>
         </Link>
       );
     },

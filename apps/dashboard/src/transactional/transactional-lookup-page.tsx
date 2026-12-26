@@ -150,7 +150,7 @@ const TransactionalSearchInput = ({
           className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
           maxLength={MAX_CONTACT_SEARCH_LENGTH}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="Search recipient, subject, or trx_ ID…"
+          placeholder="Search recipient, subject, or trx_ ID"
           ref={inputRef}
           type="search"
           value={draft}
@@ -329,7 +329,7 @@ const TransactionalFeedRows = ({
       role="rowgroup"
     >
       <div
-        className="grid grid-cols-[minmax(0,1.4fr)_5.5rem_minmax(0,0.85fr)_5.25rem_1.25rem] items-center gap-3 px-4 py-2.5 text-xs font-medium text-kumo-subtle 2xl:grid-cols-[minmax(0,1.6fr)_6rem_minmax(0,0.9fr)_6rem_1.25rem]"
+        className="grid grid-cols-[minmax(0,1.4fr)_5.5rem_minmax(0,0.85fr)_5.25rem_1.25rem] items-center gap-3 px-4 py-2.5 text-sm font-medium text-kumo-subtle 2xl:grid-cols-[minmax(0,1.6fr)_6rem_minmax(0,0.9fr)_6rem_1.25rem]"
         role="row"
       >
         <div role="columnheader">Recipient &amp; subject</div>

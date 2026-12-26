@@ -1489,7 +1489,7 @@ const MatchingContactsCard = ({
         <div className={preview.isPlaceholderData ? "opacity-60" : undefined}>
           <table className="w-full border-collapse text-left text-sm max-sm:block">
             <thead className="max-sm:hidden">
-              <tr className="border-b border-kumo-hairline bg-kumo-elevated text-xs font-medium text-kumo-subtle">
+              <tr className="border-b border-kumo-hairline bg-kumo-elevated text-sm font-medium text-kumo-subtle">
                 <th className="px-4 py-2.5 font-medium" scope="col">
                   Email
                 </th>
