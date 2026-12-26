@@ -6,12 +6,12 @@ It runs anywhere Docker runs, backed by Postgres with built-in local disk image 
 
 ## Status
 
-**v0.8.1** is Mailquilt's latest open-source release (zero-config local disk image storage with built-in S3 migration, post-v0.8.0 security, database, billing, runtime, and dashboard hardening on top of horizontal scaling with `api`/`worker` runtime split, optional Redis backend, PgBouncer & `compose.cloud.yaml`, async `preparing` snapshotting, and OTLP/Prometheus metrics on Bun 1.5). See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for what comes next.
+**v0.9.0** is Mailquilt's latest open-source release (Phase 2b Wave 1: fast-ack provider webhook queues, SES health polling and bounce-loop preflight, tightened `0.08%`/`2.0%` deliverability guardrails, per-ISP Campaign reports and `List-Id` headers, lifted content limits with a 102 KiB Gmail clip meter and preheader, 50 recipient locales with RTL and customizable legal footers, Signup Form v2 with self-hosted ALTCHA and immutable `consent_artifacts`, per-event NHI bot-click filtering with Verified Human CTR, Automations v2, and Segments v2). See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for what comes next.
 
 What works today:
 
 - First-run setup, which creates the instance admin. Sign-up is invite-only by default, with email verification, magic links, optional Google/GitHub OAuth, password reset, Have I Been Pwned checks, and optional TOTP two-factor sign-in.
-- Organizations with role-based access (`owner`, `admin`, `member`), signed invitations, security event logs, and scoped Bearer API keys (`mq_…`) with a generated OpenAPI 3.1 spec (198 operations).
+- Organizations with role-based access (`owner`, `admin`, `member`), signed invitations, security event logs, and scoped Bearer API keys (`mq_…`) with a generated OpenAPI 3.1 spec (200 operations).
 - Contacts (detail pages, email editing, manual Subscription actions, safe deletion, append-only consent logs, per-Contact GDPR JSON exports, typed custom fields), Lists (detail pages, double opt-in, hosted signup forms), flat Tags with bulk actions, live-SQL Segments (including Event predicates), and Suppressions.
 - Switcher file-export importers for Mailchimp (ZIP/CSV), Kit, Substack, Sendy, listmonk, and standard CSV, plus built-in address checks (MX, throwaway domains, role addresses, signup typo hints) and optional BYO ZeroBounce, MillionVerifier, or Bouncer verification with 90-day result reuse.
 - Sending Domains with live DKIM and DMARC verification, guided Tracking Domain CNAME verification (with 1-click Cloudflare DNS push and Caddy on-demand TLS support), plus native Provider Connections for Amazon SES (1-click CloudFormation + SNS webhooks), Mailgun (US/EU + HMAC webhooks), Postmark (Broadcast/Transactional streams + webhooks), SendGrid (Email API v3 + ECDSA Event Webhooks), and SMTP (one-click presets including Resend, Brevo, Microsoft 365, and Cloudflare Email for transactional sending, synchronous `5xx` bounce classification, optional IMAP DSN/ARF bounce polling with VERP, and signed feedback webhooks).
@@ -20,7 +20,7 @@ What works today:
 - Contact Events API (`evt_…`), Incoming Webhooks (`whk_…`) with HMAC presets (Typeform, Tally, Cal.com, Calendly, custom) and visual JSON-path mapping, priority Transactional Messages API (`trx_…`), and Core Automations (`aut_…`) with an acyclic visual flowchart builder, immutable versions, and Run reporting.
 - Priority `pg-boss` sending queues (`send-transactional`, `send-automation`, `send-campaign-scale`, `send-campaign`) with bounded sliding-window Campaign dispatch (4 batches on the standard lane, 12 on the hosted Scale lane), plus hosted-only Billing Accounts (`bac_…`), Creem billing, monthly send-volume metering, and GDPR DPA/subprocessor pages (completely bypassed when self-hosted).
 
-Next up in Phase 2b (Waves 1–3 leading into Mailquilt Cloud GA `v1.0.0`): tighter deliverability guardrails and fast-ack webhook queues, lifted content limits and recipient i18n/RTL, Signup Form v2 with self-hosted ALTCHA, per-event bot-click filtering, native EU-sovereign and zero-sandbox providers (Lettermint, Scaleway TEM, Sweego, Resend, Brevo), remote OAuth MCP server and CLI, transactional parity and template versioning, and the Agency Multi-Org Suite (SES Tenant Isolation, Multi-Org Health Dashboard, zero-seat client proofing).
+Next up in Phase 2b (Waves 2–3 leading into Mailquilt Cloud GA `v1.0.0`): native EU-sovereign and zero-sandbox providers (Lettermint, Scaleway TEM, Sweego, Resend, Brevo), progressive domain/IP warm-up ramps, remote OAuth MCP server and CLI, transactional parity and template versioning, and the Agency Multi-Org Suite (SES Tenant Isolation, Multi-Org Health Dashboard, zero-seat client proofing).
 
 ## Run it with Docker
 
@@ -29,8 +29,8 @@ You need Docker with Compose. [compose.yaml](compose.yaml) runs the published mu
 Download [compose.yaml](compose.yaml) and create a `.env` file next to it:
 
 ```sh
-# Pin a release tag such as 0.8.1 in production (defaults to latest, Bun JIT;
-# append -aot such as latest-aot / 0.8.1-aot for the experimental low-RAM AOT image)
+# Pin a release tag such as 0.9.0 in production (defaults to latest, Bun JIT;
+# append -aot such as latest-aot / 0.9.0-aot for the experimental low-RAM AOT image)
 MAILQUILT_VERSION=latest
 # At least 32 random characters: openssl rand -base64 32
 AUTH_SECRET=

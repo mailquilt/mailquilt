@@ -99,7 +99,7 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 ## Versions
 
 - Every dependency version is pinned exactly in one `workspaces.catalog` in `package.json`. Upgrades are separate, deliberate changes.
-- Baseline (`v0.8.1`): Effect `4.2.x` (pinned `4.2.1`, with `HttpApi` and SQL modules marked unstable), Drizzle `1.0.0-rc.6`, Better Auth `1.7.x`, TypeScript `7`, Vitest `5`, Bun `1.5.0`.
+- Baseline (`v0.9.0`): Effect `4.2.x` (pinned `4.2.1`, with `HttpApi` and SQL modules marked unstable), Drizzle `1.0.0-rc.6`, Better Auth `1.7.x`, TypeScript `7`, Vitest `5`, Bun `1.5.0`.
 - `minimumReleaseAge` is 7 days (`bunfig.toml`). Exceptions are listed in `minimumReleaseAgeExcludes`, reviewed one by one. The first is `drizzle-orm` (and `drizzle-kit`), because the Effect integration exists only in its newest release candidates.
 
 ## Lessons from the earlier prototypes

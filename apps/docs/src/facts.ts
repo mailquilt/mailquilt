@@ -7,7 +7,7 @@
 export const SITE_URL = "https://mailquilt.com";
 export const GITHUB_REPO_URL = "https://github.com/mailquilt/mailquilt";
 export const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.en.html";
-export const SITE_LAST_MODIFIED = "2026-12-25";
+export const SITE_LAST_MODIFIED = "2026-12-26";
 
 export const SITE_TAGLINE = "Flat-price email marketing on your own Provider.";
 
@@ -723,64 +723,54 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
   {
     columns: [
       {
-        heading: "Migration & Hygiene",
+        heading: "Migration & Deliverability",
         items: [
           "Importers from Mailchimp, Kit, Substack, Sendy & listmonk",
-          "Built-in syntax, MX, disposable & role-address checks",
-          "Sample-first sends & auto-pause on bounce/complaint spikes",
-          "Optional BYO ZeroBounce, MillionVerifier & Bouncer verification",
+          "Built-in + BYO ZeroBounce, MillionVerifier & Bouncer checks",
+          "2.0% / 0.08% auto-pause, per-ISP reports, List-Id & SPF bulk checks",
+          "Fast-ack webhooks, SES health polling & bounce-loop preflight",
         ],
       },
       {
-        heading: "Targeting & Events",
+        heading: "Content, i18n & Consent",
         items: [
-          "Contact & List detail pages, consent logs & GDPR JSON export",
-          "Tags & live SQL-evaluated Segments",
-          "Events API & signed Incoming Webhooks (JSON-path mapping)",
-          "Transactional Messages API with 24-hour idempotency",
+          "Lifted content caps, 102 KiB Gmail clip meter, preheader & Apple lint",
+          "50 recipient locales (4 RTL) & customizable § 5 DDG legal footer",
+          "Signup Form v2, self-hosted ALTCHA & immutable consent_artifacts",
+          "Per-event NHI bot-click classifier & Verified Human CTR",
         ],
       },
       {
-        heading: "Core Automations",
+        heading: "Targeting & Automations v2",
         items: [
-          "Visual builder: send, wait, branch, Tag, update & exit steps",
-          "Triggers: List join, Tag, Event, field, link click & email open",
-          "Honest Apple Mail Privacy Protection open warnings",
-          "Live Suppression & Opt-out check before every send",
+          "Tags & Segments v2 (Events, Campaign activity & Contact dates)",
+          "Events API, signed Incoming Webhooks & Transactional Messages",
+          "Automations v2: event.* merge tags, wait_for_event & Exit Goals",
+          "List subscribe/unsubscribe & A/B split steps with live consent checks",
         ],
       },
       {
-        heading: "Providers & Launch",
+        heading: "Providers & Cloud Billing",
         items: [
           "Native Amazon SES, Mailgun, Postmark & SendGrid with webhooks",
           "SMTP sync 5xx bounces, IMAP DSN/ARF/VERP polling & feedback webhook",
           "Separate Campaigns default & Transactional default badges",
-          "Cloud Billing (Creem, 14-day trial), DPA & Subprocessors",
+          "Cloud Billing (Starter/Pro/Agency/Scale + 1M bursts), DPA & Subprocessors",
         ],
       },
     ],
-    exitBar: "Exit bar: Shipped in v0.2.0 – v0.8.1",
+    exitBar: "Exit bar: Shipped in v0.2.0 – v0.9.0",
     id: "p2",
     number: "2",
     state: "done",
-    statusLabel: "Phase 2 · Shipped (v0.2.0 – v0.8.1)",
+    statusLabel: "Phase 2 & Wave 1 · Shipped (v0.2.0 – v0.9.0)",
     summary:
-      "Everything a switcher relies on is live in v0.8.1: migration importers, built-in and BYO address verification, Tags, Segments, Events, Incoming Webhooks, Transactional Messages, Core Automations, five supported Providers with bounce/complaint tracking, starter Templates and Automation blueprints, Cloud Billing, DPA, and Subprocessors.",
-    tabLabel: "Phase 2 · v0.8",
+      "Everything a switcher relies on is live in v0.9.0: migration importers, five supported Providers with fast-ack bounce/complaint webhooks and SES health/preflight checks, 2.0%/0.08% guardrails and per-ISP reports, lifted content caps with a 102 KiB Gmail clip meter, 50 recipient locales (with RTL), Signup Form v2 with self-hosted ALTCHA and consent_artifacts, Verified Human CTR, Segments v2, Automations v2, Transactional Messages, Cloud Billing, DPA, and Subprocessors.",
+    tabLabel: "Phase 2 · v0.9",
     title: "Replace Sendy, listmonk, Mailchimp & Kit",
   },
   {
     columns: [
-      {
-        heading: "Wave 1 · Anti-switch-back",
-        items: [
-          "2% / 0.08% auto-pause, List-Id, SPF+DKIM & ISP breakdown",
-          "Fast-ack webhook queue, SES health polling & bounce preflight",
-          "Lifted content cap, 102 KiB Gmail clip meter & preheader",
-          "Recipient i18n/RTL, Signup Form v2 + ALTCHA & bot-click filter",
-          "Automation event.* merge tags, Wait-for-Event & Exit Goals",
-        ],
-      },
       {
         heading: "Wave 2 · Providers, AI & API",
         items: [
@@ -806,11 +796,11 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     id: "p2b",
     number: "2b",
     state: "next",
-    statusLabel: "Phase 2b · Building next (v0.9 – v1.0)",
+    statusLabel: "Phase 2b · Building next (v0.10 – v1.0)",
     summary:
-      "Three focused pre-Cloud waves removing Day-1 blockers, adding EU-sovereign providers, MCP/CLI, transactional parity, and Agency multi-org workflows before Mailquilt Cloud opens broadly.",
+      "Wave 1 shipped in v0.9.0; two focused pre-Cloud waves remain — adding EU-sovereign providers, MCP/CLI, transactional parity, and Agency multi-org workflows before Mailquilt Cloud opens broadly.",
     tabLabel: "Phase 2b · Next",
-    title: "Anti-switch-back, integrations & Agency readiness",
+    title: "Integrations, transactional parity & Agency readiness",
   },
   {
     columns: [
