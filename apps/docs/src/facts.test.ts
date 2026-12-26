@@ -150,7 +150,7 @@ describe("marketing cost calculators", () => {
     });
 
     expect(scale6M).toMatchObject({
-      combinedMonthly: 799,
+      combinedMonthly: 849,
       extraBurstBlocks: 0,
       extraCapacityBlocks: 0,
       planMonthly: PRICING.scaleMonthly,
@@ -168,7 +168,7 @@ describe("marketing cost calculators", () => {
     expect(scale20M).toMatchObject({
       extraBurstBlocks: 0,
       extraCapacityBlocks: 1,
-      planMonthly: 349,
+      planMonthly: 399,
       planName: "Mailquilt Scale",
       planTier: "scale",
     });
@@ -197,8 +197,8 @@ describe("marketing cost calculators", () => {
 
     expect(withinIncluded).toMatchObject({
       agencyPlanMonthly: PRICING.agencyMonthly,
-      annualSavings: 10_452,
-      combinedMonthly: 179,
+      annualSavings: 10_212,
+      combinedMonthly: 199,
       contactsLabel: "125k",
       emailsLabel: "500k",
       extraBurstBlocks: 0,
@@ -214,9 +214,9 @@ describe("marketing cost calculators", () => {
     });
 
     expect(tenOrgs).toMatchObject({
-      agencyPlanMonthly: 204,
-      annualSavings: 21_552,
-      combinedMonthly: 304,
+      agencyPlanMonthly: 224,
+      annualSavings: 21_312,
+      combinedMonthly: 324,
       contactsLabel: "250k",
       emailsLabel: "1M",
       extraBurstBlocks: 0,
@@ -232,8 +232,8 @@ describe("marketing cost calculators", () => {
     });
 
     expect(aboveTenMillion).toMatchObject({
-      agencyPlanMonthly: 654,
-      combinedMonthly: 1854,
+      agencyPlanMonthly: 674,
+      combinedMonthly: 1874,
       contactsLabel: "3M",
       emailsK: 12_000,
       emailsLabel: "12M",

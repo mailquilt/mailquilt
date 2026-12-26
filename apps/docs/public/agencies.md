@@ -1,6 +1,6 @@
 # Mailquilt for Agencies
 
-> Isolated customer Organizations under simple flat Cloud pricing ($129/month for 5 Organizations and a 5M shared email pool + $15/month per additional Organization; 14-day free trial, no credit card required, up to 10,000 emails and 2 Organizations).
+> Isolated customer Organizations under simple flat Cloud pricing ($149/month for 5 Organizations and a 5M shared email pool + $15/month per additional Organization; 14-day free trial, no credit card required, up to 10,000 emails and 2 Organizations).
 
 - Canonical agencies page: https://mailquilt.com/agencies
 - Pricing breakdown: https://mailquilt.com/pricing.md
@@ -16,8 +16,8 @@
 
 ## Illustrative Agency Economics
 
-- 5 Organizations averaging 25,000 Contacts each (125,000 total Contacts, 500k emails/month at 4 Campaigns/month) via Amazon SES: $129/month Mailquilt Agency base fee + $50/month combined SES wholesale = **$179/month**, compared to ~$1,050/month across 5 separate per-Contact plans.
-- 10 Organizations averaging 25,000 Contacts each (250,000 total Contacts, 1M emails/month at 4 Campaigns/month) via Amazon SES: $204/month Mailquilt Agency fee ($129 base + 5 extra Orgs × $15) + $100/month combined SES wholesale = **$304/month**, compared to ~$2,100/month across 10 separate per-Contact plans.
+- 5 Organizations averaging 25,000 Contacts each (125,000 total Contacts, 500k emails/month at 4 Campaigns/month) via Amazon SES: $149/month Mailquilt Agency base fee + $50/month combined SES wholesale = **$199/month**, compared to ~$1,050/month across 5 separate per-Contact plans.
+- 10 Organizations averaging 25,000 Contacts each (250,000 total Contacts, 1M emails/month at 4 Campaigns/month) via Amazon SES: $224/month Mailquilt Agency fee ($149 base + 5 extra Orgs × $15) + $100/month combined SES wholesale = **$324/month**, compared to ~$2,100/month across 10 separate per-Contact plans.
 - Above 5M emails/month combined on Cloud, add +$25/month per +1M burst pack (self-serve up to 10M/month) or +$150/month per extra +10M block rather than quietly throttling or charging surprise per-email overages.
 
 ## Shipped in v0.8.1 vs. Planned Roadmap

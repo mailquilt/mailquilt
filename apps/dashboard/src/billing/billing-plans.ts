@@ -78,13 +78,13 @@ const PRO_PLAN: PlanDefinition = {
 const AGENCY_PLAN: PlanDefinition = {
   annualDescription:
     "5 isolated organizations (+$150/year each extra), 5,000,000 emails/month shared pool (+$250/1M or +$1,500/10M)",
-  annualPrice: 1290,
+  annualPrice: 1490,
   id: "agency",
   includedOrganizations: 5,
   includedSends: 5_000_000,
   monthlyDescription:
     "5 isolated organizations (+$15/month each extra), 5,000,000 emails/month shared pool (+$25/1M or +$150/10M)",
-  monthlyPrice: 129,
+  monthlyPrice: 149,
   name: "Agency",
   perOrganizationSends: null,
 };
@@ -92,13 +92,13 @@ const AGENCY_PLAN: PlanDefinition = {
 const SCALE_PLAN: PlanDefinition = {
   annualDescription:
     "3 organizations (+$150/year each extra), priority throughput, up to 10,000,000 emails/month (+$1,500/year per 10M block)",
-  annualPrice: 1990,
+  annualPrice: 2490,
   id: "scale",
   includedOrganizations: 3,
   includedSends: 10_000_000,
   monthlyDescription:
     "3 organizations (+$15/month each extra), priority throughput, up to 10,000,000 emails/month (+$150/month per 10M block)",
-  monthlyPrice: 199,
+  monthlyPrice: 249,
   name: "Scale",
   perOrganizationSends: null,
 };
@@ -236,7 +236,7 @@ export const intervalLabel = (interval: BillingInterval) =>
 /** Display label for a hosted billing status. */
 export const statusLabel = (status: BillingStatus) => STATUS_LABELS[status];
 
-/** Formats a USD amount with grouping commas, e.g. `"$1,990"`. */
+/** Formats a USD amount with grouping commas, e.g. `"$2,490"`. */
 export const formatUsd = (amount: number) => `$${formatCount(amount)}`;
 
 /** Formats a plan's base price for the selected billing cadence. */

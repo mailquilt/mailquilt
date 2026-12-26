@@ -147,8 +147,8 @@ describe("marketing DOM widgets", () => {
       </div>
       <span data-plan-price="starter">$19</span>
       <span data-plan-price="pro">$49</span>
-      <span data-plan-price="scale">$199</span>
-      <span data-plan-price="agency">$129</span>
+      <span data-plan-price="scale">$249</span>
+      <span data-plan-price="agency">$149</span>
       <section data-pr-calc>
         <div data-r-live></div>
         <span data-r-total-val>$89</span>
@@ -168,11 +168,11 @@ describe("marketing DOM widgets", () => {
       starter: document.querySelector('[data-plan-price="starter"]')
         ?.textContent,
     }).toStrictEqual({
-      agency: "$108",
+      agency: "$124",
       pro: "$41",
       receiptLive: "",
       receiptTotal: "$81",
-      scale: "$166",
+      scale: "$208",
       starter: "$16",
     });
     expect(
@@ -234,7 +234,7 @@ describe("marketing DOM widgets", () => {
     }).toStrictEqual({
       emails: "6M emails / mo",
       extraBlockHidden: true,
-      planAmt: "$199",
+      planAmt: "$249",
       planName: "Mailquilt Scale",
       scaleNoteHidden: false,
     });
@@ -297,7 +297,7 @@ describe("marketing DOM widgets", () => {
     }).toStrictEqual({
       badge: "30 Orgs",
       extraBlockHidden: false,
-      fee: "$654 Agency fee ($129 base + 25 extra × $15 + 1 extra 10M block × $150)",
+      fee: "$674 Agency fee ($149 base + 25 extra × $15 + 1 extra 10M block × $150)",
     });
 
     setRangeInput('[data-slider-input="ag-orgs"]', "1", "input");
@@ -323,9 +323,9 @@ describe("marketing DOM widgets", () => {
       perOrg: document.querySelector("[data-ag-per-org]")?.textContent,
       total: document.querySelector("[data-ag-total]")?.textContent,
     }).toStrictEqual({
-      fee: "$170/mo Agency fee billed annually ($2,040/yr)",
-      perOrg: "($17/Org/mo)",
-      total: "$270",
+      fee: "$187/mo Agency fee billed annually ($2,240/yr)",
+      perOrg: "($19/Org/mo)",
+      total: "$287",
     });
 
     setRangeInput('[data-slider-input="ag-orgs"]', "30", "input");

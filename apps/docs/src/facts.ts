@@ -52,13 +52,13 @@ export const parseHttpsUrl = (
 
 export const PRICING = {
   agencyAnnualExtraOrgYearly: 150,
-  agencyAnnualMonthly: 108,
-  agencyAnnualYearly: 1290,
+  agencyAnnualMonthly: 124,
+  agencyAnnualYearly: 1490,
   agencyExtraOrgMonthly: 15,
   agencyIncludedOrgs: 5,
   agencyMaxMonthlyEmails: 5_000_000,
   agencyMaxMonthlyLabel: "5M emails/month",
-  agencyMonthly: 129,
+  agencyMonthly: 149,
   annualMonthsFree: 2,
   betaMonthlyPrice: 0,
   eeAgencyYearly: 1499,
@@ -78,8 +78,8 @@ export const PRICING = {
   proMaxMonthlyLabel: "1M emails/month",
   proMonthly: 49,
   rawEventRetentionMonths: 13,
-  scaleAnnualMonthly: 166,
-  scaleAnnualYearly: 1990,
+  scaleAnnualMonthly: 208,
+  scaleAnnualYearly: 2490,
   scaleExtraBlockAnnualYearly: 1500,
   scaleExtraBlockEmails: 10_000_000,
   scaleExtraBlockLabel: "10M emails/month",
@@ -87,7 +87,7 @@ export const PRICING = {
   scaleIncludedOrgs: 3,
   scaleMaxMonthlyEmails: 10_000_000,
   scaleMaxMonthlyLabel: "10M emails/month",
-  scaleMonthly: 199,
+  scaleMonthly: 249,
   starterAnnualMonthly: 16,
   starterAnnualYearly: 190,
   starterIncludedOrgs: 1,
@@ -546,7 +546,7 @@ export const PRICING_FAQS = [
   },
   {
     answer:
-      "Never. Every plan includes unlimited Contacts and zero per-email markup. Starter ($19/mo) covers up to 100k emails/month, Pro ($49/mo) covers up to 1M emails/month (+$25/mo per +1M burst pack), Agency ($129/mo) covers 5M emails/month pooled across 5 Organizations, and Scale ($199/mo) covers up to 10M emails/month (+$150/mo per extra 10M block) — with advance alerts and a 10% soft buffer instead of surprise overage fees.",
+      "Never. Every plan includes unlimited Contacts and zero per-email markup. Starter ($19/mo) covers up to 100k emails/month, Pro ($49/mo) covers up to 1M emails/month (+$25/mo per +1M burst pack), Agency ($149/mo) covers 5M emails/month pooled across 5 Organizations, and Scale ($249/mo) covers up to 10M emails/month (+$150/mo per extra 10M block) — with advance alerts and a 10% soft buffer instead of surprise overage fees.",
     question: "Is there a Contact limit or surprise overage fee?",
   },
   {
@@ -620,7 +620,7 @@ export const CLOUD_VS_SELF_HOST_ROWS: readonly CloudVsSelfHostRow[] = [
   },
   {
     cloud:
-      "Starter $19/mo (100k), Pro $49/mo (1M, 2 Orgs), Agency $129/mo (5M pool, 5 Orgs), Scale $199/mo (10M, 3 Orgs); 14-day trial",
+      "Starter $19/mo (100k), Pro $49/mo (1M, 2 Orgs), Agency $149/mo (5M pool, 5 Orgs), Scale $249/mo (10M, 3 Orgs); 14-day trial",
     label: "Pricing & send limits",
     selfHosted: "$0 — no Mailquilt send caps or contact limits",
   },

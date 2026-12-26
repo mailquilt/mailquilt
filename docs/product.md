@@ -71,8 +71,8 @@ All hosted plans run on one horizontally scalable multi-tenant Cloud (high-volum
 | --- | --- | --- | --- |
 | **Starter** | **$19/mo** | **$190/yr** (~$16/mo) | **1 Organization**, unlimited Contacts & Members, up to **100,000 emails/month**, every core feature |
 | **Pro** | **$49/mo** | **$490/yr** (~$41/mo) | **2 Organizations** (+$15/mo each extra), unlimited Contacts & Members, up to **1M emails/month**, optional **+1M burst packs** (+$25/mo each) |
-| **Agency** | **$129/mo** | **$1,290/yr** (~$108/mo) | **5 isolated Organizations** (+$15/mo each extra), unlimited Contacts & Members, **5M emails/month shared pool** (+$25/mo per +1M burst or +$150/mo per +10M block), white-label in Phase 4 |
-| **Scale** | **$199/mo** | **$1,990/yr** (~$166/mo) | **3 Organizations** (+$15/mo each extra), unlimited Contacts & Members, up to **10M emails/month**, priority send throughput, then **+$150/mo per additional 10M emails/month** (20M: $349 · 50M: $799 · 100M: $1,549) |
+| **Agency** | **$149/mo** | **$1,490/yr** (~$124/mo) | **5 isolated Organizations** (+$15/mo each extra), unlimited Contacts & Members, **5M emails/month shared pool** (+$25/mo per +1M burst or +$150/mo per +10M block), white-label in Phase 4 |
+| **Scale** | **$249/mo** | **$2,490/yr** (~$208/mo) | **3 Organizations** (+$15/mo each extra), unlimited Contacts & Members, up to **10M emails/month**, priority send throughput, then **+$150/mo per additional 10M emails/month** (20M: $399 · 50M: $849 · 100M: $1,599) |
 
 - Annual billing gets 2 months free (`10 × monthly`).
 - 14-day cardless trial (up to 10,000 emails and 2 Organizations, plus a one-time 7-day extension before first send). No free hosted tier, because self-hosting is the free tier.
@@ -87,8 +87,8 @@ All hosted plans run on one horizontally scalable multi-tenant Cloud (high-volum
 - **Core: AGPL-3.0.** Anyone may use, modify and self-host it, including commercially. Anyone who modifies it and offers it to others over a network must share their changes under AGPL.
 - **Self-hosting the full core needs no license key.**
 - **`ee/` folder: commercial license (P4).** It covers white-label, SSO/SAML, the full audit log, advanced roles, the approval workflow, and priority support.
-  - Business license: **$599 a year per instance** (up to 3 Organizations), **$1,499 a year for agencies** (up to 15 Organizations, +$75/yr per extra Organization), or **Enterprise VPC + AGPL Commercial Exemption starting at $4,999 a year** (for high-volume self-hosters needing `ee/`, priority support SLA, or commercial AGPL exemption). Annual, because updates and support cost money every year.
-  - Keys are issued and checked through the Merchant of Record, with a generous offline grace period.
+  - Business license: **$599 a year per instance** (up to 3 Organizations), **$1,499 a year for agencies** (up to 15 Organizations, +$75/yr per extra Organization), **Enterprise VPC starting at $4,999 a year** (internal deployment, `ee/`, priority support SLA, and internal AGPL waiver), or separate **Commercial OEM / SaaS redistribution licensing** (custom pricing starting at $10,000 a year for vendors embedding Mailquilt into their own commercial product). Annual, because updates and support cost money every year.
+  - Keys are issued as offline signed license keys through the Merchant of Record with graceful degradation (no phone-home required, and core sending never stops if a key expires).
 - **CLA:** contributors keep their copyright but grant Mailquilt the right to relicense their contributions. It's enforced by the CLA Assistant bot on every pull request, and it keeps an AGPL exemption available to sell later.
 - **Trademark:** no registration for now. `TRADEMARK.md` ships at launch (forks must rename; the name and logo aren't covered by AGPL). Filing in India (classes 9 and 42, about ₹9,000) is optional once hosted earns money. Other countries only if revenue there justifies it.
 

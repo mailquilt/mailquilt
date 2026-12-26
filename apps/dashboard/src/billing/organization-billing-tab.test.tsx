@@ -220,10 +220,10 @@ describe("Organization Billing tab", () => {
         ?.textContent,
       annualExtraVolume: screen.getByText(/\+\$1,500\/year per 10M block/u)
         .textContent,
-      annualScale: screen.getByText("$1,990/year").textContent,
+      annualScale: screen.getByText("$2,490/year").textContent,
       monthlyPrices,
     }).toMatchObject({
-      annualScale: "$1,990/year",
+      annualScale: "$2,490/year",
       monthlyPrices: { pro: "$49/month", starter: "$19/month" },
     });
 
@@ -298,7 +298,7 @@ describe("Organization Billing tab", () => {
 
     const planRegion = await screen.findByRole("region", { name: "Plan" });
 
-    expect(within(planRegion).getByText("$204/month")).toBeDefined();
+    expect(within(planRegion).getByText("$224/month")).toBeDefined();
     expect(planRegion.textContent).toContain(
       "10 of 10 included (5 base + 5 extra)"
     );
@@ -721,7 +721,7 @@ describe("Organization Billing tab", () => {
       name: "Change plan",
     });
 
-    expect(within(planDialog).getByText("$204/month")).toBeDefined();
+    expect(within(planDialog).getByText("$224/month")).toBeDefined();
     expect(planDialog.textContent).toContain("5 extra organizations");
   });
 
@@ -764,8 +764,8 @@ describe("Organization Billing tab", () => {
     });
 
     expect(reactivateRegion.textContent).toContain("Checkout total");
-    expect(reactivateRegion.textContent).toContain("$129/month");
-    expect(reactivateRegion.textContent).not.toContain("$309/month");
+    expect(reactivateRegion.textContent).toContain("$149/month");
+    expect(reactivateRegion.textContent).not.toContain("$329/month");
     expect(reactivateRegion.textContent).toMatch(
       /1 organization stays read-only after checkout.*above the 5-organization Agency base limit will remain read-only/u
     );
@@ -829,12 +829,12 @@ describe("Organization Billing tab", () => {
     expect({
       hasBetaAllowance,
       hasCheckoutTotal: dialog.textContent?.includes("Checkout total") ?? false,
-      hasOldTotal: dialog.textContent?.includes("$309/month") ?? false,
+      hasOldTotal: dialog.textContent?.includes("$329/month") ?? false,
       hasReadOnlyWarning:
         /1 organization stays read-only after checkout.*above the 5-organization Agency base limit will stay read-only/u.test(
           dialog.textContent ?? ""
         ),
-      monthlyPriceCount: within(dialog).getAllByText("$129/month").length,
+      monthlyPriceCount: within(dialog).getAllByText("$149/month").length,
     }).toStrictEqual({
       hasBetaAllowance: true,
       hasCheckoutTotal: true,
