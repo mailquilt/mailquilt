@@ -321,6 +321,38 @@ const SimulationV2Options = ({
   const eventPropsLabelId = useId();
   const eventPropsErrorId = useId();
 
+  const handleWaitOutcomeKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    defaultNext: "matched" | "timeout"
+  ) => {
+    if (
+      event.key !== "ArrowLeft" &&
+      event.key !== "ArrowRight" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    const tablist = event.currentTarget.closest('[role="tablist"]');
+
+    const tabs = [
+      ...(tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []),
+    ];
+
+    let nextOutcome: "matched" | "timeout" = defaultNext;
+
+    if (event.key === "Home") {
+      nextOutcome = "timeout";
+    } else if (event.key === "End") {
+      nextOutcome = "matched";
+    }
+
+    onWaitForEventOutcomeChange(nextOutcome);
+    tabs[nextOutcome === "timeout" ? 0 : 1]?.focus();
+  };
+
   return (
     <>
       {showEventPropsInput ? (
@@ -372,19 +404,22 @@ const SimulationV2Options = ({
       {hasWaitForEvent || hasGoal ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-kumo-hairline bg-kumo-elevated px-3 py-2.5">
           {hasWaitForEvent ? (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
               <span className="text-xs font-medium text-kumo-strong">
                 Wait for event:
               </span>
               <div
                 aria-label="Simulated wait for event path"
-                className="mq-auto-tabs h-8"
+                className="mq-auto-tabs h-8 max-sm:h-11 pointer-coarse:h-11"
                 role="tablist"
               >
                 <button
                   aria-selected={waitForEventOutcome === "timeout"}
                   className="mq-auto-tab h-full!"
                   onClick={() => onWaitForEventOutcomeChange("timeout")}
+                  onKeyDown={(event) =>
+                    handleWaitOutcomeKeyDown(event, "matched")
+                  }
                   role="tab"
                   tabIndex={waitForEventOutcome === "timeout" ? 0 : -1}
                   type="button"
@@ -395,6 +430,9 @@ const SimulationV2Options = ({
                   aria-selected={waitForEventOutcome === "matched"}
                   className="mq-auto-tab h-full!"
                   onClick={() => onWaitForEventOutcomeChange("matched")}
+                  onKeyDown={(event) =>
+                    handleWaitOutcomeKeyDown(event, "timeout")
+                  }
                   role="tab"
                   tabIndex={waitForEventOutcome === "matched" ? 0 : -1}
                   type="button"
@@ -406,7 +444,7 @@ const SimulationV2Options = ({
           ) : null}
 
           {hasGoal ? (
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 max-sm:w-full max-sm:justify-between">
               <span className="text-xs font-medium text-kumo-strong">
                 Simulate goal event occurring
               </span>
@@ -481,12 +519,12 @@ const SimulationVersionTabs = ({
       <span className="text-base font-medium text-kumo-strong">Version</span>
       <div
         aria-label="Simulation version"
-        className="mq-auto-tabs h-9"
+        className="mq-auto-tabs h-9 max-sm:grid max-sm:h-11 max-sm:w-full max-sm:grid-cols-2 pointer-coarse:h-11"
         role="tablist"
       >
         <button
           aria-selected={effectiveVersion === "draft"}
-          className="mq-auto-tab h-full!"
+          className="mq-auto-tab h-full! max-sm:w-full"
           onClick={() => onVersionChange("draft")}
           onKeyDown={(event) => handleKeyDown(event, "live")}
           role="tab"
@@ -497,7 +535,7 @@ const SimulationVersionTabs = ({
         </button>
         <button
           aria-selected={effectiveVersion === "live"}
-          className="mq-auto-tab h-full!"
+          className="mq-auto-tab h-full! max-sm:w-full"
           onClick={() => onVersionChange("live")}
           onKeyDown={(event) => handleKeyDown(event, "draft")}
           role="tab"

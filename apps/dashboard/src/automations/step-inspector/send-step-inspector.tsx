@@ -237,7 +237,7 @@ const SendStepProviderAndTracking = ({
               Track link clicks
             </p>
             <p className="text-xs text-kumo-subtle">
-              Required for downstream click branch steps.
+              Required for downstream click branch and wait steps.
             </p>
           </div>
           <Switch
@@ -251,8 +251,9 @@ const SendStepProviderAndTracking = ({
         </div>
         {!step.trackClicks && dependentBranches.clicks ? (
           <p className="text-xs text-kumo-danger" role="alert">
-            A downstream branch checks clicks on this email and will always take
-            the No path while click tracking is off.
+            A downstream branch or wait step checks clicks on this email and
+            will always take the No or Timed out path while click tracking is
+            off.
           </p>
         ) : null}
       </div>
@@ -275,8 +276,8 @@ const SendStepProviderAndTracking = ({
         </div>
         {!step.trackOpens && dependentBranches.opens ? (
           <p className="text-xs text-kumo-danger" role="alert">
-            A downstream branch checks opens on this email and will always take
-            the No path while open tracking is off.
+            A downstream branch or wait step checks opens on this email and will
+            always take the No or Timed out path while open tracking is off.
           </p>
         ) : null}
       </div>

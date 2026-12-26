@@ -16,7 +16,7 @@ import type {
   EventPropertyFilter,
 } from "@repo/domain";
 import { Option, Predicate, Schema } from "effect";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import { LabeledSelect } from "../../audience/labeled-select.tsx";
 import { SquareChip } from "../../brand/quilt-block.tsx";
@@ -592,6 +592,11 @@ export const WaitForEventStepInspectorBody = ({
   );
 
   const [timeoutText, setTimeoutText] = useState(String(step.timeout.amount));
+
+  const [timeoutUnit, setTimeoutUnit] = useState<"days" | "hours" | "minutes">(
+    step.timeout.unit
+  );
+
   const [eventError, setEventError] = useState<string | undefined>();
   const [urlError, setUrlError] = useState<string | undefined>();
   const [filterError, setFilterError] = useState<string | undefined>();
@@ -825,12 +830,12 @@ export const WaitForEventStepInspectorBody = ({
             className={`${INPUT_CLASS} tabular-nums ${timeoutError === undefined ? "" : "!ring-kumo-danger"}`}
             disabled={readOnly}
             id={timeoutAmountId}
-            max={MAX_WAIT_DURATION_BY_UNIT[step.timeout.unit]}
+            max={MAX_WAIT_DURATION_BY_UNIT[timeoutUnit]}
             min={1}
             onChange={(event) => {
               const raw = event.target.value;
               setTimeoutText(raw);
-              const checked = validateTimeoutDuration(raw, step.timeout.unit);
+              const checked = validateTimeoutDuration(raw, timeoutUnit);
 
               if (!checked.ok) {
                 setTimeoutError(checked.error);
@@ -842,8 +847,9 @@ export const WaitForEventStepInspectorBody = ({
               onChange({
                 ...step,
                 timeout: {
-                  ...step.timeout,
                   amount: checked.amount,
+                  kind: "duration",
+                  unit: timeoutUnit,
                 },
               });
             }}
@@ -857,6 +863,8 @@ export const WaitForEventStepInspectorBody = ({
             items={WAIT_UNIT_ITEMS}
             onValueChange={(value) => {
               if (Predicate.isString(value) && isWaitUnit(value)) {
+                setTimeoutUnit(value);
+
                 const checked = validateTimeoutDuration(timeoutText, value);
 
                 if (!checked.ok) {
@@ -876,7 +884,7 @@ export const WaitForEventStepInspectorBody = ({
                 });
               }
             }}
-            value={step.timeout.unit}
+            value={timeoutUnit}
           >
             {WAIT_UNITS.map((unit) => (
               <LabeledSelect.Option key={unit.value} value={unit.value}>
@@ -1122,6 +1130,15 @@ export const AbSplitStepInspectorBody = ({
   );
 };
 
+let nextGoalRowId = 1;
+
+const allocateGoalRowId = () => {
+  const id = nextGoalRowId;
+  nextGoalRowId += 1;
+
+  return id;
+};
+
 const GoalConditionRow = ({
   canRemove,
   condition,
@@ -1131,15 +1148,17 @@ const GoalConditionRow = ({
   onErrorChange,
   onRemove,
   readOnly,
+  rowId,
 }: {
   readonly canRemove: boolean;
   readonly condition: AutomationGoalCondition;
   readonly eventSuggestions: readonly string[];
   readonly index: number;
   readonly onChange: (next: AutomationGoalCondition) => void;
-  readonly onErrorChange: (message: string | undefined) => void;
+  readonly onErrorChange: (rowId: number, message: string | undefined) => void;
   readonly onRemove: () => void;
   readonly readOnly: boolean;
+  readonly rowId: number;
 }) => {
   const inputId = useId();
   const labelId = useId();
@@ -1149,8 +1168,8 @@ const GoalConditionRow = ({
   const [filterError, setFilterError] = useState<string | undefined>();
 
   useEffect(() => {
-    onErrorChange(nameError ?? filterError);
-  }, [filterError, nameError, onErrorChange]);
+    onErrorChange(rowId, nameError ?? filterError);
+  }, [filterError, nameError, onErrorChange, rowId]);
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-kumo-hairline bg-kumo-elevated p-3">
@@ -1252,13 +1271,53 @@ export const GoalInspectorBody = ({
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
 }) => {
+  const conditionCount = goal?.conditions.length ?? 0;
+
+  const [rowIds, setRowIds] = useState<readonly number[]>(() =>
+    Array.from({ length: conditionCount }, allocateGoalRowId)
+  );
+
   const [rowErrors, setRowErrors] = useState<
     Readonly<Record<number, string | undefined>>
   >({});
 
+  if (rowIds.length !== conditionCount) {
+    if (conditionCount === 0) {
+      setRowIds([]);
+      setRowErrors({});
+    } else if (rowIds.length < conditionCount) {
+      setRowIds([
+        ...rowIds,
+        ...Array.from(
+          { length: conditionCount - rowIds.length },
+          allocateGoalRowId
+        ),
+      ]);
+    } else {
+      const kept = rowIds.slice(0, conditionCount);
+      const keptSet = new Set(kept);
+
+      setRowIds(kept);
+      setRowErrors((prev) =>
+        Object.fromEntries(
+          Object.entries(prev).filter(([key]) => keptSet.has(Number(key)))
+        )
+      );
+    }
+  }
+
   const eventSuggestions = useMemo(
     () => eventNames.map((entry) => String(entry.name)),
     [eventNames]
+  );
+
+  const handleRowErrorChange = useCallback(
+    (rowId: number, message: string | undefined) => {
+      setRowErrors((prev) =>
+        prev[rowId] === message ? prev : { ...prev, [rowId]: message }
+      );
+    },
+    []
   );
 
   useEffect(() => {
@@ -1268,12 +1327,14 @@ export const GoalInspectorBody = ({
       return;
     }
 
-    const firstError = Object.values(rowErrors).find(
-      (msg) => msg !== undefined
-    );
+    const activeIds = new Set(rowIds);
+
+    const firstError = Object.entries(rowErrors).find(
+      ([key, msg]) => activeIds.has(Number(key)) && msg !== undefined
+    )?.[1];
 
     onValidationErrorChange(firstError ?? null);
-  }, [goal, onValidationErrorChange, rowErrors]);
+  }, [goal, onValidationErrorChange, rowErrors, rowIds]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -1295,6 +1356,7 @@ export const GoalInspectorBody = ({
             setRowErrors({});
 
             if (checked) {
+              setRowIds([allocateGoalRowId()]);
               onChange({
                 conditions: [
                   {
@@ -1305,6 +1367,7 @@ export const GoalInspectorBody = ({
                 ],
               });
             } else {
+              setRowIds([]);
               onChange(null);
             }
           }}
@@ -1320,39 +1383,51 @@ export const GoalInspectorBody = ({
         </p>
       ) : (
         <div className="flex flex-col gap-3">
-          {goal.conditions.map((condition, index) => (
-            <GoalConditionRow
-              canRemove={goal.conditions.length > 1}
-              condition={condition}
-              eventSuggestions={eventSuggestions}
-              index={index}
-              key={`${index}:${condition.eventName}`}
-              onChange={(nextCond) => {
-                const nextConditions = goal.conditions.map((item, idx) =>
-                  idx === index ? nextCond : item
-                );
+          {goal.conditions.map((condition, index) => {
+            const rowId = rowIds[index];
 
-                onChange({ conditions: nextConditions });
-              }}
-              onErrorChange={(message) => {
-                setRowErrors((prev) =>
-                  prev[index] === message ? prev : { ...prev, [index]: message }
-                );
-              }}
-              onRemove={() => {
-                setRowErrors({});
+            if (rowId === undefined) {
+              return null;
+            }
 
-                const remaining = goal.conditions.filter(
-                  (_item, idx) => idx !== index
-                );
+            return (
+              <GoalConditionRow
+                canRemove={goal.conditions.length > 1}
+                condition={condition}
+                eventSuggestions={eventSuggestions}
+                index={index}
+                key={rowId}
+                onChange={(nextCond) => {
+                  const nextConditions = goal.conditions.map((item, idx) =>
+                    idx === index ? nextCond : item
+                  );
 
-                onChange(
-                  remaining.length === 0 ? null : { conditions: remaining }
-                );
-              }}
-              readOnly={readOnly}
-            />
-          ))}
+                  onChange({ conditions: nextConditions });
+                }}
+                onErrorChange={handleRowErrorChange}
+                onRemove={() => {
+                  setRowIds((prev) => prev.filter((id) => id !== rowId));
+                  setRowErrors((prev) =>
+                    Object.fromEntries(
+                      Object.entries(prev).filter(
+                        ([key]) => Number(key) !== rowId
+                      )
+                    )
+                  );
+
+                  const remaining = goal.conditions.filter(
+                    (_item, idx) => idx !== index
+                  );
+
+                  onChange(
+                    remaining.length === 0 ? null : { conditions: remaining }
+                  );
+                }}
+                readOnly={readOnly}
+                rowId={rowId}
+              />
+            );
+          })}
 
           {!readOnly &&
           goal.conditions.length < MAX_AUTOMATION_GOAL_CONDITIONS ? (
@@ -1360,6 +1435,7 @@ export const GoalInspectorBody = ({
               className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
               icon={PlusIcon}
               onClick={() => {
+                setRowIds((prev) => [...prev, allocateGoalRowId()]);
                 onChange({
                   conditions: [
                     ...goal.conditions,

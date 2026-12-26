@@ -430,6 +430,16 @@ const simulateListActionStep = (
     } satisfies typeof AutomationSimulationStep.Type;
   }
 
+  if (currentStatus === "pending") {
+    return {
+      detail: "Subscription is already pending confirmation.",
+      kind: "add_to_list",
+      outcome: "would-apply",
+      stepId: step.id,
+      title: "Add to list",
+    } satisfies typeof AutomationSimulationStep.Type;
+  }
+
   if (listInfo?.doubleOptIn === true) {
     state.subscriptionStatuses.set(step.listId, "pending");
 

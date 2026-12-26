@@ -23,7 +23,7 @@ import {
 } from "@repo/domain";
 import { and, eq, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, Option } from "effect";
 import type { SecureRandom } from "effect/crypto";
 
 import {
@@ -347,6 +347,21 @@ export const makeV2StepMethods = (deps: {
             Effect.gen(function* enterWaitForEventTx() {
               const organization = yield* currentOrganizationId;
 
+              // WARNING: lock Contact FOR KEY SHARE before automation_runs FOR UPDATE (matching ContactsLive.remove and recordSendStepSent) so inserting into automation_run_waits cannot AB-BA deadlock or hit an unhandled FK error when the Contact is deleted concurrently.
+              const { rows: contactRows } = yield* db
+                .execute<{ readonly id: string }>(sql`
+                  select id
+                  from contacts
+                  where organization_id = ${organization}
+                    and id = ${input.contactId}
+                  for key share
+                `)
+                .pipe(Effect.orDie);
+
+              if (contactRows.length === 0) {
+                return { _tag: "noop" } satisfies EnterWaitForEventResult;
+              }
+
               const { rows } = yield* db
                 .execute<{
                   readonly current_step_id: string | null;
@@ -401,6 +416,7 @@ export const makeV2StepMethods = (deps: {
               ) {
                 targetStepId = input.condition.stepId;
 
+                // WARNING: lock the delivery row FOR NO KEY UPDATE after contacts (FOR KEY SHARE) and automation_runs (FOR UPDATE) to serialize against concurrent tracking updates (closing the lost-wakeup window) and delivery_id backfill without lock upgrades.
                 const { rows: deliveryRows } = yield* db
                   .execute<{
                     readonly delivery_id: string | null;
@@ -421,6 +437,7 @@ export const makeV2StepMethods = (deps: {
                       and step_id = ${input.condition.stepId}
                       and contact_id = ${input.contactId}
                     limit 1
+                    for no key update
                   `)
                   .pipe(Effect.orDie);
 
@@ -787,12 +804,24 @@ export const makeV2StepMethods = (deps: {
         }[] = [];
 
         for (const row of candidateRows) {
-          const decodedFilter =
-            row.property_filter === null || row.property_filter === undefined
-              ? null
-              : yield* decodeEventPropertyFilter(row.property_filter).pipe(
-                  Effect.orElseSucceed(() => null)
-                );
+          let decodedFilter: Effect.Success<
+            ReturnType<typeof decodeEventPropertyFilter>
+          > | null = null;
+
+          if (
+            row.property_filter !== null &&
+            row.property_filter !== undefined
+          ) {
+            const parsedFilter = yield* decodeEventPropertyFilter(
+              row.property_filter
+            ).pipe(Effect.option);
+
+            if (Option.isNone(parsedFilter)) {
+              continue;
+            }
+
+            decodedFilter = parsedFilter.value;
+          }
 
           if (
             matchesEventPropertyFilter(decodedFilter, signal.eventProperties)

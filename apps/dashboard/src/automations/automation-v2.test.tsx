@@ -446,4 +446,187 @@ describe("Automations v2 dashboard UI", () => {
       })
     );
   });
+
+  it("keeps focus while typing Goal event names and preserves remaining row errors when removing row 0", async () => {
+    setupV2Handlers();
+    renderWithOrganizations(<DetailHarness />);
+
+    await screen.findByRole("heading", { name: "Checkout recovery v2" });
+    fireEvent.click(screen.getByRole("button", { name: /^Goal/u }));
+
+    await screen.findByRole("heading", { name: "Exit-on-event goal" });
+
+    const firstInput = screen.getByLabelText<HTMLInputElement>("Event name");
+    firstInput.focus();
+    expect(document.activeElement).toBe(firstInput);
+
+    for (const nextValue of ["p", "pa", "pai", "paid"]) {
+      fireEvent.change(firstInput, { target: { value: nextValue } });
+    }
+
+    expect({
+      focused: document.activeElement === firstInput,
+      value: firstInput.value,
+    }).toStrictEqual({ focused: true, value: "paid" });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add another goal event" })
+    );
+
+    const inputs = screen.getAllByLabelText<HTMLInputElement>("Event name");
+    const [, secondInput] = inputs;
+
+    expect(inputs).toHaveLength(2);
+
+    if (secondInput !== undefined) {
+      fireEvent.change(secondInput, { target: { value: "INVALID!" } });
+    }
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove goal event 1" })
+    );
+
+    const remainingInputs =
+      screen.getAllByLabelText<HTMLInputElement>("Event name");
+
+    expect({
+      alertVisible:
+        screen.queryByText(
+          "Use lowercase letters, numbers, dots, underscores, or hyphens."
+        ) !== null,
+      ariaInvalid: remainingInputs[0]?.getAttribute("aria-invalid"),
+      count: remainingInputs.length,
+      value: remainingInputs[0]?.value,
+    }).toStrictEqual({
+      alertVisible: true,
+      ariaInvalid: "true",
+      count: 1,
+      value: "INVALID!",
+    });
+  });
+
+  it("supports WAI-ARIA keyboard navigation on Wait for event simulation path tabs", async () => {
+    setupV2Handlers();
+    renderWithOrganizations(<DetailHarness />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Simulate" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Simulate with a contact",
+    });
+
+    const tablist = within(dialog).getByRole("tablist", {
+      name: "Simulated wait for event path",
+    });
+
+    const timedOutTab = within(tablist).getByRole("tab", { name: "Timed out" });
+    const matchedTab = within(tablist).getByRole("tab", { name: "Matched" });
+
+    const activeTabName = () => {
+      if (document.activeElement === matchedTab) {
+        return "matched";
+      }
+
+      return document.activeElement === timedOutTab ? "timeout" : "other";
+    };
+
+    const tabSnapshot = () => ({
+      active: activeTabName(),
+      matchedSelected: matchedTab.getAttribute("aria-selected"),
+      timedOutSelected: timedOutTab.getAttribute("aria-selected"),
+    });
+
+    timedOutTab.focus();
+    const initial = tabSnapshot();
+
+    fireEvent.keyDown(timedOutTab, { key: "ArrowRight" });
+    const afterRight = tabSnapshot();
+
+    fireEvent.keyDown(matchedTab, { key: "ArrowLeft" });
+    const afterLeft = tabSnapshot();
+
+    fireEvent.keyDown(timedOutTab, { key: "End" });
+    const afterEnd = tabSnapshot();
+
+    fireEvent.keyDown(matchedTab, { key: "Home" });
+    const afterHome = tabSnapshot();
+
+    expect({
+      afterEnd,
+      afterHome,
+      afterLeft,
+      afterRight,
+      initial,
+    }).toStrictEqual({
+      afterEnd: {
+        active: "matched",
+        matchedSelected: "true",
+        timedOutSelected: "false",
+      },
+      afterHome: {
+        active: "timeout",
+        matchedSelected: "false",
+        timedOutSelected: "true",
+      },
+      afterLeft: {
+        active: "timeout",
+        matchedSelected: "false",
+        timedOutSelected: "true",
+      },
+      afterRight: {
+        active: "matched",
+        matchedSelected: "true",
+        timedOutSelected: "false",
+      },
+      initial: {
+        active: "timeout",
+        matchedSelected: "false",
+        timedOutSelected: "true",
+      },
+    });
+  });
+
+  it("keeps selected timeout unit in WaitForEventStepInspectorBody when switching 400 hours to days and commits 300 days", async () => {
+    setupV2Handlers();
+    renderWithOrganizations(<DetailHarness />);
+
+    await screen.findByRole("heading", { name: "Checkout recovery v2" });
+    fireEvent.click(screen.getByRole("button", { name: /^Wait for event/u }));
+
+    const amountInput =
+      await screen.findByLabelText<HTMLInputElement>("Timeout after");
+
+    const unitSelect = screen.getByRole("combobox", { name: "Timeout unit" });
+
+    const pickUnit = async (label: "Days" | "Hours") => {
+      fireEvent.click(unitSelect);
+      const option = await screen.findByRole("option", { name: label });
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.pointerUp(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    };
+
+    await pickUnit("Hours");
+    fireEvent.change(amountInput, { target: { value: "400" } });
+    expect(amountInput.value).toBe("400");
+
+    await pickUnit("Days");
+
+    await waitFor(() => {
+      expect(unitSelect.textContent).toContain("Days");
+      expect(
+        screen.getByText("Enter a whole number between 1 and 365.")
+      ).toBeTruthy();
+    });
+
+    fireEvent.change(amountInput, { target: { value: "300" } });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText("Enter a whole number between 1 and 365.")
+      ).toBeNull();
+      expect(unitSelect.textContent).toContain("Days");
+      expect(screen.getByText(/300 days/u)).toBeTruthy();
+    });
+  });
 });

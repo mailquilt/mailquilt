@@ -29,7 +29,7 @@ Inside **Send → Automations**, Mailquilt includes built-in authoring and verif
 
 - **Starter blueprints:** Start from ready-made templates (**Welcome series**, **Single welcome email**, **Re-engagement check-in**, and **Product onboarding drip**) that pre-wire Triggers, waits, branches, and Send Steps for your Organization.
 - **Dry-run simulator (`Simulate`):** Click **Simulate** in the builder toolbar to open **Simulate with a contact** and trace the exact path any existing Contact would take through either the `draft` or `live` version (`POST /api/organizations/:organizationId/automations/:automationId/simulate`) without sending emails or mutating Contact state. You can pass sample `eventProperties` JSON to preview rendered `{{ event.* }}` merge tags (subject, preheader, and plain text), toggle whether `wait_for_event` steps match or time out, and preview early **Goal met** exits.
-- **Builder test send (`Send test`):** Send a live test copy of any Send Step—including unsaved edits in the builder and optional sample `eventProperties`—via `POST /api/organizations/:organizationId/automations/:automationId/test-send`.
+- **Builder test send (`Send test`):** Send a live test copy of any Send Step—including unsaved edits in the builder—from the step inspector. To also pass optional sample `eventProperties`, call `POST /api/organizations/:organizationId/automations/:automationId/test-send` directly.
 
 ## Triggers and re-entry policies
 

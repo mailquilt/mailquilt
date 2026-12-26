@@ -1,6 +1,7 @@
 import { assert, layer } from "@effect/vitest";
 import { SmtpOutbox } from "@repo/core/testing";
 import { ContactEmail } from "@repo/domain";
+import type { TagId } from "@repo/domain";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -109,6 +110,87 @@ const decodeWaitCountRows = Schema.decodeUnknownSync(
   Schema.Array(Schema.Struct({ count: Schema.NumberFromString }))
 );
 
+const HUMAN_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36";
+
+type AutomationOrg = Effect.Success<ReturnType<typeof setUpAutomationOrg>>;
+
+const createPublishedAutomation = (
+  owner: AutomationOrg,
+  name: string,
+  definition: Parameters<
+    typeof owner.client.automations.create
+  >[0]["payload"]["definition"]
+) =>
+  Effect.gen(function* createAndPublish() {
+    const automation = yield* owner.client.automations.create({
+      params: owner.params,
+      payload: { definition, name },
+    });
+
+    yield* owner.client.automations.publish({
+      params: { ...owner.params, automationId: automation.id },
+    });
+
+    return automation;
+  });
+
+const recordEvent = (
+  owner: AutomationOrg,
+  email: typeof ContactEmail.Type,
+  name: string,
+  properties?: Record<string, string | number | boolean | null>
+) =>
+  owner.client.events.create({
+    params: owner.params,
+    payload:
+      properties === undefined ? { email, name } : { email, name, properties },
+  });
+
+const makeTagStep = (id: string, tagId: TagId) => ({
+  id,
+  kind: "add_tag" as const,
+  nextStepId: null,
+  tagId,
+});
+
+const createTestContact = (
+  owner: AutomationOrg,
+  listIds?: readonly (typeof owner.list.id)[]
+) => {
+  const email = ContactEmail.make(uniqueEmail());
+
+  return owner.client.contacts.create({
+    params: owner.params,
+    payload:
+      listIds === undefined ? { email } : { email, listIds: [...listIds] },
+  });
+};
+
+const createTag = (owner: AutomationOrg, name: string) =>
+  owner.client.tags.create({ params: owner.params, payload: { name } });
+
+const getContact = (
+  owner: AutomationOrg,
+  contactId: Parameters<
+    typeof owner.client.contacts.get
+  >[0]["params"]["contactId"]
+) =>
+  owner.client.contacts.get({
+    params: { ...owner.params, contactId },
+  });
+
+const listRuns = (
+  owner: AutomationOrg,
+  automationId: Parameters<
+    typeof owner.client.automations.listRuns
+  >[0]["params"]["automationId"]
+) =>
+  owner.client.automations.listRuns({
+    params: { ...owner.params, automationId },
+    query: {},
+  });
+
 layer(TestApp, { timeout: "3 minutes" })(
   "Automations v2 (event.*, wait_for_event, Exit-on-Event Goal, list & A/B steps)",
   (test) => {
@@ -118,50 +200,40 @@ layer(TestApp, { timeout: "3 minutes" })(
         Effect.gen(function* testEventMergeTags() {
           yield* startOwnClock;
 
-          const { client, domain, list, params } =
-            yield* setUpAutomationOrg("event-tags.example");
+          const owner = yield* setUpAutomationOrg("event-tags.example");
+          const { client, domain, list, params } = owner;
 
           const outbox = yield* SmtpOutbox;
           const worker = yield* QueueWorker;
 
-          const automation = yield* client.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "send_receipt",
-                steps: [
-                  makeSendStep({
-                    fromEmail: `hello@${domain}`,
-                    html: '<p>Order {{ event.order_id }} on {{ event.plan }} ({{ event.xss }}). Fallback: {{ event.missing | default: "none" }} Proto: {{ event.__proto__ | default: "safe" }} {{ event.constructor | default: "safe" }}</p>',
-                    id: "send_receipt",
-                    nextStepId: null,
-                    preheader:
-                      "Plan {{ event.plan | default: 'Basic' }} — {{ event.order_id }}",
-                    subject:
-                      "Receipt {{ event.order_id }} ({{ event.plan | default: 'Starter' }})",
-                    text: "Order {{ event.order_id }} raw={{ event.xss }} fallback={{ event.missing | default: 'none' }}",
-                  }),
-                ],
-                trigger: {
-                  eventName: "checkout_started",
-                  kind: "event_recorded",
-                  reEntry: "once",
-                },
+          const automation = yield* createPublishedAutomation(
+            owner,
+            "Event Tags Email",
+            {
+              entryStepId: "send_receipt",
+              steps: [
+                makeSendStep({
+                  fromEmail: `hello@${domain}`,
+                  html: '<p>Order {{ event.order_id }} on {{ event.plan }} ({{ event.xss }}). Fallback: {{ event.missing | default: "none" }} Proto: {{ event.__proto__ | default: "safe" }} {{ event.constructor | default: "safe" }}</p>',
+                  id: "send_receipt",
+                  nextStepId: null,
+                  preheader:
+                    "Plan {{ event.plan | default: 'Basic' }} — {{ event.order_id }}",
+                  subject:
+                    "Receipt {{ event.order_id }} ({{ event.plan | default: 'Starter' }})",
+                  text: "Order {{ event.order_id }} raw={{ event.xss }} fallback={{ event.missing | default: 'none' }}",
+                }),
+              ],
+              trigger: {
+                eventName: "checkout_started",
+                kind: "event_recorded",
+                reEntry: "once",
               },
-              name: "Event Tags Email",
-            },
-          });
+            }
+          );
 
-          yield* client.automations.publish({
-            params: { ...params, automationId: automation.id },
-          });
-
-          const email = ContactEmail.make(uniqueEmail());
-
-          const contact = yield* client.contacts.create({
-            params,
-            payload: { email, listIds: [list.id] },
-          });
+          const contact = yield* createTestContact(owner, [list.id]);
+          const { email } = contact;
 
           const sim = yield* client.automations.simulate({
             params: { ...params, automationId: automation.id },
@@ -194,17 +266,10 @@ layer(TestApp, { timeout: "3 minutes" })(
             "Order ORD-SIM-1 raw=<b>bold</b> fallback=none"
           );
 
-          yield* client.events.create({
-            params,
-            payload: {
-              email,
-              name: "checkout_started",
-              properties: {
-                order_id: "ORD-77",
-                plan: "Agency",
-                xss: '<script>alert("x")</script>',
-              },
-            },
+          yield* recordEvent(owner, email, "checkout_started", {
+            order_id: "ORD-77",
+            plan: "Agency",
+            xss: '<script>alert("x")</script>',
           });
 
           yield* worker.deliverAll;
@@ -237,135 +302,72 @@ layer(TestApp, { timeout: "3 minutes" })(
         Effect.gen(function* testWaitForEventCustom() {
           yield* startOwnClock;
 
-          const { client, list, params } = yield* setUpAutomationOrg(
-            "wait-custom.example"
-          );
+          const owner = yield* setUpAutomationOrg("wait-custom.example");
+          const { list } = owner;
 
           const worker = yield* QueueWorker;
           const sql = yield* SqlClient.SqlClient;
 
-          const matchedTag = yield* client.tags.create({
-            params,
-            payload: { name: "Converted" },
-          });
+          const matchedTag = yield* createTag(owner, "Converted");
+          const timedOutTag = yield* createTag(owner, "Timed Out");
 
-          const timedOutTag = yield* client.tags.create({
-            params,
-            payload: { name: "Timed Out" },
-          });
-
-          const automation = yield* client.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "wait_paid",
-                steps: [
-                  {
-                    condition: {
-                      eventName: "invoice_paid",
-                      kind: "event_recorded",
-                      propertyFilter: {
-                        operator: "gte",
-                        propertyKey: "amount",
-                        value: 50,
-                      },
+          const automation = yield* createPublishedAutomation(
+            owner,
+            "Invoice Wait",
+            {
+              entryStepId: "wait_paid",
+              steps: [
+                {
+                  condition: {
+                    eventName: "invoice_paid",
+                    kind: "event_recorded",
+                    propertyFilter: {
+                      operator: "gte",
+                      propertyKey: "amount",
+                      value: 50,
                     },
-                    id: "wait_paid",
-                    kind: "wait_for_event",
-                    matchedStepId: "tag_matched",
-                    timeout: { amount: 1, kind: "duration", unit: "hours" },
-                    timeoutStepId: "tag_timeout",
                   },
-                  {
-                    id: "tag_matched",
-                    kind: "add_tag",
-                    nextStepId: null,
-                    tagId: matchedTag.id,
-                  },
-                  {
-                    id: "tag_timeout",
-                    kind: "add_tag",
-                    nextStepId: null,
-                    tagId: timedOutTag.id,
-                  },
-                ],
-                trigger: {
-                  kind: "list_joined",
-                  listId: list.id,
-                  reEntry: "once",
+                  id: "wait_paid",
+                  kind: "wait_for_event",
+                  matchedStepId: "tag_matched",
+                  timeout: { amount: 1, kind: "duration", unit: "hours" },
+                  timeoutStepId: "tag_timeout",
                 },
+                makeTagStep("tag_matched", matchedTag.id),
+                makeTagStep("tag_timeout", timedOutTag.id),
+              ],
+              trigger: {
+                kind: "list_joined",
+                listId: list.id,
+                reEntry: "once",
               },
-              name: "Invoice Wait",
-            },
-          });
+            }
+          );
 
-          yield* client.automations.publish({
-            params: { ...params, automationId: automation.id },
-          });
-
-          const matchedContact = yield* client.contacts.create({
-            params,
-            payload: {
-              email: ContactEmail.make(uniqueEmail()),
-              listIds: [list.id],
-            },
-          });
-
-          const timedOutContact = yield* client.contacts.create({
-            params,
-            payload: {
-              email: ContactEmail.make(uniqueEmail()),
-              listIds: [list.id],
-            },
-          });
-
-          const raceContact = yield* client.contacts.create({
-            params,
-            payload: {
-              email: ContactEmail.make(uniqueEmail()),
-              listIds: [list.id],
-            },
-          });
+          const matchedContact = yield* createTestContact(owner, [list.id]);
+          const timedOutContact = yield* createTestContact(owner, [list.id]);
+          const raceContact = yield* createTestContact(owner, [list.id]);
 
           yield* worker.deliverAll;
 
-          yield* client.events.create({
-            params,
-            payload: {
-              email: matchedContact.email,
-              name: "invoice_paid",
-              properties: { amount: 10 },
-            },
+          yield* recordEvent(owner, matchedContact.email, "invoice_paid", {
+            amount: 10,
           });
           yield* worker.deliverAll;
 
-          const stillWaiting = yield* client.contacts.get({
-            params: { ...params, contactId: matchedContact.id },
-          });
+          const stillWaiting = yield* getContact(owner, matchedContact.id);
 
           assert.deepStrictEqual(stillWaiting.tags, []);
 
-          yield* client.events.create({
-            params,
-            payload: {
-              email: matchedContact.email,
-              name: "invoice_paid",
-              properties: { amount: 99 },
-            },
+          yield* recordEvent(owner, matchedContact.email, "invoice_paid", {
+            amount: 99,
           });
-          yield* client.events.create({
-            params,
-            payload: {
-              email: matchedContact.email,
-              name: "invoice_paid",
-              properties: { amount: 120 },
-            },
+          yield* recordEvent(owner, matchedContact.email, "invoice_paid", {
+            amount: 120,
           });
           yield* worker.deliverAll;
 
-          const afterMatch = yield* client.contacts.get({
-            params: { ...params, contactId: matchedContact.id },
-          });
+          const afterMatch = yield* getContact(owner, matchedContact.id);
 
           assert.deepStrictEqual(
             afterMatch.tags.map((t) => t.id),
@@ -376,13 +378,8 @@ layer(TestApp, { timeout: "3 minutes" })(
 
           yield* Effect.all(
             [
-              client.events.create({
-                params,
-                payload: {
-                  email: raceContact.email,
-                  name: "invoice_paid",
-                  properties: { amount: 75 },
-                },
+              recordEvent(owner, raceContact.email, "invoice_paid", {
+                amount: 75,
               }),
               worker.deliverAll,
             ],
@@ -390,28 +387,19 @@ layer(TestApp, { timeout: "3 minutes" })(
           );
           yield* worker.deliverAll;
 
-          yield* client.events.create({
-            params,
-            payload: {
-              email: timedOutContact.email,
-              name: "invoice_paid",
-              properties: { amount: 200 },
-            },
+          yield* recordEvent(owner, timedOutContact.email, "invoice_paid", {
+            amount: 200,
           });
           yield* worker.deliverAll;
 
-          const afterTimeout = yield* client.contacts.get({
-            params: { ...params, contactId: timedOutContact.id },
-          });
+          const afterTimeout = yield* getContact(owner, timedOutContact.id);
 
           assert.deepStrictEqual(
             afterTimeout.tags.map((t) => t.id),
             [timedOutTag.id]
           );
 
-          const afterRace = yield* client.contacts.get({
-            params: { ...params, contactId: raceContact.id },
-          });
+          const afterRace = yield* getContact(owner, raceContact.id);
 
           assert.strictEqual(afterRace.tags.length, 1);
           assert.isTrue(
@@ -433,149 +421,101 @@ layer(TestApp, { timeout: "3 minutes" })(
         Effect.gen(function* testExecutionScopedDeliveryWait() {
           yield* startOwnClock;
 
-          const { client, domain, params } = yield* setUpAutomationOrg(
-            "wait-delivery.example"
-          );
+          const owner = yield* setUpAutomationOrg("wait-delivery.example");
+          const { domain } = owner;
 
           const outbox = yield* SmtpOutbox;
           const worker = yield* QueueWorker;
           const fetchWithClock = yield* AppFetchWithClock;
 
-          const clickedTag = yield* client.tags.create({
-            params,
-            payload: { name: "Human Clicked This Run" },
-          });
+          const clickedTag = yield* createTag(owner, "Human Clicked This Run");
+          const clickTimeoutTag = yield* createTag(owner, "Click Timed Out");
+          const openedTag = yield* createTag(owner, "Human Opened This Run");
 
-          const clickTimeoutTag = yield* client.tags.create({
-            params,
-            payload: { name: "Click Timed Out" },
-          });
-
-          const openedTag = yield* client.tags.create({
-            params,
-            payload: { name: "Human Opened This Run" },
-          });
-
-          const clickWaitAuto = yield* client.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "send_offer",
-                steps: [
-                  makeSendStep({
-                    fromEmail: `hello@${domain}`,
-                    html: '<p><a href="https://acme.example/offer">Claim offer</a></p>',
-                    id: "send_offer",
-                    nextStepId: "wait_click",
-                    subject: "Offer {{ event.run_label }}",
-                    trackClicks: true,
-                    trackOpens: false,
-                  }),
-                  {
-                    condition: {
-                      kind: "clicked_step",
-                      stepId: "send_offer",
-                      url: null,
-                    },
-                    id: "wait_click",
-                    kind: "wait_for_event",
-                    matchedStepId: "tag_clicked",
-                    timeout: { amount: 2, kind: "duration", unit: "hours" },
-                    timeoutStepId: "tag_timeout",
+          const clickWaitAuto = yield* createPublishedAutomation(
+            owner,
+            "Click Wait Scoped",
+            {
+              entryStepId: "send_offer",
+              steps: [
+                makeSendStep({
+                  fromEmail: `hello@${domain}`,
+                  html: '<p><a href="https://acme.example/offer">Claim offer</a></p>',
+                  id: "send_offer",
+                  nextStepId: "wait_click",
+                  subject: "Offer {{ event.run_label }}",
+                  trackClicks: true,
+                  trackOpens: false,
+                }),
+                {
+                  condition: {
+                    kind: "clicked_step",
+                    stepId: "send_offer",
+                    url: null,
                   },
-                  {
-                    id: "tag_clicked",
-                    kind: "add_tag",
-                    nextStepId: null,
-                    tagId: clickedTag.id,
-                  },
-                  {
-                    id: "tag_timeout",
-                    kind: "add_tag",
-                    nextStepId: null,
-                    tagId: clickTimeoutTag.id,
-                  },
-                ],
-                trigger: {
-                  eventName: "offer_requested",
-                  kind: "event_recorded",
-                  reEntry: "always",
+                  id: "wait_click",
+                  kind: "wait_for_event",
+                  matchedStepId: "tag_clicked",
+                  timeout: { amount: 2, kind: "duration", unit: "hours" },
+                  timeoutStepId: "tag_timeout",
                 },
+                makeTagStep("tag_clicked", clickedTag.id),
+                makeTagStep("tag_timeout", clickTimeoutTag.id),
+              ],
+              trigger: {
+                eventName: "offer_requested",
+                kind: "event_recorded",
+                reEntry: "always",
               },
-              name: "Click Wait Scoped",
-            },
-          });
+            }
+          );
 
-          const openWaitAuto = yield* client.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "send_welcome",
-                steps: [
-                  makeSendStep({
-                    fromEmail: `hello@${domain}`,
-                    html: "<p>Welcome aboard</p>",
-                    id: "send_welcome",
-                    nextStepId: "wait_open",
-                    subject: "Welcome Open Wait",
-                    trackClicks: false,
-                    trackOpens: true,
-                  }),
-                  {
-                    condition: {
-                      excludeMachineOpens: true,
-                      kind: "opened_step",
-                      stepId: "send_welcome",
-                    },
-                    id: "wait_open",
-                    kind: "wait_for_event",
-                    matchedStepId: "tag_opened",
-                    timeout: { amount: 2, kind: "duration", unit: "hours" },
-                    timeoutStepId: null,
+          const openWaitAuto = yield* createPublishedAutomation(
+            owner,
+            "Open Wait Scoped",
+            {
+              entryStepId: "send_welcome",
+              steps: [
+                makeSendStep({
+                  fromEmail: `hello@${domain}`,
+                  html: "<p>Welcome aboard</p>",
+                  id: "send_welcome",
+                  nextStepId: "wait_open",
+                  subject: "Welcome Open Wait",
+                  trackClicks: false,
+                  trackOpens: true,
+                }),
+                {
+                  condition: {
+                    excludeMachineOpens: true,
+                    kind: "opened_step",
+                    stepId: "send_welcome",
                   },
-                  {
-                    id: "tag_opened",
-                    kind: "add_tag",
-                    nextStepId: null,
-                    tagId: openedTag.id,
-                  },
-                ],
-                trigger: {
-                  eventName: "open_wait_start",
-                  kind: "event_recorded",
-                  reEntry: "once",
+                  id: "wait_open",
+                  kind: "wait_for_event",
+                  matchedStepId: "tag_opened",
+                  timeout: { amount: 2, kind: "duration", unit: "hours" },
+                  timeoutStepId: null,
                 },
+                makeTagStep("tag_opened", openedTag.id),
+              ],
+              trigger: {
+                eventName: "open_wait_start",
+                kind: "event_recorded",
+                reEntry: "once",
               },
-              name: "Open Wait Scoped",
-            },
-          });
-
-          yield* client.automations.publish({
-            params: { ...params, automationId: clickWaitAuto.id },
-          });
-          yield* client.automations.publish({
-            params: { ...params, automationId: openWaitAuto.id },
-          });
+            }
+          );
 
           const contactEmail = ContactEmail.make(uniqueEmail());
 
-          yield* client.events.create({
-            params,
-            payload: {
-              email: contactEmail,
-              name: "offer_requested",
-              properties: { run_label: "Run-1" },
-            },
+          yield* recordEvent(owner, contactEmail, "offer_requested", {
+            run_label: "Run-1",
           });
           yield* worker.deliverAll;
 
-          yield* client.events.create({
-            params,
-            payload: {
-              email: contactEmail,
-              name: "offer_requested",
-              properties: { run_label: "Run-2" },
-            },
+          yield* recordEvent(owner, contactEmail, "offer_requested", {
+            run_label: "Run-2",
           });
           yield* worker.deliverAll;
 
@@ -609,10 +549,7 @@ layer(TestApp, { timeout: "3 minutes" })(
           yield* TestClock.adjust("4 seconds");
           yield* worker.deliverAll;
 
-          const runsAfterBot = yield* client.automations.listRuns({
-            params: { ...params, automationId: clickWaitAuto.id },
-            query: {},
-          });
+          const runsAfterBot = yield* listRuns(owner, clickWaitAuto.id);
 
           assert.strictEqual(
             runsAfterBot.runs.filter((r) => r.status === "waiting").length,
@@ -621,18 +558,15 @@ layer(TestApp, { timeout: "3 minutes" })(
 
           yield* TestClock.adjust("10 seconds");
           yield* fetchWithClock(run1ClickUrl ?? "", {
-            headers: {
-              "user-agent":
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
-            },
+            headers: { "user-agent": HUMAN_UA },
           });
           yield* TestClock.adjust("4 seconds");
           yield* worker.deliverAll;
 
-          const runsAfterRun1HumanClick = yield* client.automations.listRuns({
-            params: { ...params, automationId: clickWaitAuto.id },
-            query: {},
-          });
+          const runsAfterRun1HumanClick = yield* listRuns(
+            owner,
+            clickWaitAuto.id
+          );
 
           assert.strictEqual(
             runsAfterRun1HumanClick.runs.filter((r) => r.status === "completed")
@@ -646,18 +580,15 @@ layer(TestApp, { timeout: "3 minutes" })(
           );
 
           yield* fetchWithClock(run2ClickUrl ?? "", {
-            headers: {
-              "user-agent":
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
-            },
+            headers: { "user-agent": HUMAN_UA },
           });
           yield* TestClock.adjust("4 seconds");
           yield* worker.deliverAll;
 
-          const runsAfterRun2HumanClick = yield* client.automations.listRuns({
-            params: { ...params, automationId: clickWaitAuto.id },
-            query: {},
-          });
+          const runsAfterRun2HumanClick = yield* listRuns(
+            owner,
+            clickWaitAuto.id
+          );
 
           assert.strictEqual(
             runsAfterRun2HumanClick.runs.filter((r) => r.status === "completed")
@@ -665,10 +596,7 @@ layer(TestApp, { timeout: "3 minutes" })(
             2
           );
 
-          yield* client.events.create({
-            params,
-            payload: { email: contactEmail, name: "open_wait_start" },
-          });
+          yield* recordEvent(owner, contactEmail, "open_wait_start");
           yield* worker.deliverAll;
 
           const openEmail = (yield* outbox.sent).find(
@@ -686,25 +614,16 @@ layer(TestApp, { timeout: "3 minutes" })(
           });
           yield* worker.deliverAll;
 
-          const openRunsAfterMachine = yield* client.automations.listRuns({
-            params: { ...params, automationId: openWaitAuto.id },
-            query: {},
-          });
+          const openRunsAfterMachine = yield* listRuns(owner, openWaitAuto.id);
 
           assert.strictEqual(openRunsAfterMachine.runs[0]?.status, "waiting");
 
           yield* fetchWithClock(openUrl, {
-            headers: {
-              "user-agent":
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
-            },
+            headers: { "user-agent": HUMAN_UA },
           });
           yield* worker.deliverAll;
 
-          const openRunsAfterHuman = yield* client.automations.listRuns({
-            params: { ...params, automationId: openWaitAuto.id },
-            query: {},
-          });
+          const openRunsAfterHuman = yield* listRuns(owner, openWaitAuto.id);
 
           assert.strictEqual(openRunsAfterHuman.runs[0]?.status, "completed");
         }).pipe(Effect.provide(TestClock.layer()))
@@ -716,8 +635,8 @@ layer(TestApp, { timeout: "3 minutes" })(
         Effect.gen(function* testExitOnEventGoal() {
           yield* startOwnClock;
 
-          const { client, domain, params } =
-            yield* setUpAutomationOrg("goal.example");
+          const owner = yield* setUpAutomationOrg("goal.example");
+          const { client, domain, params } = owner;
 
           const outbox = yield* SmtpOutbox;
           const worker = yield* QueueWorker;
@@ -732,100 +651,83 @@ layer(TestApp, { timeout: "3 minutes" })(
             ],
           };
 
-          const delayGoalAuto = yield* client.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "send_1",
-                goal: goalDef,
-                steps: [
-                  makeSendStep({
-                    fromEmail: `hello@${domain}`,
-                    html: "<p>Step 1 reminder</p>",
-                    id: "send_1",
-                    nextStepId: "delay_1",
-                    subject: "Reminder 1",
-                  }),
-                  {
-                    id: "delay_1",
-                    kind: "wait",
-                    nextStepId: "send_2",
-                    schedule: { amount: 2, kind: "duration", unit: "days" },
-                  },
-                  makeSendStep({
-                    fromEmail: `hello@${domain}`,
-                    html: "<p>Should never send</p>",
-                    id: "send_2",
-                    nextStepId: null,
-                    subject: "Reminder 2 NEVER",
-                  }),
-                ],
-                trigger: {
-                  eventName: "cart_abandoned",
-                  kind: "event_recorded",
-                  reEntry: "once",
+          const delayGoalAuto = yield* createPublishedAutomation(
+            owner,
+            "Delay With Goal",
+            {
+              entryStepId: "send_1",
+              goal: goalDef,
+              steps: [
+                makeSendStep({
+                  fromEmail: `hello@${domain}`,
+                  html: "<p>Step 1 reminder</p>",
+                  id: "send_1",
+                  nextStepId: "delay_1",
+                  subject: "Reminder 1",
+                }),
+                {
+                  id: "delay_1",
+                  kind: "wait",
+                  nextStepId: "send_2",
+                  schedule: { amount: 2, kind: "duration", unit: "days" },
                 },
+                makeSendStep({
+                  fromEmail: `hello@${domain}`,
+                  html: "<p>Should never send</p>",
+                  id: "send_2",
+                  nextStepId: null,
+                  subject: "Reminder 2 NEVER",
+                }),
+              ],
+              trigger: {
+                eventName: "cart_abandoned",
+                kind: "event_recorded",
+                reEntry: "once",
               },
-              name: "Delay With Goal",
-            },
-          });
+            }
+          );
 
-          const waitEventGoalAuto = yield* client.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "wait_ev",
-                goal: goalDef,
-                steps: [
-                  {
-                    condition: {
-                      eventName: "order_placed",
-                      kind: "event_recorded",
-                      propertyFilter: null,
-                    },
-                    id: "wait_ev",
-                    kind: "wait_for_event",
-                    matchedStepId: "send_after_wait",
-                    timeout: { amount: 2, kind: "duration", unit: "days" },
-                    timeoutStepId: "send_after_wait",
+          const waitEventGoalAuto = yield* createPublishedAutomation(
+            owner,
+            "WaitForEvent With Goal",
+            {
+              entryStepId: "wait_ev",
+              goal: goalDef,
+              steps: [
+                {
+                  condition: {
+                    eventName: "order_placed",
+                    kind: "event_recorded",
+                    propertyFilter: null,
                   },
-                  makeSendStep({
-                    fromEmail: `hello@${domain}`,
-                    html: "<p>Should never send after goal</p>",
-                    id: "send_after_wait",
-                    nextStepId: null,
-                    subject: "After Wait NEVER",
-                  }),
-                ],
-                trigger: {
-                  eventName: "cart_abandoned",
-                  kind: "event_recorded",
-                  reEntry: "once",
+                  id: "wait_ev",
+                  kind: "wait_for_event",
+                  matchedStepId: "send_after_wait",
+                  timeout: { amount: 2, kind: "duration", unit: "days" },
+                  timeoutStepId: "send_after_wait",
                 },
+                makeSendStep({
+                  fromEmail: `hello@${domain}`,
+                  html: "<p>Should never send after goal</p>",
+                  id: "send_after_wait",
+                  nextStepId: null,
+                  subject: "After Wait NEVER",
+                }),
+              ],
+              trigger: {
+                eventName: "cart_abandoned",
+                kind: "event_recorded",
+                reEntry: "once",
               },
-              name: "WaitForEvent With Goal",
-            },
-          });
-
-          yield* client.automations.publish({
-            params: { ...params, automationId: delayGoalAuto.id },
-          });
-          yield* client.automations.publish({
-            params: { ...params, automationId: waitEventGoalAuto.id },
-          });
+            }
+          );
 
           const email = ContactEmail.make(uniqueEmail());
 
-          yield* client.events.create({
-            params,
-            payload: { email, name: "cart_abandoned" },
-          });
+          yield* recordEvent(owner, email, "cart_abandoned");
           yield* worker.deliverAll;
 
-          yield* client.events.create({
-            params,
-            payload: { email, name: "order_placed" },
-          });
+          yield* recordEvent(owner, email, "order_placed");
           yield* worker.deliverAll;
 
           yield* TestClock.adjust("3 days");
@@ -837,19 +739,13 @@ layer(TestApp, { timeout: "3 minutes" })(
 
           assert.deepStrictEqual(sentSubjects, ["Reminder 1"]);
 
-          const delayRuns = yield* client.automations.listRuns({
-            params: { ...params, automationId: delayGoalAuto.id },
-            query: {},
-          });
+          const delayRuns = yield* listRuns(owner, delayGoalAuto.id);
 
           assert.strictEqual(delayRuns.runs[0]?.status, "exited");
           assert.strictEqual(delayRuns.runs[0]?.exitReason, "goal_met");
           assert.include(delayRuns.runs[0]?.exitDetail ?? "", "order_placed");
 
-          const waitRuns = yield* client.automations.listRuns({
-            params: { ...params, automationId: waitEventGoalAuto.id },
-            query: {},
-          });
+          const waitRuns = yield* listRuns(owner, waitEventGoalAuto.id);
 
           assert.strictEqual(waitRuns.runs[0]?.status, "exited");
           assert.strictEqual(waitRuns.runs[0]?.exitReason, "goal_met");
@@ -925,116 +821,78 @@ layer(TestApp, { timeout: "3 minutes" })(
 
           assert.strictEqual(crossOrgAttempt._tag, "ListNotFound");
 
-          const tagA = yield* client.tags.create({
-            params,
-            payload: { name: "Path A" },
-          });
+          const tagA = yield* createTag(orgA, "Path A");
+          const tagB = yield* createTag(orgA, "Path B");
 
-          const tagB = yield* client.tags.create({
-            params,
-            payload: { name: "Path B" },
-          });
-
-          const addAuto = yield* client.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "add_vip",
-                steps: [
-                  {
-                    id: "add_vip",
-                    kind: "add_to_list",
-                    listId: targetList.id,
-                    nextStepId: "add_doi",
-                  },
-                  {
-                    id: "add_doi",
-                    kind: "add_to_list",
-                    listId: doiList.id,
-                    nextStepId: "add_deleted",
-                  },
-                  {
-                    id: "add_deleted",
-                    kind: "add_to_list",
-                    listId: deletedList.id,
-                    nextStepId: "split_ab",
-                  },
-                  {
-                    id: "split_ab",
-                    kind: "ab_split",
-                    pathAStepId: "tag_a",
-                    pathBStepId: "tag_b",
-                    percentageA: 50,
-                  },
-                  {
-                    id: "tag_a",
-                    kind: "add_tag",
-                    nextStepId: null,
-                    tagId: tagA.id,
-                  },
-                  {
-                    id: "tag_b",
-                    kind: "add_tag",
-                    nextStepId: null,
-                    tagId: tagB.id,
-                  },
-                ],
-                trigger: {
-                  eventName: "grant_vip",
-                  kind: "event_recorded",
-                  reEntry: "once",
+          const addAuto = yield* createPublishedAutomation(
+            orgA,
+            "List + Split Flow",
+            {
+              entryStepId: "add_vip",
+              steps: [
+                {
+                  id: "add_vip",
+                  kind: "add_to_list",
+                  listId: targetList.id,
+                  nextStepId: "add_doi",
                 },
-              },
-              name: "List + Split Flow",
-            },
-          });
-
-          const removeAuto = yield* client.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "rem_vip",
-                steps: [
-                  {
-                    id: "rem_vip",
-                    kind: "remove_from_list",
-                    listId: targetList.id,
-                    nextStepId: null,
-                  },
-                ],
-                trigger: {
-                  eventName: "revoke_vip",
-                  kind: "event_recorded",
-                  reEntry: "once",
+                {
+                  id: "add_doi",
+                  kind: "add_to_list",
+                  listId: doiList.id,
+                  nextStepId: "add_deleted",
                 },
+                {
+                  id: "add_deleted",
+                  kind: "add_to_list",
+                  listId: deletedList.id,
+                  nextStepId: "split_ab",
+                },
+                {
+                  id: "split_ab",
+                  kind: "ab_split",
+                  pathAStepId: "tag_a",
+                  pathBStepId: "tag_b",
+                  percentageA: 50,
+                },
+                makeTagStep("tag_a", tagA.id),
+                makeTagStep("tag_b", tagB.id),
+              ],
+              trigger: {
+                eventName: "grant_vip",
+                kind: "event_recorded",
+                reEntry: "once",
               },
-              name: "Remove VIP Flow",
-            },
-          });
+            }
+          );
 
-          yield* client.automations.publish({
-            params: { ...params, automationId: addAuto.id },
-          });
-          yield* client.automations.publish({
-            params: { ...params, automationId: removeAuto.id },
-          });
+          const removeAuto = yield* createPublishedAutomation(
+            orgA,
+            "Remove VIP Flow",
+            {
+              entryStepId: "rem_vip",
+              steps: [
+                {
+                  id: "rem_vip",
+                  kind: "remove_from_list",
+                  listId: targetList.id,
+                  nextStepId: null,
+                },
+              ],
+              trigger: {
+                eventName: "revoke_vip",
+                kind: "event_recorded",
+                reEntry: "once",
+              },
+            }
+          );
 
           yield* client.lists.remove({
             params: { ...params, listId: deletedList.id },
           });
 
-          const freshContact = yield* client.contacts.create({
-            params,
-            payload: { email: ContactEmail.make(uniqueEmail()) },
-          });
-
-          const unsubContact = yield* client.contacts.create({
-            params,
-            payload: {
-              email: ContactEmail.make(uniqueEmail()),
-              listIds: [targetList.id],
-            },
-          });
+          const freshContact = yield* createTestContact(orgA);
+          const unsubContact = yield* createTestContact(orgA, [targetList.id]);
 
           yield* client.contacts.unsubscribe({
             params: {
@@ -1044,18 +902,10 @@ layer(TestApp, { timeout: "3 minutes" })(
             },
           });
 
-          const optedOutContact = yield* client.contacts.create({
-            params,
-            payload: { email: ContactEmail.make(uniqueEmail()) },
-          });
-
+          const optedOutContact = yield* createTestContact(orgA);
           yield* sql`update contacts set opted_out_at = now() where id = ${optedOutContact.id}`;
 
-          const suppressedContact = yield* client.contacts.create({
-            params,
-            payload: { email: ContactEmail.make(uniqueEmail()) },
-          });
-
+          const suppressedContact = yield* createTestContact(orgA);
           yield* client.suppressions.add({
             params,
             payload: { emails: [suppressedContact.email] },
@@ -1067,17 +917,12 @@ layer(TestApp, { timeout: "3 minutes" })(
             optedOutContact,
             suppressedContact,
           ]) {
-            yield* client.events.create({
-              params,
-              payload: { email: c.email, name: "grant_vip" },
-            });
+            yield* recordEvent(orgA, c.email, "grant_vip");
           }
 
           yield* worker.deliverAll;
 
-          const freshAfter = yield* client.contacts.get({
-            params: { ...params, contactId: freshContact.id },
-          });
+          const freshAfter = yield* getContact(orgA, freshContact.id);
 
           assert.strictEqual(
             freshAfter.subscriptions.find((s) => s.listId === targetList.id)
@@ -1089,6 +934,21 @@ layer(TestApp, { timeout: "3 minutes" })(
               ?.status,
             "pending"
           );
+
+          const pendingSim = yield* client.automations.simulate({
+            params: { ...params, automationId: addAuto.id },
+            payload: { contactId: freshContact.id, version: "live" },
+          });
+
+          const pendingDoiStep = pendingSim.steps.find(
+            (step) => step.stepId === "add_doi"
+          );
+
+          assert.strictEqual(pendingDoiStep?.outcome, "would-apply");
+          assert.strictEqual(
+            pendingDoiStep?.detail,
+            "Subscription is already pending confirmation."
+          );
           assert.strictEqual(freshAfter.tags.length, 1);
           assert.isTrue(
             freshAfter.tags[0]?.id === tagA.id ||
@@ -1099,9 +959,7 @@ layer(TestApp, { timeout: "3 minutes" })(
             (yield* outbox.sent).some((e) => e.email.to === freshContact.email)
           );
 
-          const unsubAfter = yield* client.contacts.get({
-            params: { ...params, contactId: unsubContact.id },
-          });
+          const unsubAfter = yield* getContact(orgA, unsubContact.id);
 
           assert.strictEqual(
             unsubAfter.subscriptions.find((s) => s.listId === targetList.id)
@@ -1109,27 +967,18 @@ layer(TestApp, { timeout: "3 minutes" })(
             "unsubscribed"
           );
 
-          const optedOutAfter = yield* client.contacts.get({
-            params: { ...params, contactId: optedOutContact.id },
-          });
+          const optedOutAfter = yield* getContact(orgA, optedOutContact.id);
 
           assert.deepStrictEqual(optedOutAfter.subscriptions, []);
 
-          const suppressedAfter = yield* client.contacts.get({
-            params: { ...params, contactId: suppressedContact.id },
-          });
+          const suppressedAfter = yield* getContact(orgA, suppressedContact.id);
 
           assert.deepStrictEqual(suppressedAfter.subscriptions, []);
 
-          yield* client.events.create({
-            params,
-            payload: { email: freshContact.email, name: "revoke_vip" },
-          });
+          yield* recordEvent(orgA, freshContact.email, "revoke_vip");
           yield* worker.deliverAll;
 
-          const freshAfterRemove = yield* client.contacts.get({
-            params: { ...params, contactId: freshContact.id },
-          });
+          const freshAfterRemove = yield* getContact(orgA, freshContact.id);
 
           assert.strictEqual(
             freshAfterRemove.subscriptions.find(
@@ -1154,6 +1003,193 @@ layer(TestApp, { timeout: "3 minutes" })(
           });
 
           assert.isNull(reloaded.publishedVersion?.goal);
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "handles deleted Contact noop, pre-matched clicked_step/opened_step deliveries, and corrupt wait property_filter fail-closed",
+      () =>
+        Effect.gen(function* testWaitLockingAndEdgeCases() {
+          yield* startOwnClock;
+
+          const owner = yield* setUpAutomationOrg("wait-edge.example");
+          const { client, domain, params } = owner;
+          const outbox = yield* SmtpOutbox;
+          const worker = yield* QueueWorker;
+          const fetchWithClock = yield* AppFetchWithClock;
+          const sql = yield* SqlClient.SqlClient;
+
+          const preMatchedTag = yield* createTag(owner, "Pre-Matched");
+
+          const waitEventAuto = yield* createPublishedAutomation(
+            owner,
+            "Wait Deleted & Corrupt",
+            {
+              entryStepId: "wait_ev",
+              steps: [
+                {
+                  condition: {
+                    eventName: "payment_confirmed",
+                    kind: "event_recorded",
+                    propertyFilter: {
+                      operator: "eq",
+                      propertyKey: "plan",
+                      value: "pro",
+                    },
+                  },
+                  id: "wait_ev",
+                  kind: "wait_for_event",
+                  matchedStepId: "tag_done",
+                  timeout: { amount: 2, kind: "duration", unit: "hours" },
+                  timeoutStepId: null,
+                },
+                makeTagStep("tag_done", preMatchedTag.id),
+              ],
+              trigger: {
+                eventName: "start_edge_wait",
+                kind: "event_recorded",
+                reEntry: "once",
+              },
+            }
+          );
+
+          const deletedBeforeRun = yield* createTestContact(owner);
+          yield* recordEvent(owner, deletedBeforeRun.email, "start_edge_wait");
+          yield* client.contacts.remove({
+            params: { ...params, contactId: deletedBeforeRun.id },
+          });
+          yield* worker.deliverAll;
+
+          const concurrentDelete = yield* createTestContact(owner);
+          yield* recordEvent(owner, concurrentDelete.email, "start_edge_wait");
+          yield* Effect.all(
+            [
+              client.contacts.remove({
+                params: { ...params, contactId: concurrentDelete.id },
+              }),
+              worker.deliverAll,
+            ],
+            { concurrency: "unbounded" }
+          );
+          yield* worker.deliverAll;
+
+          const corruptContact = yield* createTestContact(owner);
+          yield* recordEvent(owner, corruptContact.email, "start_edge_wait");
+          yield* worker.deliverAll;
+
+          yield* sql`update automation_run_waits set property_filter = '{"corrupt":true}'::jsonb where contact_id = ${corruptContact.id}`;
+
+          yield* recordEvent(owner, corruptContact.email, "payment_confirmed", {
+            plan: "pro",
+          });
+          yield* worker.deliverAll;
+
+          const corruptRuns = yield* listRuns(owner, waitEventAuto.id);
+
+          const corruptRun = corruptRuns.runs.find(
+            (r) => r.contactId === corruptContact.id
+          );
+
+          assert.strictEqual(corruptRun?.status, "waiting");
+
+          const preMatchAuto = yield* createPublishedAutomation(
+            owner,
+            "Pre-Matched Delivery Waits",
+            {
+              entryStepId: "send_1",
+              steps: [
+                makeSendStep({
+                  fromEmail: `hello@${domain}`,
+                  html: '<p><a href="https://acme.example/go">Go</a></p>',
+                  id: "send_1",
+                  nextStepId: "delay_1",
+                  subject: "Pre-Match Offer",
+                  trackClicks: true,
+                  trackOpens: true,
+                }),
+                {
+                  id: "delay_1",
+                  kind: "wait",
+                  nextStepId: "wait_click",
+                  schedule: { amount: 5, kind: "duration", unit: "minutes" },
+                },
+                {
+                  condition: {
+                    kind: "clicked_step",
+                    stepId: "send_1",
+                    url: null,
+                  },
+                  id: "wait_click",
+                  kind: "wait_for_event",
+                  matchedStepId: "wait_open",
+                  timeout: { amount: 1, kind: "duration", unit: "hours" },
+                  timeoutStepId: null,
+                },
+                {
+                  condition: {
+                    excludeMachineOpens: true,
+                    kind: "opened_step",
+                    stepId: "send_1",
+                  },
+                  id: "wait_open",
+                  kind: "wait_for_event",
+                  matchedStepId: "tag_matched",
+                  timeout: { amount: 1, kind: "duration", unit: "hours" },
+                  timeoutStepId: null,
+                },
+                makeTagStep("tag_matched", preMatchedTag.id),
+              ],
+              trigger: {
+                eventName: "start_prematch",
+                kind: "event_recorded",
+                reEntry: "once",
+              },
+            }
+          );
+
+          const preMatchContact = yield* createTestContact(owner);
+          yield* recordEvent(owner, preMatchContact.email, "start_prematch");
+          yield* worker.deliverAll;
+
+          const sent = (yield* outbox.sent).find(
+            (e) =>
+              e.email.to === preMatchContact.email &&
+              e.email.subject === "Pre-Match Offer"
+          );
+
+          assert.isDefined(sent);
+          const [clickUrl] = extractClickUrls(sent?.email.html ?? "");
+          const openUrl = extractOpenPixelUrl(sent?.email.html ?? "");
+
+          yield* TestClock.adjust("5 seconds");
+          yield* fetchWithClock(clickUrl ?? "", {
+            headers: { "user-agent": HUMAN_UA },
+          });
+          yield* fetchWithClock(openUrl, {
+            headers: { "user-agent": HUMAN_UA },
+          });
+          yield* TestClock.adjust("4 seconds");
+          yield* worker.deliverAll;
+
+          yield* TestClock.adjust("6 minutes");
+          yield* worker.deliverAll;
+
+          const updatedContact = yield* getContact(owner, preMatchContact.id);
+
+          assert.deepStrictEqual(
+            updatedContact.tags.map((t) => t.id),
+            [preMatchedTag.id]
+          );
+
+          const preMatchRuns = yield* listRuns(owner, preMatchAuto.id);
+
+          assert.strictEqual(preMatchRuns.runs[0]?.status, "completed");
+
+          const preMatchWaits = decodeWaitCountRows(
+            yield* sql`select count(*)::text as count from automation_run_waits where automation_id = ${preMatchAuto.id}`
+          );
+
+          assert.strictEqual(preMatchWaits[0]?.count, 0);
         }).pipe(Effect.provide(TestClock.layer()))
     );
   }
