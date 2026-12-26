@@ -242,7 +242,7 @@ describe("SES health alerts and bounce-loop preflight UI", () => {
         ...sesConn.ses,
         bouncePreflight: {
           confirmedAt: null,
-          startedAt: "2026-12-26T10:00:00.000Z",
+          startedAt: new Date().toISOString(),
           status: "pending" as const,
         },
       },
