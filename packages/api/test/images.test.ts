@@ -1,5 +1,13 @@
 import { assert, layer } from "@effect/vitest";
-import { InMemoryStorage } from "@repo/core/testing";
+import {
+  InMemoryStorage,
+  makeTestJpeg,
+  makeTestPng,
+  VALID_TINY_GIF,
+  VALID_TINY_JPEG,
+  VALID_TINY_PNG,
+  VALID_TINY_WEBP,
+} from "@repo/core/testing";
 import {
   imagePublicPath,
   imageStorageKey,
@@ -14,22 +22,10 @@ import {
 } from "./accounts.ts";
 import { APP_URL, AppFetch, TestApp } from "./harness.ts";
 
-const PNG_BYTES = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-]);
-
-const JPEG_BYTES = new Uint8Array([
-  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46,
-]);
-
-const GIF_BYTES = new Uint8Array([
-  0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00,
-]);
-
-const WEBP_BYTES = new Uint8Array([
-  0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56,
-  0x50, 0x38, 0x20,
-]);
+const PNG_BYTES = VALID_TINY_PNG;
+const JPEG_BYTES = VALID_TINY_JPEG;
+const GIF_BYTES = VALID_TINY_GIF;
+const WEBP_BYTES = VALID_TINY_WEBP;
 
 const utf8 = (value: string) => new TextEncoder().encode(value);
 
@@ -258,6 +254,70 @@ layer(TestApp, { timeout: "120 seconds" })("image uploads", (it) => {
 
         const listed = yield* client.images.list({ params, query: {} });
         assert.strictEqual(listed.total, 0);
+
+        const corruptPng = new Uint8Array([
+          0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00,
+          0x0d,
+        ]);
+
+        const corruptError = yield* Effect.flip(
+          client.images.upload({
+            params,
+            payload: Stream.make(corruptPng),
+            query: { filename: "corrupt.png" },
+          })
+        );
+
+        assert.strictEqual(corruptError._tag, "InvalidImageFile");
+      })
+  );
+
+  it.effect(
+    "compresses and downscales oversized PNG and JPEG uploads and serves matching Content-Length",
+    () =>
+      Effect.gen(function* testOversizedUploadOptimization() {
+        const { client, params } = yield* ownOrganization;
+        const fetch = yield* AppFetch;
+
+        const oversizedJpeg = makeTestJpeg(2000, 1000, 96);
+        const oversizedPng = makeTestPng(2000, 1000, 128);
+
+        const uploadedJpeg = yield* client.images.upload({
+          params,
+          payload: Stream.make(oversizedJpeg),
+          query: { filename: "hero.jpeg" },
+        });
+
+        assert.strictEqual(uploadedJpeg.contentType, "image/jpeg");
+        assert.isBelow(uploadedJpeg.byteSize, oversizedJpeg.byteLength);
+
+        const jpegRes = yield* Effect.promise(() => fetch(uploadedJpeg.url));
+
+        assert.strictEqual(jpegRes.status, 200);
+        assert.strictEqual(jpegRes.headers.get("content-type"), "image/jpeg");
+        assert.strictEqual(
+          (yield* Effect.promise(() => jpegRes.arrayBuffer())).byteLength,
+          uploadedJpeg.byteSize
+        );
+
+        const uploadedPng = yield* client.images.upload({
+          params,
+          payload: Stream.make(oversizedPng),
+          query: { filename: "badge.png" },
+        });
+
+        assert.strictEqual(uploadedPng.contentType, "image/png");
+        assert.isBelow(uploadedPng.byteSize, oversizedPng.byteLength);
+
+        const headPng = yield* Effect.promise(() =>
+          fetch(uploadedPng.url, { method: "HEAD" })
+        );
+
+        assert.strictEqual(headPng.status, 200);
+        assert.strictEqual(
+          headPng.headers.get("content-length"),
+          String(uploadedPng.byteSize)
+        );
       })
   );
 

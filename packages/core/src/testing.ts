@@ -73,6 +73,15 @@ export {
 } from "./images/in-memory-storage.ts";
 
 export {
+  makeTestJpeg,
+  makeTestPng,
+  VALID_TINY_GIF,
+  VALID_TINY_JPEG,
+  VALID_TINY_PNG,
+  VALID_TINY_WEBP,
+} from "./images/test-images.ts";
+
+export {
   aaaaRecord,
   aRecord,
   cnameRecord,

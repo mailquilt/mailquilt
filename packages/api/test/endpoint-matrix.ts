@@ -2,6 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 
 import { assert } from "@effect/vitest";
 import { MailquiltApi } from "@repo/contract";
+import { VALID_TINY_PNG } from "@repo/core/testing";
 import {
   AutomationRunIdSchema,
   BillingAccountIdSchema,
@@ -101,9 +102,7 @@ type TenantEndpointMatrixEntry = EndpointMatrixEntry & {
   readonly role: Role;
 };
 
-const SAMPLE_PNG = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-]);
+const SAMPLE_PNG = VALID_TINY_PNG;
 
 const SAMPLE_SMTP = {
   from: { email: "news@acme.example" },

@@ -11,6 +11,7 @@ import {
   DnsZone,
   SmtpOutbox,
   SystemMailerOutbox,
+  VALID_TINY_PNG,
 } from "@repo/core/testing";
 import {
   CAPTCHA_FAILED,
@@ -58,9 +59,7 @@ const ABUSE_EMAIL = "abuse@mailquilt.test";
 const VALID_TURNSTILE_TOKEN = "valid-hosted-turnstile-token";
 const FUTURE_LOCAL_DATE_TIME = "2099-01-01T12:00";
 
-const PNG_BYTES = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-]);
+const PNG_BYTES = VALID_TINY_PNG;
 
 const readySendingOrg = Effect.gen(function* setupSendingOrg() {
   const client = yield* signedInClient;

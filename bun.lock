@@ -157,11 +157,13 @@
         "@repo/domain": "workspace:*",
         "effect": "catalog:",
         "html-to-text": "catalog:",
+        "jpeg-js": "catalog:",
       },
       "devDependencies": {
         "@effect/vitest": "catalog:",
         "@repo/typescript-config": "workspace:*",
         "@types/html-to-text": "catalog:",
+        "@types/node": "catalog:",
         "typescript": "catalog:",
         "vitest": "catalog:",
       },
@@ -306,6 +308,7 @@
     "effect": "4.2.1",
     "happy-dom": "21.0.4",
     "html-to-text": "10.0.1",
+    "jpeg-js": "0.4.4",
     "knip": "6.56.0",
     "kysely": "0.29.9",
     "mjml-browser": "5.4.1",
@@ -1871,6 +1874,8 @@
     "jiti": ["jiti@2.7.0", "", { "bin": { "jiti": "lib/jiti-cli.mjs" } }, "sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ=="],
 
     "jose": ["jose@6.3.1", "", {}, "sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg=="],
+
+    "jpeg-js": ["jpeg-js@0.4.4", "", {}, "sha512-WZzeDOEtTOBK4Mdsar0IqEU5sMr3vSV2RqkAIzUEV2BHnUfKGyswWFPFwK5EeDo93K3FohSHbLAjj0s1Wzd+dg=="],
 
     "js-tokens": ["js-tokens@4.0.0", "", {}, "sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ=="],
 

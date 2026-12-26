@@ -37,6 +37,7 @@ import {
   ImageCache,
 } from "./image-cache.ts";
 import type { CachedImage, LoadedPublicImage } from "./image-cache.ts";
+import { optimizeUploadedImage } from "./image-optimize.ts";
 import type { StorageError } from "./storage.ts";
 import { Storage } from "./storage.ts";
 import { withUploadTimeouts } from "./upload-stream.ts";
@@ -215,30 +216,45 @@ const collectBoundedBytes = (
 
 /**
  * Validates an uploaded image from its magic bytes (accepting only PNG, JPEG,
- * GIF, and WebP up to `MAX_IMAGE_BYTES`), stores it in `Storage` under an
- * Organization-namespaced key, and records its metadata in Postgres.
+ * GIF, and WebP up to `MAX_IMAGE_BYTES`), guards against decompression bombs,
+ * strips metadata, compresses/resizes oversized assets, stores the optimized
+ * bytes in `Storage` under an Organization-namespaced key, and records its
+ * metadata in Postgres.
  */
 export const uploadImage = (
   filename: string | null,
   stream: Stream.Stream<Uint8Array, never, never>
 ) =>
   Effect.gen(function* uploadOrganizationImage() {
-    const bytes = yield* collectBoundedBytes(stream, MAX_IMAGE_BYTES);
+    const rawBytes = yield* collectBoundedBytes(stream, MAX_IMAGE_BYTES);
 
-    if (bytes.byteLength === 0) {
+    if (rawBytes.byteLength === 0) {
       return yield* new InvalidImageFile({
         detail: "The uploaded file is empty.",
       });
     }
 
-    const contentType = sniffImageContentType(bytes);
+    const sniffedContentType = sniffImageContentType(rawBytes);
 
-    if (contentType === null) {
+    if (sniffedContentType === null) {
       return yield* new InvalidImageFile({
         detail:
           "Unsupported file type. Only PNG, JPEG, GIF, and WebP images are allowed.",
       });
     }
+
+    const optimized = yield* optimizeUploadedImage(
+      rawBytes,
+      sniffedContentType
+    );
+
+    if (optimized.bytes.byteLength > MAX_IMAGE_BYTES) {
+      return yield* new InvalidImageFile({
+        detail: `Optimized image exceeds the maximum size of ${MAX_IMAGE_BYTES} bytes.`,
+      });
+    }
+
+    const { bytes, contentType } = optimized;
 
     const organizationId = yield* currentOrganizationId;
     const user = yield* Effect.serviceOption(CurrentUser);

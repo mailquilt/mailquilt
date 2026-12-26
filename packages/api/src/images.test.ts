@@ -1,11 +1,25 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ImageCacheConfig, imageCacheLayer, Images, Storage } from "@repo/core";
+import {
+  asMemberOf,
+  asSignedIn,
+  ImageCacheConfig,
+  imageCacheLayer,
+  Images,
+  Organizations,
+  PublicPagesUrl,
+  RateLimiterMemoryLive,
+  Sessions,
+  Storage,
+  uploadImage,
+} from "@repo/core";
+import { makeTestJpeg, makeTestPng } from "@repo/core/testing";
 import {
   ImageIdSchema,
   ImageNotFound,
   imagePublicPath,
   imageStorageKey,
   OrganizationIdSchema,
+  UserIdSchema,
 } from "@repo/domain";
 import { DateTime, Effect, Layer, Option, Stream } from "effect";
 import { HttpRouter } from "effect/http";
@@ -311,6 +325,173 @@ describe("public image serving cache, ETag, HEAD, and streaming", () => {
       assert.strictEqual(first.status, 200);
       assert.strictEqual(second.status, 200);
       assert.strictEqual(storageGetCalls, 2);
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it("serves optimized uploaded PNG/JPEG images with matching Content-Length and Content-Type and rejects corrupt uploads", async () => {
+    const records = new Map<
+      string,
+      {
+        readonly byteSize: number;
+        readonly contentType:
+          | "image/png"
+          | "image/jpeg"
+          | "image/gif"
+          | "image/webp";
+        readonly createdAt: DateTime.Utc;
+        readonly filename: string;
+        readonly id: typeof IMAGE_ID;
+        readonly organizationId: typeof ORG_ID;
+        readonly storageKey: string;
+        readonly uploadedByUserId: null;
+      }
+    >();
+
+    const objects = new Map<
+      string,
+      {
+        readonly body: Uint8Array;
+        readonly contentType: string;
+      }
+    >();
+
+    const userId = UserIdSchema.make("usr_01h455vb4pex5vsknk084sn02q");
+
+    const ports = Layer.mergeAll(
+      imageCacheLayer({
+        maxBytes: 4 * 1024 * 1024,
+        maxItemBytes: 2 * 1024 * 1024,
+      }),
+      RateLimiterMemoryLive,
+      Layer.succeed(PublicPagesUrl, {
+        origin: "https://mailquilt.test",
+        separateDomain: false,
+      }),
+      Layer.succeed(Sessions, {
+        currentUser: Effect.succeed(
+          Option.some({
+            email: "member@mailquilt.test",
+            id: userId,
+            ipAddress: Option.none(),
+            signedInAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
+          })
+        ),
+      }),
+      Layer.mock(Organizations, {
+        accessOf: () =>
+          Effect.succeed(Option.some({ role: "owner", suspended: false })),
+      }),
+      Layer.succeed(Images, {
+        create: (input) =>
+          Effect.sync(() => {
+            const record = {
+              byteSize: input.byteSize,
+              contentType: input.contentType,
+              createdAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
+              filename: input.filename,
+              id: input.id,
+              organizationId: ORG_ID,
+              storageKey: input.storageKey,
+              uploadedByUserId: null,
+            };
+
+            records.set(input.id, record);
+
+            return record;
+          }),
+        get: (id) =>
+          Effect.suspend(() => {
+            const found = records.get(id);
+
+            return found === undefined
+              ? Effect.fail(new ImageNotFound({ id }))
+              : Effect.succeed(found);
+          }),
+        page: () => Effect.die("unused"),
+        remove: () => Effect.die("unused"),
+      }),
+      Layer.succeed(Storage, {
+        configured: true,
+        delete: (key) =>
+          Effect.sync(() => {
+            objects.delete(key);
+          }),
+        get: (key) =>
+          Effect.sync(() => {
+            const found = objects.get(key);
+
+            return found === undefined ? Option.none() : Option.some(found);
+          }),
+        put: (key, body, contentType) =>
+          Effect.sync(() => {
+            objects.set(key, { body, contentType });
+          }),
+      })
+    );
+
+    const oversizedJpeg = makeTestJpeg(2000, 1000, 96);
+    const oversizedPng = makeTestPng(2000, 1000, 128);
+
+    const [uploadedJpeg, uploadedPng, corruptErr] = await Effect.runPromise(
+      Effect.gen(function* runUploads() {
+        const jpegImage = yield* uploadImage(
+          "banner.jpeg",
+          Stream.make(oversizedJpeg)
+        );
+
+        const pngImage = yield* uploadImage(
+          "overlay.png",
+          Stream.make(oversizedPng)
+        );
+
+        const bad = yield* Effect.flip(
+          uploadImage(
+            "corrupt.png",
+            Stream.make(
+              new Uint8Array([
+                0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00,
+              ])
+            )
+          )
+        );
+
+        return [jpegImage, pngImage, bad] as const;
+      }).pipe(asMemberOf(ORG_ID, "member"), asSignedIn(), Effect.provide(ports))
+    );
+
+    assert.strictEqual(corruptErr._tag, "InvalidImageFile");
+    assert.isBelow(uploadedJpeg.byteSize, oversizedJpeg.byteLength);
+    assert.isBelow(uploadedPng.byteSize, oversizedPng.byteLength);
+
+    const app = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        ImageServeRoutes.pipe(HttpRouter.provideRequest(ports)),
+        SecurityHeadersMiddleware
+      ),
+      { disableLogger: true }
+    );
+
+    try {
+      const headJpeg = await app.handler(
+        new Request(uploadedJpeg.url, { method: "HEAD" })
+      );
+
+      assert.strictEqual(headJpeg.status, 200);
+      assert.strictEqual(headJpeg.headers.get("content-type"), "image/jpeg");
+      assert.strictEqual(
+        headJpeg.headers.get("content-length"),
+        String(uploadedJpeg.byteSize)
+      );
+
+      const getPng = await app.handler(new Request(uploadedPng.url));
+
+      assert.strictEqual(getPng.status, 200);
+      assert.strictEqual(getPng.headers.get("content-type"), "image/png");
+      const pngBody = new Uint8Array(await getPng.arrayBuffer());
+
+      assert.strictEqual(pngBody.byteLength, uploadedPng.byteSize);
     } finally {
       await app.dispose();
     }

@@ -15,12 +15,14 @@
     "@mailquilt/core": "catalog:",
     "@repo/domain": "workspace:*",
     "effect": "catalog:",
-    "html-to-text": "catalog:"
+    "html-to-text": "catalog:",
+    "jpeg-js": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@repo/typescript-config": "workspace:*",
     "@types/html-to-text": "catalog:",
+    "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
