@@ -7,6 +7,7 @@ useDefault = true
 description = "Public write-only PostHog project ingestion token for self-hosted telemetry (ADR 0024)"
 condition = "AND"
 paths = [
+  # Historical pre-#703 path (commit f1453739); required for full-history `gitleaks git` scan.
   '''^packages/core/src/telemetry\.ts$''',
   '''^packages/core/src/observability/telemetry\.ts$''',
 ]

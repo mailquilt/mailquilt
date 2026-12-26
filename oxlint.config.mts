@@ -37,6 +37,66 @@ const RESTRICT_TEST_CLASSNAME = {
   property: "className",
 } as const;
 
+const RESTRICT_TEST_TO_HAVE_CLASS = {
+  message:
+    "Do not assert CSS classes with toHaveClass in dashboard tests (docs/agents/testing.md). Assert accessible roles, text, state, or attributes instead, or add a static invariant in design-system.test.ts.",
+  property: "toHaveClass",
+} as const;
+
+const RESTRICT_TEST_GET_ATTRIBUTE_CLASS = {
+  message:
+    "Do not inspect raw class attributes in dashboard tests (docs/agents/testing.md). Assert accessible roles, text, state, or attributes instead, or add a static invariant in design-system.test.ts.",
+  selector:
+    "CallExpression[callee.property.name='getAttribute'][arguments.0.value='class']",
+} as const;
+
+const RESTRICT_TEST_URL_SUBSTRING_INCLUDES = {
+  message:
+    "Do not assert URLs with substring .includes('http://...' | 'https://...') in tests (CodeQL js/incomplete-url-substring-sanitization). Parse with new URL(...) or assert exact href/src attributes instead.",
+  selector:
+    "CallExpression[callee.property.name='includes'][arguments.0.value=/^https?:\\/\\//]",
+} as const;
+
+const RESTRICT_HTML_TO_TEXT_CONVERT = {
+  importNames: ["convert"],
+  message:
+    "Use plainTextOf from @repo/core instead of html-to-text convert(), which recompiles selector options on every call.",
+  name: "html-to-text",
+} as const;
+
+const RESTRICT_SET_TIMEOUT_GLOBAL = {
+  message:
+    "Do not use wall-clock setTimeout in tests; synchronize with Effect TestClock / Deferred / Queue or Vitest fake timers instead.",
+  name: "setTimeout",
+} as const;
+
+const RESTRICT_TIMER_IMPORTS = [
+  {
+    importNames: ["setTimeout"],
+    message:
+      "Do not use wall-clock setTimeout in tests; synchronize with Effect TestClock / Deferred / Queue or Vitest fake timers instead.",
+    name: "node:timers",
+  },
+  {
+    importNames: ["setTimeout"],
+    message:
+      "Do not use wall-clock setTimeout in tests; synchronize with Effect TestClock / Deferred / Queue or Vitest fake timers instead.",
+    name: "node:timers/promises",
+  },
+  {
+    importNames: ["setTimeout"],
+    message:
+      "Do not use wall-clock setTimeout in tests; synchronize with Effect TestClock / Deferred / Queue or Vitest fake timers instead.",
+    name: "timers",
+  },
+  {
+    importNames: ["setTimeout"],
+    message:
+      "Do not use wall-clock setTimeout in tests; synchronize with Effect TestClock / Deferred / Queue or Vitest fake timers instead.",
+    name: "timers/promises",
+  },
+] as const;
+
 const RESTRICT_RAW_TURNSTILE_MOCK = {
   message:
     "Use installMockTurnstile from src/auth/test-turnstile.ts instead of mocking window.turnstile directly.",
@@ -129,14 +189,7 @@ export default {
         "no-restricted-imports": [
           "error",
           {
-            paths: [
-              {
-                importNames: ["convert"],
-                message:
-                  "Use plainTextOf from @repo/core instead of html-to-text convert(), which recompiles selector options on every call.",
-                name: "html-to-text",
-              },
-            ],
+            paths: [RESTRICT_HTML_TO_TEXT_CONVERT],
           },
         ],
       },
@@ -225,6 +278,12 @@ export default {
       },
     },
     {
+      files: ["**/*.test.{ts,tsx}"],
+      rules: {
+        "no-restricted-syntax": ["error", RESTRICT_TEST_URL_SUBSTRING_INCLUDES],
+      },
+    },
+    {
       excludeFiles: [
         "apps/dashboard/src/design-system.test.ts",
         "apps/dashboard/src/auth/turnstile-widget.test.tsx",
@@ -235,6 +294,7 @@ export default {
           "error",
           RESTRICT_PREDICATE_IS_TAGGED,
           RESTRICT_TEST_CLASSNAME,
+          RESTRICT_TEST_TO_HAVE_CLASS,
           RESTRICT_RAW_TURNSTILE_MOCK,
         ],
       },
@@ -246,50 +306,71 @@ export default {
           "error",
           RESTRICT_PREDICATE_IS_TAGGED,
           RESTRICT_TEST_CLASSNAME,
+          RESTRICT_TEST_TO_HAVE_CLASS,
+        ],
+      },
+    },
+    {
+      excludeFiles: ["apps/dashboard/src/design-system.test.ts"],
+      files: ["apps/dashboard/src/**/*.test.{ts,tsx}"],
+      rules: {
+        "no-restricted-syntax": [
+          "error",
+          RESTRICT_TEST_URL_SUBSTRING_INCLUDES,
+          RESTRICT_TEST_GET_ATTRIBUTE_CLASS,
+        ],
+      },
+    },
+    {
+      files: ["apps/dashboard/src/**/*.test.{ts,tsx}"],
+      rules: {
+        "no-restricted-globals": ["error", RESTRICT_SET_TIMEOUT_GLOBAL],
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              ...RESTRICT_DASHBOARD_UI_IMPORTS,
+              ...RESTRICT_DASHBOARD_ICON_IMPORTS,
+              ...RESTRICT_TIMER_IMPORTS,
+            ],
+            patterns: [...RESTRICT_BASE_UI_PATTERNS],
+          },
+        ],
+      },
+    },
+    {
+      files: ["packages/core/src/**/*.test.ts"],
+      rules: {
+        "no-restricted-globals": ["error", RESTRICT_SET_TIMEOUT_GLOBAL],
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [RESTRICT_HTML_TO_TEXT_CONVERT, ...RESTRICT_TIMER_IMPORTS],
+          },
         ],
       },
     },
     {
       files: ["packages/api/test/**/*.test.ts"],
       rules: {
-        "no-restricted-properties": ["error", RESTRICT_MAILQUILT_API_GROUPS],
-        "no-restricted-globals": [
-          "error",
-          {
-            message:
-              "Do not use wall-clock setTimeout in API tests; synchronize forked fibers with Effect Deferred/Queue and TestClock instead.",
-            name: "setTimeout",
-          },
-        ],
+        "no-restricted-globals": ["error", RESTRICT_SET_TIMEOUT_GLOBAL],
         "no-restricted-imports": [
           "error",
           {
-            paths: [
-              {
-                importNames: ["setTimeout"],
-                message:
-                  "Do not use wall-clock setTimeout in API tests; synchronize forked fibers with Effect Deferred/Queue and TestClock instead.",
-                name: "node:timers",
-              },
-              {
-                importNames: ["setTimeout"],
-                message:
-                  "Do not use wall-clock setTimeout in API tests; synchronize forked fibers with Effect Deferred/Queue and TestClock instead.",
-                name: "node:timers/promises",
-              },
-              {
-                importNames: ["setTimeout"],
-                message:
-                  "Do not use wall-clock setTimeout in API tests; synchronize forked fibers with Effect Deferred/Queue and TestClock instead.",
-                name: "timers",
-              },
-              {
-                importNames: ["setTimeout"],
-                message:
-                  "Do not use wall-clock setTimeout in API tests; synchronize forked fibers with Effect Deferred/Queue and TestClock instead.",
-                name: "timers/promises",
-              },
-            ],
+            paths: [...RESTRICT_TIMER_IMPORTS],
+          },
+        ],
+        "no-restricted-properties": ["error", RESTRICT_MAILQUILT_API_GROUPS],
+      },
+    },
+    {
+      files: ["packages/providers/test/**/*.test.ts"],
+      rules: {
+        "no-restricted-globals": ["error", RESTRICT_SET_TIMEOUT_GLOBAL],
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [...RESTRICT_TIMER_IMPORTS],
           },
         ],
       },

@@ -106,6 +106,7 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
       - run: bun run check
+      - run: bun run check:regex
       - run: bun run knip
       - run: bun run check:migrations
       - name: Check for retired Workers references
@@ -357,6 +358,7 @@ jobs:
       # while installing Playwright Chromium OS deps in parallel.
       - if: needs.changes.outputs.smoke == 'true'
         name: Start the app, and install Chromium
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           bun run --filter e2e install-chromium &

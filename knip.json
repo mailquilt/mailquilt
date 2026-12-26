@@ -25,6 +25,8 @@
         "oxfmt.config.mts",
         "oxlint.config.mts",
         "scripts/check-budgets.ts",
+        "scripts/check-regex-safety.ts",
+        "scripts/release-tag.ts",
         "scripts/bench/*.ts"
       ]
     },

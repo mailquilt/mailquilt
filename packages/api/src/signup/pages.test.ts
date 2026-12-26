@@ -25,6 +25,13 @@ const PUBLIC_PAGES_CSS = readFileSync(
 
 const XSS = '<script>alert("xss")</script>';
 
+const SCRIPT_SRC_PATTERN = /<script\b[^>]*\bsrc="(?<src>[^"]+)"/gu;
+
+const extractScriptSrcs = (html: string) =>
+  [...html.matchAll(SCRIPT_SRC_PATTERN)].map(
+    (match) => match.groups?.src ?? ""
+  );
+
 const sampleForm = (overrides: Partial<PublicSignupForm> = {}) =>
   ({
     addressCheckSettings: DEFAULT_ADDRESS_CHECK_SETTINGS,
@@ -86,8 +93,9 @@ describe("public signup pages", () => {
       form: sampleForm(),
     });
 
-    assert.isTrue(
-      html.includes("https://challenges.cloudflare.com/turnstile/v0/api.js")
+    assert.include(
+      extractScriptSrcs(html),
+      "https://challenges.cloudflare.com/turnstile/v0/api.js"
     );
     assert.isTrue(html.includes('class="cf-turnstile"'));
     assert.isTrue(html.includes('data-sitekey="0x4AAAAAAA"'));
@@ -99,8 +107,9 @@ describe("public signup pages", () => {
       challenge: { kind: "turnstile", siteKey: "0x4AAAAAAA" },
     });
 
-    assert.isTrue(
-      embed.includes("https://challenges.cloudflare.com/turnstile/v0/api.js")
+    assert.include(
+      extractScriptSrcs(embed),
+      "https://challenges.cloudflare.com/turnstile/v0/api.js"
     );
     assert.isTrue(embed.includes('data-sitekey="0x4AAAAAAA"'));
   });

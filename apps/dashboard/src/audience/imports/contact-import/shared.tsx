@@ -111,12 +111,35 @@ const ZIP_EXTENSION = /\.zip$/iu;
 const HEADER_NORMALIZE_PATTERN = /[^a-z0-9]+/gu;
 const FORBIDDEN_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
+const trimEdgeUnderscores = (value: string) => {
+  let start = 0;
+  let end = value.length;
+
+  while (start < end && value[start] === "_") {
+    start += 1;
+  }
+
+  while (end > start && value[end - 1] === "_") {
+    end -= 1;
+  }
+
+  return value.slice(start, end);
+};
+
+const trimTrailingUnderscores = (value: string) => {
+  let end = value.length;
+
+  while (end > 0 && value[end - 1] === "_") {
+    end -= 1;
+  }
+
+  return value.slice(0, end);
+};
+
 export const suggestInlineFieldKey = (name: string) => {
-  const cleaned = name
-    .trim()
-    .toLowerCase()
-    .replaceAll(HEADER_NORMALIZE_PATTERN, "_")
-    .replaceAll(/^_+|_+$/gu, "");
+  const cleaned = trimEdgeUnderscores(
+    name.trim().toLowerCase().replaceAll(HEADER_NORMALIZE_PATTERN, "_")
+  );
 
   if (cleaned === "") {
     return "";
@@ -124,17 +147,15 @@ export const suggestInlineFieldKey = (name: string) => {
 
   const suggested = /^[a-z]/u.test(cleaned) ? cleaned : `f_${cleaned}`;
 
-  return suggested
-    .slice(0, MAX_CONTACT_FIELD_KEY_LENGTH)
-    .replaceAll(/_+$/gu, "");
+  return trimTrailingUnderscores(
+    suggested.slice(0, MAX_CONTACT_FIELD_KEY_LENGTH)
+  );
 };
 
 export const normalizeAttrKey = (raw: string) =>
-  raw
-    .trim()
-    .toLowerCase()
-    .replaceAll(HEADER_NORMALIZE_PATTERN, "_")
-    .replaceAll(/^_+|_+$/gu, "");
+  trimEdgeUnderscores(
+    raw.trim().toLowerCase().replaceAll(HEADER_NORMALIZE_PATTERN, "_")
+  );
 
 export const createInlineFieldErrorMessage = (error: Error) =>
   matchApiError(error, {

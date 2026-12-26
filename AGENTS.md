@@ -53,11 +53,35 @@ Three gates apply to every UI or UX ticket, `ready-for-agent` ones included:
 
 ### Running commands
 
-In a shell without a terminal (TTY), `turbo run` can finish and then hang, because `turbo.json` uses the interactive UI. Run `./node_modules/.bin/turbo run <task> --ui=stream`, `bun run verify:pr` for repo-wide format/lint/knip/types plus dashboard build and tests (plus affected non-dashboard package tests or `bun run --filter docs build && bun run --filter docs doctor` when touching those areas), and `bun check`, `bun lint`, `bun fmt`, or call `vitest` directly from `node_modules/.bin`.
+In a shell without a terminal (TTY), `turbo run` can finish and then hang, because `turbo.json` uses the interactive UI. Run `./node_modules/.bin/turbo run <task> --ui=stream`, `bun run verify:pr` for repo-wide format/lint/regex-safety/knip/migrations/types, dashboard build/budgets, and the zero-Docker unit & dashboard test suites (plus affected Postgres-backed `@repo/api`, `@repo/db`, `@repo/runtime-node`, `@repo/providers` tests or `bun run --filter docs build && bun run --filter docs doctor` when touching those areas), and `bun check`, `bun lint`, `bun fmt`, or call `vitest` directly from `node_modules/.bin`.
 
 ### Merging
 
 One behaviour per pull request. Merge only after every check has passed, never around a failed or unfinished check, and in each area merge one pull request at a time, each reviewed against the bar first. When running multi-PR wave plans, merge shared contract-schema (`InstanceStatus`, OpenAPI) or Drizzle-migration PRs ahead of dependent parallel waves to avoid mock and migration-snapshot collisions, and prune temporary `subagent-*` / merged `pr/*` local branches on wrap-up.
+
+## Rule → Enforcement table
+
+Prefer mechanical enforcement over prose reminders. Keep this table current when shifting a rule left:
+
+| Standing rule | Layer | Enforced by |
+| --- | --- | --- |
+| Domain validation & HTTP API contract parity | Architecture / Types | `@repo/domain`, `@repo/contract`, `turbo run check-types` |
+| Formatting, lint rules, unused exports & deps | Lint / CI / Script | `bun run check`, `bun run knip` (`oxlint.config.mts`, `oxfmt.config.mts`, `knip.json`) |
+| No CSS class assertions (`className`, `toHaveClass`, `getAttribute("class")`) in dashboard tests | Lint | `oxlint.config.mts` (`no-restricted-properties`, `no-restricted-syntax`) |
+| No wall-clock `setTimeout` or `timers` imports in dashboard, core, API, and provider tests | Lint | `oxlint.config.mts` (`no-restricted-globals`, `no-restricted-imports`) |
+| No URL substring `.includes("http(s)://...")` checks in tests (CodeQL) | Lint | `oxlint.config.mts` (`no-restricted-syntax`) |
+| No ReDoS nested or unanchored trailing quantifiers in regex literals (CodeQL) | CI / Script | `bun run check:regex` (`scripts/check-regex-safety.ts`) |
+| Dashboard UI primitives, icon barrel (ADR 0013), `updateQueryData`, and `matchApiError` | Lint | `oxlint.config.mts` (`no-restricted-imports`, `no-restricted-properties`) |
+| No `HttpServerResponse.jsonUnsafe`, `crypto.subtle` on core hot paths, or raw `html-to-text` `convert()` | Lint | `oxlint.config.mts` |
+| Asset budgets, precompressed sidecars, `e2e/smoke.test.ts` & test file line ceilings | CI / Script | `bun run check:budgets` (`scripts/check-budgets.ts`) |
+| Drizzle migration journal & schema integrity | CI / Script / Test | `bun run check:migrations`, `packages/db/test/migrate.test.ts` |
+| Env var classification across Compose overlays & `turbo.json` | Test | `packages/runtime-node/test/env-manifests.test.ts` |
+| API endpoint auth, scope, role, and cross-Org isolation coverage | Test / Lint | `packages/api/test/endpoint-matrix.ts`, `oxlint.config.mts` (`MailquiltApi.groups` ban) |
+| Runtime Docker image hygiene (non-root, no sourcemaps, no `apps/dashboard/dist/server`) | CI / Script | `.github/workflows/ci.yml` (`smoke` job) |
+| Full-history secret scanning & dependency advisories | CI / Script | `.github/workflows/ci.yml` (`secrets`, `audit`) |
+| Safe release tagging (clean synced `main`, immutable tags, Verified badge preservation) | CI / Script | `scripts/release-tag.ts` |
+| Local pre-push CI parity (checks + zero-Docker unit & dashboard suites) | CI / Script | `bun run verify:pr` |
+| Release bar, mockups, design ledger, ADRs, consent/billing/shutdown judgment | Prose | `docs/agents/review.md`, `docs/agents/design.md`, `docs/agents/decisions.md` |
 
 # Ultracite Code Standards
 
@@ -65,7 +89,7 @@ This project uses **Ultracite**, a zero-config preset that enforces strict code 
 
 ## Quick Reference
 
-- **Dashboard & repo pre-push gate**: `bun run verify:pr` (format, lint, knip, type-check across all packages, dashboard build, and dashboard/design-system tests; when touching backend packages or `apps/docs`, also run those affected package tests / `docs build` & `docs doctor`)
+- **Dashboard & repo pre-push gate**: `bun run verify:pr` (format, lint, regex safety, knip, migrations, type-check across all packages, dashboard build & budgets, and zero-Docker unit + dashboard tests; when touching Postgres-backed packages or `apps/docs`, also run those affected package tests / `docs build` & `docs doctor`)
 - **Format and fix**: `bun run fix` (`bun fmt && bun lint --fix`)
 - **Check for issues**: `bun run check` (`bun fmt --check && bun lint`)
 - **Type-check**: `./node_modules/.bin/turbo run check-types --ui=stream` (`bun check --no-script` per package)

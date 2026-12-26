@@ -117,8 +117,11 @@ describe("unanswered HTTP send errors", () => {
       assert.isFalse(outcome.detail.includes("1.abc.def"));
       assert.isFalse(outcome.detail.includes("mq_test_aaa_bbb"));
       assert.isFalse(outcome.detail.includes("alice@example.com"));
-      assert.isTrue(
-        outcome.detail.includes("https://[redacted]@proxy.example")
+      const detailSegments = outcome.detail.split(" | ");
+
+      assert.include(
+        detailSegments,
+        "https://[redacted]@proxy.example/send?token=[redacted]"
       );
       assert.isTrue(outcome.detail.includes("?token=[redacted]"));
       assert.isTrue(outcome.detail.includes("[redacted-email]"));
