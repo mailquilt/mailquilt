@@ -489,8 +489,8 @@ export const SearchablePickerList = ({
   );
 
   return (
-    <div className={`flex flex-col gap-2 ${className ?? ""}`}>
-      <div className="relative">
+    <div className={`flex min-h-0 flex-col gap-2 ${className ?? ""}`}>
+      <div className="relative shrink-0">
         <MagnifyingGlassIcon
           aria-hidden="true"
           className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-kumo-subtle"
@@ -544,7 +544,7 @@ export const SearchablePickerList = ({
         <VirtualList
           aria-label={label}
           aria-multiselectable={mode === "multiple" ? true : undefined}
-          className="rounded-md"
+          className="min-h-0 rounded-md"
           estimateSize={rowHeight}
           getItemKey={(row) => row.id}
           id={listboxId}
@@ -782,7 +782,7 @@ export const SearchablePicker = ({
       <Popover.Trigger render={trigger ?? defaultTrigger} />
       <Popover.Content
         align={align}
-        className={`w-72 max-w-[calc(100vw-2rem)] px-2.5 py-2 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100 ${contentClassName ?? ""}`}
+        className={`max-h-[var(--available-height)] w-72 max-w-[calc(100vw-2rem)] px-2.5 py-2 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100 ${contentClassName ?? ""}`}
         side={side}
         sideOffset={6}
       >

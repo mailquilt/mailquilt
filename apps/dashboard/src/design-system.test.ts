@@ -23,11 +23,26 @@ const BANNED_UTILITY_CLASS =
   /\b(?:font-bold|tracking-(?:tighter|tight|normal|wide|wider|widest|\[[^\]]+\])|transition-colors)\b/gu;
 
 const INPUT_TAG_START = /<(?:Input|input|Textarea|textarea|FormField)\b/gu;
+const KUMO_INPUT_TAG_START = /<Input(?=\s|>)/gu;
+const TABS_TAG_START = /<Tabs(?=\s|>)/gu;
 const DROPDOWN_ITEM_START = /<DropdownMenu\.Item(?=\s|>)/gu;
 const RADIO_GROUP_START = /<Radio(?:\.Group|Group)?(?=\s|>)/gu;
 const RADIO_ITEM_START = /<Radio\.Item(?=\s|>)/gu;
 const INLINE_MONO_TOKEN = /\bmq-inline-mono\b/u;
 const RENDER_PROP = /\brender\s*=/u;
+
+const UNDERLINE_VARIANT =
+  /\bvariant\s*=\s*(?:"underline"|'underline'|\{\s*["']underline["']\s*\})/u;
+
+const LIST_CLASS_NAME_PROP = /\blistClassName\s*=/u;
+
+const SMALL_INPUT_SIZE =
+  /\bsize\s*=\s*(?:"(?:sm|xs)"|'(?:sm|xs)'|\{\s*["'](?:sm|xs)["']\s*\})/u;
+
+const MAX_SM_TEXT_LG = /\bmax-sm:text-lg\b/u;
+const MAX_SM_HEIGHT_11 = /\bmax-sm:h-11\b/u;
+const POINTER_COARSE_TEXT_LG = /\bpointer-coarse:text-lg\b/u;
+const POINTER_COARSE_HEIGHT_11 = /\bpointer-coarse:h-11\b/u;
 
 const CARD_APPEARANCE =
   /\bappearance\s*=\s*(?:"card"|'card'|\{\s*["']card["']\s*\})/u;
@@ -293,6 +308,49 @@ describe("Dashboard design-system invariants", () => {
 
     for (const match of stylesCss.matchAll(PIXEL_WIDTH_MEDIA_QUERY)) {
       violations.push(`styles.css: ${match[0]}`);
+    }
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("passes listClassName on every underline <Tabs> (preventing Kumo h-7.5 pb-2 vertical clipping)", () => {
+    const violations: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      for (const { tag } of extractOpeningTags(code, TABS_TAG_START)) {
+        if (UNDERLINE_VARIANT.test(tag) && !LIST_CLASS_NAME_PROP.test(tag)) {
+          violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
+        }
+      }
+    }
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("pairs each touch text-lg variant on small <Input>s with its matching 44px touch height (preventing 16px clipping)", () => {
+    const violations: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      for (const { tag } of extractOpeningTags(code, KUMO_INPUT_TAG_START)) {
+        if (!SMALL_INPUT_SIZE.test(tag)) {
+          continue;
+        }
+
+        const missingMaxSmHeight =
+          MAX_SM_TEXT_LG.test(tag) && !MAX_SM_HEIGHT_11.test(tag);
+
+        const missingPointerCoarseHeight =
+          POINTER_COARSE_TEXT_LG.test(tag) &&
+          !POINTER_COARSE_HEIGHT_11.test(tag);
+
+        if (missingMaxSmHeight || missingPointerCoarseHeight) {
+          violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
+        }
+      }
     }
 
     expect(violations).toStrictEqual([]);

@@ -17,6 +17,7 @@ import { matchApiError } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { PlusIcon, TrashIcon } from "../icons/icons.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -426,9 +427,14 @@ export const AddDomainPage = ({
             <LinkButton href="/domains" variant="secondary">
               Cancel
             </LinkButton>
-            <Button aria-busy={add.isPending} type="submit" variant="primary">
-              {add.isPending ? "Adding…" : "Add domain"}
-            </Button>
+            <BusyButton
+              busy={add.isPending}
+              busyLabel="Adding…"
+              type="submit"
+              variant="primary"
+            >
+              Add domain
+            </BusyButton>
           </div>
         </SettingsSection>
       </form>

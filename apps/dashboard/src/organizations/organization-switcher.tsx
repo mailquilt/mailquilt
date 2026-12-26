@@ -468,7 +468,7 @@ const ActiveOrganizationSwitcher = ({
                   <div className="px-1.5 pt-0.5 pb-1.5" role="presentation">
                     <Input
                       aria-label="Search organizations"
-                      className="w-full text-sm max-sm:text-lg pointer-coarse:text-lg"
+                      className="h-8 w-full text-sm max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
                       onChange={(event) => setSearchQuery(event.target.value)}
                       onClick={(event) => event.stopPropagation()}
                       onKeyDown={handleSearchKeyDown}

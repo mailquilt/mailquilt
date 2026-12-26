@@ -224,7 +224,7 @@ export const InspectorSearchableField = ({
         onSelect={onSelect}
         options={options}
         searchPlaceholder={searchPlaceholder}
-        triggerClassName="w-full"
+        triggerClassName="w-full max-sm:h-11 pointer-coarse:h-11"
         triggerDataEmpty={selected === undefined}
         triggerValue={selected?.label ?? placeholder}
         value={value}

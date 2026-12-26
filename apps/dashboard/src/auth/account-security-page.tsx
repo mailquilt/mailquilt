@@ -819,7 +819,7 @@ const TwoFactorTab = () => {
   }, [isEnabled]);
 
   return (
-    <div className="mt-6 flex flex-col gap-6">
+    <div className="flex flex-col gap-6">
       {isEnabled ? (
         <>
           {revealedCodes ? (
@@ -1017,7 +1017,7 @@ const SessionsTab = () => {
 
   if (loadingFirstTime(sessionsQuery)) {
     return (
-      <div className="mt-6 flex justify-center py-10">
+      <div className="flex justify-center py-10">
         <output aria-label="Loading active sessions">
           <PatchLoader />
         </output>
@@ -1030,17 +1030,15 @@ const SessionsTab = () => {
     sessionsQuery.data === undefined
   ) {
     return (
-      <div className="mt-6">
-        <TableRegion label="Active sessions">
-          <LoadFailed
-            onRetry={() => {
-              void sessionsQuery.refetch();
-            }}
-            retrying={sessionsQuery.isFetching}
-            title="Active sessions didn’t load"
-          />
-        </TableRegion>
-      </div>
+      <TableRegion label="Active sessions">
+        <LoadFailed
+          onRetry={() => {
+            void sessionsQuery.refetch();
+          }}
+          retrying={sessionsQuery.isFetching}
+          title="Active sessions didn’t load"
+        />
+      </TableRegion>
     );
   }
 
@@ -1053,19 +1051,17 @@ const SessionsTab = () => {
 
   if (sessions.length === 0) {
     return (
-      <div className="mt-6">
-        <TableRegion label="Active sessions">
-          <EmptyState
-            description="No active sessions were found for your account."
-            title="No active sessions"
-          />
-        </TableRegion>
-      </div>
+      <TableRegion label="Active sessions">
+        <EmptyState
+          description="No active sessions were found for your account."
+          title="No active sessions"
+        />
+      </TableRegion>
     );
   }
 
   return (
-    <div className="mt-6 flex flex-col gap-4">
+    <div className="flex flex-col gap-4">
       <h2 className="sr-only" ref={sessionsHeadingRef} tabIndex={-1}>
         Active sessions
       </h2>
@@ -1293,9 +1289,10 @@ export const AccountSecurityPage = ({
           }
           title="Account security"
         />
-        <div className="mt-6">
+        <div className="mq-settings-tabs relative isolate mt-6">
           <Tabs
             indicatorClassName="mq-tabs-indicator"
+            listClassName="h-auto min-h-10 gap-3 overflow-x-auto overflow-y-hidden whitespace-nowrap pb-0"
             onValueChange={(value) => {
               if (!isAccountSecurityTab(value, tabs)) {
                 return;
@@ -1307,6 +1304,8 @@ export const AccountSecurityPage = ({
               });
             }}
             tabs={tabs.map((tab) => ({
+              className:
+                "min-h-10 px-1.5 py-2 text-base hover:bg-transparent focus-visible:ring-inset aria-selected:hover:bg-transparent",
               label: tab.label,
               render: (props) => (
                 <button
@@ -1330,6 +1329,7 @@ export const AccountSecurityPage = ({
           aria-labelledby={
             activeTabVisible ? `${tabsId}-tab-${resolvedTab}` : undefined
           }
+          className="mt-6"
           id={`${tabsId}-panel-${resolvedTab}`}
           role="tabpanel"
         >

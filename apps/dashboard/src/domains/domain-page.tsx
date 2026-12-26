@@ -19,6 +19,7 @@ import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -867,52 +868,64 @@ const DomainView = ({
   const problem =
     check.error === null ? undefined : checkProblem(check.error, domain, now);
 
+  const backButton =
+    returnToCampaign === undefined ? null : (
+      <LinkButton
+        href={`/campaigns/${returnToCampaign}`}
+        variant={backIsPrimary ? "primary" : "secondary"}
+      >
+        Back to campaign
+      </LinkButton>
+    );
+
+  const checkNowButton = canManage ? (
+    <BusyButton
+      busy={checking}
+      busyLabel="Checking…"
+      onClick={() => {
+        checkNow(undefined, {
+          onSuccess: (checked) =>
+            toasts.add({
+              description: statusWords(
+                statusOf(checked),
+                warningsIn(recordsOf(checked, connections, dmarcPolicy))
+              ),
+              title: `Checked ${checked.domain}`,
+            }),
+        });
+      }}
+      type="button"
+      variant="secondary"
+    >
+      Check now
+    </BusyButton>
+  ) : null;
+
   return (
     <PageFrame>
       <div className="mq-capped">
         <PageHeader
           actions={
             <>
-              {returnToCampaign === undefined ? null : (
-                <LinkButton
-                  href={`/campaigns/${returnToCampaign}`}
-                  variant={backIsPrimary ? "primary" : "secondary"}
-                >
-                  Back to campaign
-                </LinkButton>
+              {backIsPrimary ? (
+                <>
+                  {checkNowButton}
+                  {backButton}
+                </>
+              ) : (
+                <>
+                  {backButton}
+                  {checkNowButton}
+                </>
               )}
               {canManage ? (
-                <>
-                  <Button
-                    aria-disabled={checking || undefined}
-                    onClick={() => {
-                      if (!checking) {
-                        checkNow(undefined, {
-                          onSuccess: (checked) =>
-                            toasts.add({
-                              description: statusWords(
-                                statusOf(checked),
-                                warningsIn(
-                                  recordsOf(checked, connections, dmarcPolicy)
-                                )
-                              ),
-                              title: `Checked ${checked.domain}`,
-                            }),
-                        });
-                      }
-                    }}
-                    variant="secondary"
-                  >
-                    {checking ? "Checking…" : "Check now"}
-                  </Button>
-                  <DomainMenu
-                    bordered
-                    domain={domain}
-                    onEdit={() => editing.setOpen(true)}
-                    onRemove={() => removing.setOpen(true)}
-                    triggerRef={menuButton}
-                  />
-                </>
+                <DomainMenu
+                  bordered
+                  domain={domain}
+                  onEdit={() => editing.setOpen(true)}
+                  onRemove={() => removing.setOpen(true)}
+                  triggerRef={menuButton}
+                />
               ) : null}
             </>
           }
