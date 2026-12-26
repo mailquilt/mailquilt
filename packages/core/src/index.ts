@@ -293,6 +293,14 @@ export {
   uploadContactImport,
 } from "./contacts/contact-imports.ts";
 
+export {
+  listLiveImportSources,
+  LiveContactImporter,
+  pullLiveContactImport,
+} from "./contacts/live-contact-importer.ts";
+
+export type { LiveContactPullPayload } from "./contacts/live-contact-importer.ts";
+
 export type {
   ContactImportFilter,
   ContactImportSkippedRowFilter,

@@ -139,6 +139,8 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "billing.requestHighVolumeVerification",
   "billing.updatePlan",
   "campaigns.testSend",
+  "contactImports.liveLists",
+  "contactImports.livePull",
   "contacts.export",
   "incomingWebhooks.create",
   "incomingWebhooks.get",

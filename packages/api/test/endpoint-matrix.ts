@@ -972,6 +972,32 @@ export const ENDPOINT_MATRIX = {
       }),
     scopes: ["contacts:write"],
   },
+  "POST /api/organizations/:organizationId/contact-imports/live/lists": {
+    access: "session-only",
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.contactImports.liveLists({
+        params: { organizationId },
+        payload: {
+          apiKey: Redacted.make("mc-00000000-us14"),
+          platform: "mailchimp",
+        },
+      }),
+  },
+  "POST /api/organizations/:organizationId/contact-imports/live/pull": {
+    access: "session-only",
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.contactImports.livePull({
+        params: { organizationId },
+        payload: {
+          apiKey: Redacted.make("mc-00000000-us14"),
+          platform: "mailchimp",
+          sourceId: "aud_test_1",
+          sourceName: "Main Audience",
+        },
+      }),
+  },
   "POST /api/organizations/:organizationId/contact-imports/:importId/start": {
     access: "api-key",
     role: "member",

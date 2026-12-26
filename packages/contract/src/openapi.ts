@@ -195,6 +195,8 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "billing.requestHighVolumeVerification",
   "billing.updatePlan",
   "campaigns.testSend",
+  "contactImports.liveLists",
+  "contactImports.livePull",
   "contacts.export",
   "incomingWebhooks.create",
   "incomingWebhooks.get",
@@ -740,6 +742,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Streams a CSV file or Mailchimp export ZIP archive (up to 10 MiB, 100 columns, 100,000 rows) with optional `sourcePlatform` (`csv`, `mailchimp`, `kit`, `substack`, `sendy`, or `listmonk`) to stage a Contact import and inspect detected files, consent breakdown, and sample rows.",
       summary: "Upload a Contact import file",
+    },
+  ],
+  [
+    "contactImports.liveLists",
+    {
+      description:
+        "Session-only. Uses ephemeral Mailchimp, Kit v4, or listmonk API credentials (never persisted or logged) to list selectable remote audiences, forms, tags, or lists before pulling contacts.",
+      summary: "Discover live import sources",
+    },
+  ],
+  [
+    "contactImports.livePull",
+    {
+      description:
+        "Session-only. Uses ephemeral Mailchimp, Kit v4, or listmonk API credentials (never persisted or logged) to pull contacts and consent/suppression dispositions from the selected remote source into a staged `pending_mapping` Contact import ready for Step 2 mapping.",
+      summary: "Pull contacts from a live API",
     },
   ],
   [

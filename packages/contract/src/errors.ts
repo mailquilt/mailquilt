@@ -54,6 +54,7 @@ import {
   LastOwnerRequired,
   ListInUse,
   ListNotFound,
+  LiveImportFailed,
   MemberAlreadyExists,
   MemberNotFound,
   NoSubscribedContacts,
@@ -254,6 +255,11 @@ export const ContactImportNotStartableError = ContactImportNotStartable.pipe(
 /** The uploaded CSV file is empty, malformed, or exceeds structural limits. */
 export const InvalidCsvFileError = InvalidCsvFile.pipe(
   HttpApiSchema.status(422)
+);
+
+/** The live-API contact import request to Mailchimp, Kit, or listmonk failed. */
+export const LiveImportFailedError = LiveImportFailed.pipe(
+  HttpApiSchema.status(502)
 );
 
 /** The column-to-field mapping references an out-of-range column or an unknown custom field. */

@@ -371,6 +371,32 @@ export const uploadErrorMessage = (error: Error) =>
     },
   });
 
+export const liveImportErrorMessage = (
+  error: Error,
+  action: "lists" | "pull"
+) =>
+  matchApiError(error, {
+    fallback:
+      action === "lists"
+        ? "Mailquilt couldn’t fetch lists from that account. Check your credentials and try again."
+        : "Mailquilt couldn’t pull contacts from that source. Check your connection and try again.",
+    overrides: {
+      InvalidCsvFile: (failure) =>
+        detailOrFallback(
+          failure,
+          "That source couldn’t be staged for import. Narrow the list or upload a CSV export."
+        ),
+      LiveImportFailed: (failure) =>
+        detailOrFallback(
+          failure,
+          action === "lists"
+            ? "Mailquilt couldn’t reach that platform. Check your credentials and try again."
+            : "Mailquilt couldn’t pull contacts from that platform. Try again or upload a CSV export."
+        ),
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
+
 export const startImportErrorMessage = (error: Error) =>
   matchApiError(error, {
     fallback:

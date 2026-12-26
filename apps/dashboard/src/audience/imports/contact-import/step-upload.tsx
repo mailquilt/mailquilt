@@ -1,4 +1,5 @@
 import { Banner, Button, LayerCard } from "@cloudflare/kumo";
+import { isLiveImportPlatform } from "@repo/domain";
 import type {
   ContactImport,
   ContactImportId,
@@ -13,6 +14,7 @@ import { useDialog } from "../../../layout/action-dialog.tsx";
 import { CursorPager } from "../../../layout/cursor-pager.tsx";
 import { LoadFailed, PatchLoader } from "../../../layout/empty-state.tsx";
 import { SettingsSection } from "../../../layout/settings-section.tsx";
+import { Tabs } from "../../../layout/tabs.tsx";
 import {
   useContactImports,
   useUploadContactImport,
@@ -23,6 +25,7 @@ import {
   formatDay,
   formatRows,
 } from "../../format.ts";
+import { LiveImportPanel } from "./live-import-panel.tsx";
 import {
   DiscardImportDialog,
   importActionLabelFor,
@@ -69,14 +72,87 @@ const recentImportRowSummary = (item: {
   return `${formatCount(item.processedRows)} of ${formatRows(item.totalRows)}`;
 };
 
+const uploadHeadingFor = (
+  mode: "file" | "api",
+  platform: ReturnType<typeof platformOptionFor>
+) => {
+  if (mode === "api") {
+    return `2. Pull from ${platform.name}`;
+  }
+
+  return platform.id === "csv"
+    ? "2. Upload CSV file"
+    : `2. Upload ${platform.name} file`;
+};
+
+const uploadAboutFor = (mode: "file" | "api") =>
+  mode === "api"
+    ? "Used once to fetch contacts. Credentials are never stored."
+    : "Up to 10 MB, 100,000 rows.";
+
+const ImportModeTabs = ({
+  busy,
+  onChange,
+  value,
+}: {
+  readonly busy: boolean;
+  readonly onChange: (next: "file" | "api") => void;
+  readonly value: "file" | "api";
+}) => (
+  <div
+    aria-disabled={busy || undefined}
+    className="-m-px w-fit max-w-[calc(100%+2px)] overflow-x-auto p-px"
+  >
+    <Tabs
+      className={busy ? "pointer-events-none opacity-50" : undefined}
+      onValueChange={(next) => {
+        if (!busy && (next === "file" || next === "api")) {
+          onChange(next);
+        }
+      }}
+      tabs={[
+        {
+          label: "Upload file",
+          render: busy ? (
+            <button
+              aria-disabled="true"
+              aria-label="Upload file"
+              disabled
+              type="button"
+            />
+          ) : undefined,
+          value: "file",
+        },
+        {
+          label: "Pull from API",
+          render: busy ? (
+            <button
+              aria-disabled="true"
+              aria-label="Pull from API"
+              disabled
+              type="button"
+            />
+          ) : undefined,
+          value: "api",
+        },
+      ]}
+      value={value}
+    />
+  </div>
+);
+
 export const StepUpload = ({
   headingRef,
+  importMode,
+  onImportModeChange,
   onSelectPlatform,
   onUploaded,
   organization,
   selectedPlatform,
 }: {
   readonly headingRef: React.Ref<HTMLHeadingElement>;
+  readonly importMode: "file" | "api";
+  readonly onImportModeChange: (next: "file" | "api") => void;
   readonly onSelectPlatform: (next: ContactImportSourcePlatform) => void;
   readonly onUploaded: (job: ContactImport) => void;
   readonly organization: Organization;
@@ -88,8 +164,12 @@ export const StepUpload = ({
   const hintId = useId();
   const [clientError, setClientError] = useState<string | undefined>();
   const [dragging, setDragging] = useState(false);
+  const [liveBusy, setLiveBusy] = useState(false);
 
   const platform = platformOptionFor(selectedPlatform);
+  const supportsLiveApi = isLiveImportPlatform(platform.id);
+  const effectiveMode = supportsLiveApi ? importMode : "file";
+  const busy = upload.isPending || liveBusy;
 
   const handleFile = (file: File | undefined) => {
     if (file === undefined || upload.isPending || uploadingRef.current) {
@@ -133,10 +213,8 @@ export const StepUpload = ({
     }
   };
 
-  const uploadHeading =
-    platform.id === "csv"
-      ? "2. Upload CSV file"
-      : `2. Upload ${platform.name} file`;
+  const uploadHeading = uploadHeadingFor(effectiveMode, platform);
+  const uploadAbout = uploadAboutFor(effectiveMode);
 
   const chooseLabel = platform.acceptsZip
     ? "Choose ZIP or CSV file"
@@ -161,12 +239,16 @@ export const StepUpload = ({
               <button
                 aria-pressed={selected}
                 className="mq-import-plat-tile"
-                disabled={upload.isPending}
+                disabled={busy}
                 key={item.id}
                 onClick={() => {
-                  if (!upload.isPending) {
+                  if (!busy) {
                     onSelectPlatform(item.id);
                     setClientError(undefined);
+
+                    if (!isLiveImportPlatform(item.id)) {
+                      onImportModeChange("file");
+                    }
 
                     if (upload.isError) {
                       upload.reset();
@@ -186,105 +268,128 @@ export const StepUpload = ({
         <p className="text-sm text-kumo-subtle">{platform.hint}</p>
       </ImportSection>
 
-      <SettingsSection about="Up to 10 MB, 100,000 rows." title={uploadHeading}>
-        {error === undefined ? null : (
-          <Banner role="alert" title={error} variant="error" />
-        )}
-
-        <div
-          className="mq-dropzone relative flex flex-col items-center justify-center gap-1 px-6 py-9 text-center max-sm:py-7"
-          data-dragging={dragging ? "" : undefined}
-          data-invalid={error === undefined ? undefined : ""}
-          onDragEnter={(event) => {
-            event.preventDefault();
-
-            if (!upload.isPending && !uploadingRef.current) {
-              setDragging(true);
-            }
-          }}
-          onDragLeave={(event) => {
-            if (
-              !(
-                event.relatedTarget instanceof Node &&
-                event.currentTarget.contains(event.relatedTarget)
-              )
-            ) {
-              setDragging(false);
-            }
-          }}
-          onDragOver={(event) => {
-            event.preventDefault();
-
-            if (!dragging && !upload.isPending && !uploadingRef.current) {
-              setDragging(true);
-            }
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            setDragging(false);
-            handleFile(event.dataTransfer.files[0]);
-          }}
-        >
-          <FileArrowUpIcon
-            aria-hidden="true"
-            className="pointer-events-none size-7 text-kumo-subtle"
-          />
-          <p className="pointer-events-none mt-2 text-sm font-semibold text-kumo-strong">
-            <span className="max-sm:hidden">
-              Drop {platform.name}{" "}
-              {platform.acceptsZip ? ".zip or .csv" : ".csv"} here, or click to
-              choose
-            </span>
-            <span className="sm:hidden">
-              Tap to choose a {platform.name}{" "}
-              {platform.acceptsZip ? ".zip or .csv" : ".csv"} file
-            </span>
-          </p>
-          <p
-            className="pointer-events-none text-sm text-kumo-subtle"
-            id={hintId}
-          >
-            Mailquilt checks file contents and previews every column before
-            importing anything.
-          </p>
-
-          <span
-            aria-hidden="true"
-            className="mq-dropzone-cta pointer-events-none mt-3 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-(--color-kumo-brand) px-3 text-sm leading-5 font-medium text-kumo-inverse shadow-xs select-none"
-          >
-            {upload.isPending ? (
-              <>
-                <PatchLoader size="sm" />
-                Uploading…
-              </>
-            ) : (
-              chooseLabel
-            )}
-          </span>
-
-          <button
-            aria-busy={upload.isPending}
-            aria-describedby={hintId}
-            aria-disabled={upload.isPending || undefined}
-            aria-label={upload.isPending ? "Uploading…" : chooseLabel}
-            className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-kumo-focus aria-disabled:cursor-default"
-            onClick={openPicker}
-            type="button"
-          />
-
-          <input
-            accept={acceptAttr}
-            aria-label="Import file"
-            className="sr-only"
-            onChange={(event) => {
-              handleFile(event.target.files?.[0]);
-              event.target.value = "";
+      <SettingsSection about={uploadAbout} title={uploadHeading}>
+        {supportsLiveApi ? (
+          <ImportModeTabs
+            busy={busy}
+            onChange={(next) => {
+              onImportModeChange(next);
+              setClientError(undefined);
             }}
-            ref={fileInput}
-            tabIndex={-1}
-            type="file"
+            value={effectiveMode}
           />
-        </div>
+        ) : null}
+
+        {effectiveMode === "api" && isLiveImportPlatform(platform.id) ? (
+          <LiveImportPanel
+            key={platform.id}
+            onBusyChange={setLiveBusy}
+            onPulled={onUploaded}
+            organization={organization}
+            platform={platform.id}
+          />
+        ) : (
+          <>
+            {error === undefined ? null : (
+              <Banner role="alert" title={error} variant="error" />
+            )}
+
+            <div
+              className="mq-dropzone relative flex flex-col items-center justify-center gap-1 px-6 py-9 text-center max-sm:py-7"
+              data-dragging={dragging ? "" : undefined}
+              data-invalid={error === undefined ? undefined : ""}
+              onDragEnter={(event) => {
+                event.preventDefault();
+
+                if (!upload.isPending && !uploadingRef.current) {
+                  setDragging(true);
+                }
+              }}
+              onDragLeave={(event) => {
+                if (
+                  !(
+                    event.relatedTarget instanceof Node &&
+                    event.currentTarget.contains(event.relatedTarget)
+                  )
+                ) {
+                  setDragging(false);
+                }
+              }}
+              onDragOver={(event) => {
+                event.preventDefault();
+
+                if (!dragging && !upload.isPending && !uploadingRef.current) {
+                  setDragging(true);
+                }
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragging(false);
+                handleFile(event.dataTransfer.files[0]);
+              }}
+            >
+              <FileArrowUpIcon
+                aria-hidden="true"
+                className="pointer-events-none size-7 text-kumo-subtle"
+              />
+              <p className="pointer-events-none mt-2 text-sm font-semibold text-kumo-strong">
+                <span className="max-sm:hidden">
+                  Drop {platform.name}{" "}
+                  {platform.acceptsZip ? ".zip or .csv" : ".csv"} here, or click
+                  to choose
+                </span>
+                <span className="sm:hidden">
+                  Tap to choose a {platform.name}{" "}
+                  {platform.acceptsZip ? ".zip or .csv" : ".csv"} file
+                </span>
+              </p>
+              <p
+                className="pointer-events-none text-sm text-kumo-subtle"
+                id={hintId}
+              >
+                Mailquilt checks file contents and previews every column before
+                importing anything.
+              </p>
+
+              <span
+                aria-hidden="true"
+                className="mq-dropzone-cta pointer-events-none mt-3 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-(--color-kumo-brand) px-3 text-sm leading-5 font-medium text-kumo-inverse shadow-xs select-none"
+              >
+                {upload.isPending ? (
+                  <>
+                    <PatchLoader size="sm" />
+                    Uploading…
+                  </>
+                ) : (
+                  chooseLabel
+                )}
+              </span>
+
+              <button
+                aria-busy={upload.isPending}
+                aria-describedby={hintId}
+                aria-disabled={upload.isPending || undefined}
+                aria-label={upload.isPending ? "Uploading…" : chooseLabel}
+                className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-kumo-focus aria-disabled:cursor-default"
+                onClick={openPicker}
+                type="button"
+              />
+
+              <input
+                accept={acceptAttr}
+                aria-label="Import file"
+                className="sr-only"
+                onChange={(event) => {
+                  handleFile(event.target.files?.[0]);
+                  event.target.value = "";
+                }}
+                ref={fileInput}
+                tabIndex={-1}
+                type="file"
+              />
+            </div>
+          </>
+        )}
       </SettingsSection>
     </div>
   );

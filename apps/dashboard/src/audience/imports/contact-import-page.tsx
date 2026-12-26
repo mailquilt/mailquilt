@@ -1,4 +1,5 @@
 import { Button, LinkButton } from "@cloudflare/kumo";
+import { isLiveImportPlatform } from "@repo/domain";
 import type {
   ContactImport,
   ContactImportId,
@@ -144,6 +145,8 @@ export const ContactImportPage = ({
 
   const [selectedPlatform, setSelectedPlatform] =
     useState<ContactImportSourcePlatform>("mailchimp");
+
+  const [importMode, setImportMode] = useState<"file" | "api">("file");
 
   const [localImportId, setLocalImportId] = useState<
     ContactImportId | undefined
@@ -352,6 +355,8 @@ export const ContactImportPage = ({
         <div className="flex flex-col">
           <StepUpload
             headingRef={stepHeadingRef}
+            importMode={importMode}
+            onImportModeChange={setImportMode}
             onSelectPlatform={setSelectedPlatform}
             onUploaded={handleUploaded}
             organization={organization}
@@ -444,9 +449,14 @@ export const ContactImportPage = ({
     return <PageAreaLoading label="Loading import" />;
   }
 
+  const effectiveImportMode = isLiveImportPlatform(selectedPlatform)
+    ? importMode
+    : "file";
+
   const showSuppressionsCallout =
     currentStep === "upload" &&
     selectedPlatform !== "mailchimp" &&
+    effectiveImportMode !== "api" &&
     suppressionsQuery.data !== undefined &&
     suppressionsQuery.data.total === 0 &&
     !reminderDismissedFor.has(organization.id) &&
